@@ -4568,6 +4568,11 @@ export interface components {
             gross_result: number | null;
             /** Format: int64 */
             house_total: number | null;
+            /**
+             * Format: int64
+             * @example -3600000
+             */
+            owing_total: number | null;
             owners: components["schemas"]["ClosingOwnerData"][] | null;
             /** Format: uuid */
             product_id: string;
@@ -4637,6 +4642,8 @@ export interface components {
         ClosingTotals: {
             /** Format: int64 */
             bought: number;
+            /** Format: int64 */
+            owing_total: number | null;
             /** Format: int64 */
             silo_total: number | null;
             /** Format: int64 */
@@ -5848,6 +5855,8 @@ export interface components {
             /** Format: int64 */
             bought: number;
             /** Format: int64 */
+            owing_total: number | null;
+            /** Format: int64 */
             silo_total: number | null;
             /** Format: int64 */
             sold: number;
@@ -6373,6 +6382,21 @@ export interface components {
         MovementOriginData: "manual" | "ticket" | "purchase" | "input_purchase" | "harvest_closing" | "field_application" | "reversal";
         NamesBody: {
             data: string[];
+        };
+        NegativeBalanceData: {
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** Format: uuid */
+            owner_id: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @description The balance after the movement, in grams (below zero); `null` unless
+             *     the caller is the owner or has `stock_balance:read`.
+             * @example -1500000
+             */
+            quantity: number | null;
         };
         NewEmailBody: {
             /** @example nova@example.com */
@@ -7042,6 +7066,11 @@ export interface components {
             gross_result: number | null;
             /** Format: int64 */
             house_total: number | null;
+            /**
+             * Format: int64
+             * @example -3600000
+             */
+            owing_total: number | null;
             owners: components["schemas"]["OwnerBalanceData"][] | null;
             /** Format: uuid */
             product_id: string;
@@ -7222,6 +7251,21 @@ export interface components {
         PurchaseListBody: {
             data: components["schemas"]["PurchaseData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        PurchaseNegativeBalanceData: {
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** Format: uuid */
+            owner_id: string;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @description The projected balance after the purchase, in grams (below zero);
+             *     `null` unless the caller has `stock_balance:read`.
+             * @example -3600000
+             */
+            quantity: number | null;
         };
         PurchaseRequestBody: {
             data: components["schemas"]["PurchaseRequestData"];
@@ -7842,6 +7886,7 @@ export interface components {
             role: components["schemas"]["MemberRole"];
         };
         RegisterMovementBody: {
+            confirm_negative_balance?: boolean | null;
             /** Format: uuid */
             counterparty_id?: string | null;
             direction?: components["schemas"]["AdjustmentDirectionData"] | null;
@@ -7924,6 +7969,8 @@ export interface components {
             name?: string;
         };
         RegisterPurchaseBody: {
+            /** @description Required (`true`) to register a purchase that leaves the producer's balance below zero. */
+            confirm_negative_balance?: boolean;
             contract?: components["schemas"]["ContractPriceBody"] | null;
             /** Format: uuid */
             harvest_id?: string | null;
@@ -8200,6 +8247,10 @@ export interface components {
             rate: string;
             withheld_by_default: boolean;
         };
+        RegisteredMovementBody: {
+            data: components["schemas"]["MovementData"];
+            negative_balances: components["schemas"]["NegativeBalanceData"][];
+        };
         RegisteredPunchBody: {
             data: components["schemas"]["RegisteredPunchData"];
         };
@@ -8209,6 +8260,10 @@ export interface components {
             /** Format: date-time */
             punched_at: string;
             role: components["schemas"]["PunchRoleData"];
+        };
+        RegisteredPurchaseBody: {
+            data: components["schemas"]["PurchaseData"];
+            negative_balances: components["schemas"]["PurchaseNegativeBalanceData"][];
         };
         RemovedContractLinkBody: {
             data: components["schemas"]["RemovedContractLinkData"];
@@ -8813,6 +8868,8 @@ export interface components {
             /** Format: uuid */
             harvest_id: string | null;
             harvest_name: string | null;
+            /** @example false */
+            negative: boolean;
             /** Format: uuid */
             owner_id: string | null;
             owner_name: string | null;
@@ -9049,6 +9106,7 @@ export interface components {
             second_weighing_at: string;
             /** Format: uuid */
             stock_movement_id: string | null;
+            stock_negative_balance: components["schemas"]["TicketNegativeBalanceData"] | null;
             /** @example insufficient_stock */
             stock_rejection: string | null;
             stock_status: components["schemas"]["StockStatusData"];
@@ -9081,6 +9139,14 @@ export interface components {
         TicketListBody: {
             data: components["schemas"]["TicketData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        TicketNegativeBalanceData: {
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** @example Soja 2025/26 */
+            harvest_name: string | null;
+            /** @example -2540.5 */
+            quantity_kg: string | null;
         };
         TicketParticipantData: {
             /** Format: uuid */
@@ -21013,7 +21079,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest above 0, `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `owners`, `house_total`, `third_party_total`, and `silo_total` (also in `totals`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live */
+            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's balance may be negative: grain that left beyond what he had, until a transfer covers it), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `house_total` and `third_party_total` sum only the positive balances of their group, `owing_total` sums the negative ones (zero or less), and `silo_total` is net: `house_total + third_party_total + owing_total`; `owners`, the totals, and `owing_total` (also in `totals` with `silo_total`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -26856,20 +26922,20 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future */
+        /** @description One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit` that would leave a partner's grain balance below zero needs `confirm_negative_balance: true` (the balance then goes negative) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterMovementBody"];
             };
         };
         responses: {
-            /** @description The movement with its lines, their costs, and the names of what they move */
+            /** @description The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's grain), empty when none; each `quantity` is the balance in grams after the movement for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero) */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MovementBody"];
+                    "application/json": components["schemas"]["RegisteredMovementBody"];
                 };
             };
             /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
@@ -26917,7 +26983,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A balance would go negative (`insufficient_stock`), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`) */
+            /** @description A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, a product outside grain, or a loss, an adjustment, or a transfer origin), an exit of a partner's grain beyond the balance without `confirm_negative_balance: true` (`negative_balance_unconfirmed`), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -27025,13 +27091,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The movement, now with `reversed_by_id`. Only a `purchase` or `sale` transfer, or an entry of an input purchase, is reversible; for an input purchase, every entry of the purchase is reversed together. The request has no body */
+            /** @description The movement, now with `reversed_by_id`. Only a `purchase` or `sale` transfer, or an entry of an input purchase, is reversible; for an input purchase, every entry of the purchase is reversed together. The request has no body. `negative_balances` is always empty (a reversal never takes a balance below zero) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MovementBody"];
+                    "application/json": components["schemas"]["RegisteredMovementBody"];
                 };
             };
             /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
@@ -28842,7 +28908,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `null` in `state_registration` or `address` clears it */
+        /** @description Only the fields that change; `null` in `state_registration` or `address` clears it. `phones` replaces the list; in each item, an omitted `label` keeps the label already stored for the same number of the partner (none for a new or changed number), `null` or blank clears it, text sets it */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdatePartnerBody"];
@@ -33521,13 +33587,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set) or refuses it (the purchase is canceled, with `rejection_code`) */
+            /** @description The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set); a producer's grain purchase may leave his balance below zero (confirmed with `confirm_negative_balance`), so it is no longer refused for lack of stock. `negative_balances` lists the balance the purchase is expected to leave below zero (`quantity` < 0 grams after the purchase, `null` unless the caller has `stock_balance:read`; empty when none), computed from the balance read at registration */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PurchaseBody"];
+                    "application/json": components["schemas"]["RegisteredPurchaseBody"];
                 };
             };
             /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
@@ -33575,7 +33641,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The producer doesn't have the quantity of that harvest (`insufficient_stock`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`) */
+            /** @description The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -36316,6 +36382,7 @@ export interface operations {
                 /** @example soybean */
                 subcategory?: string;
                 include_zero?: boolean;
+                negative?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -36326,7 +36393,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest. `quantity` is in the product's smallest unit; `value` is in cents (0 for grain); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty balance */
+            /** @description The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero (a partner's grain, after a ticket exit, a withdrawal, or a purchase beyond the balance; never the company's own stock). `quantity` is in the product's smallest unit and is below zero only for a partner's grain; `negative` is `quantity < 0`; `value` is in cents (0 for grain); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty or negative balance */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -37821,6 +37888,7 @@ export interface operations {
                 partner_type?: string;
                 /** @example ABC1D23 */
                 search?: string;
+                negative_balance?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -37831,7 +37899,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals) */
+            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -38006,7 +38074,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found) */
+            /** @description The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed */
             200: {
                 headers: {
                     [name: string]: unknown;
