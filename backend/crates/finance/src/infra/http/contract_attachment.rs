@@ -30,20 +30,21 @@ use crate::application::usecases::contract_attachment::remove::{
     RemoveContractAttachmentRequest, RemoveContractAttachmentUseCase,
 };
 use crate::application::usecases::contract_attachment::send::{
-    SendContractAttachmentRequest, SendContractAttachmentUseCase,
+    FileNameCell, SendContractAttachmentRequest, SendContractAttachmentUseCase,
 };
+use crate::documents::s0a_stub::OriginalName;
 use crate::enterprise::entities::contract_attachment::{
     ContractAttachment, ContractFileType, position_of,
 };
 
 pub const BODY_LIMIT: usize = 21 * 1024 * 1024;
 const FILE_PART: &str = "file";
-const CHUNKS_IN_FLIGHT: usize = 4;
+pub(super) const CHUNKS_IN_FLIGHT: usize = 4;
 const RATE_WINDOW: Duration = Duration::from_secs(30);
 const PART_TIMEOUT: Duration = Duration::from_secs(30);
 const MIN_BYTES_PER_WINDOW: u64 = 36 * 1024 * 30;
-const CACHE_CONTROL: &str = "private, no-cache";
-const NOSNIFF: &str = "nosniff";
+pub(super) const CACHE_CONTROL: &str = "private, no-cache";
+pub(super) const NOSNIFF: &str = "nosniff";
 const SANDBOX: &str = "sandbox";
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -73,6 +74,10 @@ pub struct ContractAttachmentData {
     size_bytes: i64,
     #[schema(example = "contrato-004-2026-1.pdf")]
     file_name: String,
+    /// The name the sent file had (ADR 0016 D14): new uploads only, `null` for older ones and
+    /// once removed; never in a header
+    #[schema(required = true)]
+    original_name: Option<String>,
     uploaded_by: AttachmentMemberData,
     uploaded_at: DateTime<Utc>,
     #[schema(required = true)]
@@ -94,6 +99,9 @@ impl ContractAttachmentData {
             content_type: attachment.content_type().to_string(),
             size_bytes: attachment.size_bytes(),
             file_name,
+            original_name: attachment
+                .original_name()
+                .map(|name| name.as_str().to_string()),
             uploaded_by: AttachmentMemberData::new(attachment.uploaded_by(), name_of),
             uploaded_at: attachment.uploaded_at(),
             removed_by: removal
@@ -136,31 +144,31 @@ pub struct SendContractAttachmentForm {
     file: Vec<u8>,
 }
 
-enum Upload {
+pub(super) enum Upload {
     Finished,
     Malformed,
     TooLarge,
     TooSlow,
 }
 
-struct Throughput {
+pub(super) struct Throughput {
     window_start: Instant,
     bytes: u64,
 }
 
 impl Throughput {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             window_start: Instant::now(),
             bytes: 0,
         }
     }
 
-    fn deadline(&self) -> Instant {
+    pub(super) fn deadline(&self) -> Instant {
         self.window_start + RATE_WINDOW
     }
 
-    fn keeps_up(&mut self, received: usize) -> bool {
+    pub(super) fn keeps_up(&mut self, received: usize) -> bool {
         self.bytes += received as u64;
         let now = Instant::now();
         if now < self.deadline() {
@@ -175,13 +183,13 @@ impl Throughput {
     }
 }
 
-fn stopped() -> UseCaseError {
+pub(super) fn stopped() -> UseCaseError {
     UseCaseError::Repository(RepositoryError::Unexpected(
         "the upload's body stopped".into(),
     ))
 }
 
-fn ended(error: &MultipartError) -> Upload {
+pub(super) fn ended(error: &MultipartError) -> Upload {
     if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
         Upload::TooLarge
     } else {
@@ -189,7 +197,7 @@ fn ended(error: &MultipartError) -> Upload {
     }
 }
 
-async fn next_part(multipart: &mut Multipart) -> Result<Option<Field<'_>>, Upload> {
+pub(super) async fn next_part(multipart: &mut Multipart) -> Result<Option<Field<'_>>, Upload> {
     match tokio::time::timeout(PART_TIMEOUT, multipart.next_field()).await {
         Ok(Ok(field)) => Ok(field),
         Ok(Err(error)) => Err(ended(&error)),
@@ -205,9 +213,16 @@ async fn refuse(sender: &mpsc::Sender<Result<Bytes, UseCaseError>>, upload: Uplo
 async fn forward(
     multipart: &mut Multipart,
     sender: mpsc::Sender<Result<Bytes, UseCaseError>>,
+    original_name: &FileNameCell,
 ) -> Upload {
     let mut field = match next_part(multipart).await {
-        Ok(Some(field)) if field.name() == Some(FILE_PART) => field,
+        Ok(Some(field)) if field.name() == Some(FILE_PART) => {
+            *original_name
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                field.file_name().and_then(OriginalName::new);
+            field
+        }
         Ok(_) => return refuse(&sender, Upload::Malformed).await,
         Err(upload) => return refuse(&sender, upload).await,
     };
@@ -240,14 +255,14 @@ async fn forward(
     }
 }
 
-fn received(receiver: mpsc::Receiver<Result<Bytes, UseCaseError>>) -> ByteStream {
+pub(super) fn received(receiver: mpsc::Receiver<Result<Bytes, UseCaseError>>) -> ByteStream {
     futures_util::stream::unfold(receiver, |mut receiver| async move {
         receiver.recv().await.map(|item| (item, receiver))
     })
     .boxed()
 }
 
-fn bad_request() -> Response {
+pub(super) fn bad_request() -> Response {
     error_response(
         StatusCode::BAD_REQUEST,
         "bad_request",
@@ -255,7 +270,7 @@ fn bad_request() -> Response {
     )
 }
 
-fn too_slow() -> Response {
+pub(super) fn too_slow() -> Response {
     error_response(
         StatusCode::SERVICE_UNAVAILABLE,
         "timeout",
@@ -280,7 +295,7 @@ fn too_large() -> Response {
     request_body(
         content = SendContractAttachmentForm,
         content_type = "multipart/form-data",
-        description = "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name and type are ignored and never kept. One file per request"
+        description = "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its sent type is ignored, and its name is kept only as `original_name` (never in a key, a path, a header, or a log). One file per request"
     ),
     responses(
         (status = 200, description = "The same bytes are already attached to the contract and not removed: that attachment, and nothing new is stored", body = ContractAttachmentBody),
@@ -314,15 +329,17 @@ pub async fn send(
         return bad_request();
     };
     let (sender, receiver) = mpsc::channel(CHUNKS_IN_FLIGHT);
+    let original_name = FileNameCell::default();
     let (result, upload) = tokio::join!(
         usecase.handle(
             &actor,
             SendContractAttachmentRequest {
                 permit,
                 body: received(receiver),
+                original_name: original_name.clone(),
             },
         ),
-        forward(&mut multipart, sender),
+        forward(&mut multipart, sender, &original_name),
     );
     match (result, upload) {
         (Ok(response), _) => (
@@ -352,7 +369,7 @@ fn etag(attachment: &ContractAttachment, preview: bool) -> String {
     }
 }
 
-fn already_held(if_none_match: Option<&HeaderValue>, etag: &str) -> bool {
+pub(super) fn already_held(if_none_match: Option<&HeaderValue>, etag: &str) -> bool {
     let Some(Ok(tags)) = if_none_match.map(HeaderValue::to_str) else {
         return false;
     };
