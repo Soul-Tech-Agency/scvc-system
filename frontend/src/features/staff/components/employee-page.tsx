@@ -74,6 +74,7 @@ type Open =
 function usePermissions() {
   const isOwner = useIsOwner();
   const canUpdate = useCan("employee:update");
+  const canUpdatePartner = useCan("partner:update");
   const canDelete = useCan("employee:delete");
   const canCreateMember = useCan("member:create");
   const canReadMembers = useCan("member:read");
@@ -82,6 +83,7 @@ function usePermissions() {
   const canLinkAccount = isOwner || (canUpdate && canUpdatePunches);
   return {
     canUpdate,
+    canUpdatePartner,
     canDelete,
     canGiveAccess: canLinkAccount && (isOwner || canCreateMember),
     canLinkAccount,
@@ -361,7 +363,18 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
               <LabeledValue label="CPF" value={<Document value={employee.partner_document} />} />
               <LabeledValue
                 label="Celular"
-                value={partner.data ? <Phone value={partner.data.phone} /> : <EmptyValue hiddenText="não informado" />}
+                value={
+                  partner.data && partner.data.phone ? (
+                    <Phone value={partner.data.phone} />
+                  ) : (
+                    <span className="flex flex-wrap items-center gap-x-3">
+                      <EmptyValue hiddenText={partner.data ? "Sem telefone" : "não informado"} />
+                      {partner.data && (permissions.canUpdate || permissions.canUpdatePartner) ? (
+                        <TextLink href={`/parceiros/${employee.partner_id}/editar`}>Adicionar celular</TextLink>
+                      ) : null}
+                    </span>
+                  )
+                }
               />
             </LabeledValueList>
             <div className="flex flex-wrap gap-x-4 gap-y-2">

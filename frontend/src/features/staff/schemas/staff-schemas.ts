@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { dateSchema, documentSchema, nameSchema, phoneSchema } from "@/lib/form-schemas";
+import { dateSchema, documentSchema, nameSchema, optionalPhoneSchema, phoneSchema } from "@/lib/form-schemas";
 
 export const TEXT_MAX_LENGTH = 200;
 const REASON_MIN_LENGTH = 3;
@@ -43,7 +43,7 @@ export function employeeSchema({ dayLaborer, found }: { dayLaborer: boolean; fou
   return z.object({
     document: documentSchema({ requiredMessage: "Informe o CPF." }),
     name: found ? z.string() : nameSchema({ requiredMessage: "Informe o nome." }),
-    phone: found ? z.string() : phoneSchema({ requiredMessage: "Informe o celular com DDD." }),
+    phone: found ? z.string().nullable() : optionalPhoneSchema({ requiredMessage: "Confira o telefone. Exemplo: (14) 99999-9999." }),
     kind: z.enum(["registered", "day_laborer"]),
     job_title: limitedText("Informe a função.").pipe(z.string()),
     admitted_on: dateSchema({
