@@ -1,0 +1,98 @@
+# staff: the scheduled salary
+
+A `Registrado` (CLT) or `PJ` employee has a fixed monthly salary. `staff` keeps the terms and decides which months are launched; `finance` creates each month's `EmployeePayment` (kind `Salário`) and its payable from an event, and answers. Decision: `docs/adr/0015-employee-scheduled-salary.md` (build from its Erratum 1); spec: `docs/product/features/employees.md`, "PJ kind and the scheduled salary", AC-17 to AC-27.
+
+## Salary terms
+
+`SalaryTerms` (value object, part of the `Employee` aggregate, table `staff.employee_salaries`, one row per salaried employee):
+
+| Field | Rules |
+|---|---|
+| amount | cents, more than zero, at most R$ 100 bi (`MAX_SALARY`) |
+| due rule | `Registrado`: `FifthBusinessDay`; `PJ`: `FixedDay(pay_day)`, 1 to 28, kept as is on Sundays and holidays (Q-E1, Q-E6) |
+| category | a finance category of the company, `expense`, not removed (`FinanceDirectory::categories`); 422 `invalid` on `salary_category_id` when missing, `category_kind_mismatch` when `income` |
+| starts month | the month the salary was first set; never backfilled (Q-E7) |
+
+- **Register:** a `Registrado` or `PJ` needs `salary` and `salary_category_id`, a `PJ` also `pay_day` (AC-18); a `Diarista` refuses every salary field ("Diarista é pago por dia trabalhado.").
+- **Update:** the salary may be set on an employee registered before (AC-26: nothing is launched for one without it) or changed field by field; `null` answers 422 ("Para parar de lançar, desligue o funcionário.", Q-D4); a terminated employee (`status` `terminated`) refuses any salary field ("Funcionário desligado: nenhum mês novo é lançado."). A change applies only to months not launched yet (Q-E3), and asks again at once the months finance refused.
+- The kind never changes, so neither does the due rule's kind.
+
+## Which months are launched
+
+All of it in `enterprise/value_objects/salary.rs`, one place, so the PO can still adjust it:
+
+- `reference_month_for(due_month)`: **the month before the due month** (user's answer to U-2, 2026-11-05: the salary due on 07/11/2026 is October's).
+- `salary_window`: from the later of the starts month and the month after the admission month, up to the next month (two open launches, Q1); at the hire, when the first due month is already the next month, also the month after it. A termination keeps up to `last_due_month(terminated_on)`, the month after the termination month (it pays it); later months are withdrawn (Q-E2). A current month already overdue is launched anyway (Q2). *Rule derived by Maestro from the U-2 answer; the PO confirms.*
+- Examples: salary set in November for an employee admitted in 2024 → due November (October's) on 07/11 and December (November's) on 05/12; a hire admitted in November → due December and January; terminated on 31/10 → November kept, December withdrawn.
+- Due date: the 5th business day of the due month, Monday to Saturday, without national holidays (`shared_kernel::calendar`, Q4, Q-E5), or the PJ's day.
+
+## The ledger (`staff.salary_launches`)
+
+One row per launched month, `id` = the `launch_id` finance keeps as its `origin_id`. Unique among rows not `withdrawn`: `(company_id, employee_id, due_month)`, so a month is launched once (AC-22) and comes back only after the system withdrew it.
+
+| Status | Means | API |
+|---|---|---|
+| `requested` | asked to finance, no answer yet (`withdrawal_requested_at` set: a withdrawal waits for the answer) | `pending` |
+| `launched` | finance registered the payment and payable | `launched` |
+| `rejected` | finance refused (`rejection_code`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`) | `failed` |
+| `withdrawing` | asked finance to cancel | `canceling` |
+| `withdrawn` | canceled, or never launched | `canceled` |
+| `kept` | finance refused the cancellation (the payable has settlements, AC-16) | `kept` |
+
+The decisions are the pure `application/usecases/salary/ledger.rs::decide`; the repositories call it on the locked state and write what it returns. Every row write bumps `version`.
+
+| Trigger | What happens |
+|---|---|
+| register, update, terminate (`Reconcile`) | withdraw the months after `last_due_month`; keep a `requested` month a termination undone brings back; on a terms change ask again the `rejected` months with the new terms; launch the missing months of the window |
+| remove (`Remove`) | withdraw every month (reason `removed`) |
+| daily job (`Job`) | ask again the `rejected` months last asked 12 hours ago (daily), the `requested` ones stuck 24 hours (same launch, `attempts + 1`, E1-L4); launch the missing months |
+| `ScheduledSalaryRegistered` | `requested` → `launched` (audit `staff.employee.salary_launch`), or `withdrawing` and `EmployeeSalaryLaunchWithdrawn` when a withdrawal waited |
+| `ScheduledSalaryRejected` | `requested` → `rejected`, or `withdrawn` when a withdrawal waited |
+| `ScheduledSalaryCanceled` / `CancelRefused` | `withdrawing` → `withdrawn` / `kept` (audit `staff.employee.salary_launch_cancel`) |
+
+Withdrawing: `launched` → `withdrawing` and the event; `requested` → stays, `withdrawal_requested_at` set (the answer decides, so a withdrawal never reaches finance before its payment); `rejected` → `withdrawn`. A month withdrawn after a termination that is then undone is launched again by the next job run.
+
+## Concurrency (Erratum 1, E1-M1)
+
+One lock order for everyone: the employee row, then his ledger rows `FOR UPDATE`, then `decide`.
+
+- Use cases (register, update, terminate, remove): the employee `INSERT`/`UPDATE` with the version read takes the row; ledger rows are written without an optimistic check (the row is held), so a racing answer never makes the user's request fail.
+- The job and finance's answers lock the employee with `FOR NO KEY UPDATE` and **without** the `deleted_at` filter (a removed employee still receives his cancellations, N1). A launch, or its employee, missing in the event's company (purged, or another company) is acknowledged with no write. A versioned row update that hits 0 rows is an error, and the outbox redelivers.
+- An insert of a month uses `ON CONFLICT (company_id, employee_id, due_month) WHERE status <> 'withdrawn' DO NOTHING RETURNING id`; under the lock a conflict is an error, never a skip.
+
+## Purge (E1-M2)
+
+`purge` answers 422 `employee_has_salary_launches` ("Remova o funcionário antes: isso cancela os salários lançados ainda não pagos.") while a month is `requested`, `launched` or `withdrawing`; the repository re-checks under the employee's lock (409 `conflict`). Then it deletes the ledger and the terms before the employee; the purge record has `after.salary_launches`. Finance keeps its payments and payables.
+
+## Permissions (Decision 7, amendment `f6ce8bba`, user 2026-11-05)
+
+Checked only in `application/usecases/salary/access.rs` (`staff` checks `finance`'s permissions there and nowhere else; `FINANCE_PERMISSIONS` is exported for `app`'s catalog test):
+
+| Action | Needs |
+|---|---|
+| register a `Registrado` or `PJ`; any salary field on update | `employee_payment:read` + `employee_payment:create` (owner passes) |
+| see the salary fields, `launched_months`, `canceled_months` | `employee_payment:read`; without it they are `null` |
+| `GET /employees/{id}/salary-launches` | `employee:read` + `employee_payment:read` |
+| `GET /employees/salary-preview` | `employee:create` or `employee:update`, + `employee_payment:read` |
+| terminate, remove | unchanged: stopping payables needs no finance permission |
+
+## Routes
+
+| Route | Answers |
+|---|---|
+| `POST /employees` | `salary`, `pay_day`, `salary_category_id` in the body; `data.launched_months` |
+| `PATCH /employees/{id}` | the same fields; `data.launched_months` (months this change requested) |
+| `POST /employees/{id}/terminate`, `DELETE /employees/{id}` | `data.canceled_months` (due months whose withdrawal started) |
+| `GET /employees/salary-preview?kind&pay_day&admitted_on&employee_id` | `today` and the months (`due_month`, `reference_month`, `due_on`, `overdue`) the schedule would launch; nothing saved |
+| `GET /employees/{id}/salary-launches` | the ledger, newest due month first, with finance's payment and payable (`FinanceDirectory::salary_payments`, one call per page) and `failure_message` for a refused month |
+
+The employee's answers carry `salary`, `pay_day`, `salary_due_rule`, `salary_category_id`, `salary_category_name`, `salary_starts_month`.
+
+## Audit (Decision 11)
+
+- `staff.employee.salary_set`: before and after of the terms; personal `/amount`, `/pay_day`; `read_permission` `employee_payment:read`. The register and update records never carry the salary.
+- `staff.employee.salary_launch` (on `ScheduledSalaryRegistered`): due and reference month, `launch_id`, payment and title ids, amount; personal `/amount`; `read_permission` `employee_payment:read` (AC-27).
+- `staff.employee.salary_launch_cancel`: the withdrawal's outcome (`withdrawn` or `kept`), with `read_permission`.
+- `staff.salary_launch_run`: one per job run, counts only.
+
+All with the employee's partner (and linked user) in `subject_ids`; the actor is `System` for the job and the answers.

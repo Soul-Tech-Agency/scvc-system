@@ -1,0 +1,969 @@
+//! The salary schedule end to end on the fakes: register → finance's answers →
+//! terminate / remove → finance's answers, the daily job, retries and updates.
+
+use std::sync::Arc;
+
+use chrono::{DateTime, Duration, NaiveDate, Utc};
+use shared_kernel::{Actor, Caller, UseCaseError};
+use uuid::Uuid;
+
+use super::answer::{RecordSalaryAnswerRequest, RecordSalaryAnswerUseCase};
+use super::ledger::LedgerCommand;
+use super::run::{LaunchSalariesRequest, LaunchSalariesUseCase};
+use crate::application::ports::clock::Clock;
+use crate::application::ports::fakes::clock::FixedClock;
+use crate::application::usecases::employee::purge::{PurgeEmployeeRequest, PurgeEmployeeUseCase};
+use crate::application::usecases::employee::register::{
+    RegisterEmployeeRequest, RegisterEmployeeUseCase,
+};
+use crate::application::usecases::employee::remove::{
+    RemoveEmployeeRequest, RemoveEmployeeUseCase,
+};
+use crate::application::usecases::employee::terminate::{
+    TerminateEmployeeRequest, TerminateEmployeeUseCase,
+};
+use crate::application::usecases::employee::update::{
+    UpdateEmployeeRequest, UpdateEmployeeUseCase,
+};
+use crate::application::usecases::fixtures::{
+    World, at, date, inbox, invalid_field, member, owner, rule_code, system,
+};
+use crate::enterprise::entities::employee::Employee;
+use crate::enterprise::entities::salary_launch::{SalaryLaunch, SalaryLaunchStatus};
+use crate::enterprise::value_objects::salary::{STOP_MESSAGE, TERMINATED_MESSAGE};
+
+struct Kit {
+    world: World,
+}
+
+fn moment(day: &str) -> DateTime<Utc> {
+    at(date(day), "10:00")
+}
+
+fn clock(day: &str) -> Arc<dyn Clock> {
+    Arc::new(FixedClock(moment(day)))
+}
+
+impl Kit {
+    fn new() -> Self {
+        Self {
+            world: World::new(),
+        }
+    }
+
+    fn actor(&self) -> Actor {
+        owner(self.world.company_id)
+    }
+
+    async fn register(&self, day: &str, request: RegisterEmployeeRequest) -> Employee {
+        RegisterEmployeeUseCase::new(
+            self.world.store.clone(),
+            Arc::new(self.world.partners()),
+            Arc::new(self.world.memberships()),
+            self.world.salary_ports_at(clock(day)),
+        )
+        .handle(&self.actor(), request)
+        .await
+        .unwrap()
+        .data
+    }
+
+    fn registered(&self, salary: i64, admitted_on: &str) -> RegisterEmployeeRequest {
+        RegisterEmployeeRequest {
+            partner_id: self.world.carlos_partner,
+            kind: Some("registered".to_string()),
+            user_id: None,
+            job_title: Some("Operador".to_string()),
+            admitted_on: Some(date(admitted_on)),
+            notes: None,
+            salary: Some(salary),
+            pay_day: None,
+            salary_category_id: Some(self.world.salary_category),
+        }
+    }
+
+    /// Carlos, Registrado since 2024, salary R$ 2.500,00 set on `day`.
+    async fn carlos(&self, day: &str) -> Employee {
+        self.register(day, self.registered(250_000, "2024-03-01"))
+            .await
+    }
+
+    fn update_usecase(&self, day: &str) -> UpdateEmployeeUseCase {
+        UpdateEmployeeUseCase::new(
+            self.world.store.clone(),
+            self.world.store.clone(),
+            Arc::new(self.world.partners()),
+            Arc::new(self.world.memberships()),
+            self.world.salary_ports_at(clock(day)),
+        )
+    }
+
+    async fn update(
+        &self,
+        day: &str,
+        request: UpdateEmployeeRequest,
+    ) -> Result<Vec<SalaryLaunch>, UseCaseError> {
+        self.update_usecase(day)
+            .handle(&self.actor(), request)
+            .await
+            .map(|response| response.launched)
+    }
+
+    async fn terminate(&self, day: &str, employee: &Employee, last_day: &str) -> Vec<String> {
+        TerminateEmployeeUseCase::new(
+            self.world.store.clone(),
+            self.world.store.clone(),
+            Arc::new(self.world.partners()),
+            Arc::new(self.world.memberships()),
+            self.world.salary_ports_at(clock(day)),
+        )
+        .handle(
+            &self.actor(),
+            TerminateEmployeeRequest {
+                id: employee.id(),
+                terminated_on: Some(date(last_day)),
+            },
+        )
+        .await
+        .unwrap()
+        .withdrawn_months
+        .iter()
+        .map(|month| month.label())
+        .collect()
+    }
+
+    async fn remove(&self, day: &str, employee: &Employee) -> Vec<String> {
+        RemoveEmployeeUseCase::new(
+            self.world.store.clone(),
+            self.world.store.clone(),
+            Arc::new(self.world.partners()),
+            Arc::new(self.world.memberships()),
+            self.world.salary_ports_at(clock(day)),
+        )
+        .handle(&self.actor(), RemoveEmployeeRequest { id: employee.id() })
+        .await
+        .unwrap()
+        .withdrawn_months
+        .iter()
+        .map(|month| month.label())
+        .collect()
+    }
+
+    async fn purge(&self, employee: &Employee) -> Result<(), UseCaseError> {
+        PurgeEmployeeUseCase::new(
+            self.world.store.clone(),
+            self.world.store.clone(),
+            Arc::new(self.world.partners()),
+            Arc::new(self.world.memberships()),
+            self.world.store.clone(),
+        )
+        .handle(&self.actor(), PurgeEmployeeRequest { id: employee.id() })
+        .await
+        .map(|_| ())
+    }
+
+    async fn answer_in(&self, company_id: Uuid, command: LedgerCommand) -> bool {
+        RecordSalaryAnswerUseCase::new(self.world.store.clone(), clock("2026-11-04"))
+            .handle(
+                &system(company_id),
+                RecordSalaryAnswerRequest {
+                    command,
+                    inbox: inbox("staff.test"),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+
+    async fn answer(&self, command: LedgerCommand) -> bool {
+        self.answer_in(self.world.company_id, command).await
+    }
+
+    async fn register_all(&self) {
+        for launch in self.world.store.launches() {
+            if launch.status() == SalaryLaunchStatus::Requested {
+                self.answer(LedgerCommand::Registered {
+                    launch_id: launch.id(),
+                    employee_payment_id: Uuid::now_v7(),
+                    title_id: Uuid::now_v7(),
+                })
+                .await;
+            }
+        }
+    }
+
+    async fn job(&self, day: &str) -> super::run::LaunchRunCounts {
+        LaunchSalariesUseCase::new(self.world.store.clone(), clock(day))
+            .handle(&Caller::system(None), LaunchSalariesRequest)
+            .await
+            .unwrap()
+            .data
+    }
+
+    fn months(&self) -> Vec<(String, SalaryLaunchStatus)> {
+        self.world
+            .store
+            .launches()
+            .iter()
+            .map(|launch| (launch.due_month().label(), launch.status()))
+            .collect()
+    }
+
+    fn launch(&self, due_month: &str) -> SalaryLaunch {
+        self.world
+            .store
+            .launches()
+            .into_iter()
+            .rev()
+            .find(|launch| launch.due_month().label() == due_month)
+            .unwrap()
+    }
+
+    fn count(&self, event_type: &str) -> usize {
+        self.world.store.events_of(event_type).len()
+    }
+}
+
+use SalaryLaunchStatus::{Kept, Launched, Rejected, Requested, Withdrawing, Withdrawn};
+
+fn pairs(values: &[(&str, SalaryLaunchStatus)]) -> Vec<(String, SalaryLaunchStatus)> {
+    values
+        .iter()
+        .map(|(month, status)| (month.to_string(), *status))
+        .collect()
+}
+
+#[tokio::test]
+async fn finance_registers_the_months_and_each_launch_is_audited() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+
+    kit.register_all().await;
+
+    assert_eq!(
+        kit.months(),
+        pairs(&[("2026-11", Launched), ("2026-12", Launched)])
+    );
+    let audits: Vec<_> = kit
+        .world
+        .store
+        .actions()
+        .into_iter()
+        .filter(|action| action.action == "staff.employee.salary_launch")
+        .collect();
+    assert_eq!(audits.len(), 2);
+    let after = audits[0].after.as_ref().unwrap();
+    assert_eq!(after["due_month"], "2026-11");
+    assert_eq!(after["reference_month"], "2026-10");
+    assert_eq!(after["amount"], 250_000);
+    assert!(after["title_id"].is_string());
+    assert_eq!(audits[0].entity_id, carlos.id());
+    assert_eq!(audits[0].personal_fields, ["/amount"]);
+    assert_eq!(
+        audits[0].read_permission.as_deref(),
+        Some("employee_payment:read")
+    );
+    assert_eq!(audits[0].subject_ids, [kit.world.carlos_partner]);
+}
+
+#[tokio::test]
+async fn the_same_answer_twice_writes_once() {
+    let kit = Kit::new();
+    kit.carlos("2026-11-04").await;
+    let november = kit.launch("2026-11");
+    let registered = LedgerCommand::Registered {
+        launch_id: november.id(),
+        employee_payment_id: Uuid::now_v7(),
+        title_id: Uuid::now_v7(),
+    };
+
+    assert!(kit.answer(registered.clone()).await);
+    assert!(!kit.answer(registered).await);
+
+    assert_eq!(kit.launch("2026-11").version(), 2);
+}
+
+#[tokio::test]
+async fn the_daily_job_on_the_1st_launches_one_more_month_once() {
+    let kit = Kit::new();
+    kit.carlos("2026-11-04").await;
+    kit.register_all().await;
+
+    let same_month = kit.job("2026-11-20").await;
+    let turn = kit.job("2026-12-01").await;
+    let again = kit.job("2026-12-02").await;
+
+    assert_eq!(
+        (same_month.launched, turn.launched, again.launched),
+        (0, 1, 0)
+    );
+    assert_eq!(turn.companies, 1);
+    assert_eq!(
+        kit.months(),
+        pairs(&[
+            ("2026-11", Launched),
+            ("2026-12", Launched),
+            ("2027-01", Requested)
+        ])
+    );
+    let january = kit.launch("2027-01");
+    assert_eq!(january.due_on(), date("2027-01-07"));
+    assert_eq!(january.reference_month().label(), "2026-12");
+    let runs: Vec<_> = kit
+        .world
+        .store
+        .actions()
+        .into_iter()
+        .filter(|action| action.action == "staff.salary_launch_run")
+        .collect();
+    assert_eq!(runs.len(), 3);
+    assert_eq!(runs[1].after.as_ref().unwrap()["launched"], 1);
+    assert_eq!(runs[1].company_id, None);
+}
+
+#[tokio::test]
+async fn a_downtime_of_months_launches_every_missing_month_without_backfill() {
+    let kit = Kit::new();
+    kit.carlos("2026-11-04").await;
+
+    kit.job("2027-03-10").await;
+
+    let months: Vec<String> = kit.months().into_iter().map(|(month, _)| month).collect();
+    assert_eq!(
+        months,
+        [
+            "2026-11", "2026-12", "2027-01", "2027-02", "2027-03", "2027-04"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn terminating_on_30_11_keeps_december_which_pays_november_and_withdraws_january() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.register_all().await;
+    kit.job("2026-12-01").await;
+    kit.register_all().await;
+
+    let canceled = kit.terminate("2026-12-10", &carlos, "2026-11-30").await;
+
+    assert_eq!(canceled, ["2027-01"]);
+    assert_eq!(
+        kit.months(),
+        pairs(&[
+            ("2026-11", Launched),
+            ("2026-12", Launched),
+            ("2027-01", Withdrawing)
+        ])
+    );
+    let withdrawn = kit.world.store.events_of("EmployeeSalaryLaunchWithdrawn");
+    assert_eq!(withdrawn.len(), 1);
+    assert_eq!(withdrawn[0].payload["reason"], "terminated");
+    assert_eq!(
+        withdrawn[0].payload["launch_id"],
+        serde_json::json!(kit.launch("2027-01").id())
+    );
+
+    kit.answer(LedgerCommand::Canceled {
+        launch_id: kit.launch("2027-01").id(),
+    })
+    .await;
+    kit.job("2027-01-02").await;
+
+    assert_eq!(kit.launch("2027-01").status(), Withdrawn);
+    assert_eq!(kit.world.store.launches().len(), 3, "nothing relaunched");
+    let cancel = kit
+        .world
+        .store
+        .actions()
+        .into_iter()
+        .find(|action| action.action == "staff.employee.salary_launch_cancel")
+        .unwrap();
+    assert_eq!(cancel.after.as_ref().unwrap()["outcome"], "withdrawn");
+}
+
+#[tokio::test]
+async fn a_settled_month_is_kept_when_finance_refuses_the_cancellation() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.register_all().await;
+
+    kit.terminate("2026-11-10", &carlos, "2026-10-31").await;
+    kit.answer(LedgerCommand::CancelRefused {
+        launch_id: kit.launch("2026-12").id(),
+        code: "title_has_settlements".to_string(),
+    })
+    .await;
+
+    assert_eq!(
+        kit.months(),
+        pairs(&[("2026-11", Launched), ("2026-12", Kept)])
+    );
+}
+
+#[tokio::test]
+async fn a_withdrawal_asked_before_finance_answered_follows_the_answer() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+
+    let canceled = kit.terminate("2026-11-10", &carlos, "2026-10-31").await;
+    assert_eq!(canceled, ["2026-12"]);
+    assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), 0);
+    assert!(kit.launch("2026-12").awaits_withdrawal());
+
+    kit.answer(LedgerCommand::Registered {
+        launch_id: kit.launch("2026-12").id(),
+        employee_payment_id: Uuid::now_v7(),
+        title_id: Uuid::now_v7(),
+    })
+    .await;
+    kit.answer(LedgerCommand::Rejected {
+        launch_id: kit.launch("2026-11").id(),
+        code: "not_found".to_string(),
+    })
+    .await;
+
+    assert_eq!(kit.launch("2026-12").status(), Withdrawing);
+    assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), 1);
+    assert_eq!(kit.launch("2026-11").status(), Rejected, "November stays");
+}
+
+#[tokio::test]
+async fn undoing_a_termination_keeps_a_pending_month_and_relaunches_withdrawn_ones() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.terminate("2026-11-10", &carlos, "2026-10-31").await;
+    let version = kit.world.store.employee(carlos.id()).unwrap().version();
+
+    let launched = kit
+        .update(
+            "2026-11-11",
+            UpdateEmployeeRequest {
+                terminated_on: Some(None),
+                version: Some(version),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await
+        .unwrap();
+
+    assert!(launched.is_empty());
+    assert!(!kit.launch("2026-12").awaits_withdrawal());
+    kit.register_all().await;
+    assert_eq!(
+        kit.months(),
+        pairs(&[("2026-11", Launched), ("2026-12", Launched)])
+    );
+}
+
+#[tokio::test]
+async fn removing_withdraws_every_unpaid_month_then_purge_is_allowed() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.register_all().await;
+
+    assert_eq!(
+        rule_code(kit.purge(&carlos).await),
+        "employee_has_salary_launches"
+    );
+    let canceled = kit.remove("2026-11-10", &carlos).await;
+    assert_eq!(canceled, ["2026-11", "2026-12"]);
+    let withdrawn = kit.world.store.events_of("EmployeeSalaryLaunchWithdrawn");
+    assert!(
+        withdrawn
+            .iter()
+            .all(|event| event.payload["reason"] == "removed")
+    );
+    assert_eq!(
+        rule_code(kit.purge(&carlos).await),
+        "employee_has_salary_launches",
+        "still withdrawing"
+    );
+
+    kit.answer(LedgerCommand::Canceled {
+        launch_id: kit.launch("2026-11").id(),
+    })
+    .await;
+    kit.answer(LedgerCommand::CancelRefused {
+        launch_id: kit.launch("2026-12").id(),
+        code: "title_has_settlements".to_string(),
+    })
+    .await;
+    kit.purge(&carlos).await.unwrap();
+
+    assert!(kit.world.store.launches().is_empty());
+    assert!(kit.world.store.employee(carlos.id()).is_none());
+    let purge = kit
+        .world
+        .store
+        .actions()
+        .into_iter()
+        .find(|action| action.action == "staff.employee.purge")
+        .unwrap();
+    assert_eq!(purge.after.unwrap()["salary_launches"], 2);
+}
+
+#[tokio::test]
+async fn a_late_answer_after_the_purge_is_acknowledged_with_no_write() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    let november = kit.launch("2026-11").id();
+    kit.answer(LedgerCommand::Rejected {
+        launch_id: november,
+        code: "not_found".to_string(),
+    })
+    .await;
+    kit.answer(LedgerCommand::Rejected {
+        launch_id: kit.launch("2026-12").id(),
+        code: "not_found".to_string(),
+    })
+    .await;
+    kit.purge(&carlos).await.unwrap();
+
+    assert!(
+        !kit.answer(LedgerCommand::Canceled {
+            launch_id: november
+        })
+        .await
+    );
+}
+
+#[tokio::test]
+async fn an_answer_with_another_company_writes_nothing() {
+    let kit = Kit::new();
+    kit.carlos("2026-11-04").await;
+    let november = kit.launch("2026-11");
+
+    let applied = kit
+        .answer_in(
+            Uuid::now_v7(),
+            LedgerCommand::Registered {
+                launch_id: november.id(),
+                employee_payment_id: Uuid::now_v7(),
+                title_id: Uuid::now_v7(),
+            },
+        )
+        .await;
+
+    assert!(!applied);
+    assert_eq!(kit.launch("2026-11"), november);
+}
+
+#[tokio::test]
+async fn only_the_system_records_an_answer() {
+    let kit = Kit::new();
+
+    let result = RecordSalaryAnswerUseCase::new(kit.world.store.clone(), clock("2026-11-04"))
+        .handle(
+            &kit.actor(),
+            RecordSalaryAnswerRequest {
+                command: LedgerCommand::Canceled {
+                    launch_id: Uuid::now_v7(),
+                },
+                inbox: inbox("staff.test"),
+            },
+        )
+        .await;
+
+    assert!(matches!(result, Err(UseCaseError::Forbidden("system"))));
+}
+
+#[tokio::test]
+async fn a_rejected_month_is_asked_again_daily_and_on_a_terms_change() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    for month in ["2026-11", "2026-12"] {
+        kit.answer(LedgerCommand::Rejected {
+            launch_id: kit.launch(month).id(),
+            code: "not_found".to_string(),
+        })
+        .await;
+    }
+
+    let same_day = kit.job("2026-11-04").await;
+    let next_day = kit.job("2026-11-05").await;
+    assert_eq!((same_day.retried, next_day.retried), (0, 2));
+    assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), 4);
+
+    kit.answer(LedgerCommand::Rejected {
+        launch_id: kit.launch("2026-11").id(),
+        code: "not_found".to_string(),
+    })
+    .await;
+    let version = kit.world.store.employee(carlos.id()).unwrap().version();
+    kit.update(
+        "2026-11-05",
+        UpdateEmployeeRequest {
+            salary: Some(Some(270_000)),
+            version: Some(version),
+            ..UpdateEmployeeRequest::new(carlos.id())
+        },
+    )
+    .await
+    .unwrap();
+
+    let november = kit.launch("2026-11");
+    assert_eq!(november.status(), Requested);
+    assert_eq!(november.amount(), 270_000);
+    assert_eq!(november.attempts(), 3);
+    assert_eq!(november.rejection_code(), Some("not_found"));
+    assert_eq!(
+        kit.launch("2026-12").amount(),
+        250_000,
+        "still requested, untouched"
+    );
+}
+
+#[tokio::test]
+async fn a_request_stuck_a_day_is_asked_again_with_the_same_launch() {
+    let kit = Kit::new();
+    kit.carlos("2026-11-04").await;
+    let before = kit.launch("2026-11");
+
+    let early = kit.job("2026-11-05").await;
+    let late = LaunchSalariesUseCase::new(
+        kit.world.store.clone(),
+        Arc::new(FixedClock(moment("2026-11-05") + Duration::hours(1))),
+    )
+    .handle(&Caller::system(None), LaunchSalariesRequest)
+    .await
+    .unwrap()
+    .data;
+
+    assert_eq!((early.retried, late.retried), (0, 2));
+    let after = kit.launch("2026-11");
+    assert_eq!(after.id(), before.id());
+    assert_eq!(after.amount(), before.amount());
+    assert_eq!(after.attempts(), 2);
+    let requests = kit.world.store.events_of("EmployeeSalaryLaunchRequested");
+    assert_eq!(requests.len(), 4);
+    assert_eq!(
+        requests[2].payload["launch_id"],
+        serde_json::json!(before.id())
+    );
+}
+
+#[tokio::test]
+async fn a_raise_applies_only_to_months_not_yet_launched() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.register_all().await;
+    let version = kit.world.store.employee(carlos.id()).unwrap().version();
+
+    let launched = kit
+        .update(
+            "2026-11-10",
+            UpdateEmployeeRequest {
+                salary: Some(Some(270_000)),
+                version: Some(version),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await
+        .unwrap();
+    kit.job("2026-12-01").await;
+
+    assert!(launched.is_empty());
+    assert_eq!(kit.launch("2026-11").amount(), 250_000);
+    assert_eq!(kit.launch("2026-12").amount(), 250_000);
+    assert_eq!(kit.launch("2027-01").amount(), 270_000);
+    let set: Vec<_> = kit
+        .world
+        .store
+        .actions()
+        .into_iter()
+        .filter(|action| action.action == "staff.employee.salary_set")
+        .collect();
+    assert_eq!(set.len(), 2);
+    assert_eq!(set[1].before.as_ref().unwrap()["amount"], 250_000);
+    assert_eq!(set[1].after.as_ref().unwrap()["amount"], 270_000);
+}
+
+#[tokio::test]
+async fn an_existing_employee_gets_a_salary_on_update_and_launches_from_that_month() {
+    let kit = Kit::new();
+    let maria = kit.world.maria.clone();
+
+    let launched = kit
+        .update(
+            "2026-11-04",
+            UpdateEmployeeRequest {
+                salary: Some(Some(180_000)),
+                salary_category_id: Some(Some(kit.world.salary_category)),
+                ..UpdateEmployeeRequest::new(maria.id())
+            },
+        )
+        .await
+        .unwrap();
+    let without_category = kit
+        .update(
+            "2026-11-04",
+            UpdateEmployeeRequest {
+                salary: Some(Some(180_000)),
+                ..UpdateEmployeeRequest::new(kit.world.jose.id())
+            },
+        )
+        .await;
+
+    let months: Vec<String> = launched
+        .iter()
+        .map(|launch| launch.due_month().label())
+        .collect();
+    assert_eq!(months, ["2026-11", "2026-12"]);
+    assert_eq!(invalid_field(without_category), "salary_category_id");
+    assert!(
+        kit.world
+            .store
+            .employee(kit.world.antonio.id())
+            .unwrap()
+            .salary()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn the_salary_is_never_cleared_and_not_set_on_a_terminated_employee() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    let maria = kit.world.maria.clone();
+    kit.world.store.update_employee(maria.id(), |maria| {
+        maria.change_termination(Some(date("2026-10-31")))
+    });
+
+    let cleared = kit
+        .update(
+            "2026-11-05",
+            UpdateEmployeeRequest {
+                salary: Some(None),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await;
+    let terminated = kit
+        .update(
+            "2026-11-05",
+            UpdateEmployeeRequest {
+                salary: Some(Some(100_000)),
+                salary_category_id: Some(Some(kit.world.salary_category)),
+                ..UpdateEmployeeRequest::new(maria.id())
+            },
+        )
+        .await;
+    let diarista = kit
+        .update(
+            "2026-11-05",
+            UpdateEmployeeRequest {
+                pay_day: Some(Some(10)),
+                ..UpdateEmployeeRequest::new(kit.world.antonio.id())
+            },
+        )
+        .await;
+
+    let message = |result: Result<Vec<SalaryLaunch>, UseCaseError>| match result {
+        Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid { field, message })) => {
+            (field, message)
+        }
+        other => panic!("expected invalid, got {other:?}"),
+    };
+    assert_eq!(message(cleared), ("salary", STOP_MESSAGE.to_string()));
+    assert_eq!(
+        message(terminated),
+        ("salary", TERMINATED_MESSAGE.to_string())
+    );
+    assert_eq!(invalid_field(diarista), "pay_day");
+}
+
+#[tokio::test]
+async fn a_salary_change_needs_employee_payment_read_and_create_and_an_expense_category() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    let usecase = kit.update_usecase("2026-11-05");
+    let change = || UpdateEmployeeRequest {
+        salary: Some(Some(300_000)),
+        ..UpdateEmployeeRequest::new(carlos.id())
+    };
+
+    for granted in [
+        &["employee:update"][..],
+        &["employee:update", "employee_payment:read"][..],
+    ] {
+        assert!(matches!(
+            usecase
+                .handle(&member(kit.world.company_id, granted), change())
+                .await,
+            Err(UseCaseError::Forbidden(_))
+        ));
+    }
+    let income = usecase
+        .handle(
+            &kit.actor(),
+            UpdateEmployeeRequest {
+                salary_category_id: Some(Some(kit.world.income_category)),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await;
+    assert_eq!(rule_code(income), "category_kind_mismatch");
+    assert!(
+        usecase
+            .handle(
+                &member(
+                    kit.world.company_id,
+                    &[
+                        "employee:update",
+                        "employee_payment:read",
+                        "employee_payment:create"
+                    ],
+                ),
+                change(),
+            )
+            .await
+            .is_ok()
+    );
+    let others = usecase
+        .handle(
+            &member(kit.world.company_id, &["employee:update"]),
+            UpdateEmployeeRequest {
+                job_title: Some("Encarregado".to_string()),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!others.labels.salary_visible(), "the salary stays hidden");
+}
+
+#[tokio::test]
+async fn terminating_and_removing_need_no_finance_permission() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.register_all().await;
+
+    let response = TerminateEmployeeUseCase::new(
+        kit.world.store.clone(),
+        kit.world.store.clone(),
+        Arc::new(kit.world.partners()),
+        Arc::new(kit.world.memberships()),
+        kit.world.salary_ports_at(clock("2026-11-10")),
+    )
+    .handle(
+        &member(kit.world.company_id, &["employee:update"]),
+        TerminateEmployeeRequest {
+            id: carlos.id(),
+            terminated_on: Some(date("2026-10-31")),
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(response.withdrawn_months.len(), 1);
+    assert!(!response.labels.salary_visible());
+    assert_eq!(kit.launch("2026-12").status(), Withdrawing);
+}
+
+#[tokio::test]
+async fn a_pj_hired_in_november_starts_with_december_and_january_on_his_day() {
+    let kit = Kit::new();
+
+    kit.register(
+        "2026-11-04",
+        RegisterEmployeeRequest {
+            kind: Some("contractor".to_string()),
+            pay_day: Some(28),
+            salary: Some(400_000),
+            ..kit.registered(0, "2026-11-01")
+        },
+    )
+    .await;
+
+    let dates: Vec<NaiveDate> = kit
+        .world
+        .store
+        .launches()
+        .iter()
+        .map(SalaryLaunch::due_on)
+        .collect();
+    assert_eq!(dates, [date("2026-12-28"), date("2027-01-28")]);
+}
+
+#[tokio::test]
+async fn the_job_skips_removed_diarista_and_salaryless_employees() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.remove("2026-11-05", &carlos).await;
+
+    let run = kit.job("2026-12-01").await;
+
+    assert_eq!((run.employees, run.launched), (0, 0));
+}
+
+#[tokio::test]
+async fn the_launched_months_come_newest_first_with_what_finance_holds() {
+    use super::launches::{ListSalaryLaunchesRequest, ListSalaryLaunchesUseCase};
+    use crate::application::ports::finance_directory::DirectorySalaryPayment;
+
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    let november = kit.launch("2026-11");
+    let (payment, title) = (Uuid::now_v7(), Uuid::now_v7());
+    kit.answer(LedgerCommand::Registered {
+        launch_id: november.id(),
+        employee_payment_id: payment,
+        title_id: title,
+    })
+    .await;
+    kit.answer(LedgerCommand::Rejected {
+        launch_id: kit.launch("2026-12").id(),
+        code: "category_kind_mismatch".to_string(),
+    })
+    .await;
+    let finance = kit.world.finance().payment(
+        kit.world.company_id,
+        november.id(),
+        DirectorySalaryPayment {
+            employee_payment_id: payment,
+            payment_status: "registered".to_string(),
+            title_id: Some(title),
+            title_status: Some("open".to_string()),
+            open_amount: Some(250_000),
+            title_next_due_on: Some(date("2026-11-07")),
+            title_overdue: Some(false),
+        },
+    );
+    let usecase = ListSalaryLaunchesUseCase::new(
+        kit.world.store.clone(),
+        kit.world.store.clone(),
+        Arc::new(finance),
+    );
+    let request = || ListSalaryLaunchesRequest {
+        employee_id: carlos.id(),
+        page: None,
+        per_page: None,
+    };
+
+    let found = usecase.handle(&kit.actor(), request()).await.unwrap();
+    let reader = usecase
+        .handle(&member(kit.world.company_id, &["employee:read"]), request())
+        .await;
+    let elsewhere = usecase.handle(&owner(Uuid::now_v7()), request()).await;
+
+    let months: Vec<String> = found
+        .data
+        .iter()
+        .map(|launch| launch.due_month().label())
+        .collect();
+    assert_eq!(months, ["2026-12", "2026-11"]);
+    assert_eq!(found.meta.total, 2);
+    assert_eq!(found.payments[&november.id()].open_amount, Some(250_000));
+    assert_eq!(
+        found.data[0].rejection_code(),
+        Some("category_kind_mismatch")
+    );
+    assert!(super::launches::failure_message("category_kind_mismatch").contains("despesa"));
+    assert!(matches!(
+        reader,
+        Err(UseCaseError::Forbidden("employee_payment:read"))
+    ));
+    assert!(matches!(elsewhere, Err(UseCaseError::NotFound("employee"))));
+}

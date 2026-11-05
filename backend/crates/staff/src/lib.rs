@@ -6,12 +6,18 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::company_directory::{CompanyDirectory, DirectoryCompany};
+pub use application::ports::finance_directory::{
+    DirectoryCategory, DirectoryCategoryKind, DirectorySalaryPayment, FinanceDirectory,
+};
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
+pub use application::usecases::salary::access::FINANCE_PERMISSIONS;
+pub use application::usecases::salary::run::LaunchRunCounts;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::find_employee_partner_ids;
 pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, router};
+pub use infra::http::{ApiDoc, router, router_with_finance};
+pub use infra::jobs::launch_salaries;
 
 pub const PERMISSIONS: &[&str] = &[
     "employee:create",
@@ -115,6 +121,193 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_salary_migration_goes_down_and_up_and_refuses_to_lose_a_pj(pool: PgPool) {
+        let migrator = sqlx::migrate!();
+        migrator.run(&pool).await.unwrap();
+        migrator.undo(&pool, 20261017220000).await.unwrap();
+        let gone: Option<String> =
+            sqlx::query_scalar("SELECT to_regclass('staff.salary_launches')::text")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(gone, None);
+        assert_eq!(
+            refused_by(employee(Uuid::now_v7(), None, "contractor", None), &pool).await,
+            "employees_kind_check"
+        );
+
+        migrator.run(&pool).await.unwrap();
+        assert_eq!(
+            refused_by(employee(Uuid::now_v7(), None, "contractor", None), &pool).await,
+            "accepted"
+        );
+        let down = migrator.undo(&pool, 20261017220000).await;
+        assert!(down.is_err(), "a PJ blocks the down migration");
+        let still: Option<String> =
+            sqlx::query_scalar("SELECT to_regclass('staff.salary_launches')::text")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(still.as_deref(), Some("staff.salary_launches"));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_salary_tables_refuse_what_the_entities_refuse(pool: PgPool) {
+        migrate(&pool).await.unwrap();
+        employee(Uuid::now_v7(), None, "registered", None)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let employee_id: Uuid = sqlx::query_scalar("SELECT id FROM staff.employees")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let salary =
+            |amount: i64, rule: &'static str, pay_day: Option<i16>, starts: &'static str| {
+                sqlx::query(
+                    "INSERT INTO staff.employee_salaries
+                   (employee_id, company_id, amount, due_rule, pay_day, category_id, starts_month,
+                    updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7::date, now())",
+                )
+                .bind(employee_id)
+                .bind(Uuid::nil())
+                .bind(amount)
+                .bind(rule)
+                .bind(pay_day)
+                .bind(Uuid::now_v7())
+                .bind(starts)
+            };
+        let cases = [
+            (
+                salary(0, "fifth_business_day", None, "2026-11-01"),
+                "employee_salaries_amount_check",
+            ),
+            (
+                salary(10_000_000_000_001, "fifth_business_day", None, "2026-11-01"),
+                "employee_salaries_amount_check",
+            ),
+            (
+                salary(1, "last_day", None, "2026-11-01"),
+                "employee_salaries_due_rule_check",
+            ),
+            (
+                salary(1, "fixed_day", Some(29), "2026-11-01"),
+                "employee_salaries_pay_day_range_check",
+            ),
+            (
+                salary(1, "fixed_day", None, "2026-11-01"),
+                "employee_salaries_pay_day_check",
+            ),
+            (
+                salary(1, "fifth_business_day", Some(5), "2026-11-01"),
+                "employee_salaries_pay_day_check",
+            ),
+            (
+                salary(1, "fifth_business_day", None, "2026-11-02"),
+                "employee_salaries_starts_month_check",
+            ),
+            (
+                salary(1, "fifth_business_day", None, "2026-11-01"),
+                "accepted",
+            ),
+            (
+                salary(1, "fifth_business_day", None, "2026-11-01"),
+                "employee_salaries_pkey",
+            ),
+        ];
+        for (statement, expected) in cases {
+            assert_eq!(refused_by(statement, &pool).await, expected);
+        }
+
+        let launch = |due_month: &'static str,
+                      due_on: &'static str,
+                      status: &'static str,
+                      code: Option<&'static str>,
+                      payment: bool,
+                      title: bool| {
+            sqlx::query(
+                "INSERT INTO staff.salary_launches
+                   (id, company_id, employee_id, due_month, reference_month, amount, due_on,
+                    category_id, status, rejection_code, employee_payment_id, title_id,
+                    last_requested_at, version, created_at)
+                 VALUES ($1, $2, $3, $4::date, '2026-10-01', 1, $5::date, $6, $7, $8, $9, $10,
+                         now(), 1, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(Uuid::nil())
+            .bind(employee_id)
+            .bind(due_month)
+            .bind(due_on)
+            .bind(Uuid::now_v7())
+            .bind(status)
+            .bind(code)
+            .bind(payment.then(Uuid::now_v7))
+            .bind(title.then(Uuid::now_v7))
+        };
+        let cases = [
+            (
+                launch("2026-11-01", "2026-12-05", "requested", None, false, false),
+                "salary_launches_due_month_check",
+            ),
+            (
+                launch("2026-11-01", "2026-11-07", "paid", None, false, false),
+                "salary_launches_status_check",
+            ),
+            (
+                launch("2026-11-01", "2026-11-07", "rejected", None, false, false),
+                "salary_launches_rejection_check",
+            ),
+            (
+                launch("2026-11-01", "2026-11-07", "launched", None, false, false),
+                "salary_launches_payment_check",
+            ),
+            (
+                launch("2026-11-01", "2026-11-07", "requested", None, true, false),
+                "salary_launches_title_check",
+            ),
+            (
+                launch(
+                    "2026-11-01",
+                    "2026-11-07",
+                    "withdrawn",
+                    Some("not_found"),
+                    false,
+                    false,
+                ),
+                "accepted",
+            ),
+            (
+                launch("2026-11-01", "2026-11-07", "withdrawn", None, true, true),
+                "accepted",
+            ),
+            (
+                launch("2026-11-01", "2026-11-07", "launched", None, true, true),
+                "accepted",
+            ),
+            (
+                launch("2026-11-01", "2026-11-07", "requested", None, false, false),
+                "salary_launches_month_key",
+            ),
+            (
+                launch("2026-12-01", "2026-12-05", "requested", None, false, false),
+                "accepted",
+            ),
+        ];
+        for (statement, expected) in cases {
+            assert_eq!(refused_by(statement, &pool).await, expected);
+        }
+    }
+
+    #[test]
+    fn checks_the_two_finance_permissions_of_the_salary() {
+        assert_eq!(
+            FINANCE_PERMISSIONS,
+            ["employee_payment:read", "employee_payment:create"]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_schema_refuses_what_the_entities_refuse(pool: PgPool) {
         migrate(&pool).await.unwrap();
         let partner = Uuid::now_v7();
@@ -124,6 +317,10 @@ mod tests {
             (
                 employee(Uuid::now_v7(), None, "intern", None),
                 "employees_kind_check",
+            ),
+            (
+                employee(Uuid::now_v7(), None, "contractor", None),
+                "accepted",
             ),
             (
                 employee(Uuid::now_v7(), None, "registered", Some("2025-12-31")),

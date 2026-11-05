@@ -32,6 +32,18 @@ impl CompanyDataRepository for FakeStore {
                 .iter()
                 .filter(|closing| closing.company_id() == company_id)
                 .count() as i64,
+            employee_salaries: self
+                .employees()
+                .iter()
+                .filter(|employee| {
+                    employee.company_id() == company_id && employee.salary().is_some()
+                })
+                .count() as i64,
+            salary_launches: self
+                .launches()
+                .iter()
+                .filter(|launch| launch.company_id() == company_id)
+                .count() as i64,
         })
     }
 
@@ -56,6 +68,10 @@ impl CompanyDataRepository for FakeStore {
             .lock()
             .unwrap()
             .retain(|closing| closing.company_id() != company_id);
+        self.launches
+            .lock()
+            .unwrap()
+            .retain(|launch| launch.company_id() != company_id);
         self.employees
             .lock()
             .unwrap()
@@ -91,6 +107,7 @@ impl CompanyDataRepository for FakeStore {
         for employee in self.employees.lock().unwrap().iter_mut() {
             if employee.company_id() == company_id && employee.partner_id() == partner_id {
                 employee.clear_personal_texts();
+                employee.set_salary(None);
             }
         }
         self.record(action);

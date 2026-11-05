@@ -6,15 +6,24 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    EmployeeLabels, PERSONAL_FIELDS, check_account, check_account_free, employee_exists,
-    employee_json, punch_span,
+    EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, check_account, check_account_free,
+    employee_exists, employee_json, punch_span,
 };
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
-use crate::application::usecases::{subjects, today, unique};
+use crate::application::usecases::salary::ledger::LedgerCommand;
+use crate::application::usecases::salary::{access, check_category, salary_set_action};
+use crate::application::usecases::{subjects, unique};
 use crate::enterprise::entities::employee::Employee;
+use crate::enterprise::entities::salary_launch::SalaryLaunch;
+use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::value_objects::employment_kind::EmploymentStatus;
+use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary::{
+    Field, SalaryChange, SalaryTerms, TERMINATED_MESSAGE,
+};
 
 pub struct UpdateEmployeeRequest {
     pub id: Uuid,
@@ -23,6 +32,9 @@ pub struct UpdateEmployeeRequest {
     pub notes: Option<Option<String>>,
     pub user_id: Option<Option<Uuid>>,
     pub terminated_on: Option<Option<NaiveDate>>,
+    pub salary: Field<i64>,
+    pub pay_day: Field<i64>,
+    pub salary_category_id: Field<Uuid>,
     pub version: Option<i64>,
 }
 
@@ -36,6 +48,9 @@ impl UpdateEmployeeRequest {
             notes: None,
             user_id: None,
             terminated_on: None,
+            salary: None,
+            pay_day: None,
+            salary_category_id: None,
             version: None,
         }
     }
@@ -44,6 +59,8 @@ impl UpdateEmployeeRequest {
 pub struct UpdateEmployeeResponse {
     pub data: Employee,
     pub labels: EmployeeLabels,
+    /// Months requested by this change (the first salary, or a termination undone).
+    pub launched: Vec<SalaryLaunch>,
 }
 
 pub struct UpdateEmployeeUseCase {
@@ -51,6 +68,7 @@ pub struct UpdateEmployeeUseCase {
     time_punch_repository: Arc<dyn TimePunchRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
+    salary: SalaryPorts,
 }
 
 impl UpdateEmployeeUseCase {
@@ -59,12 +77,14 @@ impl UpdateEmployeeUseCase {
         time_punch_repository: Arc<dyn TimePunchRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
         membership_directory: Arc<dyn MembershipDirectory>,
+        salary: SalaryPorts,
     ) -> Self {
         Self {
             employee_repository,
             time_punch_repository,
             partner_directory,
             membership_directory,
+            salary,
         }
     }
 
@@ -74,6 +94,16 @@ impl UpdateEmployeeUseCase {
         request: UpdateEmployeeRequest,
     ) -> Result<UpdateEmployeeResponse, UseCaseError> {
         actor.require("employee:update")?;
+        let change = SalaryChange {
+            amount: request.salary,
+            pay_day: request.pay_day,
+            category_id: request.salary_category_id,
+        };
+        if !change.is_empty() {
+            access::require_write(actor)?;
+        }
+        let now = self.salary.now();
+        let today = date_of(now);
 
         let mut employee = self
             .employee_repository
@@ -105,6 +135,25 @@ impl UpdateEmployeeUseCase {
                 actor.require("time_punch:update")?;
             }
         }
+        let before_terms = employee.salary().copied();
+        if !change.is_empty()
+            && employee.kind().has_fixed_salary()
+            && employee.status(today) == EmploymentStatus::Terminated
+        {
+            return Err(shared_kernel::DomainError::Invalid {
+                field: "salary",
+                message: TERMINATED_MESSAGE.to_string(),
+            }
+            .into());
+        }
+        employee.set_salary(SalaryTerms::apply(
+            employee.kind(),
+            before_terms.as_ref(),
+            &change,
+            false,
+            Month::of(today),
+        )?);
+        let terms_changed = employee.salary().copied() != before_terms;
         let span = punch_span(self.time_punch_repository.as_ref(), &employee).await?;
         employee.check_dates(span)?;
         let same_person = self
@@ -132,16 +181,43 @@ impl UpdateEmployeeUseCase {
             }
             _ => check_account_free(self.employee_repository.as_ref(), &employee).await?,
         }
+        if let Some(terms) = employee.salary().filter(|_| terms_changed)
+            && before_terms.is_none_or(|before| before.category_id() != terms.category_id())
+        {
+            check_category(
+                self.salary.finance.as_ref(),
+                actor.company_id(),
+                terms.category_id(),
+            )
+            .await?;
+        }
 
-        let action =
+        let mut actions = vec![
             ActionPerformed::new(actor, "staff.employee.update", "employee", employee.id())
                 .before(employee_json(&before))
                 .after(employee_json(&employee))
                 .personal_fields(PERSONAL_FIELDS)
                 .subject_ids(unique(
                     subjects(&before).into_iter().chain(subjects(&employee)),
-                ));
-        self.employee_repository.save(&employee, &action).await?;
+                )),
+        ];
+        if terms_changed {
+            actions.push(salary_set_action(actor, before_terms.as_ref(), &employee));
+        }
+        let effects = self
+            .salary
+            .ledger
+            .save(
+                &employee,
+                &actions,
+                &LedgerCommand::Reconcile {
+                    today,
+                    retry_rejected: terms_changed,
+                },
+                actor,
+                now,
+            )
+            .await?;
         employee.mark_saved();
 
         let labels = EmployeeLabels::load(
@@ -149,13 +225,16 @@ impl UpdateEmployeeUseCase {
             self.membership_directory.as_ref(),
             actor.company_id(),
             &[&employee],
-            today(),
+            today,
         )
         .await?
-        .for_actor(actor);
+        .for_actor(actor)
+        .with_salary(self.salary.finance.as_ref(), actor, &[&employee])
+        .await?;
         Ok(UpdateEmployeeResponse {
             data: employee,
             labels,
+            launched: effects.inserted,
         })
     }
 }
@@ -173,6 +252,7 @@ mod tests {
             world.store.clone(),
             Arc::new(world.partners()),
             Arc::new(world.memberships()),
+            world.salary_ports_now(),
         )
     }
 

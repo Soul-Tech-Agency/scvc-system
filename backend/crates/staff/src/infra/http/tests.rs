@@ -214,7 +214,7 @@ async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: Pg
             "/employees",
             Some(json!({
                 "partner_id": api.world.jose.partner_id(),
-                "kind": "registered",
+                "kind": "day_laborer",
                 "job_title": "Operador",
                 "admitted_on": "2026-05-05"
             })),
@@ -224,7 +224,7 @@ async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: Pg
         .owner(
             Method::POST,
             "/employees",
-            Some(json!({ "partner_id": api.world.carlos_partner, "kind": "registered" })),
+            Some(json!({ "partner_id": api.world.carlos_partner, "kind": "day_laborer" })),
         )
         .await;
 
@@ -617,7 +617,7 @@ async fn every_route_asks_for_its_own_permission(pool: PgPool) {
             "/employees".to_string(),
             Some(json!({
                 "partner_id": api.world.carlos_partner,
-                "kind": "registered",
+                "kind": "day_laborer",
                 "job_title": "Operador",
                 "admitted_on": "2026-01-05"
             })),
@@ -1004,7 +1004,7 @@ fn every_operation_has_a_unique_staff_id_and_the_company_header() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 19);
+    assert_eq!(ids.len(), 21);
 }
 
 #[test]
@@ -1085,4 +1085,214 @@ fn own_routes_adjustments_and_closings_need_a_session() {
             "{method} {path}"
         );
     }
+}
+
+async fn salary_api(pool: &PgPool) -> Api {
+    let mut api = api(pool).await;
+    api.router = router_with_finance(
+        pool.clone(),
+        Arc::new(api.world.partners()),
+        Arc::new(api.world.memberships()),
+        Arc::new(api.world.companies()),
+        Arc::new(api.world.finance()),
+    );
+    api
+}
+
+fn salaried_body(api: &Api) -> Value {
+    json!({
+        "partner_id": api.world.carlos_partner,
+        "kind": "registered",
+        "job_title": "Operador",
+        "admitted_on": "2024-03-01",
+        "salary": 250_000,
+        "salary_category_id": api.world.salary_category
+    })
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_manager_registers_a_salaried_employee_and_sees_his_launched_months(pool: PgPool) {
+    let api = salary_api(&pool).await;
+
+    let (status, created) = api
+        .owner(Method::POST, "/employees", Some(salaried_body(&api)))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let data = &created["data"];
+    assert_eq!(data["salary"], 250_000);
+    assert_eq!(data["salary_due_rule"], "fifth_business_day");
+    assert_eq!(data["pay_day"], Value::Null);
+    assert_eq!(data["salary_category_name"], "Salários");
+    let months = data["launched_months"].as_array().unwrap();
+    assert_eq!(months.len(), 2);
+    assert_eq!(months[0]["status"], "pending");
+    let id = data["id"].as_str().unwrap();
+
+    let (_, launches) = api
+        .owner(
+            Method::GET,
+            &format!("/employees/{id}/salary-launches"),
+            None,
+        )
+        .await;
+    let (_, reader) = api
+        .call(
+            As::Member(&["employee:read"]),
+            Method::GET,
+            &format!("/employees/{id}"),
+            None,
+        )
+        .await;
+    let (forbidden, _) = api
+        .call(
+            As::Member(&["employee:read"]),
+            Method::GET,
+            &format!("/employees/{id}/salary-launches"),
+            None,
+        )
+        .await;
+    let (elsewhere, _) = api
+        .call(
+            As::Stranger,
+            Method::GET,
+            &format!("/employees/{id}/salary-launches"),
+            None,
+        )
+        .await;
+
+    let rows = launches["data"].as_array().unwrap();
+    assert_eq!(launches["meta"]["total"], 2);
+    assert!(
+        rows[0]["due_month"].as_str() > rows[1]["due_month"].as_str(),
+        "newest first"
+    );
+    assert_eq!(rows[0]["status"], "pending");
+    assert_eq!(rows[0]["amount"], 250_000);
+    assert_eq!(rows[0]["failure_code"], Value::Null);
+    assert_eq!(reader["data"]["salary"], Value::Null);
+    assert_eq!(reader["data"]["salary_category_id"], Value::Null);
+    assert_eq!(forbidden, StatusCode::FORBIDDEN);
+    assert_eq!(elsewhere, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_salaried_kind_or_field_needs_employee_payment_read_and_create(pool: PgPool) {
+    let api = salary_api(&pool).await;
+    let jose = api.world.jose.id();
+
+    let (register, _) = api
+        .call(
+            As::Member(&["employee:create", "employee_payment:read"]),
+            Method::POST,
+            "/employees",
+            Some(salaried_body(&api)),
+        )
+        .await;
+    let (patch, _) = api
+        .call(
+            As::Member(&["employee:update", "employee_payment:read"]),
+            Method::PATCH,
+            &format!("/employees/{jose}"),
+            Some(json!({ "salary": 100_000 })),
+        )
+        .await;
+    let (allowed, answer) = api
+        .call(
+            As::Member(&[
+                "employee:create",
+                "employee_payment:read",
+                "employee_payment:create",
+            ]),
+            Method::POST,
+            "/employees",
+            Some(salaried_body(&api)),
+        )
+        .await;
+    let (missing, invalid) = api
+        .owner(
+            Method::POST,
+            "/employees",
+            Some(json!({
+                "partner_id": api.world.carlos_partner,
+                "kind": "contractor",
+                "job_title": "Manutenção",
+                "admitted_on": "2026-11-01",
+                "salary": 400_000,
+                "salary_category_id": api.world.salary_category
+            })),
+        )
+        .await;
+
+    assert_eq!(register, StatusCode::FORBIDDEN);
+    assert_eq!(patch, StatusCode::FORBIDDEN);
+    assert_eq!(allowed, StatusCode::CREATED, "{answer}");
+    assert_eq!(missing, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(invalid["error"]["field"], "pay_day");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_preview_shows_the_months_without_saving(pool: PgPool) {
+    let api = salary_api(&pool).await;
+
+    let (status, preview) = api
+        .owner(
+            Method::GET,
+            "/employees/salary-preview?kind=contractor&pay_day=10&admitted_on=2020-01-01",
+            None,
+        )
+        .await;
+    let (diarista, nothing) = api
+        .owner(
+            Method::GET,
+            "/employees/salary-preview?kind=day_laborer&admitted_on=2020-01-01",
+            None,
+        )
+        .await;
+    let (forbidden, _) = api
+        .call(
+            As::Member(&["employee:create"]),
+            Method::GET,
+            "/employees/salary-preview?kind=registered&admitted_on=2020-01-01",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let months = preview["data"]["months"].as_array().unwrap();
+    assert_eq!(months.len(), 2);
+    assert!(months[0]["due_on"].as_str().unwrap().ends_with("-10"));
+    assert!(months[0]["overdue"].is_boolean());
+    assert!(preview["data"]["today"].is_string());
+    assert_eq!(diarista, StatusCode::OK);
+    assert_eq!(nothing["data"]["months"], json!([]));
+    assert_eq!(forbidden, StatusCode::FORBIDDEN);
+    let launched: i64 = sqlx::query_scalar("SELECT count(*) FROM staff.salary_launches")
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+    assert_eq!(launched, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn terminating_answers_the_canceled_months(pool: PgPool) {
+    let api = salary_api(&pool).await;
+    let (_, created) = api
+        .owner(Method::POST, "/employees", Some(salaried_body(&api)))
+        .await;
+    let id = created["data"]["id"].as_str().unwrap();
+    let last_day = Month::of(days_ago(0)).previous().last_day();
+
+    let (status, terminated) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{id}/terminate"),
+            Some(json!({ "terminated_on": last_day })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{terminated}");
+    assert_eq!(
+        terminated["data"]["canceled_months"],
+        json!([Month::of(days_ago(0)).next().label()])
+    );
 }

@@ -5,13 +5,16 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{EmployeeLabels, PERSONAL_FIELDS, employee_json, punch_span};
+use super::{EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, employee_json, punch_span};
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
-use crate::application::usecases::{subjects, today};
+use crate::application::usecases::salary::ledger::LedgerCommand;
+use crate::application::usecases::subjects;
 use crate::enterprise::entities::employee::Employee;
+use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::value_objects::month::Month;
 
 pub struct TerminateEmployeeRequest {
     pub id: Uuid,
@@ -21,6 +24,8 @@ pub struct TerminateEmployeeRequest {
 pub struct TerminateEmployeeResponse {
     pub data: Employee,
     pub labels: EmployeeLabels,
+    /// Months whose withdrawal started (the API's `canceled_months`).
+    pub withdrawn_months: Vec<Month>,
 }
 
 pub struct TerminateEmployeeUseCase {
@@ -28,6 +33,7 @@ pub struct TerminateEmployeeUseCase {
     time_punch_repository: Arc<dyn TimePunchRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
+    salary: SalaryPorts,
 }
 
 impl TerminateEmployeeUseCase {
@@ -36,12 +42,14 @@ impl TerminateEmployeeUseCase {
         time_punch_repository: Arc<dyn TimePunchRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
         membership_directory: Arc<dyn MembershipDirectory>,
+        salary: SalaryPorts,
     ) -> Self {
         Self {
             employee_repository,
             time_punch_repository,
             partner_directory,
             membership_directory,
+            salary,
         }
     }
 
@@ -72,7 +80,22 @@ impl TerminateEmployeeUseCase {
                 .after(employee_json(&employee))
                 .personal_fields(PERSONAL_FIELDS)
                 .subject_ids(subjects(&employee));
-        self.employee_repository.save(&employee, &action).await?;
+        let now = self.salary.now();
+        let today = date_of(now);
+        let effects = self
+            .salary
+            .ledger
+            .save(
+                &employee,
+                &[action],
+                &LedgerCommand::Reconcile {
+                    today,
+                    retry_rejected: false,
+                },
+                actor,
+                now,
+            )
+            .await?;
         employee.mark_saved();
 
         let labels = EmployeeLabels::load(
@@ -80,13 +103,16 @@ impl TerminateEmployeeUseCase {
             self.membership_directory.as_ref(),
             actor.company_id(),
             &[&employee],
-            today(),
+            today,
         )
         .await?
-        .for_actor(actor);
+        .for_actor(actor)
+        .with_salary(self.salary.finance.as_ref(), actor, &[&employee])
+        .await?;
         Ok(TerminateEmployeeResponse {
             data: employee,
             labels,
+            withdrawn_months: effects.withdrawn_months,
         })
     }
 }
@@ -105,6 +131,7 @@ mod tests {
             world.store.clone(),
             Arc::new(world.partners()),
             Arc::new(world.memberships()),
+            world.salary_ports_now(),
         )
     }
 

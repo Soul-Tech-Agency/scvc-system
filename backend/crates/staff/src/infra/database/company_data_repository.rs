@@ -22,17 +22,22 @@ impl PgCompanyDataRepository {
 #[async_trait]
 impl CompanyDataRepository for PgCompanyDataRepository {
     async fn count(&self, company_id: Uuid) -> Result<CompanyDataCounts, RepositoryError> {
-        let (employees, time_punches, time_punch_adjustments, time_sheet_closings): (
-            i64,
-            i64,
-            i64,
-            i64,
-        ) = sqlx::query_as(
+        #[allow(clippy::type_complexity)]
+        let (
+            employees,
+            time_punches,
+            time_punch_adjustments,
+            time_sheet_closings,
+            employee_salaries,
+            salary_launches,
+        ): (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM staff.employees WHERE company_id = $1),
                (SELECT count(*) FROM staff.time_punches WHERE company_id = $1),
                (SELECT count(*) FROM staff.time_punch_adjustments WHERE company_id = $1),
-               (SELECT count(*) FROM staff.time_sheet_closings WHERE company_id = $1)",
+               (SELECT count(*) FROM staff.time_sheet_closings WHERE company_id = $1),
+               (SELECT count(*) FROM staff.employee_salaries WHERE company_id = $1),
+               (SELECT count(*) FROM staff.salary_launches WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -42,6 +47,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             time_punches,
             time_punch_adjustments,
             time_sheet_closings,
+            employee_salaries,
+            salary_launches,
         })
     }
 
@@ -59,6 +66,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             "DELETE FROM staff.time_punch_adjustments WHERE company_id = $1",
             "DELETE FROM staff.time_punches WHERE company_id = $1",
             "DELETE FROM staff.time_sheet_closings WHERE company_id = $1",
+            "DELETE FROM staff.salary_launches WHERE company_id = $1",
+            "DELETE FROM staff.employee_salaries WHERE company_id = $1",
             "DELETE FROM staff.employees WHERE company_id = $1",
         ] {
             sqlx::query(statement)
@@ -96,6 +105,18 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         if !inbox::record(&mut tx, INBOX, entry).await? {
             return Ok(false);
         }
+        // The terms go (nothing more is launched); the ledger stays as history, as
+        // finance keeps the titles (ADR 0015, Decision 6).
+        sqlx::query(
+            "DELETE FROM staff.employee_salaries s
+             USING staff.employees e
+             WHERE s.employee_id = e.id AND s.company_id = e.company_id
+               AND e.company_id = $1 AND e.partner_id = $2",
+        )
+        .bind(company_id)
+        .bind(partner_id)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query(
             "UPDATE staff.employees SET job_title = '', notes = NULL
              WHERE company_id = $1 AND partner_id = $2",

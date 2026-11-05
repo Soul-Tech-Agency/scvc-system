@@ -1,6 +1,6 @@
 # staff: employees
 
-An employee is a person who works for the company: registered (CLT) or a diarista, a day laborer paid per day worked. His personal data (name, CPF, phone, address, payment accounts) lives in `party`, as a partner of type `Employee`; this module keeps his employment: kind, function, admission, termination, and the account he logs in with on his phone. The access itself is a `party` member (see Member in `crates/party/docs/companies-and-members.md`): the employee signs up on his phone (an e-mail is optional), and a manager adds him as a member and links the account here.
+An employee is a person who works for the company: registered (CLT), PJ (a contractor paid through his company, who may have a CNPJ), or a diarista, a day laborer paid per day worked. His personal data (name, CPF, phone, address, payment accounts) lives in `party`, as a partner of type `Employee`; this module keeps his employment: kind, function, admission, termination, and the account he logs in with on his phone. The access itself is a `party` member (see Member in `crates/party/docs/companies-and-members.md`): the employee signs up on his phone (an e-mail is optional), and a manager adds him as a member and links the account here.
 
 ## Entities
 
@@ -11,7 +11,8 @@ An employee is a person who works for the company: registered (CLT) or a diarist
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | partner_id | `Uuid` | a partner of the company, not removed, with the type `Employee` (`PartnerDirectory`); without the type, `DomainError::Rule` with code `partner_not_employee`; never changes |
-| kind | `EmploymentKind` | required: `Registered` or `DayLaborer`; never changes (see Diaristas) |
+| kind | `EmploymentKind` | required: `Registered`, `Contractor` (PJ) or `DayLaborer`; never changes (see Diaristas) |
+| salary | `Option<SalaryTerms>` | required for `Registered` and `Contractor` on register, refused for `DayLaborer`; optional on employees registered before it existed (AC-26); see `docs/salary.md` |
 | user_id | `Option<Uuid>` | the linked account; when set by a request, the user must be a member of the company then (`MembershipDirectory`; `DomainError::Rule` with code `not_a_member`); `None` for an employee without access; setting, changing, or clearing it (in `register` or `update`) also needs `time_punch:update`, because the linked account acts as the employee himself on his punches: without it, 403 `forbidden`, even for the caller's own account |
 | job_title | `String` | required (Função, e.g., "Operador de secador"); see Text fields in `CLAUDE.md` |
 | admitted_on | `NaiveDate` | required (for a diarista, the first day he worked, shown as "Início"); not after the date of his first valid punch |
@@ -42,7 +43,8 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 
 ### Value objects
 
-- `EmploymentKind`: `Registered` ("Registrado") or `DayLaborer` ("Diarista"). Stored as `registered` / `day_laborer`.
+- `EmploymentKind`: `Registered` ("Registrado"), `Contractor` ("PJ") or `DayLaborer` ("Diarista"). Stored as `registered` / `contractor` / `day_laborer`. Old code can't read `contractor`: roll forward only, single replica during the rollout (ADR 0015, E1-L7).
+- `SalaryTerms`, `SalaryDueRule`: see `docs/salary.md`.
 
 ## Terminating
 
@@ -57,13 +59,14 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `employee:create` | see Employee; `kind` required (the screen proposes `Registrado`); `user_id` optional, and needs `time_punch:update` too |
+| register | owner or `employee:create` | see Employee; `kind` required (the screen proposes `Registrado`); `user_id` optional, and needs `time_punch:update` too; a `Registrado` or `PJ` also needs `employee_payment:read` + `employee_payment:create` and the salary (`docs/salary.md`) |
 | get / list | owner or `employee:read` | `list` filters: `status` (`active`, the default, `terminated`, or `all`), `kind`, and `partner_id`; ordered by `admitted_on DESC, id DESC` |
 | get_own | the employee himself | `GetOwnEmployeeUseCase`: the current employee linked to the caller in the active company; 404 `not_found` when there is none |
 | update | owner or `employee:update` | not `kind` (an unknown field, 400 `bad_request`); `job_title`, `admitted_on`, `notes`, `user_id` (link another account, or `null` to unlink; a change needs `time_punch:update` too), and `terminated_on: null` (undo a termination); see Employee |
-| terminate | owner or `employee:update` | `TerminateEmployeeUseCase`: sets `terminated_on`; see Terminating |
-| remove | owner or `employee:delete` | only while he has no punch (`DomainError::Rule` with code `employee_has_records`); for an employee registered by mistake; one who left is terminated, not removed |
-| purge | owner only | same rule as `remove`; also works on a removed employee |
+| terminate | owner or `employee:update` | `TerminateEmployeeUseCase`: sets `terminated_on`; see Terminating; withdraws the salary months after the one that pays the termination month |
+| remove | owner or `employee:delete` | only while he has no punch (`DomainError::Rule` with code `employee_has_records`); for an employee registered by mistake; one who left is terminated, not removed; withdraws every unpaid salary month |
+| purge | owner only | same rule as `remove`; also works on a removed employee; refused while a salary month is pending, launched or being canceled (`employee_has_salary_launches`: remove him first) |
+| salary preview, salary launches | see `docs/salary.md` | |
 
 ## Routes
 
@@ -82,6 +85,9 @@ The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `PO
 | `employee_account_in_use` | 409 | Esta conta já está ligada a outro funcionário. | linking an account linked to another employee without `terminated_on` |
 | `not_a_member` | 422 | Esta conta não é membro da companhia. | linking an account that isn't a member of the company |
 | `employee_has_records` | 422 | O funcionário já tem marcações de ponto. Use Desligar. | `remove` or `purge` of an employee with punches |
+| `employee_has_salary_launches` | 422 | Remova o funcionário antes: isso cancela os salários lançados ainda não pagos. | `purge` while a salary month is `requested`, `launched` or `withdrawing` |
+| `category_kind_mismatch` | 422 | Escolha uma categoria de despesa. | a salary category of kind `income` |
+| `invalid` (`salary`, `pay_day`, `salary_category_id`) | 422 | see `docs/salary.md` | the salary fields |
 | `invalid` (`terminated_on`) | 422 | O desligamento não pode ser antes da admissão nem da última marcação de ponto. | `terminate` or `update` with such a date |
 | `invalid` (`terminated_on`) | 422 | O desligamento não pode passar da admissão do vínculo seguinte desta pessoa. | `terminate` or `update` that would overlap the partner's next record (see No overlap in Employee) |
 | `invalid` (`admitted_on`) | 422 | A admissão não pode ser depois da primeira marcação de ponto. | `update` with such a date |
@@ -91,10 +97,12 @@ A partner of another company or removed, or a user id that is no account, answer
 
 ## Audit
 
-`staff.employee.register`, `.update`, `.terminate`, `.remove`, and `.purge`, with `/job_title` and `/notes` as personal fields, and the partner and the linked user (before and after, when it changes) in `subject_ids`.
+`staff.employee.register`, `.update`, `.terminate`, `.remove`, and `.purge`, with `/job_title` and `/notes` as personal fields, and the partner and the linked user (before and after, when it changes) in `subject_ids`. They never carry the salary: it has its own records (`staff.employee.salary_set`, `.salary_launch`, `.salary_launch_cancel`, see `docs/salary.md`).
 
 ## Tables
 
 | Table | Description |
 |---|---|
+| `staff.employee_salaries` | the salary terms, one row per salaried employee (`employee_id` primary key); the terms are part of the employee's aggregate (his `version`) |
+| `staff.salary_launches` | the salary ledger, see `docs/salary.md` |
 | `staff.employees` | employees; with `version`; partial unique indexes on `(company_id, partner_id)` and on `(company_id, user_id)` among the rows with `deleted_at` and `terminated_on` `NULL` (`user_id` not `NULL` for the second); `user_id`, `terminated_on`, `notes`, and `deleted_at` are the nullable columns |

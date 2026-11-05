@@ -4,13 +4,16 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{EmployeeLabels, PERSONAL_FIELDS, employee_json};
+use super::{EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, employee_json};
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
-use crate::application::usecases::{rule, subjects, today};
+use crate::application::usecases::salary::ledger::LedgerCommand;
+use crate::application::usecases::{rule, subjects};
 use crate::enterprise::entities::employee::Employee;
+use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::value_objects::month::Month;
 
 pub const HAS_RECORDS_MESSAGE: &str = "O funcionário já tem marcações de ponto. Use Desligar.";
 
@@ -21,6 +24,8 @@ pub struct RemoveEmployeeRequest {
 pub struct RemoveEmployeeResponse {
     pub data: Employee,
     pub labels: EmployeeLabels,
+    /// Months whose withdrawal started (the API's `canceled_months`).
+    pub withdrawn_months: Vec<Month>,
 }
 
 pub struct RemoveEmployeeUseCase {
@@ -28,6 +33,7 @@ pub struct RemoveEmployeeUseCase {
     time_punch_repository: Arc<dyn TimePunchRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
+    salary: SalaryPorts,
 }
 
 impl RemoveEmployeeUseCase {
@@ -36,12 +42,14 @@ impl RemoveEmployeeUseCase {
         time_punch_repository: Arc<dyn TimePunchRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
         membership_directory: Arc<dyn MembershipDirectory>,
+        salary: SalaryPorts,
     ) -> Self {
         Self {
             employee_repository,
             time_punch_repository,
             partner_directory,
             membership_directory,
+            salary,
         }
     }
 
@@ -73,7 +81,13 @@ impl RemoveEmployeeUseCase {
                 .after(employee_json(&employee))
                 .personal_fields(PERSONAL_FIELDS)
                 .subject_ids(subjects(&employee));
-        self.employee_repository.save(&employee, &action).await?;
+        let now = self.salary.now();
+        let today = date_of(now);
+        let effects = self
+            .salary
+            .ledger
+            .save(&employee, &[action], &LedgerCommand::Remove, actor, now)
+            .await?;
         employee.mark_saved();
 
         let labels = EmployeeLabels::load(
@@ -81,13 +95,16 @@ impl RemoveEmployeeUseCase {
             self.membership_directory.as_ref(),
             actor.company_id(),
             &[&employee],
-            today(),
+            today,
         )
         .await?
-        .for_actor(actor);
+        .for_actor(actor)
+        .with_salary(self.salary.finance.as_ref(), actor, &[&employee])
+        .await?;
         Ok(RemoveEmployeeResponse {
             data: employee,
             labels,
+            withdrawn_months: effects.withdrawn_months,
         })
     }
 }
@@ -103,6 +120,7 @@ mod tests {
             world.store.clone(),
             Arc::new(world.partners()),
             Arc::new(world.memberships()),
+            world.salary_ports_now(),
         )
     }
 
@@ -233,6 +251,7 @@ mod tests {
             world.store.clone(),
             Arc::new(world.partners()),
             Arc::new(world.memberships()),
+            world.salary_ports_now(),
         )
         .handle(
             &owner(world.company_id),
@@ -243,6 +262,9 @@ mod tests {
                 job_title: Some("Serviços gerais".to_string()),
                 admitted_on: Some(world.maria.admitted_on()),
                 notes: None,
+                salary: Some(250_000),
+                pay_day: None,
+                salary_category_id: Some(world.salary_category),
             },
         )
         .await;
