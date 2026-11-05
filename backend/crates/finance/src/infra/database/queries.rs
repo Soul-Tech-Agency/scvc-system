@@ -14,6 +14,7 @@ use crate::application::queries::sale::{
 };
 use crate::application::queries::scheduled_salary::ScheduledSalaryPayment;
 use crate::application::queries::settings::SettingsSummary;
+use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 
 pub async fn find_sales(
     pool: &PgPool,
@@ -336,7 +337,7 @@ pub async fn find_title_partner_id(
 
 /// The payments created for these scheduled-salary launches (canceled ones included) with
 /// the state of their payables; installments due before `today` count as overdue.
-pub async fn find_scheduled_salary_payments(
+pub async fn find_scheduled_salary_payment_states(
     pool: &PgPool,
     company_id: Uuid,
     launch_ids: &[Uuid],
@@ -364,7 +365,7 @@ pub async fn find_scheduled_salary_payments(
          LEFT JOIN finance.titles t ON t.company_id = p.company_id
               AND t.origin = 'employee_payment' AND t.origin_id = p.id AND t.deleted_at IS NULL
          LEFT JOIN finance.installments i ON i.title_id = t.id
-         WHERE p.company_id = $1 AND p.origin_id = ANY($2)
+         WHERE p.company_id = $1 AND p.origin = 'scheduled_salary' AND p.origin_id = ANY($2)
          GROUP BY p.origin_id, p.id, p.status, t.id
          ORDER BY p.origin_id, p.id",
     )
@@ -387,13 +388,14 @@ pub async fn find_scheduled_salary_payments(
                 overdue,
             )| {
                 let title_status = match (title_id, open, total) {
-                    (Some(_), Some(0), _) => Some("settled".to_owned()),
+                    (Some(_), Some(0), _) => Some(InstallmentStatus::Settled),
                     (Some(_), Some(open), Some(total)) if open < total => {
-                        Some("partial".to_owned())
+                        Some(InstallmentStatus::Partial)
                     }
-                    (Some(_), Some(_), _) => Some("open".to_owned()),
+                    (Some(_), Some(_), _) => Some(InstallmentStatus::Open),
                     _ => None,
-                };
+                }
+                .map(|status| status.as_str().to_owned());
                 ScheduledSalaryPayment {
                     launch_id,
                     payment_id,

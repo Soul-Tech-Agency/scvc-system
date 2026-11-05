@@ -3080,9 +3080,22 @@ mod tests {
             .await
             .unwrap();
         }
-        api.dispatcher.deliver_pending().await;
+        salaried_employee(&api, &token, &company, "111.444.777-35", Some(300_000)).await;
+        for _ in 0..4 {
+            api.dispatcher.deliver_pending().await;
+        }
         let neighbor_rows = rows_of_company(&api.pool, neighbor_id).await;
         let own_rows = rows_of_company(&api.pool, company_id).await;
+        assert!(
+            own_rows
+                .iter()
+                .any(|(table, _)| table == "staff.salary_launches")
+        );
+        assert!(
+            own_rows
+                .iter()
+                .any(|(table, _)| table == "finance.employee_payments")
+        );
         assert!(own_rows.iter().any(|(table, _)| table == "party.partners"));
         assert!(
             own_rows
@@ -6715,13 +6728,6 @@ mod tests {
             for _ in 0..4 {
                 api.dispatcher.deliver_pending().await;
             }
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as(
-                "SELECT status, rejection_code FROM staff.salary_launches ORDER BY due_month",
-            )
-            .fetch_all(&api.pool)
-            .await
-            .unwrap();
-            eprintln!("salary launches after delivery: {rows:?}");
         }
 
         async fn payments(api: &Running, hired: &Hired) -> Vec<Value> {
@@ -6912,6 +6918,131 @@ mod tests {
             assert_eq!(first.failed, 0);
             assert_eq!(payments(&api, &hired).await.len(), 2);
         }
+    }
+
+    async fn salaried_employee(
+        api: &Running,
+        session: &str,
+        company: &str,
+        document: &str,
+        salary: Option<i64>,
+    ) -> String {
+        let (status, _, partner) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(session),
+                Some(company),
+                Some(json!({
+                    "name": "Funcionário do Assistente",
+                    "phone": "(14) 98888-6666",
+                    "document": document,
+                    "types": ["employee"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{partner}");
+        let mut body = json!({
+            "partner_id": partner["data"]["id"],
+            "kind": if salary.is_some() { "registered" } else { "day_laborer" },
+            "job_title": "Operador",
+            "admitted_on": "2020-01-06"
+        });
+        if let Some(salary) = salary {
+            let (status, _, category) = api
+                .call(
+                    "POST",
+                    "/categories",
+                    Some(session),
+                    Some(company),
+                    Some(json!({ "name": format!("Salários {document}"), "kind": "expense" })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{category}");
+            body["salary"] = json!(salary);
+            body["salary_category_id"] = category["data"]["id"].clone();
+        }
+        let (status, _, employee) = api
+            .call(
+                "POST",
+                "/employees",
+                Some(session),
+                Some(company),
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{employee}");
+        employee["data"]["id"].as_str().unwrap().to_string()
+    }
+
+    #[sqlx::test]
+    async fn the_full_assistant_gets_no_preview_for_a_salary_write_and_the_rest_is_unchanged(
+        pool: PgPool,
+    ) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        let with_salary =
+            salaried_employee(&api, &session, &company, "123.456.789-09", Some(300_000)).await;
+        let plain = salaried_employee(&api, &session, &company, "529.982.247-25", None).await;
+        let message = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
+
+        for item in [
+            json!({ "method": "POST", "path": "/employees", "body": {
+                "partner_id": Uuid::now_v7(), "kind": "registered", "job_title": "x",
+                "admitted_on": "2026-01-05", "salary": 300_000 } }),
+            json!({ "method": "PATCH", "path": format!("/employees/{plain}"), "body": { "pay_day": 10 } }),
+            json!({ "method": "PATCH", "path": format!("/employees/{plain}"), "body": { "salary_category_id": null } }),
+            json!({ "method": "PATCH", "path": format!("/employees/{with_salary}"), "body": { "job_title": "Chefe" } }),
+            json!({ "method": "POST", "path": format!("/employees/{with_salary}/terminate"), "body": {} }),
+            json!({ "method": "DELETE", "path": format!("/employees/{with_salary}"), "body": null }),
+        ] {
+            let (status, answer) = register_items(&api, &access, json!([item.clone()])).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{item} {answer}");
+            assert_eq!(answer["error"]["message"], message, "{item}");
+        }
+        let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.assistant_confirmations")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+        assert_eq!(stored, 0);
+
+        for item in [
+            json!({ "method": "POST", "path": "/employees", "body": {
+                "partner_id": Uuid::now_v7(), "kind": "day_laborer", "job_title": "x",
+                "admitted_on": "2026-01-05" } }),
+            json!({ "method": "PATCH", "path": format!("/employees/{plain}"), "body": { "job_title": "Chefe" } }),
+            json!({ "method": "POST", "path": format!("/employees/{plain}/terminate"), "body": {} }),
+        ] {
+            let (status, answer) = register_items(&api, &access, json!([item.clone()])).await;
+            assert_eq!(status, StatusCode::CREATED, "{item} {answer}");
+        }
+    }
+
+    async fn an_employee_write_is_refused_in_scope(pool: PgPool, scope: &str) {
+        let Connected { api, access, .. } = connect_assistant_with(pool, scope).await;
+        for body in [json!({ "salary": 1 }), json!({ "job_title": "Operador" })] {
+            let (status, _) = register_items(
+                &api,
+                &access,
+                json!([{ "method": "POST", "path": "/employees", "body": body }]),
+            )
+            .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{scope} {body}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn the_read_scope_still_reaches_no_employee_write(pool: PgPool) {
+        an_employee_write_is_refused_in_scope(pool, "read").await;
+    }
+
+    #[sqlx::test]
+    async fn the_partners_titles_scope_still_reaches_no_employee_write(pool: PgPool) {
+        an_employee_write_is_refused_in_scope(pool, "partners_titles").await;
     }
 
     async fn confirmations_stored(pool: &PgPool) -> i64 {

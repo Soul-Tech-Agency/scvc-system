@@ -151,7 +151,7 @@ pub struct EmployeePaymentListQuery {
     from_month: Option<String>,
     #[param(example = "2026-10")]
     to_month: Option<String>,
-    #[param(value_type = String, example = "scheduled_salary")]
+    #[param(value_type = Option<String>, example = "scheduled_salary")]
     origin: Option<String>,
 }
 

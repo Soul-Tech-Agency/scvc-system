@@ -17,6 +17,7 @@ const OTHER_CONNECTION_MESSAGE: &str =
 const ENABLE_MESSAGE: &str = "O assistente não pode ativar o assistente da empresa.";
 const GRANT_MESSAGE: &str =
     "O assistente não torna ninguém dono nem dá permissão para gerenciar membros.";
+const SALARY_MESSAGE: &str = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
 const BODY_MESSAGE: &str = "Esta operação não recebe corpo.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +60,7 @@ pub enum Refusal {
     EnablesTheAssistant,
     GrantsOwnerOrMembers,
     BodyNotTaken,
+    EmployeeSalary,
     NotAllowed,
     TooManyItems,
 }
@@ -72,6 +74,7 @@ impl IntoResponse for Refusal {
             Self::OtherConnection => forbidden(OTHER_CONNECTION_MESSAGE),
             Self::EnablesTheAssistant => forbidden(ENABLE_MESSAGE),
             Self::GrantsOwnerOrMembers => forbidden(GRANT_MESSAGE),
+            Self::EmployeeSalary => forbidden(SALARY_MESSAGE),
             Self::TooManyItems => error_response(
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_requests",
@@ -146,9 +149,30 @@ pub fn check_write(
         "auth_integration_key_register" | "auth_integration_key_update" if grants_members(body) => {
             return Err(Refusal::GrantsOwnerOrMembers);
         }
+        "staff_employee_register" | "staff_employee_update" if carries_salary(body) => {
+            return Err(Refusal::EmployeeSalary);
+        }
         _ => {}
     }
     Ok(())
+}
+
+/// A body that names a salary field, even with `null` (ADR 0015, Erratum 3).
+fn carries_salary(body: &Value) -> bool {
+    ["salary", "pay_day", "salary_category_id"]
+        .iter()
+        .any(|field| body.get(field).is_some())
+}
+
+/// The employee a staff write targets, for the operations the salary gate checks against the
+/// employee's terms (update, terminate, remove).
+pub fn employee_of_salary_target(operation: &Operation, parameters: &Parameters) -> Option<Uuid> {
+    matches!(
+        operation.id.as_str(),
+        "staff_employee_update" | "staff_employee_terminate" | "staff_employee_remove"
+    )
+    .then(|| parameters.get("id").and_then(|id| Uuid::parse_str(id).ok()))
+    .flatten()
 }
 
 fn grants_owner(body: &Value) -> bool {
@@ -423,5 +447,44 @@ mod tests {
             );
             assert!(write(id, &json!({ "name": "k", "permissions": ["ticket:read"] })).is_ok());
         }
+    }
+
+    #[test]
+    fn a_salary_field_in_an_employee_body_is_refused_even_when_null() {
+        for id in ["staff_employee_register", "staff_employee_update"] {
+            for body in [
+                json!({ "salary": 300000 }),
+                json!({ "pay_day": 10 }),
+                json!({ "salary_category_id": null }),
+                json!({ "job_title": "Operador", "salary": null }),
+            ] {
+                assert_eq!(
+                    write(id, &body),
+                    Err(Refusal::EmployeeSalary),
+                    "{id} {body}"
+                );
+            }
+            assert!(
+                write(id, &json!({ "job_title": "Operador" })).is_ok(),
+                "{id}"
+            );
+        }
+        assert!(write("staff_employee_terminate", &json!({ "salary": 1 })).is_ok());
+    }
+
+    #[test]
+    fn the_salary_gate_looks_up_the_employee_of_update_terminate_and_remove() {
+        let id = Uuid::now_v7();
+        let parameters = Parameters::from([("id".to_string(), id.to_string())]);
+        for operation_id in [
+            "staff_employee_update",
+            "staff_employee_terminate",
+            "staff_employee_remove",
+        ] {
+            let operation = operation(operation_id, Class::Write, true);
+            assert_eq!(employee_of_salary_target(&operation, &parameters), Some(id));
+        }
+        let register = operation("staff_employee_register", Class::Write, true);
+        assert_eq!(employee_of_salary_target(&register, &parameters), None);
     }
 }

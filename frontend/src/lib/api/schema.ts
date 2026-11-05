@@ -17968,7 +17968,7 @@ export interface operations {
     };
     finance_employee_payment_list: {
         parameters: {
-            query: {
+            query?: {
                 /** @example 1 */
                 page?: number;
                 /** @example 20 */
@@ -17983,7 +17983,7 @@ export interface operations {
                 /** @example 2026-10 */
                 to_month?: string;
                 /** @example scheduled_salary */
-                origin: string;
+                origin?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */

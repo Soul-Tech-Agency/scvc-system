@@ -108,6 +108,27 @@ fn json_of(bytes: &[u8]) -> Option<Value> {
     serde_json::from_slice(bytes).ok()
 }
 
+async fn salary_terms_refused(
+    pool: &PgPool,
+    operations: &Operations,
+    actor: &Actor,
+    method: &str,
+    path: &str,
+) -> Result<bool, RepositoryError> {
+    let route = path.split_once('?').map_or(path, |(route, _)| route);
+    let Some((operation, parameters)) = operations.of_path(method, route) else {
+        return Ok(false);
+    };
+    let Some(employee) = assistant_gate::employee_of_salary_target(&operation, &parameters) else {
+        return Ok(false);
+    };
+    Ok(
+        !staff::find_employee_salary_flags(pool, actor.company_id(), &[employee])
+            .await?
+            .is_empty(),
+    )
+}
+
 fn check_items(
     operations: &Operations,
     actor: &Actor,
@@ -148,6 +169,16 @@ async fn register(
     };
     if let Err(refusal) = check_items(&gate.operations, actor, call.scope, connection_id, &body) {
         return refusal.into_response();
+    }
+    for item in body["items"].as_array().into_iter().flatten() {
+        let (Some(method), Some(path)) = (item["method"].as_str(), item["path"].as_str()) else {
+            continue;
+        };
+        match salary_terms_refused(&gate.pool, &gate.operations, actor, method, path).await {
+            Ok(false) => {}
+            Ok(true) => return Refusal::EmployeeSalary.into_response(),
+            Err(error) => return UseCaseError::Repository(error).into_response(),
+        }
     }
     next.run(Request::from_parts(parts, Body::from(bytes)))
         .await
@@ -190,6 +221,19 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
         &json,
     ) {
         return refusal.into_response();
+    }
+    match salary_terms_refused(
+        &gate.pool,
+        &gate.operations,
+        &actor,
+        parts.method.as_str(),
+        parts.uri.path(),
+    )
+    .await
+    {
+        Ok(false) => {}
+        Ok(true) => return Refusal::EmployeeSalary.into_response(),
+        Err(error) => return UseCaseError::Repository(error).into_response(),
     }
     if !call.scope.follows_the_member() {
         match refused(&gate.pool, &actor, parts.uri.path(), &json).await {

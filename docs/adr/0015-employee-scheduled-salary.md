@@ -1,6 +1,6 @@
 # ADR 0015: PJ employees and the scheduled salary (launcher, events, calendar, contract)
 
-**Status:** proposed (2026-11-05, Software Architect; amended 2026-11-05 with the user's answers to Q-D1 and Q-D4; Erratum 1 2026-11-05 with the Database Architect's conditions; Erratum 2 2026-11-05 with rulings on S2 delta 1, `inbox/reports/dba-review-adr-0015.md`, approved with conditions 0/3/8/6 on `f6ce8bba`), not built · **Spec:** [employees](../product/features/employees.md) "PJ kind and the scheduled salary" AC-17 to AC-27, [employee-pay](../product/features/employee-pay.md) AC-13 to AC-17 (branch `build/po-finance-employees` `9236cab3`) · **Design:** `frontend/docs/design/screens/staff/employee-salary.md` (`build/design-employees-salary` `9fba283e`, Q-D1 to Q-D4) · **User decisions:** `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone" (Q1 to Q4) and "2026-11-04 — Payables without a payee" · **Related:** [events and queries](../../backend/docs/events-and-queries.md), [database](../../backend/docs/database.md), [production data](../../backend/docs/production-data.md), [authorization](../../backend/docs/authorization.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [app jobs](../../backend/app/docs/jobs.md), [staff](../../backend/crates/staff/CLAUDE.md), [finance employee payments](../../backend/crates/finance/docs/employee-payments.md), [finance receiving capacity, business days](../../backend/crates/finance/docs/receiving-capacity.md)
+**Status:** proposed (2026-11-05, Software Architect; amended 2026-11-05 with the user's answers to Q-D1 and Q-D4; Erratum 1 2026-11-05 with the Database Architect's conditions; Erratum 2 2026-11-05 with rulings on S2 delta 1; Erratum 3 2026-11-05 on the assistant and salaries, `inbox/reports/dba-review-adr-0015.md`, approved with conditions 0/3/8/6 on `f6ce8bba`), not built · **Spec:** [employees](../product/features/employees.md) "PJ kind and the scheduled salary" AC-17 to AC-27, [employee-pay](../product/features/employee-pay.md) AC-13 to AC-17 (branch `build/po-finance-employees` `9236cab3`) · **Design:** `frontend/docs/design/screens/staff/employee-salary.md` (`build/design-employees-salary` `9fba283e`, Q-D1 to Q-D4) · **User decisions:** `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone" (Q1 to Q4) and "2026-11-04 — Payables without a payee" · **Related:** [events and queries](../../backend/docs/events-and-queries.md), [database](../../backend/docs/database.md), [production data](../../backend/docs/production-data.md), [authorization](../../backend/docs/authorization.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [app jobs](../../backend/app/docs/jobs.md), [staff](../../backend/crates/staff/CLAUDE.md), [finance employee payments](../../backend/crates/finance/docs/employee-payments.md), [finance receiving capacity, business days](../../backend/crates/finance/docs/receiving-capacity.md)
 
 ## Context
 
@@ -9,7 +9,7 @@
 - Boundary rules (`backend/CLAUDE.md`): no module touches another's tables; **ports only read; anything that changes another module's state goes through an event** (transactional outbox, at least once, unordered, inbox for idempotency). A synchronous "create payable" port from `staff` into `finance` is therefore not allowed, and this ADR does not introduce one.
 - Only `finance` has a business-day function today (`payment_terms::add_business_days`): Monday to Friday, the **banks'** holidays (adds Carnival Monday/Tuesday and Corpus Christi). The salary rule is a different week and a different holiday list.
 - Modules check only their own permissions (no module requires another module's `resource:action` today).
-- The MCP catalog already makes every `/employees*` and `/employee-payments*` route unreachable for the assistant (`mcp/src/catalog.rs` test); new routes under those prefixes inherit that.
+- The MCP catalog keeps every `/employees*` and `/employee-payments*` route out of the assistant's `read` and `partners_titles` scopes (`mcp/src/catalog.rs` test). In the `full` scope (ADR 0004) the employee reads are `full_read` and the employee writes are `write`, so they are reachable there. Finance's employee-payment writes stay `closed`. See Erratum 3 for the salary gate.
 - Payables without a payee (#73, `build/be-payables-payee`) keep the payee on every system-generated payable: these titles keep the employee's partner. No change to the titles model.
 
 ## Decision 1: `staff` owns the salary terms and the launcher; `finance` executes launches it receives as events
@@ -202,7 +202,7 @@ CREATE UNIQUE INDEX employee_payments_origin_key
 - Salary terms are personal data (pay of an identifiable person). They are **not** put in `staff.employee.register`/`.update` records (whose `/job_title` and `/notes` stay readable with the audit permission). A separate record `staff.employee.salary_set` (entity `employee`, before/after of `{amount, due_rule, pay_day, category_id}`), with `personal_fields` `["/amount", "/pay_day"]`, `read_permission("employee_payment:read")`, the partner in `subject_ids`, is written in the same transaction whenever terms are set or changed.
 - `staff.employee.salary_launch` (on `ScheduledSalaryRegistered`): employee, month, `launch_id`, `employee_payment_id`, `title_id`, amount; `/amount` personal, `read_permission("employee_payment:read")`, partner in `subject_ids` (AC-27). `staff.employee.salary_launch_cancel` on the withdrawal outcome (`withdrawn` or `kept`). The job's run record carries counts only.
 - `finance` records `finance.employee_payment.register` / `.cancel` with actor `System` as today (amount unmarked, unchanged finance rule).
-- The salary is kept out of the frontend form draft (design 1.2). The MCP assistant cannot reach `/employees*` or `/employee-payments*` (existing catalog test must keep passing with the new routes).
+- The salary is kept out of the frontend form draft (design 1.2). In the assistant's `read` and `partners_titles` scopes, `/employees*` and `/employee-payments*` stay unreachable (the existing catalog test must keep passing with the new routes). In the `full` scope, salary writes are refused by the gate of Erratum 3, and employee reads show the salary (E3-I1).
 - Export: `funcionarios/funcionarios.csv` gains (appended) `salario`, `dia_do_pagamento`, `categoria_do_salario_id`, kind `PJ`; new `funcionarios/salarios_lancados.csv` (launch id, employee id, month `mm/aaaa`, amount, due date, category id, status in words, payment id, title id, created at); `financeiro/pagamentos_a_funcionarios.csv` gains `lancado_automaticamente` (`Sim`/`Não`) and `lancamento_id` (AC-17).
 
 ## Decision 12: company isolation and concurrency
@@ -519,6 +519,26 @@ CREATE UNIQUE INDEX employee_payments_origin_key
   - `withdrawing_a_requested_launch_enqueues_no_withdrawal_until_registered`: terminate and remove on a `requested` row enqueue no `EmployeeSalaryLaunchWithdrawn`. After `ScheduledSalaryRegistered` is applied, exactly one is enqueued.
   - `rejected_launch_withdraws_without_an_event`: a `rejected` row goes to `withdrawn` with no event.
   - `stuck_requested_resend_never_follows_a_withdrawal`: the L4 re-send selects only rows that are `requested`. A row with `withdrawal_requested_at` is re-sent as `Requested`, never as `Withdrawn`.
+
+## Erratum 3 (2026-11-05): the assistant and salaries (S4 security review M-1, L-1, I-1; Maestro's ruling: option a)
+
+- **Correction:** this ADR said at two points (Context, Decision 11) that `/employees*` is unreachable for the assistant. That holds only for the `read` and `partners_titles` scopes. In the `full` scope, `staff_employee_get`/`_list` are `full_read`, and `staff_employee_register`, `_update`, `_terminate` and `_remove` are `write`. Both places are now reworded.
+- **The gap (M-1):** with Decision 9's terms, a `full` assistant could register or update an employee with a salary, or terminate or remove one who has a salary. It would reach the same recurring payables and cancellations as `finance_employee_payment_register` and `_cancel`, which stay `closed`. The preview it confirms is a generic employee preview that doesn't show that effect.
+- **Ruling (option a):**
+  - The assistant gate (`app/src/assistant_gate.rs`, S4) refuses, before any preview is issued, every staff write that either:
+    1. carries `salary`, `pay_day` or `salary_category_id` in its body (register or update), even with `null`; or
+    2. targets an employee who has salary terms (update, terminate, remove). The gate learns this through a staff public query (`staff::find_employee_salary_flags(company_id, ids)`, or a field of an existing query), never by reading the table.
+  - The refusal reuses the gate's existing "not available to the assistant" answer, in pt-BR: "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários."
+  - Every other staff write is unchanged: a Diarista, or a Registrado or PJ registered without a salary by a member allowed to do so.
+- **L-1 closed by the same gate:** a preview is never issued for a body with salary fields. So a member without `employee_payment:create` can no longer get a preview that fails with 403 at execution, and the 2026-10-28 F3 rule ("no preview for a write the member lacks") holds.
+- **E3-I1 (documented):** in the `full` scope, `staff_employee_get` and `_list` return `salary`, `pay_day`, `salary_due_rule`, `salary_category_*`, `salary_starts_month` and the launched or canceled months. The API returns them only to a member with `employee_payment:read` (Decision 7). This is consistent with `finance_employee_payment_get`, `_list` and `_summary`, which are already `full_read`. It goes in the release note and in the assistant documentation (`docs/ops/mcp.md`, S4).
+- **Tests (S4 and QA [Security]):** the gate refuses, with no preview and no write:
+  - a register with `salary`;
+  - an update with only `pay_day`;
+  - an update with `salary_category_id: null`;
+  - a terminate and a remove of an employee with terms.
+  The gate allows a Diarista register and a terminate of an employee without terms. A catalog test keeps `staff_employee_salary_preview` and `_salary_launches` `closed`.
+- **Until when:** this holds until a later ADR reclassifies these writes as `write_s` with an enricher that shows the salary effect (amount, months, payables created or canceled) in the preview. That change needs the user's decision.
 
 ## Consequences
 

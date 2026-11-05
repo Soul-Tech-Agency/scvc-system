@@ -53,24 +53,26 @@ impl staff::FinanceDirectory for FinanceSalaryDirectory {
     ) -> Result<HashMap<Uuid, staff::DirectorySalaryPayment>, UseCaseError> {
         let today = Utc::now().with_timezone(&Sao_Paulo).date_naive();
         Ok(
-            finance::find_scheduled_salary_payments(&self.pool, company_id, launch_ids, today)
-                .await?
-                .into_iter()
-                .map(|payment| {
-                    (
-                        payment.launch_id,
-                        staff::DirectorySalaryPayment {
-                            employee_payment_id: payment.payment_id,
-                            payment_status: payment.payment_status,
-                            title_id: payment.title_id,
-                            title_status: payment.title_status,
-                            open_amount: payment.open_amount,
-                            title_next_due_on: payment.next_due_on,
-                            title_overdue: payment.overdue,
-                        },
-                    )
-                })
-                .collect(),
+            finance::find_scheduled_salary_payment_states(
+                &self.pool, company_id, launch_ids, today,
+            )
+            .await?
+            .into_iter()
+            .map(|payment| {
+                (
+                    payment.launch_id,
+                    staff::DirectorySalaryPayment {
+                        employee_payment_id: payment.payment_id,
+                        payment_status: payment.payment_status,
+                        title_id: payment.title_id,
+                        title_status: payment.title_status,
+                        open_amount: payment.open_amount,
+                        title_next_due_on: payment.next_due_on,
+                        title_overdue: payment.overdue,
+                    },
+                )
+            })
+            .collect(),
         )
     }
 }

@@ -14,7 +14,7 @@ pub use application::ports::partner_directory::{DirectoryPartner, PartnerDirecto
 pub use application::usecases::salary::access::FINANCE_PERMISSIONS;
 pub use application::usecases::salary::run::LaunchRunCounts;
 pub use infra::database::export::export_company;
-pub use infra::database::queries::find_employee_partner_ids;
+pub use infra::database::queries::{find_employee_partner_ids, find_employee_salary_flags};
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router_with_finance};
 pub use infra::jobs::launch_salaries;
