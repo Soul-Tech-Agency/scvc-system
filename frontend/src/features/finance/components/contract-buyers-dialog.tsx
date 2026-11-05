@@ -3,31 +3,17 @@
 import { CircleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import {
-  CANCEL_LABEL,
-  ConfirmDialog,
-} from "@/components/shared/confirm-dialog";
+import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
 import { useUpdateContract, type Contract } from "../api/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
-import {
-  BUYERS_TEXTS,
-  ContractBuyersEditor,
-  type BuyerInfo,
-} from "./contract-buyers-editor";
+import { BUYERS_TEXTS, ContractBuyersEditor, type BuyerInfo } from "./contract-buyers-editor";
 import { additionalBuyerIdsOf } from "../lib/contracts";
 
 export const BUYERS_DIALOG_TEXTS = {
@@ -83,11 +69,7 @@ function BuyersForm({
     name: principalBuyer?.name ?? contract.partner_name,
     document: principalBuyer?.document ?? null,
   };
-  const known = contract.buyers?.map((buyer) => ({
-    id: buyer.partner_id,
-    name: buyer.name,
-    document: buyer.document,
-  }));
+  const known = contract.buyers?.map((buyer) => ({ id: buyer.partner_id, name: buyer.name, document: buyer.document }));
 
   const cancel = () => {
     if (changed) setDiscarding(true);
@@ -112,12 +94,7 @@ function BuyersForm({
     } catch (error) {
       if (isApiError(error)) {
         if (error.status === 404 || error.status === 409) onRefresh();
-        setFailure({
-          code: error.code,
-          message: error.message,
-          field: error.field ?? null,
-          status: error.status,
-        });
+        setFailure({ code: error.code, message: error.message, field: error.field ?? null, status: error.status });
         return;
       }
       setFailure({
@@ -132,17 +109,8 @@ function BuyersForm({
     onClose();
   };
 
-  const topAlert =
-    failure &&
-    (failure.code === "barter_several_buyers" ||
-      (failure.code !== "contract_buyer_in_use" &&
-        failure.field !== "additional_buyer_ids"));
-  const listError =
-    failure &&
-    failure.field === "additional_buyer_ids" &&
-    failure.code !== "contract_buyer_in_use"
-      ? failure.message
-      : null;
+  const topAlert = failure && (failure.code === "barter_several_buyers" || (failure.code !== "contract_buyer_in_use" && failure.field !== "additional_buyer_ids"));
+  const listError = failure && failure.field === "additional_buyer_ids" && failure.code !== "contract_buyer_in_use" ? failure.message : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -193,34 +161,15 @@ function BuyersForm({
           setFailure(null);
         }}
         invalid={listError !== null}
-        describedBy={
-          listError !== null ? "contract-buyers-dialog-error" : undefined
-        }
+        describedBy={listError !== null ? "contract-buyers-dialog-error" : undefined}
       />
-      {listError !== null ? (
-        <FieldErrorMessage
-          id="contract-buyers-dialog-error"
-          message={listError}
-        />
-      ) : null}
+      {listError !== null ? <FieldErrorMessage id="contract-buyers-dialog-error" message={listError} /> : null}
       <DialogFooter>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={cancel}
-          className="max-sm:h-11"
-        >
+        <Button type="button" variant="outline" onClick={cancel} className="max-sm:h-11">
           {CANCEL_LABEL}
         </Button>
-        <Button
-          type="button"
-          onClick={() => void save()}
-          disabled={update.isPending}
-          className="max-sm:h-11"
-        >
-          {update.isPending
-            ? BUYERS_DIALOG_TEXTS.pending
-            : BUYERS_DIALOG_TEXTS.submit}
+        <Button type="button" onClick={() => void save()} disabled={update.isPending} className="max-sm:h-11">
+          {update.isPending ? BUYERS_DIALOG_TEXTS.pending : BUYERS_DIALOG_TEXTS.submit}
         </Button>
       </DialogFooter>
       <ConfirmDialog
@@ -268,9 +217,7 @@ export function ContractBuyersDialog({
             <DialogHeader>
               <DialogTitle>{BUYERS_DIALOG_TEXTS.title}</DialogTitle>
               <DialogDescription className="sr-only">
-                {BUYERS_TEXTS.helper(
-                  contract.partner_name ?? REMOVED_PARTNER_LABEL,
-                )}
+                {BUYERS_TEXTS.helper(contract.partner_name ?? REMOVED_PARTNER_LABEL)}
               </DialogDescription>
             </DialogHeader>
             <BuyersForm

@@ -184,11 +184,21 @@ describe("ContractPage, other buyers", () => {
     serve(withBuyers);
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await screen.findByRole("heading", { level: 1, name: /Empresa B/ });
-    await userEvent.click(screen.getByRole("button", { name: "Mudar os compradores" }));
-    const dialog = await screen.findByRole("dialog", { name: "Compradores do contrato" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover Outro Grupo Ltda" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mudar os compradores" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Compradores do contrato",
+    });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Remover Outro Grupo Ltda" }),
+    );
     await userEvent.keyboard("{Escape}");
-    expect(await screen.findByRole("alertdialog", { name: "Descartar as alterações?" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "Descartar as alterações?",
+      }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Compradores do contrato")).toBeInTheDocument();
   });
 
@@ -196,37 +206,75 @@ describe("ContractPage, other buyers", () => {
     serve(withBuyers);
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await screen.findByRole("heading", { level: 1, name: /Empresa B/ });
-    await userEvent.click(screen.getByRole("button", { name: "Mudar os compradores" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mudar os compradores" }),
+    );
     await screen.findByRole("dialog", { name: "Compradores do contrato" });
     await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Compradores do contrato" })).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Compradores do contrato" }),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it("keeps the dialog open and shows the message on a 404", async () => {
     serve(withBuyers);
     server.use(
-      http.patch("/contracts/{id}", ({ response }) => response(404).json(errorBody("not_found", "Um comprador adicionado não existe mais."))),
+      http.patch("/contracts/{id}", ({ response }) =>
+        response(404).json(
+          errorBody("not_found", "Um comprador adicionado não existe mais."),
+        ),
+      ),
     );
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await screen.findByRole("heading", { level: 1, name: /Empresa B/ });
-    await userEvent.click(screen.getByRole("button", { name: "Mudar os compradores" }));
-    const dialog = await screen.findByRole("dialog", { name: "Compradores do contrato" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover Outro Grupo Ltda" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
-    expect(await within(dialog).findByText("Um comprador adicionado não existe mais.")).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mudar os compradores" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Compradores do contrato",
+    });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Remover Outro Grupo Ltda" }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Salvar" }),
+    );
+    expect(
+      await within(dialog).findByText(
+        "Um comprador adicionado não existe mais.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("offers Atualizar on a 409", async () => {
     serve(withBuyers);
-    server.use(http.patch("/contracts/{id}", ({ response }) => response(409).json(errorBody("conflict", "O contrato mudou."))));
+    server.use(
+      http.patch("/contracts/{id}", ({ response }) =>
+        response(409).json(errorBody("conflict", "O contrato mudou.")),
+      ),
+    );
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await screen.findByRole("heading", { level: 1, name: /Empresa B/ });
-    await userEvent.click(screen.getByRole("button", { name: "Mudar os compradores" }));
-    const dialog = await screen.findByRole("dialog", { name: "Compradores do contrato" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remover Outro Grupo Ltda" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Atualizar" }));
-    expect(within(dialog).queryByText("O contrato mudou.")).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mudar os compradores" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Compradores do contrato",
+    });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Remover Outro Grupo Ltda" }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Salvar" }),
+    );
+    await userEvent.click(
+      await within(dialog).findByRole("button", { name: "Atualizar" }),
+    );
+    expect(
+      within(dialog).queryByText("O contrato mudou."),
+    ).not.toBeInTheDocument();
   });
 
   it("shows the removed label for buyers with a null name and no button on a barter sale", async () => {
@@ -241,6 +289,8 @@ describe("ContractPage, other buyers", () => {
     });
     serve(nameless);
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    expect((await screen.findAllByText("Parceiro removido")).length).toBeGreaterThan(0);
+    expect(
+      (await screen.findAllByText("Parceiro removido")).length,
+    ).toBeGreaterThan(0);
   });
 });
