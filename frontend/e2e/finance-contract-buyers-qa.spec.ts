@@ -60,7 +60,6 @@ const PAGE = `/comercial/contratos/${SALE_CONTRACT_ID}`;
 
 test.describe("Contract buyers dialog, keyboard and focus", () => {
   test("opens by keyboard, focus lands on the picker, Esc without change closes and returns focus", async ({ page }) => {
-    test.fail(true, "QA finding F1: focus falls to BODY after the dialog closes (the number dialog returns it to the trigger). Remove test.fail once fixed.");
     await open(page, PAGE, fixedSale());
     const trigger = page.getByRole("button", { name: "Mudar os compradores" });
     await trigger.focus();
@@ -164,8 +163,7 @@ test.describe("Contract buyers dialog, keyboard and focus", () => {
     expect(sent).toEqual([]);
   });
 
-  test("contract_buyer_in_use: alert with Recarregar compradores restores the saved list; axe clean", async ({ page }, testInfo) => {
-    test.fail(testInfo.project.name === "desktop-dark", "QA finding D1: the outline Recarregar compradores button inside the destructive Alert has contrast 3.83:1 in dark mode (needs 4.5:1). Remove once fixed.");
+  test("contract_buyer_in_use: alert with Recarregar compradores restores the saved list; axe clean", async ({ page }) => {
     await open(page, PAGE, fixedSale(), {
       "PATCH /contracts/*": () => ({ status: 422, body: errorBody("contract_buyer_in_use", "Este comprador já tem entregas neste contrato.") }),
     });
