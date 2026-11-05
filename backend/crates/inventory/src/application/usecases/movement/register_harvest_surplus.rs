@@ -15,7 +15,7 @@ use super::{
 };
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, Registration,
+    MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::require_system;
@@ -150,10 +150,12 @@ impl RegisterHarvestSurplusUseCase {
             adjustments.push(adjustment);
         }
 
-        let records = |saved: &[Movement]| MovementRecords {
+        let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
             actions: saved
                 .iter()
-                .map(|movement| movement_action(actor, "register_harvest_surplus", movement))
+                .map(|movement| {
+                    movement_action(actor, "register_harvest_surplus", movement, negatives)
+                })
                 .collect(),
             events: saved
                 .iter()
@@ -169,7 +171,7 @@ impl RegisterHarvestSurplusUseCase {
             .register(&adjustments, Some(&request.inbox), &records)
             .await?
         {
-            Registration::Registered(saved) => Ok(RegisterHarvestSurplusResponse {
+            Registration::Registered(saved, _) => Ok(RegisterHarvestSurplusResponse {
                 data: Outcome::Registered(saved),
             }),
             Registration::Unavailable(entity) => {

@@ -8,13 +8,21 @@ use super::stock_json;
 use crate::application::repositories::traits::ticket_repository::{StockAnswer, TicketRepository};
 use crate::application::usecases::require_system;
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StockResult {
-    Posted { movement_id: Uuid },
-    Rejected { code: String },
+    Posted {
+        movement_id: Uuid,
+        negative_balance: Option<NegativeBalance>,
+    },
+    Rejected {
+        code: String,
+    },
     Reversed,
-    ReversalRejected { code: String },
+    ReversalRejected {
+        code: String,
+    },
 }
 
 pub struct ApplyStockResultRequest {
@@ -53,7 +61,10 @@ impl ApplyStockResultUseCase {
         };
         let before = stock_json(&ticket);
         let changed = match &request.result {
-            StockResult::Posted { movement_id } => ticket.record_posted(*movement_id),
+            StockResult::Posted {
+                movement_id,
+                negative_balance,
+            } => ticket.record_posted(*movement_id, *negative_balance),
             StockResult::Rejected { code } => ticket.record_rejected(code),
             StockResult::Reversed => ticket.record_reversed(),
             StockResult::ReversalRejected { code } => ticket.record_reversal_rejected(code),
@@ -90,6 +101,8 @@ impl ApplyStockResultUseCase {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::application::usecases::fixtures::{World, inbox, owner, system};
     use crate::enterprise::value_objects::stock_status::StockStatus;
@@ -119,9 +132,16 @@ mod tests {
         let ticket = world.ticket_in(StockStatus::Requested).await;
         let movement_id = Uuid::now_v7();
 
-        let posted = apply(&world, &ticket, StockResult::Posted { movement_id })
-            .await
-            .unwrap();
+        let posted = apply(
+            &world,
+            &ticket,
+            StockResult::Posted {
+                movement_id,
+                negative_balance: None,
+            },
+        )
+        .await
+        .unwrap();
 
         assert_eq!(posted.stock().status(), StockStatus::Posted);
         assert_eq!(
@@ -139,6 +159,83 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_posting_that_left_the_producer_negative_keeps_the_fact_until_the_ticket_leaves_the_stock()
+     {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+        let balance = NegativeBalance::new(Some(world.harvest), -2_540_500).unwrap();
+
+        let posted = apply(
+            &world,
+            &ticket,
+            StockResult::Posted {
+                movement_id: Uuid::now_v7(),
+                negative_balance: Some(balance),
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(posted.stock().status(), StockStatus::Posted);
+        assert_eq!(posted.stock().negative_balance(), Some(balance));
+        let after = world.store.actions()[0].after.clone().unwrap();
+        assert_eq!(after["negative_balance"], true);
+        assert_eq!(after["negative_balance_harvest_id"], json!(world.harvest));
+
+        // A refused revert (undoing the exit) brings it back to Posted with the fact.
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.revert().unwrap();
+        });
+        let reverting = world.store.ticket(ticket.id()).unwrap();
+        assert_eq!(reverting.stock().negative_balance(), Some(balance));
+        let refused = apply(
+            &world,
+            &reverting,
+            StockResult::ReversalRejected {
+                code: "insufficient_stock".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(refused.stock().status(), StockStatus::Posted);
+        assert_eq!(refused.stock().negative_balance(), Some(balance));
+
+        // Reverted, the ticket no longer counts in the stock: the fact goes.
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.revert().unwrap();
+        });
+        let reverting = world.store.ticket(ticket.id()).unwrap();
+        let reverted = apply(&world, &reverting, StockResult::Reversed)
+            .await
+            .unwrap();
+        assert_eq!(reverted.stock().status(), StockStatus::Reverted);
+        assert_eq!(reverted.stock().negative_balance(), None);
+    }
+
+    #[tokio::test]
+    async fn a_posting_without_the_fact_stores_none() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Requested).await;
+
+        let posted = apply(
+            &world,
+            &ticket,
+            StockResult::Posted {
+                movement_id: Uuid::now_v7(),
+                negative_balance: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(posted.stock().negative_balance(), None);
+        assert_eq!(
+            world.store.actions()[0].after.as_ref().unwrap()["negative_balance"],
+            false
+        );
+    }
+
+    #[tokio::test]
     async fn a_request_waiting_since_before_the_final_weight_is_posted_without_a_stock_weight() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Requested).await;
@@ -152,6 +249,7 @@ mod tests {
             &waiting,
             StockResult::Posted {
                 movement_id: Uuid::now_v7(),
+                negative_balance: None,
             },
         )
         .await
@@ -172,6 +270,7 @@ mod tests {
             &ticket,
             StockResult::Posted {
                 movement_id: Uuid::now_v7(),
+                negative_balance: None,
             },
         )
         .await
@@ -260,6 +359,7 @@ mod tests {
             ticket_id: ticket.id(),
             result: StockResult::Posted {
                 movement_id: Uuid::nil(),
+                negative_balance: None,
             },
             inbox: InboxEntry {
                 event_id: Uuid::nil(),
@@ -292,6 +392,7 @@ mod tests {
                     ticket_id: ticket.id(),
                     result: StockResult::Posted {
                         movement_id: Uuid::now_v7(),
+                        negative_balance: None,
                     },
                     inbox: inbox("weighing.TicketStockPosted"),
                 },

@@ -14891,7 +14891,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest above 0, `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `owners`, `house_total`, `third_party_total`, and `silo_total` (also in `totals`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live",
+            "description": "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's balance may be negative: grain that left beyond what he had, until a transfer covers it), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `house_total` and `third_party_total` sum only the positive balances of their group, `owing_total` sums the negative ones (zero or less), and `silo_total` is net: `house_total + third_party_total + owing_total`; `owners`, the totals, and `owing_total` (also in `totals` with `silo_total`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live",
             "content": {
               "application/json": {
                 "schema": {
@@ -22798,7 +22798,7 @@
           }
         ],
         "requestBody": {
-          "description": "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future",
+          "description": "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit` that would leave a partner's grain balance below zero needs `confirm_negative_balance: true` (the balance then goes negative)",
           "content": {
             "application/json": {
               "schema": {
@@ -22810,11 +22810,11 @@
         },
         "responses": {
           "201": {
-            "description": "The movement with its lines, their costs, and the names of what they move",
+            "description": "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's grain), empty when none; each `quantity` is the balance in grams after the movement for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MovementBody"
+                  "$ref": "#/components/schemas/RegisteredMovementBody"
                 }
               }
             }
@@ -22870,7 +22870,7 @@
             }
           },
           "422": {
-            "description": "A balance would go negative (`insufficient_stock`), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`)",
+            "description": "A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, a product outside grain, or a loss, an adjustment, or a transfer origin), an exit of a partner's grain beyond the balance without `confirm_negative_balance: true` (`negative_balance_unconfirmed`), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23022,11 +23022,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The movement, now with `reversed_by_id`. Only a `purchase` or `sale` transfer, or an entry of an input purchase, is reversible; for an input purchase, every entry of the purchase is reversed together. The request has no body",
+            "description": "The movement, now with `reversed_by_id`. Only a `purchase` or `sale` transfer, or an entry of an input purchase, is reversible; for an input purchase, every entry of the purchase is reversed together. The request has no body. `negative_balances` is always empty (a reversal never takes a balance below zero)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MovementBody"
+                  "$ref": "#/components/schemas/RegisteredMovementBody"
                 }
               }
             }
@@ -32104,11 +32104,11 @@
         },
         "responses": {
           "201": {
-            "description": "The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set) or refuses it (the purchase is canceled, with `rejection_code`)",
+            "description": "The purchase, with its withholdings (each tax's name and rate copied) and its `gross_value`, `withheld_value`, and `net_value`; once priced, its payable to the producer is generated for the net value, and each amount withheld joins its tax's payable of the month (`{tax} retido em {mm/aaaa}`). `inventory` then moves the grain (`stock_movement_id` is set); a producer's grain purchase may leave his balance below zero (confirmed with `confirm_negative_balance`), so it is no longer refused for lack of stock. `negative_balances` lists the balance the purchase is expected to leave below zero (`quantity` < 0 grams after the purchase, `null` unless the caller has `stock_balance:read`; empty when none), computed from the balance read at registration",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PurchaseBody"
+                  "$ref": "#/components/schemas/RegisteredPurchaseBody"
                 }
               }
             }
@@ -32164,7 +32164,7 @@
             }
           },
           "422": {
-            "description": "The producer doesn't have the quantity of that harvest (`insufficient_stock`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`)",
+            "description": "The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more on `withholding_tax_ids`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -36087,11 +36087,19 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "negative",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest. `quantity` is in the product's smallest unit; `value` is in cents (0 for grain); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty balance",
+            "description": "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero (a partner's grain, after a ticket exit, a withdrawal, or a purchase beyond the balance; never the company's own stock). `quantity` is in the product's smallest unit and is below zero only for a partner's grain; `negative` is `quantity < 0`; `value` is in cents (0 for grain); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty or negative balance",
             "content": {
               "application/json": {
                 "schema": {
@@ -38317,11 +38325,19 @@
               "type": "string"
             },
             "example": "ABC1D23"
+          },
+          {
+            "name": "negative_balance",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals)",
+            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -38554,7 +38570,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found)",
+            "description": "The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed",
             "content": {
               "application/json": {
                 "schema": {
@@ -44460,6 +44476,7 @@
           "owners",
           "house_total",
           "third_party_total",
+          "owing_total",
           "silo_total",
           "tickets"
         ],
@@ -44523,6 +44540,14 @@
               "null"
             ],
             "format": "int64"
+          },
+          "owing_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": -3600000
           },
           "owners": {
             "type": [
@@ -44683,12 +44708,20 @@
         "required": [
           "bought",
           "sold",
+          "owing_total",
           "silo_total",
           "total_result"
         ],
         "properties": {
           "bought": {
             "type": "integer",
+            "format": "int64"
+          },
+          "owing_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "silo_total": {
@@ -48501,11 +48534,19 @@
         "required": [
           "bought",
           "sold",
+          "owing_total",
           "silo_total"
         ],
         "properties": {
           "bought": {
             "type": "integer",
+            "format": "int64"
+          },
+          "owing_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "silo_total": {
@@ -50190,6 +50231,44 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "NegativeBalanceData": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "owner_id",
+          "harvest_id",
+          "quantity"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "owner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The balance after the movement, in grams (below zero); `null` unless\nthe caller is the owner or has `stock_balance:read`.",
+            "example": -1500000
           }
         }
       },
@@ -52240,6 +52319,7 @@
           "owners",
           "house_total",
           "third_party_total",
+          "owing_total",
           "silo_total"
         ],
         "properties": {
@@ -52294,6 +52374,14 @@
               "null"
             ],
             "format": "int64"
+          },
+          "owing_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": -3600000
           },
           "owners": {
             "type": [
@@ -52888,6 +52976,41 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "PurchaseNegativeBalanceData": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "owner_id",
+          "harvest_id",
+          "quantity"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "owner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The projected balance after the purchase, in grams (below zero);\n`null` unless the caller has `stock_balance:read`.",
+            "example": -3600000
           }
         }
       },
@@ -54647,6 +54770,12 @@
           "lines"
         ],
         "properties": {
+          "confirm_negative_balance": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "counterparty_id": {
             "type": [
               "string",
@@ -54963,6 +55092,10 @@
           "purchased_on"
         ],
         "properties": {
+          "confirm_negative_balance": {
+            "type": "boolean",
+            "description": "Required (`true`) to register a purchase that leaves the producer's balance below zero."
+          },
           "contract": {
             "oneOf": [
               {
@@ -55698,6 +55831,24 @@
           }
         }
       },
+      "RegisteredMovementBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "negative_balances"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MovementData"
+          },
+          "negative_balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NegativeBalanceData"
+            }
+          }
+        }
+      },
       "RegisteredPunchBody": {
         "type": "object",
         "required": [
@@ -55727,6 +55878,24 @@
           },
           "role": {
             "$ref": "#/components/schemas/PunchRoleData"
+          }
+        }
+      },
+      "RegisteredPurchaseBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "negative_balances"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PurchaseData"
+          },
+          "negative_balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseNegativeBalanceData"
+            }
           }
         }
       },
@@ -57631,7 +57800,8 @@
           "harvest_name",
           "quantity",
           "value",
-          "average_cost"
+          "average_cost",
+          "negative"
         ],
         "properties": {
           "average_cost": {
@@ -57665,6 +57835,10 @@
               "string",
               "null"
             ]
+          },
+          "negative": {
+            "type": "boolean",
+            "example": false
           },
           "owner_id": {
             "type": [
@@ -58315,6 +58489,7 @@
           "stock_rejection",
           "harvest_id",
           "harvest_name",
+          "stock_negative_balance",
           "alerted_at",
           "created_at",
           "deleted_at"
@@ -58456,6 +58631,16 @@
             ],
             "format": "uuid"
           },
+          "stock_negative_balance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketNegativeBalanceData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "stock_rejection": {
             "type": [
               "string",
@@ -58560,6 +58745,37 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "TicketNegativeBalanceData": {
+        "type": "object",
+        "required": [
+          "harvest_id",
+          "harvest_name",
+          "quantity_kg"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2025/26"
+          },
+          "quantity_kg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "-2540.5"
           }
         }
       },

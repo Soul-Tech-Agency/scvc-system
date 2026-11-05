@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{Outcome, insufficient_stock, movement_action, movement_registered, not_after_now};
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, Registration,
+    MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::require_system;
@@ -122,10 +122,12 @@ impl RegisterInputPurchaseEntriesUseCase {
             categories.push(product.category().category());
         }
 
-        let records = |saved: &[Movement]| MovementRecords {
+        let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
             actions: saved
                 .iter()
-                .map(|entry| movement_action(actor, "register_input_purchase_entries", entry))
+                .map(|entry| {
+                    movement_action(actor, "register_input_purchase_entries", entry, negatives)
+                })
                 .collect(),
             events: saved
                 .iter()
@@ -139,7 +141,7 @@ impl RegisterInputPurchaseEntriesUseCase {
                 .register(&entries, Some(&request.inbox), &records)
                 .await?
             {
-                Registration::Registered(saved) => Outcome::Registered(saved),
+                Registration::Registered(saved, _) => Outcome::Registered(saved),
                 Registration::AlreadyProcessed => Outcome::Duplicate,
                 Registration::InsufficientStock => return Err(insufficient_stock()),
                 Registration::Overflow(_) => return Err(invalid_items()),

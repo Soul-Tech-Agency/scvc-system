@@ -24,10 +24,11 @@ pub struct StockBalanceRecord {
 
 impl StockBalance {
     pub fn restore(record: StockBalanceRecord) -> Result<Self, DomainError> {
-        if record.quantity < 0 || record.value < 0 {
+        let negative_allowed = record.owner_id.is_some() && record.value == 0;
+        if (record.quantity < 0 && !negative_allowed) || record.value < 0 {
             return Err(DomainError::Invalid {
                 field: "quantity",
-                message: "Um saldo nunca é negativo.".to_string(),
+                message: "Só o saldo de grão de um parceiro fica negativo.".to_string(),
             });
         }
         Ok(Self {
@@ -64,8 +65,12 @@ impl StockBalance {
         self.value
     }
 
+    pub fn is_negative(&self) -> bool {
+        self.quantity < 0
+    }
+
     pub fn average_cost(&self, product: &Product) -> Option<i64> {
-        if product.is_grain() || self.quantity == 0 {
+        if product.is_grain() || self.quantity <= 0 {
             return None;
         }
         let numerator = i128::from(self.value) * i128::from(product.unit().smallest_units());
@@ -152,6 +157,33 @@ mod tests {
                 harvest_id: None,
                 quantity: -1,
                 value: 0,
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_partners_balance_without_value_may_be_negative() {
+        let negative = StockBalance::restore(StockBalanceRecord {
+            company_id: Uuid::now_v7(),
+            product_id: Uuid::now_v7(),
+            owner_id: Some(Uuid::now_v7()),
+            harvest_id: None,
+            quantity: -1_000,
+            value: 0,
+        })
+        .unwrap();
+
+        assert!(negative.is_negative());
+        assert!(!balance(0, 0).is_negative());
+        assert!(
+            StockBalance::restore(StockBalanceRecord {
+                company_id: Uuid::now_v7(),
+                product_id: Uuid::now_v7(),
+                owner_id: Some(Uuid::now_v7()),
+                harvest_id: None,
+                quantity: -1,
+                value: 10,
             })
             .is_err()
         );

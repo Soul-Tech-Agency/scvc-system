@@ -158,6 +158,9 @@ pub struct TicketFilter {
     pub product_id: Option<Uuid>,
     pub partner: Option<PartnerFilter>,
     pub search: Option<TicketSearch>,
+    /// `Some(true)`: only tickets whose posting left the producer's balance
+    /// below zero (ADR 0013); `Some(false)`: only the others.
+    pub negative_balance: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,6 +261,14 @@ pub trait TicketRepository: Send + Sync {
         after: Option<TicketKey>,
         limit: i64,
     ) -> Result<Vec<TicketKey>, RepositoryError>;
+
+    /// The tickets of every company still flagged `repost_due` by the
+    /// rollout of ADR 0013 (removed or not), oldest `second_weighing_at`
+    /// first, at most `limit`.
+    async fn repost_due(&self, limit: i64) -> Result<Vec<TicketKey>, RepositoryError>;
+
+    /// Clears the rollout flag of a ticket the rollout no longer reposts.
+    async fn clear_repost_due(&self, company_id: Uuid, id: Uuid) -> Result<(), RepositoryError>;
 
     async fn awaiting_alerts(
         &self,

@@ -3611,6 +3611,453 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     }
 
+    struct NegativeStockWorld<'a> {
+        api: &'a Running,
+        token: String,
+        company: String,
+        bearer: String,
+        scale: String,
+        soy: String,
+        harvest: String,
+        product_linked: std::cell::Cell<bool>,
+    }
+
+    impl<'a> NegativeStockWorld<'a> {
+        async fn new(api: &'a Running) -> Self {
+            let token = api.sign_up_and_log_in().await;
+            let company = api.company_of(&token).await;
+            let today = chrono::Utc::now()
+                .with_timezone(&chrono_tz::America::Sao_Paulo)
+                .date_naive();
+            let (_, _, me) = api.call("GET", "/me", Some(&token), None, None).await;
+            let mut world = Self {
+                api,
+                token,
+                company,
+                bearer: String::new(),
+                scale: String::new(),
+                soy: String::new(),
+                harvest: String::new(),
+                product_linked: std::cell::Cell::new(false),
+            };
+            world.soy = world
+                .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+                .await;
+            world.harvest = world
+                .created("/harvests", json!({ "name": "Soja atual", "crop": "soybean", "starts_on": (today - chrono::TimeDelta::days(30)).to_string(), "ends_on": (today + chrono::TimeDelta::days(200)).to_string() }))
+                .await;
+            world.scale = world
+                .created(
+                    "/scales",
+                    json!({ "name": "Balança", "responsible_user_id": me["data"]["id"] }),
+                )
+                .await;
+            world
+                .created(
+                    "/board-prices",
+                    json!({ "product_id": world.soy, "price_per_sack": 13000 }),
+                )
+                .await;
+            let (status, key) = world
+                .call(
+                    "POST",
+                    "/integration-keys",
+                    Some(json!({ "name": "Automação", "permissions": ["ticket:create"] })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{key}");
+            world.bearer = format!("Bearer {}", key["key"].as_str().unwrap());
+            world
+        }
+
+        async fn call(&self, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+            let (status, _, answer) = self
+                .api
+                .call(method, path, Some(&self.token), Some(&self.company), body)
+                .await;
+            (status, answer)
+        }
+
+        async fn created(&self, path: &str, body: Value) -> String {
+            let (status, answer) = self.call("POST", path, Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{path} {answer}");
+            answer["data"]["id"].as_str().unwrap().to_string()
+        }
+
+        async fn producer(&self, name: &str, phone: &str, document: &str) -> String {
+            self.created(
+                "/partners",
+                json!({ "name": name, "phone": phone, "document": document, "types": ["producer"] }),
+            )
+            .await
+        }
+
+        async fn ticket(
+            &self,
+            external_id: &str,
+            direction: &str,
+            gross: i64,
+            producer: (&str, &str, &str),
+        ) -> String {
+            let (status, _, ticket) = self
+                .api
+                .call(
+                    "POST",
+                    "/tickets",
+                    Some(&self.bearer),
+                    None,
+                    Some(scale_ticket(
+                        &self.scale,
+                        external_id,
+                        direction,
+                        gross,
+                        (producer.0, producer.1),
+                        None,
+                    )),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{ticket}");
+            let mut links = vec![(
+                format!(
+                    "/participant-aliases/{}",
+                    ticket["data"]["participants"][0]["alias_id"]
+                        .as_str()
+                        .unwrap()
+                ),
+                json!({ "partner_id": producer.2 }),
+            )];
+            if !self.product_linked.replace(true) {
+                links.push((
+                    format!(
+                        "/product-aliases/{}",
+                        ticket["data"]["product"]["alias_id"].as_str().unwrap()
+                    ),
+                    json!({ "product_id": self.soy }),
+                ));
+            }
+            if ticket["data"]["stock_status"] != "awaiting_links" {
+                links.clear();
+            }
+            for (path, body) in links {
+                let (status, answer) = self.call("PATCH", &path, Some(body)).await;
+                assert_eq!(status, StatusCode::OK, "{answer}");
+            }
+            ticket["data"]["id"].as_str().unwrap().to_string()
+        }
+
+        async fn to_stock(&self) {
+            weighing::request_ticket_stock(self.api.pool.clone(), None)
+                .await
+                .unwrap();
+            self.api.dispatcher.deliver_pending().await;
+        }
+
+        async fn get(&self, path: &str) -> Value {
+            let (status, answer) = self.call("GET", path, None).await;
+            assert_eq!(status, StatusCode::OK, "{path} {answer}");
+            answer
+        }
+
+        async fn balance_of(&self, owner: Option<&str>) -> i64 {
+            let path = match owner {
+                Some(owner) => format!(
+                    "/stock-balances?owner_id={owner}&harvest_id={}&include_zero=true",
+                    self.harvest
+                ),
+                None => format!(
+                    "/stock-balances?company_stock=true&harvest_id={}&include_zero=true",
+                    self.harvest
+                ),
+            };
+            let balances = self.get(&path).await;
+            balances["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|balance| balance["product_id"] == self.soy.as_str())
+                .map(|balance| balance["quantity"].as_i64().unwrap())
+                .sum()
+        }
+
+        async fn position(&self) -> Value {
+            let position = self
+                .get(&format!(
+                    "/finance/reports/harvest-position?harvest_id={}",
+                    self.harvest
+                ))
+                .await;
+            position["data"]["products"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|product| product["product_id"] == self.soy.as_str())
+                .cloned()
+                .unwrap_or_else(|| panic!("{position}"))
+        }
+
+        fn transfer(
+            &self,
+            purpose: &str,
+            from: Option<&str>,
+            to: Option<&str>,
+            quantity: i64,
+        ) -> Value {
+            json!({
+                "kind": "transfer",
+                "transfer_purpose": purpose,
+                "confirm_negative_balance": true,
+                "lines": [
+                    { "product_id": self.soy, "owner_id": from, "harvest_id": self.harvest, "quantity": quantity },
+                    { "product_id": self.soy, "owner_id": to, "harvest_id": self.harvest, "quantity": quantity }
+                ]
+            })
+        }
+    }
+
+    #[sqlx::test]
+    async fn a_producer_goes_negative_on_a_ticket_and_a_purchase_and_is_covered_by_a_correction_and_a_sale(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let world = NegativeStockWorld::new(&api).await;
+        let joao = world
+            .producer("João", "(14) 98888-7777", "529.982.247-25")
+            .await;
+        let maria = world
+            .producer("Maria", "(14) 98888-7778", "111.444.777-35")
+            .await;
+        world
+            .ticket("9101", "inbound", 55_000, ("15", "João", &joao))
+            .await;
+        let maria_in = world
+            .ticket("9102", "inbound", 35_000, ("16", "Maria", &maria))
+            .await;
+        world.to_stock().await;
+        assert_eq!(world.balance_of(Some(&joao)).await, 40_000_000);
+        assert_eq!(world.balance_of(Some(&maria)).await, 20_000_000);
+
+        let joao_out = world
+            .ticket("9103", "outbound", 65_000, ("15", "João", &joao))
+            .await;
+        world.to_stock().await;
+
+        let ticket = world.get(&format!("/tickets/{joao_out}")).await;
+        assert_eq!(ticket["data"]["stock_status"], "posted", "{ticket}");
+        assert!(ticket["data"]["stock_rejection"].is_null());
+        let fact = &ticket["data"]["stock_negative_balance"];
+        assert_eq!(fact["harvest_id"], world.harvest.as_str());
+        assert_eq!(fact["harvest_name"], "Soja atual");
+        assert_eq!(
+            fact["quantity_kg"]
+                .as_str()
+                .unwrap()
+                .parse::<f64>()
+                .unwrap(),
+            -10_000.0,
+            "{fact}"
+        );
+        let flagged = world.get("/tickets?negative_balance=true").await;
+        assert_eq!(flagged["meta"]["total"], 1);
+        assert_eq!(flagged["data"][0]["id"], joao_out.as_str());
+        let negatives = world.get("/stock-balances?negative=true").await;
+        assert_eq!(negatives["meta"]["total"], 1, "{negatives}");
+        assert_eq!(negatives["data"][0]["owner_id"], joao.as_str());
+        assert_eq!(negatives["data"][0]["quantity"], -10_000_000);
+        assert_eq!(negatives["data"][0]["negative"], true);
+        let position = world.position().await;
+        assert_eq!(position["owing_total"], -10_000_000, "{position}");
+        assert_eq!(position["third_party_total"], 20_000_000, "{position}");
+        assert_eq!(position["silo_total"], 10_000_000, "{position}");
+        assert!(
+            position["owners"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|owner| owner["owner_id"] == joao.as_str() && owner["quantity"] == -10_000_000),
+            "{position}"
+        );
+
+        let purchase = |confirm: Option<bool>| {
+            let mut body = json!({ "producer_id": joao, "product_id": world.soy, "quantity": 5_000_000, "purchased_on": chrono::Utc::now().with_timezone(&chrono_tz::America::Sao_Paulo).date_naive().to_string(), "harvest_id": world.harvest });
+            if let Some(confirm) = confirm {
+                body["confirm_negative_balance"] = json!(confirm);
+            }
+            body
+        };
+        let (status, refused) = world.call("POST", "/purchases", Some(purchase(None))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "negative_balance_unconfirmed");
+        assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
+        let none = world.get(&format!("/purchases?producer_id={joao}")).await;
+        assert_eq!(none["meta"]["total"], 0, "{none}");
+        let (status, bought) = world
+            .call("POST", "/purchases", Some(purchase(Some(true))))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{bought}");
+        assert_eq!(bought["negative_balances"][0]["quantity"], -15_000_000);
+        api.dispatcher.deliver_pending().await;
+        let stored = world
+            .get(&format!(
+                "/purchases/{}",
+                bought["data"]["id"].as_str().unwrap()
+            ))
+            .await;
+        assert_ne!(stored["data"]["status"], "canceled", "{stored}");
+        assert!(stored["data"]["stock_movement_id"].is_string(), "{stored}");
+        assert!(stored["data"]["rejection_code"].is_null(), "{stored}");
+        assert_eq!(world.balance_of(Some(&joao)).await, -15_000_000);
+        assert_eq!(world.balance_of(None).await, 5_000_000);
+        assert_eq!(world.position().await["owing_total"], -15_000_000);
+
+        let (status, from_negative) = world
+            .call(
+                "POST",
+                "/movements",
+                Some(world.transfer("correction", Some(&joao), Some(&maria), 1_000_000)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{from_negative}");
+        assert_eq!(from_negative["error"]["code"], "insufficient_stock");
+        let (status, loss) = world
+            .call(
+                "POST",
+                "/movements",
+                Some(json!({ "kind": "loss", "reason": "Quebra", "confirm_negative_balance": true, "lines": [{ "product_id": world.soy, "owner_id": joao, "harvest_id": world.harvest, "quantity": 1_000_000 }] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{loss}");
+        assert_eq!(loss["error"]["code"], "insufficient_stock");
+        assert_eq!(world.balance_of(Some(&joao)).await, -15_000_000);
+
+        world
+            .created(
+                "/movements",
+                world.transfer("correction", Some(&maria), Some(&joao), 10_000_000),
+            )
+            .await;
+        assert_eq!(world.balance_of(Some(&joao)).await, -5_000_000);
+        assert_eq!(world.balance_of(Some(&maria)).await, 10_000_000);
+
+        let (status, reverting) = world
+            .call(
+                "POST",
+                &format!("/tickets/{maria_in}/revert"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{reverting}");
+        api.dispatcher.deliver_pending().await;
+        let maria_ticket = world.get(&format!("/tickets/{maria_in}")).await;
+        assert_eq!(
+            maria_ticket["data"]["stock_status"], "posted",
+            "{maria_ticket}"
+        );
+        assert_eq!(
+            maria_ticket["data"]["stock_rejection"],
+            "insufficient_stock"
+        );
+        assert_eq!(world.balance_of(Some(&maria)).await, 10_000_000);
+
+        world
+            .created(
+                "/movements",
+                world.transfer("sale", None, Some(&joao), 5_000_000),
+            )
+            .await;
+        assert_eq!(world.balance_of(Some(&joao)).await, 0);
+        assert_eq!(world.balance_of(None).await, 0);
+        assert_eq!(
+            world.get("/stock-balances?negative=true").await["meta"]["total"],
+            0
+        );
+        assert_eq!(world.position().await["owing_total"], 0);
+        let ticket = world.get(&format!("/tickets/{joao_out}")).await;
+        assert_eq!(ticket["data"]["stock_status"], "posted");
+        assert!(ticket["data"]["stock_negative_balance"].is_object());
+    }
+
+    #[sqlx::test]
+    async fn a_producer_ticket_refused_before_the_rule_is_reposted_once_even_in_a_closed_harvest(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let world = NegativeStockWorld::new(&api).await;
+        let joao = world
+            .producer("João", "(14) 98888-7777", "529.982.247-25")
+            .await;
+        let (status, closing) = world
+            .call(
+                "POST",
+                "/harvest-closings",
+                Some(json!({ "harvest_id": world.harvest })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{closing}");
+        let refused = world
+            .ticket("9201", "outbound", 25_000, ("15", "João", &joao))
+            .await;
+        sqlx::query(
+            "UPDATE weighing.ticket_stock SET stock_status = 'rejected',
+               stock_rejection = 'insufficient_stock', repost_due = true
+             WHERE ticket_id = $1",
+        )
+        .bind(refused.parse::<Uuid>().unwrap())
+        .execute(&api.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            weighing::request_ticket_stock(api.pool.clone(), None)
+                .await
+                .unwrap(),
+            0
+        );
+
+        let reposted = weighing::repost_due_tickets(api.pool.clone(), None)
+            .await
+            .unwrap();
+        api.dispatcher.deliver_pending().await;
+        let again = weighing::repost_due_tickets(api.pool.clone(), None)
+            .await
+            .unwrap();
+        api.dispatcher.deliver_pending().await;
+
+        assert_eq!((reposted, again), (1, 0));
+        let ticket = world.get(&format!("/tickets/{refused}")).await;
+        assert_eq!(ticket["data"]["stock_status"], "posted", "{ticket}");
+        assert!(ticket["data"]["stock_rejection"].is_null());
+        assert_eq!(
+            ticket["data"]["stock_negative_balance"]["harvest_id"],
+            world.harvest.as_str()
+        );
+        assert_eq!(
+            ticket["data"]["stock_negative_balance"]["quantity_kg"]
+                .as_str()
+                .unwrap()
+                .parse::<f64>()
+                .unwrap(),
+            -10_000.0
+        );
+        assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
+        let movements: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM inventory.movements WHERE origin_id = $1")
+                .bind(refused.parse::<Uuid>().unwrap())
+                .fetch_one(&api.pool)
+                .await
+                .unwrap();
+        assert_eq!(movements, 1);
+        let flagged: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM weighing.ticket_stock WHERE repost_due")
+                .fetch_one(&api.pool)
+                .await
+                .unwrap();
+        assert_eq!(flagged, 0);
+        let closing_id = closing["data"]["id"].as_str().unwrap();
+        let kept = world.get(&format!("/harvest-closings/{closing_id}")).await;
+        assert_eq!(kept["data"]["status"], "closed", "{kept}");
+    }
+
+    mod qa_negstock;
+
     fn code_in(message: &notification::Message) -> String {
         message
             .body

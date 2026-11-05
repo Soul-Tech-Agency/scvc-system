@@ -150,6 +150,50 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn gives_a_producers_negative_grain_balance_and_skips_zero(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let (company_id, owing, settled) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let soybean = product_of(
+            &pool,
+            company_id,
+            "Soja",
+            "grain",
+            Some("soybean"),
+            "kilogram",
+        )
+        .await;
+        balance(&pool, company_id, soybean, None, 9_000).await;
+        balance(&pool, company_id, soybean, Some(owing), -3_000).await;
+        balance(&pool, company_id, soybean, Some(settled), 0).await;
+        let directory = InventoryStockDirectory::new(pool);
+
+        let balances = directory.grain_balances(company_id, None).await.unwrap();
+        let owing_quantity = directory
+            .quantity(company_id, soybean, Some(owing), None)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            balances,
+            vec![
+                finance::GrainBalance {
+                    product_id: soybean,
+                    owner_id: None,
+                    harvest_id: None,
+                    quantity: 9_000,
+                },
+                finance::GrainBalance {
+                    product_id: soybean,
+                    owner_id: Some(owing),
+                    harvest_id: None,
+                    quantity: -3_000,
+                },
+            ]
+        );
+        assert_eq!(owing_quantity, -3_000);
+    }
+
+    #[sqlx::test]
     async fn gives_only_the_grain_balances_of_the_company(pool: PgPool) {
         inventory::migrate(&pool).await.unwrap();
         let (company_id, other_company, producer) =

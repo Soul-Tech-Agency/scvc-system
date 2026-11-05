@@ -15,7 +15,7 @@ use super::{
 };
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, Registration,
+    MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::repositories::traits::stock_balance_repository::StockBalanceRepository;
@@ -155,10 +155,12 @@ impl PostFieldApplicationStockUseCase {
             exits.push(exit);
         }
 
-        let records = |saved: &[Movement]| MovementRecords {
+        let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
             actions: saved
                 .iter()
-                .map(|movement| movement_action(actor, "post_field_application_stock", movement))
+                .map(|movement| {
+                    movement_action(actor, "post_field_application_stock", movement, negatives)
+                })
                 .collect(),
             events: saved
                 .iter()
@@ -174,7 +176,7 @@ impl PostFieldApplicationStockUseCase {
             .register(&exits, Some(&request.inbox), &records)
             .await?
         {
-            Registration::Registered(saved) => Ok(PostFieldApplicationStockResponse {
+            Registration::Registered(saved, _) => Ok(PostFieldApplicationStockResponse {
                 data: Outcome::Registered(saved),
             }),
             Registration::Unavailable(entity) => {
