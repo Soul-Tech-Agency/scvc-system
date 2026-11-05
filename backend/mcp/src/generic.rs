@@ -536,6 +536,7 @@ impl Assistant {
                 Delete::No => {}
             }
             lines.extend(enrichers::note(&operation.id).map(str::to_owned));
+            lines.extend(enrichers::body_note(&operation.id, &item.body).map(str::to_owned));
             pins.push(extra.pinned.map(|pinned| 1 + lines.len() + pinned));
             lines.extend(extra.lines.iter().cloned());
             let touched = matches!(operation.method.as_str(), "patch" | "put");

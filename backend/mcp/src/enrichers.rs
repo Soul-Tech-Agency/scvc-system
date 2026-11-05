@@ -86,6 +86,13 @@ pub fn removes(operation_id: &str, body: &Value) -> bool {
     }
 }
 
+pub const PHONE_LABELS_KEPT: &str = "Os rótulos dos telefones que continuam na lista são mantidos.";
+
+pub fn body_note(operation_id: &str, body: &Value) -> Option<&'static str> {
+    (operation_id == "party_partner_update" && body.get("phones").is_some_and(Value::is_array))
+        .then_some(PHONE_LABELS_KEPT)
+}
+
 /// A refusal decided by the body alone, before anything is read.
 pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
     (operation_id == SET_ENVIRONMENT && body["environment"] != "homologation")

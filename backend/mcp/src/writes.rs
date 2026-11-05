@@ -312,11 +312,15 @@ impl Assistant {
                         .collect();
                     let (method, _, _) =
                         operation(tool.update).ok_or_else(|| at("operação indisponível."))?;
-                    shown.push(json!({
+                    let mut entry = json!({
                         "index": index, "action": "update", "id": id,
                         "name": current["name"].as_str().or(current["description"].as_str()),
                         "before": before, "after": body,
-                    }));
+                    });
+                    if let Some(note) = crate::enrichers::body_note(tool.update, &body) {
+                        entry["lines"] = json!([note]);
+                    }
+                    shown.push(entry);
                     writes.push(json!({
                         "method": method,
                         "path": format!("{}/{id}", tool.resource),
