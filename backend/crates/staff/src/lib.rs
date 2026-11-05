@@ -16,7 +16,7 @@ pub use application::usecases::salary::run::LaunchRunCounts;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::find_employee_partner_ids;
 pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, router, router_with_finance};
+pub use infra::http::{ApiDoc, router_with_finance};
 pub use infra::jobs::launch_salaries;
 
 pub const PERMISSIONS: &[&str] = &[

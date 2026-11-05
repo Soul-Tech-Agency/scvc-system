@@ -48,7 +48,6 @@ use crate::infra::database::employee_repository::PgEmployeeRepository;
 use crate::infra::database::salary_ledger_repository::PgSalaryLedgerRepository;
 use crate::infra::database::time_punch_repository::PgTimePunchRepository;
 use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
-use crate::infra::finance::UnwiredFinanceDirectory;
 
 struct UseCases {
     register_employee: RegisterEmployeeUseCase,
@@ -82,23 +81,6 @@ where
     T: Deserialize<'de>,
 {
     T::deserialize(deserializer).map(Some)
-}
-
-/// The router before `app` wires the finance directory (ADR 0015, S4): the salary routes
-/// answer 502 on any finance read. S4 calls [`router_with_finance`] and deletes this.
-pub fn router(
-    pool: PgPool,
-    partners: Arc<dyn PartnerDirectory>,
-    memberships: Arc<dyn MembershipDirectory>,
-    companies: Arc<dyn CompanyDirectory>,
-) -> Router {
-    router_with_finance(
-        pool,
-        partners,
-        memberships,
-        companies,
-        Arc::new(UnwiredFinanceDirectory),
-    )
 }
 
 pub fn router_with_finance(

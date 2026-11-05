@@ -14,7 +14,56 @@ use crate::application::usecases::fixtures::{World, at, days_ago};
 use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
+use crate::application::ports::finance_directory::{
+    DirectoryCategory, DirectorySalaryPayment, FinanceDirectory,
+};
 use crate::infra::database::testing::{action, actions, migrate};
+
+/// The finance directory of tests that never reach a salary read: every read fails.
+struct UnwiredFinanceDirectory;
+
+#[async_trait::async_trait]
+impl FinanceDirectory for UnwiredFinanceDirectory {
+    async fn categories(
+        &self,
+        _company_id: Uuid,
+        _ids: &[Uuid],
+    ) -> Result<std::collections::HashMap<Uuid, DirectoryCategory>, shared_kernel::UseCaseError>
+    {
+        Err(unwired())
+    }
+
+    async fn salary_payments(
+        &self,
+        _company_id: Uuid,
+        _launch_ids: &[Uuid],
+    ) -> Result<std::collections::HashMap<Uuid, DirectorySalaryPayment>, shared_kernel::UseCaseError>
+    {
+        Err(unwired())
+    }
+}
+
+fn unwired() -> shared_kernel::UseCaseError {
+    shared_kernel::UseCaseError::Gateway {
+        service: "finance",
+        source: "the finance directory is not wired".into(),
+    }
+}
+
+fn router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    memberships: Arc<dyn MembershipDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
+) -> Router {
+    router_with_finance(
+        pool,
+        partners,
+        memberships,
+        companies,
+        Arc::new(UnwiredFinanceDirectory),
+    )
+}
 
 enum As {
     Owner,

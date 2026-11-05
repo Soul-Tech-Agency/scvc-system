@@ -20,12 +20,13 @@ pub use application::queries::planting::PlantingExpense;
 pub use application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
 };
+pub use application::queries::scheduled_salary::ScheduledSalaryPayment;
 pub use application::queries::settings::SettingsSummary;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::export::{export_company, export_company_page};
 pub use infra::database::queries::{
     find_categories, find_category_expenses, find_employee_payment_partner_ids, find_operation_ids,
-    find_planting_expenses, find_sales, find_settings, find_title_partner_id,
+    find_planting_expenses, find_sales, find_scheduled_salary_payments, find_settings, find_title_partner_id,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};
