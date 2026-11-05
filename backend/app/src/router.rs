@@ -6800,6 +6800,110 @@ mod tests {
             );
         }
 
+        /// A `Registrado` that existed before the salary feature: no terms, no launches.
+        async fn hire_without_terms(api: &Running) -> (Hired, String) {
+            let hired = hire(api, "registered", json!({})).await;
+            for statement in [
+                "DELETE FROM staff.salary_launches",
+                "DELETE FROM staff.employee_salaries",
+                "DELETE FROM outbox.events WHERE event_type LIKE '%Salary%'",
+            ] {
+                sqlx::query(statement).execute(&api.pool).await.unwrap();
+            }
+            let (status, _, employee) = api
+                .call(
+                    "GET",
+                    &format!("/employees/{}", hired.employee_id),
+                    Some(&hired.token),
+                    Some(&hired.company),
+                    None,
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{employee}");
+            let partner = employee["data"]["partner_id"].as_str().unwrap().to_string();
+            (hired, partner)
+        }
+
+        async fn set_salary(api: &Running, hired: &Hired) {
+            let (status, _, body) = api
+                .call(
+                    "PATCH",
+                    &format!("/employees/{}", hired.employee_id),
+                    Some(&hired.token),
+                    Some(&hired.company),
+                    Some(json!({ "salary": 300_000, "salary_category_id": hired.category_id })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            settle(api).await;
+        }
+
+        #[sqlx::test]
+        async fn an_october_salary_paid_by_hand_is_not_launched_again_when_the_salary_is_set(
+            pool: PgPool,
+        ) {
+            let api = Running::start(pool).await;
+            let (hired, partner) = hire_without_terms(&api).await;
+            let this_month = first_of_month();
+            let (status, _, paid) = api
+                .call(
+                    "POST",
+                    "/employee-payments",
+                    Some(&hired.token),
+                    Some(&hired.company),
+                    Some(json!({
+                        "employee_id": partner,
+                        "kind": "salary",
+                        "reference_month": year_month(this_month - Months::new(1)),
+                        "amount": 300_000,
+                        "due_on": fifth_business_day(this_month).to_string(),
+                        "category_id": hired.category_id
+                    })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{paid}");
+
+            set_salary(&api, &hired).await;
+
+            let items = payments(&api, &hired).await;
+            let next_month = this_month + Months::new(1);
+            assert_eq!(items.len(), 2, "{items:?}");
+            assert_eq!(
+                items[0]["due_on"],
+                fifth_business_day(next_month).to_string(),
+                "{items:?}"
+            );
+            assert_eq!(items[0]["reference_month"], year_month(this_month));
+            assert_eq!(
+                items[1]["reference_month"],
+                year_month(next_month),
+                "{items:?}"
+            );
+        }
+
+        #[sqlx::test]
+        async fn without_a_manual_payment_the_first_due_payable_is_launched_when_the_salary_is_set(
+            pool: PgPool,
+        ) {
+            let api = Running::start(pool).await;
+            let (hired, _) = hire_without_terms(&api).await;
+
+            set_salary(&api, &hired).await;
+
+            let items = payments(&api, &hired).await;
+            let this_month = first_of_month();
+            assert_eq!(items.len(), 2, "{items:?}");
+            assert_eq!(
+                items[0]["due_on"],
+                fifth_business_day(this_month).to_string(),
+                "{items:?}"
+            );
+            assert_eq!(
+                items[0]["reference_month"],
+                year_month(this_month - Months::new(1))
+            );
+        }
+
         #[sqlx::test]
         async fn a_pj_salary_falls_on_the_chosen_day_of_the_month(pool: PgPool) {
             let api = Running::start(pool).await;
