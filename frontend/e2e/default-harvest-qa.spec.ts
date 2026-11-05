@@ -11,9 +11,11 @@ const corn = aHarvest({ id: "00000000-0000-4000-8000-0000000000f2", name: "Milho
 const removedId = "00000000-0000-4000-8000-0000000000ee";
 
 let contractHarvests: (string | null)[] = [];
+let balanceHarvests: (string | null)[] = [];
 
 async function start(page: Page, { stored, harvestsStatus = 200 }: { stored?: string; harvestsStatus?: number } = {}) {
   contractHarvests = [];
+  balanceHarvests = [];
   await page.addInitScript(
     ([key, id]) => {
       window.localStorage.setItem("active_company_id", "c1");
@@ -36,6 +38,10 @@ async function start(page: Page, { stored, harvestsStatus = 200 }: { stored?: st
     },
     "GET /contracts": (request) => {
       contractHarvests.push(new URL(request.url()).searchParams.get("harvest_id"));
+      return { status: 200, body: pageOf([]) };
+    },
+    "GET /stock-balances": (request) => {
+      balanceHarvests.push(new URL(request.url()).searchParams.get("harvest_id"));
       return { status: 200, body: pageOf([]) };
     },
     "GET /finance/reports/contracts-totals": () => ({ status: 200, body: { company_kind: "grain_merchant", groups: [] } }),
@@ -102,6 +108,20 @@ test.describe("Default harvest (QA)", () => {
     await expect(page.getByRole("menuitem", { name: /Não foi possível carregar/ })).toBeVisible();
     await waitForAnimations(page);
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
+  test("Limpar filtros on an empty stock list goes to Todas and leaves the default; the dot shows on the trigger", async ({ page }) => {
+    await start(page);
+    await userKey(page);
+    await page.goto("/estoque/saldos");
+    await waitForHydration(page);
+    await expect.poll(() => balanceHarvests.at(-1), { timeout: 15_000 }).toBe(soy.id);
+    await page.getByRole("button", { name: "Limpar filtros" }).last().click();
+    await expect(page).toHaveURL(/safra=todas/);
+    await expect.poll(() => balanceHarvests.at(-1), { timeout: 15_000 }).toBeNull();
+    await expect(page.getByRole("button", { name: "Safra padrão: Soja 2025/26" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Limpar filtros" })).toHaveCount(0);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 });
