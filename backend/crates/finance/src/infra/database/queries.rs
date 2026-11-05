@@ -884,7 +884,16 @@ pub async fn find_scheduled_salary_payments(
     Ok(rows
         .into_iter()
         .map(
-            |(launch_id, payment_id, payment_status, title_id, open, total, next_due_on, overdue)| {
+            |(
+                launch_id,
+                payment_id,
+                payment_status,
+                title_id,
+                open,
+                total,
+                next_due_on,
+                overdue,
+            )| {
                 let title_status = match (title_id, open, total) {
                     (Some(_), Some(0), _) => Some("settled".to_owned()),
                     (Some(_), Some(open), Some(total)) if open < total => {

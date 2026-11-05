@@ -13,11 +13,11 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    FarmingPlantingDirectory, FinanceCostDirectory, FinancePlantingExpenses, FinanceSalaryDirectory,
-    InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
-    PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
-    PartyMemberDirectory, PartyMembershipDirectory, PartyPartnerDirectory, PartyUserDirectory,
-    WeighingTicketDirectory, fiscal_ports,
+    FarmingPlantingDirectory, FinanceCostDirectory, FinancePlantingExpenses,
+    FinanceSalaryDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
+    InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
+    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
+    PartyUserDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment};
 use crate::gateways::Gateways;
@@ -6693,7 +6693,13 @@ mod tests {
                 .unwrap()
                 .extend(extra.as_object().unwrap().clone());
             let (status, _, employee) = api
-                .call("POST", "/employees", Some(&token), Some(&company), Some(body))
+                .call(
+                    "POST",
+                    "/employees",
+                    Some(&token),
+                    Some(&company),
+                    Some(body),
+                )
                 .await;
             assert_eq!(status, StatusCode::CREATED, "{employee}");
             Hired {
@@ -6781,9 +6787,9 @@ mod tests {
             let launches = launches["data"].as_array().unwrap();
             assert_eq!(launches.len(), 2, "{launches:?}");
             assert!(
-                launches
-                    .iter()
-                    .all(|launch| launch["status"] == "launched" && launch["title_status"] == "open"),
+                launches.iter().all(
+                    |launch| launch["status"] == "launched" && launch["title_status"] == "open"
+                ),
                 "{launches:?}"
             );
         }
@@ -6809,9 +6815,7 @@ mod tests {
         }
 
         #[sqlx::test]
-        async fn terminating_cancels_the_later_unpaid_payable_and_keeps_the_earlier(
-            pool: PgPool,
-        ) {
+        async fn terminating_cancels_the_later_unpaid_payable_and_keeps_the_earlier(pool: PgPool) {
             let api = Running::start(pool).await;
             let hired = hire(&api, "registered", json!({})).await;
             settle(&api).await;
@@ -6828,7 +6832,10 @@ mod tests {
                 .await;
             assert_eq!(status, StatusCode::OK, "{terminated}");
             assert_eq!(
-                terminated["data"]["canceled_months"].as_array().unwrap().len(),
+                terminated["data"]["canceled_months"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
                 1,
                 "{terminated}"
             );
@@ -6882,7 +6889,10 @@ mod tests {
             assert_eq!(removed, StatusCode::OK, "{body}");
             assert_eq!(body["data"]["canceled_months"].as_array().unwrap().len(), 2);
             assert_eq!(items.len(), 2, "{items:?}");
-            assert!(items.iter().all(|item| item["status"] == "canceled"), "{items:?}");
+            assert!(
+                items.iter().all(|item| item["status"] == "canceled"),
+                "{items:?}"
+            );
             assert_eq!(purged, StatusCode::OK, "{purge_body}");
         }
 

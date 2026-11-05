@@ -10,13 +10,13 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::*;
+use crate::application::ports::finance_directory::{
+    DirectoryCategory, DirectorySalaryPayment, FinanceDirectory,
+};
 use crate::application::usecases::fixtures::{World, at, days_ago};
 use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
-use crate::application::ports::finance_directory::{
-    DirectoryCategory, DirectorySalaryPayment, FinanceDirectory,
-};
 use crate::infra::database::testing::{action, actions, migrate};
 
 /// The finance directory of tests that never reach a salary read: every read fails.
