@@ -56,6 +56,8 @@ impl ClearPurgedPartnerUseCase {
                 request.partner_id,
                 &action,
                 &request.inbox,
+                actor,
+                chrono::Utc::now(),
             )
             .await?;
 

@@ -8,7 +8,6 @@ use shared_kernel::{Actor, Caller, UseCaseError};
 use uuid::Uuid;
 
 use super::answer::{RecordSalaryAnswerRequest, RecordSalaryAnswerUseCase};
-use super::ledger::LedgerCommand;
 use super::run::{LaunchSalariesRequest, LaunchSalariesUseCase};
 use crate::application::ports::clock::Clock;
 use crate::application::ports::fakes::clock::FixedClock;
@@ -30,6 +29,7 @@ use crate::application::usecases::fixtures::{
 };
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::{SalaryLaunch, SalaryLaunchStatus};
+use crate::enterprise::services::salary_ledger::LedgerCommand;
 use crate::enterprise::value_objects::salary::{STOP_MESSAGE, TERMINATED_MESSAGE};
 
 struct Kit {
@@ -163,12 +163,13 @@ impl Kit {
     }
 
     async fn answer_in(&self, company_id: Uuid, command: LedgerCommand) -> bool {
-        RecordSalaryAnswerUseCase::new(self.world.store.clone(), clock("2026-11-04"))
+        RecordSalaryAnswerUseCase::new(self.world.store.clone())
             .handle(
                 &system(company_id),
                 RecordSalaryAnswerRequest {
                     command,
                     inbox: inbox("staff.test"),
+                    answered_at: moment("2030-01-01"),
                 },
             )
             .await
@@ -554,7 +555,7 @@ async fn an_answer_with_another_company_writes_nothing() {
 async fn only_the_system_records_an_answer() {
     let kit = Kit::new();
 
-    let result = RecordSalaryAnswerUseCase::new(kit.world.store.clone(), clock("2026-11-04"))
+    let result = RecordSalaryAnswerUseCase::new(kit.world.store.clone())
         .handle(
             &kit.actor(),
             RecordSalaryAnswerRequest {
@@ -562,6 +563,7 @@ async fn only_the_system_records_an_answer() {
                     launch_id: Uuid::now_v7(),
                 },
                 inbox: inbox("staff.test"),
+                answered_at: moment("2026-11-04"),
             },
         )
         .await;
@@ -888,14 +890,24 @@ async fn a_pj_hired_in_november_starts_with_december_and_january_on_his_day() {
 }
 
 #[tokio::test]
-async fn the_job_skips_removed_diarista_and_salaryless_employees() {
+async fn the_job_launches_nothing_new_for_removed_diarista_and_salaryless_employees() {
     let kit = Kit::new();
     let carlos = kit.carlos("2026-11-04").await;
     kit.remove("2026-11-05", &carlos).await;
 
     let run = kit.job("2026-12-01").await;
 
-    assert_eq!((run.employees, run.launched), (0, 0));
+    // The removed employee is visited only for his stuck requests (DB L2).
+    assert_eq!((run.employees, run.launched, run.retried), (1, 0, 2));
+    for month in ["2026-11", "2026-12"] {
+        kit.answer(LedgerCommand::Rejected {
+            launch_id: kit.launch(month).id(),
+            code: "not_found".to_string(),
+        })
+        .await;
+    }
+    let after = kit.job("2026-12-02").await;
+    assert_eq!((after.employees, after.launched), (0, 0));
 }
 
 #[tokio::test]
@@ -966,4 +978,593 @@ async fn the_launched_months_come_newest_first_with_what_finance_holds() {
         Err(UseCaseError::Forbidden("employee_payment:read"))
     ));
     assert!(matches!(elsewhere, Err(UseCaseError::NotFound("employee"))));
+}
+
+// QA [Backend], ADR 0015 S1: the due dates and the window, independently computed.
+mod qa {
+    use crate::enterprise::value_objects::month::Month;
+    use crate::enterprise::value_objects::salary::{SalaryDueRule, salary_window};
+
+    use super::*;
+
+    fn month(text: &str) -> Month {
+        Month::parse(text).unwrap()
+    }
+
+    #[test]
+    fn qa_fifth_business_day_counts_saturdays_and_skips_only_national_holidays() {
+        let rule = SalaryDueRule::FifthBusinessDay;
+        for (due_month, expected) in [
+            // 01 Tue, 07/09 later: 1,2,3,4,5(Sat).
+            ("2026-09", "2026-09-05"),
+            // Corpus Christi (04/06) is a ponto facultativo: it counts.
+            ("2026-06", "2026-06-05"),
+            // 01/05 Saturday holiday, 02 Sunday: 3..7.
+            ("2027-05", "2027-05-07"),
+            // 01 Monday, 02/11 Finados: 1,3,4,5,6(Sat).
+            ("2027-11", "2027-11-06"),
+            // 01/01 Saturday holiday: 3..7.
+            ("2028-01", "2028-01-07"),
+            // 01/01 Friday holiday, 02 Saturday counts: 2,4,5,6,7.
+            ("2027-01", "2027-01-07"),
+            // Good Friday 26/03/2027 is after the 5th; 01 Mon..05 Fri.
+            ("2027-03", "2027-03-05"),
+            // Carnival 2026 (16-17/02) after the 5th: 2..6 (01 is Sunday).
+            ("2026-02", "2026-02-06"),
+        ] {
+            assert_eq!(
+                rule.due_on(month(due_month)).unwrap(),
+                date(expected),
+                "{due_month}"
+            );
+        }
+    }
+
+    #[test]
+    fn qa_a_pj_day_never_shifts() {
+        for (day, due_month, expected) in [
+            (10, "2027-01", "2027-01-10"), // Sunday
+            (2, "2026-11", "2026-11-02"),  // Finados
+            (25, "2026-12", "2026-12-25"), // Christmas
+            (1, "2027-01", "2027-01-01"),  // New Year
+        ] {
+            assert_eq!(
+                SalaryDueRule::FixedDay(day)
+                    .due_on(month(due_month))
+                    .unwrap(),
+                date(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn qa_the_window_follows_the_derived_rule() {
+        let window = |starts: &str, admitted: &str, terminated: Option<&str>, today: &str| {
+            salary_window(
+                month(starts),
+                date(admitted),
+                terminated.map(date),
+                date(today),
+            )
+            .map(|(first, last)| (first.label(), last.label()))
+        };
+        let pair = |a: &str, b: &str| Some((a.to_string(), b.to_string()));
+
+        // Salary set in November on an old employee: due Nov (Oct's) and Dec.
+        assert_eq!(
+            window("2026-11", "2024-03-01", None, "2026-11-20"),
+            pair("2026-11", "2026-12")
+        );
+        // A hire admitted in November: Dec and Jan.
+        assert_eq!(
+            window("2026-11", "2026-11-15", None, "2026-11-15"),
+            pair("2026-12", "2027-01")
+        );
+        // Same hire after the month turns: current + next.
+        assert_eq!(
+            window("2026-11", "2026-11-15", None, "2027-01-01"),
+            pair("2026-12", "2027-02")
+        );
+        // Admission on 01/12 registered in November: only January (December's) inside
+        // the two-ahead cap.
+        assert_eq!(
+            window("2026-11", "2026-12-01", None, "2026-11-20"),
+            pair("2027-01", "2027-01")
+        );
+        // Admission two months ahead: nothing yet.
+        assert_eq!(window("2026-11", "2027-01-10", None, "2026-11-20"), None);
+        // Terminated on 30/11: December (pays November) kept, January never.
+        assert_eq!(
+            window("2026-11", "2024-03-01", Some("2026-11-30"), "2026-12-01"),
+            pair("2026-11", "2026-12")
+        );
+        // Terminated on 31/10 with the salary set in November: November only.
+        assert_eq!(
+            window("2026-11", "2024-03-01", Some("2026-10-31"), "2026-11-10"),
+            pair("2026-11", "2026-11")
+        );
+        // Terminated before the salary's first due month: nothing.
+        assert_eq!(
+            window("2026-12", "2024-03-01", Some("2026-10-31"), "2026-12-01"),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn qa_registering_on_20_11_launches_november_overdue_and_december() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-20").await;
+
+        let mut rows: Vec<SalaryLaunch> = kit
+            .world
+            .store
+            .launches()
+            .into_iter()
+            .filter(|launch| launch.employee_id() == carlos.id())
+            .collect();
+        rows.sort_by_key(SalaryLaunch::due_month);
+        assert_eq!(
+            rows.iter()
+                .map(|launch| (launch.due_month().label(), launch.due_on()))
+                .collect::<Vec<_>>(),
+            [
+                ("2026-11".to_string(), date("2026-11-07")),
+                ("2026-12".to_string(), date("2026-12-05")),
+            ]
+        );
+    }
+}
+
+// ---- Delta 1 (gates on d12e6b6a; Erratum 2) ----
+
+impl Kit {
+    async fn answer_at(&self, command: LedgerCommand, answered_at: DateTime<Utc>) -> bool {
+        RecordSalaryAnswerUseCase::new(self.world.store.clone())
+            .handle(
+                &system(self.world.company_id),
+                RecordSalaryAnswerRequest {
+                    command,
+                    inbox: inbox("staff.test"),
+                    answered_at,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+}
+
+/// CR M1 / QA M-1.
+#[tokio::test]
+async fn moving_the_admission_past_a_launched_month_is_refused_with_the_latest_date() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+
+    let refused = kit
+        .update(
+            "2026-11-05",
+            UpdateEmployeeRequest {
+                admitted_on: Some(date("2026-11-03")),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await;
+    let allowed = kit
+        .update(
+            "2026-11-05",
+            UpdateEmployeeRequest {
+                admitted_on: Some(date("2026-10-31")),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await;
+
+    match refused {
+        Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid { field, message })) => {
+            assert_eq!(field, "admitted_on");
+            assert_eq!(
+                message,
+                "O salário de 10/2026 já foi lançado. A admissão pode ir até 31/10/2026."
+            );
+        }
+        other => panic!("expected invalid admitted_on, got {other:?}"),
+    }
+    assert!(allowed.is_ok());
+    assert_eq!(
+        kit.months(),
+        pairs(&[("2026-11", Requested), ("2026-12", Requested)])
+    );
+}
+
+#[tokio::test]
+async fn moving_the_admission_is_free_past_withdrawn_months_only() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    for month in ["2026-11", "2026-12"] {
+        kit.answer(LedgerCommand::Rejected {
+            launch_id: kit.launch(month).id(),
+            code: "not_found".to_string(),
+        })
+        .await;
+    }
+    kit.remove("2026-11-05", &carlos).await;
+
+    assert_eq!(
+        kit.months(),
+        pairs(&[("2026-11", Withdrawn), ("2026-12", Withdrawn)])
+    );
+}
+
+/// Sec L-1.
+#[tokio::test]
+async fn undoing_a_termination_or_moving_the_admission_of_a_salaried_employee_needs_the_salary_permissions()
+ {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.terminate("2026-11-10", &carlos, "2026-10-31").await;
+    let usecase = kit.update_usecase("2026-11-11");
+    let manager = member(kit.world.company_id, &["employee:update"]);
+
+    let undo = usecase
+        .handle(
+            &manager,
+            UpdateEmployeeRequest {
+                terminated_on: Some(None),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await;
+    let later = usecase
+        .handle(
+            &manager,
+            UpdateEmployeeRequest {
+                terminated_on: Some(Some(date("2026-11-30"))),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await;
+    let admission = usecase
+        .handle(
+            &manager,
+            UpdateEmployeeRequest {
+                admitted_on: Some(date("2024-02-01")),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await;
+    let earlier = usecase
+        .handle(
+            &manager,
+            UpdateEmployeeRequest {
+                terminated_on: Some(Some(date("2026-10-30"))),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await;
+    let diarista = usecase
+        .handle(
+            &manager,
+            UpdateEmployeeRequest {
+                admitted_on: Some(date("2024-05-01")),
+                ..UpdateEmployeeRequest::new(kit.world.antonio.id())
+            },
+        )
+        .await;
+    let with_permissions = usecase
+        .handle(
+            &member(
+                kit.world.company_id,
+                &[
+                    "employee:update",
+                    "employee_payment:read",
+                    "employee_payment:create",
+                ],
+            ),
+            UpdateEmployeeRequest {
+                terminated_on: Some(None),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await;
+
+    for result in [undo, later, admission] {
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Forbidden("employee_payment:read"))
+        ));
+    }
+    assert!(
+        earlier.is_ok(),
+        "moving the termination earlier only withdraws"
+    );
+    assert!(diarista.is_ok());
+    assert!(with_permissions.is_ok());
+}
+
+/// CR L1: a refusal of an earlier attempt, redelivered after the month was asked again.
+#[tokio::test]
+async fn a_late_rejected_after_a_retry_does_not_override_it() {
+    let kit = Kit::new();
+    kit.carlos("2026-11-04").await;
+    let november = kit.launch("2026-11");
+    kit.answer_at(
+        LedgerCommand::Rejected {
+            launch_id: november.id(),
+            code: "not_found".to_string(),
+        },
+        moment("2026-11-04"),
+    )
+    .await;
+    kit.job("2026-11-05").await;
+    let (payment, title) = (Uuid::now_v7(), Uuid::now_v7());
+
+    let late = kit
+        .answer_at(
+            LedgerCommand::Rejected {
+                launch_id: november.id(),
+                code: "invalid".to_string(),
+            },
+            moment("2026-11-04") + Duration::minutes(1),
+        )
+        .await;
+    kit.answer_at(
+        LedgerCommand::Registered {
+            launch_id: november.id(),
+            employee_payment_id: payment,
+            title_id: title,
+        },
+        moment("2026-11-05"),
+    )
+    .await;
+
+    assert!(!late);
+    let stored = kit.launch("2026-11");
+    assert_eq!(stored.status(), Launched);
+    assert_eq!(stored.employee_payment_id(), Some(payment));
+    assert_eq!(stored.rejection_code(), Some("not_found"));
+}
+
+/// DB L2 / QA L-1: a removed employee's stuck request is re-sent, so purge ends.
+#[tokio::test]
+async fn a_removed_employees_stuck_request_is_sent_again_until_finance_answers() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.remove("2026-11-04", &carlos).await;
+
+    let run = kit.job("2026-11-06").await;
+
+    assert_eq!(run.retried, 2);
+    assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), 4);
+    assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), 0);
+    for month in ["2026-11", "2026-12"] {
+        kit.answer(LedgerCommand::Rejected {
+            launch_id: kit.launch(month).id(),
+            code: "not_found".to_string(),
+        })
+        .await;
+    }
+    kit.purge(&carlos).await.unwrap();
+}
+
+/// DB L2: also an employee terminated before the previous month.
+#[tokio::test]
+async fn a_long_terminated_employees_stuck_request_is_sent_again() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.terminate("2026-11-04", &carlos, "2026-10-31").await;
+
+    let run = kit.job("2027-02-01").await;
+
+    assert_eq!(run.retried, 2);
+    assert_eq!(run.launched, 0);
+}
+
+/// QA L-2: the refused month that pays the termination month is asked again after the
+/// month turn.
+#[tokio::test]
+async fn a_refused_last_salary_is_asked_again_after_the_month_turn() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.answer(LedgerCommand::Rejected {
+        launch_id: kit.launch("2026-11").id(),
+        code: "category_kind_mismatch".to_string(),
+    })
+    .await;
+    kit.terminate("2026-11-04", &carlos, "2026-10-31").await;
+    assert_eq!(kit.launch("2026-11").status(), Rejected);
+
+    let run = kit.job("2027-01-10").await;
+
+    assert_eq!(run.retried, 2, "November asked again, December re-sent");
+    assert_eq!(kit.launch("2026-11").status(), Requested);
+    assert_eq!(kit.launch("2026-11").reference_month().label(), "2026-10");
+}
+
+/// CR L2.
+#[tokio::test]
+async fn a_partner_purge_withdraws_the_live_launches_and_drops_the_terms() {
+    use crate::application::usecases::employee::clear_purged_partner::{
+        ClearPurgedPartnerRequest, ClearPurgedPartnerUseCase,
+    };
+
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.answer(LedgerCommand::Registered {
+        launch_id: kit.launch("2026-11").id(),
+        employee_payment_id: Uuid::now_v7(),
+        title_id: Uuid::now_v7(),
+    })
+    .await;
+
+    ClearPurgedPartnerUseCase::new(kit.world.store.clone())
+        .handle(
+            &system(kit.world.company_id),
+            ClearPurgedPartnerRequest {
+                partner_id: kit.world.carlos_partner,
+                inbox: inbox("staff.PartnerPurged"),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        kit.months(),
+        pairs(&[("2026-11", Withdrawing), ("2026-12", Requested)])
+    );
+    assert!(kit.launch("2026-12").awaits_withdrawal());
+    assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), 1);
+    assert!(
+        kit.world
+            .store
+            .employee(carlos.id())
+            .unwrap()
+            .salary()
+            .is_none()
+    );
+}
+
+/// Erratum 2, E2-3.
+#[tokio::test]
+async fn withdrawing_a_requested_launch_enqueues_no_withdrawal_until_registered() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.terminate("2026-11-04", &carlos, "2026-10-31").await;
+    let other = Kit::new();
+    let maria = other.carlos("2026-11-04").await;
+    other.remove("2026-11-04", &maria).await;
+
+    assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), 0, "terminate");
+    assert_eq!(other.count("EmployeeSalaryLaunchWithdrawn"), 0, "remove");
+    kit.answer(LedgerCommand::Registered {
+        launch_id: kit.launch("2026-12").id(),
+        employee_payment_id: Uuid::now_v7(),
+        title_id: Uuid::now_v7(),
+    })
+    .await;
+    for month in ["2026-11", "2026-12"] {
+        other
+            .answer(LedgerCommand::Registered {
+                launch_id: other.launch(month).id(),
+                employee_payment_id: Uuid::now_v7(),
+                title_id: Uuid::now_v7(),
+            })
+            .await;
+    }
+
+    let withdrawn = kit.world.store.events_of("EmployeeSalaryLaunchWithdrawn");
+    assert_eq!(withdrawn.len(), 1);
+    assert_eq!(
+        withdrawn[0].payload["launch_id"],
+        serde_json::json!(kit.launch("2026-12").id())
+    );
+    assert_eq!(other.count("EmployeeSalaryLaunchWithdrawn"), 2);
+}
+
+/// Erratum 2, E2-3.
+#[tokio::test]
+async fn rejected_launch_withdraws_without_an_event() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.answer(LedgerCommand::Rejected {
+        launch_id: kit.launch("2026-12").id(),
+        code: "not_found".to_string(),
+    })
+    .await;
+
+    let canceled = kit.terminate("2026-11-04", &carlos, "2026-10-31").await;
+
+    assert_eq!(canceled, ["2026-12"]);
+    assert_eq!(kit.launch("2026-12").status(), Withdrawn);
+    assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), 0);
+}
+
+/// Erratum 2, E2-3.
+#[tokio::test]
+async fn stuck_requested_resend_never_follows_a_withdrawal() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.answer(LedgerCommand::Registered {
+        launch_id: kit.launch("2026-11").id(),
+        employee_payment_id: Uuid::now_v7(),
+        title_id: Uuid::now_v7(),
+    })
+    .await;
+    kit.terminate("2026-11-04", &carlos, "2026-10-31").await;
+    assert!(kit.launch("2026-12").awaits_withdrawal());
+    let requested_before = kit.count("EmployeeSalaryLaunchRequested");
+
+    let run = kit.job("2026-11-06").await;
+
+    assert_eq!(run.retried, 1, "only the requested December");
+    let requests = kit.world.store.events_of("EmployeeSalaryLaunchRequested");
+    assert_eq!(requests.len(), requested_before + 1);
+    assert_eq!(
+        requests.last().unwrap().payload["launch_id"],
+        serde_json::json!(kit.launch("2026-12").id())
+    );
+    assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), 0);
+    assert!(kit.launch("2026-12").awaits_withdrawal());
+    assert_eq!(kit.launch("2026-11").status(), Launched);
+}
+
+/// Maestro ruling (delta 1b): POST /terminate moving a termination later is a salary write.
+#[tokio::test]
+async fn terminate_moving_a_termination_later_needs_the_salary_permissions() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    let usecase = |day: &str| {
+        TerminateEmployeeUseCase::new(
+            kit.world.store.clone(),
+            kit.world.store.clone(),
+            Arc::new(kit.world.partners()),
+            Arc::new(kit.world.memberships()),
+            kit.world.salary_ports_at(clock(day)),
+        )
+    };
+    let manager = member(kit.world.company_id, &["employee:update"]);
+    let terminate = |id, day: &str| TerminateEmployeeRequest {
+        id,
+        terminated_on: Some(date(day)),
+    };
+
+    let first = usecase("2026-11-10")
+        .handle(&manager, terminate(carlos.id(), "2026-10-31"))
+        .await;
+    let later = usecase("2026-11-10")
+        .handle(&manager, terminate(carlos.id(), "2026-11-30"))
+        .await;
+    let earlier = usecase("2026-11-10")
+        .handle(&manager, terminate(carlos.id(), "2026-10-30"))
+        .await;
+    let allowed = usecase("2026-11-10")
+        .handle(
+            &member(
+                kit.world.company_id,
+                &[
+                    "employee:update",
+                    "employee_payment:read",
+                    "employee_payment:create",
+                ],
+            ),
+            terminate(carlos.id(), "2026-11-30"),
+        )
+        .await;
+    let diarista = usecase("2026-11-10")
+        .handle(&manager, terminate(kit.world.antonio.id(), "2026-11-30"))
+        .await;
+    let diarista_later = usecase("2026-11-10")
+        .handle(&manager, terminate(kit.world.antonio.id(), "2026-12-15"))
+        .await;
+
+    assert!(first.is_ok(), "a first termination stays free");
+    assert!(matches!(
+        later,
+        Err(UseCaseError::Forbidden("employee_payment:read"))
+    ));
+    assert!(earlier.is_ok(), "moving it earlier stays free");
+    assert!(allowed.is_ok());
+    assert!(
+        diarista.is_ok() && diarista_later.is_ok(),
+        "no salary, no finance permission"
+    );
 }

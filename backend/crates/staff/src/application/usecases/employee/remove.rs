@@ -9,9 +9,9 @@ use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
-use crate::application::usecases::salary::ledger::LedgerCommand;
 use crate::application::usecases::{rule, subjects};
 use crate::enterprise::entities::employee::Employee;
+use crate::enterprise::services::salary_ledger::LedgerCommand;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::month::Month;
 

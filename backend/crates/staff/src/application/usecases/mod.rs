@@ -52,11 +52,7 @@ fn unique(ids: impl IntoIterator<Item = Uuid>) -> Vec<Uuid> {
 }
 
 fn subjects(employee: &Employee) -> Vec<Uuid> {
-    unique(
-        [Some(employee.partner_id()), employee.user_id()]
-            .into_iter()
-            .flatten(),
-    )
+    employee.subject_ids()
 }
 
 async fn own_employee(

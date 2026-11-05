@@ -4,9 +4,9 @@ use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::{Actor, Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use crate::application::usecases::salary::ledger::{LedgerCommand, LedgerEffects};
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
+use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects};
 use crate::enterprise::value_objects::month::Month;
 
 /// How a purge finds the employee's ledger (E1-M2).
@@ -19,7 +19,7 @@ pub struct LedgerSummary {
 
 /// Writes that touch an employee and his salary ledger in one transaction, always in
 /// the order of Erratum 1, E1-M1: the employee row, then his ledger rows `FOR UPDATE`,
-/// then [`crate::application::usecases::salary::ledger::decide`].
+/// then [`crate::enterprise::services::salary_ledger::decide`].
 #[async_trait]
 pub trait SalaryLedgerRepository: Send + Sync {
     /// Inserts the employee and his terms, then applies `command`.
@@ -90,11 +90,12 @@ pub trait SalaryLedgerRepository: Send + Sync {
         employee_id: Uuid,
     ) -> Result<LedgerSummary, RepositoryError>;
 
-    /// Companies with at least one salary set.
+    /// Companies with a salary set, or with a month `requested` or `rejected`.
     async fn companies(&self) -> Result<Vec<Uuid>, RepositoryError>;
 
     /// Employees of the company with a salary, not removed, not terminated before the
-    /// month before `current_month` (E1-L2; the month after a termination still pays it).
+    /// month before `current_month` (E1-L2), and every employee with a month `requested`
+    /// or `rejected`, removed or long terminated included (DB L2, QA L-1, L-2).
     async fn employees_to_launch(
         &self,
         company_id: Uuid,

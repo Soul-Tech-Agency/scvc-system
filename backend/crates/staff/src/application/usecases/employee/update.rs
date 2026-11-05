@@ -13,16 +13,17 @@ use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
-use crate::application::usecases::salary::ledger::LedgerCommand;
 use crate::application::usecases::salary::{access, check_category, salary_set_action};
 use crate::application::usecases::{subjects, unique};
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
+use crate::enterprise::services::salary_ledger::LedgerCommand;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::employment_kind::EmploymentStatus;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::{
-    Field, SalaryChange, SalaryTerms, TERMINATED_MESSAGE,
+    Field, SalaryChange, SalaryTerms, TERMINATED_MESSAGE, first_due_month, latest_admission_for,
+    reference_month_for,
 };
 
 pub struct UpdateEmployeeRequest {
@@ -136,6 +137,18 @@ impl UpdateEmployeeUseCase {
             }
         }
         let before_terms = employee.salary().copied();
+        access::require_schedule_change(
+            actor,
+            &access::ScheduleChange {
+                has_salary: before_terms.is_some(),
+                admission_changed: request
+                    .admitted_on
+                    .is_some_and(|day| day != before.admitted_on()),
+                termination_reopened: request.terminated_on.is_some_and(|requested| {
+                    access::reopens_termination(before.terminated_on(), requested)
+                }),
+            },
+        )?;
         if !change.is_empty()
             && employee.kind().has_fixed_salary()
             && employee.status(today) == EmploymentStatus::Terminated
@@ -154,6 +167,30 @@ impl UpdateEmployeeUseCase {
             Month::of(today),
         )?);
         let terms_changed = employee.salary().copied() != before_terms;
+        if let Some(terms) = employee.salary()
+            && employee.admitted_on() > before.admitted_on()
+        {
+            let first = first_due_month(terms.starts_month(), employee.admitted_on());
+            let outside = self
+                .salary
+                .ledger
+                .held_months(actor.company_id(), employee.id())
+                .await?
+                .into_iter()
+                .filter(|month| *month < first)
+                .min();
+            if let Some(month) = outside {
+                return Err(shared_kernel::DomainError::Invalid {
+                    field: "admitted_on",
+                    message: format!(
+                        "O salário de {} já foi lançado. A admissão pode ir até {}.",
+                        reference_month_for(month).first_day().format("%m/%Y"),
+                        latest_admission_for(month).format("%d/%m/%Y"),
+                    ),
+                }
+                .into());
+            }
+        }
         let span = punch_span(self.time_punch_repository.as_ref(), &employee).await?;
         employee.check_dates(span)?;
         let same_person = self

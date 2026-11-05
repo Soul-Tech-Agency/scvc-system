@@ -176,6 +176,17 @@ impl Employee {
         self.deleted_at
     }
 
+    /// The people an audit record about him concerns: his partner and his linked user.
+    pub fn subject_ids(&self) -> Vec<Uuid> {
+        let mut ids: Vec<Uuid> = [Some(self.partner_id), self.user_id]
+            .into_iter()
+            .flatten()
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
     pub fn is_removed(&self) -> bool {
         self.deleted_at.is_some()
     }

@@ -1,16 +1,19 @@
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use shared_kernel::events::InboxEntry;
 use shared_kernel::{Actor, UseCaseError};
 
-use super::ledger::LedgerCommand;
-use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
 use crate::application::usecases::require_system;
+use crate::enterprise::services::salary_ledger::LedgerCommand;
 
 pub struct RecordSalaryAnswerRequest {
     pub command: LedgerCommand,
     pub inbox: InboxEntry,
+    /// When finance answered (the event's `occurred_at`): a refusal answered before
+    /// the row was last asked is ignored (CR L1).
+    pub answered_at: DateTime<Utc>,
 }
 
 pub struct RecordSalaryAnswerResponse {
@@ -22,12 +25,11 @@ pub struct RecordSalaryAnswerResponse {
 /// Finance's answers to a launch or a withdrawal (`ScheduledSalary*`), as `System`.
 pub struct RecordSalaryAnswerUseCase {
     ledger: Arc<dyn SalaryLedgerRepository>,
-    clock: Arc<dyn Clock>,
 }
 
 impl RecordSalaryAnswerUseCase {
-    pub fn new(ledger: Arc<dyn SalaryLedgerRepository>, clock: Arc<dyn Clock>) -> Self {
-        Self { ledger, clock }
+    pub fn new(ledger: Arc<dyn SalaryLedgerRepository>) -> Self {
+        Self { ledger }
     }
 
     pub async fn handle(
@@ -45,7 +47,7 @@ impl RecordSalaryAnswerUseCase {
                 actor.company_id(),
                 &request.command,
                 actor,
-                self.clock.now(),
+                request.answered_at,
                 &request.inbox,
             )
             .await?;

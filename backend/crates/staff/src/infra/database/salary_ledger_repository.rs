@@ -12,9 +12,9 @@ use super::{INBOX, conflict, corrupt};
 use crate::application::repositories::traits::salary_ledger_repository::{
     LedgerSummary, SalaryLedgerRepository,
 };
-use crate::application::usecases::salary::ledger::{LedgerCommand, LedgerEffects, decide};
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::{SalaryLaunch, SalaryLaunchRecord};
+use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects, decide};
 use crate::enterprise::value_objects::month::Month;
 
 macro_rules! select_launches {
@@ -109,6 +109,28 @@ pub(crate) async fn lock_employee_any(
         .transpose()
 }
 
+/// The partner's employees, removed or not, locked in id order with their terms.
+pub(super) async fn lock_partner_employees(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    partner_id: Uuid,
+) -> Result<Vec<Employee>, RepositoryError> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM staff.employees WHERE company_id = $1 AND partner_id = $2 ORDER BY id",
+    )
+    .bind(company_id)
+    .bind(partner_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut employees = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(employee) = lock_employee_any(conn, company_id, id).await? {
+            employees.push(employee);
+        }
+    }
+    Ok(employees)
+}
+
 async fn insert_launch(
     conn: &mut PgConnection,
     launch: &SalaryLaunch,
@@ -182,7 +204,7 @@ async fn update_launch(
 }
 
 /// Locks the rows, decides, writes the rows, the audit and the events.
-async fn run(
+pub(super) async fn run(
     conn: &mut PgConnection,
     employee: &Employee,
     actions: &[ActionPerformed],
@@ -398,7 +420,11 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
 
     async fn companies(&self) -> Result<Vec<Uuid>, RepositoryError> {
         Ok(sqlx::query_scalar(
-            "SELECT DISTINCT company_id FROM staff.employee_salaries ORDER BY company_id",
+            "SELECT company_id FROM staff.employee_salaries
+             UNION
+             SELECT company_id FROM staff.salary_launches
+             WHERE status IN ('requested', 'rejected')
+             ORDER BY company_id",
         )
         .fetch_all(&self.pool)
         .await?)
@@ -414,7 +440,10 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
              JOIN staff.employees e ON e.id = s.employee_id AND e.company_id = s.company_id
              WHERE s.company_id = $1 AND e.deleted_at IS NULL
                AND (e.terminated_on IS NULL OR e.terminated_on >= $2)
-             ORDER BY e.id",
+             UNION
+             SELECT employee_id FROM staff.salary_launches
+             WHERE company_id = $1 AND status IN ('requested', 'rejected')
+             ORDER BY 1",
         )
         .bind(company_id)
         .bind(current_month.previous().first_day())

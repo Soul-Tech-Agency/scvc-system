@@ -1,13 +1,16 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
-use shared_kernel::{RepositoryError, inbox, outbox};
+use shared_kernel::{Actor, RepositoryError, inbox, outbox};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::INBOX;
+use super::salary_ledger_repository::{lock_partner_employees, run};
 use crate::application::repositories::traits::company_data_repository::{
     CompanyDataCounts, CompanyDataRepository,
 };
+use crate::enterprise::services::salary_ledger::LedgerCommand;
 
 pub struct PgCompanyDataRepository {
     pool: PgPool,
@@ -62,6 +65,11 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         if !inbox::record(&mut tx, INBOX, entry).await? {
             return Ok(false);
         }
+        // The ledger's lock order: the employee rows first, then the launches (CR L3).
+        sqlx::query("SELECT id FROM staff.employees WHERE company_id = $1 ORDER BY id FOR UPDATE")
+            .bind(company_id)
+            .execute(&mut *tx)
+            .await?;
         for statement in [
             "DELETE FROM staff.time_punch_adjustments WHERE company_id = $1",
             "DELETE FROM staff.time_punches WHERE company_id = $1",
@@ -100,10 +108,17 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         partner_id: Uuid,
         action: &ActionPerformed,
         entry: &InboxEntry,
+        origin: &Actor,
+        now: DateTime<Utc>,
     ) -> Result<bool, RepositoryError> {
         let mut tx = self.pool.begin().await?;
         if !inbox::record(&mut tx, INBOX, entry).await? {
             return Ok(false);
+        }
+        // The ledger's lock order (E1-M1): each employee row, then his launches; his live
+        // launches are withdrawn as on a removal (CR L2).
+        for employee in lock_partner_employees(&mut tx, company_id, partner_id).await? {
+            run(&mut tx, &employee, &[], &LedgerCommand::Remove, origin, now).await?;
         }
         // The terms go (nothing more is launched); the ledger stays as history, as
         // finance keeps the titles (ADR 0015, Decision 6).

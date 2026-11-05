@@ -1,6 +1,7 @@
 use async_trait::async_trait;
-use shared_kernel::RepositoryError;
+use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{Actor, RepositoryError};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -41,12 +42,16 @@ pub trait CompanyDataRepository: Send + Sync {
         partner_id: Uuid,
     ) -> Result<i64, RepositoryError>;
 
+    /// Locks the partner's employees, withdraws their live salary launches (CR L2), deletes
+    /// their terms, and clears their personal texts.
     async fn clear_partner(
         &self,
         company_id: Uuid,
         partner_id: Uuid,
         action: &ActionPerformed,
         inbox: &InboxEntry,
+        origin: &Actor,
+        now: DateTime<Utc>,
     ) -> Result<bool, RepositoryError>;
 
     async fn record_inbox(&self, inbox: &InboxEntry) -> Result<(), RepositoryError>;

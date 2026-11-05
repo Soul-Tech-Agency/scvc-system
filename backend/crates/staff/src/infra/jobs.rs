@@ -11,7 +11,7 @@ use crate::infra::clock::SystemClock;
 use crate::infra::database::salary_ledger_repository::PgSalaryLedgerRepository;
 
 /// The salary launcher's daily run (ADR 0015, Decision 4); `app` schedules it daily at
-/// 00:05 Brasília and once a minute after startup, under its advisory lock (S4).
+/// 00:05 Brasília and once, 1 minute after startup, under its advisory lock (S4).
 pub async fn launch_salaries(
     pool: PgPool,
     request_id: Option<Uuid>,

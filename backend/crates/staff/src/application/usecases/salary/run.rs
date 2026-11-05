@@ -5,9 +5,9 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, Caller, CallerKind, UseCaseError};
 use uuid::Uuid;
 
-use super::ledger::LedgerCommand;
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
+use crate::enterprise::services::salary_ledger::LedgerCommand;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::month::Month;
 

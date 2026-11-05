@@ -10,7 +10,6 @@ use sqlx::PgPool;
 use crate::application::usecases::company_data::purge::PurgeCompanyDataUseCase;
 use crate::application::usecases::employee::clear_purged_partner::ClearPurgedPartnerUseCase;
 use crate::application::usecases::salary::answer::RecordSalaryAnswerUseCase;
-use crate::infra::clock::SystemClock;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 use crate::infra::database::salary_ledger_repository::PgSalaryLedgerRepository;
 use company_purged::CompanyPurgedSubscriber;
@@ -32,7 +31,7 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
     for answer in Answer::ALL {
         subscribers.push(Arc::new(ScheduledSalarySubscriber::new(
             answer,
-            RecordSalaryAnswerUseCase::new(ledger.clone(), Arc::new(SystemClock)),
+            RecordSalaryAnswerUseCase::new(ledger.clone()),
         )));
     }
     subscribers

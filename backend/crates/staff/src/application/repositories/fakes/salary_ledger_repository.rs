@@ -9,10 +9,18 @@ use super::store::{FakeStore, conflict, paginate};
 use crate::application::repositories::traits::salary_ledger_repository::{
     LedgerSummary, SalaryLedgerRepository,
 };
-use crate::application::usecases::salary::ledger::{LedgerCommand, LedgerEffects, decide};
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
+use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects, decide};
 use crate::enterprise::value_objects::month::Month;
+
+fn open_for_retry(launch: &SalaryLaunch) -> bool {
+    matches!(
+        launch.status(),
+        crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Requested
+            | crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Rejected
+    )
+}
 
 fn unexpected(error: shared_kernel::DomainError) -> RepositoryError {
     RepositoryError::Unexpected(Box::new(error))
@@ -26,7 +34,7 @@ impl FakeStore {
             .collect()
     }
 
-    fn run(
+    pub(super) fn run(
         &self,
         employee: &Employee,
         actions: &[ActionPerformed],
@@ -214,6 +222,12 @@ impl SalaryLedgerRepository for FakeStore {
             .iter()
             .filter(|employee| employee.salary().is_some())
             .map(Employee::company_id)
+            .chain(
+                self.launches()
+                    .iter()
+                    .filter(|launch| open_for_retry(launch))
+                    .map(SalaryLaunch::company_id),
+            )
             .collect();
         companies.sort();
         companies.dedup();
@@ -225,7 +239,7 @@ impl SalaryLedgerRepository for FakeStore {
         company_id: Uuid,
         current_month: Month,
     ) -> Result<Vec<Uuid>, RepositoryError> {
-        Ok(self
+        let mut ids: Vec<Uuid> = self
             .employees()
             .iter()
             .filter(|employee| {
@@ -237,7 +251,16 @@ impl SalaryLedgerRepository for FakeStore {
                         .is_none_or(|day| day >= current_month.previous().first_day())
             })
             .map(Employee::id)
-            .collect())
+            .chain(
+                self.launches()
+                    .iter()
+                    .filter(|launch| launch.company_id() == company_id && open_for_retry(launch))
+                    .map(SalaryLaunch::employee_id),
+            )
+            .collect();
+        ids.sort();
+        ids.dedup();
+        Ok(ids)
     }
 
     async fn record_run(&self, action: &ActionPerformed) -> Result<(), RepositoryError> {
