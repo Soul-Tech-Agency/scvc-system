@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { CANCEL_LABEL, ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FocusedAlertAction } from "@/components/shared/focused-alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
@@ -26,6 +27,7 @@ export const BUYERS_DIALOG_TEXTS = {
   discardBody: "As mudanças nos compradores ainda não foram salvas.",
   discard: "Descartar",
   refresh: "Atualizar",
+  refreshed: "A lista foi atualizada.",
 };
 
 type Failure = {
@@ -55,10 +57,15 @@ function BuyersForm({
   const update = useUpdateContract(contract.id);
   const saved = additionalBuyerIdsOf(contract);
   const [value, setValue] = useState(saved);
-  const [base, setBase] = useState(saved.join(","));
-  if (saved.join(",") !== base) {
-    setBase(saved.join(","));
-    setValue(saved);
+  const [base, setBase] = useState(saved);
+  const [reloading, setReloading] = useState(false);
+  const [refreshed, setRefreshed] = useState(false);
+  if (!sameSet(saved, base)) {
+    setBase(saved);
+    if (reloading || sameSet(value, base)) {
+      setValue(saved);
+      setReloading(false);
+    }
   }
   const [failure, setFailure] = useState<Failure | null>(null);
   const [discarding, setDiscarding] = useState(false);
@@ -93,7 +100,7 @@ function BuyersForm({
       await update.mutateAsync({ additional_buyer_ids: value });
     } catch (error) {
       if (isApiError(error)) {
-        if (error.status === 404 || error.status === 409) onRefresh();
+        if (error.status === 404) onRefresh();
         setFailure({ code: error.code, message: error.message, field: error.field ?? null, status: error.status });
         return;
       }
@@ -120,16 +127,17 @@ function BuyersForm({
           <AlertDescription className="flex flex-col items-start gap-2">
             {failure.message}
             {failure.status === 409 ? (
-              <Button
-                type="button"
-                variant="outline"
+              <FocusedAlertAction
                 onClick={() => {
+                  setReloading(true);
+                  setValue(saved);
+                  setRefreshed(true);
                   onRefresh();
                   setFailure(null);
                 }}
               >
                 {BUYERS_DIALOG_TEXTS.refresh}
-              </Button>
+              </FocusedAlertAction>
             ) : null}
           </AlertDescription>
         </Alert>
@@ -139,16 +147,14 @@ function BuyersForm({
           <CircleAlert aria-hidden="true" />
           <AlertDescription className="flex flex-col items-start gap-2">
             {failure.message}
-            <Button
-              type="button"
-              variant="outline"
+            <FocusedAlertAction
               onClick={() => {
                 setValue(saved);
                 setFailure(null);
               }}
             >
               {BUYERS_TEXTS.reload}
-            </Button>
+            </FocusedAlertAction>
           </AlertDescription>
         </Alert>
       ) : null}
@@ -164,6 +170,9 @@ function BuyersForm({
         describedBy={listError !== null ? "contract-buyers-dialog-error" : undefined}
       />
       {listError !== null ? <FieldErrorMessage id="contract-buyers-dialog-error" message={listError} /> : null}
+      <p role="status" className="sr-only">
+        {refreshed ? BUYERS_DIALOG_TEXTS.refreshed : ""}
+      </p>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={cancel} className="max-sm:h-11">
           {CANCEL_LABEL}
@@ -190,11 +199,13 @@ export function ContractBuyersDialog({
   onOpenChange,
   contract,
   onGone,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   contract: Contract | null;
   onGone: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   const guardRef = useRef<(() => void) | null>(null);
   const [opening, setOpening] = useState(0);
@@ -211,7 +222,7 @@ export function ContractBuyersDialog({
         else onOpenChange(next);
       }}
     >
-      <DialogContent className="max-h-dvh overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-dvh overflow-y-auto sm:max-w-lg" onCloseAutoFocus={onCloseAutoFocus}>
         {contract ? (
           <>
             <DialogHeader>
