@@ -75,6 +75,7 @@ async fn send(
             actor,
             SendContractAttachmentRequest {
                 permit,
+                original_name: Default::default(),
                 body: chunks(bytes),
             },
         )
@@ -333,6 +334,7 @@ async fn the_limit_reached_meanwhile_deletes_the_stored_objects() {
             &owner,
             SendContractAttachmentRequest {
                 permit,
+                original_name: Default::default(),
                 body: chunks(&pdf("eleventh")),
             },
         )
@@ -367,6 +369,7 @@ async fn a_contract_removed_while_sending_deletes_the_stored_objects_and_answers
             &owner,
             SendContractAttachmentRequest {
                 permit,
+                original_name: Default::default(),
                 body: chunks(&pdf("late")),
             },
         )
@@ -782,7 +785,14 @@ async fn a_file_shorter_than_the_sniffed_head_is_stored_whole() {
     let body = futures_util::stream::poll_fn(move |context| receiver.poll_recv(context)).boxed();
 
     let attachment = usecase
-        .handle(&owner, SendContractAttachmentRequest { permit, body })
+        .handle(
+            &owner,
+            SendContractAttachmentRequest {
+                permit,
+                body,
+                original_name: Default::default(),
+            },
+        )
         .await
         .unwrap()
         .data

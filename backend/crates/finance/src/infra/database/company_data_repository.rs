@@ -9,7 +9,17 @@ use crate::application::repositories::traits::company_data_repository::{
     CompanyDataRepository, CompanyFinanceCounts,
 };
 
-const PURGE_ORDER: [&str; 31] = [
+const PURGE_ORDER: [&str; 40] = [
+    // ADR 0016 M1: the documents first, before settlements and titles; categories stay last.
+    "DELETE FROM finance.document_idempotency WHERE company_id = $1",
+    "DELETE FROM finance.document_links WHERE company_id = $1",
+    "DELETE FROM finance.document_invoices WHERE company_id = $1",
+    "DELETE FROM finance.document_boletos WHERE company_id = $1",
+    "DELETE FROM finance.document_payment_proofs WHERE company_id = $1",
+    "DELETE FROM finance.document_receipts WHERE company_id = $1",
+    "DELETE FROM finance.document_versions WHERE company_id = $1",
+    "DELETE FROM finance.documents WHERE company_id = $1",
+    "DELETE FROM finance.fiscal_notes WHERE company_id = $1",
     "DELETE FROM finance.harvest_closing_tickets t USING finance.harvest_closings c
      WHERE t.closing_id = c.id AND c.company_id = $1",
     "DELETE FROM finance.harvest_closing_owners o USING finance.harvest_closings c
@@ -119,6 +129,21 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let documents: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT
+               (SELECT count(*) FROM finance.documents WHERE company_id = $1),
+               (SELECT count(*) FROM finance.document_versions WHERE company_id = $1),
+               (SELECT count(*) FROM finance.document_links WHERE company_id = $1),
+               (SELECT (SELECT count(*) FROM finance.document_invoices WHERE company_id = $1)
+                     + (SELECT count(*) FROM finance.document_boletos WHERE company_id = $1)
+                     + (SELECT count(*) FROM finance.document_payment_proofs WHERE company_id = $1)
+                     + (SELECT count(*) FROM finance.document_receipts WHERE company_id = $1)),
+               (SELECT count(*) FROM finance.document_idempotency WHERE company_id = $1),
+               (SELECT count(*) FROM finance.fiscal_notes WHERE company_id = $1)",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(CompanyFinanceCounts {
             withholding_taxes: withholdings.0,
             producer_withholdings: withholdings.1,
@@ -131,6 +156,12 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             offsets: quality.3,
             barter_purchases: quality.4,
             contract_attachments: quality.5,
+            documents: documents.0,
+            document_versions: documents.1,
+            document_links: documents.2,
+            document_satellites: documents.3,
+            document_idempotency: documents.4,
+            fiscal_notes: documents.5,
             accounts: row.0,
             transactions: row.1,
             categories: row.2,

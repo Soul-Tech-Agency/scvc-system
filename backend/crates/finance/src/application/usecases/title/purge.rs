@@ -5,6 +5,7 @@ use uuid::Uuid;
 use super::title_json;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::Repositories;
+use crate::application::usecases::document::link_json as document_link_json;
 use crate::enterprise::entities::title::Title;
 
 pub struct PurgeTitleRequest {
@@ -44,6 +45,18 @@ impl PurgeTitleUseCase {
             .personal_fields(["/description"])
             .subject_ids([title.partner_id()]);
         let mut changes = Changes::audited(action);
+        for link in self
+            .repositories
+            .documents
+            .links_of_title_tree(actor.company_id(), title.id())
+            .await?
+        {
+            changes.actions.push(
+                ActionPerformed::new(actor, "finance.document.unlink", "document_link", link.id)
+                    .before(document_link_json(&link))
+                    .subject_ids([title.partner_id()]),
+            );
+        }
         changes.purged_titles.push(title.clone());
         self.repositories.unit_of_work.commit(changes).await?;
 

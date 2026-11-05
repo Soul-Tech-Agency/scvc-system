@@ -10,6 +10,7 @@ pub mod contract;
 pub mod contract_attachment;
 pub mod contract_link;
 pub mod contracts_totals;
+pub mod document;
 pub mod employee_payment;
 pub mod fixation;
 #[cfg(test)]
@@ -56,6 +57,7 @@ use crate::application::repositories::traits::commission_repository::CommissionR
 use crate::application::repositories::traits::contract_attachment_repository::ContractAttachmentRepository;
 use crate::application::repositories::traits::contract_link_repository::ContractLinkRepository;
 use crate::application::repositories::traits::contract_repository::ContractRepository;
+use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::employee_payment_repository::EmployeePaymentRepository;
 use crate::application::repositories::traits::fixation_repository::FixationRepository;
 use crate::application::repositories::traits::freight_repository::FreightRepository;
@@ -111,6 +113,7 @@ pub struct Repositories {
     pub commissions: Arc<dyn CommissionRepository>,
     pub quality_standards: Arc<dyn QualityStandardRepository>,
     pub harvest_closings: Arc<dyn HarvestClosingRepository>,
+    pub documents: Arc<dyn DocumentRepository>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
 }
 

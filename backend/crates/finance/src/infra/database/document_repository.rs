@@ -1,0 +1,2047 @@
+//! `finance.documents` and its versions, links and satellites (ADR 0016, Amendment 3).
+use std::collections::{HashMap, HashSet};
+
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::Document as PersonDocument;
+use shared_kernel::{DomainError, PageRequest, RepositoryError, outbox};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use super::corrupt;
+use crate::application::repositories::traits::document_repository::{
+    DocumentFilter, DocumentRepository, DocumentView, DuplicateMatch, DuplicateQuery,
+    DuplicateReason, FiscalNote, Idempotency, KeyHolder, LinkView, LinkedNet, NewDocument,
+    PurgeAction, Saved, SettlementBrief, SettlementDocuments, StoredIdempotency, TargetInfo,
+    TitleDocuments, Unlinked, Visibility,
+};
+use crate::documents::s0a_stub::{AccessKey, OriginalName, normalize_for_search};
+use crate::enterprise::entities::document::{
+    BoletoFields, Document, DocumentLink, DocumentRecord, DocumentVersion, FieldSource, Fields,
+    InvoiceFields, LIMIT_PER_TARGET, LinkTarget, PaymentProofFields, ReceiptFields, Satellite,
+    SignatureStatus, Supersession,
+};
+use crate::enterprise::value_objects::boleto_line::BoletoLine;
+use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
+use crate::enterprise::value_objects::document_media::DocumentMedia;
+use crate::enterprise::value_objects::transaction_id::TransactionId;
+
+const UNIQUE_VIOLATION: &str = "23505";
+const ACCESS_KEY_INDEX: &str = "document_invoices_access_key";
+const SATELLITES: [&str; 4] = [
+    "finance.document_invoices",
+    "finance.document_boletos",
+    "finance.document_payment_proofs",
+    "finance.document_receipts",
+];
+
+fn bad(message: &str) -> RepositoryError {
+    corrupt(DomainError::Invalid {
+        field: "document",
+        message: message.to_string(),
+    })
+}
+
+/// "No visible link" for one document `d` (H1): the predicate shared by the job's selection
+/// and its re-check under the lock.
+const NO_VISIBLE_LINK: &str = "NOT EXISTS (
+    SELECT 1 FROM finance.document_visible_links v WHERE v.document_id = d.id)";
+
+/// Retention ended (L5): the floor keeps a document edited back and then unlinked for 30 days.
+const RETENTION_ENDED: &str = "(d.doc_type = 'outro' OR GREATEST(
+    (r.document_date + make_interval(years => $YEARS))::date, r.last_unlinked_on + 30) < $TODAY)";
+
+#[derive(sqlx::FromRow)]
+struct DocumentRow {
+    id: Uuid,
+    company_id: Uuid,
+    doc_type: String,
+    description: Option<String>,
+    version: i64,
+    created_by: Uuid,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    purged_at: Option<DateTime<Utc>>,
+}
+
+impl DocumentRow {
+    fn into_document(self) -> Result<Document, RepositoryError> {
+        Ok(Document::restore(DocumentRecord {
+            id: self.id,
+            company_id: self.company_id,
+            doc_type: self.doc_type.parse::<DocType>().map_err(corrupt)?,
+            description: self.description,
+            version: self.version,
+            created_by: self.created_by,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+            purged_at: self.purged_at,
+        }))
+    }
+}
+
+macro_rules! version_columns {
+    () => {
+        "id, company_id, document_id, number, media, content_type, size_bytes, sha256,
+         uploaded_by, uploaded_at, original_name, captured_at, superseded_by, superseded_at,
+         purged_at, objects_deleted_at"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct VersionRow {
+    id: Uuid,
+    company_id: Uuid,
+    document_id: Uuid,
+    number: i16,
+    media: String,
+    content_type: String,
+    size_bytes: i64,
+    sha256: String,
+    uploaded_by: Uuid,
+    uploaded_at: DateTime<Utc>,
+    original_name: Option<String>,
+    captured_at: Option<DateTime<Utc>>,
+    superseded_by: Option<Uuid>,
+    superseded_at: Option<DateTime<Utc>>,
+    purged_at: Option<DateTime<Utc>>,
+    objects_deleted_at: Option<DateTime<Utc>>,
+}
+
+impl VersionRow {
+    fn into_version(self) -> Result<DocumentVersion, RepositoryError> {
+        let media = DocumentMedia::from_stored(&self.media, &self.content_type)
+            .ok_or_else(|| bad("O tipo do arquivo é inválido."))?;
+        Ok(DocumentVersion {
+            id: self.id,
+            company_id: self.company_id,
+            document_id: self.document_id,
+            number: self.number,
+            media,
+            size_bytes: self.size_bytes,
+            sha256: self.sha256,
+            uploaded_by: self.uploaded_by,
+            uploaded_at: self.uploaded_at,
+            original_name: self.original_name.and_then(OriginalName::restore),
+            captured_at: self.captured_at,
+            superseded: self.superseded_by.zip(self.superseded_at).map(
+                |(superseded_by, superseded_at)| Supersession {
+                    superseded_by,
+                    superseded_at,
+                },
+            ),
+            purged_at: self.purged_at,
+            objects_deleted_at: self.objects_deleted_at,
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct LinkRow {
+    id: Uuid,
+    company_id: Uuid,
+    document_id: Uuid,
+    doc_type: String,
+    target: String,
+    title_id: Option<Uuid>,
+    settlement_id: Option<Uuid>,
+    linked_by: Uuid,
+    linked_at: DateTime<Utc>,
+    unlinked_by: Option<Uuid>,
+    unlinked_at: Option<DateTime<Utc>>,
+}
+
+impl LinkRow {
+    fn into_link(self) -> Result<DocumentLink, RepositoryError> {
+        let target = match (
+            self.target.parse::<TargetKind>().map_err(corrupt)?,
+            self.title_id,
+            self.settlement_id,
+        ) {
+            (TargetKind::Title, Some(id), None) => LinkTarget::Title(id),
+            (TargetKind::Settlement, None, Some(id)) => LinkTarget::Settlement(id),
+            _ => return Err(bad("O vínculo é inválido.")),
+        };
+        Ok(DocumentLink {
+            id: self.id,
+            company_id: self.company_id,
+            document_id: self.document_id,
+            doc_type: self.doc_type.parse::<DocType>().map_err(corrupt)?,
+            target,
+            linked_by: self.linked_by,
+            linked_at: self.linked_at,
+            unlinked_by: self.unlinked_by,
+            unlinked_at: self.unlinked_at,
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct LinkViewRow {
+    #[sqlx(flatten)]
+    link: LinkRow,
+    owner_title_id: Uuid,
+    settlement_reversed: bool,
+    visible: bool,
+    title_kind: String,
+    title_description: String,
+}
+
+const LINK_VIEW_SELECT: &str = "SELECT l.id, l.company_id, l.document_id, l.doc_type, l.target,
+        l.title_id, l.settlement_id, l.linked_by, l.linked_at, l.unlinked_by, l.unlinked_at,
+        t.id AS owner_title_id,
+        COALESCE(s.deleted_at IS NOT NULL, false) AS settlement_reversed,
+        (l.unlinked_at IS NULL AND d.purged_at IS NULL AND t.deleted_at IS NULL) AS visible,
+        t.kind AS title_kind, t.description AS title_description
+     FROM finance.document_links l
+     JOIN finance.documents d ON d.id = l.document_id AND d.company_id = l.company_id
+     LEFT JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = l.company_id
+     JOIN finance.titles t ON t.id = COALESCE(l.title_id, s.title_id) AND t.company_id = l.company_id";
+
+fn person(text: Option<String>) -> Result<Option<PersonDocument>, RepositoryError> {
+    text.map(|text| PersonDocument::new(&text).map_err(corrupt))
+        .transpose()
+}
+
+fn key(text: Option<String>) -> Result<Option<AccessKey>, RepositoryError> {
+    text.map(|text| AccessKey::new(&text).map_err(corrupt))
+        .transpose()
+}
+
+fn source(text: &str) -> Result<FieldSource, RepositoryError> {
+    FieldSource::from_text(text).ok_or_else(|| bad("A origem dos campos é inválida."))
+}
+
+#[derive(sqlx::FromRow)]
+struct InvoiceRow {
+    document_id: Uuid,
+    source: String,
+    access_key: Option<String>,
+    number: Option<String>,
+    series: Option<String>,
+    issuer_document: Option<String>,
+    issuer_name: Option<String>,
+    recipient_document: Option<String>,
+    issued_on: Option<NaiveDate>,
+    total: Option<i64>,
+    fiscal_invoice_id: Option<Uuid>,
+    signature: Option<String>,
+    signed_digest: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct BoletoRow {
+    document_id: Uuid,
+    source: String,
+    digitable_line: Option<String>,
+    due_on: Option<NaiveDate>,
+    amount: Option<i64>,
+    beneficiary_name: Option<String>,
+    beneficiary_document: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ProofRow {
+    document_id: Uuid,
+    source: String,
+    paid_on: Option<NaiveDate>,
+    amount: Option<i64>,
+    bank: Option<String>,
+    transaction_id: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ReceiptRow {
+    document_id: Uuid,
+    source: String,
+    issued_on: Option<NaiveDate>,
+    amount: Option<i64>,
+    establishment_name: Option<String>,
+    establishment_document: Option<String>,
+    nfce_access_key: Option<String>,
+}
+
+async fn satellites(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, Satellite>, RepositoryError> {
+    let mut found = HashMap::new();
+    for row in sqlx::query_as::<_, InvoiceRow>(
+        "SELECT document_id, source, access_key, number, series, issuer_document, issuer_name,
+                recipient_document, issued_on, total, fiscal_invoice_id, signature, signed_digest
+         FROM finance.document_invoices WHERE company_id = $1 AND document_id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        found.insert(
+            row.document_id,
+            Satellite {
+                source: source(&row.source)?,
+                fields: Fields::Invoice(InvoiceFields {
+                    access_key: key(row.access_key)?,
+                    number: row.number,
+                    series: row.series,
+                    issuer_document: person(row.issuer_document)?,
+                    issuer_name: row.issuer_name,
+                    recipient_document: person(row.recipient_document)?,
+                    issued_on: row.issued_on,
+                    total: row.total,
+                    fiscal_invoice_id: row.fiscal_invoice_id,
+                    signature: row
+                        .signature
+                        .as_deref()
+                        .map(|text| {
+                            SignatureStatus::from_text(text)
+                                .ok_or_else(|| bad("A assinatura é inválida."))
+                        })
+                        .transpose()?,
+                    signed_digest: row.signed_digest,
+                }),
+            },
+        );
+    }
+    for row in sqlx::query_as::<_, BoletoRow>(
+        "SELECT document_id, source, digitable_line, due_on, amount, beneficiary_name,
+                beneficiary_document
+         FROM finance.document_boletos WHERE company_id = $1 AND document_id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        found.insert(
+            row.document_id,
+            Satellite {
+                source: source(&row.source)?,
+                fields: Fields::Boleto(BoletoFields {
+                    digitable_line: row
+                        .digitable_line
+                        .map(|line| BoletoLine::new(&line).map_err(corrupt))
+                        .transpose()?,
+                    due_on: row.due_on,
+                    amount: row.amount,
+                    beneficiary_name: row.beneficiary_name,
+                    beneficiary_document: person(row.beneficiary_document)?,
+                }),
+            },
+        );
+    }
+    for row in sqlx::query_as::<_, ProofRow>(
+        "SELECT document_id, source, paid_on, amount, bank, transaction_id
+         FROM finance.document_payment_proofs WHERE company_id = $1 AND document_id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        found.insert(
+            row.document_id,
+            Satellite {
+                source: source(&row.source)?,
+                fields: Fields::PaymentProof(PaymentProofFields {
+                    paid_on: row.paid_on,
+                    amount: row.amount,
+                    bank: row.bank,
+                    transaction_id: row
+                        .transaction_id
+                        .map(|id| TransactionId::new(&id).map_err(corrupt))
+                        .transpose()?,
+                }),
+            },
+        );
+    }
+    for row in sqlx::query_as::<_, ReceiptRow>(
+        "SELECT document_id, source, issued_on, amount, establishment_name,
+                establishment_document, nfce_access_key
+         FROM finance.document_receipts WHERE company_id = $1 AND document_id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        found.insert(
+            row.document_id,
+            Satellite {
+                source: source(&row.source)?,
+                fields: Fields::Receipt(ReceiptFields {
+                    issued_on: row.issued_on,
+                    amount: row.amount,
+                    establishment_name: row.establishment_name,
+                    establishment_document: person(row.establishment_document)?,
+                    nfce_access_key: key(row.nfce_access_key)?,
+                }),
+            },
+        );
+    }
+    Ok(found)
+}
+
+/// The description's search form (AC-53), normalized like the original name.
+fn description_search(document: &Document) -> Option<String> {
+    document
+        .description()
+        .map(|text| normalize_for_search(&text.replace(['.', '_', '-'], " ")))
+        .filter(|text| !text.is_empty())
+        .or_else(|| document.description().map(|_| " ".to_string()))
+}
+
+fn person_text(document: &Option<PersonDocument>) -> Option<&str> {
+    document.as_ref().map(PersonDocument::as_str)
+}
+
+/// The satellite of `document`, replacing any earlier row (a unique key violation surfaces as
+/// the error the caller maps to `KeyTaken`).
+async fn write_satellite(
+    conn: &mut PgConnection,
+    document: &Document,
+    satellite: Option<&Satellite>,
+) -> Result<(), sqlx::Error> {
+    for table in SATELLITES {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE company_id = $1 AND document_id = $2"
+        )))
+        .bind(document.company_id())
+        .bind(document.id())
+        .execute(&mut *conn)
+        .await?;
+    }
+    let Some(satellite) = satellite else {
+        return Ok(());
+    };
+    let (id, company_id, doc_type, origin) = (
+        document.id(),
+        document.company_id(),
+        document.doc_type().as_str(),
+        satellite.source.as_str(),
+    );
+    match &satellite.fields {
+        Fields::Invoice(fields) => {
+            sqlx::query(
+                "INSERT INTO finance.document_invoices
+                   (document_id, company_id, doc_type, source, access_key, number, series,
+                    issuer_document, issuer_name, recipient_document, issued_on, total,
+                    fiscal_invoice_id, signature, signed_digest)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+            )
+            .bind(id)
+            .bind(company_id)
+            .bind(doc_type)
+            .bind(origin)
+            .bind(fields.access_key.as_ref().map(AccessKey::as_str))
+            .bind(&fields.number)
+            .bind(&fields.series)
+            .bind(person_text(&fields.issuer_document))
+            .bind(&fields.issuer_name)
+            .bind(person_text(&fields.recipient_document))
+            .bind(fields.issued_on)
+            .bind(fields.total)
+            .bind(fields.fiscal_invoice_id)
+            .bind(fields.signature.map(SignatureStatus::as_str))
+            .bind(&fields.signed_digest)
+            .execute(&mut *conn)
+            .await?;
+            if fields.access_key.is_some() && fields.fiscal_invoice_id.is_none() {
+                sqlx::query(
+                    "UPDATE finance.document_invoices i SET fiscal_invoice_id = (
+                       SELECT fn.invoice_id FROM finance.fiscal_notes fn
+                       WHERE fn.company_id = i.company_id AND fn.access_key = i.access_key
+                         AND fn.status = 'active'
+                       ORDER BY fn.updated_at DESC, fn.invoice_id LIMIT 1)
+                     WHERE i.company_id = $1 AND i.document_id = $2",
+                )
+                .bind(company_id)
+                .bind(id)
+                .execute(&mut *conn)
+                .await?;
+            }
+        }
+        Fields::Boleto(fields) => {
+            sqlx::query(
+                "INSERT INTO finance.document_boletos
+                   (document_id, company_id, doc_type, source, digitable_line, due_on, amount,
+                    beneficiary_name, beneficiary_document)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            )
+            .bind(id)
+            .bind(company_id)
+            .bind(doc_type)
+            .bind(origin)
+            .bind(fields.digitable_line.as_ref().map(BoletoLine::as_str))
+            .bind(fields.due_on)
+            .bind(fields.amount)
+            .bind(&fields.beneficiary_name)
+            .bind(person_text(&fields.beneficiary_document))
+            .execute(&mut *conn)
+            .await?;
+        }
+        Fields::PaymentProof(fields) => {
+            sqlx::query(
+                "INSERT INTO finance.document_payment_proofs
+                   (document_id, company_id, doc_type, source, paid_on, amount, bank,
+                    transaction_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            )
+            .bind(id)
+            .bind(company_id)
+            .bind(doc_type)
+            .bind(origin)
+            .bind(fields.paid_on)
+            .bind(fields.amount)
+            .bind(&fields.bank)
+            .bind(fields.transaction_id.as_ref().map(TransactionId::as_str))
+            .execute(&mut *conn)
+            .await?;
+        }
+        Fields::Receipt(fields) => {
+            sqlx::query(
+                "INSERT INTO finance.document_receipts
+                   (document_id, company_id, doc_type, source, issued_on, amount,
+                    establishment_name, establishment_document, nfce_access_key)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            )
+            .bind(id)
+            .bind(company_id)
+            .bind(doc_type)
+            .bind(origin)
+            .bind(fields.issued_on)
+            .bind(fields.amount)
+            .bind(&fields.establishment_name)
+            .bind(person_text(&fields.establishment_document))
+            .bind(fields.nfce_access_key.as_ref().map(AccessKey::as_str))
+            .execute(&mut *conn)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+fn key_taken(error: &sqlx::Error) -> bool {
+    error.as_database_error().is_some_and(|database| {
+        database.code().as_deref() == Some(UNIQUE_VIOLATION)
+            && database.constraint() == Some(ACCESS_KEY_INDEX)
+    })
+}
+
+async fn insert_version(
+    conn: &mut PgConnection,
+    version: &DocumentVersion,
+) -> Result<(), RepositoryError> {
+    let original_name = version.original_name.as_ref();
+    sqlx::query(
+        "INSERT INTO finance.document_versions
+           (id, company_id, document_id, number, media, content_type, size_bytes, sha256,
+            uploaded_by, uploaded_at, original_name, original_name_search, captured_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+    )
+    .bind(version.id)
+    .bind(version.company_id)
+    .bind(version.document_id)
+    .bind(version.number)
+    .bind(version.media.as_str())
+    .bind(version.media.mime())
+    .bind(version.size_bytes)
+    .bind(&version.sha256)
+    .bind(version.uploaded_by)
+    .bind(version.uploaded_at)
+    .bind(original_name.map(OriginalName::as_str))
+    .bind(original_name.map(OriginalName::search_form))
+    .bind(version.captured_at)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn insert_links(
+    conn: &mut PgConnection,
+    links: &[DocumentLink],
+) -> Result<(), RepositoryError> {
+    for link in links {
+        sqlx::query(
+            "INSERT INTO finance.document_links
+               (id, company_id, document_id, doc_type, target, title_id, settlement_id,
+                linked_by, linked_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(link.id)
+        .bind(link.company_id)
+        .bind(link.document_id)
+        .bind(link.doc_type.as_str())
+        .bind(link.target.kind().as_str())
+        .bind(link.target.title_id())
+        .bind(link.target.settlement_id())
+        .bind(link.linked_by)
+        .bind(link.linked_at)
+        .execute(&mut *conn)
+        .await
+        .map_err(super::write_error)?;
+    }
+    Ok(())
+}
+
+async fn lock_version(conn: &mut PgConnection, version_id: Uuid) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('finance-version:' || $1::text, 0))",
+    )
+    .bind(version_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// ADR 0018 DBA M6: the attach and the `FiscalNoteChanged` subscriber serialize per key.
+async fn lock_access_key(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    access_key: &str,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('finance-nfe:' || $1::text || ':' || $2, 0))",
+    )
+    .bind(company_id)
+    .bind(access_key)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Locks the targets' titles in ascending id order (Amendment 2: no deadlock between two
+/// multi-target requests).
+async fn lock_titles(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    targets: &[LinkTarget],
+) -> Result<(), RepositoryError> {
+    let settlement_ids: Vec<Uuid> = targets.iter().filter_map(|t| t.settlement_id()).collect();
+    let mut title_ids: Vec<Uuid> = targets.iter().filter_map(|t| t.title_id()).collect();
+    if !settlement_ids.is_empty() {
+        title_ids.extend(
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT title_id FROM finance.settlements WHERE company_id = $1 AND id = ANY($2)",
+            )
+            .bind(company_id)
+            .bind(&settlement_ids)
+            .fetch_all(&mut *conn)
+            .await?,
+        );
+    }
+    title_ids.sort();
+    title_ids.dedup();
+    sqlx::query(
+        "SELECT id FROM finance.titles WHERE company_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE",
+    )
+    .bind(company_id)
+    .bind(&title_ids)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct TargetRow {
+    id: Uuid,
+    title_id: Uuid,
+    partner_id: Uuid,
+    payroll: bool,
+    reversed: bool,
+    offset: bool,
+    visible_links: i64,
+}
+
+async fn target_rows(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    targets: &[LinkTarget],
+) -> Result<Vec<TargetInfo>, RepositoryError> {
+    let title_ids: Vec<Uuid> = targets.iter().filter_map(|t| t.title_id()).collect();
+    let settlement_ids: Vec<Uuid> = targets.iter().filter_map(|t| t.settlement_id()).collect();
+    let mut found = Vec::new();
+    if !title_ids.is_empty() {
+        for row in sqlx::query_as::<_, TargetRow>(
+            "SELECT t.id, t.id AS title_id, t.partner_id,
+                    EXISTS (SELECT 1 FROM finance.payroll_titles p
+                            WHERE p.company_id = t.company_id AND p.title_id = t.id) AS payroll,
+                    false AS reversed, false AS offset,
+                    (SELECT count(*) FROM finance.document_links l
+                     JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
+                     WHERE l.title_id = t.id AND l.unlinked_at IS NULL) AS visible_links
+             FROM finance.titles t
+             WHERE t.company_id = $1 AND t.id = ANY($2) AND t.deleted_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(&title_ids)
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            found.push(TargetInfo {
+                target: LinkTarget::Title(row.id),
+                title_id: row.title_id,
+                partner_id: row.partner_id,
+                payroll: row.payroll,
+                settlement_reversed: row.reversed,
+                settlement_offset: row.offset,
+                visible_links: row.visible_links,
+            });
+        }
+    }
+    if !settlement_ids.is_empty() {
+        for row in sqlx::query_as::<_, TargetRow>(
+            "SELECT s.id, s.title_id, t.partner_id,
+                    EXISTS (SELECT 1 FROM finance.payroll_titles p
+                            WHERE p.company_id = t.company_id AND p.title_id = t.id) AS payroll,
+                    s.deleted_at IS NOT NULL AS reversed, s.kind = 'offset' AS offset,
+                    (SELECT count(*) FROM finance.document_links l
+                     JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
+                     WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL) AS visible_links
+             FROM finance.settlements s
+             JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
+             WHERE s.company_id = $1 AND s.id = ANY($2) AND t.deleted_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(&settlement_ids)
+        .fetch_all(&mut *conn)
+        .await?
+        {
+            found.push(TargetInfo {
+                target: LinkTarget::Settlement(row.id),
+                title_id: row.title_id,
+                partner_id: row.partner_id,
+                payroll: row.payroll,
+                settlement_reversed: row.reversed,
+                settlement_offset: row.offset,
+                visible_links: row.visible_links,
+            });
+        }
+    }
+    Ok(found)
+}
+
+/// Re-checks the targets inside the saving transaction, after the title locks.
+async fn recheck_targets(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    targets: &[LinkTarget],
+    document_id: Option<Uuid>,
+) -> Result<Option<Saved>, RepositoryError> {
+    let infos = target_rows(conn, company_id, targets).await?;
+    for target in targets {
+        let Some(info) = infos.iter().find(|info| info.target == *target) else {
+            return Ok(Some(Saved::TargetGone(*target)));
+        };
+        if info.settlement_reversed {
+            return Ok(Some(Saved::SettlementReversed(*target)));
+        }
+        if info.visible_links >= LIMIT_PER_TARGET {
+            return Ok(Some(Saved::LimitReached(*target)));
+        }
+        if let Some(document_id) = document_id {
+            let linked: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM finance.document_links
+                 WHERE company_id = $1 AND document_id = $2 AND unlinked_at IS NULL
+                   AND title_id IS NOT DISTINCT FROM $3 AND settlement_id IS NOT DISTINCT FROM $4)",
+            )
+            .bind(company_id)
+            .bind(document_id)
+            .bind(target.title_id())
+            .bind(target.settlement_id())
+            .fetch_one(&mut *conn)
+            .await?;
+            if linked {
+                return Ok(Some(Saved::AlreadyLinked(*target)));
+            }
+        }
+    }
+    Ok(None)
+}
+
+async fn same_bytes_in(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    sha256: &str,
+    targets: &[LinkTarget],
+) -> Result<Option<Uuid>, RepositoryError> {
+    let title_ids: Vec<Option<Uuid>> = targets.iter().map(|t| t.title_id()).collect();
+    let settlement_ids: Vec<Option<Uuid>> = targets.iter().map(|t| t.settlement_id()).collect();
+    Ok(sqlx::query_scalar(
+        "SELECT v.document_id FROM finance.document_versions v
+         JOIN finance.documents d ON d.id = v.document_id AND d.purged_at IS NULL
+         WHERE v.company_id = $1 AND v.sha256 = $2
+           AND v.superseded_at IS NULL AND v.purged_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM unnest($3::uuid[], $4::uuid[]) AS wanted(title_id, settlement_id)
+             WHERE NOT EXISTS (
+               SELECT 1 FROM finance.document_visible_links l
+               WHERE l.document_id = v.document_id
+                 AND l.title_id IS NOT DISTINCT FROM wanted.title_id
+                 AND l.settlement_id IS NOT DISTINCT FROM wanted.settlement_id))
+         ORDER BY v.uploaded_at, v.document_id LIMIT 1",
+    )
+    .bind(company_id)
+    .bind(sha256)
+    .bind(&title_ids)
+    .bind(&settlement_ids)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// Inserts the idempotency row first (L10); a concurrent loser waits on the primary key and
+/// reads the winner's result.
+async fn claim_idempotency(
+    conn: &mut PgConnection,
+    idempotency: &Idempotency,
+) -> Result<Option<StoredIdempotency>, RepositoryError> {
+    let claimed: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO finance.document_idempotency
+           (company_id, user_id, key, request_hash, document_id, version_id, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now())
+         ON CONFLICT (company_id, user_id, key) DO NOTHING
+         RETURNING key",
+    )
+    .bind(idempotency.company_id)
+    .bind(idempotency.user_id)
+    .bind(idempotency.key)
+    .bind(&idempotency.request_hash)
+    .bind(idempotency.document_id)
+    .bind(idempotency.version_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if claimed.is_some() {
+        return Ok(None);
+    }
+    stored_idempotency(
+        conn,
+        idempotency.company_id,
+        idempotency.user_id,
+        idempotency.key,
+    )
+    .await
+}
+
+async fn stored_idempotency(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    user_id: Uuid,
+    key: Uuid,
+) -> Result<Option<StoredIdempotency>, RepositoryError> {
+    Ok(sqlx::query_as::<_, (String, Uuid, Uuid)>(
+        "SELECT request_hash, document_id, version_id FROM finance.document_idempotency
+         WHERE company_id = $1 AND user_id = $2 AND key = $3",
+    )
+    .bind(company_id)
+    .bind(user_id)
+    .bind(key)
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(
+        |(request_hash, document_id, version_id)| StoredIdempotency {
+            request_hash,
+            document_id,
+            version_id,
+        },
+    ))
+}
+
+async fn locked_document(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    document_id: Uuid,
+    skip_locked: bool,
+) -> Result<Option<Document>, RepositoryError> {
+    let query = if skip_locked {
+        "SELECT id, company_id, doc_type, description, version, created_by, created_at,
+                updated_at, purged_at
+         FROM finance.documents WHERE company_id = $1 AND id = $2 AND purged_at IS NULL
+         FOR UPDATE SKIP LOCKED"
+    } else {
+        "SELECT id, company_id, doc_type, description, version, created_by, created_at,
+                updated_at, purged_at
+         FROM finance.documents WHERE company_id = $1 AND id = $2 FOR UPDATE"
+    };
+    sqlx::query_as::<_, DocumentRow>(query)
+        .bind(company_id)
+        .bind(document_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .map(DocumentRow::into_document)
+        .transpose()
+}
+
+async fn is_restricted(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    document_id: Uuid,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM finance.restricted_documents
+         WHERE company_id = $1 AND document_id = $2)",
+    )
+    .bind(company_id)
+    .bind(document_id)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Marks a locked document and its versions purged, clears the personal texts and deletes the
+/// satellite (H2 step 3). The objects go after the commit.
+async fn mark_purged(
+    conn: &mut PgConnection,
+    document: &Document,
+) -> Result<Vec<DocumentVersion>, RepositoryError> {
+    sqlx::query(
+        "UPDATE finance.documents
+         SET purged_at = now(), description = NULL, description_search = NULL, updated_at = now()
+         WHERE company_id = $1 AND id = $2 AND purged_at IS NULL",
+    )
+    .bind(document.company_id())
+    .bind(document.id())
+    .execute(&mut *conn)
+    .await?;
+    let rows = sqlx::query_as::<_, VersionRow>(concat!(
+        "UPDATE finance.document_versions
+         SET purged_at = COALESCE(purged_at, now()), original_name = NULL, original_name_search = NULL
+         WHERE company_id = $1 AND document_id = $2
+         RETURNING ",
+        version_columns!()
+    ))
+    .bind(document.company_id())
+    .bind(document.id())
+    .fetch_all(&mut *conn)
+    .await?;
+    write_satellite(conn, document, None).await?;
+    rows.into_iter().map(VersionRow::into_version).collect()
+}
+
+/// The documents with everything their answers show (also read by the export).
+pub(super) async fn views_in(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<DocumentView>, RepositoryError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let documents = sqlx::query_as::<_, DocumentRow>(
+        "SELECT id, company_id, doc_type, description, version, created_by, created_at,
+                updated_at, purged_at
+         FROM finance.documents WHERE company_id = $1 AND id = ANY($2)
+         ORDER BY created_at, id",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut current: HashMap<Uuid, DocumentVersion> = HashMap::new();
+    for row in sqlx::query_as::<_, VersionRow>(concat!(
+        "SELECT ",
+        version_columns!(),
+        " FROM finance.document_versions
+          WHERE company_id = $1 AND document_id = ANY($2) AND superseded_at IS NULL"
+    ))
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let version = row.into_version()?;
+        current.insert(version.document_id, version);
+    }
+    let previous: HashMap<Uuid, i64> = sqlx::query_as::<_, (Uuid, i64)>(
+        "SELECT document_id, count(*) FROM finance.document_versions
+         WHERE company_id = $1 AND document_id = ANY($2) AND superseded_at IS NOT NULL
+         GROUP BY document_id",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    let mut satellites = satellites(conn, company_id, ids).await?;
+    let mut links: HashMap<Uuid, Vec<LinkView>> = HashMap::new();
+    for row in sqlx::query_as::<_, LinkViewRow>(sqlx::AssertSqlSafe(format!(
+        "{LINK_VIEW_SELECT} WHERE l.company_id = $1 AND l.document_id = ANY($2)
+         ORDER BY l.linked_at, l.id"
+    )))
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let view = LinkView {
+            title_id: row.owner_title_id,
+            settlement_reversed: row.settlement_reversed,
+            visible: row.visible,
+            title_kind: row.title_kind,
+            title_description: row.title_description,
+            link: row.link.into_link()?,
+        };
+        links.entry(view.link.document_id).or_default().push(view);
+    }
+    let restricted = restricted_in(conn, company_id, ids).await?;
+    let mut linked: HashMap<Uuid, LinkedNet> = HashMap::new();
+    for (document_id, settlement_id, net) in sqlx::query_as::<_, (Uuid, Uuid, i64)>(
+        "SELECT l.document_id, s.id, (s.amount + s.interest - s.discount)::bigint
+         FROM finance.document_links l
+         JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = l.company_id
+         WHERE l.company_id = $1 AND l.document_id = ANY($2) AND l.unlinked_at IS NULL
+           AND l.doc_type IN ('comprovante', 'recibo')
+           AND s.deleted_at IS NULL AND s.kind = 'payment'
+         ORDER BY s.settled_on, s.id",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let entry = linked.entry(document_id).or_insert(LinkedNet {
+            total: 0,
+            settlements: Vec::new(),
+        });
+        entry.total += net;
+        entry.settlements.push((settlement_id, net));
+    }
+    let mut views = Vec::with_capacity(documents.len());
+    for row in documents {
+        let document = row.into_document()?;
+        let id = document.id();
+        let Some(current) = current.remove(&id) else {
+            return Err(bad("O documento não tem versão atual."));
+        };
+        views.push(DocumentView {
+            current,
+            satellite: satellites.remove(&id),
+            links: links.remove(&id).unwrap_or_default(),
+            previous_versions: previous.get(&id).copied().unwrap_or(0),
+            restricted: restricted.contains(&id),
+            linked_net: linked.remove(&id),
+            document,
+        });
+    }
+    Ok(views)
+}
+
+/// Every version of the documents, in order (the export).
+pub(super) async fn versions_in(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<DocumentVersion>, RepositoryError> {
+    sqlx::query_as::<_, VersionRow>(concat!(
+        "SELECT ",
+        version_columns!(),
+        " FROM finance.document_versions WHERE company_id = $1 AND document_id = ANY($2)
+          ORDER BY document_id, number"
+    ))
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(VersionRow::into_version)
+    .collect()
+}
+
+pub struct PgDocumentRepository {
+    pool: PgPool,
+}
+
+impl PgDocumentRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl DocumentRepository for PgDocumentRepository {
+    async fn targets(
+        &self,
+        company_id: Uuid,
+        targets: &[LinkTarget],
+    ) -> Result<Vec<TargetInfo>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        target_rows(&mut conn, company_id, targets).await
+    }
+
+    async fn views(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<DocumentView>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        views_in(&mut conn, company_id, ids).await
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &DocumentFilter,
+        visibility: Visibility,
+        page: &PageRequest,
+    ) -> Result<(Vec<Uuid>, i64), RepositoryError> {
+        let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT d.id, count(*) OVER ()
+             FROM finance.documents d
+             JOIN finance.document_versions v
+               ON v.document_id = d.id AND v.company_id = d.company_id AND v.superseded_at IS NULL
+             JOIN finance.document_retention r ON r.document_id = d.id
+             WHERE d.company_id = $1 AND d.purged_at IS NULL
+               AND EXISTS (
+                 SELECT 1 FROM finance.document_visible_links l
+                 WHERE l.document_id = d.id
+                   AND ((l.target = 'title' AND $2) OR (l.target = 'settlement' AND $3))
+                   AND ($6::uuid IS NULL OR l.owner_title_id = $6)
+                   AND ($7::uuid IS NULL OR l.settlement_id = $7))
+               AND ($4 OR NOT EXISTS (
+                 SELECT 1 FROM finance.restricted_documents x
+                 WHERE x.company_id = $1 AND x.document_id = d.id))
+               AND ($5::text IS NULL OR d.doc_type = $5)
+               AND ($8::date IS NULL OR r.document_date >= $8)
+               AND ($9::date IS NULL OR r.document_date <= $9)
+               AND ($10::text IS NULL OR v.original_name_search LIKE '%' || $10 || '%'
+                    OR d.description_search LIKE '%' || $10 || '%')
+               AND ($11::boolean IS NULL OR (
+                 EXISTS (
+                   SELECT 1 FROM finance.document_versions o
+                   JOIN finance.documents od ON od.id = o.document_id AND od.purged_at IS NULL
+                   WHERE o.company_id = $1 AND o.sha256 = v.sha256 AND o.document_id <> d.id
+                     AND o.superseded_at IS NULL AND o.purged_at IS NULL)
+                 OR EXISTS (
+                   SELECT 1 FROM finance.document_payment_proofs p
+                   JOIN finance.document_payment_proofs o
+                     ON o.company_id = p.company_id AND o.transaction_id = p.transaction_id
+                    AND o.document_id <> p.document_id
+                   WHERE p.document_id = d.id AND p.transaction_id IS NOT NULL)) = $11)
+             ORDER BY d.created_at DESC, d.id DESC
+             LIMIT $12 OFFSET $13",
+        )
+        .bind(company_id)
+        .bind(visibility.titles)
+        .bind(visibility.settlements)
+        .bind(visibility.payroll)
+        .bind(filter.doc_type.map(|doc_type| doc_type.as_str()))
+        .bind(filter.title_id)
+        .bind(filter.settlement_id)
+        .bind(filter.from)
+        .bind(filter.to)
+        .bind(filter.q.as_deref())
+        .bind(filter.duplicate)
+        .bind(page.limit())
+        .bind(page.offset())
+        .fetch_all(&self.pool)
+        .await?;
+        let total = rows.first().map_or(0, |(_, total)| *total);
+        Ok((rows.into_iter().map(|(id, _)| id).collect(), total))
+    }
+
+    async fn of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT d.id FROM finance.documents d
+             WHERE d.company_id = $1 AND d.purged_at IS NULL AND d.id IN (
+               SELECT l.document_id FROM finance.document_links l
+               WHERE l.company_id = $1 AND l.title_id = $2 AND l.unlinked_at IS NULL
+               UNION
+               SELECT l.document_id FROM finance.settlements s
+               JOIN finance.document_links l ON l.settlement_id = s.id AND l.unlinked_at IS NULL
+               WHERE s.company_id = $1 AND s.title_id = $2)
+             ORDER BY d.created_at, d.id",
+        )
+        .bind(company_id)
+        .bind(title_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    async fn title_settlements(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<SettlementBrief>, RepositoryError> {
+        Ok(
+            sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>, bool, i64, NaiveDate)>(
+                "SELECT id, title_id, offset_id, deleted_at IS NOT NULL,
+                    (amount + interest - discount)::bigint, settled_on
+             FROM finance.settlements WHERE company_id = $1 AND title_id = $2
+             ORDER BY settled_on, created_at, id",
+            )
+            .bind(company_id)
+            .bind(title_id)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(brief)
+            .collect(),
+        )
+    }
+
+    async fn settlement_brief(
+        &self,
+        company_id: Uuid,
+        settlement_id: Uuid,
+    ) -> Result<Option<SettlementBrief>, RepositoryError> {
+        Ok(
+            sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>, bool, i64, NaiveDate)>(
+                "SELECT s.id, s.title_id, s.offset_id, s.deleted_at IS NOT NULL,
+                    (s.amount + s.interest - s.discount)::bigint, s.settled_on
+             FROM finance.settlements s
+             JOIN finance.titles t ON t.id = s.title_id AND t.deleted_at IS NULL
+             WHERE s.company_id = $1 AND s.id = $2",
+            )
+            .bind(company_id)
+            .bind(settlement_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(brief),
+        )
+    }
+
+    async fn of_settlement(
+        &self,
+        company_id: Uuid,
+        settlement_id: Uuid,
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT d.id FROM finance.documents d
+             JOIN finance.document_links l ON l.document_id = d.id AND l.unlinked_at IS NULL
+             WHERE d.company_id = $1 AND d.purged_at IS NULL AND l.settlement_id = $2
+             ORDER BY d.created_at, d.id",
+        )
+        .bind(company_id)
+        .bind(settlement_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    async fn duplicates(
+        &self,
+        company_id: Uuid,
+        query: &DuplicateQuery,
+    ) -> Result<Vec<DuplicateMatch>, RepositoryError> {
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT v.document_id, 'same_file' FROM finance.document_versions v
+             JOIN finance.documents d ON d.id = v.document_id AND d.purged_at IS NULL
+             WHERE $2::text IS NOT NULL AND v.company_id = $1 AND v.sha256 = $2
+               AND v.superseded_at IS NULL AND v.purged_at IS NULL
+               AND ($5::uuid IS NULL OR v.document_id <> $5)
+             UNION ALL
+             SELECT i.document_id, 'same_access_key' FROM finance.document_invoices i
+             WHERE $3::text IS NOT NULL AND i.company_id = $1 AND i.access_key = $3
+               AND ($5::uuid IS NULL OR i.document_id <> $5)
+             UNION ALL
+             SELECT p.document_id, 'same_transaction' FROM finance.document_payment_proofs p
+             WHERE $4::text IS NOT NULL AND p.company_id = $1 AND p.transaction_id = $4
+               AND ($5::uuid IS NULL OR p.document_id <> $5)",
+        )
+        .bind(company_id)
+        .bind(query.sha256.as_deref())
+        .bind(query.access_key.as_deref())
+        .bind(query.transaction_id.as_deref())
+        .bind(query.except)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(document_id, reason)| {
+                let reason = match reason.as_str() {
+                    "same_file" => DuplicateReason::SameFile,
+                    "same_access_key" => DuplicateReason::SameAccessKey,
+                    _ => DuplicateReason::SameTransaction,
+                };
+                Ok(DuplicateMatch {
+                    document_id,
+                    reason,
+                })
+            })
+            .collect()
+    }
+
+    async fn same_bytes(
+        &self,
+        company_id: Uuid,
+        sha256: &str,
+        targets: &[LinkTarget],
+    ) -> Result<Option<Uuid>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        same_bytes_in(&mut conn, company_id, sha256, targets).await
+    }
+
+    async fn by_access_key(
+        &self,
+        company_id: Uuid,
+        access_key: &str,
+    ) -> Result<Option<KeyHolder>, RepositoryError> {
+        let row: Option<(Uuid, Option<String>, Option<String>, Option<String>, bool)> =
+            sqlx::query_as(
+                "SELECT i.document_id, i.signature, i.signed_digest,
+                        CASE WHEN v.media = 'xml' THEN v.sha256 END,
+                        EXISTS (SELECT 1 FROM finance.restricted_documents r
+                                WHERE r.company_id = i.company_id AND r.document_id = i.document_id)
+                 FROM finance.document_invoices i
+                 JOIN finance.documents d ON d.id = i.document_id AND d.purged_at IS NULL
+                 JOIN finance.document_versions v
+                   ON v.document_id = i.document_id AND v.superseded_at IS NULL
+                 WHERE i.company_id = $1 AND i.access_key = $2",
+            )
+            .bind(company_id)
+            .bind(access_key)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.map(
+            |(document_id, signature, signed_digest, xml_sha256, restricted)| {
+                Ok(KeyHolder {
+                    document_id,
+                    restricted,
+                    signature: signature
+                        .as_deref()
+                        .map(|text| {
+                            SignatureStatus::from_text(text)
+                                .ok_or_else(|| bad("A assinatura é inválida."))
+                        })
+                        .transpose()?,
+                    signed_digest,
+                    xml_sha256,
+                })
+            },
+        )
+        .transpose()
+    }
+
+    async fn version_saved(
+        &self,
+        company_id: Uuid,
+        version_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '10s'")
+            .execute(&mut *tx)
+            .await?;
+        lock_version(&mut tx, version_id).await?;
+        let saved: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM finance.document_versions
+             WHERE company_id = $1 AND id = $2)",
+        )
+        .bind(company_id)
+        .bind(version_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(saved)
+    }
+
+    async fn record(&self, actions: Vec<ActionPerformed>) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        for action in &actions {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn idempotency(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        key: Uuid,
+    ) -> Result<Option<StoredIdempotency>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        stored_idempotency(&mut conn, company_id, user_id, key).await
+    }
+
+    async fn create(
+        &self,
+        new: &NewDocument,
+        idempotency: Option<&Idempotency>,
+        actions: Vec<ActionPerformed>,
+    ) -> Result<Saved, RepositoryError> {
+        let company_id = new.document.company_id();
+        let targets: Vec<LinkTarget> = new.links.iter().map(|link| link.target).collect();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '10s'")
+            .execute(&mut *tx)
+            .await?;
+        lock_version(&mut tx, new.version.id).await?;
+        lock_titles(&mut tx, company_id, &targets).await?;
+        if let Some(idempotency) = idempotency
+            && let Some(stored) = claim_idempotency(&mut tx, idempotency).await?
+        {
+            return Ok(Saved::Replayed(stored));
+        }
+        if let Some(refused) = recheck_targets(&mut tx, company_id, &targets, None).await? {
+            return Ok(refused);
+        }
+        if let Some(existing) =
+            same_bytes_in(&mut tx, company_id, &new.version.sha256, &targets).await?
+        {
+            return Ok(Saved::SameBytes(existing));
+        }
+        if let Some(key) = new.satellite.as_ref().and_then(Satellite::access_key) {
+            lock_access_key(&mut tx, company_id, key.as_str()).await?;
+        }
+        let document = &new.document;
+        sqlx::query(
+            "INSERT INTO finance.documents
+               (id, company_id, doc_type, description, version, created_by, created_at, updated_at,
+                description_search)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(document.id())
+        .bind(company_id)
+        .bind(document.doc_type().as_str())
+        .bind(document.description())
+        .bind(document.version())
+        .bind(document.created_by())
+        .bind(document.created_at())
+        .bind(document.updated_at())
+        .bind(description_search(document))
+        .execute(&mut *tx)
+        .await?;
+        insert_version(&mut tx, &new.version).await?;
+        match write_satellite(&mut tx, document, new.satellite.as_ref()).await {
+            Ok(()) => {}
+            Err(error) if key_taken(&error) => return Ok(Saved::KeyTaken),
+            Err(error) => return Err(error.into()),
+        }
+        insert_links(&mut tx, &new.links).await?;
+        for action in &actions {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
+        tx.commit().await?;
+        Ok(Saved::Created)
+    }
+
+    async fn link(
+        &self,
+        company_id: Uuid,
+        document_id: Uuid,
+        links: &[DocumentLink],
+        actions: Vec<ActionPerformed>,
+    ) -> Result<Saved, RepositoryError> {
+        let targets: Vec<LinkTarget> = links.iter().map(|link| link.target).collect();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '10s'")
+            .execute(&mut *tx)
+            .await?;
+        match locked_document(&mut tx, company_id, document_id, false).await? {
+            Some(document) if !document.is_purged() => {}
+            _ => return Ok(Saved::DocumentGone),
+        }
+        lock_titles(&mut tx, company_id, &targets).await?;
+        if let Some(refused) =
+            recheck_targets(&mut tx, company_id, &targets, Some(document_id)).await?
+        {
+            return Ok(refused);
+        }
+        insert_links(&mut tx, links).await?;
+        for action in &actions {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
+        tx.commit().await?;
+        Ok(Saved::Created)
+    }
+
+    async fn unlink(
+        &self,
+        company_id: Uuid,
+        document_id: Uuid,
+        link_id: Uuid,
+        unlinked_by: Uuid,
+        unlinked_at: DateTime<Utc>,
+        action: ActionPerformed,
+        purge_action: &PurgeAction<'_>,
+    ) -> Result<Option<Unlinked>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '10s'")
+            .execute(&mut *tx)
+            .await?;
+        let Some(document) = locked_document(&mut tx, company_id, document_id, false).await? else {
+            return Ok(None);
+        };
+        if document.is_purged() {
+            return Ok(None);
+        }
+        let updated = sqlx::query(
+            "UPDATE finance.document_links SET unlinked_by = $4, unlinked_at = $5
+             WHERE company_id = $1 AND document_id = $2 AND id = $3 AND unlinked_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(document_id)
+        .bind(link_id)
+        .bind(unlinked_by)
+        .bind(unlinked_at)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Ok(None);
+        }
+        outbox::enqueue(&mut tx, &action, &[]).await?;
+        let remaining: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.document_visible_links WHERE document_id = $1",
+        )
+        .bind(document_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let last_link = remaining == 0;
+        let mut purged_versions = Vec::new();
+        if last_link && !document.doc_type().is_retained() {
+            let restricted = is_restricted(&mut tx, company_id, document_id).await?;
+            purged_versions = mark_purged(&mut tx, &document).await?;
+            outbox::enqueue(
+                &mut tx,
+                &purge_action(&document, &purged_versions, restricted),
+                &[],
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(Some(Unlinked {
+            last_link,
+            purged_versions,
+        }))
+    }
+
+    async fn update(
+        &self,
+        document: &Document,
+        expected_version: i64,
+        satellite: Option<&Satellite>,
+        action: ActionPerformed,
+    ) -> Result<Saved, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '10s'")
+            .execute(&mut *tx)
+            .await?;
+        let Some(current) =
+            locked_document(&mut tx, document.company_id(), document.id(), false).await?
+        else {
+            return Ok(Saved::DocumentGone);
+        };
+        if current.is_purged() {
+            return Ok(Saved::DocumentGone);
+        }
+        if current.version() != expected_version {
+            return Ok(Saved::VersionChanged);
+        }
+        if let Some(key) = satellite.and_then(Satellite::access_key) {
+            lock_access_key(&mut tx, document.company_id(), key.as_str()).await?;
+        }
+        sqlx::query(
+            "UPDATE finance.documents
+             SET description = $3, version = $4, updated_at = $5, description_search = $6
+             WHERE company_id = $1 AND id = $2",
+        )
+        .bind(document.company_id())
+        .bind(document.id())
+        .bind(document.description())
+        .bind(document.version())
+        .bind(document.updated_at())
+        .bind(description_search(document))
+        .execute(&mut *tx)
+        .await?;
+        match write_satellite(&mut tx, document, satellite).await {
+            Ok(()) => {}
+            Err(error) if key_taken(&error) => return Ok(Saved::KeyTaken),
+            Err(error) => return Err(error.into()),
+        }
+        outbox::enqueue(&mut tx, &action, &[]).await?;
+        tx.commit().await?;
+        Ok(Saved::Created)
+    }
+
+    async fn replace(
+        &self,
+        document: &Document,
+        expected_version: i64,
+        version: &DocumentVersion,
+        satellite: Option<&Satellite>,
+        idempotency: Option<&Idempotency>,
+        actions: Vec<ActionPerformed>,
+    ) -> Result<Saved, RepositoryError> {
+        let company_id = document.company_id();
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET LOCAL lock_timeout = '10s'")
+            .execute(&mut *tx)
+            .await?;
+        lock_version(&mut tx, version.id).await?;
+        let Some(current) = locked_document(&mut tx, company_id, document.id(), false).await?
+        else {
+            return Ok(Saved::DocumentGone);
+        };
+        if current.is_purged() {
+            return Ok(Saved::DocumentGone);
+        }
+        if let Some(idempotency) = idempotency
+            && let Some(stored) = claim_idempotency(&mut tx, idempotency).await?
+        {
+            return Ok(Saved::Replayed(stored));
+        }
+        if current.version() != expected_version {
+            return Ok(Saved::VersionChanged);
+        }
+        sqlx::query(
+            "UPDATE finance.document_versions SET superseded_by = $3, superseded_at = now()
+             WHERE company_id = $1 AND document_id = $2 AND superseded_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(document.id())
+        .bind(version.id)
+        .execute(&mut *tx)
+        .await?;
+        insert_version(&mut tx, version).await?;
+        sqlx::query(
+            "UPDATE finance.documents SET version = $3, updated_at = $4
+             WHERE company_id = $1 AND id = $2",
+        )
+        .bind(company_id)
+        .bind(document.id())
+        .bind(document.version())
+        .bind(document.updated_at())
+        .execute(&mut *tx)
+        .await?;
+        if let Some(key) = satellite.and_then(Satellite::access_key) {
+            lock_access_key(&mut tx, company_id, key.as_str()).await?;
+        }
+        match write_satellite(&mut tx, document, satellite).await {
+            Ok(()) => {}
+            Err(error) if key_taken(&error) => return Ok(Saved::KeyTaken),
+            Err(error) => return Err(error.into()),
+        }
+        for action in &actions {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
+        tx.commit().await?;
+        Ok(Saved::Created)
+    }
+
+    async fn versions(
+        &self,
+        company_id: Uuid,
+        document_id: Uuid,
+    ) -> Result<Vec<DocumentVersion>, RepositoryError> {
+        sqlx::query_as::<_, VersionRow>(concat!(
+            "SELECT ",
+            version_columns!(),
+            " FROM finance.document_versions WHERE company_id = $1 AND document_id = $2
+              ORDER BY number"
+        ))
+        .bind(company_id)
+        .bind(document_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(VersionRow::into_version)
+        .collect()
+    }
+
+    async fn title_documents(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, TitleDocuments>, RepositoryError> {
+        if title_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows: Vec<(Uuid, bool, bool, bool, bool, i64, i64, bool)> = sqlx::query_as(
+            "WITH ids AS (
+               SELECT t.id AS title_id FROM finance.titles t
+               WHERE t.company_id = $1 AND t.id = ANY($2)
+             ), docs AS (
+               SELECT i.title_id, l.document_id, true AS own
+               FROM ids i
+               JOIN finance.document_links l ON l.title_id = i.title_id AND l.unlinked_at IS NULL
+               JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
+               UNION ALL
+               SELECT i.title_id, l.document_id, false
+               FROM ids i
+               JOIN finance.settlements s ON s.title_id = i.title_id AND s.company_id = $1
+               JOIN finance.document_links l ON l.settlement_id = s.id AND l.unlinked_at IS NULL
+               JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
+             )
+             SELECT i.title_id,
+                    EXISTS (SELECT 1 FROM finance.payroll_titles p
+                            WHERE p.company_id = $1 AND p.title_id = i.title_id),
+                    EXISTS (SELECT 1 FROM finance.titles_missing_receipt m
+                            WHERE m.company_id = $1 AND m.title_id = i.title_id),
+                    EXISTS (SELECT 1 FROM finance.titles_missing_invoice m
+                            WHERE m.company_id = $1 AND m.title_id = i.title_id),
+                    EXISTS (SELECT 1 FROM finance.titles_receipt_mismatch m
+                            WHERE m.company_id = $1 AND m.title_id = i.title_id),
+                    (SELECT count(DISTINCT x.document_id) FROM docs x WHERE x.title_id = i.title_id),
+                    (SELECT count(DISTINCT x.document_id) FROM docs x
+                     WHERE x.title_id = i.title_id AND x.own),
+                    EXISTS (SELECT 1 FROM docs x
+                            JOIN finance.restricted_documents r
+                              ON r.document_id = x.document_id AND r.company_id = $1
+                            WHERE x.title_id = i.title_id)
+             FROM ids i",
+        )
+        .bind(company_id)
+        .bind(title_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(
+                    id,
+                    payroll,
+                    missing_receipt,
+                    missing_invoice,
+                    receipt_mismatch,
+                    documents,
+                    own,
+                    restricted,
+                )| {
+                    (
+                        id,
+                        TitleDocuments {
+                            payroll,
+                            missing_receipt,
+                            missing_invoice,
+                            receipt_mismatch,
+                            documents,
+                            own_documents: own,
+                            restricted,
+                        },
+                    )
+                },
+            )
+            .collect())
+    }
+
+    async fn settlement_documents(
+        &self,
+        company_id: Uuid,
+        settlement_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, SettlementDocuments>, RepositoryError> {
+        if settlement_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows: Vec<(Uuid, i64, bool, bool)> = sqlx::query_as(
+            "SELECT s.id,
+                    (SELECT count(DISTINCT l.document_id) FROM finance.document_links l
+                     JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
+                     WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL),
+                    (s.deleted_at IS NULL AND s.kind = 'payment' AND NOT EXISTS (
+                       SELECT 1 FROM finance.document_links l
+                       JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
+                       WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL
+                         AND l.doc_type IN ('comprovante', 'recibo'))),
+                    EXISTS (SELECT 1 FROM finance.document_links l
+                            JOIN finance.restricted_documents r
+                              ON r.document_id = l.document_id AND r.company_id = $1
+                            WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL)
+             FROM finance.settlements s WHERE s.company_id = $1 AND s.id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(settlement_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, documents, receipt_missing, restricted)| {
+                (
+                    id,
+                    SettlementDocuments {
+                        documents,
+                        receipt_missing,
+                        restricted,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    async fn links_of_title_tree(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<DocumentLink>, RepositoryError> {
+        sqlx::query_as::<_, LinkRow>(
+            "SELECT id, company_id, document_id, doc_type, target, title_id, settlement_id,
+                    linked_by, linked_at, unlinked_by, unlinked_at
+             FROM finance.document_links
+             WHERE company_id = $1 AND (title_id = $2 OR settlement_id IN (
+               SELECT id FROM finance.settlements WHERE company_id = $1 AND title_id = $2))
+             ORDER BY linked_at, id",
+        )
+        .bind(company_id)
+        .bind(title_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(LinkRow::into_link)
+        .collect()
+    }
+
+    async fn purge_candidates(
+        &self,
+        today: NaiveDate,
+        years: i32,
+        after: Option<Uuid>,
+        limit: i64,
+    ) -> Result<Vec<(Uuid, Uuid)>, RepositoryError> {
+        let sql = format!(
+            "SELECT d.company_id, d.id FROM finance.documents d
+             JOIN finance.document_retention r ON r.document_id = d.id
+             WHERE d.purged_at IS NULL AND ($3::uuid IS NULL OR d.id > $3)
+               AND {NO_VISIBLE_LINK} AND {}
+             ORDER BY d.id LIMIT $4",
+            RETENTION_ENDED
+                .replace("$YEARS", "$2")
+                .replace("$TODAY", "$1")
+        );
+        Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(today)
+            .bind(years)
+            .bind(after)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
+    async fn purge(
+        &self,
+        company_id: Uuid,
+        document_id: Uuid,
+        today: NaiveDate,
+        years: i32,
+        purge_action: &PurgeAction<'_>,
+    ) -> Result<Option<Vec<DocumentVersion>>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let Some(document) = locked_document(&mut tx, company_id, document_id, true).await? else {
+            return Ok(None);
+        };
+        let sql = format!(
+            "SELECT EXISTS (SELECT 1 FROM finance.documents d
+             JOIN finance.document_retention r ON r.document_id = d.id
+             WHERE d.company_id = $3 AND d.id = $4 AND {NO_VISIBLE_LINK} AND {})",
+            RETENTION_ENDED
+                .replace("$YEARS", "$2")
+                .replace("$TODAY", "$1")
+        );
+        let due: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(today)
+            .bind(years)
+            .bind(company_id)
+            .bind(document_id)
+            .fetch_one(&mut *tx)
+            .await?;
+        if !due {
+            return Ok(None);
+        }
+        let restricted = is_restricted(&mut tx, company_id, document_id).await?;
+        let versions = mark_purged(&mut tx, &document).await?;
+        outbox::enqueue(
+            &mut tx,
+            &purge_action(&document, &versions, restricted),
+            &[],
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(Some(versions))
+    }
+
+    async fn objects_pending(
+        &self,
+        after: Option<Uuid>,
+        limit: i64,
+    ) -> Result<Vec<DocumentVersion>, RepositoryError> {
+        sqlx::query_as::<_, VersionRow>(concat!(
+            "SELECT ",
+            version_columns!(),
+            " FROM finance.document_versions
+              WHERE purged_at IS NOT NULL AND objects_deleted_at IS NULL
+                AND ($1::uuid IS NULL OR id > $1)
+              ORDER BY id LIMIT $2"
+        ))
+        .bind(after)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(VersionRow::into_version)
+        .collect()
+    }
+
+    async fn objects_deleted(&self, version_ids: &[Uuid]) -> Result<(), RepositoryError> {
+        sqlx::query(
+            "UPDATE finance.document_versions SET objects_deleted_at = now()
+             WHERE id = ANY($1) AND purged_at IS NOT NULL AND objects_deleted_at IS NULL",
+        )
+        .bind(version_ids)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn sweep_idempotency(&self, before: DateTime<Utc>) -> Result<u64, RepositoryError> {
+        Ok(
+            sqlx::query("DELETE FROM finance.document_idempotency WHERE created_at < $1")
+                .bind(before)
+                .execute(&self.pool)
+                .await?
+                .rows_affected(),
+        )
+    }
+
+    async fn project_fiscal_note(&self, note: &FiscalNote) -> Result<bool, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if let Some(key) = &note.access_key {
+            lock_access_key(&mut tx, note.company_id, key).await?;
+        }
+        let changed: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO finance.fiscal_notes
+               (invoice_id, company_id, access_key, direction, status, operation, operation_id,
+                title_id, source_version, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+             ON CONFLICT (invoice_id) DO UPDATE SET
+               access_key = EXCLUDED.access_key, direction = EXCLUDED.direction,
+               status = EXCLUDED.status, operation = EXCLUDED.operation,
+               operation_id = EXCLUDED.operation_id, title_id = EXCLUDED.title_id,
+               source_version = EXCLUDED.source_version, updated_at = EXCLUDED.updated_at
+             WHERE finance.fiscal_notes.source_version < EXCLUDED.source_version
+               AND finance.fiscal_notes.company_id = EXCLUDED.company_id
+             RETURNING invoice_id",
+        )
+        .bind(note.invoice_id)
+        .bind(note.company_id)
+        .bind(&note.access_key)
+        .bind(&note.direction)
+        .bind(if note.active { "active" } else { "inactive" })
+        .bind(&note.operation)
+        .bind(note.operation_id)
+        .bind(note.title_id)
+        .bind(note.version)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if changed.is_some()
+            && note.active
+            && let Some(key) = &note.access_key
+        {
+            sqlx::query(
+                "UPDATE finance.document_invoices SET fiscal_invoice_id = $3
+                 WHERE company_id = $1 AND access_key = $2 AND fiscal_invoice_id IS NULL",
+            )
+            .bind(note.company_id)
+            .bind(key)
+            .bind(note.invoice_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(changed.is_some())
+    }
+
+    async fn fiscal_note_by_key(
+        &self,
+        company_id: Uuid,
+        access_key: &str,
+    ) -> Result<Option<Uuid>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT invoice_id FROM finance.fiscal_notes
+             WHERE company_id = $1 AND access_key = $2 AND status = 'active'
+             ORDER BY updated_at DESC, invoice_id LIMIT 1",
+        )
+        .bind(company_id)
+        .bind(access_key)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    async fn sale_notes(
+        &self,
+        company_id: Uuid,
+        sale_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Vec<(Uuid, Option<String>)>>, RepositoryError> {
+        let mut notes: HashMap<Uuid, Vec<(Uuid, Option<String>)>> = HashMap::new();
+        if sale_ids.is_empty() {
+            return Ok(notes);
+        }
+        for (sale_id, invoice_id, access_key) in sqlx::query_as::<_, (Uuid, Uuid, Option<String>)>(
+            "SELECT operation_id, invoice_id, access_key FROM finance.fiscal_notes
+             WHERE company_id = $1 AND status = 'active' AND operation = 'sale'
+               AND operation_id = ANY($2)
+             ORDER BY updated_at, invoice_id",
+        )
+        .bind(company_id)
+        .bind(sale_ids)
+        .fetch_all(&self.pool)
+        .await?
+        {
+            notes
+                .entry(sale_id)
+                .or_default()
+                .push((invoice_id, access_key));
+        }
+        Ok(notes)
+    }
+}
+
+fn brief(
+    (id, title_id, offset_id, reversed, net, settled_on): (
+        Uuid,
+        Uuid,
+        Option<Uuid>,
+        bool,
+        i64,
+        NaiveDate,
+    ),
+) -> SettlementBrief {
+    SettlementBrief {
+        id,
+        title_id,
+        offset_id,
+        reversed,
+        net,
+        settled_on,
+    }
+}
+
+async fn restricted_in(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    document_ids: &[Uuid],
+) -> Result<HashSet<Uuid>, RepositoryError> {
+    if document_ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    Ok(sqlx::query_scalar::<_, Uuid>(
+        "SELECT document_id FROM finance.restricted_documents
+         WHERE company_id = $1 AND document_id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(document_ids)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect())
+}
+
+/// Deletes the links of a title and of its settlements (reversed ones included) before the
+/// hard title purge, whose settlement cascade would otherwise violate the NO ACTION foreign
+/// keys (M2). The caller audits each link.
+pub async fn delete_title_links(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    title_id: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "DELETE FROM finance.document_links
+         WHERE company_id = $1 AND (title_id = $2 OR settlement_id IN (
+           SELECT id FROM finance.settlements WHERE company_id = $1 AND title_id = $2))",
+    )
+    .bind(company_id)
+    .bind(title_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}

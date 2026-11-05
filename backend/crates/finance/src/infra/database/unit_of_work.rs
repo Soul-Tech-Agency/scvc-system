@@ -84,8 +84,8 @@ async fn write_category(
         Stored::New(category) => {
             sqlx::query(
                 "INSERT INTO finance.categories
-                   (id, company_id, name, kind, system_key, created_at, deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                   (id, company_id, name, kind, system_key, created_at, deleted_at, is_payroll)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
             )
             .bind(category.id())
             .bind(category.company_id())
@@ -94,6 +94,7 @@ async fn write_category(
             .bind(category.system_key().map(|key| key.as_str()))
             .bind(category.created_at())
             .bind(category.deleted_at())
+            .bind(category.is_payroll())
             .execute(&mut *conn)
             .await?;
         }
@@ -124,7 +125,8 @@ async fn write_category(
                 }
             }
             sqlx::query(
-                "UPDATE finance.categories SET name = $3, deleted_at = $4, system_key = $5
+                "UPDATE finance.categories
+                 SET name = $3, deleted_at = $4, system_key = $5, is_payroll = $6
                  WHERE id = $1 AND company_id = $2",
             )
             .bind(category.id())
@@ -132,6 +134,7 @@ async fn write_category(
             .bind(category.name())
             .bind(category.deleted_at())
             .bind(category.system_key().map(|key| key.as_str()))
+            .bind(category.is_payroll())
             .execute(&mut *conn)
             .await?;
         }
@@ -436,6 +439,7 @@ async fn write_title(
 }
 
 async fn purge_title(conn: &mut PgConnection, title: &Title) -> Result<(), RepositoryError> {
+    super::document_repository::delete_title_links(conn, title.company_id(), title.id()).await?;
     let deleted = sqlx::query(
         "DELETE FROM finance.titles t
          WHERE t.id = $1 AND t.company_id = $2

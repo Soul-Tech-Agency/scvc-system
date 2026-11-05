@@ -333,6 +333,58 @@ pub async fn find_title_partner_id(
     .await?)
 }
 
+/// ADR 0016 Amendment 4 `DocumentDirectory::by_access_key`: the finance nota fiscal holding a
+/// key, for fiscal's import ("Já anexada"); `restricted` follows Decision 9.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentNoteRef {
+    pub document_id: Uuid,
+    pub restricted: bool,
+    /// `valid`, `valid_unchained`, `invalid` or `absent`; `None` for a note typed or from a PDF.
+    pub signature: Option<String>,
+    pub signed_digest: Option<String>,
+    /// The current version's SHA-256 when its media is XML.
+    pub xml_sha256: Option<String>,
+}
+
+pub async fn find_document_by_access_key(
+    pool: &PgPool,
+    company_id: Uuid,
+    access_key: &str,
+) -> Result<Option<DocumentNoteRef>, RepositoryError> {
+    use crate::application::repositories::traits::document_repository::DocumentRepository;
+
+    Ok(
+        super::document_repository::PgDocumentRepository::new(pool.clone())
+            .by_access_key(company_id, access_key)
+            .await?
+            .map(|holder| DocumentNoteRef {
+                document_id: holder.document_id,
+                restricted: holder.restricted,
+                signature: holder
+                    .signature
+                    .map(|signature| signature.as_str().to_string()),
+                signed_digest: holder.signed_digest,
+                xml_sha256: holder.xml_sha256,
+            }),
+    )
+}
+
+/// ADR 0016 Decision 9 / ADR 0018 `FinanceDirectory::payroll_titles`: which of the titles are
+/// payroll ones (`finance.payroll_titles`).
+pub async fn find_payroll_title_ids(
+    pool: &PgPool,
+    company_id: Uuid,
+    title_ids: &[Uuid],
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT title_id FROM finance.payroll_titles WHERE company_id = $1 AND title_id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(title_ids)
+    .fetch_all(pool)
+    .await?)
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::Utc;

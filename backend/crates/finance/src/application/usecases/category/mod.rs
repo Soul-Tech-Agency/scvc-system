@@ -18,6 +18,7 @@ pub fn category_json(category: &Category) -> serde_json::Value {
         "name": category.name(),
         "kind": category.kind().as_str(),
         "system_key": category.system_key().map(|key| key.as_str()),
+        "is_payroll": category.is_payroll(),
         "created_at": category.created_at(),
         "deleted_at": category.deleted_at(),
     })

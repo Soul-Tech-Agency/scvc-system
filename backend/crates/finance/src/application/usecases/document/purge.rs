@@ -1,0 +1,126 @@
+//! The daily "Expired documents" job's use case (Decision 4, Amendment 3 H2): purge what left
+//! the UI when its retention ended (`outro` at once), delete the objects after each commit,
+//! retry failed deletes, and sweep idempotency rows older than 24 h.
+use chrono::{Duration, NaiveDate, Utc};
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::link::{delete_purged_objects, purge_action};
+use std::sync::Arc;
+
+use shared_kernel::storage::FileStorage;
+
+use super::{audited, delete_version_objects};
+use crate::application::repositories::traits::document_repository::DocumentRepository;
+use crate::application::usecases::require_system;
+use crate::documents::s0a_stub::FISCAL_DOCUMENT_YEARS;
+use crate::enterprise::entities::document::{Document, DocumentVersion};
+
+pub const BATCH: i64 = 500;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PurgeReport {
+    pub purged: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub objects_retried: usize,
+    pub idempotency_swept: u64,
+}
+
+pub struct PurgeExpiredDocumentsUseCase {
+    documents: Arc<dyn DocumentRepository>,
+    file_storage: Arc<dyn FileStorage>,
+}
+
+impl PurgeExpiredDocumentsUseCase {
+    pub fn new(documents: Arc<dyn DocumentRepository>, file_storage: Arc<dyn FileStorage>) -> Self {
+        Self {
+            documents,
+            file_storage,
+        }
+    }
+
+    /// `today` is computed in Brasília by the caller, never `CURRENT_DATE`.
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        today: NaiveDate,
+    ) -> Result<PurgeReport, UseCaseError> {
+        require_system(actor)?;
+        let repository = &self.documents;
+        let mut report = PurgeReport::default();
+        let mut after: Option<Uuid> = None;
+        loop {
+            let batch = repository
+                .purge_candidates(today, FISCAL_DOCUMENT_YEARS, after, BATCH)
+                .await?;
+            for (company_id, document_id) in &batch {
+                let system = Actor::system(actor.caller().request_id(), *company_id);
+                let action =
+                    |document: &Document, versions: &[DocumentVersion], restricted: bool| {
+                        audited(
+                            purge_action(&system, document, versions, restricted),
+                            &[],
+                            &[],
+                            restricted,
+                        )
+                    };
+                match repository
+                    .purge(
+                        *company_id,
+                        *document_id,
+                        today,
+                        FISCAL_DOCUMENT_YEARS,
+                        &action,
+                    )
+                    .await
+                {
+                    Ok(Some(versions)) => {
+                        delete_purged_objects(&**repository, &*self.file_storage, &versions).await;
+                        report.purged += 1;
+                    }
+                    Ok(None) => report.skipped += 1,
+                    Err(error) => {
+                        tracing::warn!(%document_id, error = %error, "could not purge an expired document; it is retried tomorrow");
+                        report.failed += 1;
+                    }
+                }
+            }
+            after = batch.last().map(|(_, id)| *id);
+            if (batch.len() as i64) < BATCH {
+                break;
+            }
+        }
+        report.objects_retried = self.retry_objects().await?;
+        report.idempotency_swept = repository
+            .sweep_idempotency(Utc::now() - Duration::hours(24))
+            .await?;
+        Ok(report)
+    }
+
+    /// The second pass: purged versions whose objects were not deleted (a missing object
+    /// counts as deleted).
+    async fn retry_objects(&self) -> Result<usize, UseCaseError> {
+        let repository = &self.documents;
+        let mut after = None;
+        let mut retried = 0;
+        loop {
+            let pending = repository.objects_pending(after, BATCH).await?;
+            let mut deleted = Vec::new();
+            for version in &pending {
+                if delete_version_objects(&*self.file_storage, version).await {
+                    deleted.push(version.id);
+                }
+            }
+            retried += deleted.len();
+            if !deleted.is_empty() {
+                repository.objects_deleted(&deleted).await?;
+            }
+            after = pending.last().map(|version| version.id);
+            if (pending.len() as i64) < BATCH {
+                break;
+            }
+        }
+        Ok(retried)
+    }
+}
