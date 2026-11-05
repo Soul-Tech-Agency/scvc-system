@@ -561,7 +561,7 @@ configs:
           fi
         done < "$$work/deleted"
         while IFS= read -r name; do
-          case "$$name" in *.ok|*.failed) ;; *) echo "skipping runs/$$name: not a run marker"; continue ;; esac
+          case "$$name" in *.ok|*.failed|*.locked) ;; *) echo "skipping runs/$$name: not a run marker"; continue ;; esac
           is_stamp "$${name%.*}" || { echo "skipping runs/$$name: not a run marker"; continue; }
           if older "$${name%.*}" "$$cutoff"; then
             rclone deletefile "$$root/runs/$$name" || failed=1
@@ -597,8 +597,8 @@ configs:
         status=ok
         echo "files backup $$started: start"
         if ! take_lock; then
-          printf 'started=%s\nfinished=%s\nstatus=failed\nreason=locked\n' "$$started" "$$(stamp "$$(date -u +%s)")" | rclone rcat "$$root/runs/$$started.failed" || true
-          echo "files backup $$started: failed"
+          printf 'started=%s\nfinished=%s\nstatus=locked\n' "$$started" "$$(stamp "$$(date -u +%s)")" | rclone rcat "$$root/runs/$$started.locked" || true
+          echo "files backup $$started: locked"
           heartbeat /fail
           return 1
         fi

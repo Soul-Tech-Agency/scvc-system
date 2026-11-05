@@ -233,16 +233,18 @@ i=3; while [ $i -le 20 ]; do rm "$tmp/src/scvc/tasks/c1/f$i"; i=$((i + 1)); done
 check_fails "files: a mass deletion (18 of 38) is refused" files once
 has "nothing was changed" && ok "files: the refusal is explained" || not_ok "files: the refusal is explained"
 [ "$(find "$tmp/r2/files/current" -name '*.bin' | wc -l)" -eq 38 ] && ok "files: the copy is untouched" || not_ok "files: the copy is untouched"
-ls "$tmp/r2/files/runs/" | grep -q '\.failed$' && ok "files: a .failed marker" || not_ok "files: a .failed marker"
+[ "$(find "$tmp/r2/files/runs" -name '*.failed' | wc -l)" -eq 1 ] && ok "files: a real failure writes a .failed marker" || not_ok "files: a real failure writes a .failed marker"
+[ "$(find "$tmp/r2/files/runs" -name '*.locked' | wc -l)" -eq 0 ] && ok "files: a real failure writes no .locked marker" || not_ok "files: a real failure writes no .locked marker"
 sleep 1
 check "files: once force accepts the deletion" files once force
 mkdir -p "$tmp/r2/files/deleted/2020-01-01T000000Z" "$tmp/r2/files/deleted/not-a-stamp"
 printf x > "$tmp/r2/files/deleted/2020-01-01T000000Z/a.bin"; printf x > "$tmp/r2/files/deleted/not-a-stamp/a.bin"
-printf x > "$tmp/r2/files/runs/2020-01-01T000000Z.ok"; printf x > "$tmp/r2/files/runs/strange.ok"
+printf x > "$tmp/r2/files/runs/2020-01-01T000000Z.ok"; printf x > "$tmp/r2/files/runs/2020-01-01T000001Z.locked"; printf x > "$tmp/r2/files/runs/strange.ok"
+printf x > "$tmp/r2/files/runs/2020-01-01T000002Z.other"
 sleep 1
 check "files: prune run" files once
-[ ! -e "$tmp/r2/files/deleted/2020-01-01T000000Z" ] && [ ! -e "$tmp/r2/files/runs/2020-01-01T000000Z.ok" ] && ok "files: old versions and markers are pruned" || not_ok "files: old versions and markers are pruned"
-[ -e "$tmp/r2/files/deleted/not-a-stamp/a.bin" ] && [ -e "$tmp/r2/files/runs/strange.ok" ] && ok "files: names that are not run stamps are never pruned" || not_ok "files: names that are not run stamps are never pruned"
+[ ! -e "$tmp/r2/files/deleted/2020-01-01T000000Z" ] && [ ! -e "$tmp/r2/files/runs/2020-01-01T000000Z.ok" ] && [ ! -e "$tmp/r2/files/runs/2020-01-01T000001Z.locked" ] && ok "files: old versions and markers are pruned" || not_ok "files: old versions and markers are pruned"
+[ -e "$tmp/r2/files/deleted/not-a-stamp/a.bin" ] && [ -e "$tmp/r2/files/runs/strange.ok" ] && [ -e "$tmp/r2/files/runs/2020-01-01T000002Z.other" ] && ok "files: names that are not run stamps are never pruned" || not_ok "files: names that are not run stamps are never pruned"
 mv "$tmp/src/scvc" "$tmp/src/gone"; sleep 1
 check_fails "files: a missing source bucket fails" files once
 has "could not list the source bucket" && ok "files: the listing failure is explained" || not_ok "files: the listing failure is explained"
@@ -255,10 +257,13 @@ files rclone cat "enc:deleted/$(ls "$tmp/r2/files/deleted" | grep -E '^[0-9]' | 
 check "files: a deleted version restores" grep -qx 'file 3' "$tmp/restored"
 sleep 30 & sleeper=$!
 mkdir "$tmp/run-files/backup-files.lock"; echo "$sleeper" > "$tmp/run-files/backup-files.lock/pid"
-before=$(ls "$tmp/r2/files/runs/" | grep -c '\.failed$')
+failed_before=$(find "$tmp/r2/files/runs" -name '*.failed' | wc -l)
+locked_before=$(find "$tmp/r2/files/runs" -name '*.locked' | wc -l)
 : > "$tmp/hc.log"
 check_fails "files: a run while another holds the lock is refused" files once
-[ "$(ls "$tmp/r2/files/runs/" | grep -c '\.failed$')" -eq $((before + 1)) ] && ok "files: the refused run writes a .failed marker" || not_ok "files: the refused run writes a .failed marker"
+[ "$(find "$tmp/r2/files/runs" -name '*.locked' | wc -l)" -eq $((locked_before + 1)) ] && ok "files: the refused run writes a .locked marker" || not_ok "files: the refused run writes a .locked marker"
+[ "$(find "$tmp/r2/files/runs" -name '*.failed' | wc -l)" -eq "$failed_before" ] && ok "files: the refused run writes no .failed marker" || not_ok "files: the refused run writes no .failed marker"
+has "files backup .*: locked" && ok "files: the log says locked" || not_ok "files: the log says locked"
 grep -q 'GET /files/fail ' "$tmp/hc.log" && ok "files: the refused run pings /fail" || not_ok "files: the refused run pings /fail"
 kill "$sleeper" 2> /dev/null || true; wait "$sleeper" 2> /dev/null || true
 rm -rf "$tmp/src/scvc"; mv "$tmp/src/gone" "$tmp/src/scvc"
@@ -269,6 +274,24 @@ check "files: a lock held by the script's own pid (PID 1 after a restart) is tak
 mkdir "$tmp/run-files/backup-files.lock"; echo 1 > "$tmp/run-files/backup-files.lock/pid"
 files_env timeout -s TERM 3 sh "$tmp/backup-files-script" schedule > "$tmp/sched.log" 2>&1 || true
 [ ! -e "$tmp/run-files/backup-files.lock" ] && ok "files: schedule clears a lock left by an earlier container run" || not_ok "files: schedule clears a lock left by an earlier container run"
+fixture="$here/fixtures/run-markers.txt"
+suffixes=$(grep -v '^#' "$fixture" | cut -d ' ' -f 1 | sort | tr '\n' ' ')
+[ "$suffixes" = "failed locked ok " ] && ok "fixture: the marker suffixes are ok, failed and locked" || not_ok "fixture: the marker suffixes are ok, failed and locked (got $suffixes)"
+for suffix in ok failed locked; do
+  grep -q "\*\.$suffix" "$tmp/backup-files-script" && ok "fixture: the prune accepts .$suffix" || not_ok "fixture: the prune accepts .$suffix"
+done
+bad=0
+for marker in "$tmp/r2/files/runs/"*; do
+  name=$(basename "$marker")
+  stamp=${name%.*}; suffix=${name##*.}
+  printf '%s\n' "$stamp" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z$' || continue
+  [ "$stamp" != 2020-01-01T000002Z ] || continue
+  grep -v '^#' "$fixture" | cut -d ' ' -f 1 | grep -qx "$suffix" || { echo "       $name: suffix not in the fixture"; bad=1; continue; }
+  expected=$(printf 'started=%s\nfinished=X\nstatus=%s' "$stamp" "$suffix")
+  got=$(sed -E 's/^finished=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z$/finished=X/' "$marker")
+  [ "$got" = "$expected" ] || { echo "       $name: body does not match the fixture"; bad=1; }
+done
+[ "$bad" = 0 ] && ok "fixture: every marker written matches its name and body format" || not_ok "fixture: every marker written matches its name and body format"
 check "files: failed runs ping the heartbeat with /fail" grep -q 'GET /files/fail ' "$tmp/hc.log"
 check "files: good runs ping the heartbeat" grep -q 'GET /files ' "$tmp/hc.log"
 kill "$hc" 2> /dev/null || true

@@ -287,7 +287,9 @@ O `backup-files` não mexe em nada e grava `files/runs/<data>.failed` quando:
 - o bucket de origem aparece vazio enquanto a cópia não está vazia (RustFS sem o volume);
 - a cópia perderia mais de `BACKUP_FILES_MAX_DELETE_PERCENT` (10 %) dos arquivos de uma vez (com mais de 10 arquivos): volume parcial, bucket ou endpoint errado. Se a remoção for esperada (por exemplo, uma empresa removida), confira e rode `docker exec scvc-backup-files sh /backup-files.sh once force`.
 
-Na limpeza, só apaga pastas de `files/deleted/` e marcadores de `files/runs/` cujo nome é uma data de execução; qualquer outro nome fica.
+Se outra cópia ainda estiver rodando (por exemplo, uma manual que passou das 06:30), a execução agendada não começa: grava `files/runs/<data>.locked` (não `.failed`, porque nada deu errado nem mudou) e avisa o monitor com `/fail`, já que naquele dia não houve cópia nova.
+
+Na limpeza, só apaga pastas de `files/deleted/` e marcadores `.ok`, `.failed` e `.locked` de `files/runs/` cujo nome é uma data de execução; qualquer outro nome fica.
 
 ### Arquivos: primeira cópia manual
 
@@ -349,9 +351,9 @@ Tudo em UTC. Os nomes são previsíveis, para que o painel administrativo mostre
 | `scvc/scvc_AAAA-MM-DDTHH:MM:SSZ.sql.gz.enc` | um backup do Postgres (a hora é o início do `pg_dump`). O mais recente é o último em ordem alfabética; o tamanho é o do arquivo criptografado. Só existe se o backup terminou: o envio é a última etapa. Bloqueado contra apagar por 28 dias. |
 | `files/current/<chave>.bin` | a cópia atual de cada arquivo do bucket da API, com a mesma chave. |
 | `files/deleted/AAAA-MM-DDTHHMMSSZ/<chave>.bin` | as versões apagadas ou substituídas encontradas na cópia que começou nessa hora; a pasta some depois de `BACKUP_FILES_KEEP_DAYS` dias. Bloqueado contra apagar por 28 dias. |
-| `files/runs/AAAA-MM-DDTHHMMSSZ.ok` ou `.failed` | uma por execução da cópia de arquivos (hora de início), com o texto `started=`, `finished=` e `status=`. A última `.ok` é a última cópia boa. |
+| `files/runs/AAAA-MM-DDTHHMMSSZ.ok`, `.failed` ou `.locked` | uma por execução da cópia de arquivos (hora de início), com três linhas: `started=`, `finished=` e `status=` (igual ao sufixo). `.ok`: a cópia terminou; a última `.ok` é a última cópia boa. `.failed`: falha de verdade (listagem, proteção contra remoção em massa, sync, limpeza). `.locked`: não rodou porque outra cópia segurava a trava; nada mudou. A lista oficial está em `deploy/tests/fixtures/run-markers.txt`, lida pelos testes do script e do painel. |
 
-Prefixos diferentes de `scvc` e `files` mudam só a primeira parte (`BACKUP_S3_PREFIX`, `BACKUP_FILES_S3_PREFIX`; mude também os prefixos das regras do R2). Sinais de alerta para o painel: nenhum `scvc/…` ou `files/runs/….ok` nas últimas 26 horas; um `.failed` mais novo que o último `.ok`; ou o backup mais novo de `scvc/` com menos da metade do tamanho do anterior.
+Prefixos diferentes de `scvc` e `files` mudam só a primeira parte (`BACKUP_S3_PREFIX`, `BACKUP_FILES_S3_PREFIX`; mude também os prefixos das regras do R2). Sinais de alerta para o painel: nenhum `scvc/…` ou `files/runs/….ok` nas últimas 26 horas; um `.failed` mais novo que o último `.ok` (um `.locked` não é falha, mas também não conta como cópia boa); ou o backup mais novo de `scvc/` com menos da metade do tamanho do anterior.
 
 ### Postgres: o papel só de leitura `backup`
 
