@@ -57,7 +57,7 @@ describe("partnerSchema", () => {
   const filled = {
     name: " João da Silva ",
     document: "529.982.247-25",
-    phone: "(14) 99999-2222",
+    phones: [{ phone: "(14) 99999-2222", label: null, is_main: true }],
     types: ["producer" as const],
     state_registration: "",
     exempt: false,
@@ -69,7 +69,7 @@ describe("partnerSchema", () => {
       ...filled,
       name: "",
       document: "",
-      phone: "",
+      phones: [{ phone: "", label: null, is_main: true }],
       types: [],
     });
 
@@ -85,7 +85,7 @@ describe("partnerSchema", () => {
     expect(partnerSchema.parse(filled)).toEqual({
       name: "João da Silva",
       document: "52998224725",
-      phone: "+5514999992222",
+      phones: [{ phone: "+5514999992222", label: null, is_main: true }],
       types: ["producer"],
       state_registration: null,
       exempt: false,

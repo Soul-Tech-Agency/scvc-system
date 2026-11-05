@@ -12,6 +12,7 @@ export const RESTRICTED_VALUE = "[restricted]";
 export const FIELD_LABELS: Readonly<Record<string, string>> = {
   name: "Nome",
   phone: "Telefone",
+  phones: "Telefones",
   email: "E-mail",
   document: "Documento",
   types: "Tipos",
