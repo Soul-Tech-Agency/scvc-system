@@ -25,7 +25,7 @@ Feature: `docs/product/features/contract-and-partner-improvements.md`, "Phone no
 |---|---|
 | `partners.md`, column "Telefone" | "—" with the hidden text "Sem telefone"; on phones the second line shows only the document |
 | Partner page, row "Telefones" | "Nenhum telefone cadastrado." in muted text, with the link "Adicionar telefone" (to the edit page) for members with `partner:update` |
-| `employee.md`, "A pessoa", row "Celular" | "—" and, for members with `employee:update`/`partner:update`, "Adicionar celular" linking to the partner's edit |
+| `employee.md`, "A pessoa", row "Celular" | "—" and, for members with `partner:update` only, "Adicionar celular" linking to the partner's edit (the edit page is read-only without `partner:update`, so `employee:update` alone gets "—" and no link) |
 | Partners search | unchanged; a partner without phone is found by name or document |
 | Contract print | the phone line is left out (no empty label); not a screen of the web UI |
 | CSV export | the phone column is empty (not shown in the UI) |
@@ -36,7 +36,7 @@ Today nothing in the specs says that text, because no partner could be without a
 
 | Screen | Behavior |
 |---|---|
-| Employee page, "Acesso ao sistema" / `Dar acesso` | the dialog types the account's celular (`employee-access-dialog.md`), so it keeps working. When it offers "Enviar pelo WhatsApp" and the employee has no celular, the button is replaced by the muted line "Cadastre um telefone para enviar a mensagem." with the link "Adicionar celular" |
+| Employee page, "Acesso ao sistema" / `Dar acesso` | the dialog types the account's celular (`employee-access-dialog.md`), so it keeps working. When it offers "Enviar pelo WhatsApp" and the employee has no celular, the button is replaced by the muted line "Cadastre um telefone para enviar a mensagem." with the link "Adicionar celular" only for members with `partner:update` |
 | Payment-account notice (`payment-accounts.md`, the owners are told by e-mail and WhatsApp) | not about the partner's phone (it goes to the owners), unchanged |
 | Any "Enviar pelo WhatsApp" action on a partner (e.g. a contract or a notice sent to him) | disabled (`aria-disabled`, not `disabled`, so it keeps focus) with the line above tied by `aria-describedby`, and a link to add the phone; it never fails with an error after the click |
 
