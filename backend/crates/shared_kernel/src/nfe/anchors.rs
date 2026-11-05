@@ -113,7 +113,9 @@ impl TrustAnchors {
     }
 
     pub fn intermediates(&self) -> impl Iterator<Item = &[u8]> {
-        self.intermediates.iter().map(|anchor| anchor.der.as_slice())
+        self.intermediates
+            .iter()
+            .map(|anchor| anchor.der.as_slice())
     }
 
     /// Every certificate that may issue another, with whether it ends a path.

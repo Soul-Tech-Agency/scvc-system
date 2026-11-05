@@ -61,10 +61,7 @@ fn qualified_name<'input>(element: Node<'_, 'input>) -> Result<&'input str, Unre
     let resolved = element
         .lookup_namespace_uri(prefix)
         .filter(|uri| !uri.is_empty());
-    let namespace = element
-        .tag_name()
-        .namespace()
-        .filter(|uri| !uri.is_empty());
+    let namespace = element.tag_name().namespace().filter(|uri| !uri.is_empty());
     if local != element.tag_name().name() || resolved != namespace {
         return Err(Unrepresentable);
     }
@@ -85,9 +82,7 @@ fn attributes<'a>(
     let source = element.document().input_text();
     let mut found = Vec::new();
     for attribute in element.attributes() {
-        let name = source
-            .get(attribute.range_qname())
-            .ok_or(Unrepresentable)?;
+        let name = source.get(attribute.range_qname()).ok_or(Unrepresentable)?;
         let local = name.rsplit(':').next().unwrap_or(name);
         if local != attribute.name() || (name.contains(':') != attribute.namespace().is_some()) {
             return Err(Unrepresentable);
@@ -109,9 +104,7 @@ fn attributes<'a>(
                 {
                     continue;
                 }
-                let name = source
-                    .get(attribute.range_qname())
-                    .ok_or(Unrepresentable)?;
+                let name = source.get(attribute.range_qname()).ok_or(Unrepresentable)?;
                 found.push(Attribute {
                     namespace: XML_NS,
                     local: attribute.name(),

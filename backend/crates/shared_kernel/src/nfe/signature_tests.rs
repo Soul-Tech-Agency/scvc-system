@@ -497,12 +497,7 @@ fn sign_with(
 }
 
 fn sign(unsigned: &str) -> Signed {
-    sign_with(
-        unsigned,
-        &keys().leaf,
-        &pki().leaf,
-        &Template::nfe(),
-    )
+    sign_with(unsigned, &keys().leaf, &pki().leaf, &Template::nfe())
 }
 
 fn with_protocol(signed: &Signed, key: &str) -> String {
@@ -602,7 +597,10 @@ fn a_processed_and_a_bare_note_signed_by_the_test_signer_are_valid() {
     let key = the_key();
     let bare = sign(&bare_unsigned(&info(&key)));
 
-    assert_eq!(verdict(&signed_processed(), &anchors()), valid_for(ISSUER_CNPJ));
+    assert_eq!(
+        verdict(&signed_processed(), &anchors()),
+        valid_for(ISSUER_CNPJ)
+    );
     assert_eq!(verdict(&bare.xml, &anchors()), valid_for(ISSUER_CNPJ));
 }
 
@@ -667,7 +665,11 @@ fn a_branch_note_signed_with_the_head_office_e_cnpj_is_valid() {
     let (data, verdict) = read_verified(signed.xml.as_bytes(), &anchors()).unwrap();
 
     assert_eq!(data.issuer.document.as_str(), HEAD_OFFICE_BRANCH);
-    assert_eq!(verdict, valid_for(ISSUER_CNPJ), "the signer is the head office");
+    assert_eq!(
+        verdict,
+        valid_for(ISSUER_CNPJ),
+        "the signer is the head office"
+    );
 }
 
 fn farmer_info() -> String {
@@ -1017,8 +1019,8 @@ fn intermediates_come_only_from_the_bundle() {
         invalid(SignatureProblem::UntrustedChain)
     );
     // A root alone, without the intermediate, does not reach the leaf either.
-    let roots_only_with_unrelated = TrustAnchors::from_der(&[&der(&pki.root)], &[&der(&pki.root)])
-        .unwrap();
+    let roots_only_with_unrelated =
+        TrustAnchors::from_der(&[&der(&pki.root)], &[&der(&pki.root)]).unwrap();
     assert_eq!(
         verdict(&signed_processed(), &roots_only_with_unrelated),
         invalid(SignatureProblem::UntrustedChain)
@@ -1049,9 +1051,12 @@ fn the_san_must_hold_exactly_one_identity_of_the_issuer() {
         ..leaf_spec()
     };
     let neither = Spec {
-        names: vec![responsible(OTHER_CPF), GeneralName::Rfc822Name(
-            x509_cert::der::asn1::Ia5String::new("nfe@example.com").unwrap(),
-        )],
+        names: vec![
+            responsible(OTHER_CPF),
+            GeneralName::Rfc822Name(
+                x509_cert::der::asn1::Ia5String::new("nfe@example.com").unwrap(),
+            ),
+        ],
         ..leaf_spec()
     };
     let no_san = Spec {
@@ -1134,29 +1139,77 @@ fn changing_any_field_the_reader_reads_is_a_digest_mismatch() {
         ),
         ("nNF", "<nNF>1234</nNF>", "<nNF>1235</nNF>"),
         ("serie", "<serie>1</serie>", "<serie>2</serie>"),
-        ("dhEmi", "<dhEmi>2026-10-01T22:30:00", "<dhEmi>2026-10-01T22:31:00"),
-        ("tpAmb", "<tpNF>1</tpNF><tpAmb>1</tpAmb>", "<tpNF>1</tpNF><tpAmb>2</tpAmb>"),
+        (
+            "dhEmi",
+            "<dhEmi>2026-10-01T22:30:00",
+            "<dhEmi>2026-10-01T22:31:00",
+        ),
+        (
+            "tpAmb",
+            "<tpNF>1</tpNF><tpAmb>1</tpAmb>",
+            "<tpNF>1</tpNF><tpAmb>2</tpAmb>",
+        ),
         ("mod", "<mod>55</mod>", "<mod>65</mod>"),
         ("tpNF", "<tpNF>1</tpNF>", "<tpNF>0</tpNF>"),
-        ("first vDup", "<vDup>10980.25</vDup></dup>\n        <dup>", "<vDup>10980.26</vDup></dup>\n        <dup>"),
-        ("last vDup", "<vDup>10980.25</vDup></dup>\n      </cobr>", "<vDup>10980.24</vDup></dup>\n      </cobr>"),
-        ("first dVenc", "<dVenc>2026-11-01</dVenc>", "<dVenc>2026-11-02</dVenc>"),
-        ("last dVenc", "<dVenc>2026-12-01</dVenc>", "<dVenc>2026-12-02</dVenc>"),
-        ("emit xNome", "Cerealista Boa Safra Ltda", "Cerealista Boa Safra Ltdb"),
+        (
+            "first vDup",
+            "<vDup>10980.25</vDup></dup>\n        <dup>",
+            "<vDup>10980.26</vDup></dup>\n        <dup>",
+        ),
+        (
+            "last vDup",
+            "<vDup>10980.25</vDup></dup>\n      </cobr>",
+            "<vDup>10980.24</vDup></dup>\n      </cobr>",
+        ),
+        (
+            "first dVenc",
+            "<dVenc>2026-11-01</dVenc>",
+            "<dVenc>2026-11-02</dVenc>",
+        ),
+        (
+            "last dVenc",
+            "<dVenc>2026-12-01</dVenc>",
+            "<dVenc>2026-12-02</dVenc>",
+        ),
+        (
+            "emit xNome",
+            "Cerealista Boa Safra Ltda",
+            "Cerealista Boa Safra Ltdb",
+        ),
         ("dest xNome", "Fazenda Dois Irmãos", "Fazenda Dois Irmãoz"),
-        ("xFant", "<xFant>Boa Safra</xFant>", "<xFant>Boa Safrb</xFant>"),
+        (
+            "xFant",
+            "<xFant>Boa Safra</xFant>",
+            "<xFant>Boa Safrb</xFant>",
+        ),
         ("emit IE", "<IE>9012345678</IE>", "<IE>9012345679</IE>"),
         ("dest IE", "<IE>ISENTO</IE>", "<IE>ISENTA</IE>"),
         ("emit street", "Rua das Flores", "Rua das Florez"),
         ("emit number", "<nro>100</nro>", "<nro>101</nro>"),
         ("emit zip", "<CEP>80010000</CEP>", "<CEP>80010001</CEP>"),
-        ("emit phone", "<fone>4133334444</fone>", "<fone>4133334445</fone>"),
-        ("dest city", "<xMun>Cascavel</xMun>", "<xMun>Cascavem</xMun>"),
-        ("dest city code", "<cMun>4104808</cMun>", "<cMun>4104809</cMun>"),
+        (
+            "emit phone",
+            "<fone>4133334444</fone>",
+            "<fone>4133334445</fone>",
+        ),
+        (
+            "dest city",
+            "<xMun>Cascavel</xMun>",
+            "<xMun>Cascavem</xMun>",
+        ),
+        (
+            "dest city code",
+            "<cMun>4104808</cMun>",
+            "<cMun>4104809</cMun>",
+        ),
         ("whitespace", "<ide><cUF>", "<ide> <cUF>"),
     ];
     for (case, from, to) in cases {
-        assert_tampered(&once(&xml, from, to), SignatureProblem::DigestMismatch, case);
+        assert_tampered(
+            &once(&xml, from, to),
+            SignatureProblem::DigestMismatch,
+            case,
+        );
     }
 }
 
@@ -1172,7 +1225,11 @@ fn changing_the_signed_info_the_digest_value_or_the_signature_value_is_caught() 
     };
 
     assert_tampered(
-        &once(&xml, "<SignedInfo><CanonicalizationMethod", "<SignedInfo> <CanonicalizationMethod"),
+        &once(
+            &xml,
+            "<SignedInfo><CanonicalizationMethod",
+            "<SignedInfo> <CanonicalizationMethod",
+        ),
         SignatureProblem::BadSignature,
         "SignedInfo",
     );
@@ -1182,7 +1239,11 @@ fn changing_the_signed_info_the_digest_value_or_the_signature_value_is_caught() 
         "SignedInfo attribute",
     );
     assert_tampered(
-        &once(&xml, &format!("<DigestValue>{digest}"), &format!("<DigestValue>{}", flip(&digest))),
+        &once(
+            &xml,
+            &format!("<DigestValue>{digest}"),
+            &format!("<DigestValue>{}", flip(&digest)),
+        ),
         SignatureProblem::DigestMismatch,
         "DigestValue",
     );
@@ -1245,7 +1306,9 @@ fn assert_wrapped(xml: &str, case: &str) {
         Outcome::Verdict(SignatureVerdict::Invalid(
             SignatureProblem::Malformed | SignatureProblem::ReferenceMismatch,
         )) => {}
-        other => panic!("{case}: expected Malformed, ReferenceMismatch or a refusal, got {other:?}"),
+        other => {
+            panic!("{case}: expected Malformed, ReferenceMismatch or a refusal, got {other:?}")
+        }
     }
 }
 
@@ -1257,33 +1320,55 @@ fn a_second_infnfe_anywhere_is_never_verified() {
     let foreign = copy.replace("<infNFe ", "<infNFe xmlns=\"urn:evil\" ");
     let signature_start = xml.find("<Signature").unwrap();
     let cases = [
-        ("before, same namespace", once(&xml, "<NFe xmlns", &format!("{copy}<NFe xmlns"))),
-        ("after, same namespace", once(&xml, "</NFe>", &format!("</NFe>{copy}"))),
-        ("inside NFe before", once(&xml, "<infNFe ", &format!("{copy}<infNFe "))),
-        ("another namespace", once(&xml, "</NFe>", &format!("</NFe>{foreign}"))),
+        (
+            "before, same namespace",
+            once(&xml, "<NFe xmlns", &format!("{copy}<NFe xmlns")),
+        ),
+        (
+            "after, same namespace",
+            once(&xml, "</NFe>", &format!("</NFe>{copy}")),
+        ),
+        (
+            "inside NFe before",
+            once(&xml, "<infNFe ", &format!("{copy}<infNFe ")),
+        ),
+        (
+            "another namespace",
+            once(&xml, "</NFe>", &format!("</NFe>{foreign}")),
+        ),
         (
             "inside a foreign element",
-            once(&xml, "</NFe>", &format!("</NFe><wrap xmlns=\"urn:evil\">{copy}</wrap>")),
+            once(
+                &xml,
+                "</NFe>",
+                &format!("</NFe><wrap xmlns=\"urn:evil\">{copy}</wrap>"),
+            ),
         ),
         (
             "inside Signature/Object",
-            once(&xml, "</KeyInfo>", &format!("</KeyInfo><Object>{copy}</Object>")),
+            once(
+                &xml,
+                "</KeyInfo>",
+                &format!("</KeyInfo><Object>{copy}</Object>"),
+            ),
         ),
         (
             "unsigned copy first",
-            format!(
-                "{}{}",
-                &xml[..signature_start],
-                &xml[signature_start..]
-            )
-            .replacen("<NFe xmlns", &format!("<NFe xmlns=\"{NFE_NS}\">{copy}</NFe><NFe xmlns"), 1),
+            format!("{}{}", &xml[..signature_start], &xml[signature_start..]).replacen(
+                "<NFe xmlns",
+                &format!("<NFe xmlns=\"{NFE_NS}\">{copy}</NFe><NFe xmlns"),
+                1,
+            ),
         ),
         (
             "nfeProc with two NFe",
             once(
                 &xml,
                 "</NFe>",
-                &format!("</NFe><NFe xmlns=\"{NFE_NS}\">{}</NFe>", info(&nfe_key(ISSUER_CNPJ, 99))),
+                &format!(
+                    "</NFe><NFe xmlns=\"{NFE_NS}\">{}</NFe>",
+                    info(&nfe_key(ISSUER_CNPJ, 99))
+                ),
             ),
         ),
     ];
@@ -1325,16 +1410,32 @@ fn a_reference_to_anything_but_the_located_node_is_a_reference_mismatch() {
     let uri = format!("URI=\"#NFe{key}\"");
     let elsewhere = once(&xml, "<protNFe ", "<protNFe Id=\"other\" ");
     for (case, document, replacement) in [
-        ("another element", elsewhere.as_str(), "URI=\"#other\"".to_string()),
+        (
+            "another element",
+            elsewhere.as_str(),
+            "URI=\"#other\"".to_string(),
+        ),
         ("empty", xml.as_str(), "URI=\"\"".to_string()),
-        ("xpointer root", xml.as_str(), "URI=\"#xpointer(/)\"".to_string()),
+        (
+            "xpointer root",
+            xml.as_str(),
+            "URI=\"#xpointer(/)\"".to_string(),
+        ),
         (
             "xpointer id",
             xml.as_str(),
             format!("URI=\"#xpointer(id('NFe{key}'))\""),
         ),
-        ("external http", xml.as_str(), format!("URI=\"http://evil.example/n.xml#NFe{key}\"")),
-        ("external file", xml.as_str(), "URI=\"file:///etc/passwd\"".to_string()),
+        (
+            "external http",
+            xml.as_str(),
+            format!("URI=\"http://evil.example/n.xml#NFe{key}\""),
+        ),
+        (
+            "external file",
+            xml.as_str(),
+            "URI=\"file:///etc/passwd\"".to_string(),
+        ),
         ("no hash", xml.as_str(), format!("URI=\"NFe{key}\"")),
         ("missing", xml.as_str(), String::new()),
     ] {
@@ -1355,24 +1456,75 @@ fn a_repeated_moved_or_foreign_signature_is_malformed() {
     let without = xml.replacen(signature, "", 1);
 
     let cases = [
-        ("two References", once(&xml, "</SignedInfo>", &format!("{reference}</SignedInfo>"))),
-        ("two Signatures", once(&xml, "</NFe>", &format!("{signature}</NFe>"))),
-        ("Signature inside infNFe", once(&without, "</infNFe>", &format!("{signature}</infNFe>"))),
-        ("Signature under nfeProc", once(&without, "</nfeProc>", &format!("{signature}</nfeProc>"))),
-        ("Signature in another namespace", xml.replacen(&format!("<Signature xmlns=\"{DSIG_NS}\""), "<Signature xmlns=\"urn:evil\"", 1)),
-        ("Signature with Object", once(&xml, "</KeyInfo>", "</KeyInfo><Object>x</Object>")),
-        ("two certificates", once(&xml, "</X509Data>", "<X509Certificate>AAAA</X509Certificate></X509Data>")),
-        ("no KeyInfo", xml.replacen(&xml[find(&parsed, "KeyInfo").range()], "", 1)),
-        ("text in SignedInfo", once(&xml, "<SignedInfo>", "<SignedInfo>text")),
-        ("foreign element in SignedInfo", once(&xml, "<SignedInfo>", "<SignedInfo><x xmlns=\"urn:x\"/>")),
+        (
+            "two References",
+            once(&xml, "</SignedInfo>", &format!("{reference}</SignedInfo>")),
+        ),
+        (
+            "two Signatures",
+            once(&xml, "</NFe>", &format!("{signature}</NFe>")),
+        ),
+        (
+            "Signature inside infNFe",
+            once(&without, "</infNFe>", &format!("{signature}</infNFe>")),
+        ),
+        (
+            "Signature under nfeProc",
+            once(&without, "</nfeProc>", &format!("{signature}</nfeProc>")),
+        ),
+        (
+            "Signature in another namespace",
+            xml.replacen(
+                &format!("<Signature xmlns=\"{DSIG_NS}\""),
+                "<Signature xmlns=\"urn:evil\"",
+                1,
+            ),
+        ),
+        (
+            "Signature with Object",
+            once(&xml, "</KeyInfo>", "</KeyInfo><Object>x</Object>"),
+        ),
+        (
+            "two certificates",
+            once(
+                &xml,
+                "</X509Data>",
+                "<X509Certificate>AAAA</X509Certificate></X509Data>",
+            ),
+        ),
+        (
+            "no KeyInfo",
+            xml.replacen(&xml[find(&parsed, "KeyInfo").range()], "", 1),
+        ),
+        (
+            "text in SignedInfo",
+            once(&xml, "<SignedInfo>", "<SignedInfo>text"),
+        ),
+        (
+            "foreign element in SignedInfo",
+            once(&xml, "<SignedInfo>", "<SignedInfo><x xmlns=\"urn:x\"/>"),
+        ),
         ("bad base64", once(&xml, "<DigestValue>", "<DigestValue>*")),
-        ("oversized base64", once(&xml, "<X509Certificate>", &format!("<X509Certificate>{}", "A".repeat(MAX_BASE64)))),
-        ("element in a value", once(&xml, "<DigestValue>", "<DigestValue><b/>")),
+        (
+            "oversized base64",
+            once(
+                &xml,
+                "<X509Certificate>",
+                &format!("<X509Certificate>{}", "A".repeat(MAX_BASE64)),
+            ),
+        ),
+        (
+            "element in a value",
+            once(&xml, "<DigestValue>", "<DigestValue><b/>"),
+        ),
     ];
     for (case, wrapped) in cases {
         assert_wrapped(&wrapped, case);
         assert!(
-            !matches!(outcome(&wrapped), Outcome::Verdict(SignatureVerdict::Valid { .. })),
+            !matches!(
+                outcome(&wrapped),
+                Outcome::Verdict(SignatureVerdict::Valid { .. })
+            ),
             "{case}"
         );
     }
@@ -1395,34 +1547,148 @@ fn only_the_listed_nfe_algorithms_are_accepted_and_nothing_else_runs() {
         "<Transforms><Transform Algorithm=\"{ENVELOPED}\"/><Transform Algorithm=\"{C14N}\"/></Transforms>"
     );
     let with_transforms = |replacement: &str| once(&xml, &transforms, replacement);
-    let method = |from: &str, to: &str| once(&xml, &format!("Algorithm=\"{from}\""), &format!("Algorithm=\"{to}\""));
+    let method = |from: &str, to: &str| {
+        once(
+            &xml,
+            &format!("Algorithm=\"{from}\""),
+            &format!("Algorithm=\"{to}\""),
+        )
+    };
     let xslt = "<Transform Algorithm=\"http://www.w3.org/TR/1999/REC-xslt-19991116\"><xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"1.0\"><xsl:template match=\"/\"><x/></xsl:template></xsl:stylesheet></Transform>";
     let xpath = "<Transform Algorithm=\"http://www.w3.org/TR/1999/REC-xpath-19991116\"><XPath>not(ancestor-or-self::infNFe)</XPath></Transform>";
     let cases = [
-        ("XSLT", with_transforms(&format!("<Transforms><Transform Algorithm=\"{ENVELOPED}\"/>{xslt}</Transforms>"))),
-        ("XPath", with_transforms(&format!("<Transforms>{xpath}<Transform Algorithm=\"{C14N}\"/></Transforms>"))),
-        ("XPath filter 2", with_transforms(&format!("<Transforms><Transform Algorithm=\"{ENVELOPED}\"/><Transform Algorithm=\"http://www.w3.org/2002/06/xmldsig-filter2\"/></Transforms>"))),
-        ("base64", with_transforms(&format!("<Transforms><Transform Algorithm=\"{ENVELOPED}\"/><Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#base64\"/></Transforms>"))),
-        ("no enveloped", with_transforms(&format!("<Transforms><Transform Algorithm=\"{C14N}\"/></Transforms>"))),
+        (
+            "XSLT",
+            with_transforms(&format!(
+                "<Transforms><Transform Algorithm=\"{ENVELOPED}\"/>{xslt}</Transforms>"
+            )),
+        ),
+        (
+            "XPath",
+            with_transforms(&format!(
+                "<Transforms>{xpath}<Transform Algorithm=\"{C14N}\"/></Transforms>"
+            )),
+        ),
+        (
+            "XPath filter 2",
+            with_transforms(&format!(
+                "<Transforms><Transform Algorithm=\"{ENVELOPED}\"/><Transform Algorithm=\"http://www.w3.org/2002/06/xmldsig-filter2\"/></Transforms>"
+            )),
+        ),
+        (
+            "base64",
+            with_transforms(&format!(
+                "<Transforms><Transform Algorithm=\"{ENVELOPED}\"/><Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#base64\"/></Transforms>"
+            )),
+        ),
+        (
+            "no enveloped",
+            with_transforms(&format!(
+                "<Transforms><Transform Algorithm=\"{C14N}\"/></Transforms>"
+            )),
+        ),
         ("no transforms", with_transforms("")),
-        ("reversed", with_transforms(&format!("<Transforms><Transform Algorithm=\"{C14N}\"/><Transform Algorithm=\"{ENVELOPED}\"/></Transforms>"))),
-        ("three transforms", with_transforms(&format!("<Transforms><Transform Algorithm=\"{ENVELOPED}\"/><Transform Algorithm=\"{C14N}\"/><Transform Algorithm=\"{C14N}\"/></Transforms>"))),
-        ("transform without algorithm", with_transforms(&format!("<Transforms><Transform/><Transform Algorithm=\"{C14N}\"/></Transforms>"))),
-        ("HMAC", once(&xml, &format!("<SignatureMethod Algorithm=\"{RSA_SHA1}\"/>"), "<SignatureMethod Algorithm=\"http://www.w3.org/2000/09/xmldsig#hmac-sha1\"><HMACOutputLength>40</HMACOutputLength></SignatureMethod>")),
-        ("HMAC without length", method(RSA_SHA1, "http://www.w3.org/2000/09/xmldsig#hmac-sha1")),
-        ("DSA", method(RSA_SHA1, "http://www.w3.org/2000/09/xmldsig#dsa-sha1")),
-        ("ECDSA", method(RSA_SHA1, "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256")),
-        ("RSA-MD5", method(RSA_SHA1, "http://www.w3.org/2001/04/xmldsig-more#rsa-md5")),
-        ("MD5 digest", method(SHA1, "http://www.w3.org/2001/04/xmldsig-more#md5")),
-        ("unknown canonicalization", once(&xml, &format!("<CanonicalizationMethod Algorithm=\"{C14N}\"/>"), "<CanonicalizationMethod Algorithm=\"urn:unknown\"/>")),
-        ("C14N with comments", once(&xml, &format!("<CanonicalizationMethod Algorithm=\"{C14N}\"/>"), &format!("<CanonicalizationMethod Algorithm=\"{C14N}#WithComments\"/>"))),
-        ("exclusive C14N", once(&xml, &format!("<CanonicalizationMethod Algorithm=\"{C14N}\"/>"), "<CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/>")),
-        ("C14N 1.1", once(&xml, &format!("<CanonicalizationMethod Algorithm=\"{C14N}\"/>"), "<CanonicalizationMethod Algorithm=\"http://www.w3.org/2006/12/xml-c14n11\"/>")),
-        ("canonicalization with parameters", once(&xml, &format!("<CanonicalizationMethod Algorithm=\"{C14N}\"/>"), &format!("<CanonicalizationMethod Algorithm=\"{C14N}\"><x/></CanonicalizationMethod>"))),
+        (
+            "reversed",
+            with_transforms(&format!(
+                "<Transforms><Transform Algorithm=\"{C14N}\"/><Transform Algorithm=\"{ENVELOPED}\"/></Transforms>"
+            )),
+        ),
+        (
+            "three transforms",
+            with_transforms(&format!(
+                "<Transforms><Transform Algorithm=\"{ENVELOPED}\"/><Transform Algorithm=\"{C14N}\"/><Transform Algorithm=\"{C14N}\"/></Transforms>"
+            )),
+        ),
+        (
+            "transform without algorithm",
+            with_transforms(&format!(
+                "<Transforms><Transform/><Transform Algorithm=\"{C14N}\"/></Transforms>"
+            )),
+        ),
+        (
+            "HMAC",
+            once(
+                &xml,
+                &format!("<SignatureMethod Algorithm=\"{RSA_SHA1}\"/>"),
+                "<SignatureMethod Algorithm=\"http://www.w3.org/2000/09/xmldsig#hmac-sha1\"><HMACOutputLength>40</HMACOutputLength></SignatureMethod>",
+            ),
+        ),
+        (
+            "HMAC without length",
+            method(RSA_SHA1, "http://www.w3.org/2000/09/xmldsig#hmac-sha1"),
+        ),
+        (
+            "DSA",
+            method(RSA_SHA1, "http://www.w3.org/2000/09/xmldsig#dsa-sha1"),
+        ),
+        (
+            "ECDSA",
+            method(
+                RSA_SHA1,
+                "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256",
+            ),
+        ),
+        (
+            "RSA-MD5",
+            method(RSA_SHA1, "http://www.w3.org/2001/04/xmldsig-more#rsa-md5"),
+        ),
+        (
+            "MD5 digest",
+            method(SHA1, "http://www.w3.org/2001/04/xmldsig-more#md5"),
+        ),
+        (
+            "unknown canonicalization",
+            once(
+                &xml,
+                &format!("<CanonicalizationMethod Algorithm=\"{C14N}\"/>"),
+                "<CanonicalizationMethod Algorithm=\"urn:unknown\"/>",
+            ),
+        ),
+        (
+            "C14N with comments",
+            once(
+                &xml,
+                &format!("<CanonicalizationMethod Algorithm=\"{C14N}\"/>"),
+                &format!("<CanonicalizationMethod Algorithm=\"{C14N}#WithComments\"/>"),
+            ),
+        ),
+        (
+            "exclusive C14N",
+            once(
+                &xml,
+                &format!("<CanonicalizationMethod Algorithm=\"{C14N}\"/>"),
+                "<CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/>",
+            ),
+        ),
+        (
+            "C14N 1.1",
+            once(
+                &xml,
+                &format!("<CanonicalizationMethod Algorithm=\"{C14N}\"/>"),
+                "<CanonicalizationMethod Algorithm=\"http://www.w3.org/2006/12/xml-c14n11\"/>",
+            ),
+        ),
+        (
+            "canonicalization with parameters",
+            once(
+                &xml,
+                &format!("<CanonicalizationMethod Algorithm=\"{C14N}\"/>"),
+                &format!(
+                    "<CanonicalizationMethod Algorithm=\"{C14N}\"><x/></CanonicalizationMethod>"
+                ),
+            ),
+        ),
         ("rsa-sha1 with sha256", method(SHA1, SHA256)),
         ("rsa-sha256 with sha1", method(RSA_SHA1, RSA_SHA256)),
-        ("sha512 digest", method(SHA1, "http://www.w3.org/2001/04/xmlenc#sha512")),
-        ("upper case URI", method(SHA1, "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#SHA1")),
+        (
+            "sha512 digest",
+            method(SHA1, "http://www.w3.org/2001/04/xmlenc#sha512"),
+        ),
+        (
+            "upper case URI",
+            method(SHA1, "HTTP://WWW.W3.ORG/2000/09/XMLDSIG#SHA1"),
+        ),
     ];
     for (case, altered) in cases {
         let runs = canonicalizations_during(|| {
@@ -1434,9 +1700,11 @@ fn only_the_listed_nfe_algorithms_are_accepted_and_nothing_else_runs() {
         });
         assert_eq!(runs, 0, "{case}: nothing may be canonicalized");
     }
-    assert!(canonicalizations_during(|| {
-        verdict(&xml, &anchors());
-    }) >= 2);
+    assert!(
+        canonicalizations_during(|| {
+            verdict(&xml, &anchors());
+        }) >= 2
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1479,7 +1747,11 @@ fn notes_exercising_c14n_edge_cases_still_verify() {
     ];
     for (case, note) in infos {
         let signed = signed_with_protocol(&note, &key);
-        assert_eq!(verdict(&signed, &anchors()), valid_for(ISSUER_CNPJ), "{case}");
+        assert_eq!(
+            verdict(&signed, &anchors()),
+            valid_for(ISSUER_CNPJ),
+            "{case}"
+        );
     }
 
     let wrappers = [
@@ -1497,7 +1769,11 @@ fn notes_exercising_c14n_edge_cases_still_verify() {
     ];
     for (case, unsigned) in wrappers {
         let signed = with_protocol(&sign(&unsigned), &key);
-        assert_eq!(verdict(&signed, &anchors()), valid_for(ISSUER_CNPJ), "{case}");
+        assert_eq!(
+            verdict(&signed, &anchors()),
+            valid_for(ISSUER_CNPJ),
+            "{case}"
+        );
         let without_context = signed
             .replace(" xml:lang=\"pt-BR\"", "")
             .replace(" xmlns:u=\"urn:unused\"", "");
@@ -1517,9 +1793,27 @@ fn notes_exercising_c14n_edge_cases_still_verify() {
 fn a_key_whose_aamm_is_not_the_month_of_dh_emi_is_malformed() {
     let key = the_key();
     for (case, note) in [
-        ("next month", info(&key).replace("<dhEmi>2026-10-01T22:30:00-03:00", "<dhEmi>2026-11-01T22:30:00-03:00")),
-        ("previous year", info(&key).replace("<dhEmi>2026-10-01T22:30:00-03:00", "<dhEmi>2025-10-01T22:30:00-03:00")),
-        ("dEmi only", info(&key).replace("<dhEmi>2026-10-01T22:30:00-03:00</dhEmi>", "<dEmi>2026-10-01</dEmi>")),
+        (
+            "next month",
+            info(&key).replace(
+                "<dhEmi>2026-10-01T22:30:00-03:00",
+                "<dhEmi>2026-11-01T22:30:00-03:00",
+            ),
+        ),
+        (
+            "previous year",
+            info(&key).replace(
+                "<dhEmi>2026-10-01T22:30:00-03:00",
+                "<dhEmi>2025-10-01T22:30:00-03:00",
+            ),
+        ),
+        (
+            "dEmi only",
+            info(&key).replace(
+                "<dhEmi>2026-10-01T22:30:00-03:00</dhEmi>",
+                "<dEmi>2026-10-01</dEmi>",
+            ),
+        ),
     ] {
         let signed = signed_with_protocol(&note, &key);
         assert_eq!(
@@ -1529,8 +1823,10 @@ fn a_key_whose_aamm_is_not_the_month_of_dh_emi_is_malformed() {
         );
     }
     // The month is the one written with its own offset: 31 Oct 23:30 at -03:00 is October.
-    let late = info(&key)
-        .replace("<dhEmi>2026-10-01T22:30:00-03:00", "<dhEmi>2026-10-31T23:30:00-03:00");
+    let late = info(&key).replace(
+        "<dhEmi>2026-10-01T22:30:00-03:00",
+        "<dhEmi>2026-10-31T23:30:00-03:00",
+    );
     let late_leaf = Spec {
         until: "2027-01-01T00:00:00Z",
         ..leaf_spec()
@@ -1562,7 +1858,10 @@ fn without_a_checked_chain_a_valid_signature_is_only_valid_unchained() {
             chain_checked: false
         }
     );
-    assert!(!verdict.is_valid(), "confirm-to-keep path for import and attachments");
+    assert!(
+        !verdict.is_valid(),
+        "confirm-to-keep path for import and attachments"
+    );
     assert_eq!(verdict.code(), "valid_unchained");
     assert_eq!(verdict.stored(), "valid_unchained");
 }
@@ -1683,19 +1982,24 @@ fn a_forged_protocol_line_is_not_shown_as_matching() {
     let key = the_key();
     let signed = sign(&processed_unsigned(&info(&key)));
     let genuine = with_protocol(&signed, &key);
-    let wrong_digest = signed
-        .xml
-        .replace(PROTOCOL_SLOT, &protocol(&key, "AAAAAAAAAAAAAAAAAAAAAAAAAAA="));
-    let other_note = signed
-        .xml
-        .replace(PROTOCOL_SLOT, &protocol(&nfe_key(ISSUER_CNPJ, 4321), &signed.digest));
+    let wrong_digest = signed.xml.replace(
+        PROTOCOL_SLOT,
+        &protocol(&key, "AAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+    );
+    let other_note = signed.xml.replace(
+        PROTOCOL_SLOT,
+        &protocol(&nfe_key(ISSUER_CNPJ, 4321), &signed.digest),
+    );
 
     let (data, verdict_genuine) = read_verified(genuine.as_bytes(), &anchors()).unwrap();
     assert!(verdict_genuine.is_valid());
     assert!(data.protocol.unwrap().is_shown());
     for forged in [wrong_digest, other_note] {
         let (data, verdict) = read_verified(forged.as_bytes(), &anchors()).unwrap();
-        assert!(verdict.is_valid(), "the protocol is outside the signed node");
+        assert!(
+            verdict.is_valid(),
+            "the protocol is outside the signed node"
+        );
         assert!(!data.protocol.unwrap().is_shown());
     }
 }
@@ -1716,7 +2020,10 @@ fn real_authorized_notes_verify_against_the_bundled_icp_brasil_chain() {
         return;
     };
     if !dir.is_dir() {
-        eprintln!("SKIPPED: {REAL_FIXTURES}={} is not a folder.", dir.display());
+        eprintln!(
+            "SKIPPED: {REAL_FIXTURES}={} is not a folder.",
+            dir.display()
+        );
         return;
     }
     let anchors = bundled_anchors();
@@ -1758,4 +2065,24 @@ fn real_authorized_notes_verify_against_the_bundled_icp_brasil_chain() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn the_hostile_xml_set_is_refused_by_read_verified_with_real_anchors_before_any_verdict() {
+    // The signed note writes `<NFe xmlns=...>`, so a hostile edit keyed on S0a's bare `<NFe>`
+    // is applied here to that spelling; the set is otherwise the reader's own.
+    let valid = signed_processed().replace(&format!("<NFe xmlns=\"{NFE_NS}\">"), "<NFe>");
+    assert_eq!(verdict(&valid, &anchors()), valid_for(ISSUER_CNPJ));
+    for (case, hostile) in super::tests::hostile_set(&valid) {
+        assert_ne!(hostile, valid.as_bytes(), "{case} changed nothing");
+        let started = Instant::now();
+        assert!(
+            matches!(
+                read_verified(&hostile, &anchors()),
+                Err(DomainError::Invalid { field: "xml", .. })
+            ),
+            "{case}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(1), "{case}");
+    }
 }

@@ -7,6 +7,10 @@ The SEFAZ client (`infra/gateways/sefaz_client.rs`) trusts only the certificates
 - The ICP-Brasil roots in force (Autoridade Certificadora Raiz Brasileira v5, v10, v11, and any newer one), one PEM file each, named after the root (`ac-raiz-brasileira-v5.pem`).
 - The intermediate SSL authorities that issue the SEFAZ servers' certificates, when a SEFAZ server does not send its full chain. Each is trusted as an anchor, so add only authorities of the ICP-Brasil tree.
 
+## Intermediates for NF-e signatures (`acs/`)
+
+The sub-folder `acs/` holds the ICP-Brasil intermediate authorities the NF-e signature verifier (`shared_kernel::nfe`, ADR 0018) builds paths through, with its own provenance in `acs/README.md`. `build.rs` reads only this folder's `*.pem`, never `acs/`, so those files never become TLS anchors for the SEFAZ client.
+
 ## How to update
 
 1. Download the official bundle from ITI (Instituto Nacional de Tecnologia da Informação): "Repositório > Certificados das ACs da ICP-Brasil (arquivo único compactado)", on gov.br/iti.

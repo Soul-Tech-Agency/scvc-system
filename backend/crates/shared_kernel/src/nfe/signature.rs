@@ -29,10 +29,10 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use chrono::{DateTime, Datelike, FixedOffset};
 use roxmltree::Node;
+use rsa::RsaPublicKey;
 use rsa::pkcs1v15::Pkcs1v15Sign;
 use rsa::pkcs8::DecodePublicKey;
 use rsa::traits::PublicKeyParts;
-use rsa::RsaPublicKey;
 use sha1::Digest as _;
 use x509_cert::Certificate;
 use x509_cert::der::asn1::ObjectIdentifier;
@@ -148,9 +148,9 @@ fn dsig_children<'a, 'input>(node: Node<'a, 'input>) -> Step<Vec<Node<'a, 'input
                 return Err(SignatureProblem::Malformed);
             }
             elements.push(child);
-        } else if child.is_text() && !child.text().unwrap_or_default().trim().is_empty() {
-            return Err(SignatureProblem::Malformed);
-        } else if child.is_pi() {
+        } else if child.is_pi()
+            || (child.is_text() && !child.text().unwrap_or_default().trim().is_empty())
+        {
             return Err(SignatureProblem::Malformed);
         }
     }
@@ -197,9 +197,11 @@ fn base64_value(node: Node<'_, '_>) -> Step<Vec<u8>> {
 }
 
 fn shape<'a, 'input>(signature: Node<'a, 'input>) -> Step<Parts<'a, 'input>> {
-    let [signed_info, signature_value, key_info] =
-        <[_; 3]>::try_from(exactly(signature, &["SignedInfo", "SignatureValue", "KeyInfo"])?)
-            .map_err(|_| SignatureProblem::Malformed)?;
+    let [signed_info, signature_value, key_info] = <[_; 3]>::try_from(exactly(
+        signature,
+        &["SignedInfo", "SignatureValue", "KeyInfo"],
+    )?)
+    .map_err(|_| SignatureProblem::Malformed)?;
     let [canonicalization, signature_method, reference] = <[_; 3]>::try_from(exactly(
         signed_info,
         &["CanonicalizationMethod", "SignatureMethod", "Reference"],
@@ -371,9 +373,13 @@ fn extensions(certificate: &Certificate) -> Option<Extensions> {
         }
         let value = extension.extn_value.as_bytes();
         match extension.extn_id {
-            BASIC_CONSTRAINTS => found.basic_constraints = Some(BasicConstraints::from_der(value).ok()?),
+            BASIC_CONSTRAINTS => {
+                found.basic_constraints = Some(BasicConstraints::from_der(value).ok()?)
+            }
             KEY_USAGE => found.key_usage = Some(KeyUsage::from_der(value).ok()?),
-            SUBJECT_ALT_NAME => found.subject_alt_name = Some(SubjectAltName::from_der(value).ok()?),
+            SUBJECT_ALT_NAME => {
+                found.subject_alt_name = Some(SubjectAltName::from_der(value).ok()?)
+            }
             id if extension.critical && !KNOWN_EXTENSIONS.contains(&id) => return None,
             _ => {}
         }
@@ -397,7 +403,10 @@ fn signature_step(parts: &Parts<'_, '_>, hash: Hash, leaf: &Certificate) -> Step
 
 fn other_name_text(value: &x509_cert::der::Any) -> Option<&str> {
     match value.tag() {
-        Tag::OctetString | Tag::PrintableString | Tag::Utf8String | Tag::Ia5String
+        Tag::OctetString
+        | Tag::PrintableString
+        | Tag::Utf8String
+        | Tag::Ia5String
         | Tag::VisibleString => {}
         _ => return None,
     }
@@ -459,12 +468,15 @@ fn ca_may_issue(ca: &Certificate, below: usize, at: &DateTime<FixedOffset>) -> b
     let Some(extensions) = extensions(ca) else {
         return false;
     };
-    let constraints_hold = extensions.basic_constraints.as_ref().is_some_and(|constraints| {
-        constraints.ca
-            && constraints
-                .path_len_constraint
-                .is_none_or(|limit| usize::from(limit) >= below)
-    });
+    let constraints_hold = extensions
+        .basic_constraints
+        .as_ref()
+        .is_some_and(|constraints| {
+            constraints.ca
+                && constraints
+                    .path_len_constraint
+                    .is_none_or(|limit| usize::from(limit) >= below)
+        });
     let may_sign_certificates = extensions
         .key_usage
         .as_ref()
@@ -512,10 +524,12 @@ fn name_value(value: &x509_cert::der::Any) -> NameValue {
             std::str::from_utf8(bytes).ok().map(str::to_string)
         }
         Tag::TeletexString => Some(bytes.iter().map(|byte| char::from(*byte)).collect()),
-        Tag::BmpString if bytes.len() % 2 == 0 => char::decode_utf16(
+        Tag::BmpString if bytes.len().is_multiple_of(2) => char::decode_utf16(
             bytes
-                .chunks_exact(2)
-                .map(|pair| u16::from_be_bytes([pair[0], pair[1]])),
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_be_bytes(*pair)),
         )
         .collect::<Result<String, _>>()
         .ok(),
@@ -562,7 +576,9 @@ pub(crate) fn reaches_root(
     }
     let issuer = &certificate.tbs_certificate.issuer;
     for (candidate, is_root) in anchors.candidates() {
-        let Anchor { certificate: ca, .. } = candidate;
+        let Anchor {
+            certificate: ca, ..
+        } = candidate;
         if !same_name(&ca.tbs_certificate.subject, issuer) || !ca_may_issue(ca, below, at) {
             continue;
         }
