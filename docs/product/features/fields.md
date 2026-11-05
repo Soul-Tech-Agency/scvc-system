@@ -36,7 +36,7 @@ Evidence:
 | Expenses (F8) | manual payables and outgoing lançamentos, one plantio each, at their total, whatever the due date | [finance, Linking](../../../backend/crates/finance/docs/planting-expenses.md#linking) |
 | Colheita (F9) | typed in the farm, one record per load (or a total) | [HarvestRecord](../../../backend/crates/farming/docs/harvest-records.md#harvestrecord) |
 | Productivity weight (F10) | peso final, after the discounts; peso líquido shown beside | [costs and yield](../../../backend/crates/farming/docs/costs-and-yield.md#the-figures) |
-| Cost per saca (F11) | only the talhão's own costs | [costs and yield](../../../backend/crates/farming/docs/costs-and-yield.md) |
+| Cost per saca (F11) | the talhão's own costs, plus **salaries shared among talhões through the payroll allocation** (user, 2026-11-05): a talhão's share goes to the planting of the season covering the month ([payroll](payroll.md) AC-47); no other shared cost is added | [costs and yield](../../../backend/crates/farming/docs/costs-and-yield.md) |
 | Colheita and the stock (F12) | no stock movement | [harvest records](../../../backend/crates/farming/docs/harvest-records.md) |
 | Area inputs | open in alqueire paulista, switchable to ha or alqueire mineiro; storage stays in hectares | [Area](../../../backend/crates/farming/docs/fields-and-plantings.md#area) |
 | The comparison's costs per area (decided A) | per ha, per alq. paulista, and per alq. mineiro, in each row and in the totals | [costs and yield, Usecases](../../../backend/crates/farming/docs/costs-and-yield.md#usecases) |
