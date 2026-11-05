@@ -3,6 +3,7 @@ use shared_kernel::DomainError;
 use shared_kernel::storage::{MediaKind, MediaPolicy, MediaType};
 use uuid::Uuid;
 
+use crate::documents::s0a_stub::OriginalName;
 use crate::enterprise::value_objects::contract_attachment_kind::ContractAttachmentKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 
@@ -103,6 +104,7 @@ pub struct ContractAttachment {
     uploaded_by: Uuid,
     uploaded_at: DateTime<Utc>,
     removal: Option<Removal>,
+    original_name: Option<OriginalName>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +128,7 @@ pub struct ContractAttachmentRecord {
     pub uploaded_by: Uuid,
     pub uploaded_at: DateTime<Utc>,
     pub removal: Option<Removal>,
+    pub original_name: Option<String>,
 }
 
 fn file_key(company_id: Uuid, id: Uuid) -> String {
@@ -234,6 +237,7 @@ impl ContractAttachmentUpload {
             uploaded_by: self.uploaded_by,
             uploaded_at: Utc::now(),
             removal: None,
+            original_name: None,
         })
     }
 }
@@ -259,6 +263,7 @@ impl ContractAttachment {
             uploaded_by: record.uploaded_by,
             uploaded_at: record.uploaded_at,
             removal: record.removal,
+            original_name: record.original_name.and_then(OriginalName::restore),
         })
     }
 
@@ -267,6 +272,18 @@ impl ContractAttachment {
             removed_by,
             removed_at: Utc::now(),
         });
+        self.original_name = None;
+    }
+
+    /// The name the user's file had (ADR 0016 Decision 14): new uploads only, cleared on
+    /// removal (L11).
+    pub fn original_name(&self) -> Option<&OriginalName> {
+        self.original_name.as_ref()
+    }
+
+    pub fn named(mut self, original_name: Option<OriginalName>) -> Self {
+        self.original_name = original_name;
+        self
     }
 
     pub fn id(&self) -> Uuid {
@@ -531,6 +548,7 @@ mod tests {
             uploaded_by: Uuid::now_v7(),
             uploaded_at: Utc::now(),
             removal: None,
+            original_name: None,
         };
 
         assert!(
