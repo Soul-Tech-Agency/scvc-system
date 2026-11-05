@@ -9,6 +9,8 @@ pub mod run_repository;
 mod guard_tests;
 #[cfg(test)]
 mod october_tests;
+#[cfg(test)]
+mod qa_tests;
 
 use shared_kernel::{DomainError, RepositoryError};
 
