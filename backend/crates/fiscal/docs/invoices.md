@@ -10,7 +10,7 @@ Aggregate: the fields every note has, issued or received, plus the operation it 
 | company_id | `Uuid` | |
 | direction | `InvoiceDirection` | `Issued` or `Received` |
 | kind | `InvoiceKind` | `Nfe` (modelo 55, the producer's included), `Cte` (freight), or `Other` (paper notes and others); only `Nfe` is issued |
-| access_key | `Option<String>` | the chave de acesso: 44 digits, the last one a check digit (modulo 11 of the first 43, weights 2 to 9 from the right, repeating; remainder 0 or 1 gives 0, otherwise 11 minus the remainder); required for `Nfe` and `Cte` (for `Issued`, once signed); unique within the company among invoices not removed |
+| access_key | `Option<String>` | the chave de acesso: 44 characters, `[0-9]{6}[0-9A-Z]{12}[0-9]{26}` (positions 7 to 20 may hold an alphanumeric CNPJ, NT Conjunta 2025.001; lowercase is read as uppercase), the last one a check digit (modulo 11 of the first 43, each valued at its ASCII code minus 48, weights 2 to 9 from the right, repeating; remainder 0 or 1 gives 0, otherwise 11 minus the remainder); a key with letters must hold a valid CNPJ; the value object is the kernel's `shared_kernel::nfe::AccessKey`; required for `Nfe` and `Cte` (for `Issued`, once signed); unique within the company among invoices not removed |
 | number | `String` | required |
 | series | `Option<String>` | required for `Issued` |
 | issuer_document | `Document` (shared_kernel) | for `Issued`, the company's (CNPJ or CPF) |
@@ -52,8 +52,8 @@ What only an issued note has. Exists only inside an `Invoice`.
 ## Keeping a note issued elsewhere
 
 - The user uploads the XML, the PDF, or both, and may link it to a purchase, a sale, a freight, or an input purchase. The producer issues the note of what he sells, and not every purchase has one.
-- With an NF-e or CT-e XML, the fields are read from it (`roxmltree` or `quick-xml`) and must match what the user sent, if anything; with only a PDF, the user types them.
-- Before any parse, the XML's nesting is measured with a linear scan of its bytes: deeper than 64 levels (an NF-e or a CT-e is about 20 deep), a document type declaration, or markup left open is refused as `invalid` on `xml`, because a deep XML would overflow the parser's stack and abort the whole process. The DANFE checks the stored authorized XML the same way before reading it.
+- With an NF-e or CT-e XML, the fields are read from it by the kernel reader `shared_kernel::nfe::read` (see `crates/shared_kernel/docs/nfe.md`) and must match what the user sent, if anything; with only a PDF, the user types them. The reader takes exactly one `infNFe` (or `infCte`) at its fixed path in its namespace and reads `mod`, `tpAmb` and `tpNF` too, so an XML missing them, or holding a second note, is refused as `invalid` on `xml`.
+- Before any parse, the XML's nesting is measured with a linear scan of its bytes: deeper than 64 levels (an NF-e or a CT-e is about 20 deep), an element with more than 64 attributes, a document type declaration, or markup left open is refused as `invalid` on `xml`, because a deep XML would overflow the parser's stack and abort the whole process. The DANFE checks the stored authorized XML the same way before reading it.
 
 ## Usecases
 
@@ -81,7 +81,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 
 | Table | Description |
 |---|---|
-| `fiscal.invoices` | the fields every note has; unique `(company_id, access_key)` among those not removed; unique `(company_id, series, number)` for `issued` |
+| `fiscal.invoices` | the fields every note has; unique `(company_id, access_key)` among those not removed; unique `(company_id, series, number)` for `issued`; `version BIGINT NOT NULL DEFAULT 0` (ADR 0016/0018: bumped on every write that publishes `FiscalNoteChanged`, once the fiscal slices publish it; nothing writes it yet) |
 | `fiscal.invoice_operations` | the operation of each invoice linked to one, 1:1 (primary key `invoice_id`): `operation` and `operation_id`; index on `(operation, operation_id)` |
 | `fiscal.issued_invoices` | the issue data of each issued note, 1:1 (primary key `invoice_id`): `sale_id` (the note's sale, also in `invoice_operations`, kept here for the index below), `status`, `environment`, `tax_rule_id`, `processing_since`, and `additional_info` (the user's text, its only nullable column); unique `sale_id` among the notes `processing` or `authorized` |
 | `fiscal.sefaz_answers` | every answer SEFAZ gave about an issued note, in order; primary key `(invoice_id, answered_at)`; `reference` is the only nullable column |

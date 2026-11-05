@@ -2194,7 +2194,6 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
- "unicode-normalization",
  "utoipa",
  "uuid",
 ]
@@ -3072,6 +3071,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "futures-util",
+ "roxmltree",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -3081,6 +3081,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "unicode-normalization",
  "utoipa",
  "uuid",
 ]

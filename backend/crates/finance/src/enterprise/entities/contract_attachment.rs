@@ -71,7 +71,11 @@ impl TryFrom<MediaType> for ContractFileType {
             MediaType::Jpeg => Ok(Self::Jpeg),
             MediaType::Png => Ok(Self::Png),
             MediaType::Webp => Ok(Self::Webp),
-            MediaType::Mp4 | MediaType::QuickTime | MediaType::Webm => Err(DomainError::Invalid {
+            MediaType::Mp4
+            | MediaType::QuickTime
+            | MediaType::Webm
+            | MediaType::Xml
+            | MediaType::Zip => Err(DomainError::Invalid {
                 field: "file",
                 message: REFUSED_TYPE.to_string(),
             }),
@@ -405,6 +409,25 @@ mod tests {
         );
 
         assert_eq!(invalid_file(refused.unwrap_err()), REFUSED_TYPE);
+    }
+
+    #[test]
+    fn an_xml_or_a_zip_is_refused_with_the_contracts_message() {
+        let xml = MediaType::sniff_for(b"<?xml version=\"1.0\"?><nfeProc/>", &POLICY).unwrap();
+        for media in [xml, MediaType::Zip] {
+            let refused = ContractAttachmentUpload::new(
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                media,
+                Uuid::now_v7(),
+            );
+
+            assert_eq!(invalid_file(refused.unwrap_err()), REFUSED_TYPE);
+        }
+        assert_eq!(
+            invalid_file(MediaType::sniff_for(b"PK\x03\x04\x14\0", &POLICY).unwrap_err()),
+            REFUSED_TYPE
+        );
     }
 
     #[test]

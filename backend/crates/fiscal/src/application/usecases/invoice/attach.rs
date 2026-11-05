@@ -16,7 +16,7 @@ use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceKind, InvoiceOperation, OperationKind,
 };
 
-pub const MAX_XML_BYTES: usize = 1024 * 1024;
+pub use shared_kernel::nfe::MAX_XML_BYTES;
 pub const MAX_PDF_BYTES: usize = 5 * 1024 * 1024;
 
 #[derive(Default)]
