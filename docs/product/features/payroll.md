@@ -1,0 +1,112 @@
+# Payroll and employer charges per company (folha e encargos)
+
+**Status:** ready for the Architect's schema proposal (the user's brief is canonical; open questions below) · **Backlog:** to be numbered by the Maestro · **Modules:** a new payroll area (placement is the Architect's call; it links to the existing person/partner model of [employees](employees.md)), `finance` (guides as payables, categories), `audit`, `data_export`, `app` (permissions); the assistant ([mcp-assistant](mcp-assistant.md)) reads only · **Company kinds:** `Farm` and `GrainMerchant`
+
+Source: the user's brief of 2026-11-05 (`inbox/specs/user-payroll-spec-2026-11-05.md`) and its decisions in `docs/delivery/decisions.md` ("2026-11-05 - Payroll and employer charges per company"). Overlap with backlog #74: [employees](employees.md) and [employee-pay](employee-pay.md) on `build/po-finance-employees`. Related: [document-attachments](document-attachments.md) (the accountant's PDF and the guides' files), [drying-cost](drying-cost.md) is removed (ADR 0007) and is not a target.
+
+## Problem
+
+- The group has two employers with very different charge rules: the **farm**, whose employer is the farm's owner (individual rural producer, FPAS 604): no employer INSS (20%) and no RAT on payroll, because Funrural is paid on crop sales; on payroll only "terceiros" at 2.7% (salario-educacao 2.5% + INCRA 0.2%) and FGTS 8%. The **grain merchant**, a company under Lucro Real: employer INSS 20%, RAT x FAP (rate by CNAE), terceiros by FPAS (expected FPAS 515, about 5.8%) and FGTS 8%.
+- Payroll is **calculated by the external accountant**. The system must **not recalculate** it: it records the accountant's numbers and turns them into management information: the real cost per employee, the cost per cost center (talhao, machine, silo, administrative), provisions, and reconciliation against the tax guides actually paid.
+- Not to be confused with the Funrural that the grain merchant withholds when buying from individual producers (the producer's tax, out of scope here).
+
+## Goals
+
+- Record each month's payroll run as the accountant reports it, with history, per company.
+- Estimate the employer charges from an effective-dated profile and compare them with the guides actually paid (the guide prevails).
+- Accrue vacation and 13th provisions per employee and consume them when paid.
+- Show employer cost per employee and per cost center, feeding the existing cost-per-talhao / cost-per-machine reports.
+- Keep individual salaries visible only to the owner and a dedicated "Folha" permission.
+
+## Principles (from the brief, binding)
+
+- **Derive, don't store:** totals, employer cost, estimated charges and divergence flags are computed, never stored columns.
+- **Append-only payroll facts:** a correction is a new version of the run (or a reversal), never an in-place edit; the history stays.
+- **Rates in effective-dated configuration** (valid_from / valid_to) per company, never hardcoded.
+- **Satellite tables** for type-specific data; **tenant isolation** on every table.
+- Employees link to the existing person/partner model, not to a parallel one.
+
+## User stories
+
+- As the farm's owner, I want to enter the accountant's October payroll and see it match the accountant's totals, so that I trust the figures.
+- As the owner, I want the estimated charges next to the guides I actually paid, so that I see divergences over R$ 1,00.
+- As the owner, I want the real cost of each employee (pay + charges + provisions), so that I know what a person costs.
+- As the owner, I want the cost per talhao, machine and silo to include the people's cost, so that the cost reports are complete.
+- As the owner, I want to compare farm and grain merchant side by side.
+- As a clerk without the Folha permission, I want to see only totals per cost center, never individual salaries.
+
+## Acceptance criteria
+
+**1. Employer charge profile (effective-dated)**
+- **AC-1.** Per company, a profile with: employer type (rural individual / company), tax regime, FPAS, employer INSS %, RAT %, FAP factor, terceiros % (with breakdown by entity), FGTS %, and whether employer INSS is replaced by a revenue-based contribution (Funrural for the farm). Each version has valid_from / valid_to; the one in effect on the competencia applies.
+- **AC-2.** Seeded, editable, each flagged **"confirmar com contador"** until the accountant confirms. Farm: individual rural producer, FPAS 604, INSS 0%, RAT 0%, terceiros 2.7% (2.5 + 0.2), FGTS 8%, INSS replaced by Funrural. Grain merchant: Lucro Real, FPAS 515 (to confirm), INSS 20%, RAT and FAP (to confirm by CNAE), terceiros 5.8% (to confirm), FGTS 8%.
+- **AC-3.** Changing a rate with a new valid_from does not alter past competencias (each run uses the profile in effect for its month).
+
+**2. Rubric catalog (per company)**
+- **AC-4.** Per company, each rubric has: code, description, nature (provento / desconto / informativa), and whether it is part of the INSS, FGTS and IRRF bases, plus a management category: salario, hora extra, DSR, ferias, 1/3 ferias, adiantamento, gratificacao, INSS empregado, outros. Codes are the accountant's, so the catalog is per company.
+- **AC-5.** The farm's catalog is seeded with the October/2026 codes: 150 Horas extras 50%, 250 Reflexo extras DSR, 512 Gratificacao de funcao, 807 Vantagens ferias, 931 1/3 das ferias, 8781 Dias normais, 8783 Dias ferias, 812 INSS ferias, 821 INSS diferenca ferias, 937 Adiantamento de ferias, 998 INSS.
+
+**3. Payroll run per company and month**
+- **AC-6.** A run has: company, competencia, run type (mensal, ferias, 13o 1a parcela, 13o 2a parcela, rescisao, adiantamento), source (manual, imported file), and the accountant's PDF attached (the document-attachments feature).
+- **AC-7.** Per employee in the run: position, base salary, hours per month, cost center, and rubric lines (rubric, reference quantity or hours, amount), plus the bases and values the accountant reports: INSS base, FGTS base, FGTS value, IRRF base.
+- **AC-8.** Run totals (proventos, descontos, liquido) are derived and compared with the accountant's reported totals; a mismatch shows a warning (not a block).
+- **AC-9.** A correction is a **new version** of the run (or a reversal); earlier versions stay visible to the permitted; reports use the latest version.
+
+**4. Data entry**
+- **AC-10.** Phase 1: a manual entry form, and CSV/Excel import with a documented template and column mapping; a bad row is reported with its line and reason and never half-imports a run.
+- **AC-11.** Phase 2 (designed for, **not built**): import of the accountant's export layout and extraction from the PDF.
+
+**5. Employer charges: estimated vs actual**
+- **AC-12.** Estimated, derived from the run and the profile in effect: FGTS (per employee, then summed, because the accountant rounds per employee), employer INSS, RAT x FAP, terceiros. Nothing is stored as a column.
+- **AC-13.** Actual: the guides (FGTS Digital, DCTFWeb/DARF previdenciario) are recorded as payables in `finance`, linked to company + competencia, with the guide attached.
+- **AC-14.** Divergence is shown when estimated and actual differ by more than R$ 1,00; the **actual guide always prevails** for cost reporting.
+
+**6. Provisions**
+- **AC-15.** Each month and per employee: a vacation provision (1/12 + 1/3) and a 13th-salary provision (1/12), each plus the employer charges of the company's profile. The provision balance per employee is shown.
+- **AC-16.** When vacation or 13th is paid (a run of that type), the payment consumes the provision.
+
+**7. Employer cost and allocation**
+- **AC-17.** Monthly employer cost per employee = proventos + actual employer charges (pro-rated by each employee's base) + provisions. Employee INSS and IRRF are **not** employer cost.
+- **AC-18.** Allocation to cost centers (talhao, machine, silo, administrative): a default percentage split per employee, overridable per month; each split must sum to 100%. Phase 2 (not built): from work logs or machine hours.
+- **AC-19.** The allocation feeds the existing cost-per-talhao / cost-per-machine reports.
+
+**8. Reports**
+- **AC-20.** Monthly summary per company: proventos, descontos, liquido, employer charges (estimated and actual), provisions, total employer cost, charges as % of payroll.
+- **AC-21.** Cost per employee over time, cost per cost center, and a farm vs grain merchant side-by-side comparison.
+
+**9. Permissions, LGPD, assistant**
+- **AC-22.** Individual values are restricted to the owner and a dedicated "Folha" permission **[Q-2]**; everyone else sees only aggregated totals per cost center.
+- **AC-23.** The assistant reads aggregated figures (by company, competencia, cost center); individual salaries only for users with the Folha permission; it never writes payroll data.
+- **AC-24.** Every change is recorded in the audit log (who, when, what; salary values are never in a log line).
+
+**Brief acceptance criteria (fixture: the farm's real October/2026 run)**
+- **AC-25.** Farm, competencia 10/2026, 5 employees: proventos **13.589,70**; descontos **1.724,49**; liquido **11.865,21**; INSS base 13.589,70; FGTS **1.087,14** (the sum of the per-employee values 280,66 + 288,58 + 50,52 + 178,80 + 288,58); terceiros **366,91** (2.7%, within a R$ 0,01 tolerance; the straight 2.7% is 366,92); employer INSS 0,00; RAT 0,00.
+- **AC-26.** The same base under the grain merchant's profile yields INSS 20% (2.717,94 on 13.589,70) + RAT x FAP + terceiros 5.8% (about 788,20) + FGTS 8%, using the rates in effect (the RAT x FAP rate depends on the CNAE, to confirm).
+- **AC-27.** Changing a rate with a new valid_from does not alter past competencias (as AC-3).
+- **AC-28.** A guide recorded with a different value shows divergence, and the cost reports use the guide's value.
+- **AC-29.** Paying vacation consumes the vacation provision.
+- **AC-30.** A user without Folha cannot see individual salaries in the UI, the API, the exports or the assistant.
+- **AC-31.** Tests cover: rate effective dating, derived totals, provision accrual and consumption, allocation summing to 100%, permissions.
+
+## Overlap with #74 (scheduled salary, employee-pay)
+
+#74 (`employees.md`, `employee-pay.md`, still on `build/po-finance-employees`) launches each month's "Salario" of a fixed-salary employee as a payable (`EmployeePayment`) and restricts the list to `employee_payment:read`. This spec records the accountant's payroll. They count the same salary from two angles; Q-1 to Q-3 settle how they meet. Until answered, this spec **does not touch** #74's payments or payables.
+
+## Out of scope
+
+- Calculating payroll, eSocial, generating guides, payslips.
+- The Funrural withheld from grain purchases.
+- PDF/OCR extraction and the accountant's file layout (phase 2); allocation from work logs or machine hours (phase 2).
+- Paying employees from the payroll run (a run records; payments stay in `finance`).
+
+## Open questions (only what the brief leaves open)
+
+Each has a recommended default (first option); until answered the spec uses it. Technical points are raised separately by the Architect.
+
+- **Q-1. Payroll run vs the scheduled salary payables (#74).** (a) Reconcile: the run does not create or replace payables; the screen compares each employee's net pay of the run with the salary payables of the month and flags differences [recommended]; (b) replace: the run generates the salary payables and #74's automatic launch is turned off for companies using payroll; (c) ignore: two separate worlds.
+- **Q-2. "Folha" permission.** (a) A new permission "Folha", separate from `employee_payment:read` (seeing payments does not show the payroll, and the reverse) [recommended]; (b) the same as `employee_payment:read`.
+- **Q-3. Is the accountant's net pay what gets paid?** (a) Yes as a reference: the run's net pay is shown next to what was paid and the difference is flagged, but nothing is paid from the run [recommended]; (b) the run's net pay becomes the amount of the payable.
+- **Q-4. Who may enter and correct runs.** (a) The owner and Folha holders [recommended]; (b) also whoever registers employee payments.
+- **Q-5. Retention of the payroll data.** (a) Kept while the company exists, with the payroll PDF following the document-attachments retention (5 years, to confirm with the accountant); in the company export [recommended]; (b) purge individual lines after a period.
+- **Q-6. Cost allocation default.** (a) A new employee is 100% "administrative" until the owner splits it [recommended]; (b) the share of the employee's registered work area.
+- **Q-7. Terceiros and RAT rounding.** (a) Estimates are shown to the cent, with the R$ 1,00 divergence rule absorbing rounding [recommended]; (b) round per employee like FGTS.
