@@ -1,6 +1,11 @@
-import { http } from "./http";
+import { HttpResponse, http as rawHttp } from "msw";
+
+import { API_URL, http } from "./http";
 
 export const handlers = [
+  rawHttp.get(`${API_URL}/titles/:id/documents`, () =>
+    HttpResponse.json({ data: { own: [], settlements: [], by_type: {} } }),
+  ),
   http.get("/health", ({ response }) =>
     response(200).json({ data: { status: "ok" } }),
   ),

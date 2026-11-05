@@ -51,6 +51,16 @@ import {
   type SettlementFormInput,
   type SettlementFormValues,
 } from "../schemas/settlement-schema";
+import { documentInfoOf } from "../documents/lib/info";
+import { refreshAfterDocumentChange } from "../documents/api/hooks";
+import {
+  RECEIPT_TEXTS,
+  ReceiptPart,
+  ReceiptRetryView,
+  uploadReceipt,
+  useReceiptDraft,
+  type ReceiptFailure,
+} from "../documents/components/receipt-part";
 import { AccountSelect } from "./account-select";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
 
@@ -157,13 +167,18 @@ function SettlementForm({
   startOn,
   onDone,
   onCancel,
+  showReceipt,
+  onReceiptFailed,
 }: {
   register: ReturnType<typeof useRegisterSettlement>;
   title: SettlementTitle;
   startOn: number | null;
   onDone: () => void;
   onCancel: () => void;
+  showReceipt: boolean;
+  onReceiptFailed: (failure: ReceiptFailure) => void;
 }) {
+  const receipt = useReceiptDraft();
   const queryClient = useQueryClient();
   const kind = kindOf(title);
   const texts = DIRECTION_TEXTS[kind];
@@ -242,8 +257,11 @@ function SettlementForm({
 
   const onSubmit = async (valid: SettlementFormValues) => {
     setConflict(false);
+    const withReceipt = showReceipt && receipt.file !== null;
+    if (withReceipt && !receipt.validate()) return;
+    let registered: Settlement;
     try {
-      await register.mutateAsync({
+      registered = await register.mutateAsync({
         title_id: title.id,
         installment_number: valid.installment,
         account_id: valid.account,
@@ -266,6 +284,24 @@ function SettlementForm({
         }
       }
       throw error;
+    }
+    if (withReceipt) {
+      const idempotencyKey = globalThis.crypto.randomUUID();
+      try {
+        await uploadReceipt(registered.id, receipt, idempotencyKey);
+        await refreshAfterDocumentChange(queryClient);
+      } catch (error) {
+        onReceiptFailed({
+          settlementId: registered.id,
+          draft: { file: receipt.file, capturedAt: receipt.capturedAt, type: receipt.type, values: receipt.values },
+          idempotencyKey,
+          message: isApiError(error) ? error.message : null,
+        });
+        return;
+      }
+      notify.success(RECEIPT_TEXTS.done);
+      onDone();
+      return;
     }
     notify.success(SETTLEMENT_TEXTS.done);
     onDone();
@@ -399,6 +435,7 @@ function SettlementForm({
           />
         </CollapsibleContent>
       </Collapsible>
+      {showReceipt ? <ReceiptPart draft={receipt} disabled={false} /> : null}
       <NetLine label={texts.net} accountName={account?.name ?? null} net={net} />
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
@@ -437,9 +474,23 @@ export function SettlementDialog({
   const register = useRegisterSettlement();
   const pending = register.isPending;
   const kind = title ? kindOf(title) : "payable";
+  const [failure, setFailure] = useState<ReceiptFailure | null>(null);
+  const canAttach = useCan("settlement:create");
+  const showReceipt = canAttach && title !== null && !documentInfoOf(title).documents_restricted;
+
+  const giveUp = () => {
+    setFailure(null);
+    notify.success(RECEIPT_TEXTS.withoutReceipt);
+    onOpenChange(false);
+    onSettled?.();
+  };
 
   const changeOpen = (next: boolean) => {
     if (pending && !next) return;
+    if (failure && !next) {
+      giveUp();
+      return;
+    }
     onOpenChange(next);
   };
 
@@ -451,7 +502,23 @@ export function SettlementDialog({
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
         onSubmit={stopOuterSubmit}
       >
-        {title ? (
+        {title && failure ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>{RECEIPT_TEXTS.registered}</DialogTitle>
+              <DialogDescription className="wrap-anywhere">{settlementDialogTitle(title)}</DialogDescription>
+            </DialogHeader>
+            <ReceiptRetryView
+              failure={failure}
+              onSuccess={() => {
+                setFailure(null);
+                onOpenChange(false);
+                onSettled?.();
+              }}
+              onGiveUp={giveUp}
+            />
+          </>
+        ) : title ? (
           <>
             <DialogHeader>
               <DialogTitle className="wrap-anywhere">{settlementDialogTitle(title)}</DialogTitle>
@@ -469,6 +536,8 @@ export function SettlementDialog({
                 onSettled?.();
               }}
               onCancel={() => onOpenChange(false)}
+              showReceipt={showReceipt}
+              onReceiptFailed={setFailure}
             />
           </>
         ) : null}

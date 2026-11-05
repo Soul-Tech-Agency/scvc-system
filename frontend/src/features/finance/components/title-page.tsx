@@ -54,6 +54,9 @@ import {
   titleHref,
   titleListPath,
 } from "../lib/paths";
+import { documentInfoOf } from "../documents/lib/info";
+import { DocumentsSection } from "../documents/components/documents-section";
+import { RECEIPT_COLUMN, SettlementReceiptCell } from "../documents/components/settlement-receipt-cell";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { OffsetBadge, OverdueBadge, SystemCategoryBadge, TitleKindBadge, TitleStatusBadge } from "./finance-badges";
 import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
@@ -407,6 +410,7 @@ function SettlementsSection({
   onReverse: (settlement: Settlement) => void;
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const restrictedDocuments = documentInfoOf(title).documents_restricted;
   const moved = TITLE_KIND_TEXTS[kind].moved;
   const reverseButton = (settlement: Settlement, wide: boolean) =>
     canReverse ? (
@@ -455,6 +459,9 @@ function SettlementsSection({
                 <TableHead scope="col" className="bg-muted px-3 text-right">
                   {moved}
                 </TableHead>
+                <TableHead scope="col" className="bg-muted px-3 text-right">
+                  {RECEIPT_COLUMN}
+                </TableHead>
                 <TableHead scope="col" className="rounded-tr-lg bg-muted px-3">
                   <span className="sr-only">Ações</span>
                 </TableHead>
@@ -481,6 +488,9 @@ function SettlementsSection({
                   </TableCell>
                   <TableCell className="px-3 text-right">
                     <MovedValue settlement={settlement} />
+                  </TableCell>
+                  <TableCell className="px-3 text-right">
+                    <SettlementReceiptCell settlement={settlement} titleDescription={title.description} restricted={restrictedDocuments} />
                   </TableCell>
                   <TableCell className="px-3 text-right">{reverseButton(settlement, false)}</TableCell>
                 </TableRow>
@@ -516,6 +526,10 @@ function SettlementsSection({
                 <dt className="text-muted-foreground">{moved}</dt>
                 <dd className="text-right">
                   <MovedValue settlement={settlement} />
+                </dd>
+                <dt className="text-muted-foreground">{RECEIPT_COLUMN}</dt>
+                <dd className="text-right">
+                  <SettlementReceiptCell settlement={settlement} titleDescription={title.description} restricted={restrictedDocuments} wide />
                 </dd>
               </dl>
               {reverseButton(settlement, true)}
@@ -650,6 +664,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
         headingRef={settlementsHeading}
         onReverse={setReversing}
       />
+      <DocumentsSection title={title} />
       {canSeeHistory ? (
         <TextLink href={historyPath("title", title.id)} className="self-start">
           {TITLE_PAGE_TEXTS.history}
