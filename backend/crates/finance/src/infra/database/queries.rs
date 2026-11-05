@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
 use shared_kernel::RepositoryError;
@@ -317,6 +317,31 @@ pub async fn find_employee_payment_partner_ids(
     .bind(company_id)
     .fetch_all(pool)
     .await?)
+}
+
+/// The (partner, reference month) pairs, among `partner_ids` and `months`, that have a
+/// `Registered` `Salary` employee payment in the company, of any origin (a clerk's or the
+/// system's). Canceled payments and other kinds do not count. Read-only.
+pub async fn find_salary_payment_months(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_ids: &[Uuid],
+    months: &[NaiveDate],
+) -> Result<HashSet<(Uuid, NaiveDate)>, RepositoryError> {
+    if partner_ids.is_empty() || months.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let rows: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT DISTINCT employee_id, reference_month FROM finance.employee_payments
+         WHERE company_id = $1 AND employee_id = ANY($2) AND reference_month = ANY($3)
+           AND kind = 'salary' AND status = 'registered'",
+    )
+    .bind(company_id)
+    .bind(partner_ids)
+    .bind(months)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 pub async fn find_title_partner_id(
@@ -732,6 +757,132 @@ mod tests {
         assert_eq!(
             fee(never_saved).await.unwrap().drying_cleaning_fee_per_sack,
             None
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn finds_the_salary_months_paid_in_the_company_by_any_origin(pool: PgPool) {
+        migrate(&pool).await;
+        let (company, elsewhere) = (Uuid::now_v7(), Uuid::now_v7());
+        let (jose, maria) = (Uuid::now_v7(), Uuid::now_v7());
+        let category_id = category(&pool, company, "Folha", "expense").await;
+        let other_category = category(&pool, elsewhere, "Folha", "expense").await;
+        let month = |text: &str| text.parse::<NaiveDate>().unwrap();
+        // (company, category, partner, kind, month, status, origin_id)
+        let rows = [
+            (
+                company,
+                category_id,
+                jose,
+                "salary",
+                "2026-09-01",
+                "registered",
+                None,
+            ),
+            (
+                company,
+                category_id,
+                jose,
+                "salary",
+                "2026-10-01",
+                "registered",
+                Some(Uuid::now_v7()),
+            ),
+            (
+                company,
+                category_id,
+                jose,
+                "salary",
+                "2026-11-01",
+                "canceled",
+                None,
+            ),
+            (
+                company,
+                category_id,
+                jose,
+                "advance",
+                "2026-12-01",
+                "registered",
+                None,
+            ),
+            (
+                company,
+                category_id,
+                maria,
+                "salary",
+                "2026-09-01",
+                "registered",
+                None,
+            ),
+            (
+                elsewhere,
+                other_category,
+                jose,
+                "salary",
+                "2026-08-01",
+                "registered",
+                None,
+            ),
+        ];
+        for (company_id, category_id, partner, kind, reference, status, origin_id) in rows {
+            sqlx::query(
+                "INSERT INTO finance.employee_payments
+                   (id, company_id, employee_id, kind, reference_month, amount, due_on,
+                    category_id, status, created_at, origin, origin_id)
+                 VALUES ($1, $2, $3, $4, $5, 100, '2026-10-05', $6, $7, $8, $9, $10)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(company_id)
+            .bind(partner)
+            .bind(kind)
+            .bind(month(reference))
+            .bind(category_id)
+            .bind(status)
+            .bind(Utc::now())
+            .bind(if origin_id.is_some() {
+                "scheduled_salary"
+            } else {
+                "manual"
+            })
+            .bind(origin_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let months = [
+            "2026-08-01",
+            "2026-09-01",
+            "2026-10-01",
+            "2026-11-01",
+            "2026-12-01",
+        ]
+        .map(month);
+
+        // manual and scheduled count; canceled, other kinds and other companies do not
+        assert_eq!(
+            find_salary_payment_months(&pool, company, &[jose], &months)
+                .await
+                .unwrap(),
+            HashSet::from([(jose, month("2026-09-01")), (jose, month("2026-10-01"))])
+        );
+        assert_eq!(
+            find_salary_payment_months(&pool, company, &[jose, maria], &months[1..2])
+                .await
+                .unwrap(),
+            HashSet::from([(jose, month("2026-09-01")), (maria, month("2026-09-01"))])
+        );
+        assert_eq!(
+            find_salary_payment_months(&pool, elsewhere, &[jose], &months)
+                .await
+                .unwrap(),
+            HashSet::from([(jose, month("2026-08-01"))])
+        );
+        assert!(
+            find_salary_payment_months(&pool, company, &[], &months)
+                .await
+                .unwrap()
+                .is_empty()
         );
     }
 
