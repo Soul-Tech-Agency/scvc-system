@@ -3883,20 +3883,23 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
         assert_eq!(refused["error"]["code"], "negative_balance_unconfirmed");
         assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
+        let none = world.get(&format!("/purchases?producer_id={joao}")).await;
+        assert_eq!(none["meta"]["total"], 0, "{none}");
         let (status, bought) = world
             .call("POST", "/purchases", Some(purchase(Some(true))))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{bought}");
         assert_eq!(bought["negative_balances"][0]["quantity"], -15_000_000);
         api.dispatcher.deliver_pending().await;
-        let (_, stored) = world
-            .call(
-                "GET",
-                &format!("/purchases/{}", bought["data"]["id"].as_str().unwrap()),
-                None,
-            )
+        let stored = world
+            .get(&format!(
+                "/purchases/{}",
+                bought["data"]["id"].as_str().unwrap()
+            ))
             .await;
         assert_ne!(stored["data"]["status"], "canceled", "{stored}");
+        assert!(stored["data"]["stock_movement_id"].is_string(), "{stored}");
+        assert!(stored["data"]["rejection_code"].is_null(), "{stored}");
         assert_eq!(world.balance_of(Some(&joao)).await, -15_000_000);
         assert_eq!(world.balance_of(None).await, 5_000_000);
         assert_eq!(world.position().await["owing_total"], -15_000_000);
