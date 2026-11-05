@@ -57,6 +57,26 @@ impl EmployeePaymentRepository for FakeFinance {
         })
     }
 
+    async fn find_scheduled_salary_payments(
+        &self,
+        company_id: Uuid,
+        launch_ids: &[Uuid],
+    ) -> Result<Vec<EmployeePayment>, RepositoryError> {
+        Ok(self
+            .state()
+            .employee_payments
+            .iter()
+            .filter(|payment| {
+                payment.company_id() == company_id
+                    && payment
+                        .origin()
+                        .id()
+                        .is_some_and(|id| launch_ids.contains(&id))
+            })
+            .cloned()
+            .collect())
+    }
+
     async fn registered_between(
         &self,
         company_id: Uuid,

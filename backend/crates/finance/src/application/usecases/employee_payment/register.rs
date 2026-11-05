@@ -13,7 +13,9 @@ use crate::application::usecases::commercial::{
     GeneratedTitle, PaidFromInput, generated, settle_paid,
 };
 use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_labels, rule};
-use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentDraft};
+use crate::enterprise::entities::employee_payment::{
+    EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
+};
 use crate::enterprise::entities::title::InstallmentDraft;
 use crate::enterprise::value_objects::calendar::parse_month;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
@@ -91,6 +93,7 @@ impl RegisterEmployeePaymentUseCase {
             due_on,
             category_id: request.category_id,
             notes: request.notes.as_deref(),
+            origin: EmployeePaymentOrigin::Manual,
         })?;
 
         let types = self

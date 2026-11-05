@@ -1567,7 +1567,9 @@ mod purge_and_defaults {
     use crate::enterprise::entities::account::BankDetails;
     use crate::enterprise::entities::board_price::BoardPrice;
     use crate::enterprise::entities::contract_link::ContractLink;
-    use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentDraft};
+    use crate::enterprise::entities::employee_payment::{
+        EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
+    };
     use crate::enterprise::entities::freight::{Freight, FreightPayment, FreightTermsDraft};
     use crate::enterprise::entities::input_purchase::{
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
@@ -2032,6 +2034,7 @@ mod purge_and_defaults {
             due_on: date("2026-09-12"),
             category_id: categories[6].id(),
             notes: Some("Pago no balcão"),
+            origin: EmployeePaymentOrigin::Manual,
         })
         .unwrap();
         changes.titles.push(Stored::New(
@@ -5486,7 +5489,9 @@ mod employee_payments {
 
     use super::*;
     use crate::application::repositories::traits::employee_payment_repository::EmployeePaymentFilter;
-    use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentDraft};
+    use crate::enterprise::entities::employee_payment::{
+        EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
+    };
     use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
     use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
     use crate::enterprise::value_objects::paid_days::PaidDays;
@@ -5510,6 +5515,7 @@ mod employee_payments {
             due_on: date("2026-10-05"),
             category_id: category.id(),
             notes: None,
+            origin: EmployeePaymentOrigin::Manual,
         })
         .unwrap()
     }
@@ -5601,6 +5607,7 @@ mod employee_payments {
                             status,
                             from_month,
                             to_month,
+                            origin: None,
                         };
                         for page in [PageRequest::new(None, None).unwrap(), page] {
                             let real = pg
@@ -5682,6 +5689,277 @@ mod employee_payments {
         fake.sort();
         assert_eq!(real, fake);
         assert_eq!(real.len(), 3);
+    }
+
+    fn launch_request(
+        category: &Category,
+        employee: Uuid,
+        launch_id: Uuid,
+    ) -> crate::application::usecases::employee_payment::scheduled_salary::RegisterScheduledSalaryRequest
+{
+        crate::application::usecases::employee_payment::scheduled_salary::RegisterScheduledSalaryRequest {
+            launch_id,
+            partner_id: employee,
+            reference_month: date("2026-11-01"),
+            amount: 250_000,
+            due_on: date("2026-11-07"),
+            category_id: category.id(),
+            inbox: shared_kernel::events::InboxEntry {
+                event_id: Uuid::now_v7(),
+                subscriber: "finance.EmployeeSalaryLaunchRequested",
+            },
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_scheduled_salary_is_launched_once_per_launch_and_company_and_withdrawn_unless_paid(
+        pool: PgPool,
+    ) {
+        use crate::application::usecases::employee_payment::scheduled_salary::{
+            CancelScheduledSalaryOutcome, CancelScheduledSalaryRequest,
+            CancelScheduledSalaryUseCase, RegisterScheduledSalaryOutcome,
+            RegisterScheduledSalaryUseCase,
+        };
+        use crate::enterprise::value_objects::employee_payment_origin_kind::EmployeePaymentOriginKind;
+
+        let pg = Pg::new(&pool).await;
+        let category = pg.categories().await[6].clone();
+        let jose = pg.kit.employee("José");
+        let launch_id = Uuid::now_v7();
+        let system = pg.kit.system();
+        let register = RegisterScheduledSalaryUseCase::new(pg.repositories.clone(), pg.ports());
+
+        let first = register
+            .handle(&system, launch_request(&category, jose, launch_id))
+            .await
+            .unwrap();
+        let again = register
+            .handle(&system, launch_request(&category, jose, launch_id))
+            .await
+            .unwrap();
+
+        assert_eq!(again, first);
+        let RegisterScheduledSalaryOutcome::Registered {
+            employee_payment_id,
+            title_id,
+        } = first
+        else {
+            panic!("{first:?}")
+        };
+        let stored = pg
+            .repositories
+            .employee_payments
+            .find(pg.company_id(), employee_payment_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            stored.origin(),
+            EmployeePaymentOrigin::ScheduledSalary(launch_id)
+        );
+        let found = pg
+            .repositories
+            .employee_payments
+            .find_scheduled_salary_payments(pg.company_id(), &[launch_id, Uuid::now_v7()])
+            .await
+            .unwrap();
+        assert_eq!(found, std::slice::from_ref(&stored));
+        assert!(
+            pg.repositories
+                .employee_payments
+                .find_scheduled_salary_payments(Uuid::now_v7(), &[launch_id])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let titles = pg
+            .repositories
+            .titles
+            .by_origins(
+                pg.company_id(),
+                &[TitleOrigin::EmployeePayment(stored.id())],
+            )
+            .await
+            .unwrap();
+        assert_eq!((titles.len(), titles[0].id()), (1, title_id));
+        let outbox: Vec<(String,)> =
+            sqlx::query_as("SELECT event_type FROM outbox.events WHERE event_type LIKE 'ScheduledSalary%' ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(outbox.len(), 2);
+        assert!(
+            outbox
+                .iter()
+                .all(|(kind,)| kind == "ScheduledSalaryRegistered")
+        );
+
+        let list = |origin| {
+            let (pg, page) = (&pg, PageRequest::new(None, None).unwrap());
+            async move {
+                pg.repositories
+                    .employee_payments
+                    .list(
+                        pg.company_id(),
+                        &EmployeePaymentFilter {
+                            origin,
+                            ..EmployeePaymentFilter::default()
+                        },
+                        &page,
+                    )
+                    .await
+                    .unwrap()
+                    .total
+            }
+        };
+        assert_eq!(
+            list(Some(EmployeePaymentOriginKind::ScheduledSalary)).await,
+            1
+        );
+        assert_eq!(list(Some(EmployeePaymentOriginKind::Manual)).await, 0);
+
+        let cancel = CancelScheduledSalaryUseCase::new(pg.repositories.clone());
+        let withdraw = |launch_id| {
+            cancel.handle(
+                &system,
+                CancelScheduledSalaryRequest {
+                    launch_id,
+                    inbox: shared_kernel::events::InboxEntry {
+                        event_id: Uuid::now_v7(),
+                        subscriber: "finance.EmployeeSalaryLaunchWithdrawn",
+                    },
+                },
+            )
+        };
+        assert_eq!(
+            withdraw(launch_id).await.unwrap(),
+            CancelScheduledSalaryOutcome::Canceled
+        );
+        let canceled = pg
+            .repositories
+            .employee_payments
+            .find(pg.company_id(), stored.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(canceled.is_canceled());
+        assert!(
+            pg.repositories
+                .titles
+                .by_origins(
+                    pg.company_id(),
+                    &[TitleOrigin::EmployeePayment(stored.id())]
+                )
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_database_refuses_a_second_payment_for_one_launch_and_an_inconsistent_origin(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let category = pg.categories().await[6].clone();
+        let launch_id = Uuid::now_v7();
+        let launched = |launch_id: Uuid, company_id: Uuid| {
+            let mut draft = payment(
+                &pg,
+                &category,
+                Uuid::now_v7(),
+                EmployeePaymentKind::Salary,
+                "2026-11-01",
+                250_000,
+            );
+            draft = EmployeePayment::restore(
+                crate::enterprise::entities::employee_payment::EmployeePaymentRecord {
+                    id: draft.id(),
+                    company_id,
+                    employee_id: draft.employee_id(),
+                    kind: draft.kind(),
+                    reference_month: draft.reference_month(),
+                    amount: draft.amount(),
+                    half_days: None,
+                    due_on: draft.due_on(),
+                    category_id: draft.category_id(),
+                    notes: None,
+                    origin: "scheduled_salary".to_string(),
+                    origin_id: Some(launch_id),
+                    status: draft.status(),
+                    version: 0,
+                    created_at: draft.created_at(),
+                },
+            )
+            .unwrap();
+            draft
+        };
+        store(&pg, &launched(launch_id, pg.company_id())).await;
+
+        let mut duplicate = pg.audited(launch_id);
+        duplicate
+            .employee_payments
+            .push(Stored::New(launched(launch_id, pg.company_id())));
+        assert!(
+            pg.repositories
+                .unit_of_work
+                .commit(duplicate)
+                .await
+                .is_err()
+        );
+
+        // the key is per company: another company may reuse the id
+        let other_company = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.employee_payments
+               (id, company_id, employee_id, kind, reference_month, amount, due_on, category_id,
+                status, created_at, origin, origin_id)
+             VALUES ($1, $2, $3, 'salary', '2026-11-01', 1000, '2026-11-07', $4, 'registered',
+                     now(), 'scheduled_salary', $5)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(other_company)
+        .bind(Uuid::now_v7())
+        .bind(category.id())
+        .bind(launch_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // named CHECKs: origin and origin_id agree, and only known origins
+        for (origin, origin_id, constraint) in [
+            (
+                "manual",
+                Some(Uuid::now_v7()),
+                "employee_payments_origin_check",
+            ),
+            ("scheduled_salary", None, "employee_payments_origin_check"),
+            (
+                "payroll",
+                Some(Uuid::now_v7()),
+                "employee_payments_origin_kind_check",
+            ),
+        ] {
+            let manual = payment(
+                &pg,
+                &category,
+                Uuid::now_v7(),
+                EmployeePaymentKind::Salary,
+                "2026-10-01",
+                1_000,
+            );
+            store(&pg, &manual).await;
+            let error = sqlx::query(
+                "UPDATE finance.employee_payments SET origin = $1, origin_id = $2 WHERE id = $3",
+            )
+            .bind(origin)
+            .bind(origin_id)
+            .bind(manual.id())
+            .execute(&pool)
+            .await
+            .unwrap_err();
+            assert!(error.to_string().contains(constraint), "{error}");
+        }
     }
 
     #[sqlx::test(migrations = false)]
