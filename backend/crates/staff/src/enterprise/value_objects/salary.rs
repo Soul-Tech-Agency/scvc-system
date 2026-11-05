@@ -6,6 +6,10 @@ use uuid::Uuid;
 use crate::enterprise::value_objects::employment_kind::EmploymentKind;
 use crate::enterprise::value_objects::month::Month;
 
+/// The permission that reads the salary's audit records (Decision 11): `finance`'s.
+/// `application/usecases/salary/access.rs` checks it; this is only the audit's label.
+pub const SALARY_READ_PERMISSION: &str = "employee_payment:read";
+
 /// R$ 100 bilhões, in cents: the platform's bound for one amount.
 pub const MAX_SALARY: i64 = 10_000_000_000_000;
 pub const SALARY_REQUIRED: &str = "Informe o salário.";
@@ -254,6 +258,19 @@ pub struct PlannedMonth {
     pub due_on: NaiveDate,
 }
 
+/// The first due month of the schedule: the later of the month the salary was set and the
+/// month after the admission month (it pays the admission month, U-2). Rule derived by
+/// Maestro; the PO confirms (and CR M2 waits on the user).
+pub fn first_due_month(starts_month: Month, admitted_on: NaiveDate) -> Month {
+    starts_month.max(Month::of(admitted_on).next())
+}
+
+/// The latest admission that keeps `due_month` inside the schedule: the last day of the
+/// month before it (CR M1).
+pub fn latest_admission_for(due_month: Month) -> NaiveDate {
+    due_month.previous().last_day()
+}
+
 /// The due months the launcher keeps launched (ADR 0015, Decision 3, with the U-2
 /// answer; rule derived by Maestro, the PO confirms):
 ///
@@ -273,7 +290,7 @@ pub fn salary_window(
     terminated_on: Option<NaiveDate>,
     today: NaiveDate,
 ) -> Option<(Month, Month)> {
-    let first = starts_month.max(Month::of(admitted_on).next());
+    let first = first_due_month(starts_month, admitted_on);
     let next = Month::of(today).next();
     let window_end = next.max(first.next().min(next.next()));
     let last = terminated_on.map_or(window_end, |day| window_end.min(last_due_month(day)));

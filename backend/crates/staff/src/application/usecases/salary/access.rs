@@ -6,7 +6,7 @@
 
 use shared_kernel::{Actor, UseCaseError};
 
-pub const PAYMENT_READ: &str = "employee_payment:read";
+pub const PAYMENT_READ: &str = crate::enterprise::value_objects::salary::SALARY_READ_PERMISSION;
 pub const PAYMENT_CREATE: &str = "employee_payment:create";
 
 /// Seeing the salary fields, the preview and the launched months.
@@ -36,12 +36,51 @@ pub fn require_write(actor: &Actor) -> Result<(), UseCaseError> {
     require_all(actor, &WRITE)
 }
 
+/// An employee change that makes the system launch salary months again from terms set
+/// earlier: undoing a termination or moving it later, or changing the admission
+/// (Sec L-1). On an employee with a salary it is a salary write.
+pub struct ScheduleChange {
+    pub has_salary: bool,
+    pub admission_changed: bool,
+    pub termination_reopened: bool,
+}
+
+pub fn require_schedule_change(actor: &Actor, change: &ScheduleChange) -> Result<(), UseCaseError> {
+    if change.has_salary && (change.admission_changed || change.termination_reopened) {
+        require_write(actor)
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
 
     use super::*;
     use crate::application::usecases::fixtures::{member, owner};
+
+    #[test]
+    fn undoing_a_termination_or_moving_the_admission_of_a_salaried_employee_is_a_salary_write() {
+        let company_id = Uuid::now_v7();
+        let manager = member(company_id, &["employee:update"]);
+        let change = |has_salary, admission_changed, termination_reopened| ScheduleChange {
+            has_salary,
+            admission_changed,
+            termination_reopened,
+        };
+
+        for (has, admission, reopened) in [(true, true, false), (true, false, true)] {
+            assert!(matches!(
+                require_schedule_change(&manager, &change(has, admission, reopened)),
+                Err(UseCaseError::Forbidden("employee_payment:read"))
+            ));
+        }
+        for (has, admission, reopened) in [(false, true, true), (true, false, false)] {
+            assert!(require_schedule_change(&manager, &change(has, admission, reopened)).is_ok());
+        }
+        assert!(require_schedule_change(&owner(company_id), &change(true, true, true)).is_ok());
+    }
 
     #[test]
     fn reading_needs_employee_payment_read_and_writing_also_create() {

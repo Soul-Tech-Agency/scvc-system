@@ -346,6 +346,17 @@ impl SalaryLaunch {
         true
     }
 
+    /// Re-send a month still `requested` with the same content (E1-L4), whatever the
+    /// employee's state: removed, terminated, without terms. Never a withdrawal (E2-3).
+    pub fn resend(&mut self, now: DateTime<Utc>) -> bool {
+        if self.status != SalaryLaunchStatus::Requested {
+            return false;
+        }
+        self.attempts += 1;
+        self.last_requested_at = now;
+        true
+    }
+
     pub fn registered(&mut self, employee_payment_id: Uuid, title_id: Uuid) -> Registration {
         if self.status != SalaryLaunchStatus::Requested {
             return Registration::Ignored;
@@ -362,8 +373,12 @@ impl SalaryLaunch {
     }
 
     /// `true` when the row changed; a month awaiting its withdrawal ends `Withdrawn`.
-    pub fn rejected(&mut self, code: &str) -> bool {
-        if self.status != SalaryLaunchStatus::Requested {
+    ///
+    /// Ignored unless the row is `requested`, and when the refusal was answered before
+    /// the row was last asked (a late copy of an earlier attempt's answer, CR L1): the
+    /// current attempt gets its own answer.
+    pub fn rejected(&mut self, code: &str, answered_at: DateTime<Utc>) -> bool {
+        if self.status != SalaryLaunchStatus::Requested || answered_at < self.last_requested_at {
             return false;
         }
         self.rejection_code = Some(code.to_string());
@@ -373,6 +388,11 @@ impl SalaryLaunch {
             SalaryLaunchStatus::Rejected
         };
         true
+    }
+
+    #[cfg(test)]
+    pub fn rejected_now(&mut self, code: &str) -> bool {
+        self.rejected(code, Utc::now() + chrono::Duration::days(36_500))
     }
 
     pub fn canceled(&mut self) -> bool {
@@ -473,7 +493,7 @@ mod tests {
 
         let mut rejected = december();
         rejected.withdraw(Utc::now());
-        assert!(rejected.rejected("not_found"));
+        assert!(rejected.rejected_now("not_found"));
         assert_eq!(rejected.status(), SalaryLaunchStatus::Withdrawn);
         assert_eq!(rejected.rejection_code(), Some("not_found"));
 
@@ -489,8 +509,8 @@ mod tests {
     #[test]
     fn a_rejected_month_is_asked_again_with_the_current_terms_and_keeps_its_code() {
         let mut launch = december();
-        assert!(launch.rejected("category_kind_mismatch"));
-        assert!(!launch.rejected("invalid"));
+        assert!(launch.rejected_now("category_kind_mismatch"));
+        assert!(!launch.rejected_now("invalid"));
         let raised = terms(270_000);
 
         assert!(launch.request_again(&raised, launch.due_on(), Utc::now()));
@@ -518,7 +538,7 @@ mod tests {
     #[test]
     fn a_rejected_month_withdrawn_frees_its_key_and_blocks_no_purge() {
         let mut launch = december();
-        launch.rejected("not_found");
+        launch.rejected_now("not_found");
         assert!(!launch.status().blocks_purge());
         assert_eq!(launch.withdraw(Utc::now()), Withdrawal::Done);
         assert!(!launch.holds_the_month());
@@ -526,6 +546,20 @@ mod tests {
         assert!(SalaryLaunchStatus::Launched.blocks_purge());
         assert!(SalaryLaunchStatus::Withdrawing.blocks_purge());
         assert!(!SalaryLaunchStatus::Kept.blocks_purge());
+    }
+
+    #[test]
+    fn a_refusal_answered_before_the_last_request_is_ignored() {
+        let mut launch = december();
+        let asked = launch.last_requested_at();
+        launch.rejected_now("not_found");
+        let retried_at = asked + chrono::Duration::days(1);
+        launch.request_again(&terms(1), launch.due_on(), retried_at);
+
+        assert!(!launch.rejected("not_found", asked + chrono::Duration::hours(1)));
+        assert_eq!(launch.status(), SalaryLaunchStatus::Requested);
+        assert!(launch.rejected("not_found", retried_at));
+        assert_eq!(launch.status(), SalaryLaunchStatus::Rejected);
     }
 
     #[test]

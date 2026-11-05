@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::application::usecases::salary::answer::{
     RecordSalaryAnswerRequest, RecordSalaryAnswerUseCase,
 };
-use crate::application::usecases::salary::ledger::LedgerCommand;
+use crate::enterprise::services::salary_ledger::LedgerCommand;
 
 /// One of finance's four answers about a launch (ADR 0015, Decisions 1 and 6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +132,7 @@ impl EventSubscriber for ScheduledSalarySubscriber {
                         event_id: event.id,
                         subscriber: self.name(),
                     },
+                    answered_at: event.occurred_at,
                 },
             )
             .await?;

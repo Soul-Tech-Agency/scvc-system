@@ -14,6 +14,7 @@ A `Registrado` (CLT) or `PJ` employee has a fixed monthly salary. `staff` keeps 
 | starts month | the month the salary was first set; never backfilled (Q-E7) |
 
 - **Register:** a `Registrado` or `PJ` needs `salary` and `salary_category_id`, a `PJ` also `pay_day` (AC-18); a `Diarista` refuses every salary field ("Diarista é pago por dia trabalhado.").
+- **Admission:** moving `admitted_on` later is refused while a month not `withdrawn` falls before the new first due month: 422 `invalid` on `admitted_on`, "O salário de mm/aaaa já foi lançado. A admissão pode ir até dd/mm/aaaa." (CR M1).
 - **Update:** the salary may be set on an employee registered before (AC-26: nothing is launched for one without it) or changed field by field; `null` answers 422 ("Para parar de lançar, desligue o funcionário.", Q-D4); a terminated employee (`status` `terminated`) refuses any salary field ("Funcionário desligado: nenhum mês novo é lançado."). A change applies only to months not launched yet (Q-E3), and asks again at once the months finance refused.
 - The kind never changes, so neither does the due rule's kind.
 
@@ -39,22 +40,24 @@ One row per launched month, `id` = the `launch_id` finance keeps as its `origin_
 | `withdrawn` | canceled, or never launched | `canceled` |
 | `kept` | finance refused the cancellation (the payable has settlements, AC-16) | `kept` |
 
-The decisions are the pure `application/usecases/salary/ledger.rs::decide`; the repositories call it on the locked state and write what it returns. Every row write bumps `version`.
+The decisions are the pure domain service `enterprise/services/salary_ledger.rs::decide`; the repositories call it on the locked state and write what it returns. Every row write bumps `version`.
 
 | Trigger | What happens |
 |---|---|
 | register, update, terminate (`Reconcile`) | withdraw the months after `last_due_month`; keep a `requested` month a termination undone brings back; on a terms change ask again the `rejected` months with the new terms; launch the missing months of the window |
 | remove (`Remove`) | withdraw every month (reason `removed`) |
-| daily job (`Job`) | ask again the `rejected` months last asked 12 hours ago (daily), the `requested` ones stuck 24 hours (same launch, `attempts + 1`, E1-L4); launch the missing months |
+| daily job (`Job`) | re-send the `requested` months stuck 24 hours (same launch, `attempts + 1`, E1-L4) of **every** employee, removed or long terminated included, so a waiting withdrawal always ends; ask again, while the employee has terms, the `rejected` months last asked 12 hours ago inside the schedule (the month that pays the termination month included, after the month turn too); launch the missing months |
 | `ScheduledSalaryRegistered` | `requested` → `launched` (audit `staff.employee.salary_launch`), or `withdrawing` and `EmployeeSalaryLaunchWithdrawn` when a withdrawal waited |
-| `ScheduledSalaryRejected` | `requested` → `rejected`, or `withdrawn` when a withdrawal waited |
+| `ScheduledSalaryRejected` | `requested` → `rejected`, or `withdrawn` when a withdrawal waited; ignored when answered before the row was last asked (a late copy of an earlier attempt, CR L1) |
 | `ScheduledSalaryCanceled` / `CancelRefused` | `withdrawing` → `withdrawn` / `kept` (audit `staff.employee.salary_launch_cancel`) |
+
+Invariant (Erratum 2, E2-3): `staff` never enqueues `EmployeeSalaryLaunchWithdrawn` for a launch whose `ScheduledSalaryRegistered` it hasn't applied; a re-send of a `requested` month is always a `Requested`. A payment that already exists, canceled by a clerk or not, is answered `Registered` (E2-1): the month is `launched` and the list shows `payment_status: canceled`; it is never launched again.
 
 Withdrawing: `launched` → `withdrawing` and the event; `requested` → stays, `withdrawal_requested_at` set (the answer decides, so a withdrawal never reaches finance before its payment); `rejected` → `withdrawn`. A month withdrawn after a termination that is then undone is launched again by the next job run.
 
 ## Concurrency (Erratum 1, E1-M1)
 
-One lock order for everyone: the employee row, then his ledger rows `FOR UPDATE`, then `decide`.
+One lock order for everyone: the employee row, then his ledger rows `FOR UPDATE`, then `decide`. The company purge locks all the company's employee rows first, `PartnerPurged` each of the partner's employees.
 
 - Use cases (register, update, terminate, remove): the employee `INSERT`/`UPDATE` with the version read takes the row; ledger rows are written without an optimistic check (the row is held), so a racing answer never makes the user's request fail.
 - The job and finance's answers lock the employee with `FOR NO KEY UPDATE` and **without** the `deleted_at` filter (a removed employee still receives his cancellations, N1). A launch, or its employee, missing in the event's company (purged, or another company) is acknowledged with no write. A versioned row update that hits 0 rows is an error, and the outbox redelivers.
@@ -71,9 +74,10 @@ Checked only in `application/usecases/salary/access.rs` (`staff` checks `finance
 | Action | Needs |
 |---|---|
 | register a `Registrado` or `PJ`; any salary field on update | `employee_payment:read` + `employee_payment:create` (owner passes) |
+| on an employee with a salary: undo a termination or move it later, or change `admitted_on` (`PATCH`), which launch months again (Sec L-1) | `employee_payment:read` + `employee_payment:create` |
 | see the salary fields, `launched_months`, `canceled_months` | `employee_payment:read`; without it they are `null` |
 | `GET /employees/{id}/salary-launches` | `employee:read` + `employee_payment:read` |
-| `GET /employees/salary-preview` | `employee:create` or `employee:update`, + `employee_payment:read` |
+| `GET /employees/salary-preview` | `employee:create` or `employee:update`, + `employee_payment:read`; with `employee_id` also `employee:read` (Sec L-2) |
 | terminate, remove | unchanged: stopping payables needs no finance permission |
 
 ## Routes

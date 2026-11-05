@@ -9,6 +9,7 @@ use super::access;
 use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
+use crate::application::usecases::require_or_hide;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::employment_kind::EmploymentKind;
 use crate::enterprise::value_objects::month::Month;
@@ -82,6 +83,13 @@ impl SalaryPreviewUseCase {
         let mut terminated_on = None;
         let mut held = BTreeSet::new();
         if let Some(employee_id) = request.employee_id {
+            require_or_hide(
+                actor,
+                "employee:read",
+                self.employee_repository.as_ref(),
+                today,
+            )
+            .await?;
             let employee = self
                 .employee_repository
                 .find_by_id(actor.company_id(), employee_id)
@@ -247,6 +255,41 @@ mod tests {
         assert_eq!(pj.months[1].due_on, date("2026-12-10"));
         assert!(diarista.months.is_empty());
         assert_eq!(invalid_field(without_day), "pay_day");
+    }
+
+    #[tokio::test]
+    async fn an_employee_id_also_needs_employee_read() {
+        let world = World::new();
+        let usecase = usecase(&world, "2026-11-04");
+        let with_id = || SalaryPreviewRequest {
+            employee_id: Some(world.jose.id()),
+            ..request("registered", None, "2024-03-01")
+        };
+
+        let without = usecase
+            .handle(
+                &member(
+                    world.company_id,
+                    &["employee:update", "employee_payment:read"],
+                ),
+                with_id(),
+            )
+            .await;
+        let with = usecase
+            .handle(
+                &member(
+                    world.company_id,
+                    &["employee:update", "employee:read", "employee_payment:read"],
+                ),
+                with_id(),
+            )
+            .await;
+
+        assert!(matches!(
+            without,
+            Err(UseCaseError::Forbidden("employee:read"))
+        ));
+        assert!(with.is_ok());
     }
 
     #[tokio::test]

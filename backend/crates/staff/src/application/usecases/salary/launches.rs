@@ -11,17 +11,32 @@ use crate::application::repositories::traits::salary_ledger_repository::SalaryLe
 use crate::application::usecases::{require_or_hide, today};
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
 
+/// The codes finance refuses a launch with (ADR 0015, Decision 10; Erratum 2 E2-1: a
+/// payment that already exists, canceled or not, is answered `Registered`, never refused).
+#[cfg(test)]
+pub const REJECTION_CODES: [&str; 4] = [
+    "partner_not_employee",
+    "not_found",
+    "category_kind_mismatch",
+    "invalid",
+];
+
 /// The message the page shows for a launch finance refused (design 1.3).
 pub fn failure_message(code: &str) -> &'static str {
     match code {
+        "partner_not_employee" => {
+            "Esta pessoa não está marcada como Funcionário no cadastro de parceiros. Marque-a para lançar o salário."
+        }
         "not_found" => {
-            "A categoria do salário ou a pessoa foi removida. Confira o cadastro do funcionário."
+            "A categoria do salário ou a pessoa foi removida. Escolha outra categoria no cadastro do funcionário."
         }
         "category_kind_mismatch" => {
             "A categoria do salário não é de despesa. Escolha outra no cadastro do funcionário."
         }
-        "partner_not_employee" => "Marque esta pessoa como Funcionário no cadastro de parceiros.",
-        _ => "O financeiro recusou o lançamento. Confira o salário no cadastro do funcionário.",
+        "invalid" => {
+            "O financeiro recusou o valor ou a data do salário. Confira o salário no cadastro do funcionário."
+        }
+        _ => "Não foi possível lançar este mês. Ele é lançado de novo na próxima rotina diária.",
     }
 }
 
@@ -100,5 +115,22 @@ impl ListSalaryLaunchesUseCase {
             data: found.items,
             payments,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_refusal_code_of_finance_has_its_own_message() {
+        let messages: std::collections::BTreeSet<&str> = REJECTION_CODES
+            .iter()
+            .map(|code| failure_message(code))
+            .collect();
+
+        assert_eq!(messages.len(), REJECTION_CODES.len());
+        assert!(!messages.contains(failure_message("unknown")));
+        assert!(failure_message("category_kind_mismatch").contains("despesa"));
     }
 }

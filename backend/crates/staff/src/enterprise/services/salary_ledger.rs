@@ -1,4 +1,5 @@
-//! The decisions on an employee's salary ledger (ADR 0015, Decisions 3, 4, 6; Erratum 1).
+//! The decisions on an employee's salary ledger (ADR 0015, Decisions 3, 4, 6; Errata 1, 2).
+//! A domain service: pure, used by the repositories (CR L4).
 //!
 //! Pure: the repositories lock the employee row, then his ledger rows (`FOR UPDATE`),
 //! call [`decide`] on that locked state, and write what it returns in the same
@@ -14,16 +15,15 @@ use shared_kernel::events::{
 use shared_kernel::{Actor, DomainError};
 use uuid::Uuid;
 
-use super::access::PAYMENT_READ;
-use crate::application::usecases::subjects;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::{
     Registration, SalaryLaunch, SalaryLaunchStatus, Withdrawal, WithdrawalReason,
 };
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary::SALARY_READ_PERMISSION as PAYMENT_READ;
 use crate::enterprise::value_objects::salary::{
-    REJECTED_RETRY_AFTER_HOURS, STUCK_REQUEST_AFTER_HOURS, SalaryTerms, last_due_month, older_than,
-    planned_months, salary_window,
+    REJECTED_RETRY_AFTER_HOURS, STUCK_REQUEST_AFTER_HOURS, SalaryTerms, first_due_month,
+    last_due_month, older_than, planned_months, salary_window,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,7 +131,7 @@ pub fn decide(
             title_id,
         } => working.registered(*launch_id, *employee_payment_id, *title_id),
         LedgerCommand::Rejected { launch_id, code } => {
-            working.answer(*launch_id, |row| row.rejected(code), None);
+            working.answer(*launch_id, |row| row.rejected(code, now), None);
         }
         LedgerCommand::Canceled { launch_id } => {
             working.answer(*launch_id, SalaryLaunch::canceled, Some(None));
@@ -241,20 +241,39 @@ impl Working<'_> {
         self.schedule(&terms, today)
     }
 
+    /// The daily run. Stuck requests are re-sent for every employee, removed and long
+    /// terminated ones included, so a withdrawal waiting on finance's answer always ends
+    /// and a purge is never refused forever (DB L2, QA L-1). Refused months are asked
+    /// again while the employee has terms, the month that pays the termination included,
+    /// after the month turn too (QA L-2).
     fn job(&mut self, today: NaiveDate) -> Result<(), DomainError> {
+        self.resend_stuck();
         let Some(terms) = self.terms() else {
             return Ok(());
         };
-        self.ask_again(&terms, |row, now| match row.status() {
-            SalaryLaunchStatus::Rejected => {
-                older_than(row.last_requested_at(), now, REJECTED_RETRY_AFTER_HOURS)
-            }
-            SalaryLaunchStatus::Requested => {
-                older_than(row.last_requested_at(), now, STUCK_REQUEST_AFTER_HOURS)
-            }
-            _ => false,
+        self.ask_again(&terms, |row, now| {
+            row.status() == SalaryLaunchStatus::Rejected
+                && older_than(row.last_requested_at(), now, REJECTED_RETRY_AFTER_HOURS)
         })?;
         self.schedule(&terms, today)
+    }
+
+    fn resend_stuck(&mut self) {
+        let now = self.now;
+        for index in 0..self.rows.len() {
+            let row = &self.rows[index].0;
+            if row.status() != SalaryLaunchStatus::Requested
+                || !older_than(row.last_requested_at(), now, STUCK_REQUEST_AFTER_HOURS)
+            {
+                continue;
+            }
+            if self.rows[index].0.resend(now) {
+                self.rows[index].1 = true;
+                let row = self.rows[index].0.clone();
+                self.request(&row);
+                self.effects.retried += 1;
+            }
+        }
     }
 
     fn ask_again(
@@ -263,9 +282,10 @@ impl Working<'_> {
         due: impl Fn(&SalaryLaunch, DateTime<Utc>) -> bool,
     ) -> Result<(), DomainError> {
         let now = self.now;
+        let first = first_due_month(terms.starts_month(), self.employee.admitted_on());
         for index in 0..self.rows.len() {
             let month = self.rows[index].0.due_month();
-            if !self.within(month) || !due(&self.rows[index].0, now) {
+            if month < first || !self.within(month) || !due(&self.rows[index].0, now) {
                 continue;
             }
             let due_on = terms.due_rule().due_on(month)?;
@@ -372,7 +392,7 @@ impl Working<'_> {
         }))
         .personal_fields(["/amount"])
         .read_permission(PAYMENT_READ)
-        .subject_ids(subjects(self.employee))
+        .subject_ids(self.employee.subject_ids())
     }
 
     fn cancel_action(&self, row: &SalaryLaunch, code: Option<&str>) -> ActionPerformed {
@@ -391,6 +411,6 @@ impl Working<'_> {
             "code": code,
         }))
         .read_permission(PAYMENT_READ)
-        .subject_ids(subjects(self.employee))
+        .subject_ids(self.employee.subject_ids())
     }
 }
