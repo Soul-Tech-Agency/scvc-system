@@ -1,6 +1,6 @@
 # ADR 0017: Payroll and employer charges per company (recorded from the accountant, never recalculated)
 
-**Status:** Proposed (2026-11-05, Software Architect, second instance). Amendment 1 (2026-11-05) adds the user's answers U-1 to U-9. Not built. Waiting for the user's approval of the schema and the Database Architect review (in progress on `0c6aabf7`; this amendment changes the guides, cost centers, allocations and staff parts).
+**Status:** **Accepted** (2026-11-05, user approval, `docs/delivery/decisions.md`). Amendments 1 to 5 apply and rule over the decisions they name, so implement from the decisions as amended. Proposed 2026-11-05 by the Software Architect (second instance); Database Architect review approved with conditions, all adopted in Amendment 3.
 **Number:** 0017, assigned by the Maestro (0015 salary, 0016 document attachments, 0018 invoice import).
 **Spec:** [payroll](../product/features/payroll.md) AC-1 to AC-31 (`build/po-payroll` `ff0fdcc1`). **User brief:** `inbox/specs/user-payroll-spec-2026-11-05.md`. **User decisions:** `docs/delivery/decisions.md`, "2026-11-05 — Payroll and employer charges per company", payroll Q1 to Q7.
 **Overlaps:** ADR 0015 with Errata 1–5 (`build/arch-employee-salary`, backlog #74, in final review on `build/be-salary-s4`); ADR 0016 document attachments (`build/arch-attachments` `defd6a65`, Decision 9: the shared payroll interface `finance.categories.is_payroll`, `Title::is_payroll()`, view `finance.payroll_titles`, kernel constant `PAYROLL_READ`).
@@ -1269,3 +1269,51 @@ The A3-M5 rule ("the response never sums the two companies") is the product rule
 - **U-10. Mês de referência do 13º.** No financeiro, a 1ª e a 2ª parcela do 13º são o mesmo tipo de pagamento ("13º salário"), e a conciliação as separa pelo mês de referência.
   - (a) Mês de referência = mês da folha: 11 para a 1ª parcela, 12 para a 2ª. O botão "Lançar pelo líquido" já preenche assim. Uma parcela lançada à mão com outro mês aparece na parcela errada, com o aviso "confira o mês de referência". [recomendado]
   - (b) Criar no financeiro dois tipos separados, "13º 1ª parcela" e "13º 2ª parcela". Separa sem depender do mês, mas muda os tipos de pagamento de funcionário, as telas e a exportação.
+
+## Amendment 5 (2026-11-05): U-10 (a), and the 13th 1st installment paid with vacation
+
+Source: `docs/delivery/decisions.md`, the user's approval of ADR 0017 and U-10 (a). The installments are told apart by reference month (11 = 1st, 12 = 2nd), **except** when the 1st installment is paid with the vacation before November. In that case the run type or the rubric decides, not the month. This amends A4-2.
+
+### A5-1: identifying the 1st installment
+
+For employee *e* and year *Y*, the 1st installment is the 13th paid to *e* in *Y* before the 2nd. It comes from either source, both derived, nothing stored:
+
+1. **A `thirteenth_first` run** of competência Y-11 (or any month of *Y* before 12): the employee's line in it.
+2. **A `vacation` or `advance` run** of a competência in Y-01 … Y-11: the employee's rubric lines whose management category is **`thirteenth`** (the accountant's "adiantamento 13º salário" / "1ª parcela 13º" code, mapped to `thirteenth` in the catalog). The 1st-installment amount is Σ of those lines' amounts. The run's net is not used, because it includes the vacation. A `monthly` run's `thirteenth` lines count the same way, in case the accountant prints the advance on the monthly payroll.
+
+- **The 2nd installment** is the `thirteenth_second` run of Y-12, as before. The accountant deducts the 1st installment there under an `advance`-category rubric. That deduction is not a 13th payment and is never reconciled.
+- **Provision consumption** already follows the `thirteenth` category in any run type (Decision 7, A1-5), so a 1st installment paid with the vacation consumes the 13th provision in that month. No change.
+- **Catalog:** the farm seed gets no new code until the accountant's code for the 13th advance is known. The screen's "Cadastrar rubrica" maps it to `thirteenth`. Rubric help text: "Use 13º salário para a 1ª parcela paga nas férias ou num adiantamento".
+
+### A5-2: reconciling it against `thirteenth_salary`, whatever its reference month
+
+- **Payments of *e* in year *Y*:**
+  - `thirteenth_salary` payments, not canceled, with `reference_month` in Y-01 … Y-11, are **1st-installment payments**, whatever the month.
+  - Those with `reference_month` Y-12 are **2nd-installment payments**.
+  - A payment created by the adjustment matches exactly by `origin_id` (A1-1), before this rule applies.
+- **The reconciliation row for the 1st installment** of *e* in *Y* compares Σ of the 1st-installment amounts from A5-1 (sources 1 and 2) with Σ of the 1st-installment payments. The actions are A4-2's table.
+- **The row appears in two places:**
+  - in `GET /payroll/reconciliation?competence=Y-11&run_type=thirteenth_first`, for every employee with any 1st-installment source in *Y*. Its `source` is `thirteenth_run` or `paid_with_vacation`, with the run's competência and type ("paga com as férias de 07/2026");
+  - in `GET /payroll/reconciliation?competence=<the vacation competência>&run_type=vacation|advance`, for the employees of that run with `thirteenth` lines. These run types are otherwise not reconciled (A4-2), so only this row appears there.
+  
+  Both views are the same derived figure: adjusting in one shows as adjusted in the other.
+- **Double payment check:** when *e* has both sources in *Y* (paid with vacation **and** on the November `thirteenth_first` run), the row warns "1ª parcela já paga com as férias de mm/aaaa e de novo na folha de 13º de 11/aaaa" and offers no action (`warn_only`).
+- **A 1st-installment payment recorded with reference month 12 by mistake** counts as a 2nd-installment payment. The 1st-installment row then shows "sem conta" and the 2nd shows "pago acima", with the hint "confira o mês de referência" (A4-2's default warning).
+
+### A5-3: reference month and due date when launched from net
+
+The item is the same as before: `POST /employee-payments/net-adjustments`, item `{ payroll_run_employee_id, expected_current_amount: null, category_id, due_on? }`. Finance reads the amount and the reference through `PayrollNetPay` (Decision 11), which gains a `purpose` field so a vacation run's line can launch only its 13th part.
+
+| Source | Kind | Amount | `reference_month` | Default `due_on` (editable in the preview) |
+|---|---|---|---|---|
+| `thirteenth_first` run, competência M | `thirteenth_salary` | the line's net | M (normally 11) | 30/11 of M's year |
+| `thirteenth` lines in a `vacation`/`advance`/`monthly` run, competência M (M ≤ 11) | `thirteenth_salary` | Σ of those lines (not the run's net) | **M, the vacation's competência** (whatever month; A5-2 treats any month 01–11 as the 1st installment) | the 5th business day of M+1 for a `monthly` run (as the salary); for `vacation`/`advance`, **required in the preview**, prefilled with the last day of M, because vacation is paid 2 days before it starts and the run doesn't carry that date |
+| `thirteenth_second` run, competência 12 | `thirteenth_salary` | the line's net | 12 | 20/12 |
+
+- **Idempotency** stays `origin_id = run_employees.id` (A1-1). A vacation-run line therefore has one adjustment: its 13th part. The vacation pay itself is not reconciled (user: monthly and 13th only).
+- **`PayrollNetPay` port:** `net_pay(company_id, partner_id, run_employee_id) -> { purpose: salary | thirteenth_first | thirteenth_second, amount, reference_month, default_due_on: Option<date> }`. The amount is ≤ 0 (A3-NA) when the line has no `thirteenth` lines, and a vacation line without any answers 422 `invalid` "Esta folha de férias não tem 13º".
+- **Fixture tests:**
+  - A vacation run of 07/2026 with a `thirteenth` line of 1.250,00 and no payment → the `launch` action creates a `thirteenth_salary` payment of 1.250,00 with reference 07/2026. The November view shows that employee's 1st installment as `paid_with_vacation`, settled, with no action.
+  - The same employee also on the November `thirteenth_first` run → the double-payment warning.
+  - A 1st installment recorded manually with reference 12 → the "confira o mês de referência" warnings in both rows.
+  - The December `thirteenth_second` with the `advance` deduction → reconciled only against the reference-12 payment.
