@@ -1179,3 +1179,93 @@ CREATE INDEX run_documents_run_idx ON payroll.run_documents (company_id, run_id)
 - **Slices:** P1 includes A3-0, A3-M1, A3-M2, A3-S and the production-data section. P2 includes A3-M3, M7 and M8. P4 includes A3-M6, L3 and L8. P5 includes A3-NA. P6 includes A3-M5, L9 and L10.
 - **The fixture tests** add the M2, M3, M5, M7 and NA tests above.
 - **R-11 (new):** these are the codebase's first triggers. An operator who uses `DISABLE TRIGGER` bypasses the history guard, which is mitigated by the production-data doc and review.
+
+## Amendment 4 (2026-11-05): user follow-ups (M4, Q-PF7, Q-PF14, Q-PF15, fixtures)
+
+Source: `docs/delivery/decisions.md`, "User decisions (2026-11-05), payroll follow-ups". Each item below replaces the parts of the decisions and amendments it names.
+
+### A4-1 (M4 a): a purged employee disappears from screens and searches (completes A3-M4)
+
+- The rows stay as A3-M4 says: lines, bases, amounts and the reported job title are kept with `partner_id`. Payroll writes nothing on `PartnerPurged`.
+- **Screens and searches.**
+  - Every payroll read resolves names through `PartnerDirectory`. A purged partner comes back absent. The response then carries `employee_name: null` and `employee_purged: true`, and the screen shows "Funcionário removido".
+  - The response also returns `job_title: null` for that line, so the stored title is never displayed (the user: "disappears from screens").
+  - Search by name or CPF (lists, import matching, reconciliation, allocation) never finds the person.
+  - Totals, provisions, cost and allocation still count the line.
+  - Reports and their CSV downloads show "Funcionário removido" and no id that a non-owner could join.
+- **Kept with the name and CPF, until retention:** the accountant's PDFs and the import files (`payroll.documents`, 5 years, A3-L1), which can't be redacted per person.
+- **The owner's partner-purge confirmation** (a `party` screen change, P6 frontend) shows "Os documentos da folha guardados pelo prazo legal mantêm o nome e o CPF até dd/mm/aaaa". The date comes from the payroll public query `latest_retention_for_partner(company_id, partner_id)`, implemented in `app` for `party`'s screen data. It returns `null` when none applies, and then the line is not shown.
+- **Audit:** the existing anonymization by `subject_ids` applies to payroll records as to any other. No change.
+
+### A4-2 (Q-PF7): reconciliation covers monthly runs and the 13th runs (amends Decision 11, A1-1, A2, A3-NA)
+
+**What each run type reconciles against.** These are finance employee payments, the existing `finance.employee_payments` with its kinds, matched by **partner + reference month + kind**:
+
+| Run type (competência M) | Payment kind | Payments compared | Legal deadline (default due date) |
+|---|---|---|---|
+| `monthly` | `salary` | the partner's `salary` payments with `reference_month = M`, not canceled (#74 scheduled, manual, or `payroll_adjustment`) | 5th business day of M+1 (`shared_kernel::calendar`, as #74) |
+| `thirteenth_first` | `thirteenth_salary` | the partner's `thirteenth_salary` payments with `reference_month = M` (normally 11), not canceled | 30/11 of M's year |
+| `thirteenth_second` | `thirteenth_salary` | the partner's `thirteenth_salary` payments with `reference_month = M` (normally 12), not canceled | 20/12 of M's year |
+| `vacation`, `termination`, `advance` | not reconciled (user: monthly and 13th only) | | |
+
+- **Why employee payments and not "manual payables in an `is_payroll` category".** Finance already records a 13th as an employee payment of kind `thirteenth_salary`, which has the partner and the reference month. A payment generates a title of origin `employee_payment`, which ADR 0016's predicate already treats as payroll. A manual payable in an `is_payroll` category has only a payee and a category, no reference month and no kind, so it can't be matched safely. Such titles are shown as "Contas de folha sem vínculo" in the reconciliation (the partner's manual `is_payroll` payables due in M's window), for information only, never matched.
+- **Payments created by the adjustment are matched exactly**, through `origin = 'payroll_adjustment'` and `origin_id = run_employees.id` (A1-1). For every other payment, the match is partner + reference month + kind.
+- **The two 13th installments are told apart only by the reference month**, because finance has a single kind `thirteenth_salary`. A clerk who records the 1st installment with reference 12 would make it count against the 2nd. See **user decision U-10**. Until it is answered, the default (a) is built, with the warning text below.
+- **Actions per employee** (A1-1 rules, the same for all three types):
+
+| Payments of the type for (partner, M) | Action |
+|---|---|
+| none | `launch`: "Lançar pelo líquido". Creates the payment with the run type's kind, through the **from-net** path |
+| exactly one, unpaid, amount ≠ net | `replace`: cancel and register with the net |
+| exactly one, paid, net > paid | `complement`: a new payment of the difference, same kind |
+| paid, net < paid | `warn_only`: "Pago acima do líquido do contador" |
+| several | `warn_only`: "Mais de uma conta deste tipo no mês; ajuste à mão". The sum is still compared |
+| net ≤ 0 | `none` (A3-NA); a 13th 1st installment always has a positive net |
+
+- **The from-net path for a missing payment** (Q-PF7: yes, "Ajustar conta ao líquido" creates the 13th payable when none exists):
+  - Item shape in `POST /employee-payments/net-adjustments`: `{ payroll_run_employee_id, expected_current_amount: null, category_id?, due_on? }`.
+  - **Kind:** from the run type (table above).
+  - **Reference month:** the run's competência.
+  - **Due date:** the legal deadline above by default, editable in the preview. A deadline that falls on a Sunday or holiday is kept as is and shown with "vence em dia não útil". Moving it is the member's choice in the preview, not a rule.
+  - **Category:** for a `salary` payment, the employee's #74 salary category when one exists. Otherwise, and always for `thirteenth_salary`, the preview asks for an `expense` category and preselects the category of the partner's previous `thirteenth_salary` payment, if there is one. It is required, and its absence answers 422 `invalid` on `items[i].category_id`.
+  - **Payee:** the partner. The payment has no "já pago".
+- **The 13th and #74:** #74 launches only the monthly salary, and nothing in #74 changes. A 13th payment created here is a plain finance employee payment with origin `payroll_adjustment`.
+- **API:**
+  - `GET /payroll/reconciliation?competence=&run_type=monthly|thirteenth_first|thirteenth_second` (default `monthly`). Each row adds `payment_kind`, `deadline`, and `unmatched_payroll_titles[]`. The screen gets a run-type selector, shown only when the competência has a 13th run.
+  - The finance net-adjustments routes accept items from any of the three types. Permissions are unchanged (A2): `payroll:read` + `employee_payment:read`/`:create`/`:delete`.
+- **Fixture tests:**
+  - A `thirteenth_first` run of 11/2026 with two employees and no payment → two `launch` items. One request creates two `thirteenth_salary` payments due 30/11/2026, reference 11/2026.
+  - A `thirteenth_second` with a paid 1st installment recorded at reference 11 → no interference with the 2nd.
+  - A 1st installment recorded at reference 12 → shown against the 2nd, with the U-10 warning.
+
+### A4-3 (Q-PF14 a): a default allocation change applies only from then on (amends Decision 8 and A1-7)
+
+- A new `scope = 'default'` split must have `valid_from >= the current competência` (Brasília's month). Earlier answers 422 `invalid` on `valid_from`: "O rateio padrão vale a partir deste mês. Para um mês anterior, altere só aquele mês."
+- Past months are changed only by month overrides. Superseding a default (correcting a split entered by mistake) is allowed only while its `valid_from` is the current month or later. An older default's history stays.
+- The staff field (A1-7) is a current value, not effective-dated. To keep Q-PF14 for employees who have only the staff field, **payroll snapshots it at first use per month**: before computing any month M ≤ the current month for an employee who has no payroll default and no override, the reading path never re-derives a closed month from today's staff field. Instead, the first time a run of M includes the employee, `EnsureAllocationSnapshot` writes a `scope = 'month'` allocation with `origin = 'employee_field'`, 100% to the field's cost center (or Administrativo, `origin = 'fallback'`).
+  - It is in the run's record or correct transaction, idempotent by `allocations_key`.
+  - Changing the staff field afterwards applies from the next recorded month on.
+  - A snapshot is not "confirmed by the user": "pendente" stays derived as case 4 when `origin = 'fallback'`.
+  - Schema: `allocations.origin IN ('user', 'employee_field', 'fallback', 'work_log', 'machine_hours')`. `created_by` is `System` for the snapshot.
+  - Replacing the snapshot by hand is a month override `origin = 'user'`, which supersedes it.
+- **Test:** change a staff field in December. October and November keep their split, and December's run uses the new field.
+
+### A4-4 (Q-PF15 a): no group total in the comparison
+
+The A3-M5 rule ("the response never sums the two companies") is the product rule. The API has no `group_total` field, and the screen draws no total row.
+
+### A4-5: fixtures (replaces the fixture source of "Test fixture" and R-2)
+
+- **Automated tests** use `crates/payroll/tests/fixtures/farm_2026_10.rs`, a copy of the accountant's October/2026 run with the same rubric codes, references, amounts, bases and per-employee FGTS, and **fictitious names and CPFs**. The CPFs are generated with valid check digits from a fixed seed, in the shape used by the existing test helpers. The QA [Backend] owner of P2 types it from the PDF.
+- **The real PDF never enters the repository.** It stays in the internal folder for manual checking only.
+  - A repository test, `fixtures_hold_no_documents`, fails if any `*.pdf`, `*.xlsx` or `*.csv` file other than the generated templates exists under `crates/payroll/tests/` or `frontend/` test fixtures.
+  - Upload tests use a minimal PDF generated in code.
+  - Import tests use the CSV built in memory from the fixture.
+- **R-2 is updated:** the per-employee bases come from the PDF through the QA copy. The FGTS rounding check (truncate, A3) is confirmed or corrected from it. If the copy shows half-up, the seed profile changes before P4.
+- **The DARF composition** comes later from the accountant. Revenue codes stay unseeded (A3-S), and the guide tests use fixture codes created in the test, marked as fictitious.
+
+### User decision raised by this amendment
+
+- **U-10. Mês de referência do 13º.** No financeiro, a 1ª e a 2ª parcela do 13º são o mesmo tipo de pagamento ("13º salário"), e a conciliação as separa pelo mês de referência.
+  - (a) Mês de referência = mês da folha: 11 para a 1ª parcela, 12 para a 2ª. O botão "Lançar pelo líquido" já preenche assim. Uma parcela lançada à mão com outro mês aparece na parcela errada, com o aviso "confira o mês de referência". [recomendado]
+  - (b) Criar no financeiro dois tipos separados, "13º 1ª parcela" e "13º 2ª parcela". Separa sem depender do mês, mas muda os tipos de pagamento de funcionário, as telas e a exportação.
