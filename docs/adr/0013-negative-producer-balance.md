@@ -62,13 +62,11 @@ ALTER TABLE inventory.stock_balances
   DROP CONSTRAINT stock_balances_quantity_check,
   ADD CONSTRAINT stock_balances_quantity_check
     CHECK (quantity >= 0 OR (owner_id IS NOT NULL AND value = 0));
-CREATE INDEX stock_balances_negative_idx
-  ON inventory.stock_balances (company_id) WHERE quantity < 0;
 ```
 
 - The new `CHECK` is weaker than the old one, so existing rows pass; validation is a scan of a small table (one row per company × product × owner × harvest). `CHECK (value >= 0)` stays. The DB keeps the own stock strictly non-negative; "only `Grain`" is enforced by D1 (the category lives on `products`; no trigger), with a repository test per refused case.
-- The index is built plainly in the same transaction (the table is small; if the pre-deploy count below exceeds 1 million rows, move it to a no-transaction `CONCURRENTLY` file as in weighing `20261031120000`).
-- **Down migration:** restores `CHECK (quantity >= 0)` and drops the index; it fails while any negative balance exists, which is intended (resolve them first). It is documented as one-way once negatives exist.
+- No index for the negative list (see Erratum 1). `?negative=true` reads the company's prefix of `stock_balances_key` with the filter `(NOT $10 OR b.quantity < 0)`. If the pre-deploy count below exceeds about 1 million rows / 500 MB, split the `CHECK` change into `ADD … NOT VALID` and a separate `VALIDATE CONSTRAINT` file.
+- **Down migration:** locks `stock_balances` (`ACCESS EXCLUSIVE`), then restores `CHECK (quantity >= 0)`. It fails while any negative balance exists, which is intended. Once a negative exists, roll forward only (see Erratum 1).
 
 One weighing migration (D5, D6):
 
@@ -182,7 +180,7 @@ The "Registrar transferência" link opens the movement form as a transfer to the
 
 - **Allow negative for every partner balance and every flow (uniform).** Simplest code, but a `Correction` covering one producer would push another below zero and a loss typed by mistake would pass; rejected for D1's narrow set, which a one-line change can widen.
 - **Allow negative also on the company's own stock.** Breaks the sobra técnica definition and the average cost; rejected.
-- **A stored `negative` flag or a `NegativeBalanceDetected` event + projection.** Duplicates `quantity < 0`, can drift, needs "resolved" events; rejected for the predicate + partial index.
+- **A stored `negative` flag or a `NegativeBalanceDetected` event + projection.** Duplicates `quantity < 0`, can drift, needs "resolved" events; rejected for the predicate `quantity < 0` (no index; Erratum 1).
 - **Re-send by a SQL migration that moves tickets to `awaiting_links`.** Reuses the minute job but writes no audit of the repost and depends on the links still being complete; rejected for the flagged `RepostDueTicketsUseCase`.
 - **Re-send on every startup / permanent sweep of `insufficient_stock` tickets.** Loops on non-grain partner tickets and would repost own-stock sobra candidates; rejected.
 - **Weighing reads the live balance through an inventory port.** One more cross-module read for a value the screen can read itself with the right permission; rejected.
@@ -212,3 +210,11 @@ A, B (after A's event commit), C and D run in parallel; `backend/openapi.json` h
 1. **Exclude tickets of a closed harvest from the automatic re-send (PO Q-C)?** Recommendation: **no** (the closing never blocks tickets; producer tickets are not sobra). If yes: `weighing` needs a `HarvestClosingDirectory` port to `finance`, and an unpinned ticket's harvest must be guessed by date and crop before inventory picks it; one more slice in B.
 2. **Widen D1.3 (PO Q-B)?** Today: ticket exit, manual exit, purchase/fixation. Candidates: loss, adjustment decrease, `Correction` origin, revert of an inbound ticket. Recommendation: keep as is.
 3. **Q-A (own stock keeps refusing)** is answered here as a technical constraint (sobra técnica, average cost, a real cover); the PO records it as such, or the user is told why it can't change without redesigning the closing.
+
+## Erratum 1 (2026-11-05): no `stock_balances_negative_idx`
+
+Source: Database Architect review `inbox/reports/dba-review-be-negstock-inventory.md`, M1 and L-4. Applied in `433312b6` (migration `20261104100000_allow_negative_partner_grain`, edited in place before release). D3 above is updated to match.
+
+1. **Index removed.** D3 first added `stock_balances_negative_idx ON (company_id) WHERE quantity < 0`. PostgreSQL counts predicate columns as indexed columns, so every `UPDATE … SET quantity` on `stock_balances` stopped being HOT. That applies to every row, negative or not, on the most-updated table, with extra WAL, index growth and vacuum work (measured: 1,568 HOT updates without the index, 0 with it). The benefit was unreliable: the list and count share one prepared statement for `negative=false|true`. Once sqlx's cached statement switches to the generic plan, the planner cannot prove the index predicate from `(NOT $10 OR quantity < 0)` and ignores the index. The up and down files no longer create or drop it, and the migration test asserts that no index is added. Dev/QA databases that ran the earlier file must be recreated (sqlx checksum).
+2. **How `?negative=true` is served.** `filter_balances!` keeps `AND (NOT $10::boolean OR b.quantity < 0)` and scans the company's prefix of `stock_balances_key (company_id, product_id, owner_id, harvest_id)`. The home card (`per_page=1`, `meta.total`) uses the same path. At the expected scale (low thousands of rows per company) this costs a few ms. Revisit if a company passes about 50k balance rows: add a dedicated count statement with a literal `quantity < 0` predicate, which a partial index can serve under any plan, and accept the HOT cost then.
+3. **Roll forward only once negatives exist.** The down migration refuses while any `quantity < 0` row exists. A code-only rollback is not safe either: the previous build's `StockBalance::restore` rejects a negative row and answers a corrupt-row error (500) on reads that restore one (for example `GET /stock-balances?include_zero=true`). Once a negative exists, roll forward. Resolve negatives with a `Correction` or a `Sale` in the application, never by SQL on production. This goes in the release rollback note.
