@@ -44,9 +44,13 @@ Rules reused: [fiscal, Invoices](../../../backend/crates/fiscal/docs/invoices.md
 - **AC-13.** Given a member without `invoice:create`, then the screen is not offered and the routes answer 403; another company's notes never appear; without a session 401. Notes imported are readable to `invoice:read` only.
 - **AC-14.** Given an imported note, then the audit records who imported, when, the access key, the files' SHA-256 and the result, never the file content; an import by the assistant adds the "via assistente" mark (mcp-assistant AC-40).
 - **AC-15.** Given the assistant, then it may import notes only through a preview and a confirmation, and only with an upload link (files do not pass through the chat; mcp-assistant Q-C); the preview lists, per file, the note's number, issuer, total and result ("nova", "já importada", "recusada"), and one confirmation covers the batch up to the assistant's batch limits. It reads the imported notes' data (no file content). **[Q-8]**
-- **AC-16.** Given the company's export, then the imported files are in the .zip as the existing received-note files; given the company purge, they are deleted with it. Removing an imported note deletes its files for good (existing `invoice remove`), and the audit keeps who removed it. **[Q-10]**
+- **AC-16.** Given the company's export, then the imported files are in the .zip as the existing received-note files; given the company purge, they are deleted with it. Removing an imported note deletes its files for good (existing `invoice remove`), and the audit keeps who removed it. **[answered, AC-22]**
 - **AC-17.** Given an incoming note of services or inputs (not grain), then it is kept the same way; only linking differs: input purchases and freights exist as operations to link; other expense notes stay "Sem operação" until a later spec. **[Q-4]**
 - **AC-18.** Given the import, then amounts and dates already in the books never change: importing or linking a note changes no title, stock, or account balance (unless the member confirms creating a payable, Q-2 option b).
+- **AC-19.** (answered by the user, 2026-11-05, with [document-attachments](document-attachments.md) AC-46) **One record per access key:** given a Nota fiscal attached to an account whose access key already exists among the imported notes, then the attachment **links to the existing imported note**, and importing a note whose key is already attached as a Nota fiscal links to that attachment's record instead of creating another. The duplicity warning stays only for cases not identifiable by key (same file hash, same transaction ID).
+- **AC-20.** (answered, document-attachments AC-47) An imported note linked to an account counts for that account's derived "Sem nota fiscal" (derived from all sources: NF-e issued by the system, an imported note linked to the account, or an attached Nota fiscal). Nothing is stored for it.
+- **AC-21.** (answered, document-attachments AC-48) Imported notes and documents on accounts of the **payroll category** (guides, payslips) follow the "Folha" permission of [payroll](payroll.md): without it they are hidden from the account screen, filters, counts, the export of non-owners and the assistant's metadata; the owner always sees them.
+- **AC-22.** (answered, document-attachments AC-43) **Retention is 5 years** from the note's issue date (from the upload date when undated), configurable and flagged for the accountant's confirmation; removal hides and unlinks the note, and the physical purge runs after the period; the company export and purge follow the storage rules. This replaces "deleted on removal" in AC-16 for imported notes.
 
 ## Out of scope
 
@@ -59,19 +63,18 @@ Rules reused: [fiscal, Invoices](../../../backend/crates/fiscal/docs/invoices.md
 
 ## Open questions
 
-Each has a recommended default (first option); until answered the spec uses it.
+Only what is still open; each has a recommended default (first option), used until answered. Answered by the user on 2026-11-05 (document attachments): the duplicate rule (AC-19), "Sem nota fiscal" (AC-20), the Folha exception (AC-21) and retention (AC-22; was Q-10).
 
 - **Q-1. Which notes.** (a) Incoming notes (the company is the recipient) and the company's own notes issued elsewhere, both kept as received/issued-elsewhere; others refused [recommended]; (b) only incoming; (c) any note of any company.
 - **Q-2. What it creates.** (a) Only the fiscal record, linked by hand or by suggestion; nothing in stock or finance [recommended]; (b) also a draft purchase/payable the member confirms; (c) the payable automatically.
-- **Q-3. PDF.** (a) Keep the PDF and read the access key only; data typed or confirmed by the member [recommended]; (b) read data with OCR/AI and the member reviews (later slice); (c) PDF as an attachment only.
-- **Q-4. Linking.** (a) Manual link plus a suggestion when exactly one operation matches partner and total [recommended]; (b) manual only; (c) automatic when it matches.
+- **Q-3. PDF.** (a) Keep the PDF and read the access key only; data typed or confirmed by the member [recommended]; (b) read data with OCR/AI and the member reviews (later slice, as phase 2 of document-attachments); (c) PDF as an attachment only.
+- **Q-4. Linking.** (a) Manual link plus a suggestion when exactly one operation or account matches partner and total [recommended]; (b) manual only; (c) automatic when it matches.
 - **Q-5. Unknown CNPJ.** (a) Offer to create the partner, pre-filled, after confirmation [recommended]; (b) create it automatically; (c) refuse until the partner exists.
 - **Q-6. Validity.** (a) Show the protocol found in the XML; no signature or SEFAZ check yet [recommended]; (b) also check the signature; (c) also query SEFAZ by access key (needs the certificate).
 - **Q-7. Bulk.** (a) Many XMLs and a .zip, up to 100 files per batch [recommended]; (b) one file at a time; (c) a larger limit.
 - **Q-8. Assistant.** (a) Yes, with preview and an upload link; reads data, never file content [recommended]; (b) no; the screen only.
 - **Q-9. Company kinds.** (a) Farm and grain merchant [recommended]; (b) grain merchant only; (c) every kind.
-- **Q-10. LGPD and retention.** (a) Keep while the note exists; deleted on removal or company purge; copies in the backups end with the rotation; notes are fiscal data and the company decides to remove (the 5-year duty is the company's, as in the export spec) [recommended]; (b) block removal for 5 years.
-- **Q-11 (open for the Architect).** The imported files stay in the database (`invoice_files`, today's rule) or move to the bucket with the shared storage; a bulk import of many files and a 1 MB / 5 MB limit may favor the bucket. Recommended: move to the bucket.
+- **For the Architect (technical, was Q-11).** Imported files stay in the database (`invoice_files`) or move to the shared bucket, one NF-e XML parser shared with document-attachments; recommended: the bucket and one parser.
 
 ## For the team
 
