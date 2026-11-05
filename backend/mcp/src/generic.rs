@@ -246,7 +246,7 @@ impl Assistant {
         }
         let mut body = response.json()?;
         if identity.scope.split(' ').any(|scope| scope == "full") {
-            privacy::apply_full(&mut body).map_err(ToolFailure::new)?;
+            privacy::apply_full(&read.id, &mut body).map_err(ToolFailure::new)?;
         } else {
             privacy::apply(&read.id, &mut body, employees).map_err(ToolFailure::new)?;
         }
@@ -488,7 +488,7 @@ impl Assistant {
         }
         let mut shown = json!({ "summary": summary, "items": shown });
         if full {
-            privacy::apply_full(&mut shown).map_err(ToolFailure::new)?;
+            privacy::apply_full("", &mut shown).map_err(ToolFailure::new)?;
         } else {
             let unchanged = shown.clone();
             if privacy::apply("", &mut shown, &employees).is_err() || shown != unchanged {

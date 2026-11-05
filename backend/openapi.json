@@ -39761,7 +39761,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it), a manual payable's payee (`partner_id`; `null` clears it only while the title has no settlements; any other title keeps its partner), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one",
+          "description": "Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it), a manual payable's payee (`partner_id`; `null` clears it, and a change replaces it, only while the title has no settlements; any other title keeps its partner), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one",
           "content": {
             "application/json": {
               "schema": {
@@ -39813,7 +39813,7 @@
             }
           },
           "404": {
-            "description": "No such title, category, or plantio (removed or of another company) in the company (`not_found`)",
+            "description": "No such title, category, plantio (removed or of another company), or partner (when sent) in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {

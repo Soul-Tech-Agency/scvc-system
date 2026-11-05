@@ -586,7 +586,10 @@ async fn qa73_update_preview_sets_clears_and_creates_without_payee() {
     println!("clear: {shown}");
     assert_eq!(shown["items"][0]["before"]["partner_id"], PARTNER);
     assert!(shown["items"][0]["after"]["partner_id"].is_null());
-    assert_eq!(shown["apply"]["items"][0]["body"]["partner_id"], Value::Null);
+    assert_eq!(
+        shown["apply"]["items"][0]["body"]["partner_id"],
+        Value::Null
+    );
     // clear on a payee-less title (before and after both null)
     let (is_error, shown) = preview(
         &server,

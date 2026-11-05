@@ -113,11 +113,17 @@ impl UpdateTitleUseCase {
         }
 
         if title != stored {
+            let mut subjects: Vec<Uuid> = stored
+                .partner_id()
+                .into_iter()
+                .chain(title.partner_id())
+                .collect();
+            subjects.dedup();
             let action = ActionPerformed::new(actor, "finance.title.update", "title", title.id())
                 .before(title_json(&stored))
                 .after(title_json(&title))
                 .personal_fields(["/description"])
-                .subject_ids(title.partner_id());
+                .subject_ids(subjects);
             let mut changes = Changes::audited(action);
             changes.titles.push(Stored::Changed(title.clone()));
             self.repositories.unit_of_work.commit(changes).await?;
@@ -247,7 +253,7 @@ mod tests {
             action.after.as_ref().unwrap()["partner_id"],
             serde_json::Value::Null
         );
-        assert!(action.subject_ids.is_empty());
+        assert_eq!(action.subject_ids, [kit.supplier]);
 
         assert!(matches!(
             usecase
@@ -260,6 +266,74 @@ mod tests {
                 )
                 .await,
             Err(UseCaseError::NotFound("partner"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn changing_the_payee_audits_the_old_and_the_new_partner_and_is_refused_after_a_settlement()
+     {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.payee_less_title("2026-04-10", 1_000);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let owner = kit.owner();
+        let to = |partner| UpdateTitleRequest {
+            partner_id: Some(partner),
+            ..request(title.id())
+        };
+
+        usecase
+            .handle(&owner, to(Some(kit.supplier)))
+            .await
+            .unwrap();
+        assert_eq!(
+            kit.store.actions().pop().unwrap().subject_ids,
+            [kit.supplier]
+        );
+        usecase
+            .handle(&owner, to(Some(kit.producer)))
+            .await
+            .unwrap();
+        assert_eq!(
+            kit.store.actions().pop().unwrap().subject_ids,
+            [kit.supplier, kit.producer]
+        );
+        usecase.handle(&owner, to(None)).await.unwrap();
+        assert_eq!(
+            kit.store.actions().pop().unwrap().subject_ids,
+            [kit.producer]
+        );
+
+        // set again from none, then settle: a change is refused, set-from-none was allowed
+        usecase
+            .handle(&owner, to(Some(kit.supplier)))
+            .await
+            .unwrap();
+        crate::application::usecases::settlement::register::RegisterSettlementUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+        )
+        .handle(
+            &owner,
+            crate::application::usecases::settlement::register::RegisterSettlementRequest {
+                title_id: title.id(),
+                version: None,
+                installment_number: 1,
+                account_id: account.id(),
+                amount: 400,
+                interest: 0,
+                discount: 0,
+                settled_on: date("2026-04-12"),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            usecase.handle(&owner, to(Some(kit.producer))).await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "partner_id",
+                ..
+            }))
         ));
     }
 

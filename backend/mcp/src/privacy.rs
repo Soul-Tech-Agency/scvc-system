@@ -165,12 +165,7 @@ pub fn apply(
             }
         }
         "party_partner_get" if is_employee(&body["data"]) => return Err(UNAVAILABLE),
-        "finance_title_list" => {
-            if let Some(items) = body["data"].as_array_mut() {
-                items.iter_mut().for_each(name_missing_payee);
-            }
-        }
-        "finance_title_get" => name_missing_payee(&mut body["data"]),
+        "finance_title_list" | "finance_title_get" => name_payee_less_titles(operation_id, body),
         _ => {}
     }
     if let Some(items) = body.get_mut("data").and_then(Value::as_array_mut) {
@@ -182,6 +177,18 @@ pub fn apply(
         return Err(BLOCKED);
     }
     Ok(())
+}
+
+fn name_payee_less_titles(operation_id: &str, body: &mut Value) {
+    match operation_id {
+        "finance_title_list" => {
+            if let Some(items) = body["data"].as_array_mut() {
+                items.iter_mut().for_each(name_missing_payee);
+            }
+        }
+        "finance_title_get" => name_missing_payee(&mut body["data"]),
+        _ => {}
+    }
 }
 
 const NO_PAYEE: &str = "Sem favorecido";
@@ -197,7 +204,8 @@ fn name_missing_payee(title: &mut Value) {
     }
 }
 
-pub fn apply_full(body: &mut Value) -> Result<(), &'static str> {
+pub fn apply_full(operation_id: &str, body: &mut Value) -> Result<(), &'static str> {
+    name_payee_less_titles(operation_id, body);
     if let Some(items) = body.get_mut("data").and_then(Value::as_array_mut) {
         items
             .iter_mut()
@@ -385,6 +393,20 @@ mod tests {
 
         let mut one = json!({ "data": { "id": "t1", "partner_id": null, "partner_name": null } });
         apply("finance_title_get", &mut one, &employees()).unwrap();
+        assert_eq!(one["data"]["partner_name"], "Sem favorecido");
+    }
+
+    #[test]
+    fn a_full_scope_read_also_names_a_title_without_a_payee() {
+        let mut body = json!({ "data": [
+            { "id": "t1", "partner_id": null, "partner_name": null },
+            { "id": "t2", "partner_id": "p1", "partner_name": "Produtor" },
+        ] });
+        apply_full("finance_title_list", &mut body).unwrap();
+        assert_eq!(body["data"][0]["partner_name"], "Sem favorecido");
+        assert_eq!(body["data"][1]["partner_name"], "Produtor");
+        let mut one = json!({ "data": { "id": "t1", "partner_id": null, "partner_name": null } });
+        apply_full("finance_title_get", &mut one).unwrap();
         assert_eq!(one["data"]["partner_name"], "Sem favorecido");
     }
 

@@ -5842,6 +5842,79 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_assistant_never_sets_an_employee_as_the_payee_of_a_payee_less_title(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "partners_titles").await;
+        let (status, _, employee) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "name": "Zé Funcionário", "phone": "(14) 98888-7777",
+                    "document": "111.444.777-35", "types": ["employee"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{employee}");
+        let (_, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(&session),
+                Some(&company),
+                None,
+            )
+            .await;
+        let category = categories["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|category| category["name"] == "Energia")
+            .unwrap()["id"]
+            .clone();
+        let (status, _, title) = api
+            .call(
+                "POST",
+                "/titles",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "kind": "payable", "description": "Energia", "category_id": category,
+                    "installments": [{ "due_on": "2026-11-05", "amount": 100 }]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{title}");
+        let id = title["data"]["id"].as_str().unwrap();
+        let employee_id = employee["data"]["id"].as_str().unwrap();
+
+        for spelling in [employee_id.to_string(), employee_id.to_uppercase()] {
+            let (status, answer) = confirmed_send(
+                &api,
+                &access,
+                "PATCH",
+                &format!("/titles/{id}"),
+                json!({ "partner_id": spelling, "version": title["data"]["version"] }),
+            )
+            .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        }
+        let partner: Option<Uuid> =
+            sqlx::query_scalar("SELECT partner_id FROM finance.titles WHERE id = $1::uuid")
+                .bind(id)
+                .fetch_one(&api.pool)
+                .await
+                .unwrap();
+        assert_eq!(partner, None);
+    }
+
+    #[sqlx::test]
     async fn the_assistant_never_edits_an_employee_s_title(pool: PgPool) {
         let Connected {
             api,
@@ -7928,7 +8001,13 @@ mod tests {
 
     async fn qa_category(api: &Running, token: &str, company: &str, name: &str) -> Value {
         let (_, _, categories) = api
-            .call("GET", "/categories?per_page=100", Some(token), Some(company), None)
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(token),
+                Some(company),
+                None,
+            )
             .await;
         categories["data"]
             .as_array()
@@ -7939,7 +8018,13 @@ mod tests {
             .clone()
     }
 
-    async fn qa_partner(api: &Running, token: &str, company: &str, name: &str, doc: &str) -> String {
+    async fn qa_partner(
+        api: &Running,
+        token: &str,
+        company: &str,
+        name: &str,
+        doc: &str,
+    ) -> String {
         let (status, _, p) = api
             .call(
                 "POST",
@@ -7976,22 +8061,66 @@ mod tests {
         let joao = qa_partner(&api, &token, &company, "Joao QA", "529.982.247-25").await;
 
         // AC-1: omitted and explicit null
-        let (s, _, a) = api.call("POST", "/titles", t, c, Some(qa_title("payable", &energy, None, 10_000))).await;
+        let (s, _, a) = api
+            .call(
+                "POST",
+                "/titles",
+                t,
+                c,
+                Some(qa_title("payable", &energy, None, 10_000)),
+            )
+            .await;
         assert_eq!(s, StatusCode::CREATED, "{a}");
         assert!(a["data"]["partner_id"].is_null(), "{a}");
         assert!(a["data"]["partner_name"].is_null(), "{a}");
-        assert!(a["data"].get("partner_id").is_some(), "key must be present as null: {a}");
-        let (s, _, b) = api.call("POST", "/titles", t, c, Some(qa_title("payable", &energy, Some(Value::Null), 10_000))).await;
+        assert!(
+            a["data"].get("partner_id").is_some(),
+            "key must be present as null: {a}"
+        );
+        let (s, _, b) = api
+            .call(
+                "POST",
+                "/titles",
+                t,
+                c,
+                Some(qa_title("payable", &energy, Some(Value::Null), 10_000)),
+            )
+            .await;
         assert_eq!(s, StatusCode::CREATED, "{b}");
         assert!(b["data"]["partner_id"].is_null());
         // empty string / garbage
-        for bad in [json!(""), json!("not-a-uuid"), json!(Uuid::now_v7().to_string())] {
-            let (s, _, e) = api.call("POST", "/titles", t, c, Some(qa_title("payable", &energy, Some(bad.clone()), 10_000))).await;
-            assert!(s == StatusCode::UNPROCESSABLE_ENTITY || s == StatusCode::BAD_REQUEST || s == StatusCode::NOT_FOUND, "{bad} -> {s} {e}");
+        for bad in [
+            json!(""),
+            json!("not-a-uuid"),
+            json!(Uuid::now_v7().to_string()),
+        ] {
+            let (s, _, e) = api
+                .call(
+                    "POST",
+                    "/titles",
+                    t,
+                    c,
+                    Some(qa_title("payable", &energy, Some(bad.clone()), 10_000)),
+                )
+                .await;
+            assert!(
+                s == StatusCode::UNPROCESSABLE_ENTITY
+                    || s == StatusCode::BAD_REQUEST
+                    || s == StatusCode::NOT_FOUND,
+                "{bad} -> {s} {e}"
+            );
         }
         // AC-2: receivable without partner
         for p in [None, Some(Value::Null)] {
-            let (s, _, e) = api.call("POST", "/titles", t, c, Some(qa_title("receivable", &income, p, 10_000))).await;
+            let (s, _, e) = api
+                .call(
+                    "POST",
+                    "/titles",
+                    t,
+                    c,
+                    Some(qa_title("receivable", &income, p, 10_000)),
+                )
+                .await;
             assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{e}");
             assert_eq!(e["error"]["code"], "invalid", "{e}");
             assert_eq!(e["error"]["field"], "partner_id", "{e}");
@@ -8001,35 +8130,70 @@ mod tests {
         forged["origin"] = json!("purchase");
         let (s, _, f) = api.call("POST", "/titles", t, c, Some(forged)).await;
         println!("forged origin -> {s} {f}");
-        let manual_count: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.titles WHERE origin <> 'manual'")
-            .fetch_one(&api.pool).await.unwrap();
+        let manual_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM finance.titles WHERE origin <> 'manual'")
+                .fetch_one(&api.pool)
+                .await
+                .unwrap();
         assert_eq!(manual_count, 0, "a client created a non-manual title");
 
         // with-payee title for the filter
-        let (s, _, with) = api.call("POST", "/titles", t, c, Some(qa_title("payable", &energy, Some(json!(joao)), 20_000))).await;
+        let (s, _, with) = api
+            .call(
+                "POST",
+                "/titles",
+                t,
+                c,
+                Some(qa_title("payable", &energy, Some(json!(joao)), 20_000)),
+            )
+            .await;
         assert_eq!(s, StatusCode::CREATED, "{with}");
         // AC-5
         let (_, _, all) = api.call("GET", "/titles?per_page=100", t, c, None).await;
         assert_eq!(all["meta"]["total"], 4, "{all}");
-        let (_, _, filtered) = api.call("GET", &format!("/titles?per_page=100&partner_id={joao}"), t, c, None).await;
+        let (_, _, filtered) = api
+            .call(
+                "GET",
+                &format!("/titles?per_page=100&partner_id={joao}"),
+                t,
+                c,
+                None,
+            )
+            .await;
         assert_eq!(filtered["meta"]["total"], 1, "{filtered}");
         assert_eq!(filtered["data"][0]["id"], with["data"]["id"]);
         // totals in meta include the payee-less in unfiltered
-        let (_, _, open) = api.call("GET", "/titles?kind=payable&status=open&per_page=100", t, c, None).await;
+        let (_, _, open) = api
+            .call(
+                "GET",
+                "/titles?kind=payable&status=open&per_page=100",
+                t,
+                c,
+                None,
+            )
+            .await;
         assert_eq!(open["meta"]["total"], 4);
         assert_eq!(open["meta"]["totals"]["open_amount"], 50_000, "{open}");
         // search by text
-        let (s, _, q) = api.call("GET", "/titles?search=Conta%20QA&per_page=100", t, c, None).await;
+        let (s, _, q) = api
+            .call("GET", "/titles?search=Conta%20QA&per_page=100", t, c, None)
+            .await;
         println!("search -> {s} {}", q["meta"]);
         // GET detail
         let id = a["data"]["id"].as_str().unwrap();
         let (s, _, d) = api.call("GET", &format!("/titles/{id}"), t, c, None).await;
         assert_eq!(s, StatusCode::OK);
-        assert!(d["data"]["partner_id"].is_null() && d["data"]["partner_name"].is_null(), "{d}");
+        assert!(
+            d["data"]["partner_id"].is_null() && d["data"]["partner_name"].is_null(),
+            "{d}"
+        );
         // list rows
         for row in all["data"].as_array().unwrap() {
             if row["id"] != with["data"]["id"] {
-                assert!(row["partner_id"].is_null() && row["partner_name"].is_null(), "{row}");
+                assert!(
+                    row["partner_id"].is_null() && row["partner_name"].is_null(),
+                    "{row}"
+                );
             }
         }
         // payment-account related field must not break
@@ -8055,44 +8219,97 @@ mod tests {
         assert_eq!(s, StatusCode::CREATED, "{acc}");
         let account = acc["data"]["id"].clone();
 
-        let (_, _, created) = api.call("POST", "/titles", t, c, Some(qa_title("payable", &energy, None, 10_000))).await;
+        let (_, _, created) = api
+            .call(
+                "POST",
+                "/titles",
+                t,
+                c,
+                Some(qa_title("payable", &energy, None, 10_000)),
+            )
+            .await;
         let id = created["data"]["id"].as_str().unwrap().to_string();
         let path = format!("/titles/{id}");
 
         // set
-        let (s, _, r) = api.call("PATCH", &path, t, c, Some(json!({ "partner_id": joao }))).await;
+        let (s, _, r) = api
+            .call("PATCH", &path, t, c, Some(json!({ "partner_id": joao })))
+            .await;
         assert_eq!(s, StatusCode::OK, "{r}");
         assert_eq!(r["data"]["partner_id"], json!(joao));
         assert_eq!(r["data"]["partner_name"], "Joao QA");
         // unrelated edit keeps payee (absent != null)
-        let (s, _, r) = api.call("PATCH", &path, t, c, Some(json!({ "description": "Outra" }))).await;
+        let (s, _, r) = api
+            .call(
+                "PATCH",
+                &path,
+                t,
+                c,
+                Some(json!({ "description": "Outra" })),
+            )
+            .await;
         assert_eq!(s, StatusCode::OK, "{r}");
-        assert_eq!(r["data"]["partner_id"], json!(joao), "absent partner_id must not clear: {r}");
+        assert_eq!(
+            r["data"]["partner_id"],
+            json!(joao),
+            "absent partner_id must not clear: {r}"
+        );
         // change
-        let (s, _, r) = api.call("PATCH", &path, t, c, Some(json!({ "partner_id": maria }))).await;
+        let (s, _, r) = api
+            .call("PATCH", &path, t, c, Some(json!({ "partner_id": maria })))
+            .await;
         assert_eq!(s, StatusCode::OK, "{r}");
         assert_eq!(r["data"]["partner_id"], json!(maria));
         // unknown partner
-        let (s, _, r) = api.call("PATCH", &path, t, c, Some(json!({ "partner_id": Uuid::now_v7().to_string() }))).await;
+        let (s, _, r) = api
+            .call(
+                "PATCH",
+                &path,
+                t,
+                c,
+                Some(json!({ "partner_id": Uuid::now_v7().to_string() })),
+            )
+            .await;
         assert_eq!(s, StatusCode::NOT_FOUND, "{r}");
         // clear before settlement
-        let (s, _, r) = api.call("PATCH", &path, t, c, Some(json!({ "partner_id": null }))).await;
+        let (s, _, r) = api
+            .call("PATCH", &path, t, c, Some(json!({ "partner_id": null })))
+            .await;
         assert_eq!(s, StatusCode::OK, "{r}");
-        assert!(r["data"]["partner_id"].is_null() && r["data"]["partner_name"].is_null(), "{r}");
-        // clear again (idempotent) 
-        let (s, _, r) = api.call("PATCH", &path, t, c, Some(json!({ "partner_id": null }))).await;
+        assert!(
+            r["data"]["partner_id"].is_null() && r["data"]["partner_name"].is_null(),
+            "{r}"
+        );
+        // clear again (idempotent)
+        let (s, _, r) = api
+            .call("PATCH", &path, t, c, Some(json!({ "partner_id": null })))
+            .await;
         assert_eq!(s, StatusCode::OK, "{r}");
         // clearing with a stale version -> conflict still
-        let (s, _, r) = api.call("PATCH", &path, t, c, Some(json!({ "partner_id": null, "version": 0 }))).await;
+        let (s, _, r) = api
+            .call(
+                "PATCH",
+                &path,
+                t,
+                c,
+                Some(json!({ "partner_id": null, "version": 0 })),
+            )
+            .await;
         assert_eq!(s, StatusCode::CONFLICT, "{r}");
 
         // settlements on payee-less payable: partial, then remove, then full
         let (_, _, d) = api.call("GET", &path, t, c, None).await;
         let version = d["data"]["version"].clone();
         let (s, _, st) = api
-            .call("POST", "/settlements", t, c, Some(json!({
+            .call(
+                "POST",
+                "/settlements",
+                t,
+                c,
+                Some(json!({
                 "title_id": id, "version": version, "installment_number": 1,
-                "account_id": account, "amount": 4_000, "settled_on": "2026-04-12" })))
+                "account_id": account, "amount": 4_000, "settled_on": "2026-04-12" })),
+            )
             .await;
         assert_eq!(s, StatusCode::CREATED, "{st}");
         let (_, _, d) = api.call("GET", &path, t, c, None).await;
@@ -8104,73 +8321,145 @@ mod tests {
         assert_eq!(tx["meta"]["total"], 1);
         println!("tx row: {}", tx["data"][0]);
         // clear after settlement -> 422 invalid partner_id: first set payee (allowed any time)
-        let (s, _, r) = api.call("PATCH", &path, t, c, Some(json!({ "partner_id": joao }))).await;
-        assert_eq!(s, StatusCode::OK, "set after settlement must be allowed: {r}");
-        let (s, _, r) = api.call("PATCH", &path, t, c, Some(json!({ "partner_id": maria }))).await;
-        assert_eq!(s, StatusCode::OK, "change after settlement must be allowed: {r}");
-        let (s, _, r) = api.call("PATCH", &path, t, c, Some(json!({ "partner_id": null }))).await;
+        let (s, _, r) = api
+            .call("PATCH", &path, t, c, Some(json!({ "partner_id": joao })))
+            .await;
+        assert_eq!(
+            s,
+            StatusCode::OK,
+            "set after settlement must be allowed: {r}"
+        );
+        let (s, _, r) = api
+            .call("PATCH", &path, t, c, Some(json!({ "partner_id": maria })))
+            .await;
+        assert_eq!(
+            s,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "change after settlement: {r}"
+        );
+        assert_eq!(r["error"]["code"], "invalid", "{r}");
+        assert_eq!(r["error"]["field"], "partner_id", "{r}");
+        let (s, _, r) = api
+            .call("PATCH", &path, t, c, Some(json!({ "partner_id": null })))
+            .await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
         assert_eq!(r["error"]["code"], "invalid", "{r}");
         assert_eq!(r["error"]["field"], "partner_id", "{r}");
         let (_, _, d) = api.call("GET", &path, t, c, None).await;
-        assert_eq!(d["data"]["partner_id"], json!(maria));
+        assert_eq!(d["data"]["partner_id"], json!(joao));
         // remove settlement then clear works again
-        let sid = d["data"]["settlements"][0]["id"].as_str().unwrap().to_string();
-        let (s, _, r) = api.call("DELETE", &format!("/settlements/{sid}"), t, c, None).await;
+        let sid = d["data"]["settlements"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (s, _, r) = api
+            .call("DELETE", &format!("/settlements/{sid}"), t, c, None)
+            .await;
         assert_eq!(s, StatusCode::OK, "{r}");
-        let (s, _, r) = api.call("PATCH", &path, t, c, Some(json!({ "partner_id": null }))).await;
+        let (s, _, r) = api
+            .call("PATCH", &path, t, c, Some(json!({ "partner_id": null })))
+            .await;
         assert_eq!(s, StatusCode::OK, "{r}");
         // pay in full w/o payee
         let (_, _, d) = api.call("GET", &path, t, c, None).await;
         let (s, _, st) = api
-            .call("POST", "/settlements", t, c, Some(json!({
+            .call(
+                "POST",
+                "/settlements",
+                t,
+                c,
+                Some(json!({
                 "title_id": id, "version": d["data"]["version"], "installment_number": 1,
-                "account_id": account, "amount": 10_000, "settled_on": "2026-04-12" })))
+                "account_id": account, "amount": 10_000, "settled_on": "2026-04-12" })),
+            )
             .await;
         assert_eq!(s, StatusCode::CREATED, "{st}");
         let (_, _, d) = api.call("GET", &path, t, c, None).await;
         assert_eq!(d["data"]["status"], "settled", "{d}");
         // overpay refused
         let (s, _, st) = api
-            .call("POST", "/settlements", t, c, Some(json!({
+            .call(
+                "POST",
+                "/settlements",
+                t,
+                c,
+                Some(json!({
                 "title_id": id, "version": d["data"]["version"], "installment_number": 1,
-                "account_id": account, "amount": 1, "settled_on": "2026-04-12" })))
+                "account_id": account, "amount": 1, "settled_on": "2026-04-12" })),
+            )
             .await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{st}");
 
         // receivable: partner stays required and cannot be cleared or changed
-        let (s, _, rec) = api.call("POST", "/titles", t, c, Some(qa_title("receivable", &income, Some(json!(joao)), 5_000))).await;
+        let (s, _, rec) = api
+            .call(
+                "POST",
+                "/titles",
+                t,
+                c,
+                Some(qa_title("receivable", &income, Some(json!(joao)), 5_000)),
+            )
+            .await;
         assert_eq!(s, StatusCode::CREATED, "{rec}");
         let rpath = format!("/titles/{}", rec["data"]["id"].as_str().unwrap());
-        let (s, _, r) = api.call("PATCH", &rpath, t, c, Some(json!({ "partner_id": null }))).await;
+        let (s, _, r) = api
+            .call("PATCH", &rpath, t, c, Some(json!({ "partner_id": null })))
+            .await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
         assert_eq!(r["error"]["field"], "partner_id", "{r}");
-        let (s, _, r) = api.call("PATCH", &rpath, t, c, Some(json!({ "partner_id": maria }))).await;
-        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "receivable payee change: {r}");
+        let (s, _, r) = api
+            .call("PATCH", &rpath, t, c, Some(json!({ "partner_id": maria })))
+            .await;
+        assert_eq!(
+            s,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "receivable payee change: {r}"
+        );
         // same partner re-sent on a receivable (no-op) - report behaviour
-        let (s, _, r) = api.call("PATCH", &rpath, t, c, Some(json!({ "partner_id": joao }))).await;
+        let (s, _, r) = api
+            .call("PATCH", &rpath, t, c, Some(json!({ "partner_id": joao })))
+            .await;
         println!("receivable re-send same partner -> {s} {r}");
 
         // generated payable: flip origin by SQL (a client has no way to create one) and try
-        let (_, _, g) = api.call("POST", "/titles", t, c, Some(qa_title("payable", &energy, Some(json!(joao)), 5_000))).await;
+        let (_, _, g) = api
+            .call(
+                "POST",
+                "/titles",
+                t,
+                c,
+                Some(qa_title("payable", &energy, Some(json!(joao)), 5_000)),
+            )
+            .await;
         let gid = g["data"]["id"].as_str().unwrap().to_string();
         let flipped = sqlx::query("UPDATE finance.titles SET origin = 'purchase', origin_id = gen_random_uuid() WHERE id = $1::uuid")
             .bind(&gid).execute(&api.pool).await;
-        println!("flip origin -> {:?}", flipped.as_ref().map(|r| r.rows_affected()));
+        println!(
+            "flip origin -> {:?}",
+            flipped.as_ref().map(|r| r.rows_affected())
+        );
         if flipped.is_ok() {
             let gpath = format!("/titles/{gid}");
-            for body in [json!({ "partner_id": null }), json!({ "partner_id": maria })] {
+            for body in [
+                json!({ "partner_id": null }),
+                json!({ "partner_id": maria }),
+            ] {
                 let (s, _, r) = api.call("PATCH", &gpath, t, c, Some(body.clone())).await;
                 assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "generated {body}: {r}");
                 assert_eq!(r["error"]["field"], "partner_id", "{r}");
             }
             // DB guard
-            let e = sqlx::query("UPDATE finance.titles SET partner_id = NULL WHERE id = $1::uuid").bind(&gid).execute(&api.pool).await;
+            let e = sqlx::query("UPDATE finance.titles SET partner_id = NULL WHERE id = $1::uuid")
+                .bind(&gid)
+                .execute(&api.pool)
+                .await;
             assert!(e.is_err(), "DB must refuse partner-less generated payable");
         }
         // DB guard: receivable w/o partner, via SQL
         let e = sqlx::query("UPDATE finance.titles SET partner_id = NULL WHERE id = $1::uuid")
-            .bind(rec["data"]["id"].as_str().unwrap()).execute(&api.pool).await;
+            .bind(rec["data"]["id"].as_str().unwrap())
+            .execute(&api.pool)
+            .await;
         assert!(e.is_err(), "DB must refuse partner-less receivable");
     }
 
@@ -8183,16 +8472,48 @@ mod tests {
         let t = Some(token.as_str());
         let energy = qa_category(&api, &token, &company, "Energia").await;
         let joao = qa_partner(&api, &token, &company, "Joao QA", "529.982.247-25").await;
-        let (_, _, a) = api.call("POST", "/titles", t, c, Some(qa_title("payable", &energy, None, 10_000))).await;
+        let (_, _, a) = api
+            .call(
+                "POST",
+                "/titles",
+                t,
+                c,
+                Some(qa_title("payable", &energy, None, 10_000)),
+            )
+            .await;
         let id = a["data"]["id"].as_str().unwrap().to_string();
-        let (s, _, r) = api.call("PATCH", &format!("/titles/{id}"), t, c, Some(json!({ "partner_id": joao }))).await;
+        let (s, _, r) = api
+            .call(
+                "PATCH",
+                &format!("/titles/{id}"),
+                t,
+                c,
+                Some(json!({ "partner_id": joao })),
+            )
+            .await;
         assert_eq!(s, StatusCode::OK, "{r}");
-        let (s, _, r) = api.call("PATCH", &format!("/titles/{id}"), t, c, Some(json!({ "partner_id": null }))).await;
+        let (s, _, r) = api
+            .call(
+                "PATCH",
+                &format!("/titles/{id}"),
+                t,
+                c,
+                Some(json!({ "partner_id": null })),
+            )
+            .await;
         assert_eq!(s, StatusCode::OK, "{r}");
 
         // audit
         api.dispatcher.deliver_pending().await;
-        let (s, _, recs) = api.call("GET", &format!("/change-records?entity_id={id}&per_page=100"), t, c, None).await;
+        let (s, _, recs) = api
+            .call(
+                "GET",
+                &format!("/change-records?entity_id={id}&per_page=100"),
+                t,
+                c,
+                None,
+            )
+            .await;
         assert_eq!(s, StatusCode::OK, "{recs}");
         println!("change records: {}", recs);
         assert!(recs["meta"]["total"].as_i64().unwrap() >= 3, "{recs}");
@@ -8213,7 +8534,9 @@ mod tests {
                     csv.push_str(&String::from_utf8_lossy(entry.bytes()));
                 }
             }
-            if !batch.has_more { break; }
+            if !batch.has_more {
+                break;
+            }
             page += 1;
         }
         println!("titulos.csv:\n{csv}");
@@ -8221,25 +8544,71 @@ mod tests {
         assert!(!csv.contains("Sem favorecido"));
 
         // isolation: second company
-        let (s, _, b) = api.call("POST", "/companies", t, None, Some(json!({
-            "name": "Outra Empresa", "document": "11.444.777/0001-61", "kind": "grain_merchant" }))).await;
+        let (s, _, b) = api
+            .call(
+                "POST",
+                "/companies",
+                t,
+                None,
+                Some(json!({
+            "name": "Outra Empresa", "document": "11.444.777/0001-61", "kind": "grain_merchant" })),
+            )
+            .await;
         assert_eq!(s, StatusCode::CREATED, "{b}");
         let other = b["data"]["id"].as_str().unwrap().to_string();
         let o = Some(other.as_str());
         let (s, _, r) = api.call("GET", &format!("/titles/{id}"), t, o, None).await;
         assert_eq!(s, StatusCode::NOT_FOUND, "{r}");
-        let (s, _, r) = api.call("PATCH", &format!("/titles/{id}"), t, o, Some(json!({ "partner_id": joao }))).await;
-        assert!(s == StatusCode::NOT_FOUND || s == StatusCode::UNPROCESSABLE_ENTITY, "{s} {r}");
+        let (s, _, r) = api
+            .call(
+                "PATCH",
+                &format!("/titles/{id}"),
+                t,
+                o,
+                Some(json!({ "partner_id": joao })),
+            )
+            .await;
+        assert!(
+            s == StatusCode::NOT_FOUND || s == StatusCode::UNPROCESSABLE_ENTITY,
+            "{s} {r}"
+        );
         let (_, _, l) = api.call("GET", "/titles?per_page=100", t, o, None).await;
         assert_eq!(l["meta"]["total"], 0, "{l}");
-        let (_, _, recs_o) = api.call("GET", &format!("/change-records?entity_id={id}"), t, o, None).await;
+        let (_, _, recs_o) = api
+            .call(
+                "GET",
+                &format!("/change-records?entity_id={id}"),
+                t,
+                o,
+                None,
+            )
+            .await;
         assert_eq!(recs_o["meta"]["total"], 0, "{recs_o}");
         // payee from company A used in company B is refused
         let energy_b = qa_category(&api, &token, &other, "Energia").await;
-        let (s, _, r) = api.call("POST", "/titles", t, o, Some(qa_title("payable", &energy_b, Some(json!(joao)), 100))).await;
-        assert!(s == StatusCode::UNPROCESSABLE_ENTITY || s == StatusCode::NOT_FOUND, "{s} {r}");
+        let (s, _, r) = api
+            .call(
+                "POST",
+                "/titles",
+                t,
+                o,
+                Some(qa_title("payable", &energy_b, Some(json!(joao)), 100)),
+            )
+            .await;
+        assert!(
+            s == StatusCode::UNPROCESSABLE_ENTITY || s == StatusCode::NOT_FOUND,
+            "{s} {r}"
+        );
         // B can create its own payee-less payable; A unaffected
-        let (s, _, r) = api.call("POST", "/titles", t, o, Some(qa_title("payable", &energy_b, None, 100))).await;
+        let (s, _, r) = api
+            .call(
+                "POST",
+                "/titles",
+                t,
+                o,
+                Some(qa_title("payable", &energy_b, None, 100)),
+            )
+            .await;
         assert_eq!(s, StatusCode::CREATED, "{r}");
         let (_, _, l) = api.call("GET", "/titles?per_page=100", t, c, None).await;
         assert_eq!(l["meta"]["total"], 1, "{l}");
@@ -8247,12 +8616,25 @@ mod tests {
 
     #[sqlx::test]
     async fn qa73_assistant_reads_and_previews(pool: PgPool) {
-        let Connected { api, session, company, access } = connect_assistant_with(pool, "partners_titles").await;
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "partners_titles").await;
         let c = Some(company.as_str());
         let s_ = Some(session.as_str());
         let energy = qa_category(&api, &session, &company, "Energia").await;
         let joao = qa_partner(&api, &session, &company, "Joao QA", "529.982.247-25").await;
-        let (st, _, a) = api.call("POST", "/titles", s_, c, Some(qa_title("payable", &energy, None, 10_000))).await;
+        let (st, _, a) = api
+            .call(
+                "POST",
+                "/titles",
+                s_,
+                c,
+                Some(qa_title("payable", &energy, None, 10_000)),
+            )
+            .await;
         assert_eq!(st, StatusCode::CREATED, "{a}");
         let id = a["data"]["id"].as_str().unwrap().to_string();
         // assistant read path (raw API shape the MCP privacy layer labels)
@@ -8263,18 +8645,51 @@ mod tests {
         // assistant preview + confirmed create without payee, then set, then clear
         let payload = qa_title("payable", &energy, None, 7_000);
         let (st, b) = confirmed_send(&api, &access, "POST", "/titles", payload).await;
-        assert_eq!(st, StatusCode::CREATED, "assistant create without payee: {b}");
-        let (st, b) = confirmed_send(&api, &access, "PATCH", &format!("/titles/{id}"), json!({ "partner_id": joao })).await;
+        assert_eq!(
+            st,
+            StatusCode::CREATED,
+            "assistant create without payee: {b}"
+        );
+        let (st, b) = confirmed_send(
+            &api,
+            &access,
+            "PATCH",
+            &format!("/titles/{id}"),
+            json!({ "partner_id": joao }),
+        )
+        .await;
         assert_eq!(st, StatusCode::OK, "assistant set payee: {b}");
-        let (st, b) = confirmed_send(&api, &access, "PATCH", &format!("/titles/{id}"), json!({ "partner_id": null })).await;
+        let (st, b) = confirmed_send(
+            &api,
+            &access,
+            "PATCH",
+            &format!("/titles/{id}"),
+            json!({ "partner_id": null }),
+        )
+        .await;
         assert_eq!(st, StatusCode::OK, "assistant clear payee: {b}");
         // receivable without payee through assistant
         let income = qa_category(&api, &session, &company, "Outras receitas").await;
-        let (st, b) = confirmed_send(&api, &access, "POST", "/titles", qa_title("receivable", &income, None, 100)).await;
+        let (st, b) = confirmed_send(
+            &api,
+            &access,
+            "POST",
+            "/titles",
+            qa_title("receivable", &income, None, 100),
+        )
+        .await;
         assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
         // audit record carries the assistant path and partner null
         api.dispatcher.deliver_pending().await;
-        let (st, _, recs) = api.call("GET", &format!("/change-records?entity_id={id}&per_page=100"), s_, c, None).await;
+        let (st, _, recs) = api
+            .call(
+                "GET",
+                &format!("/change-records?entity_id={id}&per_page=100"),
+                s_,
+                c,
+                None,
+            )
+            .await;
         assert_eq!(st, StatusCode::OK);
         println!("assistant change records: {recs}");
     }
@@ -8288,10 +8703,30 @@ mod tests {
         let t = Some(token.as_str());
         let energy = qa_category(&api, &token, &company, "Energia").await;
         let joao = qa_partner(&api, &token, &company, "Joao QA", "529.982.247-25").await;
-        let (_, _, a) = api.call("POST", "/titles", t, c, Some(qa_title("payable", &energy, Some(json!(joao)), 100))).await;
-        let (_, _, b) = api.call("POST", "/titles", t, c, Some(qa_title("payable", &energy, None, 100))).await;
-        let down = include_str!("../../crates/finance/migrations/20261105090000_allow_payables_without_payee.down.sql");
-        let up = include_str!("../../crates/finance/migrations/20261105090000_allow_payables_without_payee.up.sql");
+        let (_, _, a) = api
+            .call(
+                "POST",
+                "/titles",
+                t,
+                c,
+                Some(qa_title("payable", &energy, Some(json!(joao)), 100)),
+            )
+            .await;
+        let (_, _, b) = api
+            .call(
+                "POST",
+                "/titles",
+                t,
+                c,
+                Some(qa_title("payable", &energy, None, 100)),
+            )
+            .await;
+        let down = include_str!(
+            "../../crates/finance/migrations/20261105090000_allow_payables_without_payee.down.sql"
+        );
+        let up = include_str!(
+            "../../crates/finance/migrations/20261105090000_allow_payables_without_payee.up.sql"
+        );
         // down refuses while a payee-less title exists
         let r = sqlx::raw_sql(down).execute(&api.pool).await;
         let err = r.expect_err("down must refuse").to_string();
@@ -8303,20 +8738,44 @@ mod tests {
         assert_eq!(nullable, "YES");
         // give the payee-less title a payee (existing rows untouched elsewhere) then down works
         let bid = b["data"]["id"].as_str().unwrap();
-        sqlx::query("UPDATE finance.titles SET partner_id = $1::uuid WHERE id = $2::uuid").bind(&joao).bind(bid).execute(&api.pool).await.unwrap();
+        sqlx::query("UPDATE finance.titles SET partner_id = $1::uuid WHERE id = $2::uuid")
+            .bind(&joao)
+            .bind(bid)
+            .execute(&api.pool)
+            .await
+            .unwrap();
         sqlx::raw_sql(down).execute(&api.pool).await.unwrap();
         let nullable: String = sqlx::query_scalar("SELECT is_nullable FROM information_schema.columns WHERE table_schema='finance' AND table_name='titles' AND column_name='partner_id'")
             .fetch_one(&api.pool).await.unwrap();
         assert_eq!(nullable, "NO");
-        let checks: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_constraint WHERE conname='titles_partner_check'").fetch_one(&api.pool).await.unwrap();
+        let checks: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_constraint WHERE conname='titles_partner_check'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
         assert_eq!(checks, 0);
         // existing rows untouched
-        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.titles WHERE id = $1::uuid AND partner_id = $2::uuid")
-            .bind(a["data"]["id"].as_str().unwrap()).bind(&joao).fetch_one(&api.pool).await.unwrap();
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.titles WHERE id = $1::uuid AND partner_id = $2::uuid",
+        )
+        .bind(a["data"]["id"].as_str().unwrap())
+        .bind(&joao)
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
         assert_eq!(n, 1);
         // up again
         sqlx::raw_sql(up).execute(&api.pool).await.unwrap();
-        let (s, _, r) = api.call("POST", "/titles", t, c, Some(qa_title("payable", &energy, None, 100))).await;
+        let (s, _, r) = api
+            .call(
+                "POST",
+                "/titles",
+                t,
+                c,
+                Some(qa_title("payable", &energy, None, 100)),
+            )
+            .await;
         assert_eq!(s, StatusCode::CREATED, "{r}");
     }
 }

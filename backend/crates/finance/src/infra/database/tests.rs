@@ -7374,12 +7374,27 @@ mod barter {
             .unwrap();
         assert_eq!(row.split(';').nth(2), Some(""));
 
-        let receivable_without_partner =
+        let violation = |result: Result<_, sqlx::Error>| {
+            let error = result.unwrap_err();
+            let database = error.as_database_error().unwrap();
+            assert_eq!(database.code().as_deref(), Some("23514"));
+            assert_eq!(database.constraint(), Some("titles_partner_check"));
+        };
+        violation(
             sqlx::query("UPDATE finance.titles SET kind = 'receivable' WHERE id = $1")
                 .bind(bare.id())
                 .execute(&pool)
-                .await;
-        assert!(receivable_without_partner.is_err());
+                .await,
+        );
+        violation(
+            sqlx::query(
+                "UPDATE finance.titles SET origin = 'purchase', origin_id = $2 WHERE id = $1",
+            )
+            .bind(bare.id())
+            .bind(Uuid::now_v7())
+            .execute(&pool)
+            .await,
+        );
     }
 
     #[sqlx::test(migrations = false)]

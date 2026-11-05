@@ -361,11 +361,12 @@ impl Title {
                 message: "O parceiro desta conta não pode ser alterado.".to_string(),
             });
         }
-        if partner_id.is_none() && self.has_settlements() {
+        if self.partner_id.is_some() && self.has_settlements() {
             return Err(DomainError::Invalid {
                 field: "partner_id",
-                message: "Esta conta já tem baixas: o favorecido não pode ser removido."
-                    .to_string(),
+                message:
+                    "Esta conta já tem baixas: o favorecido não pode ser alterado ou removido."
+                        .to_string(),
             });
         }
         self.partner_id = partner_id;
@@ -929,6 +930,13 @@ mod tests {
         title.settle(1, 1).unwrap();
         assert!(matches!(
             title.set_payee(None),
+            Err(DomainError::Invalid {
+                field: "partner_id",
+                ..
+            })
+        ));
+        assert!(matches!(
+            title.set_payee(Some(Uuid::now_v7())),
             Err(DomainError::Invalid {
                 field: "partner_id",
                 ..
