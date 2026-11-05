@@ -20,6 +20,14 @@
 - payroll flags for the frontend;
 - indicator and filter names aligned with the design (Decision 3, API);
 - the user's stock invariant: documents never move stock (Decision 6).
+
+**Amendment 3 (2026-11-05):** applies the Database Architect's review of 6be57436 (`inbox/reports/dba-review-adr-0016.md`, approved with conditions):
+- H1 visible vs counting links;
+- H2 purge-job locking and ordering;
+- M1–M7 as design rules;
+- L1–L11 adopted.
+
+The binding text is the section [Amendment 3: database rules](#amendment-3-database-rules), and the statements it replaces are corrected in place. The DBA re-checks H1, H2 and M1–M7 at the S1, S2 and S6 gates.
 **Spec:** [document-attachments](../product/features/document-attachments.md) (PO, `build/po-payment-receipts` @ 0cd9cbc0), from the user's brief `inbox/specs/user-attachments-spec-2026-11-05.md`.
 **User decisions:** [decisions](../delivery/decisions.md), 2026-11-05 "document attachments Q-1..Q-6".
 **Related:** [finance contract attachments](../../backend/crates/finance/docs/contract-attachments.md) (#68 slice 6, the pattern reused here), [kernel file storage](../../backend/crates/shared_kernel/docs/file-storage.md), [titles and settlements](../../backend/crates/finance/docs/titles-and-settlements.md), [company-data-export](../product/features/company-data-export.md), [invoice-import](../product/features/invoice-import.md) (`build/po-invoice-import` @ c0cc6887), ADR 0001/0004/0005 (assistant), ADR 0003 (offsets), ADR 0015 (scheduled salary), payroll ADR in progress (`build/arch-payroll`).
@@ -87,9 +95,10 @@ All tables follow these rules:
 | created_at | TIMESTAMPTZ NOT NULL | |
 | purged_at | TIMESTAMPTZ NULL | set when the files are physically purged; the row is kept as a tombstone, its satellite deleted |
 
-- `UNIQUE (id, doc_type)` is the target of the composite FKs below.
+- `UNIQUE (id, company_id, doc_type)` is the target of the composite FKs below (Amendment 3, M3: every child FK includes `company_id`).
+- `version BIGINT NOT NULL DEFAULT 0` (optimistic lock, bumped on field edits and replaces) and `updated_at TIMESTAMPTZ NOT NULL` (Amendment 3, L9).
 - Index `(company_id, created_at DESC, id DESC)`.
-- "Removed from the UI" is **derived**, not stored: a document with no live link (Decision 4) is hidden.
+- "Removed from the UI" is **derived**, not stored: a document with no **visible** link (Amendment 3, H1) is hidden.
 
 ### `finance.document_versions`: one row per stored file (replace keeps prior versions)
 
@@ -111,7 +120,11 @@ All tables follow these rules:
 
 - `UNIQUE (document_id) WHERE superseded_at IS NULL`, so a document has exactly one current version.
 - Index `(company_id, sha256) WHERE superseded_at IS NULL AND purged_at IS NULL`, for the duplicate warning.
-- Search on `original_name`: `GET /documents?q=` matches it case- and accent-insensitively with an escaped `ILIKE` (`%`, `_` and `\` escaped), always under `company_id`. pg_trgm is not used anywhere in the repository today; the Database Architect decides whether to add the extension with a GIN index on `lower(original_name)`, or to rely on the `(company_id, created_at)` index, since a company holds about 10⁴ documents.
+- Search on `original_name` (Amendment 3, L1, following party's `partners.normalized_name` pattern):
+  - `document_versions.original_name_search TEXT NULL` is computed by the app, never by SQL. It uses the kernel normalizer, which is party's `NormalizedName` rule (NFD, lowercase, combining marks removed, alphanumerics and spaces kept, spaces collapsed), moved to `shared_kernel::text::normalize_for_search` with party delegating to it unchanged. Before normalizing, `.`, `_` and `-` become spaces, so "nota_123.pdf" is found by "nota 123".
+  - `CHECK ((original_name IS NULL) = (original_name_search IS NULL))`.
+  - `GET /documents?q=` normalizes `q` the same way and matches `original_name_search LIKE '%' || $q || '%'`. No escaping is needed, because the normalized text has no `%` or `_`. The match is case- and accent-insensitive, with no extension.
+  - The search covers **current versions only**. It has no index: about 10⁴ current versions per company are reached through `documents (company_id, created_at)`.
 - The same `finance/<company_id>/` folder as contract attachments, so the existing company purge `delete_prefix` already covers it.
 
 ### `finance.document_links`: the many-to-many junction
@@ -176,8 +189,11 @@ Field rules (domain):
 ### Fiscal-note projection (read model fed by events, see Decision 6)
 
 `finance.fiscal_notes`:
-- Columns: `invoice_id PK`, `company_id`, `access_key`, `direction ('issued','received')`, `status ('active','inactive')`, `operation ('sale','purchase','freight','input_purchase') NULL`, `operation_id UUID NULL`, `title_id UUID NULL` (reserved for invoice-import linking a note directly to a manual title), `source_version BIGINT` (for idempotent upserts), `updated_at`.
-- Index `(company_id, operation, operation_id) WHERE status = 'active'`, `(company_id, title_id) WHERE status = 'active' AND title_id IS NOT NULL`, and `UNIQUE (company_id, access_key) WHERE status = 'active'`.
+- Columns: `invoice_id PK`, `company_id`, `access_key` (**nullable**: issued notes have no key before authorization), `direction ('issued','received')`, `status ('active','inactive')`, `operation ('sale','purchase','freight','input_purchase') NULL`, `operation_id UUID NULL`, `title_id UUID NULL` (reserved for invoice-import linking a note directly to a manual title), `source_version BIGINT NOT NULL` (from fiscal's new `invoices.version`, Amendment 3, M5), `updated_at`.
+- Indexes:
+  - `(company_id, operation, operation_id) WHERE status = 'active'`;
+  - `(company_id, title_id) WHERE status = 'active' AND title_id IS NOT NULL`;
+  - a plain partial `(company_id, access_key) WHERE status = 'active' AND access_key IS NOT NULL`, **not unique**. A projection must not enforce the source's invariant, because events of two invoices can arrive out of order.
 - This is a replicated fact (the boundary-legal way to read another module's data in SQL), not a stored flag.
 
 ## Decision 3: derived indicators (queries, never columns)
@@ -188,7 +204,13 @@ These definitions use the following terms:
     - `offset: { id, contract_id, contract_number, sale_id }` from `finance.offsets`;
     - the sale's notes from `finance.fiscal_notes` (`operation = 'sale' AND operation_id = offset.sale_id`, active).
   - The screen labels it "Compensado na troca" and links to the contract and the note.
-- A **live link** is one with `unlinked_at IS NULL`, whose document has `purged_at IS NULL` and whose target is not removed.
+- **Amendment 3 (H1) replaces the single "live link" with two predicates.**
+  - **Visible link:** `unlinked_at IS NULL`, the document has `purged_at IS NULL`, and the title (direct, or the settlement's title) has `deleted_at IS NULL`. A **reversed settlement stays visible**: its receipt is shown as "baixa estornada" and is never hidden, purged, moved to retention or declassified by the reversal.
+    - This predicate drives the UI, "last link", retention and purge eligibility, and the 10-per-target limit.
+    - The 10 count uses visible links. Which target counts is the PO's call; this is the default.
+  - **Counting link:** a visible link whose settlement is active (`deleted_at IS NULL AND kind = 'payment'`), or a visible title link.
+    - This predicate drives `sem_comprovante`, `divergencia`, `sem_nota_fiscal` and the `receipt`, `invoice` and `mismatch` filters.
+  - Below, "live link" means a **counting link** in the indicator rows, and a **visible link** everywhere else.
 - The **effective amount** of a settlement is `amount + interest - discount` (user Q-2; `interest` already holds "juros e multa").
 
 | Indicator | Definition (per title unless stated) |
@@ -201,12 +223,20 @@ These definitions use the following terms:
 
 How the indicators are computed and kept fast:
 
-- **One SQL definition.** The indicators live as views in schema `finance`: `finance.document_live_links`, `finance.payment_proof_balances (document_id, company_id, linked_effective_total, active_settlements)` and `finance.title_document_flags (title_id, company_id, sem_comprovante, sem_nota_fiscal, com_divergencia)`. They are plain views, never materialized. Both the list filter and the responses read them, so the two cannot drift. This follows the `signed` EXISTS filter precedent in `contract_repository.rs`.
+- **One SQL definition.** The indicators live as views in schema `finance`.
+  - **Since Amendment 3 (M4) they are set-shaped:**
+    - `finance.document_visible_links`;
+    - `finance.document_counting_links`;
+    - `finance.payment_proof_balances (company_id, document_id, linked_net_total, active_settlements)`, `GROUP BY company_id, document_id`;
+    - `finance.titles_missing_receipt (company_id, title_id)`;
+    - `finance.titles_missing_invoice (company_id, title_id)`, written as two `NOT EXISTS`, one for the operation match and one for the `title_id` match;
+    - `finance.titles_receipt_mismatch (company_id, title_id)`.
+  - The boolean-column `title_document_flags` is dropped. They are plain views, never materialized. Both the list filter and the responses read them, so the two cannot drift. This follows the `signed` EXISTS filter precedent in `contract_repository.rs`.
 - **Filters (names per Amendment 2).** `GET /titles` adds `receipt=with|without`, `invoice=with|without` and `mismatch=true`, combined with every existing filter (each is an `EXISTS`/`NOT EXISTS` on the views, correlated by `title_id`) and with the `meta.totals`.
   - `receipt=with` means the title has at least one active settlement and every active settlement has a receipt. A title with no settlement is in neither list (design open point 1, for the PO).
   - Each title in the list and in the get carries `indicators: { missing_receipt, missing_invoice, receipt_mismatch }`, `documents_count` and `documents_restricted` (see the API sketch). These are the SQL `sem_comprovante`, `sem_nota_fiscal` and `com_divergencia` above.
 - **Speed.**
-  - The partial indexes on live links by `title_id`/`settlement_id`.
+  - The partial indexes on visible links by `(title_id, doc_type)` and `(settlement_id, doc_type)`, plus the plain FK indexes (Amendment 3, M1).
   - A new `settlements (title_id) WHERE deleted_at IS NULL AND kind = 'payment'`.
   - `fiscal_notes (company_id, operation, operation_id)`.
   - A per-company volume of 10⁴–10⁵ titles keeps correlated `EXISTS` under a few ms per page.
@@ -236,7 +266,7 @@ How the indicators are computed and kept fast:
 - **Before reading the body:**
   - Permission (Decision 8).
   - The target exists in the company and is alive. A reversed settlement answers 422 `settlement_reversed`.
-  - The target has fewer than **10 live links** (`attachment_limit`, the contract's message adapted).
+  - The target has fewer than **10 visible links** (`attachment_limit`, the contract's message adapted).
 - **Media (kernel):**
   - A new `MediaType::Xml`: an optional UTF-8 BOM, optional whitespace, then `<?xml` or `<nfeProc`/`<NFe`. It is `MediaKind::Document`.
   - A finance `DOCUMENTS_POLICY` takes `Photo` (JPEG, PNG; 10 MB), `Document` PDF (20 MB) and XML (1 MB, fiscal's `MAX_XML_BYTES`).
@@ -262,11 +292,11 @@ How the indicators are computed and kept fast:
 ### Unlink (user Q-3)
 
 - `DELETE /documents/{id}/links/{link_id}` sets `unlinked_*` on that link only. It answers 200 `{ last_link: bool, outcome: "kept" | "retained" | "purged" }`, so the screen can say what happened.
-- When the **last** live link goes, the document disappears from the UI:
+- When the **last visible link** goes (an unlink, or the title being removed; never a settlement reversal), the document disappears from the UI:
   - For `outro`, its objects are purged right away: mark `purged_at` on the document and its versions, delete the satellite (none for `outro`), delete the objects after the commit, and log a failed delete at `warn` for the job to retry.
   - For every other type, it enters legal retention.
 - The same happens when a target is removed: a title `remove` or the undoing of the operation that generated it. The links stay as they are, but they are no longer live.
-- A hard title purge (owner, a manual title without settlements) deletes that title's link rows in the same transaction, audited, because an FK row cannot outlive its target.
+- A hard title purge (owner, a manual title without **active** settlements) deletes, in the same transaction and audited, the links with `title_id = $id` **and** the links to that title's reversed settlements, which `ON DELETE CASCADE` removes with it (Amendment 3, M2).
 
 ### Replace and versions (AC-28)
 
@@ -291,12 +321,16 @@ How the indicators are computed and kept fast:
 - **Retained types:** every type except `outro` (`nota_fiscal`, `boleto`, `cupom`, `comprovante`, `recibo`, `contrato`, `pedido`).
 - **Document date:** derived as `COALESCE(invoice.issued_on, boleto.due_on, proof.paid_on, cupom.issued_on, created_at::date in America/Sao_Paulo)`.
 - **Retention end:** `retain_until = document_date + RETENTION_YEARS`. It is computed by the view `finance.document_retention`, never stored.
-- **Job:** `PurgeExpiredDocumentsUseCase`, as `System`, in a daily `app` job "Expired documents" at 03:00 Brasília, under the usual advisory lock. It handles documents not purged with no live link and either `doc_type = 'outro'` or `retain_until < today`, in batches of 500:
-  1. Delete the objects and previews of every version.
-  2. Mark `purged_at`.
-  3. Delete the satellite row and set `original_name` to `NULL` on every version (personal data).
-  4. Write the audit record `finance.document.purge`.
-- **Idempotent.** A missing object is fine, and a failed delete stays for the next run.
+- **Job:** `PurgeExpiredDocumentsUseCase`, as `System`, in a daily `app` job "Expired documents" at 03:00 Brasília, under the usual advisory lock. "Today" is a parameter computed in Brasília, never `CURRENT_DATE`.
+  - **Selection:** documents not purged with no **visible** link and either `doc_type = 'outro'` or `retain_until < $today`, in **keyset** batches of 500 (`ORDER BY id`, `id > $last`). A failing document is skipped and logged, so it never starves the rest.
+  - **For each document, one transaction (Amendment 3, H2):**
+    1. `SELECT … FROM finance.documents WHERE company_id = $1 AND id = $2 AND purged_at IS NULL FOR UPDATE SKIP LOCKED`.
+    2. Re-check "no visible link" and the retention condition.
+    3. Set `purged_at` on the document and its versions, set `original_name`, `original_name_search` and `description` to `NULL`, delete the satellite, and enqueue `finance.document.purge`.
+    4. Commit.
+  - **After the commit:** delete the objects and previews of every version, then stamp `document_versions.objects_deleted_at`, a new nullable column.
+  - **Second pass of the same job:** it retries `purged_at IS NOT NULL AND objects_deleted_at IS NULL`, so a failed delete stays visible and is retried. A missing object counts as deleted.
+  - **Links against purge:** every link use case (`POST /documents`, `POST /documents/{id}/links`, the access-key reuse) takes `FOR UPDATE` on the document row and refuses `purged_at IS NOT NULL` after the lock (404). The `outro` last-unlink path follows the same order: mark it purged and commit, then delete the objects and stamp them.
 - **Company purge** deletes everything, retained documents included, only *after* the .zip holding them was generated **and downloaded**, with who and when recorded (user D-2; see Decision 10). The 5-year duty passes to the company with the delivered .zip.
 
 ## Decision 5: storage, viewing and the "signed URL" requirement
@@ -315,7 +349,7 @@ How the indicators are computed and kept fast:
     - it is used in `Content-Disposition` and the export paths.
   - The **original name** (`original_name`) is stored as visible, searchable metadata. It is shown on the screens, filtered by `q`, included in the export CSV, and read by the assistant (Decision 11). It never reaches a header, a key, an export path or a log.
   - **LGPD:** the original name is user-controlled free text and may hold a person's name or CPF ("recibo João 123.456.789-00.jpg"). It is treated as a personal field:
-    - it is marked in the audit `personal_fields`, so it is anonymized on a partner purge for the record's subjects;
+    - it is marked in the audit `personal_fields`, so its **audit copies** are anonymized on a partner purge for the record's subjects. The live finance row keeps it, as titles keep `description`, under the fiscal retention duty (Amendment 3, L7);
     - it is cleared when the version is purged (retention job, `outro` removal, company purge);
     - it is escaped as text on every screen, and the export CSV applies the formula guard.
 - **HEIC (user D-5, decided: converted on the device, keeping the capture date).**
@@ -418,7 +452,7 @@ This is one definition, agreed with the payroll Architect (`build/arch-payroll`)
     - A member without `payroll:read` therefore sees correct `missing_receipt`, `missing_invoice` and `receipt_mismatch` on a payroll title.
     - Filtering by them includes payroll titles like any other.
     - The visibility filter applies only where documents are **listed or read**: `GET /titles/{id}/documents`, `/settlements/{id}/documents`, `/documents`, `/documents/{id}`, files, previews, duplicates and xml-preview.
-  - **Restricted document.** A document is restricted when **any** of its live links targets a payroll title or a settlement of one, so one PIX paying a salary and another bill is restricted everywhere. A caller without `payroll:read` never sees a restricted document, not even under the non-payroll title it is also linked to. That title's indicators still count it.
+  - **Restricted document (Amendment 3, M7: sticky).** A document is restricted when **any link row it ever had** (`unlinked_at` ignored, reversed and removed targets included) targets a payroll title or a settlement of one. The view is `finance.restricted_documents (company_id, document_id)`. Unlink, reversal and retention never declassify it. The only way to declassify is the owner's audited `is_payroll` toggle on the category, which is retroactive by design because the rule is derived. In short, it is restricted so one PIX paying a salary and another bill is restricted everywhere. A caller without `payroll:read` never sees a restricted document, not even under the non-payroll title it is also linked to. That title's indicators still count it.
   - **What a member without Folha sees on a title touched by restricted documents:** the title itself and its settlements (as today, `title:read`/`settlement:read`, including each settlement's `net`), the three indicator booleans, and `documents_restricted: true`.
   - **What that member never sees:**
     - restricted documents in any list;
@@ -509,7 +543,7 @@ This is one definition, agreed with the payroll Architect (`build/arch-payroll`)
 
 This decision is owned by `party`, `data_export`, `notification` and `app`, in slice S6. Finance is not involved.
 
-- **State.** The purge request (`party.company_purge_requests`) gains the status `AwaitingDownload`, between `Exporting` and `Purged`, plus the columns `export_ready_at`, `downloaded_by` and `downloaded_at`. The change is additive: one `CHECK` widened and nullable columns.
+- **State.** The purge request (`party.company_purge_requests`) gains the status `AwaitingDownload`, after `Exporting` (the row is deleted at purge, and the durable outcome is in `data_export`, Amendment 3, M6), plus the columns `export_ready_at`, `downloaded_by` and `downloaded_at`. The change is additive: one `CHECK` widened and nullable columns.
   - On `CompanyExportReady` the request becomes `AwaitingDownload`.
   - On `CompanyExportDownloaded` (Amendment 1) it records who and when, and publishes `CompanyPurged`.
 - **Blocked means what a removed company already gets today, plus one route.** After the 24 h the company is already removed:
@@ -556,6 +590,123 @@ This decision is owned by `party`, `data_export`, `notification` and `app`, in s
   - **Search:** visible on the contract's attachments. A contracts-list search by attachment name is not asked for, so it is not added.
   - **Assistant:** `finance_contract_get` exposes `original_name` with the other attachment metadata.
 - **Tasks** (observation photos and videos) are unchanged. The kernel type makes adding it there a one-column change if the user asks.
+
+## Amendment 3: database rules
+
+These rules come from the Database Architect's review and bind S1, S2 and S6.
+
+**H1. Visible vs counting links.**
+- The two predicates are defined in Decision 3: visible links drive the UI, retention, purge and the limit, and counting links drive the indicators.
+- A reversed settlement's receipt stays visible ("baixa estornada"). It is never purged, never put in retention and never declassified, and it does not count.
+- Test: `a_receipt_whose_only_settlement_is_reversed_stays_listed_and_is_never_purged`. It reverses the only settlement of an `outro` receipt and of a `comprovante` on a payroll title. Both stay listed with `settlement_reversed`, the job leaves them, and the payroll one stays restricted.
+
+**H2. Purge-job locking and ordering.** As in Decision 4: lock with `SKIP LOCKED`, re-check, set `purged_at` and commit; then delete the objects and stamp `objects_deleted_at`, with a retry pass; link use cases lock the document; keyset batches.
+- Test: `a_relink_committed_during_the_purge_keeps_the_files`, using two connections.
+- Test: `a_failed_object_delete_is_retried_by_the_next_run`.
+
+**M1. FK indexes and company purge order.**
+- Plain indexes: `document_links (title_id)`, `(settlement_id)` and `(document_id, company_id, doc_type)`.
+- Hot-path partial indexes: `document_links (title_id, doc_type) WHERE unlinked_at IS NULL AND title_id IS NOT NULL` and `(settlement_id, doc_type) WHERE unlinked_at IS NULL AND settlement_id IS NOT NULL`.
+- `document_versions (document_id, number)` is covered by its UNIQUE, and the satellites by their PK.
+- The FKs to `titles` and `settlements` are `NO ACTION`, never `CASCADE`.
+- **Company purge order** in `company_data_repository.rs`: `document_idempotency`, `document_links`, the satellites, `document_versions`, `documents`, `fiscal_notes`. All of them come **before** `settlements` and `titles`, and `categories` stays last.
+  - Each is added to `CompanyFinanceCounts` and to `purges_every_record_of_the_company_and_only_of_it`.
+
+**M2. `purge_title`** deletes the links of its cascaded reversed settlements (Decision 4).
+- Test: `purging_a_title_with_a_reversed_settlement_that_has_a_receipt_unlinks_it`.
+
+**M3. Company-scoped composite FKs.**
+- `documents UNIQUE (id, company_id, doc_type)`.
+- `document_versions (document_id, company_id) → documents (id, company_id)`, through a `UNIQUE (id, company_id)` on documents.
+- Satellites `(document_id, company_id, doc_type)`.
+- Links `(document_id, company_id, doc_type)`, `(title_id, company_id) → titles (id, company_id)` and `(settlement_id, company_id) → settlements (id, company_id)`.
+- `UNIQUE (id, company_id)` on `titles` and `settlements` (Migration plan, item 4).
+- The views join `fiscal_notes` with an explicit `fn.company_id = t.company_id`, every view exposes `company_id`, and every consumer filters on it.
+- Test: `a_link_to_another_companys_title_is_refused_by_the_database`, a direct insert expecting an FK violation.
+
+**M4. Set-shaped views and the list SQL.**
+- Filters are `t.id IN (SELECT title_id FROM finance.titles_missing_receipt WHERE company_id = $1)` or `NOT IN …`, giving a hashed semi- or anti-join.
+- Each filter clause is appended **only when its parameter is set**, with `sqlx::QueryBuilder`. The `($n IS NULL OR …)` form is not used for these filters.
+- The page's indicators are computed for the ≤ 100 ids of the page (`WHERE title_id = ANY($ids)`).
+- **EXPLAIN test:**
+  - seed two companies (A: 50k titles, 100k settlements, 30k documents; B similar) and `ANALYZE`;
+  - run the real list and totals SQL through `PREPARE … EXECUTE` with bound parameters under `SET plan_cache_mode = force_generic_plan`;
+  - cover `receipt=without`, `invoice=without`, `mismatch=true` and one combination;
+  - assert no `Seq Scan` on `document_links`, `settlements`, `document_versions` or the satellites, and that the partial indexes are used;
+  - record the timings in the slice report, not as a CI assertion.
+
+**M5. Fiscal projection.**
+- **Version:** `fiscal.invoices.version` is the event's `version`. The upsert is `ON CONFLICT (invoice_id) DO UPDATE … WHERE fiscal_notes.source_version < EXCLUDED.source_version`.
+- **Status mapping:**
+  - an issued note is `active` only when `issued_invoices.status = 'authorized'`;
+  - a received note is `active` while `deleted_at IS NULL`;
+  - `processing`, `rejected`, `denied` and `canceled` are `inactive`.
+- **Operation:** for an issued note it comes from `issued_invoices.sale_id` (`operation = 'sale'`), for a received note from `invoice_operations`.
+- `access_key` is nullable, and the projection has no UNIQUE.
+- A fiscal note purge deletes the projection row, the company purge deletes the rows (M1), and the projection is not exported.
+- **Join confirmed:** `titles.origin = 'sale' AND titles.origin_id = sales.id`, and `issued_invoices.sale_id = sales.id`, so a sale receivable matches its note through `(operation 'sale', operation_id = origin_id)`.
+  - Receivables with origin `fixation` or `withdrawal` (and payables of `purchase`, `freight` or `input_purchase` without an imported note linked to that operation) show `missing_invoice` until a note is attached or linked.
+  - **Flag for the PO:** this is intended under Q-5, but a sale's fixation receivables do not inherit the sale's note.
+
+**M6. S6 durable evidence in `data_export`** (Decision 13 is corrected by this).
+- **The record of the handover lives in `data_export`,** which keeps its rows after the purge. The party columns are working state only, because the party row is deleted at purge.
+- `data_export.export_downloads (id PK, export_id FK → company_exports, company_id, user_id, downloaded_at, bytes_sent CHECK (bytes_sent > 0))`, with an index on `(export_id, downloaded_at)`.
+- `data_export.export_purge_outcomes (export_id PK, outcome CHECK IN ('downloaded','forced'), decided_by UUID NULL, decided_at, reason TEXT NULL, CHECK ((outcome = 'forced') = (reason IS NOT NULL)), CHECK (reason IS NULL OR char_length(reason) BETWEEN 10 AND 500))`.
+- **Once-only event:** `company_exports.first_downloaded_at`, set by `UPDATE … SET first_downloaded_at = $t WHERE id = $id AND first_downloaded_at IS NULL RETURNING id`. `CompanyExportDownloaded` is published only when a row comes back, in the same transaction. Party's handler stays idempotent through its inbox.
+- **Expiry:**
+  - the expiry query adds `AND first_downloaded_at IS NOT NULL`;
+  - the first download sets `expires_at = downloaded_at + 30 days`;
+  - the `UserPurged` handler skips exports with `first_downloaded_at IS NULL` that belong to a pending purge;
+  - no read of party's status is needed.
+- **Reminder clock:** `company_exports.reminder_clock_from TIMESTAMPTZ NOT NULL` (set at ready, reset by `extend`), and `export_reminders` with PK `(export_id, cycle, milestone)`, which stays append-only.
+  - Catch-up sends only the latest due milestone and records the skipped ones as `skipped`.
+- **Party changes:**
+  - The status CHECK is recreated (DROP plus ADD) with `awaiting_download`.
+  - `company_purge_requests_purge_at_check` lists `awaiting_download` with `purge_at IS NOT NULL`.
+  - The partial unique index `company_purge_requests_active_key` is **recreated** to include `awaiting_download`, with the DO-block proof of the production-data rule.
+  - New CHECKs: `(downloaded_by IS NULL OR downloaded_at IS NOT NULL)` and `(forced_by_operator_at IS NULL) = (forced_reason IS NULL)`.
+  - There is no "Purged" status: the row is deleted at purge, and the outcome survives in `export_purge_outcomes`.
+
+**M7. Sticky restriction** over every link row ever made (Decision 9).
+- Index support: `document_links (document_id, company_id, doc_type)`, plus the title and category PKs.
+- Test: `unlinking_the_payroll_link_keeps_the_document_restricted`.
+
+**Lows (adopted):**
+- **L1.** Search through the stored, app-normalized `original_name_search`, over current versions only (Decision 2).
+- **L2.** `document_versions` CHECKs:
+  - `captured_at IS NULL OR media = 'photo'`;
+  - `captured_at IS NULL OR captured_at >= '2000-01-01'`, with "not in the future" checked in the domain;
+  - `purged_at IS NULL OR (original_name IS NULL AND original_name_search IS NULL)`;
+  - `(superseded_by IS NULL) = (superseded_at IS NULL)`, with a self-FK `superseded_by → document_versions (id)`;
+  - `number > 0`;
+  - `documents.description`, if kept: ≤ 200 characters, and `NULL` when purged.
+- **L3.** Boleto: the domain stays the single writer, with no generated columns (decoding the factor after the 2025 reset is not IMMUTABLE).
+  - `CHECK (source <> 'digitable_line' OR digitable_line IS NOT NULL)`;
+  - `digitable_line ~ '^[0-9]{47}$' OR digitable_line ~ '^8[0-9]{47}$'`;
+  - `amount IS NULL OR amount >= 0`, where "valor livre" is stored as `NULL`.
+- **L4.**
+  - `transaction_id` is stored upper-cased.
+  - `*_document` is stored in the kernel `Document`'s canonical form.
+  - A unique violation on `document_invoices (company_id, access_key)`, for example from a `PATCH`, maps to the domain answer ("link existing" or `restricted_note`), never a 500.
+  - Money caps stay in the domain.
+- **L5.** Retention:
+  - the date fallback is `(created_at AT TIME ZONE 'America/Sao_Paulo')::date`;
+  - `retain_until = (document_date + make_interval(years => $years))::date`, where 29 Feb rolls to 28 Feb;
+  - "today" is a Brasília parameter;
+  - **floor** `GREATEST(retain_until, last_unlinked_at::date + 30)`, so a date edited back and then unlinked is not purged the same night. `last_unlinked_at` is the max `unlinked_at` of its links. The PO and the accountant are informed.
+- **L6.** A `comprovante` or `recibo` on an offset settlement is refused: 422 `offset_has_no_payment`, "Compensação na troca não tem pagamento; o comprovante é o próprio contrato ou a nota.". `outro` is allowed and never counts.
+- **L7.** Partner purge: only the **audit** copies are anonymized (Decision 5 wording corrected). The company purge deletes the live data.
+- **L8.** Migration ordering and the `CONCURRENTLY` note (Migration plan).
+  - The down migration also refuses when any `categories.is_payroll = true`.
+  - Optional `CHECK (NOT is_payroll OR kind = 'expense')`, adopted.
+- **L9.** `documents.version` and `updated_at` added (Decision 2).
+- **L10.** `document_idempotency`:
+  - `request_hash ~ '^[0-9a-f]{64}$'`, and `document_id` and `version_id` NOT NULL;
+  - an index on `(created_at)` for the 24 h sweep;
+  - no FK to documents, and it goes first in the company purge;
+  - it is inserted **first** in the save transaction, right after the title locks, so a concurrent loser fails fast on the PK and reads the winner's result in a new transaction;
+  - a replay after 24 h is caught by the same-bytes rule.
+- **L11.** `contract_attachments.original_name`: the additive column's CHECK validates trivially. It is set to `NULL` when the attachment is removed, because its file is deleted at once. `documents.description` gets the same personal-field and purge treatment as `original_name`.
 
 ## API sketch (for parallel frontend work with MSW; Amendment 2)
 
@@ -659,7 +810,9 @@ Everything is additive and runs in one finance migration: `SET LOCAL lock_timeou
 
 1. `CREATE TABLE` `documents`, `document_versions`, `document_links`, the four satellites and `fiscal_notes`, plus `CREATE VIEW` for the derived views.
 2. `ALTER TABLE finance.categories ADD COLUMN is_payroll BOOLEAN NOT NULL DEFAULT false` (metadata only).
-3. `CREATE INDEX settlements_active_payment_idx ON finance.settlements (title_id) WHERE deleted_at IS NULL AND kind = 'payment'`. The table is small today; a plain create within the lock timeout is fine. `CONCURRENTLY` cannot run inside sqlx's migration transaction, and the Database Architect confirms the expected size.
+3. `CREATE INDEX settlements_active_payment_idx ON finance.settlements (title_id) WHERE deleted_at IS NULL AND kind = 'payment'`. `settlements` is not on the large-tables list, so a plain `CREATE INDEX` within `lock_timeout = '5s'` is right. Otherwise the house pattern would be a separate `-- no-transaction` migration with `CONCURRENTLY` (production-data.md) (Amendment 3, L8).
+4. Amendment 3 additions: `UNIQUE (id, company_id)` on `finance.titles` and `finance.settlements` (M3). They are supersets of the PK, cannot reject an existing row, and need no proof beyond that note. Also the plain FK indexes and the CHECKs of the rules section. The migration's timestamp sorts after `20261105120000_add_employee_payment_origin` and is picked when S1 is rebased onto the integrated branch (L8).
+5. **Fiscal (additive, its own crate):** `fiscal.invoices ADD COLUMN version BIGINT NOT NULL DEFAULT 0`, bumped on every change that publishes `FiscalNoteChanged` (M5). It belongs to slice S0.
 
 Down migration: it refuses with an exception if any document exists (as `allow_payables_without_payee.down.sql`), then drops the views, the tables, the index and the column.
 
