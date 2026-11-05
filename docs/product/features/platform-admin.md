@@ -184,12 +184,22 @@ Rules will move to `party` (admins, directory), `auth` (second factor), `audit` 
 - **AC-7** The directory shows no partners, products, stock, tickets, money, notes, certificates, settings, or a company's audit records.
 - **AC-8** Every admin request is a `RequestHandled` with actor `Admin` (a new `ActorKind`); the directory's `search` is recorded as `[anonymized]`.
 - **AC-9** Given the last database copy in R2 is from 03:01 today, when the admin opens "Backups", then "Banco de dados" shows "Último backup: hoje, 03:01", its size, the number of copies kept, and the destination as bucket and prefix, never the keys.
-- **AC-10** Given the last copy of either backup is older than 26 hours, then the panel shows it as "Atrasado" and the admins receive once that day, by e-mail and WhatsApp, "O backup de <banco de dados|arquivos> está atrasado desde <data>. Confira o serviço no EasyPanel."
+- **AC-10** Given the last copy of either backup is older than 26 hours, then the panel shows it as "Atrasado" and the admins receive once that day, by e-mail and WhatsApp, the texts of the table below (PO decision 2026-11-05, proposal pending the user's veto: wording only).
+
+  | Case | E-mail subject | Message |
+  |---|---|---|
+  | Late, with a last success | "Backup de <banco de dados\|arquivos> atrasado" | "O backup de <banco de dados\|arquivos> está atrasado: a última cópia é de <data>. Confira o serviço no EasyPanel." |
+  | Late, no success ever seen | "Backup de <banco de dados\|arquivos> atrasado" | "O backup de <banco de dados\|arquivos> está atrasado. Confira o serviço no EasyPanel." |
+  | Destination unreachable (AC-11) | "Não foi possível consultar o backup de <banco de dados\|arquivos>" | "Não foi possível consultar o destino do backup de <banco de dados\|arquivos>. Confira o serviço no EasyPanel." |
+
+  `<data>` is the date of the last successful copy (dd/mm/aaaa, Brasília time), not the moment it became late: it tells the admin how old the newest copy is. This replaces the earlier wording "atrasado desde <data>", which suggested the date the delay began.
 - **AC-11** Given the read-only token can't list the bucket, then the panel shows "Não foi possível consultar o destino do backup." and the late alert is sent as if late.
 - **AC-12** Given an admin records a restore test (what was tested, "Banco de dados" or "Arquivos", required; date; result "Funcionou" or "Falhou"; notes up to 1,000 characters), then it appears in the panel's history with what was tested and who recorded it, and a change record with actor `Admin` exists; a record without what was tested gets 422 `invalid`. With no successful test of a given backup in 90 days, the panel shows "Faça um teste de restauração." on that backup ("Banco de dados" and "Arquivos" each have their own reminder; a test of one does not clear the other's).
+  Restore-test form rules (PO decision 2026-11-05): the tested date cannot be before 01/01/2026; otherwise 422 `invalid` on `tested_on` with "A data não pode ser antes de 01/01/2026.".
 - **AC-13** The panel shows the console command for a manual backup and no button that runs, restores, or changes a backup; no backup credential or passphrase is readable through any route.
 - **AC-14** Given a member in any company, when they open the user menu, then "Falar com o suporte" opens the platform's WhatsApp and e-mail (set by the operator in env) (D7). Given a person on the sign-in (`/entrar`) or code-confirmation (`/confirmar`) screen, then the same support contact is visible there too, without signing in (D11).
 - **AC-28** Given an active admin, when they open the user menu, then it shows "Área administrativa" leading to `/admin`; given any other user, then the link is not shown (D8; the 404 of AC-1 still applies to a direct visit).
+- **AC-29** (proposal, slice 1 follow-up; backlog item to add) Given an admin who is later purged (`UserPurged`), then the notes of the restore tests they recorded are cleared and the recorder shown as "Administrador removido", keeping date, what was tested and result, so the history and the 90-day reminder still work. Until this is built, the notes of a purged admin stay in `platform.restore_tests` (only the audit copy is anonymized); the retention is the life of the platform's own records and the notes must not hold personal data (the form says so). Source: security review L-5 on B4. Needs the user's confirmation of the rule and a database architect check.
 
 ### Slice 2: support requests
 
