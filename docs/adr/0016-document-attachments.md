@@ -1,0 +1,471 @@
+# ADR 0016: Document attachments on payables, receivables and settlements (`finance` documents)
+
+**Status:** Proposed (2026-11-05), not built. Waiting for the user's approval of the schema and migration plan. The Database Architect reviews the schema next.
+**Spec:** [document-attachments](../product/features/document-attachments.md) (PO, `build/po-payment-receipts` @ 0cd9cbc0), from the user's brief `inbox/specs/user-attachments-spec-2026-11-05.md`.
+**User decisions:** [decisions](../delivery/decisions.md), 2026-11-05 "document attachments Q-1..Q-6".
+**Related:** [finance contract attachments](../../backend/crates/finance/docs/contract-attachments.md) (#68 slice 6, the pattern reused here), [kernel file storage](../../backend/crates/shared_kernel/docs/file-storage.md), [titles and settlements](../../backend/crates/finance/docs/titles-and-settlements.md), [company-data-export](../product/features/company-data-export.md), [invoice-import](../product/features/invoice-import.md) (`build/po-invoice-import` @ c0cc6887), ADR 0001/0004/0005 (assistant), ADR 0003 (offsets), ADR 0015 (scheduled salary), payroll ADR in progress (`build/arch-payroll`).
+**Exploration report:** `inbox/reports/arch-attachments-exploration.md`, outside the repository.
+
+## Context
+
+The user wants typed, structured documents attached to finance titles (contas a pagar/receber) and to settlements (baixas). The documents must support derived indicators and list filters. This ADR uses these finance terms: a title is an account, a settlement is a baixa, and a settlement is "removed" when it is reversed (estorno).
+
+What exists today, which this design keeps and reuses:
+
+- **Titles, installments and settlements.**
+  - The tables are `finance.titles`, `finance.installments` and `finance.settlements`.
+  - A reversal sets `settlements.deleted_at` and also removes the settlement's transaction. No row is ever deleted.
+  - A barter offset settlement (`kind = 'offset'`) has no account and no money movement.
+  - Receivables are settled exactly like payables.
+- **Files.**
+  - The kernel `FileStorage` (S3-compatible, private, RustFS in production) is the only file store. Keys have the form `<module>/<company_id>/<file_id>`.
+  - Files are viewed only through the API, behind the session. There are no pre-signed links.
+  - The file type is read from the bytes (`MediaType::sniff_for` with a per-consumer `MediaPolicy`), and the SHA-256 is computed while the file is stored.
+  - The original file name is never stored (decision D-1).
+  - A finance contract attachment follows this pattern: 10 per contract, PDF up to 20 MB, photo up to 10 MB.
+- **Isolation.** Company isolation is done by `company_id` in every query. Postgres RLS is not used anywhere.
+- **Export.** The company export is asynchronous, but it exists only as part of the company purge. It is a .zip of CSVs plus stored files, and the requester is notified by e-mail and WhatsApp.
+- **Audit.** Audit records are `ActionPerformed`, written through the outbox in the same transaction as the change. They are append-only by convention.
+- **Jobs.** Jobs run in `app` under advisory locks.
+- **Fiscal.**
+  - `fiscal` parses received NF-e and CT-e XML (`received_xml::read`, roxmltree, depth guard of 64 and DOCTYPE refused, 1 MB) and validates access keys (`AccessKey`, mod-11).
+  - It keeps received XML and PDF files as BYTEA in `fiscal.invoice_files`.
+  - It publishes no events about notes.
+
+## Decision drivers
+
+1. Derive, don't store. Indicators must be fast as list filters over paged titles.
+2. Reuse the kernel storage, media sniffing, limits, upload middleware, export and purge. Do not add a parallel mechanism.
+3. Keep the module boundary rules: no cross-module JOIN and no cross-module FK. Changes go through events and reads go through ports.
+4. Keep one NF-e XML parser and one note record per access key, shared with invoice-import (user Q-4).
+5. Append-only facts: links and removals are rows with timestamps plus audit records, never silent deletes.
+6. Legal retention (user Q-1), and the payroll visibility exception (user Q-6).
+
+## Decision 1: bounded context
+
+**`finance` owns the documents**, as a new topic `documents` inside the crate. There is no new crate.
+
+- The targets (titles, settlements) are finance aggregates. The indicators ("sem comprovante", "divergência") join settlements and links, and the list filters run inside `GET /titles`. A separate crate could not join finance tables (boundary rule 3), so every filter would need a port round-trip over unpaged data.
+- The permissions involved (`title:*`, `settlement:*`) are finance's.
+- Contract attachments (`finance.contract_attachments`) stay untouched. Converging them into `documents` later (type Contrato linked to a contract) is possible with expand/contract, but it is out of scope.
+- The NF-e parser and the `AccessKey` value object move to `shared_kernel` (see Decision 6). `fiscal` remains the owner of the note record (`fiscal.invoices`).
+
+## Decision 2: schema (schema `finance`, one additive migration)
+
+All tables follow these rules:
+- They carry `company_id UUID NOT NULL` and are always filtered by `actor.company_id()`.
+- Ids are UUID v7, money is BIGINT cents, and times are TIMESTAMPTZ.
+- Only one FK target lies outside these tables, and it is in the same module: `finance.titles` and `finance.settlements`.
+
+### `finance.documents`: the document (identity, type, lifecycle)
+
+| Column | Type | Rule |
+|---|---|---|
+| id | UUID PK | |
+| company_id | UUID NOT NULL | |
+| doc_type | TEXT NOT NULL | `CHECK IN ('nota_fiscal','boleto','cupom','contrato','pedido','comprovante','recibo','outro')`; immutable after creation |
+| created_by | UUID NOT NULL | |
+| created_at | TIMESTAMPTZ NOT NULL | |
+| purged_at | TIMESTAMPTZ NULL | set when the files are physically purged; the row is kept as a tombstone, its satellite deleted |
+
+- `UNIQUE (id, doc_type)` is the target of the composite FKs below.
+- Index `(company_id, created_at DESC, id DESC)`.
+- "Removed from the UI" is **derived**, not stored: a document with no live link (Decision 4) is hidden.
+
+### `finance.document_versions`: one row per stored file (replace keeps prior versions)
+
+| Column | Type | Rule |
+|---|---|---|
+| id | UUID PK | also names the object: `finance/<company_id>/<version_id>` (and `.preview` for a photo) |
+| company_id | UUID NOT NULL | |
+| document_id | UUID NOT NULL FK → documents | |
+| number | SMALLINT NOT NULL | 1, 2, 3...; `UNIQUE (document_id, number)` |
+| media | TEXT NOT NULL | `CHECK IN ('photo','pdf','xml')` |
+| content_type | TEXT NOT NULL | `CHECK` tied to `media`: photo `image/jpeg`/`image/png`; pdf `application/pdf`; xml `application/xml` |
+| size_bytes | BIGINT NOT NULL | `> 0` |
+| sha256 | TEXT NOT NULL | `~ '^[0-9a-f]{64}$'` |
+| uploaded_by / uploaded_at | UUID / TIMESTAMPTZ NOT NULL | |
+| superseded_by / superseded_at | UUID / TIMESTAMPTZ NULL | set together (`CHECK`) when replaced |
+| purged_at | TIMESTAMPTZ NULL | |
+
+- `UNIQUE (document_id) WHERE superseded_at IS NULL`, so a document has exactly one current version.
+- Index `(company_id, sha256) WHERE superseded_at IS NULL AND purged_at IS NULL`, for the duplicate warning.
+- The same `finance/<company_id>/` folder as contract attachments, so the existing company purge `delete_prefix` already covers it.
+
+### `finance.document_links`: the many-to-many junction
+
+| Column | Type | Rule |
+|---|---|---|
+| id | UUID PK | |
+| company_id | UUID NOT NULL | |
+| document_id, doc_type | UUID, TEXT NOT NULL | composite FK `(document_id, doc_type)` → `documents (id, doc_type)` |
+| target | TEXT NOT NULL | `CHECK IN ('title','settlement')` |
+| title_id | UUID NULL FK → finance.titles | |
+| settlement_id | UUID NULL FK → finance.settlements | |
+| linked_by / linked_at | NOT NULL | |
+| unlinked_by / unlinked_at | NULL | set together (`CHECK`) |
+
+CHECKs:
+- `(target = 'title' AND title_id IS NOT NULL AND settlement_id IS NULL) OR (target = 'settlement' AND settlement_id IS NOT NULL AND title_id IS NULL)`.
+- **Type vs target**, enforced by the database through the copied `doc_type`:
+  - `target = 'title'` requires `doc_type IN ('nota_fiscal','boleto','cupom','contrato','pedido','outro')`.
+  - `target = 'settlement'` requires `doc_type IN ('comprovante','recibo','outro')`.
+
+Indexes:
+- `UNIQUE (document_id, title_id) WHERE unlinked_at IS NULL AND title_id IS NOT NULL`, and the same on `settlement_id`.
+- `(title_id) WHERE unlinked_at IS NULL` and `(settlement_id) WHERE unlinked_at IS NULL`, which drive the indicators.
+- `(document_id) WHERE unlinked_at IS NULL`.
+
+Unlinking sets `unlinked_*`. A link row is never deleted, except by the company purge or the hard title purge (see Decision 4).
+
+### Satellites: one per document type with fields
+
+The PK is `document_id`. Each satellite has `company_id`, a composite FK `(document_id, doc_type)` → `documents`, and `CHECK (doc_type = '<its type>')`, so a satellite can never hang off a document of another type. Every field is nullable, because all fields are optional in phase 1. Each satellite also has `source TEXT NOT NULL CHECK IN ('manual','xml','digitable_line','extracted')` and `confirmed_by UUID NULL, confirmed_at TIMESTAMPTZ NULL`, which are phase-2 hooks set together.
+
+| Table | Type(s) | Fields |
+|---|---|---|
+| `finance.document_invoices` | `nota_fiscal` | `access_key` (`~ '^[0-9]{44}$'`), `number`, `series`, `issuer_document`, `issuer_name`, `recipient_document`, `issued_on DATE`, `total BIGINT >= 0`, `fiscal_invoice_id UUID NULL` (the `fiscal.invoices` record of the same key; no FK, another module) |
+| `finance.document_boletos` | `boleto` | `digitable_line` (`~ '^[0-9]{47}$' OR ~ '^[0-9]{48}$'`), `due_on`, `amount`, `beneficiary_name`, `beneficiary_document` |
+| `finance.document_payment_proofs` | `comprovante`, `recibo` (same fields; `CHECK doc_type IN (...)`, one table for two identical shapes) | `paid_on`, `amount BIGINT > 0`, `bank` (text, ≤ 200), `transaction_id` (≤ 64, trimmed, `[A-Za-z0-9]`) |
+| `finance.document_receipts` | `cupom` | `issued_on`, `amount`, `establishment_name`, `establishment_document`, `nfce_access_key` (`~ '^[0-9]{44}$'`) |
+
+`contrato`, `pedido` and `outro` have no satellite in phase 1, because the brief gives them no fields.
+
+Satellite indexes:
+- `document_invoices (company_id, access_key) WHERE access_key IS NOT NULL` is **UNIQUE** among documents not purged. Finance keeps one nota fiscal document per key (see Decision 6).
+- `document_payment_proofs (company_id, transaction_id) WHERE transaction_id IS NOT NULL`, non-unique (warning only).
+- `document_invoices (company_id, issuer_document, issued_on)`, for "quanto pagamos ao fornecedor X com nota em outubro".
+
+Field rules (domain):
+- Texts are trimmed, ≤ 200 characters, with no control characters (finance rule).
+- Money is capped at R$ 100 bilhões.
+- Documents (CPF/CNPJ) go through the kernel `Document`.
+- Access keys go through the kernel `AccessKey`, mod-11 (moved from fiscal). The NFC-e key must also have model `65` at positions 21–22, and the NF key model `55`.
+- **Boleto line:**
+  - 47 digits is a bank boleto. The three field check digits are mod-10, and the general check digit (barcode position 5) is mod-11. The amount comes from the last 10 digits. The due date comes from the factor (4 digits) with the **2025-02-22 factor reset**: factor 1000 = 2025-02-22, the old base is 1997-10-07. Factor `0000` means no due date.
+  - 48 digits is an arrecadação/convênio slip: first digit `8`, four blocks of 11 digits plus a check digit, mod-10 when the third digit is `6`/`7` and mod-11 when it is `8`/`9`. The amount is read only when the third digit is `6`/`8`. There is no due date.
+  - When a line is present, `due_on` and `amount` are recomputed from it on every save, with `source = 'digitable_line'`, and cannot be typed. They are stored so that they can be indexed and exported, but they always equal the line's values, and the domain is the single writer. **The Database Architect may prefer** SQL generated columns instead; the factor arithmetic is IMMUTABLE-safe.
+- **Fields read from an XML** (`source = 'xml'`) cannot be edited (as fiscal `invoice_read_from_xml`). A replace by a new XML re-reads them.
+
+### Change to an existing table (additive)
+
+`finance.categories ADD COLUMN is_payroll BOOLEAN NOT NULL DEFAULT false`. In PG16 this changes metadata only, with no table rewrite. This is the one payroll-category flag shared with the payroll ADR (see Decision 9).
+
+### Fiscal-note projection (read model fed by events, see Decision 6)
+
+`finance.fiscal_notes`:
+- Columns: `invoice_id PK`, `company_id`, `access_key`, `direction ('issued','received')`, `status ('active','inactive')`, `operation ('sale','purchase','freight','input_purchase') NULL`, `operation_id UUID NULL`, `title_id UUID NULL` (reserved for invoice-import linking a note directly to a manual title), `source_version BIGINT` (for idempotent upserts), `updated_at`.
+- Index `(company_id, operation, operation_id) WHERE status = 'active'`, `(company_id, title_id) WHERE status = 'active' AND title_id IS NOT NULL`, and `UNIQUE (company_id, access_key) WHERE status = 'active'`.
+- This is a replicated fact (the boundary-legal way to read another module's data in SQL), not a stored flag.
+
+## Decision 3: derived indicators (queries, never columns)
+
+These definitions use the following terms:
+- An **active settlement** is one with `deleted_at IS NULL AND kind = 'payment'`. Offsets move no money and need no receipt (see user decision D-1 in the report).
+- A **live link** is one with `unlinked_at IS NULL`, whose document has `purged_at IS NULL` and whose target is not removed.
+- The **effective amount** of a settlement is `amount + interest - discount` (user Q-2; `interest` already holds "juros e multa").
+
+| Indicator | Definition (per title unless stated) |
+|---|---|
+| `sem_comprovante` | `EXISTS` an active settlement of the title with `NOT EXISTS` a live link from a `comprovante`/`recibo` document |
+| `sem_nota_fiscal` | `NOT EXISTS` a live title link to a `nota_fiscal` document **and** `NOT EXISTS` an active `fiscal_notes` row with `(operation, operation_id) = (title.origin, title.origin_id)` or `title_id = title.id` (an NF-e issued by the system for a sale, or an imported note linked to the operation or to the account) (user Q-5) |
+| `divergencia` (per receipt document) | the proof's `amount` IS NOT NULL and `≠ SUM(effective)` over its live links to **active** settlements; a receipt with no active settlement linked is not divergent (reversed ones are excluded, AC-25) |
+| `com_divergencia` (per title) | `EXISTS` a divergent receipt linked to an active settlement of the title |
+| `possivel_duplicidade` (per document, warning) | another document of the company that is not purged has the same current `sha256` or the same `transaction_id` (user Q-4: access-key matches are *not* duplicates, they link to the same note) |
+
+How the indicators are computed and kept fast:
+
+- **One SQL definition.** The indicators live as views in schema `finance`: `finance.document_live_links`, `finance.payment_proof_balances (document_id, company_id, linked_effective_total, active_settlements)` and `finance.title_document_flags (title_id, company_id, sem_comprovante, sem_nota_fiscal, com_divergencia)`. They are plain views, never materialized. Both the list filter and the responses read them, so the two cannot drift. This follows the `signed` EXISTS filter precedent in `contract_repository.rs`.
+- **Filters.** `GET /titles` adds `comprovante=com|sem`, `nota_fiscal=com|sem` and `divergencia=true`, combined with every existing filter (each is an `EXISTS`/`NOT EXISTS` on the views, correlated by `title_id`) and with the `meta.totals`. Each title in the list and in the get carries `indicators: { sem_comprovante, sem_nota_fiscal, com_divergencia }`.
+- **Speed.**
+  - The partial indexes on live links by `title_id`/`settlement_id`.
+  - A new `settlements (title_id) WHERE deleted_at IS NULL AND kind = 'payment'`.
+  - `fiscal_notes (company_id, operation, operation_id)`.
+  - A per-company volume of 10⁴–10⁵ titles keeps correlated `EXISTS` under a few ms per page.
+  - Backend QA adds a seeded test (50k titles, 100k settlements) with an `EXPLAIN` that asserts index use and no sequential scan on `document_links`.
+- **Immediate.** The indicators follow every change at once, with no job (AC-24).
+
+## Decision 4: lifecycle (attach, link, unlink, replace, edit, removal, reversal, retention)
+
+### Upload and attach
+
+- **Routes:**
+  - `POST /titles/{id}/documents` and `POST /settlements/{id}/documents`: multipart with the parts `doc_type` and then `file`, one file per request.
+  - `POST /documents/{id}/links` with `{ title_id }` or `{ settlement_id }`: links an existing document.
+- **Before reading the body:**
+  - Permission (Decision 8).
+  - The target exists in the company and is alive. A reversed settlement answers 422 `settlement_reversed`.
+  - The target has fewer than **10 live links** (`attachment_limit`, the contract's message adapted).
+- **Media (kernel):**
+  - A new `MediaType::Xml`: an optional UTF-8 BOM, optional whitespace, then `<?xml` or `<nfeProc`/`<NFe`. It is `MediaKind::Document`.
+  - A finance `DOCUMENTS_POLICY` takes `Photo` (JPEG, PNG; 10 MB), `Document` PDF (20 MB) and XML (1 MB, fiscal's `MAX_XML_BYTES`).
+  - The XML is read whole (≤ 1 MB) and parsed **before** anything is stored. An XML that is not an NF-e answers 422 on `file`, "Este XML não é de uma NF-e.". An XML is only accepted with `doc_type = nota_fiscal`.
+  - HEIC: see Decision 5.
+- **Storage:** the same steps as contract attachments `send.rs`:
+  1. Stream to the bucket, counting the size and computing the SHA-256. A photo gets a preview; a PDF or XML gets none.
+  2. In one transaction with the title row locked (`FOR UPDATE`, the title is the aggregate for its settlements too), insert the document, version 1, the satellite (from the XML or empty) and the link, and check the limit again.
+  3. Enqueue the audit record.
+  4. If the save fails, delete the stored objects (the `Unsaved` guard).
+- **Same bytes on the same target** (a live link from a document whose current version has this `sha256`): the new objects are deleted and the answer is **200** with the existing document. A retry after a lost answer is therefore safe.
+- **Duplicate in the company:**
+  - **Same bytes on another target, or the same `transaction_id`:** the answer is **409 `possible_duplicate`** with the matching documents (`id`, type, system name, targets the caller can see), and nothing is kept. The screen offers "Vincular o mesmo documento" (`POST /documents/{id}/links`, so the file is stored once, AC-6) or "Anexar mesmo assim" (resend with `?confirm_duplicate=true`, which saves and keeps the warning visible). This is a warning, never a block (AC-21/AC-37).
+  - **Same NF access key in finance:** the existing nota fiscal document is linked to the target (200, `linked_existing: true`), and the new file is discarded. Message: "Esta nota já estava anexada; vinculamos a mesma nota a esta conta."
+- **Body limits, timeouts and concurrency** use `app`'s upload middleware as for `/contracts/{id}/attachments`: 21 MB body, 10 min, 36 KB/s, the shared counts.
+
+### Settlement upload failure and retry (AC-3, AC-38)
+
+- The settlement is registered by the existing `POST /settlements`, which does not change. Its files go afterwards, each in its own request, as the kernel rule requires. A failed file never touches the settlement.
+- The settlement dialog keeps the failed `File` in memory and shows "Reenviar". If the dialog is closed, the receipt is attached later from the settlement row ("Anexar comprovante"), and the "sem comprovante" indicator reminds the user meanwhile.
+- No server-side pending-upload state is needed.
+
+### Unlink (user Q-3)
+
+- `DELETE /documents/{id}/links/{link_id}` sets `unlinked_*` on that link only (204).
+- When the **last** live link goes, the document disappears from the UI:
+  - For `outro`, its objects are purged right away: mark `purged_at` on the document and its versions, delete the satellite (none for `outro`), delete the objects after the commit, and log a failed delete at `warn` for the job to retry.
+  - For every other type, it enters legal retention.
+- The same happens when a target is removed: a title `remove` or the undoing of the operation that generated it. The links stay as they are, but they are no longer live.
+- A hard title purge (owner, a manual title without settlements) deletes that title's link rows in the same transaction, audited, because an FK row cannot outlive its target.
+
+### Replace and versions (AC-28)
+
+- `POST /documents/{id}/versions` (multipart) stores a new version and marks the previous one `superseded_*`. An XML re-reads the fields.
+- Prior versions are listed and served only to the owner: `GET /documents/{id}/versions` and `GET /documents/{id}/versions/{vid}/file`. Members get 403, and the routes never show in the assistant.
+- Prior versions follow the document's retention or purge.
+
+### Field edit
+
+- `PATCH /documents/{id}/fields` takes the fields of the document's type. Locked fields (`xml`, or a boleto line's due date and amount) answer 422 `field_read_from_file`.
+- It takes `version` for optimistic concurrency, as titles do.
+
+### Reversal labeling (AC-25)
+
+- A reversal does not touch links. Responses carry `settlement_reversed: true` on the link, derived from `settlements.deleted_at`, and the screen labels it "baixa estornada".
+- The indicators exclude reversed settlements (Decision 3).
+- Unlinking from a reversed settlement is allowed. A new link to one is refused.
+
+### Retention and purge job (user Q-1)
+
+- **Constant:** `finance::documents::RETENTION_YEARS: i32 = 5`, a code constant like the kernel limits, documented as "confirmar com o contador".
+- **Retained types:** every type except `outro` (`nota_fiscal`, `boleto`, `cupom`, `comprovante`, `recibo`, `contrato`, `pedido`).
+- **Document date:** derived as `COALESCE(invoice.issued_on, boleto.due_on, proof.paid_on, cupom.issued_on, created_at::date in America/Sao_Paulo)`.
+- **Retention end:** `retain_until = document_date + RETENTION_YEARS`. It is computed by the view `finance.document_retention`, never stored.
+- **Job:** `PurgeExpiredDocumentsUseCase`, as `System`, in a daily `app` job "Expired documents" at 03:00 Brasília, under the usual advisory lock. It handles documents not purged with no live link and either `doc_type = 'outro'` or `retain_until < today`, in batches of 500:
+  1. Delete the objects and previews of every version.
+  2. Mark `purged_at`.
+  3. Delete the satellite row (personal data).
+  4. Write the audit record `finance.document.purge`.
+- **Idempotent.** A missing object is fine, and a failed delete stays for the next run.
+- **Company purge** deletes everything, retained documents included, *after* the export .zip holds them. See user decision D-2.
+
+## Decision 5: storage, viewing and the "signed URL" requirement
+
+- **Same bucket, same gateway, same keys.** The prefix is `finance/<company_id>/`, and the version id names the object. Nothing a user typed goes into a key.
+- **Viewing:**
+  - `GET /documents/{id}/file` and `/preview` stream through the API behind the session and `X-Company-Id`.
+  - Cache and disposition headers are as for contract attachments, with `ETag: "<sha256>"`.
+  - A PDF or an XML is served as `Content-Disposition: attachment` (an XML as `application/xml`, never rendered inline), and a photo `inline`.
+  - Another company's document, a purged one, or one the caller cannot see answers **404**. Without a session the answer is 401, and without permission 403.
+- **No pre-signed URLs (conflict with the brief, see user decision D-3).** The platform rule is "never a pre-signed link". The bucket is RustFS on the internal compose network: a pre-signed link would require exposing it publicly, and the link would be a bearer token that works for anyone it is forwarded to, for its whole validity. API streaming meets the intent (private and short-lived: every request is checked against the session) more strictly.
+- **Original file name (see user decision D-4).** The name is the system's, computed in each response: `<tipo>-<ref>-<n>.<ext>`.
+  - `<tipo>` is `nota-fiscal`, `boleto`, `cupom`, `contrato`, `pedido`, `comprovante`, `recibo` or `documento`.
+  - `<ref>` is the note number, the date, or the first 8 characters of the id.
+  - This is what the assistant reads as "file name".
+- **HEIC (conflict, see user decision D-5).**
+  - Today the device reduces photos (2,048 px JPEG, metadata stripped) and converts HEIC only when the browser can decode it (Safari). Chrome and Edge cannot.
+  - Proposal: the frontend adds a WASM HEIC decoder (an exact version, audited by QA [Security]) so HEIC always becomes JPEG on the device. The server keeps refusing raw HEIC, because it has no decoder or preview for it and adding a native libheif increases the attack surface.
+  - The magic-byte check therefore validates the stored JPEG.
+  - Photos stay ≤ 10 MB after reduction. The 20 MB limit applies to PDFs, as for the signed contract.
+
+## Decision 6: NF-e XML, one parser, one note record (user Q-4, Q-5)
+
+1. **One parser, in the kernel.**
+   - Move `fiscal`'s `received_xml::read`, `xml_depth::within_limit` and `AccessKey` (with `check_digit`) into `shared_kernel::nfe`, a new feature `nfe` that is pure (roxmltree, no IO).
+   - `fiscal` switches to it with identical behaviour, and its fixture tests (billion laughs, XXE, DOCTYPE, depth, size) move along.
+   - The kernel module also holds, for invoice-import (user decision 2026-11-05):
+     - **duplicatas:** `cobr/dup` → `Vec<Duplicata { number, due_on, amount }>`, for the later "criar conta a partir das duplicatas";
+     - **`protNFe` status;**
+     - the company check helper;
+     - **digital-signature verification**, `verify_signature(bytes) -> SignatureVerdict { Valid, Invalid, Absent }`: XMLDSig enveloped over `infNFe`, C14N, RSA-SHA1 with the embedded certificate, built on the workspace's `fiscal-crypto`/`sha1`; QA [Security] reviews it.
+   - One entry point, `nfe::read_verified(bytes) -> Result<NfeData, DomainError>`, serves import and attachments. Attached XMLs go through the same verdict policy as import, which the invoice-import ADR owns. Until then an `Invalid` or `Absent` signature answers 422 on `file`, "A assinatura digital deste XML não confere.".
+2. **The note record is fiscal's.** The key identifies the note. On save of a nota fiscal document with a key (from the XML or typed), finance calls a new **read port** `FiscalNoteDirectory::by_access_key(company_id, key) -> Option<FiscalNoteRef { invoice_id, direction, active }>`, implemented in `app` over a fiscal public query.
+   - If it finds one, `document_invoices.fiscal_invoice_id` is set: the attachment links to the existing record, and no duplicate warning is shown.
+   - If none exists, finance keeps the document alone. When fiscal later keeps a note with that key (invoice-import, or an issue), finance's subscriber to `FiscalNoteChanged` fills `fiscal_invoice_id`.
+   - Invoice-import's "Já importada/anexada" check can read finance's `DocumentDirectory::by_access_key` through a finance public query (for the PO to word).
+   - No module ever creates the other's record.
+3. **Events from fiscal (new, in `shared_kernel/events/fiscal.rs`).**
+   - `FiscalNoteChanged { company_id, invoice_id, access_key, direction, status, operation, operation_id, version }` is published on attach, authorize, cancel, operation link change, remove and purge.
+   - Finance upserts it into `finance.fiscal_notes`, idempotent by `version`.
+   - A one-off fiscal usecase, `PublishFiscalNoteSnapshots`, run once at deploy by a startup `Job::once` (pattern of ADR 0015), back-fills the existing notes. It runs no migration over fiscal data.
+4. **Extension points for the invoice-import ADR**, which reuses this model:
+   - (a) the kernel `nfe` module above;
+   - (b) `FiscalNoteChanged` with `title_id` (a note imported and linked to a manual account counts for "sem nota fiscal" with no finance document);
+   - (c) finance's public query `DocumentDirectory::by_access_key` and the `document_invoices.fiscal_invoice_id` back-fill (one record per key);
+   - (d) the storage keys and the kernel `FileStorage` (import's files may move to `fiscal/<company_id>/<id>`, Q-11);
+   - (e) the duplicatas, for a future finance usecase fed by an event, where fiscal never writes finance.
+   - Batches of up to 100 files or a .zip are import's own route in `fiscal`, not this feature: an attachment stays one file per request, 10 per target.
+   - Import through the assistant with a preview is a `fiscal` write. The finance document routes stay `closed` to the assistant.
+5. **The XML file.**
+   - The attachment stores its own copy in the bucket. Fiscal's BYTEA copy (when the same note was imported) is fiscal's.
+   - Invoice-import Q-11 (moving fiscal files to the bucket) is decided separately. If it is accepted, a later step can make the finance document point at fiscal's object instead of keeping a copy (expand/contract). This is accepted duplication of at most 1 MB per note.
+
+## Decision 7: audit events
+
+All records are written through the outbox in the same transaction. They carry metadata only: no content, no key, no original name.
+
+| Action | Entity | When | `after` holds |
+|---|---|---|---|
+| `finance.document.create` | `document` | upload with its first link | id, type, version (number, media, content_type, size, sha256), system name, the link, the satellite fields |
+| `finance.document.link` / `.unlink` | `document_link` | link / unlink | link id, document id, target, title/settlement id |
+| `finance.document.update` | `document` | field edit | `before`/`after` of the satellite fields |
+| `finance.document.replace` | `document` | new version | old and new version metadata |
+| `finance.document.purge` | `document` | `outro` on last unlink, the retention job (`System`), the hard title purge cascade | id, type, versions purged; no `after` satellite |
+
+- **`personal_fields`:** `issuer_name`, `beneficiary_name`, `establishment_name`, `bank`, and every `*_document` holding a CPF. A CNPJ is not personal, but the paths are marked uniformly.
+- **`subject_ids`:** the targets' `partner_id` values that are not null (a payable may have no payee, per `build/be-payables-payee`).
+- **`read_permission`:** `title:read` (or `payroll:read` for a payroll title, see Decision 9).
+- The access key, the note number and the transaction id are fiscal or banking identifiers and stay unmarked (finance's rule for `invoice_number`).
+
+## Decision 8: permissions
+
+| Action | Who |
+|---|---|
+| See a title's documents | owner or `title:read`; the documents of its settlements also need `settlement:read` (user Q-6) |
+| See a settlement's documents | owner or `settlement:read` |
+| Attach to a title | owner, `settlement:create`, or `title:update` |
+| Attach to a settlement | owner or `settlement:create` (AC-39) |
+| Link, unlink, edit fields, replace | owner or `settlement:create` (brief §6; the PO confirms whether `title:update` may also unlink and edit on account documents, as the brief gives it only "attach") |
+| See prior versions | owner only |
+| **Payroll titles** (Decision 9) | every row above also needs the payroll permission (or owner) |
+
+No new `document:*` permissions are needed. Every check runs in the usecase before the body is read.
+
+## Decision 9: payroll exception (user Q-6), the shared interface with the payroll ADR
+
+This is one definition, agreed with the payroll Architect (`build/arch-payroll`).
+
+- **What a payroll title is:** `title.origin = 'employee_payment'`, **or** its category has `is_payroll = true`.
+  - The flag is a boolean on `finance.categories`, not `system_key = 'payroll'`. `system_key` is unique per company (`categories_system_key`) and system-created, and a system category cannot be removed (`categories_system_kept_check`). That would allow only one payroll category, while a company needs several: salaries, FGTS, INSS/DARF guides, payslips.
+  - The owner sets the flag on the category ("Categoria de folha").
+  - A payroll origin the payroll ADR adds later (for example a guide origin) joins the predicate in finance's `Title::is_payroll()` and the SQL view `finance.payroll_titles (title_id, company_id)`. That is the single definition, used by the documents' visibility and by the audit `read_permission`.
+- **What "Folha" is:**
+  - One kernel constant, `shared_kernel::value_objects::permission::PAYROLL_READ: &str = "payroll:read"`, checked as `actor.is_owner() || actor.has(PAYROLL_READ)`.
+  - The payroll ADR names the module that exports it in its `PERMISSIONS`, which makes it grantable.
+  - If attachments ships first, only owners see payroll documents until the permission becomes grantable. This is a safe default.
+  - There is an overlap with `employee_payment:read`, which gates salaries today (#74 Q-D1). The payroll ADR reconciles the two. This ADR defines no second permission.
+- **Scope:** only the *documents* are hidden. The title itself stays visible to `title:read` (finance's current rule for employee-payment payables).
+  - For a caller without `payroll:read`, the `indicators` of a payroll title are `null`.
+  - For that caller, the documents filters skip payroll titles.
+- **Payroll run PDFs** belong to the payroll module's own records. They follow the same kernel pattern (`FileStorage`, `MediaPolicy`, a table of its own), not finance's link table, because cross-module FKs are not allowed. Guides recorded as finance payables carry their PDF as finance documents (`boleto`/`comprovante`) under this ADR.
+
+## Decision 10: export (AC-30, AC-41)
+
+- **The existing asynchronous export, extended.** `finance`'s `export_company` pages add stored entries at `financeiro/documentos/<tipo>/<file_name>` for the current version of every document that is not purged, prior versions at `.../versoes/<file_name>`, and three CSVs:
+  - `financeiro/documentos.csv`: one row per document with every satellite field flattened, plus the status (visible, retained after removal, purged) and the derived duplicate flag.
+  - `financeiro/documentos_vinculos.csv`: every link, unlinked ones included, with `baixa estornada`.
+  - `financeiro/documentos_versoes.csv`.
+- A missing object fails the build as `source:financeiro/missing_file` (contract pattern).
+- The build stays asynchronous (the `company_exports` job), and the notification stays e-mail and WhatsApp (`CompanyExportReady`). No in-app channel exists.
+- **An on-demand export** (without purging) does not exist today and is a `data_export` feature, not this one. See user decision D-6.
+
+## Decision 11: assistant (MCP)
+
+- **New JSON GET routes classed `read`** in `backend/assistant-operations.txt`:
+  - `finance_title_documents` (`GET /titles/{id}/documents`)
+  - `finance_settlement_documents` (`GET /settlements/{id}/documents`)
+  - `finance_document_get` (`GET /documents/{id}`)
+  - `finance_document_list` (`GET /documents?doc_type=&from=&to=&title_id=&duplicate=`, paged ≤ 100)
+- Each returns the type, system name, satellite fields, links (target, ids, `settlement_reversed`), indicators and the duplicate warning. The `indicators` on titles come through `finance_title_list`/`_get`.
+- **`closed`:** file, preview, versions, version file, upload, link, unlink, replace and fields PATCH. The brief says the assistant cannot attach, remove, edit or open content. This is stricter than contract attachments, whose remove is `write physical`.
+- Byte routes can never become tools anyway, because the catalog keeps only JSON GETs.
+- **Privacy.**
+  - The API enforces the payroll rule with the member's own token, so the MCP inherits it.
+  - Field names keep `*_document` deliberately: `privacy.rs` drops them from list items (CPF protection) and keeps them on a get, as for partners.
+  - `uploaded_by.name` passes through the employee scrubbing as today.
+  - Satellite free text goes through the token-shape guard.
+  - The CI tests (`every_operation_of_the_spec_has_exactly_one_line…`, `the_catalog_equals_the_file_for_each_scope`) force the classification.
+- Redeploying the api and the mcp is needed.
+
+## Decision 12: phase-2 extension points (OCR, NFC-e QR), designed, not built
+
+- Satellites already carry `source` (`extracted`) and `confirmed_by/at`. An extracted value is shown as a proposal until a member confirms it.
+- A later `finance.document_extractions (version_id PK, engine, engine_version, proposal JSONB, created_at)` keeps raw proposals out of the satellites.
+- A later kernel event `DocumentVersionStored { company_id, document_id, version_id, media, doc_type }`, published on create and replace, would let an extractor worker read the object and post a proposal.
+- The NFC-e QR code carries the `chNFe`/`p=` key, so it lands in `document_receipts.nfce_access_key` through the same `AccessKey`.
+- Phase 1 publishes nothing extra.
+
+## API sketch (for parallel frontend work with MSW)
+
+Document object:
+```json
+{ "id", "doc_type", "file_name", "version": { "id", "number", "media", "content_type", "size_bytes", "sha256", "uploaded_by": {"user_id","name"}, "uploaded_at" },
+  "fields": { /* per type, null when the type has none */ }, "fields_source": "manual|xml|digitable_line", "locked_fields": ["..."],
+  "links": [ { "id", "target": "title|settlement", "title_id", "settlement_id", "settlement_reversed": false, "linked_by": {...}, "linked_at" } ],
+  "warnings": { "divergence": { "amount", "linked_effective_total" } | null, "duplicates": [ { "document_id", "reason": "same_file|same_transaction" } ] },
+  "fiscal_invoice_id": null, "versions_count": 1 }
+```
+- `GET /titles/{id}/documents` answers `{ data: { own: [doc], settlements: [ { settlement_id, reversed, documents: [doc] } ], by_type: { <doc_type>: count } } }`, which drives AC-4's grouping by type.
+- Errors: `attachment_limit` 422; `invalid` on `file` (type, size, empty, "Este XML não é de uma NF-e.", "A chave de acesso não confere."); `invalid` on a field (access key "Chave de acesso inválida.", line "Linha digitável inválida."); `settlement_reversed` 422; `possible_duplicate` 409 with `duplicates`; `field_read_from_file` 422; `conflict` 409 (version).
+
+## Slices and file ownership
+
+The rule is one owner per module (repo `CLAUDE.md`). Shared files go through one integration task.
+
+| Slice | Owner | Files | Depends on | Parallel with |
+|---|---|---|---|---|
+| **S0 Kernel + fiscal** | backend-dev (integration) | `shared_kernel/src/nfe/` (moved parser, depth guard, `AccessKey`), `storage/media.rs` (`Xml`), `value_objects/permission.rs` (`PAYROLL_READ`), `events/fiscal.rs` (`FiscalNoteChanged`); `crates/fiscal/` switches to the kernel parser, publishes the event, adds the snapshot usecase and a public query `by_access_key` | ADR approval; coordinate with the invoice-import build (it must start from S0) | S1 design, FE design |
+| **S1 Finance documents core** | backend-dev A (`Owns: finance`) | `crates/finance/migrations/<ts>_add_documents.{up,down}.sql`, `enterprise/{entities,value_objects}/document*` (boleto line, e2e id), `application/usecases/document/*`, `repositories/*document*`, `infra/{database,http}/document*`, `docs/documents.md` | S0 merged | FE S4 (against the API sketch, MSW) |
+| **S2 Finance indicators, retention, export, purge, projection** | same backend-dev A (same module, after S1) | views, `title_repository` filters, `fiscal_notes` subscriber, `company/purge.rs`, `export/documents.rs`, `PurgeExpiredDocumentsUseCase` | S1 | FE S5 |
+| **S3 App integration** | backend-dev (integration) | `app/src/router.rs` (upload limits on the new routes), `adapters/` (`FiscalNoteDirectory`, `DocumentDirectory`), `jobs/expired_documents.rs` + snapshot `Job::once`, `assistant-operations.txt`, `openapi.json`, `docs/jobs.md`, deploy notes (proxy body timeout on the new upload routes) | S1, S2 | — |
+| **S4 FE documents UI** | frontend-dev (`Owns: finance`) | `features/finance/components/{document-*,title-documents-section,settlement-documents}`, settlement-dialog retry, HEIC WASM decode (shared `src/lib/` change through FE integration) | designer spec, API sketch | S1/S2 |
+| **S5 FE filters and indicators** | same frontend-dev | `titles-page` filters, badges | S4 | — |
+| Design | Product Designer | `frontend/docs/design/screens/finance/documents.md` | spec | S0–S2 |
+
+Gates: QA [Backend] and QA [Frontend] per slice; Code Reviewer; QA [Security] (file upload, XML parsing, isolation, payroll visibility, new dependency); Database Architect on S1/S2 migrations and views; QA [Integration & E2E] for the settle-then-upload-retry journey and the export.
+
+## Migration plan
+
+Everything is additive and runs in one finance migration: `SET LOCAL lock_timeout = '5s'`.
+
+1. `CREATE TABLE` `documents`, `document_versions`, `document_links`, the four satellites and `fiscal_notes`, plus `CREATE VIEW` for the derived views.
+2. `ALTER TABLE finance.categories ADD COLUMN is_payroll BOOLEAN NOT NULL DEFAULT false` (metadata only).
+3. `CREATE INDEX settlements_active_payment_idx ON finance.settlements (title_id) WHERE deleted_at IS NULL AND kind = 'payment'`. The table is small today; a plain create within the lock timeout is fine. `CONCURRENTLY` cannot run inside sqlx's migration transaction, and the Database Architect confirms the expected size.
+
+Down migration: it refuses with an exception if any document exists (as `allow_payables_without_payee.down.sql`), then drops the views, the tables, the index and the column.
+
+There is no data movement: no existing row changes, and contract attachments stay where they are. The fiscal snapshot back-fill is an event replay by a one-off job, not a migration, and it is idempotent.
+
+Possible later expand/contract steps, not part of this ADR: contract attachments as documents; fiscal files to the bucket (invoice-import Q-11), with finance then pointing at fiscal's object.
+
+## Consequences
+
+- Finance gains one topic, roughly 7 tables and 4 views. The derived indicators have exactly one SQL definition.
+- The kernel gains `nfe`, `MediaType::Xml`, a permission constant and one event. Fiscal changes only by switching parsers and publishing an event.
+- An NF-e XML may be stored twice (finance bucket, fiscal BYTEA) until Q-11.
+- The assistant gets four read operations. It gets no writes and no content.
+
+## Risks
+
+1. **Legal retention counting.** The user's rule is "5 years from the document date". The accountant may count from the first day of the next fiscal year (CTN art. 173), which can be up to a year longer. The constant and the view make this a one-line change, so it is flagged for the accountant.
+2. **Company purge erases retained documents.** This is mitigated only by the export .zip. It is user decision D-2.
+3. **List performance.** Correlated EXISTS over the views is covered by the partial indexes and a seeded EXPLAIN test. Materialized views are rejected because they would store derived state.
+4. **XML attack surface.** The kernel parser keeps fiscal's depth guard, its DOCTYPE refusal and the 1 MB limit. QA [Security] reviews the move.
+5. **HEIC WASM decoder.** It is a new frontend dependency with a supply-chain review. Without it, HEIC from Android or Windows browsers is refused.
+6. **Deadlocks** when one document is linked to many targets. Links are added one target per request, each locking a single title row.
+7. **Payroll permission.** `payroll:read` is not grantable until the payroll ADR assigns it to a module, so until then only owners see payroll documents.
+9. **XML signature verification** in the kernel is new crypto code. It must be reviewed by QA [Security], and a wrong verdict would refuse valid notes. It is tested against real authorized NF-e fixtures from both companies.
+8. **Privacy heuristics in `privacy.rs`** are name-based. Backend QA must test that a list hides `*_document` values and a get shows them.
+
+## Validation expectations
+
+- Unit: access key mod-11 (valid, wrong check digit, wrong model), boleto 47 (field and general check digits, factor before and after the 2025 reset, factor 0000) and 48 (mod-10 and mod-11, value indicator), the E2E id shape, the XML parse fixtures (moved), the retention date.
+- Repository and migration tests:
+  - Composite-FK type-target CHECKs, one current version, unique key per company.
+  - The indicators: one receipt across 3 settlements (AC-35), reversal (AC-36), offset excluded, divergence by effective amount.
+  - The `sem_nota_fiscal` sources.
+- HTTP:
+  - Permissions per row of Decision 8 (AC-39); another company's document gives 404 on every route, the file included (AC-40); payroll titles.
+  - Duplicate 409 / confirm (AC-37); the same bytes give 200; the 11th file gives 422.
+  - Settlement saved when the upload fails (AC-38).
+- Export: the ZIP has the files and the 3 CSVs (AC-41). Purge job: `outro` immediately, others after `retain_until`, idempotent.
+- MCP: classification and catalog tests; no byte or write route is exposed.
