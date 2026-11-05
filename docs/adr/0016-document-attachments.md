@@ -28,6 +28,16 @@
 - L1–L11 adopted.
 
 The binding text is the section [Amendment 3: database rules](#amendment-3-database-rules), and the statements it replaces are corrected in place. The DBA re-checks H1, H2 and M1–M7 at the S1, S2 and S6 gates.
+
+**Amendment 4 (2026-11-05):** aligns this ADR with ADR 0018, invoice import (`build/arch-invoice-import` @ 35520d63, report `inbox/reports/arch-invoice-import.md`, "Changes proposed to ADR 0016"). It adopts all six changes and the shared Rust interface without divergence:
+- a confirm-to-keep signature policy, with a `signature` column and a real verdict in `xml-preview`;
+- a verifier built from `rsa`, `x509-cert`, `sha1` and `sha2` with its own C14N and caller-supplied `TrustAnchors`;
+- separate bytes in each module, so "finance points at fiscal's object" is dropped;
+- `FiscalNoteChanged.operation = 'title'`, and `titles.fiscal_invoice_id` counting for "sem nota fiscal";
+- `shared_kernel::retention::FISCAL_DOCUMENT_YEARS`;
+- S0 split into S0a, S0b and S0c.
+
+The binding text is in [Amendment 4: shared interface with ADR 0018](#amendment-4-shared-interface-with-adr-0018), and the affected statements are corrected in place.
 **Spec:** [document-attachments](../product/features/document-attachments.md) (PO, `build/po-payment-receipts` @ 0cd9cbc0), from the user's brief `inbox/specs/user-attachments-spec-2026-11-05.md`.
 **User decisions:** [decisions](../delivery/decisions.md), 2026-11-05 "document attachments Q-1..Q-6".
 **Related:** [finance contract attachments](../../backend/crates/finance/docs/contract-attachments.md) (#68 slice 6, the pattern reused here), [kernel file storage](../../backend/crates/shared_kernel/docs/file-storage.md), [titles and settlements](../../backend/crates/finance/docs/titles-and-settlements.md), [company-data-export](../product/features/company-data-export.md), [invoice-import](../product/features/invoice-import.md) (`build/po-invoice-import` @ c0cc6887), ADR 0001/0004/0005 (assistant), ADR 0003 (offsets), ADR 0015 (scheduled salary), payroll ADR in progress (`build/arch-payroll`).
@@ -216,7 +226,7 @@ These definitions use the following terms:
 | Indicator | Definition (per title unless stated) |
 |---|---|
 | `sem_comprovante` | `EXISTS` an active settlement of the title with `NOT EXISTS` a live link from a `comprovante`/`recibo` document |
-| `sem_nota_fiscal` | `NOT EXISTS` a live title link to a `nota_fiscal` document **and** `NOT EXISTS` an active `fiscal_notes` row with `(operation, operation_id) = (title.origin, title.origin_id)` or `title_id = title.id` (an NF-e issued by the system for a sale, or an imported note linked to the operation or to the account) (user Q-5) |
+| `sem_nota_fiscal` | `NOT EXISTS` a live title link to a `nota_fiscal` document **and** `NOT EXISTS` an active `fiscal_notes` row with `(operation, operation_id) = (title.origin, title.origin_id)` or `title_id = title.id` (an NF-e issued by the system for a sale, or an imported note linked to the operation or to the account) **and** `title.fiscal_invoice_id IS NULL` (a title created from a note's duplicatas, ADR 0018; Amendment 4) (user Q-5) |
 | `divergencia` (per receipt document) | the proof's `amount` IS NOT NULL and `≠ SUM(effective)` over its live links to **active** settlements; a receipt with no active settlement linked is not divergent (reversed ones are excluded, AC-25) |
 | `com_divergencia` (per title) | `EXISTS` a divergent receipt linked to an active settlement of the title |
 | `possivel_duplicidade` (per document, warning) | another document of the company that is not purged has the same current `sha256` or the same `transaction_id` (user Q-4: access-key matches are *not* duplicates, they link to the same note) |
@@ -229,7 +239,7 @@ How the indicators are computed and kept fast:
     - `finance.document_counting_links`;
     - `finance.payment_proof_balances (company_id, document_id, linked_net_total, active_settlements)`, `GROUP BY company_id, document_id`;
     - `finance.titles_missing_receipt (company_id, title_id)`;
-    - `finance.titles_missing_invoice (company_id, title_id)`, written as two `NOT EXISTS`, one for the operation match and one for the `title_id` match;
+    - `finance.titles_missing_invoice (company_id, title_id)`, written as two `NOT EXISTS` plus `t.fiscal_invoice_id IS NULL` (Amendment 4), one `NOT EXISTS` for the operation match and one for the `title_id` match;
     - `finance.titles_receipt_mismatch (company_id, title_id)`.
   - The boolean-column `title_document_flags` is dropped. They are plain views, never materialized. Both the list filter and the responses read them, so the two cannot drift. This follows the `signed` EXISTS filter precedent in `contract_repository.rs`.
 - **Filters (names per Amendment 2).** `GET /titles` adds `receipt=with|without`, `invoice=with|without` and `mismatch=true`, combined with every existing filter (each is an `EXISTS`/`NOT EXISTS` on the views, correlated by `title_id`) and with the `meta.totals`.
@@ -317,10 +327,10 @@ How the indicators are computed and kept fast:
 
 ### Retention and purge job (user Q-1)
 
-- **Constant:** `finance::documents::RETENTION_YEARS: i32 = 5`, a code constant like the kernel limits, documented as "confirmar com o contador".
+- **Constant:** `shared_kernel::retention::FISCAL_DOCUMENT_YEARS: i32 = 5`, shared with invoice import (Amendment 4; it was `finance::documents::RETENTION_YEARS`). It is a code constant like the kernel limits, documented as "confirmar com o contador".
 - **Retained types:** every type except `outro` (`nota_fiscal`, `boleto`, `cupom`, `comprovante`, `recibo`, `contrato`, `pedido`).
 - **Document date:** derived as `COALESCE(invoice.issued_on, boleto.due_on, proof.paid_on, cupom.issued_on, created_at::date in America/Sao_Paulo)`.
-- **Retention end:** `retain_until = document_date + RETENTION_YEARS`. It is computed by the view `finance.document_retention`, never stored.
+- **Retention end:** `retain_until = document_date + FISCAL_DOCUMENT_YEARS`. It is computed by the view `finance.document_retention`, never stored.
 - **Job:** `PurgeExpiredDocumentsUseCase`, as `System`, in a daily `app` job "Expired documents" at 03:00 Brasília, under the usual advisory lock. "Today" is a parameter computed in Brasília, never `CURRENT_DATE`.
   - **Selection:** documents not purged with no **visible** link and either `doc_type = 'outro'` or `retain_until < $today`, in **keyset** batches of 500 (`ORDER BY id`, `id > $last`). A failing document is skipped and logged, so it never starves the rest.
   - **For each document, one transaction (Amendment 3, H2):**
@@ -374,22 +384,26 @@ How the indicators are computed and kept fast:
      - **duplicatas:** `cobr/dup` → `Vec<Duplicata { number, due_on, amount }>`, for the later "criar conta a partir das duplicatas";
      - **`protNFe` status;**
      - the company check helper;
-     - **digital-signature verification**, `verify_signature(bytes) -> SignatureVerdict { Valid, Invalid, Absent }`: XMLDSig enveloped over `infNFe`, C14N, RSA-SHA1 with the embedded certificate, built on the workspace's `fiscal-crypto`/`sha1`; QA [Security] reviews it.
-   - One entry point, `nfe::read_verified(bytes) -> Result<NfeData, DomainError>`, serves import and attachments. Attached XMLs go through the same verdict policy as import, which the invoice-import ADR owns. Until then an `Invalid` or `Absent` signature answers 422 on `file`, "A assinatura digital deste XML não confere.".
+     - **digital-signature verification** (Amendment 4, ADR 0018 Decision 2): `read_verified(bytes, &TrustAnchors) -> Result<(NfeData, SignatureVerdict), DomainError>`. It checks XMLDSig enveloped over `infNFe` with the kernel's **own inclusive C14N**, the reference and anti-wrapping, the digest, and RSA over SHA-1/SHA-256 with the embedded certificate. It also checks that the certificate's e-CNPJ/e-CPF is the issuer, that it was valid at issue, and the ICP-Brasil chain. It is built from `rsa`, `x509-cert`, `sha1` and `sha2`, already in `Cargo.lock`, because `fiscal-crypto` only signs and has no verify API. The trust anchors are handed in by the caller (`TrustAnchors::from_der(roots, intermediates)`, built once by `app` from the bundled ICP-Brasil roots), so the kernel stays pure. QA [Security] reviews it.
+   - One entry point, `nfe::read_verified`, serves import and attachments, under **one verdict policy** (ADR 0018):
+     - `Valid` (with or without `chain_checked`) is kept.
+     - `Invalid` or `Absent` answers 422 `signature_not_verified`, "Não foi possível verificar a assinatura digital deste XML.", unless the request carries `confirm_unverified_signature=true`. The document is then kept and marked "Assinatura não verificada".
+     - Refused always: homologation notes (`tpAmb = 2`), "Nota de homologação, sem valor fiscal.", and any model other than 55, "Este XML não é de uma NF-e.".
+   - `finance.document_invoices` gains `signature TEXT NULL CHECK (signature IN ('valid','valid_unchained','invalid','absent'))` with `CHECK ((signature IS NULL) = (source <> 'xml'))`. It is nullable only because a nota fiscal typed by hand or from a PDF has no XML to verify; ADR 0018's values are used unchanged. A replace by a new XML re-verifies it.
 2. **The note record is fiscal's.** The key identifies the note. On save of a nota fiscal document with a key (from the XML or typed), finance calls a new **read port** `FiscalNoteDirectory::by_access_key(company_id, key) -> Option<FiscalNoteRef { invoice_id, direction, active }>`, implemented in `app` over a fiscal public query.
    - If it finds one, `document_invoices.fiscal_invoice_id` is set: the attachment links to the existing record, and no duplicate warning is shown.
    - If none exists, finance keeps the document alone. When fiscal later keeps a note with that key (invoice-import, or an issue), finance's subscriber to `FiscalNoteChanged` fills `fiscal_invoice_id`.
    - Invoice-import's "Já importada/anexada" check can read finance's `DocumentDirectory::by_access_key` through a finance public query (for the PO to word).
    - No module ever creates the other's record.
 3. **Events from fiscal (new, in `shared_kernel/events/fiscal.rs`).**
-   - `FiscalNoteChanged { company_id, invoice_id, access_key, direction, status, operation, operation_id, version }` is published on attach, authorize, cancel, operation link change, remove and purge.
+   - `FiscalNoteChanged { company_id, invoice_id, access_key, direction, status, operation, operation_id, version }` is published on attach, authorize, cancel, operation link change, remove and purge. `operation` may be `title` (Amendment 4): a note linked to a manual account, which finance maps to the projection's `title_id` with `operation` and `operation_id` left `NULL` in the row.
    - Finance upserts it into `finance.fiscal_notes`, idempotent by `version`.
    - A one-off fiscal usecase, `PublishFiscalNoteSnapshots`, run once at deploy by a startup `Job::once` (pattern of ADR 0015), back-fills the existing notes. It runs no migration over fiscal data.
 4. **Extension points for the invoice-import ADR**, which reuses this model:
    - (a) the kernel `nfe` module above;
    - (b) `FiscalNoteChanged` with `title_id` (a note imported and linked to a manual account counts for "sem nota fiscal" with no finance document);
    - (c) finance's public query `DocumentDirectory::by_access_key` and the `document_invoices.fiscal_invoice_id` back-fill (one record per key);
-   - (d) the storage keys and the kernel `FileStorage` (import's files may move to `fiscal/<company_id>/<id>`, Q-11);
+   - (d) the storage keys and the kernel `FileStorage`: import's received files move to the bucket under `fiscal/<company_id>/<id>` by ADR 0018's own expand/contract (Q-11 settled). Finance never reads fiscal's prefix and fiscal never reads finance's;
    - (e) the duplicatas, for a future finance usecase fed by an event, where fiscal never writes finance.
    - Batches of up to 100 files or a .zip are import's own route in `fiscal`, not this feature: an attachment stays one file per request, 10 per target.
    - Import through the assistant with a preview is a `fiscal` write. The finance document routes stay `closed` to the assistant.
@@ -400,7 +414,7 @@ How the indicators are computed and kept fast:
    - Test: `attaching_or_linking_a_document_never_moves_stock`. It covers an NF-e XML attached to a purchase payable and linked to a sale receivable, with a replace and an unlink. It asserts that the outbox holds no event of the stock catalog (`MovementRegistered` or any `inventory` input event), and that finance's purchases, sales, withdrawals and input purchases are unchanged.
 6. **The XML file.**
    - The attachment stores its own copy in the bucket. Fiscal's BYTEA copy (when the same note was imported) is fiscal's.
-   - Invoice-import Q-11 (moving fiscal files to the bucket) is decided separately. If it is accepted, a later step can make the finance document point at fiscal's object instead of keeping a copy (expand/contract). This is accepted duplication of at most 1 MB per note.
+   - **Q-11 is settled by ADR 0018 (Amendment 4):** the bytes stay **separate** in each module, because modules never read each other's prefixes and the lifecycles differ (finance retention and unlink, fiscal's own removal). There is **one record** through `document_invoices.fiscal_invoice_id`. The earlier "finance later points at fiscal's object" step is dropped. This is accepted duplication of at most 1 MB per note.
 
 ## Decision 7: audit events
 
@@ -708,6 +722,47 @@ These rules come from the Database Architect's review and bind S1, S2 and S6.
   - a replay after 24 h is caught by the same-bytes rule.
 - **L11.** `contract_attachments.original_name`: the additive column's CHECK validates trivially. It is set to `NULL` when the attachment is removed, because its file is deleted at once. `documents.description` gets the same personal-field and purge treatment as `original_name`.
 
+## Amendment 4: shared interface with ADR 0018
+
+This ADR adopts the exact shape of ADR 0018, Decision 2, which owns its definition:
+
+```rust
+// shared_kernel::nfe (feature "nfe")
+pub const MAX_XML_BYTES: usize;
+pub struct AccessKey; impl AccessKey { new, as_str, parts, model }
+pub struct NfeData { kind, model, environment, direction, access_key, number, series, issued_on, issued_at,
+                     issuer: Party, recipient: Option<Party>, total, duplicatas: Duplicatas, protocol: Option<Protocol> }
+pub enum Duplicatas { None, Read(Vec<Duplicata>), Unreadable }
+pub fn read(bytes) -> Result<NfeData, DomainError>;
+pub fn read_verified(bytes, &TrustAnchors) -> Result<(NfeData, SignatureVerdict), DomainError>;
+pub enum SignatureVerdict { Valid { signer, chain_checked }, Invalid(SignatureProblem), Absent }
+pub struct TrustAnchors; // from_der(roots, intermediates) | empty()
+pub enum CompanyRole { Recipient, Issuer }
+pub fn company_role(&NfeData, &[Document]) -> Option<CompanyRole>;
+// shared_kernel::storage: MediaType::Xml (0016), MediaType::Zip + MediaKind::Archive (0018), OriginalName (0016 D14)
+// shared_kernel::events::fiscal::FiscalNoteChanged { company_id, invoice_id, access_key, direction, status, operation /* incl. "title" */, operation_id, version }
+// shared_kernel::retention::FISCAL_DOCUMENT_YEARS = 5
+// shared_kernel::text::business_name::suggest(&str) -> String
+```
+
+How attachments use it:
+- **Reading the XML:** `read_verified` with the `TrustAnchors` that `app` hands to finance's document usecases. `SignatureVerdict` maps to `document_invoices.signature` as `valid`, `valid_unchained` (`chain_checked = false`), `invalid` or `absent`.
+- **Fields:** the NF fields come from `NfeData` (`access_key`, `number`, `series`, `issuer`, `recipient`, `issued_on`, `total`). `Duplicatas` are not stored by attachments; "criar conta a partir das duplicatas" is ADR 0018's.
+- **Company role:** `company_role` with the company's documents (from party) gives the received/issued direction shown on the document. `None` is the PO's warning (exploration report, section 12).
+- **Media:** `MediaType::Zip` is not accepted by `DOCUMENTS_POLICY`; .zip batches are fiscal's import route only.
+- **Read ports and public queries:**
+
+| Side | Port or query | Use |
+|---|---|---|
+| finance → fiscal | `FiscalNoteDirectory::by_access_key` | link an attached NF to the existing note (Decision 6) |
+| fiscal → finance | `DocumentDirectory::by_access_key` | import sees a key held only by a finance document |
+| finance → fiscal | `FiscalNoteReader::note_for_title` (new, ADR 0018) | the documents view shows the note linked to a manual title, or the one that produced it from duplicatas |
+| fiscal → finance | `FinanceDirectory::{matching_operations, title_by_fiscal_invoice, payroll_titles}` (new, ADR 0018) | `payroll_titles` reads this ADR's `finance.payroll_titles` view, so import never suggests or exposes a payroll account to a member without Folha |
+| fiscal → party | `PartnerDirectory::by_documents` | ADR 0018 only |
+
+- **One record per key:** a key held only by a finance document becomes a fiscal note when it is imported, and `FiscalNoteChanged` back-fills `fiscal_invoice_id` (Decision 6). The bytes may exist twice; the record is one.
+- **`titles.fiscal_invoice_id`** is ADR 0018's column (a title created from duplicatas, unique per note). This ADR only reads it in `titles_missing_invoice`. Its migration belongs to ADR 0018's finance slice and must land before or with S2.
+
 ## API sketch (for parallel frontend work with MSW; Amendment 2)
 
 ### Endpoints
@@ -715,7 +770,7 @@ These rules come from the Database Architect's review and bind S1, S2 and S6.
 | Method and path | Purpose | Who | Assistant class |
 |---|---|---|---|
 | `POST /documents` | create: multipart, parts in this order: `type`, typed fields (flat, by the satellite names), `links` (JSON `[ { "target": "title" \| "settlement", "id" } ]`, 1 to 50), optional `captured_at`, optional `confirm_duplicate=true`, then `file` last; header `Idempotency-Key`. Answers 201 with the document (200 for a replay or the same bytes on the same targets) | per target (Decision 8) | closed |
-| `POST /documents/xml-preview` | multipart `file` (XML ≤ 1 MB): parse and verify the signature through `nfe::read_verified`, **store nothing**. Answers `{ fields, signature: "valid", fiscal_note: { invoice_id } \| null, existing_document: { id, file_name } \| null, duplicates }`, or 422 as on create | anyone who may attach to some target (owner, `settlement:create` or `title:update`) | closed |
+| `POST /documents/xml-preview` | multipart `file` (XML ≤ 1 MB): parse and verify the signature through `nfe::read_verified`, **store nothing**. Answers `{ fields, signature: "valid" | "valid_unchained" | "invalid" | "absent" (the real verdict, Amendment 4), fiscal_note: { invoice_id } \| null, existing_document: { id, file_name } \| null, duplicates }`, or 422 as on create | anyone who may attach to some target (owner, `settlement:create` or `title:update`) | closed |
 | `GET /documents/duplicates?sha256=&access_key=&transaction_id=` | non-blocking check before saving. The browser computes the SHA-256 with WebCrypto; at least one parameter is required. Answers `{ duplicates: [ { document_id, file_name, reason: "same_file" \| "same_access_key" \| "same_transaction", targets: [...] } ], restricted_count }`. Documents the caller cannot see for lack of `settlement:read` count only in `restricted_count`, never in detail; Folha-restricted documents are left out entirely for a caller without `payroll:read` (Decision 9) | same as xml-preview | closed |
 | `GET /documents?type=&from=&to=&title_id=&settlement_id=&q=&duplicate=` | list, paged ≤ 100 | `title:read` (filtered by visibility) | read |
 | `GET /documents/{id}` | one document | visibility | read |
@@ -778,7 +833,8 @@ The same per-settlement block (`documents_count`, `receipt_missing`) is also emb
 - A document linking a payable and a receivable at once is allowed by the schema; the PO confirms (design open point 4).
 - **Errors:**
   - `attachment_limit` 422 (it names the target);
-  - `invalid` on `file`: type, size, empty, "Este XML não é de uma NF-e.", "A assinatura digital deste XML não confere.";
+  - `invalid` on `file`: type, size, empty, "Este XML não é de uma NF-e.", "Nota de homologação, sem valor fiscal.";
+  - `signature_not_verified` 422: resend with `confirm_unverified_signature=true` (Amendment 4);
   - `invalid` on a field: "Chave de acesso inválida.", "Linha digitável inválida.";
   - `settlement_reversed` 422;
   - `possible_duplicate` 409 with `duplicates` (resend with `confirm_duplicate=true`);
@@ -792,7 +848,9 @@ The rule is one owner per module (repo `CLAUDE.md`). Shared files go through one
 
 | Slice | Owner | Files | Depends on | Parallel with |
 |---|---|---|---|---|
-| **S0 Kernel + fiscal** | backend-dev (integration) | `shared_kernel/src/nfe/` (moved parser, depth guard, `AccessKey`), `storage/media.rs` (`Xml`), `value_objects/permission.rs` (`PAYROLL_READ`), `events/fiscal.rs` (`FiscalNoteChanged`); `crates/fiscal/` switches to the kernel parser, publishes the event, adds the snapshot usecase and a public query `by_access_key` | ADR approval; coordinate with the invoice-import build (it must start from S0) | S1 design, FE design |
+| **S0a Kernel reader + fiscal switch** (Amendment 4) | backend-dev (integration) | `shared_kernel/src/nfe/` (moved reader and depth guard, `AccessKey` with `parts()` and `model()`, `NfeData` with ADR 0018's fields, `Duplicatas`, `company_role` over a list of documents), `storage/media.rs` (`Xml`, `Zip` + `MediaKind::Archive`), `storage/original_name.rs`, `retention.rs`, `text::normalize_for_search`, `value_objects/permission.rs` (`PAYROLL_READ`), `events/fiscal.rs` (`FiscalNoteChanged` with `title`); `crates/fiscal/` switches to the kernel reader, adds `invoices.version`, publishes the event, adds the snapshot usecase and the public query `by_access_key` | ADR approval | S0b, S0c, S1 design, FE design |
+| **S0b Signature verification** (top tier) | backend-dev (integration), a separate instance on its own files | `shared_kernel/src/nfe/signature/` (C14N, XMLDSig, `TrustAnchors`, `SignatureVerdict`), fixtures from both companies | S0a's `NfeData` types | S0a (after its types), S0c |
+| **S0c Business name** | backend-dev (integration), a separate instance | `shared_kernel/src/text/business_name.rs` (`suggest`), used by ADR 0018 only | — | S0a, S0b |
 | **S1 Finance documents core** | backend-dev A (`Owns: finance`) | `crates/finance/migrations/<ts>_add_documents.{up,down}.sql`, `enterprise/{entities,value_objects}/document*` (boleto line, e2e id), `application/usecases/document/*`, `repositories/*document*`, `infra/{database,http}/document*`, `docs/documents.md` | S0 merged | FE S4 (against the API sketch, MSW) |
 | **S2 Finance indicators, retention, export, purge, projection** | same backend-dev A (same module, after S1) | views, `title_repository` filters, `fiscal_notes` subscriber, `company/purge.rs`, `export/documents.rs`, `PurgeExpiredDocumentsUseCase` | S1 | FE S5 |
 | **S3 App integration** | backend-dev (integration) | `app/src/router.rs` (upload limits on the new routes), `adapters/` (`FiscalNoteDirectory`, `DocumentDirectory`), `jobs/expired_documents.rs` + snapshot `Job::once`, `assistant-operations.txt`, `openapi.json`, `docs/jobs.md`, deploy notes (proxy body timeout on the new upload routes) | S1, S2 | — |
@@ -818,13 +876,13 @@ Down migration: it refuses with an exception if any document exists (as `allow_p
 
 There is no data movement: no existing row changes, and contract attachments stay where they are. The fiscal snapshot back-fill is an event replay by a one-off job, not a migration, and it is idempotent.
 
-Possible later expand/contract steps, not part of this ADR: contract attachments as documents; fiscal files to the bucket (invoice-import Q-11), with finance then pointing at fiscal's object.
+Possible later expand/contract steps, not part of this ADR: contract attachments as documents. Fiscal's own move of received files to the bucket is ADR 0018's; finance does not point at fiscal's objects (Amendment 4).
 
 ## Consequences
 
 - Finance gains one topic, roughly 7 tables and 4 views. The derived indicators have exactly one SQL definition.
 - The kernel gains `nfe`, `MediaType::Xml`, a permission constant and one event. Fiscal changes only by switching parsers and publishing an event.
-- An NF-e XML may be stored twice (finance bucket, fiscal BYTEA) until Q-11.
+- An NF-e XML may be stored twice (finance bucket, fiscal bucket after ADR 0018's move); the note record is one (Amendment 4).
 - The assistant gets four read operations. It gets no writes and no content.
 
 ## Risks
@@ -838,7 +896,7 @@ Possible later expand/contract steps, not part of this ADR: contract attachments
 7. **Purge waiting on a download** (D-2): the company is blocked until someone downloads the file. After 90 days the platform owner decides through an operator command (Decision 13). Without #23 there is no screen for this, only the console.
 8. **Deadlocks** when one document is linked to many targets. Since Amendment 2, one request may carry several targets: their title rows are locked in ascending id order, so two requests cannot deadlock.
 9. **Payroll permission.** `payroll:read` is not grantable until the payroll ADR assigns it to a module, so until then only owners see payroll documents.
-10. **XML signature verification** in the kernel is new crypto code. It must be reviewed by QA [Security], and a wrong verdict would refuse valid notes. It is tested against real authorized NF-e fixtures from both companies.
+10. **XML signature verification** in the kernel is new crypto code (own C14N, `rsa`, `x509-cert`). It must be reviewed by QA [Security]. A wrong verdict is soft, because the confirm-to-keep policy never refuses a valid note outright. It is tested against real authorized NF-e fixtures from both companies, plus tampered and wrapped variants.
 11. **Restricted note by access key** (Decision 9): a non-Folha member who types or uploads the key of a note already in a payroll account learns that it exists there. This is accepted as minimal and needs QA [Security]'s look.
 12. **Privacy heuristics in `privacy.rs`** are name-based. Backend QA must test that a list hides `*_document` values and a get shows them.
 
