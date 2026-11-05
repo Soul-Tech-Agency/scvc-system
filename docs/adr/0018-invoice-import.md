@@ -1412,3 +1412,23 @@ The user approved this ADR, Amendments 1 and 2 and Erratum 1, with the following
 3. **3a: permission for the duplicatas action.** "Criar conta a partir das duplicatas" needs the owner, or `title:create` **and** `invoice:read` (Decisions 9 and 12).
    - The PO updates AC-25, which currently says `invoice:create`.
    - Rejected: also requiring `invoice:create`.
+
+## Erratum 2 (2026-11-06): ICP-Brasil roots for old notes (signature only)
+
+**Question.** S0b (`build/be-attach-s0b` @ c5d4997d, report `be-attach-s0b.md`) raised it. The ACs under the expired ICP-Brasil roots are not bundled: Raiz v1, v2, v3, v4, v6 and v7, all expired between 2011 and 2023. A note signed under those chains, from before about 2021–2023, therefore verifies as `untrusted_chain`, which takes the confirm-to-keep path.
+
+**Ruling: bundle the old roots, in a separate folder used only for signatures.**
+
+- **Folder.** The new folder is `crates/fiscal/certs/icp-brasil-signature/`. It holds the expired roots under `roots/` and their ACs under `acs/`. Its README gives the same provenance as `icp-brasil/` (the ITI download, a SHA-256 per file) and has one owner, the fiscal backend dev.
+- **Kept away from TLS.** `build.rs` embeds the folder into a **separate constant**, `SIGNATURE_ONLY_ROOTS`. That constant is passed only to `TrustAnchors::from_der`, together with the current roots and the `acs/` intermediates. It is **never** passed to the SEFAZ client.
+  - A test pins this: `signature_only_roots_are_not_tls_anchors`. It asserts that the TLS root set equals the current `icp-brasil/*.pem` set exactly.
+- **No new trust rule.** Amendment 1, M7 already requires every CA in the path to be valid at `dhEmi`, so an expired root anchors only notes issued while it was valid.
+- **Residual risk.** The forged-backdated-note risk already accepted in Risk 2 now extends to the old roots' keys, and stays accepted. The key's AAMM must still match `dhEmi`. The verdict is shown as "Assinatura verificada", never as "autorizada" (Amendment 1, M1).
+- **Why this is the default.** The user has not said whether old history will be imported in bulk.
+  - Without these roots, every note from the farm's older history would show "Assinatura não verificada", and members would get used to confirming warnings.
+  - The cost is a handful of PEM files with no TLS exposure.
+  - If the user later says old history will not be imported, the folder can simply be left empty, with no other change.
+- **Rejected:** accepting the soft path for every old note; adding the roots to `icp-brasil/` (which would widen SEFAZ TLS trust).
+- **Slice and tests.** This is an S0b delta. Its tests:
+  - an old-root test chain: a root valid until 2021 signs a note from 2019, which gives `valid`, and a note from 2022, which gives `UntrustedChain`;
+  - the TLS-separation test above.
