@@ -13,7 +13,9 @@ use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
-use crate::application::usecases::salary::{access, check_category, salary_set_action};
+use crate::application::usecases::salary::{
+    access, check_category, first_starts_month, salary_set_action,
+};
 use crate::application::usecases::{subjects, unique};
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
@@ -22,8 +24,8 @@ use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::employment_kind::EmploymentStatus;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::{
-    Field, SalaryChange, SalaryTerms, TERMINATED_MESSAGE, first_due_month, latest_admission_for,
-    reference_month_for,
+    Field, SalaryChange, SalaryTerms, TERMINATED_MESSAGE, admission_past_launch_message,
+    first_due_month,
 };
 
 pub struct UpdateEmployeeRequest {
@@ -167,6 +169,19 @@ impl UpdateEmployeeUseCase {
             Month::of(today),
         )?);
         let terms_changed = employee.salary().copied() != before_terms;
+        if before_terms.is_none()
+            && let Some(terms) = employee.salary().copied()
+        {
+            let (starts_month, _) = first_starts_month(
+                self.salary.finance.as_ref(),
+                actor.company_id(),
+                employee.partner_id(),
+                employee.admitted_on(),
+                Month::of(today),
+            )
+            .await?;
+            employee.set_salary(Some(terms.starting(starts_month)));
+        }
         if let Some(terms) = employee.salary()
             && employee.admitted_on() > before.admitted_on()
         {
@@ -177,16 +192,12 @@ impl UpdateEmployeeUseCase {
                 .held_months(actor.company_id(), employee.id())
                 .await?
                 .into_iter()
-                .filter(|month| *month < first)
+                .filter(|month| *month >= terms.starts_month() && *month < first)
                 .min();
             if let Some(month) = outside {
                 return Err(shared_kernel::DomainError::Invalid {
                     field: "admitted_on",
-                    message: format!(
-                        "O salário de {} já foi lançado. A admissão pode ir até {}.",
-                        reference_month_for(month).first_day().format("%m/%Y"),
-                        latest_admission_for(month).format("%d/%m/%Y"),
-                    ),
+                    message: admission_past_launch_message(month),
                 }
                 .into());
             }

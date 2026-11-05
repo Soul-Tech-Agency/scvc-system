@@ -3,11 +3,12 @@ use axum::extract::State;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody};
-use shared_kernel::{Actor, PageMeta, UseCaseError};
+use shared_kernel::{Actor, PageMeta};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::StaffState;
+use super::error::StaffError;
 use crate::application::ports::finance_directory::DirectorySalaryPayment;
 use crate::application::usecases::salary::launches::{ListSalaryLaunchesRequest, failure_message};
 use crate::application::usecases::salary::preview::SalaryPreviewRequest;
@@ -181,7 +182,7 @@ pub struct SalaryLaunchListQuery {
         (status = 200, description = "The employee's launched salary months, newest due month first, with the payment and payable finance holds for each", body = SalaryLaunchListBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `employee:read` or `employee_payment:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:read` or `employee_payment:read` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed; also to an employee without `employee:read` (`not_found`)", body = ErrorBody),
         (status = 422, description = "Invalid page (`invalid`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -192,7 +193,7 @@ pub async fn launches(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<SalaryLaunchListQuery>,
-) -> Result<Json<SalaryLaunchListBody>, UseCaseError> {
+) -> Result<Json<SalaryLaunchListBody>, StaffError> {
     let response = usecases
         .list_salary_launches
         .handle(
@@ -227,6 +228,9 @@ pub struct SalaryPreviewQuery {
     admitted_on: Option<NaiveDate>,
     /// On the edit page: keeps his salary start and leaves out the months already launched.
     employee_id: Option<Uuid>,
+    /// On register: the person, so a reference month finance already paid moves the start
+    /// to next month (Erratum 4).
+    partner_id: Option<Uuid>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -243,6 +247,10 @@ pub struct PreviewMonthData {
 pub struct SalaryPreviewData {
     today: NaiveDate,
     months: Vec<PreviewMonthData>,
+    /// `yyyy-mm`: the salary already paid in finance, so the launches start next month
+    /// ("11/2026 já pago manualmente"); `null` otherwise.
+    #[schema(required = true, example = "2026-10")]
+    paid_reference_month: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -261,7 +269,7 @@ pub struct SalaryPreviewBody {
         (status = 200, description = "The months the salary would launch now, with their due dates (Brasília's today); nothing is saved", body = SalaryPreviewBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `employee:create` or `employee:update`, or `employee_payment:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:create` or `employee:update`, or `employee_payment:read` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
         (status = 404, description = "No such `employee_id` in the company (`not_found`)", body = ErrorBody),
         (status = 422, description = "Invalid `kind`, `pay_day` or `admitted_on` (`invalid`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -271,7 +279,7 @@ pub async fn preview(
     State(usecases): StaffState,
     actor: Actor,
     ApiQuery(query): ApiQuery<SalaryPreviewQuery>,
-) -> Result<Json<SalaryPreviewBody>, UseCaseError> {
+) -> Result<Json<SalaryPreviewBody>, StaffError> {
     let response = usecases
         .salary_preview
         .handle(
@@ -281,10 +289,12 @@ pub async fn preview(
                 pay_day: query.pay_day,
                 admitted_on: query.admitted_on,
                 employee_id: query.employee_id,
+                partner_id: query.partner_id,
             },
         )
         .await?;
     let today = response.today;
+    let paid_reference_month = response.paid_reference_month.map(|month| month.label());
     Ok(Json(SalaryPreviewBody {
         data: SalaryPreviewData {
             today,
@@ -298,6 +308,7 @@ pub async fn preview(
                     overdue: month.due_on < today,
                 })
                 .collect(),
+            paid_reference_month,
         },
     }))
 }

@@ -1304,3 +1304,212 @@ mod qa {
         );
     }
 }
+
+// ---------------------------------------------------------------------------------------
+// QA [Backend], delta 1 recheck on PostgreSQL (the job's selection SQL, late answers,
+// partner purge).
+// ---------------------------------------------------------------------------------------
+
+mod qa_delta1 {
+    use shared_kernel::events::ScheduledSalaryRejected;
+
+    use super::*;
+
+    async fn run_job(pg: &Pg, now: DateTime<Utc>) -> crate::LaunchRunCounts {
+        LaunchSalariesUseCase::new(Arc::new(pg.ledger()), Arc::new(FixedClock(now)))
+            .handle(&Caller::system(None), LaunchSalariesRequest)
+            .await
+            .unwrap()
+            .data
+    }
+
+    async fn deliver_at<E: Event>(pg: &Pg, event: &E, occurred_at: DateTime<Utc>) {
+        let mut envelope = EventEnvelope::new(&Caller::system(None), event);
+        envelope.occurred_at = occurred_at;
+        pg.subscriber(&envelope.event_type)
+            .handle(&envelope)
+            .await
+            .unwrap();
+    }
+
+    fn rejected(pg: &Pg, launch: &SalaryLaunch, code: &str) -> ScheduledSalaryRejected {
+        ScheduledSalaryRejected {
+            company_id: pg.world.company_id,
+            launch_id: launch.id(),
+            code: code.to_string(),
+        }
+    }
+
+    /// L-1: a removed employee (no longer in the salaried-employee query) still has his
+    /// stuck requests re-sent by the job; finance's refusals then free the purge.
+    #[sqlx::test(migrations = false)]
+    async fn qa_d1_the_job_resends_a_removed_employees_stuck_requests_then_purge_works(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let boss = owner(pg.world.company_id);
+        RemoveEmployeeUseCase::new(
+            pg.employees(),
+            pg.punches(),
+            Arc::new(pg.world.partners()),
+            Arc::new(pg.world.memberships()),
+            pg.ports("2026-11-04"),
+        )
+        .handle(&boss, RemoveEmployeeRequest { id: carlos.id() })
+        .await
+        .unwrap();
+
+        let run = run_job(&pg, moment("2026-11-06")).await;
+
+        assert_eq!((run.employees, run.retried, run.launched), (1, 2, 0));
+        assert_eq!(
+            events(&pool, "EmployeeSalaryLaunchRequested").await.len(),
+            4
+        );
+        assert!(
+            events(&pool, "EmployeeSalaryLaunchWithdrawn")
+                .await
+                .is_empty()
+        );
+        for month in ["2026-11", "2026-12"] {
+            let launch = pg.launch(&carlos, month).await;
+            assert_eq!(launch.attempts(), 2);
+            assert!(launch.withdrawal_requested_at().is_some());
+            // Finance answers the re-sent request (after it, CR L1).
+            deliver_at(
+                &pg,
+                &rejected(&pg, &launch, "not_found"),
+                moment("2026-11-06") + chrono::Duration::minutes(1),
+            )
+            .await;
+        }
+        PurgeEmployeeUseCase::new(
+            pg.employees(),
+            pg.punches(),
+            Arc::new(pg.world.partners()),
+            Arc::new(pg.world.memberships()),
+            Arc::new(pg.ledger()),
+        )
+        .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+        .await
+        .unwrap();
+        assert_eq!(pg.count("salary_launches").await, 0);
+        // Nothing is left for the job.
+        let after = run_job(&pg, moment("2026-11-08")).await;
+        assert_eq!((after.companies, after.employees), (0, 0));
+    }
+
+    /// L-2: an employee terminated on 31/10 whose November (October's salary, the month
+    /// that pays the termination month) was refused is asked again by the job after the
+    /// month turn, though he is long out of the salaried-employee query.
+    #[sqlx::test(migrations = false)]
+    async fn qa_d1_a_refused_termination_month_salary_is_asked_again_in_january(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let november = pg.launch(&carlos, "2026-11").await;
+        let december = pg.launch(&carlos, "2026-12").await;
+        pg.deliver(&rejected(&pg, &november, "category_kind_mismatch"))
+            .await;
+        pg.deliver(&rejected(&pg, &december, "category_kind_mismatch"))
+            .await;
+        pg.terminate_usecase("2026-11-04")
+            .handle(
+                &owner(pg.world.company_id),
+                TerminateEmployeeRequest {
+                    id: carlos.id(),
+                    terminated_on: Some(date("2026-10-31")),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            pg.statuses(&carlos).await,
+            [
+                ("2026-11".to_string(), SalaryLaunchStatus::Rejected),
+                ("2026-12".to_string(), SalaryLaunchStatus::Withdrawn),
+            ]
+        );
+
+        let run = run_job(&pg, moment("2027-01-10")).await;
+
+        assert_eq!((run.retried, run.launched), (1, 0));
+        let asked = pg.launch(&carlos, "2026-11").await;
+        assert_eq!(asked.id(), november.id());
+        assert_eq!(asked.status(), SalaryLaunchStatus::Requested);
+        assert_eq!(asked.attempts(), 2);
+        assert_eq!(asked.reference_month().label(), "2026-10");
+        assert_eq!(
+            pg.statuses(&carlos).await,
+            [
+                ("2026-11".to_string(), SalaryLaunchStatus::Requested),
+                ("2026-12".to_string(), SalaryLaunchStatus::Withdrawn),
+            ],
+            "December is never relaunched after the termination"
+        );
+    }
+
+    /// CR L1 through the real subscriber: a Rejected whose event occurred before the row
+    /// was last asked is ignored; the answer to the current attempt applies.
+    #[sqlx::test(migrations = false)]
+    async fn qa_d1_a_late_rejected_is_ignored_and_the_current_answer_applies(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await; // asked 04/11 10:00
+        let november = pg.launch(&carlos, "2026-11").await;
+        run_job(&pg, moment("2026-11-05") + chrono::Duration::hours(1)).await; // re-sent
+
+        deliver_at(
+            &pg,
+            &rejected(&pg, &november, "invalid"),
+            moment("2026-11-04") + chrono::Duration::minutes(5),
+        )
+        .await;
+        let after_late = pg.launch(&carlos, "2026-11").await;
+        deliver_at(
+            &pg,
+            &rejected(&pg, &november, "not_found"),
+            moment("2026-11-05") + chrono::Duration::hours(2),
+        )
+        .await;
+
+        assert_eq!(after_late.status(), SalaryLaunchStatus::Requested);
+        assert_eq!(after_late.rejection_code(), None);
+        assert_eq!(after_late.attempts(), 2);
+        let stored = pg.launch(&carlos, "2026-11").await;
+        assert_eq!(stored.status(), SalaryLaunchStatus::Rejected);
+        assert_eq!(stored.rejection_code(), Some("not_found"));
+        assert_eq!(stored.version(), after_late.version() + 1);
+    }
+
+    /// CR L2 on PostgreSQL: PartnerPurged withdraws the live launches like a removal
+    /// (a launched month → withdrawing with reason `removed`; a requested one waits for
+    /// the answer), then drops the terms; the job launches nothing new afterwards.
+    #[sqlx::test(migrations = false)]
+    async fn qa_d1_a_partner_purge_withdraws_live_launches(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let november = pg.launch(&carlos, "2026-11").await;
+        pg.deliver(&pg.registered(&november)).await;
+
+        pg.deliver(&PartnerPurged {
+            partner_id: pg.world.carlos_partner,
+            company_id: pg.world.company_id,
+        })
+        .await;
+
+        let nov = pg.launch(&carlos, "2026-11").await;
+        let dec = pg.launch(&carlos, "2026-12").await;
+        assert_eq!(nov.status(), SalaryLaunchStatus::Withdrawing);
+        assert_eq!(dec.status(), SalaryLaunchStatus::Requested);
+        assert!(dec.withdrawal_requested_at().is_some());
+        let withdrawn = events(&pool, "EmployeeSalaryLaunchWithdrawn").await;
+        assert_eq!(withdrawn.len(), 1);
+        assert_eq!(withdrawn[0]["launch_id"], json!(november.id()));
+        assert_eq!(withdrawn[0]["reason"], "removed");
+        assert_eq!(pg.count("employee_salaries").await, 0);
+        assert_eq!(
+            run_job(&pg, at(date("2026-12-01"), "00:05")).await.launched,
+            0
+        );
+    }
+}

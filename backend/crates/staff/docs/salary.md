@@ -11,10 +11,10 @@ A `Registrado` (CLT) or `PJ` employee has a fixed monthly salary. `staff` keeps 
 | amount | cents, more than zero, at most R$ 100 bi (`MAX_SALARY`) |
 | due rule | `Registrado`: `FifthBusinessDay`; `PJ`: `FixedDay(pay_day)`, 1 to 28, kept as is on Sundays and holidays (Q-E1, Q-E6) |
 | category | a finance category of the company, `expense`, not removed (`FinanceDirectory::categories`); 422 `invalid` on `salary_category_id` when missing, `category_kind_mismatch` when `income` |
-| starts month | the month the salary was first set; never backfilled (Q-E7) |
+| starts month | the month the salary was first set, `C` (Brasília's today); never backfilled (Q-E7). For an employee admitted before `C` (AC-26, or a register with an earlier admission), `staff` first asks `finance` (`FinanceDirectory::salary_payment_months`) whether the partner already has a registered `Salário` payment, of any origin, for `reference_month_for(C)`. If none, `C`; if one, `C + 1`, so a manually paid salary is not launched again (Erratum 4, E4-1, user answer 1a). A new hire admitted in `C` is not checked. Read before the save's transaction; the employee's `version` check on save serializes it, and a manual payment created meanwhile is the accepted AC-14 race |
 
 - **Register:** a `Registrado` or `PJ` needs `salary` and `salary_category_id`, a `PJ` also `pay_day` (AC-18); a `Diarista` refuses every salary field ("Diarista é pago por dia trabalhado.").
-- **Admission:** moving `admitted_on` later is refused while a month not `withdrawn` falls before the new first due month: 422 `invalid` on `admitted_on`, "O salário de mm/aaaa já foi lançado. A admissão pode ir até dd/mm/aaaa." (CR M1).
+- **Admission:** moving `admitted_on` later is refused while a month not `withdrawn` (from the salary's start) falls before the new first due month: 422 `invalid` on `admitted_on`, "O salário de mm/aaaa já está nos lançamentos deste funcionário. A admissão pode ir até dd/mm/aaaa." (CR M1; the month may be pending or refused, QA I-4). The use case checks it, and `decide` checks it again on the locked rows (CR D1-L1).
 - **Update:** the salary may be set on an employee registered before (AC-26: nothing is launched for one without it) or changed field by field; `null` answers 422 ("Para parar de lançar, desligue o funcionário.", Q-D4); a terminated employee (`status` `terminated`) refuses any salary field ("Funcionário desligado: nenhum mês novo é lançado."). A change applies only to months not launched yet (Q-E3), and asks again at once the months finance refused.
 - The kind never changes, so neither does the due rule's kind.
 
@@ -24,6 +24,7 @@ All of it in `enterprise/value_objects/salary.rs`, one place, so the PO can stil
 
 - `reference_month_for(due_month)`: **the month before the due month** (user's answer to U-2, 2026-11-05: the salary due on 07/11/2026 is October's).
 - `salary_window`: from the later of the starts month and the month after the admission month, up to the next month (two open launches, Q1); at the hire, when the first due month is already the next month, also the month after it. A termination keeps up to `last_due_month(terminated_on)`, the month after the termination month (it pays it); later months are withdrawn (Q-E2). A current month already overdue is launched anyway (Q2). *Rule derived by Maestro from the U-2 answer; the PO confirms.*
+- The termination month is launched in full, without proration (Erratum 4, E4-2, user answer 2a). To pay less, the clerk cancels the unpaid payable and records a manual payment.
 - Examples: salary set in November for an employee admitted in 2024 → due November (October's) on 07/11 and December (November's) on 05/12; a hire admitted in November → due December and January; terminated on 31/10 → November kept, December withdrawn.
 - Due date: the 5th business day of the due month, Monday to Saturday, without national holidays (`shared_kernel::calendar`, Q4, Q-E5), or the PJ's day.
 
@@ -55,6 +56,8 @@ Invariant (Erratum 2, E2-3): `staff` never enqueues `EmployeeSalaryLaunchWithdra
 
 Withdrawing: `launched` → `withdrawing` and the event; `requested` → stays, `withdrawal_requested_at` set (the answer decides, so a withdrawal never reaches finance before its payment); `rejected` → `withdrawn`. A month withdrawn after a termination that is then undone is launched again by the next job run.
 
+**Clock skew (CR D1-I1).** "Today" is the server's clock in Brasília. A server whose clock is off around a month turn launches the new month one run early or late. Nothing is doubled, because the key is `due_month`, and a month missed by a late run is launched by the next daily run, since the job fills the whole window each time.
+
 ## Concurrency (Erratum 1, E1-M1)
 
 One lock order for everyone: the employee row, then his ledger rows `FOR UPDATE`, then `decide`. The company purge locks all the company's employee rows first, `PartnerPurged` each of the partner's employees.
@@ -80,6 +83,8 @@ Checked only in `application/usecases/salary/access.rs` (`staff` checks `finance
 | `GET /employees/salary-preview` | `employee:create` or `employee:update`, + `employee_payment:read`; with `employee_id` also `employee:read` (Sec L-2) |
 | terminate (a first termination, or moved earlier), remove | unchanged: stopping payables needs no finance permission |
 
+A 403 for a missing `employee_payment:*` carries `"reason": "salary_permission"` in the error object (`infra/http/error.rs`), so the screen tells it apart from any other `forbidden`.
+
 ## Routes
 
 | Route | Answers |
@@ -87,7 +92,7 @@ Checked only in `application/usecases/salary/access.rs` (`staff` checks `finance
 | `POST /employees` | `salary`, `pay_day`, `salary_category_id` in the body; `data.launched_months` |
 | `PATCH /employees/{id}` | the same fields; `data.launched_months` (months this change requested) |
 | `POST /employees/{id}/terminate`, `DELETE /employees/{id}` | `data.canceled_months` (due months whose withdrawal started) |
-| `GET /employees/salary-preview?kind&pay_day&admitted_on&employee_id` | `today` and the months (`due_month`, `reference_month`, `due_on`, `overdue`) the schedule would launch; nothing saved |
+| `GET /employees/salary-preview?kind&pay_day&admitted_on&employee_id&partner_id` | `today`, the months (`due_month`, `reference_month`, `due_on`, `overdue`) the schedule would launch, and `paid_reference_month` (the salary finance already paid, E4-1; `partner_id` on register, the employee's partner with `employee_id`); nothing saved |
 | `GET /employees/{id}/salary-launches` | the ledger, newest due month first, with finance's payment and payable (`FinanceDirectory::salary_payments`, one call per page) and `failure_message` for a refused month |
 
 The employee's answers carry `salary`, `pay_day`, `salary_due_rule`, `salary_category_id`, `salary_category_name`, `salary_starts_month`.

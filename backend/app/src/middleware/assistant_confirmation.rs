@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::assistant_gate::{self, CONFIRMATION_REGISTER, Refusal, Scope};
-use crate::assistant_operations::{Class, Operations};
+use crate::assistant_operations::{Class, Operation, Operations, Parameters};
 use crate::middleware::caller::{AssistantCall, ConnectionCompanies};
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -108,19 +108,18 @@ fn json_of(bytes: &[u8]) -> Option<Value> {
     serde_json::from_slice(bytes).ok()
 }
 
+/// Whether the call targets an employee with salary terms. Works on the operation and
+/// parameters already resolved; a target that cannot be read is refused (fail closed).
 async fn salary_terms_refused(
     pool: &PgPool,
-    operations: &Operations,
     actor: &Actor,
-    method: &str,
-    path: &str,
+    operation: &Operation,
+    parameters: &Parameters,
 ) -> Result<bool, RepositoryError> {
-    let route = path.split_once('?').map_or(path, |(route, _)| route);
-    let Some((operation, parameters)) = operations.of_path(method, route) else {
-        return Ok(false);
-    };
-    let Some(employee) = assistant_gate::employee_of_salary_target(&operation, &parameters) else {
-        return Ok(false);
+    let employee = match assistant_gate::employee_of_salary_target(operation, parameters) {
+        Ok(None) => return Ok(false),
+        Ok(Some(employee)) => employee,
+        Err(_) => return Ok(true),
     };
     Ok(
         !staff::find_employee_salary_flags(pool, actor.company_id(), &[employee])
@@ -172,9 +171,13 @@ async fn register(
     }
     for item in body["items"].as_array().into_iter().flatten() {
         let (Some(method), Some(path)) = (item["method"].as_str(), item["path"].as_str()) else {
-            continue;
+            return Refusal::Closed.into_response();
         };
-        match salary_terms_refused(&gate.pool, &gate.operations, actor, method, path).await {
+        let route = path.split_once('?').map_or(path, |(route, _)| route);
+        let Some((operation, parameters)) = gate.operations.of_path(method, route) else {
+            return Refusal::Closed.into_response();
+        };
+        match salary_terms_refused(&gate.pool, actor, &operation, &parameters).await {
             Ok(false) => {}
             Ok(true) => return Refusal::EmployeeSalary.into_response(),
             Err(error) => return UseCaseError::Repository(error).into_response(),
@@ -222,15 +225,7 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
     ) {
         return refusal.into_response();
     }
-    match salary_terms_refused(
-        &gate.pool,
-        &gate.operations,
-        &actor,
-        parts.method.as_str(),
-        parts.uri.path(),
-    )
-    .await
-    {
+    match salary_terms_refused(&gate.pool, &actor, &call.operation, &call.parameters).await {
         Ok(false) => {}
         Ok(true) => return Refusal::EmployeeSalary.into_response(),
         Err(error) => return UseCaseError::Repository(error).into_response(),

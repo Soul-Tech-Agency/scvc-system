@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
-use shared_kernel::{Actor, Page, PageRequest, RepositoryError};
+use shared_kernel::{Actor, Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::employee_repository::clashes;
@@ -22,8 +22,11 @@ fn open_for_retry(launch: &SalaryLaunch) -> bool {
     )
 }
 
-fn unexpected(error: shared_kernel::DomainError) -> RepositoryError {
-    RepositoryError::Unexpected(Box::new(error))
+pub(super) fn into_repository(error: UseCaseError) -> RepositoryError {
+    match error {
+        UseCaseError::Repository(error) => error,
+        other => RepositoryError::Unexpected(Box::new(other)),
+    }
 }
 
 impl FakeStore {
@@ -41,9 +44,8 @@ impl FakeStore {
         command: &LedgerCommand,
         origin: &Actor,
         now: DateTime<Utc>,
-    ) -> Result<LedgerEffects, RepositoryError> {
-        let effects = decide(employee, &self.rows_of(employee.id()), command, origin, now)
-            .map_err(unexpected)?;
+    ) -> Result<LedgerEffects, UseCaseError> {
+        let effects = decide(employee, &self.rows_of(employee.id()), command, origin, now)?;
         let mut launches = self.launches.lock().unwrap();
         for launch in &effects.inserted {
             if launches.iter().any(|stored| {
@@ -52,7 +54,7 @@ impl FakeStore {
                     && stored.due_month() == launch.due_month()
                     && stored.holds_the_month()
             }) {
-                return Err(conflict("salary_launches_month_key"));
+                return Err(conflict("salary_launches_month_key").into());
             }
         }
         for changed in &effects.changed {
@@ -61,7 +63,7 @@ impl FakeStore {
                     && stored.company_id() == changed.company_id()
                     && stored.version() == changed.version()
             }) else {
-                return Err(conflict("staff.salary_launches"));
+                return Err(conflict("staff.salary_launches").into());
             };
             *stored = changed.clone();
             stored.mark_saved();
@@ -85,14 +87,14 @@ impl SalaryLedgerRepository for FakeStore {
         command: &LedgerCommand,
         origin: &Actor,
         now: DateTime<Utc>,
-    ) -> Result<LedgerEffects, RepositoryError> {
+    ) -> Result<LedgerEffects, UseCaseError> {
         {
             let mut employees = self.employees.lock().unwrap();
             if employees
                 .iter()
                 .any(|stored| stored.id() == employee.id() || clashes(stored, employee))
             {
-                return Err(conflict("staff.employees"));
+                return Err(conflict("staff.employees").into());
             }
             employees.push(employee.clone());
         }
@@ -106,18 +108,18 @@ impl SalaryLedgerRepository for FakeStore {
         command: &LedgerCommand,
         origin: &Actor,
         now: DateTime<Utc>,
-    ) -> Result<LedgerEffects, RepositoryError> {
+    ) -> Result<LedgerEffects, UseCaseError> {
         let saved = {
             let mut employees = self.employees.lock().unwrap();
             if employees.iter().any(|stored| clashes(stored, employee)) {
-                return Err(conflict("staff.employees"));
+                return Err(conflict("staff.employees").into());
             }
             let Some(index) = employees.iter().position(|stored| {
                 stored.id() == employee.id()
                     && stored.company_id() == employee.company_id()
                     && stored.version() == employee.version()
             }) else {
-                return Err(conflict("staff.employees"));
+                return Err(conflict("staff.employees").into());
             };
             let mut saved = employee.clone();
             saved.mark_saved();
@@ -141,7 +143,9 @@ impl SalaryLedgerRepository for FakeStore {
         else {
             return Ok(None);
         };
-        self.run(&employee, &[], command, origin, now).map(Some)
+        self.run(&employee, &[], command, origin, now)
+            .map(Some)
+            .map_err(into_repository)
     }
 
     async fn answer(
@@ -166,7 +170,10 @@ impl SalaryLedgerRepository for FakeStore {
         else {
             return Ok(false);
         };
-        Ok(!self.run(&employee, &[], command, origin, now)?.is_empty())
+        Ok(!self
+            .run(&employee, &[], command, origin, now)
+            .map_err(into_repository)?
+            .is_empty())
     }
 
     async fn launches(

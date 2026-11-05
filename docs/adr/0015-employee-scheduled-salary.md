@@ -1,6 +1,6 @@
 # ADR 0015: PJ employees and the scheduled salary (launcher, events, calendar, contract)
 
-**Status:** proposed (2026-11-05, Software Architect; amended 2026-11-05 with the user's answers to Q-D1 and Q-D4; Erratum 1 2026-11-05 with the Database Architect's conditions; Erratum 2 2026-11-05 with rulings on S2 delta 1; Erratum 3 2026-11-05 on the assistant and salaries, `inbox/reports/dba-review-adr-0015.md`, approved with conditions 0/3/8/6 on `f6ce8bba`), not built · **Spec:** [employees](../product/features/employees.md) "PJ kind and the scheduled salary" AC-17 to AC-27, [employee-pay](../product/features/employee-pay.md) AC-13 to AC-17 (branch `build/po-finance-employees` `9236cab3`) · **Design:** `frontend/docs/design/screens/staff/employee-salary.md` (`build/design-employees-salary` `9fba283e`, Q-D1 to Q-D4) · **User decisions:** `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone" (Q1 to Q4) and "2026-11-04 — Payables without a payee" · **Related:** [events and queries](../../backend/docs/events-and-queries.md), [database](../../backend/docs/database.md), [production data](../../backend/docs/production-data.md), [authorization](../../backend/docs/authorization.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [app jobs](../../backend/app/docs/jobs.md), [staff](../../backend/crates/staff/CLAUDE.md), [finance employee payments](../../backend/crates/finance/docs/employee-payments.md), [finance receiving capacity, business days](../../backend/crates/finance/docs/receiving-capacity.md)
+**Status:** proposed (2026-11-05, Software Architect; amended 2026-11-05 with the user's answers to Q-D1 and Q-D4; Erratum 1 2026-11-05 with the Database Architect's conditions; Erratum 2 2026-11-05 with rulings on S2 delta 1; Erratum 3 2026-11-05 on the assistant and salaries; Erratum 4 2026-11-05 with the user's answers 1a, 2a, 3a, `inbox/reports/dba-review-adr-0015.md`, approved with conditions 0/3/8/6 on `f6ce8bba`), not built · **Spec:** [employees](../product/features/employees.md) "PJ kind and the scheduled salary" AC-17 to AC-27, [employee-pay](../product/features/employee-pay.md) AC-13 to AC-17 (branch `build/po-finance-employees` `9236cab3`) · **Design:** `frontend/docs/design/screens/staff/employee-salary.md` (`build/design-employees-salary` `9fba283e`, Q-D1 to Q-D4) · **User decisions:** `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone" (Q1 to Q4) and "2026-11-04 — Payables without a payee" · **Related:** [events and queries](../../backend/docs/events-and-queries.md), [database](../../backend/docs/database.md), [production data](../../backend/docs/production-data.md), [authorization](../../backend/docs/authorization.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [app jobs](../../backend/app/docs/jobs.md), [staff](../../backend/crates/staff/CLAUDE.md), [finance employee payments](../../backend/crates/finance/docs/employee-payments.md), [finance receiving capacity, business days](../../backend/crates/finance/docs/receiving-capacity.md)
 
 ## Context
 
@@ -531,7 +531,7 @@ CREATE UNIQUE INDEX employee_payments_origin_key
   - The refusal reuses the gate's existing "not available to the assistant" answer, in pt-BR: "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários."
   - Every other staff write is unchanged: a Diarista, or a Registrado or PJ registered without a salary by a member allowed to do so.
 - **L-1 closed by the same gate:** a preview is never issued for a body with salary fields. So a member without `employee_payment:create` can no longer get a preview that fails with 403 at execution, and the 2026-10-28 F3 rule ("no preview for a write the member lacks") holds.
-- **E3-I1 (documented):** in the `full` scope, `staff_employee_get` and `_list` return `salary`, `pay_day`, `salary_due_rule`, `salary_category_*`, `salary_starts_month` and the launched or canceled months. The API returns them only to a member with `employee_payment:read` (Decision 7). This is consistent with `finance_employee_payment_get`, `_list` and `_summary`, which are already `full_read`. It goes in the release note and in the assistant documentation (`docs/ops/mcp.md`, S4).
+- **E3-I1 (documented):** in the `full` scope, `staff_employee_get` and `_list` return `salary`, `pay_day`, `salary_due_rule`, `salary_category_*`, `salary_starts_month` and the launched or canceled months. The API returns them only to a member with `employee_payment:read` (Decision 7). This is consistent with `finance_employee_payment_get`, `_list` and `_summary`, which are already `full_read`. It goes in the release note and in the assistant documentation (`docs/deploy/mcp.md`, S4).
 - **Tests (S4 and QA [Security]):** the gate refuses, with no preview and no write:
   - a register with `salary`;
   - an update with only `pay_day`;
@@ -539,6 +539,127 @@ CREATE UNIQUE INDEX employee_payments_origin_key
   - a terminate and a remove of an employee with terms.
   The gate allows a Diarista register and a terminate of an employee without terms. A catalog test keeps `staff_employee_salary_preview` and `_salary_launches` `closed`.
 - **Until when:** this holds until a later ADR reclassifies these writes as `write_s` with an enricher that shows the salary effect (amount, months, payables created or canceled) in the preview. That change needs the user's decision.
+
+## Erratum 4 (2026-11-05): user answers 1a, 2a, 3a
+
+Source: `docs/delivery/decisions.md`, "User decisions (2026-11-05, "1a, 2a, 3a"), #74 follow-up questions". In this section, C is the current due month (Brasília's today), and `reference_month_for` is the single function of E1-M3.
+
+### E4-1 (1a): first salary on an employee already working
+
+**Rule.** When salary terms are set for the first time on an employee whose `admitted_on` is before the first day of C, `staff` decides whether the payable due in C is launched. This covers AC-26 and Q-E7 (existing employees), and a register with an earlier admission date.
+- It asks `finance` whether the employee's partner has a `Registered` (not canceled) payment of kind `Salary` for `reference_month_for(C)`. Payments of any origin count, manual ones included.
+- **None:** `starts_month = C`. The payable due in C is launched: under AC-19 it is due on the 5th business day of C, or on the PJ day of C. It is the salary the user calls "the previous month's".
+- **One exists:** `starts_month = C + 1`. Launches start with the next due month, which is the user's "current month's salary". The two-month window refills at the next month turn.
+- The job is unchanged: it already starts at `max(starts_month, month(admitted_on))` (Decision 3). Only the value stored in `starts_month` at the first set depends on the answer.
+
+**Not affected.**
+- An employee admitted in C (a new hire) follows Decision 3 as before: C is launched with no check, as in AC-19.
+- Months after C are never checked. A manual payment for one of them is the AC-14 case.
+
+**For Maestro to confirm.**
+- *Which kinds count.* The user said "no employee payment"; I read that as kind `Salário`, so an Adiantamento (vale) or a Diária of that month doesn't block the launch. If the user meant any kind, it is one filter (`kinds`) in the port call.
+- *U-2.* The user's wording, "the previous month's salary, due on this month's 5th business day", reads like the "month worked" answer to U-2. The build still keeps AC-19 (identity). The check uses `reference_month_for(C)`, so it stays right if U-2 flips.
+
+**Port (S2 + S4).**
+- `staff::FinanceDirectory` gains `salary_payment_months(company_id, partner_ids: &[Uuid], months: &[NaiveDate]) -> Result<HashSet<(Uuid, NaiveDate)>, UseCaseError>`. It returns the (partner, reference month) pairs that have a `Registered` `Salary` payment of any origin.
+- `finance` adds the public query `find_salary_payment_months(pool, company_id, partner_ids, months)`. It is read-only, filters by `company_id`, and is served by `employee_payments_employee_month_idx`. Canceled payments are excluded.
+- `app` implements the port with that query (S4, `PartyPartnerDirectory`'s neighbour `FinanceSalaryDirectory`, or the existing staff `FinanceDirectory` adapter).
+
+**Where staff calls it (S1).**
+- In register or update (first terms), inside the usecase's transaction, after `lock_employee` and before deciding the window (E1-M1 order).
+- The read doesn't lock finance rows. A manual payment committed after the read is the accepted race of AC-14 below. There is no cross-schema lock and no deadlock risk, because the port only reads.
+- The preview (`GET /employees/salary-preview`) applies the same check. It gains an optional `partner_id` parameter, used on register, so the form shows "11/2026 já pago manualmente: os lançamentos começam em 12/2026" (copy by the designer). With `employee_id`, the partner is the employee's.
+
+**A manual payment created after the launch.** Nothing is automatic, and the system never cancels a payment (AC-16).
+- The manual form warns "Já existe um salário lançado para 11/2026." (AC-14, from `GET /employee-payments?employee_id=&origin=scheduled_salary`).
+- The clerk cancels whichever of the two is the duplicate.
+- Q-E7 (existing employees: the manager sets the salary) stays as built.
+
+**Slices.**
+- S1 (staff): the first-set decision, the `starts_month` value, and the preview parameter, with tests for none, one manual, one canceled manual (counts as none), a Diária only (counts as none), and a new hire admitted in C (no call).
+- S2 (finance): `find_salary_payment_months` and its tests (company isolation, canceled excluded).
+- S4 (app): the adapter, plus `openapi.json` for the preview parameter.
+
+### E4-2 (2a): the termination month is launched in full
+
+This is the current behaviour, now recorded as decided: no proration, as in Decision 3, E1 and Q-E2.
+
+**Correction to the decision's wording.** The decision says "the manager adjusts the amount of that last payable if needed", but the payable's total is fixed (`title_total_fixed`, employee-pay AC-7, AC-24). Adjusting therefore means:
+1. canceling the unpaid launched payment (AC-6);
+2. recording a manual payment with the right amount (`Salário` or `Rescisão`, the month as reference).
+
+Its due date can still be changed directly. The PO notes this in employees.md. No code change.
+
+### E4-3 (3a): mark `/amount` personal on the existing employee-payment audit records
+
+**Owner and placement.**
+- The owner is the `audit` crate: `audit.change_records` belongs to `audit`, and no other crate may write it.
+- A data migration `backend/crates/audit/migrations/20261105xxxxxx_mark_employee_payment_amount_personal.{up,down}.sql`, with a stamp later than audit's latest file.
+- Slice: S4-audit, owned by the backend integration developer. The Database Architect reviews it before merge.
+- This is the user's explicit decision 3a, so `production-data.md`'s rule that rules change only forward is waived for these records only.
+
+**Scope.** Rows of `audit.change_records` (a partitioned table) with `entity = 'employee_payment'` and `action IN ('finance.employee_payment.register', 'finance.employee_payment.cancel')`. Their `before`/`after` hold the amount at the top-level key `amount`, so the JSON path is `/amount`. Records from manual payments, from the assistant, and from S2's scheduled path are all included; S2's own records already carry the mark, so the migration skips them. Titles, settlements and transactions are not included (E2-2).
+
+**Up, idempotent.**
+
+```sql
+SET LOCAL lock_timeout = '5s';
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM audit.change_records
+             WHERE entity = 'employee_payment' AND read_permission IS NOT NULL
+               AND read_permission <> 'employee_payment:read') THEN
+    RAISE EXCEPTION 'employee_payment change records with another read_permission';
+  END IF;
+END $$;
+UPDATE audit.change_records
+   SET personal_fields = array_append(personal_fields, '/amount'),
+       read_permission = 'employee_payment:read'
+ WHERE entity = 'employee_payment'
+   AND action IN ('finance.employee_payment.register', 'finance.employee_payment.cancel')
+   AND NOT ('/amount' = ANY (personal_fields));
+UPDATE audit.change_records
+   SET before = CASE WHEN before ? 'amount' AND before -> 'amount' <> 'null'::jsonb
+                     THEN jsonb_set(before, '{amount}', '"[anonymized]"') ELSE before END,
+       after  = CASE WHEN after ? 'amount' AND after -> 'amount' <> 'null'::jsonb
+                     THEN jsonb_set(after, '{amount}', '"[anonymized]"') ELSE after END
+ WHERE entity = 'employee_payment'
+   AND anonymized_at IS NOT NULL
+   AND (before -> 'amount' IS DISTINCT FROM '"[anonymized]"'::jsonb
+        OR after -> 'amount' IS DISTINCT FROM '"[anonymized]"'::jsonb)
+   AND ((before ? 'amount' AND before -> 'amount' <> 'null'::jsonb AND before -> 'amount' <> '"[anonymized]"'::jsonb)
+        OR (after ? 'amount' AND after -> 'amount' <> 'null'::jsonb AND after -> 'amount' <> '"[anonymized]"'::jsonb));
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM audit.change_records
+             WHERE entity = 'employee_payment'
+               AND action IN ('finance.employee_payment.register', 'finance.employee_payment.cancel')
+               AND (NOT ('/amount' = ANY (personal_fields)) OR read_permission IS DISTINCT FROM 'employee_payment:read')) THEN
+    RAISE EXCEPTION 'employee_payment change records left unmarked';
+  END IF;
+END $$;
+```
+
+**What each step does.**
+- The first update marks the amount, appending the path only where it is absent, and sets the read permission. It is idempotent.
+- The second update applies the anonymization that `PartnerPurged` would have applied had the amount been marked then. It touches only records already anonymized (`anonymized_at` set: the employee's partner was purged). The rule is the audit's own: `null` stays `null`, any other value becomes `"[anonymized]"`. Running it again changes nothing.
+- Nothing else in the records changes: no ids, actors, dates or other fields.
+
+**For the Database Architect.**
+- *Size and locks.* The rows are few (employee payments only). The update reaches them through `change_records_entity_idx (entity, entity_id)` on each partition, as a row-level `UPDATE` under `lock_timeout`, so no batching is expected. The DBA confirms against the pre-deploy count: `SELECT count(*) FROM audit.change_records WHERE entity = 'employee_payment';`.
+- *Down file (dev only).* It removes `/amount` from `personal_fields` with `array_remove` and sets `read_permission` back to `NULL` on those rows. It can't restore anonymized amounts; production rolls forward.
+
+**Records in flight at deploy.**
+- `ActionPerformed` events written by the old code and still in the outbox would land unmarked after the migration has run.
+- The deploy is single-replica (L7), and the dispatcher drains in seconds. DevOps checks before the deploy that no `ActionPerformed` for `employee_payment` is pending: `SELECT count(*) FROM outbox.events WHERE event_type = 'ActionPerformed' AND failed_at IS NULL AND payload -> 'payload' ->> 'entity' = 'employee_payment';` must return 0. The DBA confirms the JSON path of the stored envelope.
+- After the deploy, the second `DO` block's query, run read-only, must return no rows. If any appear, the same up SQL ships again as a new migration; it is idempotent.
+
+**Tests (S4-audit).**
+- Up/down/up in audit's DB tests, seeded with:
+  - a manual register record;
+  - a cancel record;
+  - a record already marked (unchanged);
+  - an anonymized record (amount becomes `"[anonymized]"`);
+  - a non-employee-payment record (unchanged).
+- Running the up twice yields the same rows.
 
 ## Consequences
 
