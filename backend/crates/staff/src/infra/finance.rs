@@ -1,4 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+use chrono::NaiveDate;
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
@@ -27,6 +29,15 @@ impl FinanceDirectory for UnwiredFinanceDirectory {
         _company_id: Uuid,
         _ids: &[Uuid],
     ) -> Result<HashMap<Uuid, DirectoryCategory>, UseCaseError> {
+        Err(unwired())
+    }
+
+    async fn salary_payment_months(
+        &self,
+        _company_id: Uuid,
+        _partner_ids: &[Uuid],
+        _months: &[NaiveDate],
+    ) -> Result<HashSet<(Uuid, NaiveDate)>, UseCaseError> {
         Err(unwired())
     }
 

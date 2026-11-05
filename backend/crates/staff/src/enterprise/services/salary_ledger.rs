@@ -22,8 +22,9 @@ use crate::enterprise::entities::salary_launch::{
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::SALARY_READ_PERMISSION as PAYMENT_READ;
 use crate::enterprise::value_objects::salary::{
-    REJECTED_RETRY_AFTER_HOURS, STUCK_REQUEST_AFTER_HOURS, SalaryTerms, first_due_month,
-    last_due_month, older_than, planned_months, salary_window,
+    REJECTED_RETRY_AFTER_HOURS, STUCK_REQUEST_AFTER_HOURS, SalaryTerms,
+    admission_past_launch_message, first_due_month, last_due_month, older_than, planned_months,
+    salary_window,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,6 +234,7 @@ impl Working<'_> {
         let Some(terms) = self.terms() else {
             return Ok(());
         };
+        self.check_admission(&terms)?;
         if retry_rejected {
             self.ask_again(&terms, |row, _| {
                 row.status() == SalaryLaunchStatus::Rejected
@@ -273,6 +275,27 @@ impl Working<'_> {
                 self.request(&row);
                 self.effects.retried += 1;
             }
+        }
+    }
+
+    /// On the locked rows (CR D1-L1): no month the ledger holds, from the salary's start,
+    /// may fall before the first due month of the admission.
+    fn check_admission(&self, terms: &SalaryTerms) -> Result<(), DomainError> {
+        let first = first_due_month(terms.starts_month(), self.employee.admitted_on());
+        let outside = self
+            .rows
+            .iter()
+            .map(|(row, _)| row)
+            .filter(|row| row.holds_the_month())
+            .map(SalaryLaunch::due_month)
+            .filter(|month| *month >= terms.starts_month() && *month < first)
+            .min();
+        match outside {
+            Some(month) => Err(DomainError::Invalid {
+                field: "admitted_on",
+                message: admission_past_launch_message(month),
+            }),
+            None => Ok(()),
         }
     }
 

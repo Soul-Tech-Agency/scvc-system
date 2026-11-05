@@ -6,7 +6,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::INBOX;
-use super::salary_ledger_repository::{lock_partner_employees, run};
+use super::salary_ledger_repository::{into_repository, lock_partner_employees, run};
 use crate::application::repositories::traits::company_data_repository::{
     CompanyDataCounts, CompanyDataRepository,
 };
@@ -118,7 +118,9 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         // The ledger's lock order (E1-M1): each employee row, then his launches; his live
         // launches are withdrawn as on a removal (CR L2).
         for employee in lock_partner_employees(&mut tx, company_id, partner_id).await? {
-            run(&mut tx, &employee, &[], &LedgerCommand::Remove, origin, now).await?;
+            run(&mut tx, &employee, &[], &LedgerCommand::Remove, origin, now)
+                .await
+                .map_err(into_repository)?;
         }
         // The terms go (nothing more is launched); the ledger stays as history, as
         // finance keeps the titles (ADR 0015, Decision 6).

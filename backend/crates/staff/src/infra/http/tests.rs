@@ -1682,7 +1682,7 @@ mod qa_delta1 {
         assert_eq!(
             body["error"]["message"],
             format!(
-                "O salário de {} já foi lançado. A admissão pode ir até {}.",
+                "O salário de {} já está nos lançamentos deste funcionário. A admissão pode ir até {}.",
                 current.previous().first_day().format("%m/%Y"),
                 latest.format("%d/%m/%Y")
             )
@@ -1784,4 +1784,62 @@ mod qa_delta1 {
         assert_eq!(patch_undo_writer, StatusCode::OK, "{undone}");
         assert_eq!(undone["data"]["terminated_on"], Value::Null);
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_missing_salary_permission_answers_403_with_its_reason(pool: PgPool) {
+    let api = salary_api(&pool).await;
+
+    let (salary, salary_body) = api
+        .call(
+            As::Member(&["employee:create"]),
+            Method::POST,
+            "/employees",
+            Some(salaried_body(&api)),
+        )
+        .await;
+    let (other, other_body) = api
+        .call(As::Member(&[]), Method::GET, "/employees", None)
+        .await;
+
+    assert_eq!(salary, StatusCode::FORBIDDEN);
+    assert_eq!(salary_body["error"]["code"], "forbidden");
+    assert_eq!(salary_body["error"]["reason"], "salary_permission");
+    assert_eq!(other, StatusCode::FORBIDDEN);
+    assert!(other_body["error"].get("reason").is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_preview_with_a_partner_shows_the_salary_already_paid(pool: PgPool) {
+    let mut api = salary_api(&pool).await;
+    let reference = Month::of(days_ago(0)).previous();
+    api.router = router_with_finance(
+        pool.clone(),
+        Arc::new(api.world.partners()),
+        Arc::new(api.world.memberships()),
+        Arc::new(api.world.companies()),
+        Arc::new(api.world.finance().salary_paid(
+            api.world.company_id,
+            api.world.carlos_partner,
+            reference.first_day(),
+        )),
+    );
+
+    let (status, preview) = api
+        .owner(
+            Method::GET,
+            &format!(
+                "/employees/salary-preview?kind=registered&admitted_on=2020-01-01&partner_id={}",
+                api.world.carlos_partner
+            ),
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["data"]["paid_reference_month"], reference.label());
+    assert_eq!(
+        preview["data"]["months"][0]["due_month"],
+        Month::of(days_ago(0)).next().label()
+    );
 }

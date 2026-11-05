@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
@@ -40,6 +40,16 @@ pub trait FinanceDirectory: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, DirectoryCategory>, UseCaseError>;
+
+    /// The (partner, reference month) pairs among `partner_ids` × `months` (first days)
+    /// that have a `Registered` (not canceled) payment of kind `Salário`, of any origin
+    /// (Erratum 4, E4-1). `app` implements it with `finance::find_salary_payment_months`.
+    async fn salary_payment_months(
+        &self,
+        company_id: Uuid,
+        partner_ids: &[Uuid],
+        months: &[NaiveDate],
+    ) -> Result<HashSet<(Uuid, NaiveDate)>, UseCaseError>;
 
     /// The scheduled-salary payments of the company among `launch_ids`, by launch id.
     async fn salary_payments(

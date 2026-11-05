@@ -1,4 +1,5 @@
 mod employee;
+mod error;
 mod salary;
 mod time_punch;
 mod time_sheet;
@@ -182,6 +183,7 @@ pub fn router_with_finance(
         salary_preview: SalaryPreviewUseCase::new(
             employees.clone(),
             ledger.clone(),
+            finance.clone(),
             Arc::new(SystemClock),
         ),
         list_salary_launches: ListSalaryLaunchesUseCase::new(employees.clone(), ledger, finance),

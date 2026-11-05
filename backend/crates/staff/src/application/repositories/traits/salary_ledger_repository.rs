@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
-use shared_kernel::{Actor, Page, PageRequest, RepositoryError};
+use shared_kernel::{Actor, Page, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::employee::Employee;
@@ -30,8 +30,10 @@ pub trait SalaryLedgerRepository: Send + Sync {
         command: &LedgerCommand,
         origin: &Actor,
         now: DateTime<Utc>,
-    ) -> Result<LedgerEffects, RepositoryError>;
+    ) -> Result<LedgerEffects, UseCaseError>;
 
+    /// A domain refusal of `decide` on the locked rows (an admission past a launched
+    /// month, CR D1-L1) answers `UseCaseError::Domain` and writes nothing.
     /// Saves the employee (with the version read, as `EmployeeRepository::save`) and his
     /// terms, then applies `command` to the locked ledger. Ledger rows are written
     /// without an optimistic check: the employee row's lock is held.
@@ -42,7 +44,7 @@ pub trait SalaryLedgerRepository: Send + Sync {
         command: &LedgerCommand,
         origin: &Actor,
         now: DateTime<Utc>,
-    ) -> Result<LedgerEffects, RepositoryError>;
+    ) -> Result<LedgerEffects, UseCaseError>;
 
     /// The job, per employee: locks him (`FOR NO KEY UPDATE`, removed or not) and applies
     /// `command`; `None` when he no longer exists.

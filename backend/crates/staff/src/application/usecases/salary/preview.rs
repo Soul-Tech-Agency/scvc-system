@@ -5,8 +5,9 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::access;
+use super::{access, first_starts_month};
 use crate::application::ports::clock::Clock;
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
 use crate::application::usecases::require_or_hide;
@@ -22,11 +23,16 @@ pub struct SalaryPreviewRequest {
     pub pay_day: Option<i64>,
     pub admitted_on: Option<NaiveDate>,
     pub employee_id: Option<Uuid>,
+    /// On register: the person's partner, so the preview applies Erratum 4's first-set
+    /// check (with `employee_id`, the employee's partner is used).
+    pub partner_id: Option<Uuid>,
 }
 
 pub struct SalaryPreviewResponse {
     pub today: NaiveDate,
     pub months: Vec<PlannedMonth>,
+    /// The reference month finance already paid, which moved the start to next month.
+    pub paid_reference_month: Option<Month>,
 }
 
 /// What the launcher would launch now, without saving (Decision 8, Q-D2): the months,
@@ -34,6 +40,7 @@ pub struct SalaryPreviewResponse {
 pub struct SalaryPreviewUseCase {
     employee_repository: Arc<dyn EmployeeRepository>,
     ledger: Arc<dyn SalaryLedgerRepository>,
+    finance: Arc<dyn FinanceDirectory>,
     clock: Arc<dyn Clock>,
 }
 
@@ -49,11 +56,13 @@ impl SalaryPreviewUseCase {
     pub fn new(
         employee_repository: Arc<dyn EmployeeRepository>,
         ledger: Arc<dyn SalaryLedgerRepository>,
+        finance: Arc<dyn FinanceDirectory>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             employee_repository,
             ledger,
+            finance,
             clock,
         }
     }
@@ -80,6 +89,8 @@ impl SalaryPreviewUseCase {
             .admitted_on
             .ok_or_else(|| invalid("admitted_on", "Informe a data de admissão."))?;
         let mut starts_month = Month::of(today);
+        let mut has_terms = false;
+        let mut partner_id = request.partner_id;
         let mut terminated_on = None;
         let mut held = BTreeSet::new();
         if let Some(employee_id) = request.employee_id {
@@ -97,7 +108,9 @@ impl SalaryPreviewUseCase {
                 .ok_or(UseCaseError::NotFound("employee"))?;
             if let Some(terms) = employee.salary() {
                 starts_month = terms.starts_month();
+                has_terms = true;
             }
+            partner_id = Some(employee.partner_id());
             terminated_on = employee.terminated_on();
             held = self
                 .ledger
@@ -130,8 +143,21 @@ impl SalaryPreviewUseCase {
             return Ok(SalaryPreviewResponse {
                 today,
                 months: Vec::new(),
+                paid_reference_month: None,
             });
         };
+        let mut paid_reference_month = None;
+        if let Some(partner_id) = partner_id.filter(|_| !has_terms) {
+            (starts_month, paid_reference_month) = first_starts_month(
+                self.finance.as_ref(),
+                actor.company_id(),
+                partner_id,
+                admitted_on,
+                Month::of(today),
+            )
+            .await?;
+        }
+        let terms = terms.starting(starts_month);
         let months = planned_months(
             terms.due_rule(),
             salary_window(starts_month, admitted_on, terminated_on, today),
@@ -139,7 +165,11 @@ impl SalaryPreviewUseCase {
         .into_iter()
         .filter(|planned| !held.contains(&planned.due_month))
         .collect();
-        Ok(SalaryPreviewResponse { today, months })
+        Ok(SalaryPreviewResponse {
+            today,
+            months,
+            paid_reference_month,
+        })
     }
 }
 
@@ -150,9 +180,18 @@ mod tests {
     use crate::application::usecases::fixtures::{World, at, date, invalid_field, member, owner};
 
     fn usecase(world: &World, today: &str) -> SalaryPreviewUseCase {
+        usecase_with(world, today, world.finance())
+    }
+
+    fn usecase_with(
+        world: &World,
+        today: &str,
+        finance: crate::application::ports::fakes::finance_directory::FakeFinanceDirectory,
+    ) -> SalaryPreviewUseCase {
         SalaryPreviewUseCase::new(
             world.store.clone(),
             world.store.clone(),
+            Arc::new(finance),
             Arc::new(FixedClock(at(date(today), "10:00"))),
         )
     }
@@ -163,6 +202,7 @@ mod tests {
             pay_day,
             admitted_on: Some(date(admitted_on)),
             employee_id: None,
+            partner_id: None,
         }
     }
 
@@ -255,6 +295,47 @@ mod tests {
         assert_eq!(pj.months[1].due_on, date("2026-12-10"));
         assert!(diarista.months.is_empty());
         assert_eq!(invalid_field(without_day), "pay_day");
+    }
+
+    #[tokio::test]
+    async fn a_partner_whose_reference_month_is_paid_starts_next_month() {
+        let world = World::new();
+        let paid =
+            world
+                .finance()
+                .salary_paid(world.company_id, world.carlos_partner, date("2026-10-01"));
+        let with_partner = |partner_id| SalaryPreviewRequest {
+            partner_id: Some(partner_id),
+            ..request("registered", None, "2024-03-01")
+        };
+
+        let moved = usecase_with(&world, "2026-11-04", paid.clone())
+            .handle(&owner(world.company_id), with_partner(world.carlos_partner))
+            .await
+            .unwrap();
+        let other = usecase_with(&world, "2026-11-04", paid)
+            .handle(&owner(world.company_id), with_partner(world.pedro_partner))
+            .await
+            .unwrap();
+
+        let months = |preview: &SalaryPreviewResponse| {
+            preview
+                .months
+                .iter()
+                .map(|month| month.due_month.label())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            months(&moved),
+            ["2026-12", "2027-01"],
+            "still two open launches (Q1)"
+        );
+        assert_eq!(
+            moved.paid_reference_month.map(Month::label).as_deref(),
+            Some("2026-10")
+        );
+        assert_eq!(months(&other), ["2026-11", "2026-12"]);
+        assert_eq!(other.paid_reference_month, None);
     }
 
     #[tokio::test]
