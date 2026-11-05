@@ -1,6 +1,6 @@
 # ADR 0014: Platform admin, slice 1 (the admin caller and TOTP, the `/admin` API boundary, the backup status)
 
-**Status:** proposed (2026-11-04, Software Architect), amended 2026-11-05 with the QA [Security] conditions (review of `2d69ecef`: approved with conditions, 0 critical, 0 high, 1 medium, 6 low, 5 info; see "Security review conditions"), not built · **Spec:** [platform-admin](../product/features/platform-admin.md) (#23, branch `build/po-platform-admin` `bd429e89`, slice 1: AC-1 to AC-14; decisions D1 to D6) · **User decisions:** D1 to D6 of the spec (2026-11-04) · **Design:** `frontend/docs/design/screens/admin/` (`build/design-platform-admin` `3e38cd22`) · **Related:** [ADR 0001](0001-mcp-server.md) and [ADR 0004](0004-mcp-full-access.md) (how a caller that isn't a plain member is modelled), [authorization](../../backend/docs/authorization.md), [middleware](../../backend/app/docs/middleware.md), [caller and actor](../../backend/crates/shared_kernel/docs/caller-and-actor.md), [auth codes and security](../../backend/crates/auth/docs/codes-and-security.md), [auth login and sessions](../../backend/crates/auth/docs/login-and-sessions.md), [audit](../../backend/crates/audit/CLAUDE.md), [production data](../../backend/docs/production-data.md), [deploy](../deploy/easypanel.md) (the `backup` and `backup-files` services of `build/deploy-backup-r2`)
+**Status:** accepted (2026-11-05; proposed 2026-11-04 by the Software Architect, amended 2026-11-05 with the QA [Security] conditions: review of `2d69ecef` approved with conditions, 0 critical, 0 high, 1 medium, 6 low, 5 info, see "Security review conditions"; QA [Security] approved `91ada56e`; user answers of 2026-11-05 applied, see "Questions for the user"), not built · **Spec:** [platform-admin](../product/features/platform-admin.md) (#23, branch `build/po-platform-admin` `bd429e89`, slice 1: AC-1 to AC-14; decisions D1 to D6) · **User decisions:** D1 to D6 of the spec (2026-11-04) · **Design:** `frontend/docs/design/screens/admin/` (`build/design-platform-admin` `3e38cd22`) · **Related:** [ADR 0001](0001-mcp-server.md) and [ADR 0004](0004-mcp-full-access.md) (how a caller that isn't a plain member is modelled), [authorization](../../backend/docs/authorization.md), [middleware](../../backend/app/docs/middleware.md), [caller and actor](../../backend/crates/shared_kernel/docs/caller-and-actor.md), [auth codes and security](../../backend/crates/auth/docs/codes-and-security.md), [auth login and sessions](../../backend/crates/auth/docs/login-and-sessions.md), [audit](../../backend/crates/audit/CLAUDE.md), [production data](../../backend/docs/production-data.md), [deploy](../deploy/easypanel.md) (the `backup`, `backup-role`, and `backup-files` services of `build/deploy-backup-r2`, as of delta 1 `5e471caf`)
 
 ## Context
 
@@ -9,7 +9,7 @@ The platform owner wants an area above companies: who the companies and owners a
 - Login is one factor (a code by e-mail or WhatsApp). The admin area shows every owner's contacts, so a stolen e-mail must not be enough (D1: TOTP, asked again every 12 hours).
 - Admins never read company data (D3). The safest form of "never" is one the compiler and the router enforce, not one each usecase remembers.
 - The admin list is changed only in the server's console (D1, AC-4): no API flaw may create an admin.
-- Backups are made by two compose services the API doesn't control (D4, D5): `backup` writes `scvc/scvc_<ISO time>.sql.gz.enc` daily; `backup-files` syncs to `files/current/` and leaves a marker `files/runs/<stamp>.ok|failed` per run. Neither has hooks or a health endpoint, so their state can only be read from the bucket.
+- Backups are made by compose services the API doesn't control (D4, D5): `backup` (connecting as the read-only database role `backup`, created by the one-shot `backup-role` service) writes `scvc/scvc_<ISO time>.sql.gz.enc` daily, the upload being its last step; `backup-files` syncs to `files/current/` and leaves a marker `files/runs/<stamp>.ok|failed` per run. Each can ping an external dead man's switch (`BACKUP_HEARTBEAT_URL`, `BACKUP_FILES_HEARTBEAT_URL`), but neither exposes anything the API can query, so the API reads their state from the bucket. Old database copies are removed only by the `backup` script (never by an R2 lifecycle rule on `scvc/`), and `scvc/` and `files/deleted/` carry a 28-day R2 bucket lock.
 - The API runs one instance; its rate limits are in memory (accepted trade-off, ADR 0001 Decision 6).
 - Production data: every change here is additive (new tables, new nullable columns, new enum values).
 
@@ -70,7 +70,7 @@ This follows ADR 0001's rule that a new kind of caller is a new `Caller`, not a 
 
 **Enrolment:** only in the console (Decision 2), confirmed by a first code there, so `confirmed_at` is set at creation. There is no enrolment screen: an attacker holding an admin's session can never register his own authenticator.
 
-**Recovery:** no recovery codes. A lost authenticator is solved by running `grant-admin` again in the console (it re-enrolls an active admin), which the platform owner reaches with his EasyPanel access (itself protected outside the system). Recovery codes would be one more long-lived secret to store, show, and steal, for a population of one to three people who already hold the console. (Question Q-1 to the user; the design, `admin-verify.md`, already assumes this.)
+**Recovery:** no recovery codes. A lost authenticator is solved by running `grant-admin` again in the console (it re-enrolls an active admin), which the platform owner reaches with his EasyPanel access (itself protected outside the system). Recovery codes would be one more long-lived secret to store, show, and steal, for a population of one to three people who already hold the console. (User decision 2026-11-05, Q-1 (a): a lost authenticator is solved by rerunning `grant-admin` from the EasyPanel console; the design, `admin-verify.md`, already assumes this.)
 
 **Replay protection:** a code is accepted only for a step greater than `last_used_step`, written with one conditional `UPDATE ... WHERE id = $1 AND replaced_at IS NULL AND (last_used_step IS NULL OR last_used_step < $2)`; zero rows updated is a refusal. So a code (seen over a shoulder, or replayed from a captured request) works once, also across sessions, and parallel submissions of the same code give one elevation.
 
@@ -124,7 +124,7 @@ The order matters: an active admin's answers (403 `second_factor_required`) diff
 
 **The assistant:** every `/admin` operation is classified `closed` in `backend/assistant-operations.txt` (the class gate's test forces a line for each), on top of step 1, so the MCP server can neither list nor call them.
 
-**`/me`** gains `platform_admin: bool` (true only for an active admin), so the frontend shows the "Administração" entry only to him without every user probing `/admin/me` (design question 2). It reveals the area only to its own admin.
+**`/me`** gains `platform_admin: bool` (true only for an active admin), so the frontend shows the "Área administrativa" link in the user menu only to him without every user probing `/admin/me` (design question 2, user decision 2026-11-05). It reveals the area only to its own admin.
 
 **Rate limits:**
 
@@ -165,7 +165,7 @@ A new module crate `platform` (the platform's own operations, not a company's; `
 | Banco de dados | `{BACKUP_S3_PREFIX}/` (default `scvc/`) | newest object whose key matches `scvc_*.sql.gz.enc` and size > 0, by `last_modified` | number of such objects | that object's size |
 | Arquivos | `{BACKUP_FILES_S3_PREFIX}/runs/` (default `files/runs/`) | newest marker ending in `.ok`, its time from the key's stamp (`last_modified` if it doesn't parse); the newest marker overall gives the last run's result (a `.failed` newer than the last `.ok` shows "A última execução falhou em ...") | number of `.ok` markers kept (each successful daily run within `BACKUP_FILES_KEEP_DAYS`: the days from which a deleted or replaced file can still be brought back); this is what "Cópias guardadas" means for files | `null` in slice 1 (listing `files/current/` costs a call per thousand files; the deploy task may add `bytes=` to the marker's content later, which needs a read permission the API doesn't use) |
 
-**Response of `GET /admin/backups`** (the design's shape): `{ checked_at, database: Backup, files: Backup, alert_recipients: [{ name, email, phone }], last_alert_at, restore_test_due, last_worked_test_on }`, `Backup` = `{ status: on_time | late | unreachable | not_configured, last_backup_at, late_since, last_run_failed_at, size_bytes, copies, bucket, prefix }`; `late_since` is `last_backup_at` + 26 h; `size_bytes` and `copies` are `null` when unknown and the screen hides the row. `alert_recipients` are the active admins (`party::find_platform_admin_contacts`), shown only to admins. The destination shown is `bucket` and `prefix` (AC-9); the keys, the endpoint's account id, and the passphrases never leave the API.
+**Response of `GET /admin/backups`** (the design's shape): `{ checked_at, database: Backup, files: Backup, alert_recipients: [{ name, email, phone }], last_alert_at }`, `Backup` = `{ status: on_time | late | unreachable | not_configured, last_backup_at, late_since, last_run_failed_at, size_bytes, copies, bucket, prefix, restore_test_due, last_worked_test_on }` (the restore-test fields are per backup, Q-3 (b)); `late_since` is `last_backup_at` + 26 h; `size_bytes` and `copies` are `null` when unknown and the screen hides the row. `alert_recipients` are the active admins (`party::find_platform_admin_contacts`), shown only to admins. The destination shown is `bucket` and `prefix` (AC-9); the keys, the endpoint's account id, and the passphrases never leave the API.
 
 **Job vs on request:** both, over one stored snapshot.
 
@@ -178,19 +178,19 @@ A new module crate `platform` (the platform's own operations, not a company's; `
 
 **Alerts and de-duplication:** after each hourly check, for each backup late or unreachable, `platform` inserts into `platform.backup_alerts` (`backup`, `alert_date` = the Brasília date, `reason` `late|unreachable`, `last_success_at`, `created_at`) with a unique `(backup, alert_date)`; only when the row is new, it publishes `BackupLateDetected` (`backup`, `reason`, `last_success_at: Option`, `alert_date`) in the same transaction. So at most one notice per backup per Brasília day while it stays late (AC-10), a restart doesn't resend, and a day's notice is never lost (outbox). `notification` sends template `BackupLate` to every active admin (`RecipientDirectory.platform_admins()`, a new port method backed by `party::find_platform_admin_contacts`), by e-mail and WhatsApp: "O backup de {banco de dados|arquivos} está atrasado desde {dd/mm/aaaa HH:mm}. Confira o serviço no EasyPanel."; without any success known: "O backup de {…} não pôde ser conferido. Confira o serviço no EasyPanel." (text for the PO to confirm). No notice on recovery in slice 1. The job runs only when the reader is configured; without it the panel says "Destino do backup não configurado." and nothing alerts (development).
 
-**Restore tests (AC-12):** `platform.restore_tests` (`id`, `backup` `database|files`, nullable, `tested_on` `DATE`, `result` `worked|failed`, `notes` ≤ 1,000 characters, `recorded_by` the admin's user id, `created_at`). `POST /admin/restore-tests` `{ tested_on, result, notes, backup? }` (`require_admin`; records `platform.restore_test.register`, actor `Admin`, no company, `/notes` personal) and `GET /admin/restore-tests` (paginated, newest first, with the recorder's name through a `party` port). `GET /admin/backups` carries `restore_test_due: true` when no `worked` test in the last 90 days ("Faça um teste de restauração."). Built for both answers to design question 4 (Q-3): `backup` is optional now (the AC-12 form without it is valid, and the 90-day reminder counts any test); if the user picks "say what was tested", the PO makes it required in the form and the reminder becomes per backup (`restore_test_due` per `Backup`), with no schema change. Recorded tests are never edited or removed (a mistake is a new entry).
+**Restore tests (AC-12; recorded in the database and naming what was tested, user decision 2026-11-05, Q-3 (b)):** `platform.restore_tests` (`id`, `backup` `database|files` **NOT NULL**, `tested_on` `DATE`, `result` `worked|failed`, `notes` ≤ 1,000 characters, `recorded_by` the admin's user id, `created_at`; index on `(backup, result, tested_on DESC)`). `POST /admin/restore-tests` `{ backup, tested_on, result, notes }` (`backup` required: a missing or unknown value is 422 `validation`; `tested_on` not in the future; `require_admin`; records `platform.restore_test.register`, actor `Admin`, no company, `/notes` personal) and `GET /admin/restore-tests` (paginated, newest first, each item with its `backup` and the recorder's name through a `party` port; optional `backup` filter). In `GET /admin/backups`, each `Backup` carries `last_worked_test_on` (the newest `worked` test of that backup) and `restore_test_due: true` when that backup has no `worked` test in the last 90 days ("Faça um teste de restauração." on that backup's card); a test of one backup never satisfies the other. Recorded tests are never edited or removed (a mistake is a new entry).
 
 **Nothing runs a backup (AC-13):** no route triggers, restores, or changes a backup; the panel shows the console commands as text. No route returns a credential.
 
-**The read-only token:** a separate R2 API token, permission "Object Read only", restricted to the backup bucket. R2 has no list-only permission: this token can also download objects, which are encrypted with passphrases the API never has. So a full API compromise yields encrypted copies, not data; the write token stays only in the `backup` services. (Question Q-2 to the user.) That claim rests entirely on the passphrase vault, so the token is narrowed further (security L-6, deploy doc D1):
+**The read-only token:** a separate R2 API token, permission "Object Read only", restricted to the backup bucket. R2 has no list-only permission: this token can also download objects, which are encrypted with passphrases the API never has. So a full API compromise yields encrypted copies, not data; the write token stays only in the `backup` services. (User decision 2026-11-05, Q-2 (a): the panel's token is "Object Read only", scoped to the backup bucket.) That claim rests entirely on the passphrase vault, so the token is narrowed further (security L-6, deploy doc D1):
 
 - the token is created scoped to the backup bucket only (no account-wide or other-bucket permission);
-- where the Cloudflare plan allows it, the token's client IP address filter is limited to the server's egress IP;
+- its client IP address filter is limited to the server's egress IP, like the write token (the deploy doc already makes this mandatory for the write token; same for this one);
 - the deploy doc writes down a rotation procedure: create the new read-only token, set `BACKUP_STATUS_*` on `api`, redeploy, check the panel reads, then revoke the old token in Cloudflare; rotate at once after any suspected leak of the `api` env.
 
 **Object keys are untrusted input:** the gateway and the snapshot logic parse keys, sizes, and marker stamps defensively (bounded length, the expected pattern or the item is skipped, a stamp that doesn't parse falls back to `last_modified`), and never echo a key or a raw listing error in a response or a user-facing message (logged with the bucket and prefix only).
 
-**Support contact (AC-14):** `GET /support-contact` (`platform`; public, no caller needed, so it also serves the login screens if the user picks design question 5's B: it is a contact the platform publishes anyway; limited by the per-IP budget of `/auth/*`), `{ whatsapp, email }` from env, each `null` when unset; the frontend hides what is `null`. One place to configure, no frontend rebuild.
+**Support contact (AC-14):** `GET /support-contact` (`platform`; public, no caller needed: it is a contact the platform publishes anyway; limited by the per-IP budget of `/auth/*`), `{ whatsapp, email }` from env, each `null` when unset; the frontend hides what is `null`, and hides the link when both are. One place to configure, no frontend rebuild. Shown as "Falar com o suporte" in the user menu of the app (Q1) and also on `/entrar` and `/confirmar` (design question 5 (B), user decision 2026-11-05), where it is fetched without a session.
 
 ## New environment variables
 
@@ -204,11 +204,11 @@ On the `api` service (all optional; missing ones turn the feature off, never on)
 | `SUPPORT_WHATSAPP` | the support's phone, E.164 digits; validated with the kernel's `Phone` |
 | `SUPPORT_EMAIL` | validated with the kernel's `Email` |
 
-The `api` service must never receive `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, or either passphrase: `app`'s env contract test fails if the compose maps them to `api`.
+The `api` service must never receive `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_ENCRYPTION_PASSPHRASE`, `BACKUP_FILES_ENCRYPTION_PASSPHRASE`, `BACKUP_POSTGRES_PASSWORD` (the read-only `backup` role's password), or the heartbeat URLs (`BACKUP_HEARTBEAT_URL`, `BACKUP_FILES_HEARTBEAT_URL`: whoever holds them can fake a healthy ping): `app`'s env contract test fails if the compose maps any of them to `api`.
 
 ## Migration (all additive)
 
-`party.platform_admins`; `auth.admin_factors`, `auth.admin_factor_attempts`, `auth.admin_elevations`; `audit` `platform_admin BOOLEAN` on both record tables (nullable, no default: instant on the partitioned tables); `platform` schema with `backup_snapshots`, `backup_alerts`, `restore_tests`, `inbox` (if it ever consumes), `notification`'s template value `backup_late` (a text value added; if a `CHECK` lists templates, it is widened, a small table). Nothing existing is dropped or narrowed.
+`party.platform_admins`; `auth.admin_factors`, `auth.admin_factor_attempts`, `auth.admin_elevations`; `audit` `platform_admin BOOLEAN` on both record tables (nullable, no default: instant on the partitioned tables); `platform` schema with `backup_snapshots`, `backup_alerts`, `restore_tests` (`backup` NOT NULL, a new table), `inbox` (if it ever consumes), `notification`'s template value `backup_late` (a text value added; if a `CHECK` lists templates, it is widened, a small table). Nothing existing is dropped or narrowed.
 
 ## Options considered
 
@@ -221,7 +221,7 @@ The `api` service must never receive `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRE
 | Admin audit | company-less records, `platform_admin` column | a separate admin log table: a second audit to keep, anonymize, and partition; a new `actor_kind` value: rewrites `CHECK`s on large partitioned tables |
 | Directory | in `party`, activity by port | in a new module reading `party` tables (breaks boundary rule 3); a copy fed by events (a second source of truth for contacts, more personal data in more places) |
 | Backup status | hourly job + on-request refresh over a snapshot | on request only (no alerts without someone opening the panel); job only (stale panel after fixing a backup) |
-| Lateness source | the bucket listing | the services' logs or a heartbeat (no hooks in the images, D4) |
+| Lateness source | the bucket listing | the services' logs (no API access, D4); the heartbeat pings (they go to an external monitor the API doesn't read; it stays as an independent second channel, D1) |
 
 ## Slices and parallelization
 
@@ -233,12 +233,12 @@ Order follows the root `CLAUDE.md`: `ux-ui-designer` designs `/admin` (code scre
 | B1 | `party`: `platform_admins`, grant/revoke usecases, revoke on user remove/purge, `find_platform_admin`, `find_platform_admin_contacts`, the directory usecase and route, the `CompanyActivity` port | `backend-dev`, Owns: `party` | B0 |
 | B2 | `auth`: factors, sealing, attempts and the shared cap, elevations, the three routes, `find_admin_elevation`, enroll/reset/remove usecases for the console, cleanup on logout, `UserRemoved`, `UserPurged`, and the cleanup job | `backend-dev`, Owns: `auth` | B0 |
 | B3 | `audit`: `platform_admin` column, `ActorKind::Admin` mapping, `find_last_request_at` | `backend-dev`, Owns: `audit` | B0 |
-| B4 | `platform` (new crate): gateway and fake, snapshots, job usecase, alerts, restore tests, `GET /support-contact` | `backend-dev`, Owns: `platform` | B0 |
+| B4 | `platform` (new crate): gateway and fake, snapshots, job usecase, alerts, restore tests (`backup` required, due per backup), `GET /support-contact` (public) | `backend-dev`, Owns: `platform` | B0 |
 | B5 | `notification`: template `BackupLate`, `RecipientDirectory.platform_admins()` | `backend-dev`, Owns: `notification` | B0 |
 | B6 | `app`: env vars, the admin router and gate, the rate limits, the console commands, the job, the port adapters, `/me` `platform_admin`, the assistant classification (`closed`), `openapi.json` | `backend-dev`, Integration | B1 to B5 approved |
-| D1 | compose: pass the backup endpoint, bucket, prefixes, and the read-only token to `api`; `ADMIN_TOTP_KEY`, `SUPPORT_*`; the deploy doc (create the read-only token scoped to the backup bucket and, where possible, the server's IP, and its rotation (L-6); grant the first admin, then clear the terminal and scrollback (I-1); `ADMIN_TOTP_KEY` rotation and leak response (L-4); NTP) | DevOps, on top of `build/deploy-backup-r2` | B6 |
-| F1 | `frontend/src/features/admin/` and `src/app/admin/`: own layout (no company switcher), code screen, Companhias, Backups | `frontend-dev`, Owns: `admin` | design, B6 |
-| F2 | shell: "Administração" entry from `/me`, "Falar com o suporte" in the help menu, `schema.ts` | `frontend-dev`, Integration | B6 |
+| D1 | compose: pass `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, both prefixes, and `BACKUP_STATUS_*` to `api` (never the write token, the passphrases, `BACKUP_POSTGRES_PASSWORD`, or the heartbeat URLs); `ADMIN_TOTP_KEY`, `SUPPORT_*`; the deploy doc: the read-only token (step 4 of "Backups" already creates it as "Object Read only" on the backup bucket; state its IP filter explicitly and add its rotation, L-6); "Alerta de backup parado" keeps the external heartbeat as a second channel next to the panel (reword its "until the panel shows..."); grant the first admin, then clear the terminal and scrollback (I-1); a lost authenticator = rerun `grant-admin` (Q-1); `ADMIN_TOTP_KEY` rotation and leak response (L-4); NTP | DevOps, on top of `build/deploy-backup-r2` (delta 1 `5e471caf`) | B6 |
+| F1 | `frontend/src/features/admin/` and `src/app/admin/`: own layout (no company switcher), code screen, Companhias, Backups (restore-test form with a required "Banco de dados" / "Arquivos" choice; the 90-day reminder per backup card, Q-3) | `frontend-dev`, Owns: `admin` | design, B6 |
+| F2 | shell: "Área administrativa" link in the user menu, only when `/me` `platform_admin` (Q2); "Falar com o suporte" in the user menu (Q1) and on `/entrar` and `/confirmar` (Q5), from public `GET /support-contact`; `schema.ts` | `frontend-dev`, Integration | B6 |
 
 B1 to B5 run in parallel (at most 3 `backend-dev` at once: B1, B2, B4 first; B3 and B5 are small). Then `security-qa` on the whole change before release.
 
@@ -249,7 +249,7 @@ B1 to B5 run in parallel (at most 3 `backend-dev` at once: B1, B2, B4 first; B3 
 - **Copied session cookie** (security M-1): closed by rotating the session token on a successful elevation (Decision 4); a cookie copied before the elevation is dead afterwards.
 - **Lockout by a session thief** (Decision 3): 20 wrong TOTP codes block the admin's code logins and elevation for 24 hours. Same class as auth's R-01; the console can still act. An outsider without the session can still fill the login cap (R-01) but not block the elevation (L-2, option (a)).
 - **`ADMIN_TOTP_KEY` lost or leaked:** lost means re-enrolling every admin; leaked plus a database copy gives the secrets (the backups contain the sealed secrets, so the key must not live next to the backup passphrases in the same vault entry). A sealed secret that doesn't open fails closed (Decision 3); the runbook has the rotation and leak response (L-4).
-- **The read-only token can download** the encrypted backups (Decision 7, Q-2).
+- **The read-only token can download** the encrypted backups (Decision 7; accepted by the user, Q-2 (a), 2026-11-05).
 - **Directory scraping by an elevated session:** contacts of every owner. Bounded by the per-admin limit, the 12-hour elevation, and the audit; the panel is the product's purpose (D2), so it can't be removed.
 - **Rollback:** an older binary can't decode an event whose actor is `{"kind": "admin"}` (it would fail in the outbox and wait for a newer version). Production only rolls forward; the failed events are re-queued after the fix.
 - **Clock drift** beyond ±30 s refuses every code: NTP on the server.
@@ -286,8 +286,9 @@ B1 to B5 run in parallel (at most 3 `backend-dev` at once: B1, B2, B4 first; B3 
 - **Confirmed as proposed:** `GET /admin/me` (with `second_factor_expires_at`), 403 `second_factor_required`, `POST /admin/second-factor` (plus `DELETE` to leave), `GET /admin/companies` (`search`, `kind`, `status`), `GET /admin/backups` (shape in Decision 7, extended with `not_configured`, `late_since`, `last_run_failed_at`, `restore_test_due`), `GET|POST /admin/restore-tests`, `GET /support-contact` (public), `/me` `platform_admin`, and no enrolment screen or recovery codes.
 - **Wrong TOTP codes:** 422 `invalid_admin_code` "Código inválido."; 429 `too_many_attempts` "Muitas tentativas. Tente de novo mais tarde." after 5 wrong TOTP codes in 15 minutes or 20 wrong TOTP codes in 24 hours (Decision 3; wrong login codes never block the elevation). The screen shows the API's message as it comes, as designed.
 - **"Cópias guardadas" for files:** the successful daily runs kept (Decision 7); the files' size is `null` in slice 1, so its row is hidden.
-- **The files' manual-backup command** must end in `once`: `docker exec scvc-backup-files sh /backup-files.sh once`. Without an argument the script runs its schedule loop and never returns (`build/deploy-backup-r2`). The database's is `docker exec scvc-backup sh backup.sh`.
-- **The lost authenticator:** "the operator runs `grant-admin` again", as designed: the command re-enrolls an active admin after a confirmation (Decision 2).
+- **The manual-backup commands** shown by the panel (as text, AC-13) are the wrapper scripts of `build/deploy-backup-r2` delta 1: `docker exec scvc-backup sh /backup-db.sh once` for the database (never the image's `backup.sh`, which skips the size and retention guards) and `docker exec scvc-backup-files sh /backup-files.sh once` for the files. Both must end in `once`: without it the script runs its schedule loop and never returns. The `... once force` variants are for the operator after a check and are not shown by the panel.
+- **The lost authenticator:** "the operator runs `grant-admin` again" from the EasyPanel console, as designed and decided (Q-1): the command re-enrolls an active admin after a confirmation (Decision 2).
+- **Menu entries (Q1, Q2, Q5):** "Falar com o suporte" and, for admins only, "Área administrativa" in the user menu; the support contact also on `/entrar` and `/confirmar`.
 
 ## Alignment notes for the PO
 
@@ -295,6 +296,8 @@ B1 to B5 run in parallel (at most 3 `backend-dev` at once: B1, B2, B4 first; B3 
 - **AC-2:** the console also asks the first code before saving (enrolment confirmed in the console); the setup is still printed once.
 - **AC-10, AC-11:** the unreachable case uses its own sentence when no success is known (Decision 7); please confirm the texts.
 - **AC-9:** the files backup shows no size in slice 1 (Decision 7).
+- **AC-12 (Q-3 (b)):** the form requires "Banco de dados" or "Arquivos", and the 90-day reminder is per backup; please reflect it in AC-12.
+- **AC-14 (Q1, Q5):** "Falar com o suporte" sits in the user menu (not the help menu) and also on `/entrar` and `/confirmar`; please reflect it in AC-14.
 - **Privacy notice (security I-4):** the notice should say that the platform's admins see company owners' contacts and documents (the D2 directory). A PO and LGPD item, no code.
 - **AC-3 (security L-2):** wrong TOTP codes still count toward the login cap, as AC-3 says; the elevation's own 429 counts only TOTP tries (Decision 3). Please reflect this in AC-3's wording.
 - Pending items: slice 1 resolves none of `auth` Pending 1, `audit` Pending 1, `party` Pending 1 (they are slices 3 and 4); the module docs get new topic files when built (`party/docs/platform-admins.md`, `auth/docs/admin-factor.md`, `platform`'s `CLAUDE.md`, plus the middleware, jobs, env, caller, events, and notification docs).
@@ -313,15 +316,18 @@ QA [Security] reviewed `2d69ecef`: approved with conditions. Where each finding 
 | L-5 B0 `Admin` arms deny | Decision 1, "B0 rule"; check 16 |
 | L-6 narrow the R2 read token | Decision 7, "The read-only token"; D1; check 17 |
 | I-1 console output of `grant-admin` | Decision 2 note; D1 |
-| I-2 no recovery codes | supports Q-1 (a); the question stays with the user |
+| I-2 no recovery codes | supports Q-1 (a), chosen by the user 2026-11-05 |
 | I-3 `/me` `platform_admin` | accepted as designed (Decision 4) |
 | I-4 privacy notice | Alignment notes for the PO |
 | I-5 alert rule | confirmed as designed (Decision 7) |
 
 The final `security-qa` gate checks M-1 and L-1 to L-5 implemented and tested, L-6 in the deploy doc, and the new dependencies audited (checks 10 to 17).
 
-## Questions for the user
+## Questions for the user (resolved 2026-11-05)
 
-- **Q-1 (recovery codes):** (a) none; a lost authenticator is reset in the console (recommended); (b) 10 single-use recovery codes printed at the grant.
-- **Q-3 (the restore test names the backup; design question 4):** (a) no, as AC-12 says; (b) yes, "Banco de dados" or "Arquivos", with the 90-day reminder per backup (recommended; the API already accepts it, Decision 7).
-- **Q-2 (the read token):** R2 has no "list only" permission. (a) accept a read-only token restricted to the backup bucket, which could download the encrypted copies but never decrypt them (recommended); (b) no API access to R2: the backup services would have to push their status somewhere (needs custom images, delays slice 1).
+The user answered "todas como recomendado" (2026-11-05; `docs/delivery/decisions.md`, canonical product text in `docs/product/features/platform-admin.md`).
+
+- **Q-1 (recovery codes):** (a) none; a lost authenticator is reset by rerunning `grant-admin` from the EasyPanel console (recommended). **Decided: (a)** (spec Q3). Rejected: (b) 10 single-use recovery codes printed at the grant.
+- **Q-3 (the restore test names the backup; design question 4):** (b) yes, "Banco de dados" or "Arquivos", recorded in the database, with the 90-day reminder per backup (recommended). **Decided: (b)** (spec Q4); applied in Decision 7 (`backup` NOT NULL, `restore_test_due` and `last_worked_test_on` per `Backup`). Rejected: (a) no backup named, as the first AC-12 said; and keeping the restore-test record outside the database (files only).
+- **Q-2 (the read token):** (a) a token "Object Read only" restricted to the backup bucket, which could download the encrypted copies but never decrypt them (recommended). **Decided: (a).** Rejected: (b) no API access to R2, with the backup services pushing their status (custom images, delays slice 1).
+- **Spec Q1, Q2, Q5 (shell, not architecture):** "Falar com o suporte" in the user menu; "Área administrativa" in the user menu, admins only; the support contact also on `/entrar` and `/confirmar`. Applied in Decisions 4 and 7 and in F2.
