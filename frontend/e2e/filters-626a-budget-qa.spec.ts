@@ -1,0 +1,74 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { aTotalsGroup } from "@/features/finance/test/contracts-totals";
+import { aContract } from "@/features/finance/test/factories";
+import { aTask, aSummary, anArea } from "@/features/tasks/test/factories";
+import { aPartner, aProduct, aHarvest, aUser, pageOf } from "@/test/factories";
+
+import { waitForAnimations, wcagViolations } from "./support/axe";
+import { waitForHydration } from "./support/hydration";
+import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+
+const empty = () => ({ status: 200, body: pageOf([], 20) });
+
+async function open(page: Page, path: string) {
+  await storeActiveCompany(page, owner.id);
+  await mockApi(page, {
+    ...signedIn({ user: aUser({ name: "Ana Souza" }) }),
+    "GET /products": () => ({ status: 200, body: pageOf([aProduct({ name: "Soja" })]) }),
+    "GET /products/*": () => ({ status: 200, body: { data: aProduct({ name: "Soja" }) } }),
+    "GET /partners": () => ({ status: 200, body: pageOf([aPartner({ name: "Cooperativa Agropecuária do Vale do Alto Paranapanema" })]) }),
+    "GET /partners/*": () => ({ status: 200, body: { data: aPartner({ name: "Cooperativa Agropecuária do Vale do Alto Paranapanema" }) } }),
+    "GET /harvests": () => ({ status: 200, body: pageOf([aHarvest({ name: "Soja 2025/26" })]) }),
+    "GET /contracts": () => ({ status: 200, body: pageOf([aContract({ number: "004/2026" })], 20) }),
+    "GET /finance/reports/contracts-totals": () => ({ status: 200, body: { company_kind: "grain_merchant", groups: [aTotalsGroup()] } }),
+    "GET /areas": () => ({ status: 200, body: pageOf([anArea()]) }),
+    "GET /sectors": empty,
+    "GET /member-names": empty,
+    "GET /tasks/summary": () => ({ status: 200, body: { data: aSummary() } }),
+    "GET /tasks": () => ({ status: 200, body: pageOf([aTask({ title: "Trocar lâmpada" })], 20) }),
+    "GET /tickets": empty,
+    "GET /input-purchases": empty,
+    "GET /purchases": empty,
+    "GET /audit/requests": empty,
+    "GET /audit/change-records": empty,
+  });
+  await page.goto(path);
+  await waitForHydration(page);
+  await page.getByRole("group", { name: "Filtros da lista" }).waitFor();
+}
+
+const SCREENS: [string, string, string][] = [
+  ["contracts", "/comercial/contratos", "/comercial/contratos?situacao=todos&produto=00000000-0000-4000-8000-000000000001&parceiro=00000000-0000-4000-8000-000000000002"],
+  ["tickets", "/balanca/tickets", "/balanca/tickets"],
+  ["tasks", "/tarefas", "/tarefas"],
+  ["purchases", "/comercial/compras", "/comercial/compras"],
+  ["audit", "/auditoria/requisicoes", "/auditoria/requisicoes"],
+];
+
+for (const [name, path, filtered] of SCREENS) {
+  test.describe(`6.26a budget ${name}`, () => {
+    test(`default state`, async ({ page }, info) => {
+      await open(page, path);
+      const box = (await page.getByRole("group", { name: "Filtros da lista" }).boundingBox())!;
+      const width = page.viewportSize()!.width;
+      console.log(`BUDGET ${name} default ${info.project.name} w=${width} h=${Math.round(box.height)}`);
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+      if (width >= 1280) expect(box.height).toBeLessThanOrEqual(40.5);
+      else if (width >= 768) expect(box.height).toBeLessThanOrEqual(88.5);
+      else expect(box.height).toBeLessThanOrEqual(96.5);
+      await waitForAnimations(page);
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+    test(`filtered state`, async ({ page }, info) => {
+      await open(page, filtered);
+      const box = (await page.getByRole("group", { name: "Filtros da lista" }).boundingBox())!;
+      const width = page.viewportSize()!.width;
+      console.log(`BUDGET ${name} filtered ${info.project.name} w=${width} h=${Math.round(box.height)}`);
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+      if (width >= 1280) expect(box.height).toBeLessThanOrEqual(80.5);
+      else if (width >= 768) expect(box.height).toBeLessThanOrEqual(128.5);
+      else expect(box.height).toBeLessThanOrEqual(148.5);
+    });
+  });
+}
