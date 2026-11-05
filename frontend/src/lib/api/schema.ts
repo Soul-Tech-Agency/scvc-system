@@ -1140,6 +1140,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/employees/salary-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["staff_employee_salary_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/employees/{id}": {
         parameters: {
             query?: never;
@@ -1166,6 +1182,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["staff_employee_purge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employees/{id}/salary-launches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["staff_employee_salary_launches"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5296,6 +5328,11 @@ export interface components {
         EmployeeData: {
             /** Format: date */
             admitted_on: string;
+            /**
+             * @description In the answer of `terminate`: the months (`yyyy-mm`, due month) whose withdrawal
+             *     started (`null` without `employee_payment:read`).
+             */
+            canceled_months?: string[] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -5305,12 +5342,38 @@ export interface components {
             /** @example Operador de secador */
             job_title: string;
             kind: components["schemas"]["EmploymentKindData"];
+            /**
+             * @description In the answers of `register` and `update`: the months this change requested
+             *     (`null` without `employee_payment:read`).
+             */
+            launched_months?: components["schemas"]["LaunchedMonthData"][] | null;
             notes: string | null;
             partner_document: string | null;
             /** Format: uuid */
             partner_id: string;
             /** @example José da Silva */
             partner_name: string | null;
+            /**
+             * Format: int32
+             * @example 10
+             */
+            pay_day: number | null;
+            /**
+             * Format: int64
+             * @description Cents; `null` when not set or the caller lacks `employee_payment:read`.
+             * @example 250000
+             */
+            salary: number | null;
+            /** Format: uuid */
+            salary_category_id: string | null;
+            /** @example Salários */
+            salary_category_name: string | null;
+            salary_due_rule: components["schemas"]["SalaryDueRuleData"] | null;
+            /**
+             * @description `yyyy-mm`: the first month the schedule may launch.
+             * @example 2026-11
+             */
+            salary_starts_month: string | null;
             status: components["schemas"]["EmploymentStatusData"];
             /** Format: date */
             terminated_on: string | null;
@@ -5380,6 +5443,8 @@ export interface components {
             notes: string | null;
             /** Format: int64 */
             open_amount: number | null;
+            /** @example manual */
+            origin: string;
             /** @example 2026-09 */
             reference_month: string;
             /** @example registered */
@@ -5406,7 +5471,7 @@ export interface components {
             amount: number;
         };
         /** @enum {string} */
-        EmploymentKindData: "registered" | "day_laborer";
+        EmploymentKindData: "registered" | "day_laborer" | "contractor";
         /** @enum {string} */
         EmploymentStatusData: "active" | "terminated";
         EndedSessionsBody: {
@@ -6043,6 +6108,21 @@ export interface components {
             /** Format: uuid */
             sale_id: string;
         };
+        LaunchedMonthData: {
+            /**
+             * @description `yyyy-mm`: the month the payable is due in.
+             * @example 2026-11
+             */
+            due_month: string;
+            /** Format: date */
+            due_on: string;
+            /**
+             * @description `yyyy-mm`: the month the salary is of (the month before the due month).
+             * @example 2026-10
+             */
+            reference_month: string;
+            status: components["schemas"]["SalaryLaunchStatusData"];
+        };
         LinkedContractData: {
             /** Format: int64 */
             covered: number;
@@ -6426,6 +6506,7 @@ export interface components {
             name: string;
             /** @example +5514988887777 */
             phone: string;
+            phones: components["schemas"]["PartnerPhoneData"][];
             state_registration: string | null;
             types: components["schemas"]["PartnerType"][];
         };
@@ -6435,6 +6516,19 @@ export interface components {
         };
         /** @enum {string} */
         PartnerPaymentMethod: "pix" | "bank_account" | "boleto" | "check" | "cash";
+        PartnerPhoneData: {
+            is_main: boolean;
+            label: string | null;
+            /** @example +5514988887777 */
+            phone: string;
+        };
+        PartnerPhoneInput: {
+            is_main: boolean;
+            /** @example Celular */
+            label?: string | null;
+            /** @example (14) 98888-7777 */
+            phone: string;
+        };
         PartnerPixData: {
             /** @example 52998224725 */
             key: string;
@@ -6695,6 +6789,15 @@ export interface components {
         PlantingListBody: {
             data: components["schemas"]["PlantingData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        PreviewMonthData: {
+            /** @example 2026-11 */
+            due_month: string;
+            /** Format: date */
+            due_on: string;
+            overdue: boolean;
+            /** @example 2026-10 */
+            reference_month: string;
         };
         PreviewProductData: components["schemas"]["ClosingProductData"] & {
             /** Format: uuid */
@@ -7483,6 +7586,24 @@ export interface components {
             notes?: string | null;
             /** Format: uuid */
             partner_id: string;
+            /**
+             * Format: int64
+             * @description `contractor` only: the day of the month the salary is due, 1 to 28.
+             * @example 10
+             */
+            pay_day?: number | null;
+            /**
+             * Format: int64
+             * @description Monthly salary in cents: required for `registered` and `contractor`, refused for
+             *     `day_laborer`; more than zero, at most R$ 100 bi.
+             * @example 250000
+             */
+            salary?: number | null;
+            /**
+             * Format: uuid
+             * @description An expense category of finance; required with `salary`.
+             */
+            salary_category_id?: string | null;
             /** Format: uuid */
             user_id?: string | null;
         };
@@ -7677,7 +7798,8 @@ export interface components {
             /** @example João da Silva */
             name: string;
             /** @example (14) 98888-7777 */
-            phone: string;
+            phone?: string | null;
+            phones?: components["schemas"]["PartnerPhoneInput"][] | null;
             /** @example ISENTO */
             state_registration?: string | null;
             types: components["schemas"]["PartnerType"][];
@@ -8219,6 +8341,70 @@ export interface components {
         RevokeForm: {
             client_id?: string | null;
             token?: string | null;
+        };
+        /** @enum {string} */
+        SalaryDueRuleData: "fifth_business_day" | "fixed_day";
+        SalaryLaunchData: {
+            /**
+             * Format: int64
+             * @example 250000
+             */
+            amount: number;
+            /** Format: int32 */
+            attempts: number;
+            /**
+             * @description `terminated` or `removed`, once a withdrawal was asked.
+             * @example terminated
+             */
+            cancel_reason: string | null;
+            /** Format: uuid */
+            category_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @example 2026-11 */
+            due_month: string;
+            /** Format: date */
+            due_on: string;
+            /** Format: uuid */
+            employee_payment_id: string | null;
+            /** @description While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`. */
+            failure_code: string | null;
+            failure_message: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            open_amount: number | null;
+            /** @description `registered` or `canceled` (a clerk may cancel it in finance). */
+            payment_status: string | null;
+            /** @example 2026-10 */
+            reference_month: string;
+            status: components["schemas"]["SalaryLaunchStatusData"];
+            /** Format: uuid */
+            title_id: string | null;
+            /** Format: date */
+            title_next_due_on: string | null;
+            title_overdue: boolean | null;
+            /** @description As finance's titles: `open`, `partial`, `settled`. */
+            title_status: string | null;
+        };
+        SalaryLaunchListBody: {
+            data: components["schemas"]["SalaryLaunchData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        /**
+         * @description `pending` = requested (also while a withdrawal waits for finance's answer),
+         *     `failed` = rejected, `canceling` = withdrawing, `canceled` = withdrawn,
+         *     `kept` = the cancellation was refused (paid).
+         * @enum {string}
+         */
+        SalaryLaunchStatusData: "pending" | "launched" | "failed" | "canceling" | "canceled" | "kept";
+        SalaryPreviewBody: {
+            data: components["schemas"]["SalaryPreviewData"];
+        };
+        SalaryPreviewData: {
+            months: components["schemas"]["PreviewMonthData"][];
+            /** Format: date */
+            today: string;
         };
         SaleBody: {
             data: components["schemas"]["SaleData"];
@@ -9321,6 +9507,15 @@ export interface components {
             admitted_on?: string | null;
             job_title?: string | null;
             notes?: string | null;
+            /** Format: int64 */
+            pay_day?: number | null;
+            /**
+             * Format: int64
+             * @description Cents; `null` answers 422 (only a termination stops the launches).
+             */
+            salary?: number | null;
+            /** Format: uuid */
+            salary_category_id?: string | null;
             /** Format: date */
             terminated_on?: string | null;
             /** Format: uuid */
@@ -9429,6 +9624,7 @@ export interface components {
             document?: string | null;
             name?: string | null;
             phone?: string | null;
+            phones?: components["schemas"]["PartnerPhoneInput"][] | null;
             state_registration?: string | null;
             types?: components["schemas"]["PartnerType"][] | null;
         };
@@ -17772,7 +17968,7 @@ export interface operations {
     };
     finance_employee_payment_list: {
         parameters: {
-            query?: {
+            query: {
                 /** @example 1 */
                 page?: number;
                 /** @example 20 */
@@ -17786,6 +17982,8 @@ export interface operations {
                 from_month?: string;
                 /** @example 2026-10 */
                 to_month?: string;
+                /** @example scheduled_salary */
+                origin: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -17796,7 +17994,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled */
+            /** @description The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17832,7 +18030,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid page, kind, status, or months (`invalid`, with `field`) */
+            /** @description Invalid page, kind, status, origin, or months (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -18275,7 +18473,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The employee, `active`; `partner_document` and `user_phone` are `null` unless the caller has `employee:read` */
+            /** @description The employee, `active`, with `launched_months` (normally the current and the next month, `pending`); `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read` */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -18302,7 +18500,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `employee:create`, or `time_punch:update` with a `user_id` (`forbidden`) */
+            /** @description Missing `employee:create`, `time_punch:update` with a `user_id`, or `employee_payment:read` and `employee_payment:create` for a `registered` or `contractor` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -18329,7 +18527,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`; the records of one person never overlap) */
+            /** @description The partner isn't marked Funcionário (`partner_not_employee`), the account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `kind`, `job_title`, `admitted_on`, `notes`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -18545,6 +18743,96 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    staff_employee_salary_preview: {
+        parameters: {
+            query?: {
+                /**
+                 * @description `registered`, `contractor` or `day_laborer` (no months).
+                 * @example registered
+                 */
+                kind?: string;
+                /** @description Required for `contractor`. */
+                pay_day?: number;
+                /** @example 2026-11-04 */
+                admitted_on?: string;
+                /** @description On the edit page: keeps his salary start and leaves out the months already launched. */
+                employee_id?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The months the salary would launch now, with their due dates (Brasília's today); nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalaryPreviewBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee:create` or `employee:update`, or `employee_payment:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such `employee_id` in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid `kind`, `pay_day` or `admitted_on` (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     staff_employee_get: {
         parameters: {
             query?: never;
@@ -18632,7 +18920,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The employee, removed; `partner_document` and `user_phone` are `null` unless the caller has `employee:read` */
+            /** @description The employee, removed; every launched salary not paid is withdrawn; `partner_document` and `user_phone` are `null` unless the caller has `employee:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -18720,14 +19008,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), and the `version` read; any other field, `kind` included, answers 400 */
+        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `pay_day`, `salary_category_id` (a first salary needs the whole group), and the `version` read; any other field, `kind` included, answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateEmployeeBody"];
             };
         };
         responses: {
-            /** @description The employee with the changes; `partner_document` and `user_phone` are `null` unless the caller has `employee:read` */
+            /** @description The employee with the changes and `launched_months` (the months this change requested); `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -18754,7 +19042,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `employee:update`, or `time_punch:update` when `user_id` links, changes, or unlinks the account (`forbidden`) */
+            /** @description Missing `employee:update`, `time_punch:update` when `user_id` links, changes, or unlinks the account, or `employee_payment:read` and `employee_payment:create` with a salary field (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -18781,7 +19069,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The account isn't a member (`not_a_member`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`; the records of one person never overlap) */
+            /** @description The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -18862,7 +19150,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A punch arrived at the same time (`conflict`) */
+            /** @description A punch or a salary launch arrived at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18871,7 +19159,93 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The employee has punches (`employee_has_records`) */
+            /** @description The employee has punches (`employee_has_records`), or salaries launched still pending, launched or being canceled: remove him first (`employee_has_salary_launches`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_employee_salary_launches: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The employee's launched salary months, newest due month first, with the payment and payable finance holds for each */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalaryLaunchListBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee:read` or `employee_payment:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or removed; also to an employee without `employee:read` (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -18911,7 +19285,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The employee with `terminated_on`; his linked `user_id` stays, for the screen to offer removing the member; `partner_document` and `user_phone` are `null` unless the caller has `employee:read` */
+            /** @description The employee with `terminated_on` and `canceled_months` (the months after the one that pays the termination month, whose withdrawal started); his linked `user_id` stays, for the screen to offer removing the member; `partner_document` and `user_phone` are `null` unless the caller has `employee:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
