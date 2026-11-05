@@ -33,6 +33,15 @@ impl FinanceDirectory for UnwiredFinanceDirectory {
         Err(unwired())
     }
 
+    async fn salary_payment_months(
+        &self,
+        _company_id: Uuid,
+        _partner_ids: &[Uuid],
+        _months: &[chrono::NaiveDate],
+    ) -> Result<HashSet<(Uuid, chrono::NaiveDate)>, shared_kernel::UseCaseError> {
+        Err(unwired())
+    }
+
     async fn salary_payments(
         &self,
         _company_id: Uuid,
