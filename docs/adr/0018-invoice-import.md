@@ -1376,3 +1376,22 @@ These sources are secondary summaries of the official NT; the backend dev of S0a
   - S3: M2 and the EXPLAIN test;
   - E2/B: the job, the read-back and the measured sizes;
   - C: the zero count.
+
+## Erratum 1 (2026-11-05): the partner naming rule depends on the document kind
+
+The Code Review of S0c (cac413a4) found a bug in the rule: a person's name ending in `SA` or `ME`, such as "JOAO DE SA", was turned into a legal form. The Maestro ruled on it, and this erratum changes Decision 6 as follows.
+
+- **Signature.** The function is now `pub fn suggest(raw: &str, kind: NameKind) -> String`, with `pub enum NameKind { Person, Company }`.
+- **`NameKind::Person`, for a CPF.** Steps 1 to 4, 6 and 7 apply.
+  - **No legal-form rule (step 5) applies.** `SA`, `ME`, `EPP`, `LTDA`, `CIA` and the others are re-cased as ordinary words.
+  - "JOAO DE SA" therefore becomes "João de Sa". `Sa` is not in the accent dictionary, so no accent is guessed.
+- **`NameKind::Company`, for a CNPJ.** Every rule applies, as in Decision 6.
+- **The partner pre-fill passes the kind.** In Decision 6, "Draft", the name is computed as `business_name::suggest(xNome, kind)`. `kind` is `Person` when the counterpart's document is a CPF and `Company` when it is a CNPJ, both read from the kernel `Document`.
+- **The CNPJ lookup.** Party's lookup always passes `Company`.
+- **New pinned examples:**
+
+  | Input | Kind | Suggested |
+  |---|---|---|
+  | `JOAO DE SA` | Person | `João de Sa` |
+  | `MARIA ME` | Person | `Maria Me` |
+  | `BRF SA` | Company | `BRF S.A.` |
