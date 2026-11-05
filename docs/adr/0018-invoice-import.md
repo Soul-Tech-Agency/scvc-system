@@ -1,6 +1,6 @@
 # ADR 0018: Invoice import by XML or PDF (`fiscal` import batches, shared NF-e reader, notes in the bucket)
 
-**Status:** Proposed (2026-11-05). Not built. **Amendment 1 (2026-11-05)** adopts the QA [Security] design review (`inbox/reports/sec-review-adr-0018.md`, approved with conditions: 0 critical, 2 high, 8 medium, 7 low). **Amendment 2 (2026-11-05)** adopts the Database Architect's review (`inbox/reports/dba-review-adr-0018.md`, approved with conditions: 2 high, 9 medium, 12 low) and the alphanumeric CNPJ finding. Where the amendments and the text below differ, the later amendment wins. Waiting for the user's approval of the schema and the migration plan, then for the Database Architect's review (migrations M1 and M2, the expand/contract of `fiscal.invoice_files`) and QA [Security]'s review (signature verification, zip, PDF reading in the browser).
+**Status:** Accepted (2026-11-05). The user approved it with decisions 1a, 2a and 3a; see "User decisions on acceptance" at the end. The amendments and the erratum are part of what was accepted. History: Proposed (2026-11-05). **Amendment 1 (2026-11-05)** adopts the QA [Security] design review (`inbox/reports/sec-review-adr-0018.md`, approved with conditions: 0 critical, 2 high, 8 medium, 7 low). **Amendment 2 (2026-11-05)** adopts the Database Architect's review (`inbox/reports/dba-review-adr-0018.md`, approved with conditions: 2 high, 9 medium, 12 low) and the alphanumeric CNPJ finding. Where the amendments and the text below differ, the later amendment wins. Waiting for the user's approval of the schema and the migration plan, then for the Database Architect's review (migrations M1 and M2, the expand/contract of `fiscal.invoice_files`) and QA [Security]'s review (signature verification, zip, PDF reading in the browser).
 **Spec:** [invoice-import](../product/features/invoice-import.md) (PO, `build/po-invoice-import` @ dba98637), AC-1 to AC-33. Every business question was answered on 2026-11-05.
 **User decisions:** [decisions](../delivery/decisions.md), 2026-11-05: "invoice import Q-1..Q-9", the "never moves stock" rule, and the attachments decisions Q-4, Q-5, D-3 and D-4 (with the 1a 2b follow-ups).
 **Aligned with:** [ADR 0016](0016-document-attachments.md) (document attachments, `build/arch-attachments` @ 6be57436), Decisions 6 and 14 and the extension points (a) to (e). The payroll ADR 0017 (`build/arch-payroll`) owns `PAYROLL_READ`.
@@ -1395,3 +1395,20 @@ The Code Review of S0c (cac413a4) found a bug in the rule: a person's name endin
   | `JOAO DE SA` | Person | `João de Sa` |
   | `MARIA ME` | Person | `Maria Me` |
   | `BRF SA` | Company | `BRF S.A.` |
+
+
+## User decisions on acceptance (2026-11-05)
+
+The user approved this ADR, Amendments 1 and 2 and Erratum 1, with the following decisions. They are recorded in `docs/delivery/decisions.md` by the Maestro.
+
+1. **1a: retention of a received note.** A received note cannot be purged before 5 years.
+   - Removing it takes it off the screens and unlinks it.
+   - The note is purged automatically once the retention period ends: the daily job, Decision 14 and Amendment 2 H2/L8.
+   - The owner's `purge` within the period answers 422 `invoice_retained` (Decision 14).
+   - Rejected: the owner purges at any time.
+2. **2a: a key that is only an attachment.** Importing a note whose key exists only as a finance attachment **creates the fiscal note**. The attachment points to it through `fiscal_invoice_id` and `FiscalNoteChanged`, so there is one record (Decision 3, Amendment 2 M6).
+   - The result row reads "Importada; já era anexo da conta X". The PO owns the final wording.
+   - Rejected: create nothing and only report the attachment.
+3. **3a: permission for the duplicatas action.** "Criar conta a partir das duplicatas" needs the owner, or `title:create` **and** `invoice:read` (Decisions 9 and 12).
+   - The PO updates AC-25, which currently says `invoice:create`.
+   - Rejected: also requiring `invoice:create`.
