@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+use crate::enterprise::value_objects::employee_payment_origin_kind::EmployeePaymentOriginKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -14,6 +15,7 @@ pub struct EmployeePaymentFilter {
     pub status: Option<EmployeePaymentStatus>,
     pub from_month: Option<NaiveDate>,
     pub to_month: Option<NaiveDate>,
+    pub origin: Option<EmployeePaymentOriginKind>,
 }
 
 impl EmployeePaymentFilter {
@@ -29,6 +31,9 @@ impl EmployeePaymentFilter {
             && self
                 .to_month
                 .is_none_or(|to| payment.reference_month() <= to)
+            && self
+                .origin
+                .is_none_or(|origin| payment.origin().kind() == origin)
     }
 }
 
@@ -53,6 +58,14 @@ pub trait EmployeePaymentRepository: Send + Sync {
         filter: &EmployeePaymentFilter,
         page: &PageRequest,
     ) -> Result<EmployeePaymentPage, RepositoryError>;
+
+    /// The company's payments created by the system for these scheduled-salary launches
+    /// (`origin_id`), canceled ones included.
+    async fn find_scheduled_salary_payments(
+        &self,
+        company_id: Uuid,
+        launch_ids: &[Uuid],
+    ) -> Result<Vec<EmployeePayment>, RepositoryError>;
 
     async fn registered_between(
         &self,
