@@ -67,6 +67,18 @@ describe("EmployeePage", () => {
     );
   });
 
+  it("hides the add-celular link without partner:update", async () => {
+    serveEmployee(anEmployee());
+    server.use(
+      http.get("/partners/{id}", ({ response }) =>
+        response(200).json({ data: aPartner({ id: PARTNER_ID, name: "José da Silva", phone: null, types: ["employee"] }) }),
+      ),
+    );
+    renderPage(<EmployeePage id={anEmployee().id} />, { membership: restrictedTo("employee:read", "employee:update", "partner:read") });
+    await screen.findByText("Sem telefone", {}, { timeout: 20_000 });
+    expect(screen.queryByRole("link", { name: "Adicionar celular" })).toBeNull();
+  });
+
   it("is read-only for a member who may only read", async () => {
     serveEmployee(anEmployee());
     renderPage(<EmployeePage id={anEmployee().id} />, { membership: restrictedTo("employee:read") });

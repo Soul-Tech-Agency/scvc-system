@@ -369,7 +369,7 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
                   ) : (
                     <span className="flex flex-wrap items-center gap-x-3">
                       <EmptyValue hiddenText={partner.data ? "Sem telefone" : "não informado"} />
-                      {partner.data && (permissions.canUpdate || permissions.canUpdatePartner) ? (
+                      {partner.data && permissions.canUpdatePartner ? (
                         <TextLink href={`/parceiros/${employee.partner_id}/editar`}>Adicionar celular</TextLink>
                       ) : null}
                     </span>

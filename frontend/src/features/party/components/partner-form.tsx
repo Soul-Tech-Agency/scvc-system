@@ -480,7 +480,7 @@ function ReadOnlyPartner({ partner }: { partner: Partner }) {
         <LabeledValue label="Nome" value={partner.name} />
         <LabeledValue label="CPF ou CNPJ" value={<Document value={partner.document} />} />
         <LabeledValue
-          label={partner.phones.length > 1 ? "Telefones" : "Telefone"}
+          label={partner.phones.length === 1 ? "Telefone" : "Telefones"}
           value={
             partner.phones.length === 0 ? (
               <span className="text-muted-foreground">Nenhum telefone cadastrado.</span>

@@ -115,6 +115,7 @@ describe("partner phones in the form", { timeout: 30_000 }, () => {
     renderInCompany(<PartnerEditPage id="p1" />, { membership: restrictedTo("partner:read") });
     await screen.findByRole("heading", { level: 1, name: "João da Silva" });
     expect(screen.getByText("Nenhum telefone cadastrado.")).toBeInTheDocument();
+    expect(screen.getByText("Telefones")).toBeInTheDocument();
   });
 
   it("adds a row with focus, announces it, and stops at five with the limit text", async () => {
