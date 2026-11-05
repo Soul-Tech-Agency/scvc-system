@@ -8403,6 +8403,12 @@ export interface components {
         };
         SalaryPreviewData: {
             months: components["schemas"]["PreviewMonthData"][];
+            /**
+             * @description `yyyy-mm`: the salary already paid in finance, so the launches start next month
+             *     ("11/2026 já pago manualmente"); `null` otherwise.
+             * @example 2026-10
+             */
+            paid_reference_month: string | null;
             /** Format: date */
             today: string;
         };
@@ -18500,7 +18506,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `employee:create`, `time_punch:update` with a `user_id`, or `employee_payment:read` and `employee_payment:create` for a `registered` or `contractor` (`forbidden`) */
+            /** @description Missing `employee:create`, `time_punch:update` with a `user_id`, or `employee_payment:read` and `employee_payment:create` for a `registered` or `contractor` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -18757,6 +18763,11 @@ export interface operations {
                 admitted_on?: string;
                 /** @description On the edit page: keeps his salary start and leaves out the months already launched. */
                 employee_id?: string;
+                /**
+                 * @description On register: the person, so a reference month finance already paid moves the start
+                 *     to next month (Erratum 4).
+                 */
+                partner_id?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -18794,7 +18805,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `employee:create` or `employee:update`, or `employee_payment:read` (`forbidden`) */
+            /** @description Missing `employee:create` or `employee:update`, or `employee_payment:read` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19042,7 +19053,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `employee:update`, `time_punch:update` when `user_id` links, changes, or unlinks the account, or `employee_payment:read` and `employee_payment:create` with a salary field (`forbidden`) */
+            /** @description Missing `employee:update`, `time_punch:update` when `user_id` links, changes, or unlinks the account, or `employee_payment:read` and `employee_payment:create` with a salary field (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19227,7 +19238,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `employee:read` or `employee_payment:read` (`forbidden`) */
+            /** @description Missing `employee:read` or `employee_payment:read` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -19312,7 +19323,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `employee:update` (`forbidden`) */
+            /** @description Missing `employee:update`, or `employee_payment:read` and `employee_payment:create` to move an existing termination later on an employee with a salary (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`) */
             403: {
                 headers: {
                     [name: string]: unknown;
