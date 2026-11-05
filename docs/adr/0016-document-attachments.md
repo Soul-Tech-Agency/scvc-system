@@ -18,7 +18,8 @@
 - `Idempotency-Key`;
 - `net` per settlement;
 - payroll flags for the frontend;
-- indicator and filter names aligned with the design (Decision 3, API).
+- indicator and filter names aligned with the design (Decision 3, API);
+- the user's stock invariant: documents never move stock (Decision 6).
 **Spec:** [document-attachments](../product/features/document-attachments.md) (PO, `build/po-payment-receipts` @ 0cd9cbc0), from the user's brief `inbox/specs/user-attachments-spec-2026-11-05.md`.
 **User decisions:** [decisions](../delivery/decisions.md), 2026-11-05 "document attachments Q-1..Q-6".
 **Related:** [finance contract attachments](../../backend/crates/finance/docs/contract-attachments.md) (#68 slice 6, the pattern reused here), [kernel file storage](../../backend/crates/shared_kernel/docs/file-storage.md), [titles and settlements](../../backend/crates/finance/docs/titles-and-settlements.md), [company-data-export](../product/features/company-data-export.md), [invoice-import](../product/features/invoice-import.md) (`build/po-invoice-import` @ c0cc6887), ADR 0001/0004/0005 (assistant), ADR 0003 (offsets), ADR 0015 (scheduled salary), payroll ADR in progress (`build/arch-payroll`).
@@ -358,7 +359,12 @@ How the indicators are computed and kept fast:
    - (e) the duplicatas, for a future finance usecase fed by an event, where fiscal never writes finance.
    - Batches of up to 100 files or a .zip are import's own route in `fiscal`, not this feature: an attachment stays one file per request, 10 per target.
    - Import through the assistant with a preview is a `fiscal` write. The finance document routes stay `closed` to the assistant.
-5. **The XML file.**
+5. **Stock invariant (user rule, Amendment 2).** Attaching, linking, unlinking, replacing, editing or purging a document, of any type and including a Nota fiscal with its XML, **never moves stock**. Stock changes only through `inventory`'s own flows: tickets, purchases, sales, withdrawals, adjustments and transfers.
+   - Finance's document usecases publish no event that `inventory` consumes. Their only events are `ActionPerformed` and, in phase 2, `DocumentVersionStored`.
+   - They also never create or change a purchase, sale, withdrawal or input purchase.
+   - The NF-e items and quantities in the XML are not read for stock. Invoice-import's own rules about notes and stock belong to its ADR, which must keep this invariant for attached notes.
+   - Test: `attaching_or_linking_a_document_never_moves_stock`. It covers an NF-e XML attached to a purchase payable and linked to a sale receivable, with a replace and an unlink. It asserts that the outbox holds no event of the stock catalog (`MovementRegistered` or any `inventory` input event), and that finance's purchases, sales, withdrawals and input purchases are unchanged.
+6. **The XML file.**
    - The attachment stores its own copy in the bucket. Fiscal's BYTEA copy (when the same note was imported) is fiscal's.
    - Invoice-import Q-11 (moving fiscal files to the bucket) is decided separately. If it is accepted, a later step can make the finance document point at fiscal's object instead of keeping a copy (expand/contract). This is accepted duplication of at most 1 MB per note.
 
@@ -653,6 +659,7 @@ Possible later expand/contract steps, not part of this ADR: contract attachments
   - Settlement saved when the upload fails (AC-38).
 - Export: the ZIP has the files and the 3 CSVs (AC-41). Purge job: `outro` immediately, others after `retain_until`, idempotent.
 - MCP: classification and catalog tests; no byte or write route is exposed.
+- Stock invariant: `attaching_or_linking_a_document_never_moves_stock` (Decision 6, item 5).
 - Amendment 1:
   - `original_name` sanitation: path segments, control and bidi characters, 255 characters; it never appears in `Content-Disposition` or logs; `q` search with escaped wildcards; it is cleared on purge; it is marked personal and anonymized on a partner purge.
   - `captured_at` bounds; the stored JPEG has no EXIF (frontend test); the request carries no GPS.
