@@ -196,6 +196,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assistant/confirmations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["auth_assistant_confirmation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assistant/confirmations/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["auth_assistant_confirmation_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assistant/confirmations/{id}/refuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["auth_assistant_confirmation_refuse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/assistant/employees": {
         parameters: {
             query?: never;
@@ -1860,6 +1908,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/issue/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fiscal_invoice_issue_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoices/{id}": {
         parameters: {
             query?: never;
@@ -1934,6 +1998,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["fiscal_invoice_retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoices/{id}/retry/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fiscal_invoice_retry_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4775,10 +4855,16 @@ export interface components {
             /** @example (14) 97777-6666 */
             phone: string;
         };
+        ConfirmationApprovalData: {
+            required: boolean;
+            /** @example https://app.example.com/assistente/aprovar?c=0190a8a8-7b1c-7c3e-8f00-000000000001 */
+            url: string;
+        };
         ConfirmationBody: {
             data: components["schemas"]["ConfirmationData"];
         };
         ConfirmationData: {
+            approval: components["schemas"]["ConfirmationApprovalData"] | null;
             batch_sha256: string;
             confirmation: string;
             /** Format: date-time */
@@ -4791,6 +4877,13 @@ export interface components {
             method: string;
             /** @example /partners */
             path: string;
+            /**
+             * @example [
+             *       "Empresa: Fazenda Boa",
+             *       "Emitir nota fiscal da venda para João da Silva"
+             *     ]
+             */
+            summary?: string[] | null;
         };
         ConfirmationItemData: {
             index: number;
@@ -5200,6 +5293,15 @@ export interface components {
             employee_id: string;
             employee_name: string | null;
             reasons: components["schemas"]["CheckReasonData"][];
+        };
+        DecidedConfirmationBody: {
+            data: components["schemas"]["DecidedConfirmationData"];
+        };
+        DecidedConfirmationData: {
+            /** Format: uuid */
+            id: string;
+            /** @example approved */
+            state: string;
         };
         DecisionBody: {
             /** @example Compre na Loja B */
@@ -6020,6 +6122,42 @@ export interface components {
             data: components["schemas"]["InvoiceData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        InvoicePreviewBody: {
+            data: components["schemas"]["InvoicePreviewData"];
+        };
+        InvoicePreviewData: {
+            /** @example João da Silva */
+            buyer_name: string;
+            document: Record<string, never>;
+            /** @example 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
+            document_sha256: string;
+            /** @example homologation */
+            environment: string;
+            /**
+             * Format: int64
+             * @example 12
+             */
+            expected_number: number;
+            /** Format: uuid */
+            invoice_id: string | null;
+            notes: string[];
+            /** @example issue */
+            operation: string;
+            /** Format: uuid */
+            sale_id: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            series: number;
+            tax_rule: components["schemas"]["InvoicePreviewTaxRule"];
+        };
+        InvoicePreviewTaxRule: {
+            /** Format: uuid */
+            id: string;
+            /** @example Venda a produtor rural dentro do estado */
+            name: string;
+        };
         IssueConfirmationBody: {
             items: components["schemas"]["ConfirmationItemBody"][];
             /** @example party_preview_partners */
@@ -6038,6 +6176,14 @@ export interface components {
             tax_rule_name: string | null;
         };
         IssueInvoiceBody: {
+            /** @example Pedido 123 */
+            additional_info?: string | null;
+            /** @example 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
+            document_sha256?: string | null;
+            /** Format: uuid */
+            sale_id: string;
+        };
+        IssuePreviewBody: {
             /** @example Pedido 123 */
             additional_info?: string | null;
             /** Format: uuid */
@@ -6545,6 +6691,32 @@ export interface components {
              * @example 1
              */
             slack_days: number;
+        };
+        PendingConfirmationBody: {
+            data: components["schemas"]["PendingConfirmationData"];
+        };
+        PendingConfirmationData: {
+            /** @example Claude */
+            client_name: string | null;
+            /** @example Fazenda Boa */
+            company_name: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @example awaiting */
+            state: string;
+            /**
+             * @example [
+             *       [
+             *         "Empresa: Fazenda Boa",
+             *         "Emitir nota fiscal da venda para João da Silva"
+             *       ]
+             *     ]
+             */
+            summary: string[][];
         };
         PermissionsBody: {
             /**
@@ -8229,6 +8401,11 @@ export interface components {
             user_id: string;
         };
         RetryInvoiceBody: {
+            additional_info?: string | null;
+            /** @example 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
+            document_sha256?: string | null;
+        };
+        RetryPreviewBody: {
             additional_info?: string | null;
         };
         RevokeForm: {
@@ -11327,6 +11504,235 @@ export interface operations {
             };
             /** @description More than 100 items (`too_many_requests`, refused by the API's gate before any item is looked up); nothing is registered */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    auth_assistant_confirmation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The confirmation id from the approval link (`/assistente/aprovar?c=`) */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A confirmation that needs the member's approval (a production NF-e asked by the assistant): the company, the assistant's client, when it was asked and when it expires (10 minutes), its state (`awaiting`, `approved`, `refused`, `expired`, or `used`), and the summary the member saw, one list of text lines per item (plain text, never HTML) */
+            200: {
+                headers: {
+                    /** @description `no-store` */
+                    "Cache-Control"?: string;
+                    /** @description `no-cache` */
+                    Pragma?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingConfirmationBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`); `X-Company-Id` is not needed, the company is the confirmation's */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member's session (an integration key or the assistant) (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such confirmation needing approval for this member, or the member is no longer in its company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    auth_assistant_confirmation_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The confirmation id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approved: the assistant's next apply runs the write; approving runs nothing by itself */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecidedConfirmationBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`); `X-Company-Id` is not needed, the company is the confirmation's */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member's session, or a cookie request without an allowed `Origin` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such confirmation needing approval for this member, or the member is no longer in its company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already approved or refused, used, or expired (`confirmation_not_awaiting`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    auth_assistant_confirmation_refuse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The confirmation id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Refused: the assistant's apply answers `confirmation_refused` and nothing is sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecidedConfirmationBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`); `X-Company-Id` is not needed, the company is the confirmation's */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a member's session, or a cookie request without an allowed `Origin` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such confirmation needing approval for this member, or the member is no longer in its company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Already approved or refused, used, or expired (`confirmation_not_awaiting`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -24423,7 +24829,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds) */
+        /** @description Issues the NF-e of a priced sale: the rule is chosen from the buyer and the sale, the next number is taken, and the note is signed and sent to SEFAZ in the same request (it can take several seconds). With `document_sha256` (the one `POST /invoices/issue/preview` answered), the note is issued only if what would be sent is still what the preview showed; the assistant must send it */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["IssueInvoiceBody"];
@@ -24437,6 +24843,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvoiceBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` (`forbidden`); for the assistant, also an issue without `document_sha256` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such sale, product, or profile in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another note took the number at the same time, three times (`conflict`), or the note changed after its preview (`invoice_preview_changed`; no number is taken) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description finance, party, inventory, or weighing could not be read, or the note could not be signed (`gateway_error`); a note already numbered stays `processing` and is signed again by the 5-minute check */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_issue_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The issue's body without `document_sha256`. Runs every check of the issue and builds the note it would send, without taking a number, saving, signing, or calling SEFAZ */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssuePreviewBody"];
+            };
+        };
+        responses: {
+            /** @description The note as it would be sent (`document`: emitter, recipient, items with their taxes, transport, installments, total, and additional information, in cents and grams; no number nor emission time), the series and the number it would take (`expected_number`, informative), the buyer's real name, the rule, the screen's notes, and `document_sha256`, to send with the issue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoicePreviewBody"];
                 };
             };
             /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
@@ -24475,16 +24982,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another note took the number at the same time, three times (`conflict`) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), or invalid data (`invalid`, with `field`); no number is taken */
+            /** @description The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -24502,7 +25000,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description finance, party, inventory, or weighing could not be read, or the note could not be signed (`gateway_error`); a note already numbered stays `processing` and is signed again by the 5-minute check */
+            /** @description finance, party, inventory, or weighing could not be read (`gateway_error`) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -25076,7 +25574,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Optional (an empty body sends it with the text kept with the note): the user's `additional_info`, which replaces the kept one */
+        /** @description Optional (an empty body sends it with the text kept with the note): the user's `additional_info`, which replaces the kept one, and `document_sha256` (the one `POST /invoices/{id}/retry/preview` answered), which sends the note only if it is still what the preview showed; the assistant must send it */
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["RetryInvoiceBody"] | null;
@@ -25093,6 +25591,110 @@ export interface operations {
                 };
             };
             /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` (`forbidden`); for the assistant, also a retry without `document_sha256` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note, sale, product, or profile in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Changed at the same time (`conflict`), or the note changed after its preview (`invoice_preview_changed`; nothing is sent) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another module could not be read, or the note could not be signed (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_retry_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional, as on the retry, without `document_sha256`. Runs every check of the retry and builds the note it would send again, with its own number, series, environment, and kept text, without saving, signing, or calling SEFAZ */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RetryPreviewBody"] | null;
+            };
+        };
+        responses: {
+            /** @description The note as it would be sent again (see the issue's preview), with `invoice_id` and its own number in `expected_number` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoicePreviewBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -25128,16 +25730,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Changed at the same time (`conflict`) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not a rejected note (`invoice_not_rejected`), or the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`) */
+            /** @description Not a rejected note (`invoice_not_rejected`), or the codes of the issue's preview */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -25155,7 +25748,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another module could not be read, or the note could not be signed (`gateway_error`) */
+            /** @description Another module could not be read (`gateway_error`) */
             502: {
                 headers: {
                     [name: string]: unknown;
