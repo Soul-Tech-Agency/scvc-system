@@ -85,7 +85,6 @@ export function overdueSummary(launches: readonly SalaryLaunch[], today: string)
   return `Salário ${monthText(launch.reference_month)} vencido ${ago}.`;
 }
 
-/** The API orders by due month, newest first, so the two open months the system keeps ahead come first. */
 export function orderLaunches(launches: readonly SalaryLaunch[]): SalaryLaunch[] {
   return [...launches].sort((a, b) => b.due_month.localeCompare(a.due_month));
 }

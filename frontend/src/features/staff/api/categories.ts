@@ -4,7 +4,6 @@ import { api, dataOf } from "@/lib/api/client";
 
 import { salaryKeys } from "./keys";
 
-// Staff reads finance's expense categories through the API only (no import across features).
 export async function fetchExpenseCategories(signal?: AbortSignal) {
   return dataOf(await api.GET("/categories", { params: { query: { kind: "expense", per_page: 100 } }, signal })).data;
 }

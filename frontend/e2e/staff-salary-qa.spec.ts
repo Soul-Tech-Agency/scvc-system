@@ -100,7 +100,10 @@ test.describe("Salary on the employee form", () => {
 
   test("403 on a salary submit offers Cadastrar como Diarista and keeps focus usable", async ({ page }) => {
     await open(page, company(ALL), "/funcionarios/novo", {
-      "POST /employees": () => ({ status: 403, body: errorBody("forbidden", "Sem permissão.") }),
+      "POST /employees": () => ({
+        status: 403,
+        body: { error: { ...errorBody("forbidden", "Sem permissão.").error, reason: "salary_permission" } },
+      }),
     });
     await fillIdentity(page);
     await page.getByRole("radio", { name: /PJ/ }).click();
