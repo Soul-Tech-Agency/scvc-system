@@ -12,8 +12,10 @@ import { restrictedTo } from "@/test/render";
 import type { Contract } from "../api/contracts";
 import { BUYER_ID, SALE_CONTRACT_ID, aSaleContract } from "../test/factories";
 import { renderPage, serveContract, serveContractLinks, serveFixations, servePartners, serveSales } from "../test/helpers";
+import { setupContractForm } from "../test/contract-form";
+import { ContractEditPage } from "./contract-form";
 import { ContractPage } from "./contract-page";
-import { cnpjRoot, rootDiffers } from "./contract-buyers-editor";
+import { ContractBuyersEditor, cnpjRoot, rootDiffers } from "./contract-buyers-editor";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -33,6 +35,17 @@ const buyers = (extra: { id: string; name: string; document: string }[]) => [
   { partner_id: BUYER_ID, name: "Empresa B", document: "12345678000195", principal: true },
   ...extra.map((each) => ({ partner_id: each.id, name: each.name, document: each.document, principal: false })),
 ];
+
+const barterOf = (): NonNullable<Contract["barter"]> => ({
+  input_purchases: [
+    { id: "ip-1", purchased_on: "2025-09-10", invoice_number: "1234", total: 12_000_000, payable_open_amount: 4_800_000 },
+  ],
+  value: 12_000_000,
+  quantity: 1_000 * 60_000,
+  offset_value: 7_200_000,
+  remaining_value: 4_800_000,
+  remaining_quantity: 400 * 60_000,
+});
 
 const withBuyers = aSaleContract({
   pricing: "fixed",
@@ -218,66 +231,7 @@ describe("ContractPage, other buyers", () => {
     );
   });
 
-  it("keeps the dialog open and shows the message on a 404", async () => {
-    serve(withBuyers);
-    server.use(
-      http.patch("/contracts/{id}", ({ response }) =>
-        response(404).json(
-          errorBody("not_found", "Um comprador adicionado não existe mais."),
-        ),
-      ),
-    );
-    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    await screen.findByRole("heading", { level: 1, name: /Empresa B/ });
-    await userEvent.click(
-      screen.getByRole("button", { name: "Mudar os compradores" }),
-    );
-    const dialog = await screen.findByRole("dialog", {
-      name: "Compradores do contrato",
-    });
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Remover Outro Grupo Ltda" }),
-    );
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Salvar" }),
-    );
-    expect(
-      await within(dialog).findByText(
-        "Um comprador adicionado não existe mais.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("offers Atualizar on a 409", async () => {
-    serve(withBuyers);
-    server.use(
-      http.patch("/contracts/{id}", ({ response }) =>
-        response(409).json(errorBody("conflict", "O contrato mudou.")),
-      ),
-    );
-    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-    await screen.findByRole("heading", { level: 1, name: /Empresa B/ });
-    await userEvent.click(
-      screen.getByRole("button", { name: "Mudar os compradores" }),
-    );
-    const dialog = await screen.findByRole("dialog", {
-      name: "Compradores do contrato",
-    });
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Remover Outro Grupo Ltda" }),
-    );
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Salvar" }),
-    );
-    await userEvent.click(
-      await within(dialog).findByRole("button", { name: "Atualizar" }),
-    );
-    expect(
-      within(dialog).queryByText("O contrato mudou."),
-    ).not.toBeInTheDocument();
-  });
-
-  it("shows the removed label for buyers with a null name and no button on a barter sale", async () => {
+  it("shows the removed label for buyers with a null name", async () => {
     const nameless = aSaleContract({
       pricing: "fixed",
       price_per_sack: 6_000,
@@ -289,8 +243,128 @@ describe("ContractPage, other buyers", () => {
     });
     serve(nameless);
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+    expect((await screen.findAllByText("Parceiro removido")).length).toBeGreaterThan(0);
+  });
+
+  it("offers no way to change the buyers on a barter sale", async () => {
+    serve({ ...withBuyers, barter: barterOf() });
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+    await screen.findByRole("heading", { level: 1, name: /Empresa B/ });
+    expect(screen.queryByRole("button", { name: "Mudar os compradores" })).toBeNull();
+  });
+
+  it("keeps the buyers removable in the edit form on a barter sale, without the picker", async () => {
+    setupContractForm();
+    serveContract(() => ({ ...withBuyers, barter: barterOf() }));
+    renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+    await screen.findByRole("heading", { level: 1, name: /Empresa B/ });
     expect(
-      (await screen.findAllByText("Parceiro removido")).length,
-    ).toBeGreaterThan(0);
+      await screen.findByText("A troca ainda não aceita mais de um comprador. Tire a troca para incluir outros compradores."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remover Outro Grupo Ltda" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Adicionar comprador" })).toBeNull();
+  });
+
+  it("returns focus to the opening button when the dialog closes", async () => {
+    serve(withBuyers);
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+    await screen.findByRole("heading", { level: 1, name: /Empresa B/ });
+    const opener = screen.getByRole("button", { name: "Mudar os compradores" });
+    await userEvent.click(opener);
+    await screen.findByRole("dialog", { name: "Compradores do contrato" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Compradores do contrato" })).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it("keeps the edit on a 404 and refetches only the contract", async () => {
+    const served = serveContract(() => withBuyers);
+    serveFixations(() => []);
+    serveContractLinks(() => []);
+    serveSales(() => []);
+    servePartners(partners);
+    server.use(
+      http.patch("/contracts/{id}", ({ response }) =>
+        response(404).json(errorBody("not_found", "Um comprador adicionado não existe mais.")),
+      ),
+    );
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+    await screen.findByRole("heading", { level: 1, name: /Empresa B/ });
+    await userEvent.click(screen.getByRole("button", { name: "Mudar os compradores" }));
+    const dialog = await screen.findByRole("dialog", { name: "Compradores do contrato" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover Outro Grupo Ltda" }));
+    const before = served.queries.length;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await within(dialog).findByText("Um comprador adicionado não existe mais.");
+    await waitFor(() => expect(served.queries.length).toBeGreaterThan(before));
+    expect(screen.getByRole("dialog", { name: "Compradores do contrato" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Remover Outro Grupo Ltda" })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Remover Empresa B Filial 2" })).toBeInTheDocument();
+  });
+
+  it("does not refetch on a 409 until Atualizar, which brings back the saved list", async () => {
+    const served = serveContract(() => withBuyers);
+    serveFixations(() => []);
+    serveContractLinks(() => []);
+    serveSales(() => []);
+    servePartners(partners);
+    server.use(http.patch("/contracts/{id}", ({ response }) => response(409).json(errorBody("conflict", "O contrato mudou."))));
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+    await screen.findByRole("heading", { level: 1, name: /Empresa B/ });
+    await userEvent.click(screen.getByRole("button", { name: "Mudar os compradores" }));
+    const dialog = await screen.findByRole("dialog", { name: "Compradores do contrato" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remover Outro Grupo Ltda" }));
+    const before = served.queries.length;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await within(dialog).findByText("O contrato mudou.");
+    expect(served.queries.length).toBe(before);
+    expect(within(dialog).queryByRole("button", { name: "Remover Outro Grupo Ltda" })).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(served.queries.length).toBeGreaterThan(before));
+    expect(await within(dialog).findByRole("button", { name: "Remover Outro Grupo Ltda" })).toBeInTheDocument();
+    expect(within(dialog).getByText("A lista foi atualizada.")).toBeInTheDocument();
+  });
+});
+
+describe("ContractBuyersEditor", () => {
+  it("shows Carregando… and a neutral remove name while a partner loads", async () => {
+    servePartners(partners);
+    server.use(
+      http.get("/partners/{id}", async ({ response }) => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return response(200).json({ data: partners[1] });
+      }),
+    );
+    renderPage(
+      <ContractBuyersEditor
+        value={[FILIAL_ID]}
+        principal={{ id: BUYER_ID, name: "Empresa B", document: "12345678000195" }}
+        onChange={() => undefined}
+      />,
+    );
+    expect(await screen.findByText("Carregando…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remover comprador" })).toBeInTheDocument();
+    expect(screen.queryByText("Parceiro removido")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Remover Empresa B Filial 2" })).toBeInTheDocument();
+  });
+
+  it("hands the focus target to the first Remover when the picker is hidden", async () => {
+    servePartners(partners);
+    let target: HTMLButtonElement | null = null;
+    renderPage(
+      <ContractBuyersEditor
+        value={[FILIAL_ID]}
+        known={[{ id: FILIAL_ID, name: "Empresa B Filial 2", document: "12345678000276" }]}
+        principal={{ id: BUYER_ID, name: "Empresa B", document: "12345678000195" }}
+        onChange={() => undefined}
+        canAdd={false}
+        pickerRef={(element) => {
+          if (element) target = element;
+        }}
+      />,
+    );
+    const remove = await screen.findByRole("button", { name: "Remover Empresa B Filial 2" });
+    expect(screen.queryByRole("combobox", { name: "Adicionar comprador" })).toBeNull();
+    expect(target).toBe(remove);
   });
 });
