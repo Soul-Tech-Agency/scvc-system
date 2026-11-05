@@ -46,7 +46,8 @@ import {
   BROKERAGE_DATE_NOTICE,
   BROKERAGE_ORIGIN,
   CATEGORIES_NO_PERMISSION,
-  REMOVED_PARTNER_LABEL,
+  NO_PAYEE_LABEL,
+  payeeLabel,
   TITLE_KIND_TEXTS,
   WITHHELD_TAX_ORIGIN,
   WITHHELD_TAX_TOTAL_NOTICE,
@@ -64,6 +65,10 @@ import { PlantingField, useShowsPlanting } from "./planting-field";
 
 export const TITLE_FORM_TEXTS = {
   descriptionHelp: "Exemplo: Conta de energia de outubro.",
+  payeeHelp:
+    "Deixe vazio para contas como energia, taxas e impostos. Se quiser, escolha quem recebe.",
+  clearPayee: "Limpar favorecido",
+  payeeCleared: "Favorecido removido.",
   total: "Valor total",
   saved: "Alterações salvas.",
   cleared: "Formulário limpo.",
@@ -147,6 +152,9 @@ function changesOf(title: TitleDetail, values: TitleFormValues): UpdateTitleBody
   const body: UpdateTitleBody = {};
   if (values.description !== title.description) body.description = values.description;
   if (values.category !== title.category_id) body.category_id = values.category;
+  if (title.origin === "manual" && title.kind === "payable" && values.partner !== title.partner_id) {
+    body.partner_id = values.partner;
+  }
   if (values.planting !== title.planting_id) body.planting_id = values.planting;
   const original = title.installments.map((installment) => ({
     due_on: installment.due_on,
@@ -171,15 +179,19 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const generated = current !== null && current.origin !== "manual";
   const fromBrokerage = current?.origin === BROKERAGE_ORIGIN;
   const locked = current?.has_settlements === true || fromBrokerage;
+  const manualPayable = kind === "payable" && (current === null || current.origin === "manual");
+  const optionalPartner = manualPayable;
+  const clearablePartner = manualPayable && current?.has_settlements !== true;
+  const partnerLocked = current !== null && (!manualPayable || (current.has_settlements && current.partner_id !== null));
   const fixedTotal = generated && current ? current.amount : null;
   const schema = useMemo(
     () =>
       titleFormSchema({
-        requirePartner: !editing,
+        requirePartner: kind === "receivable" && !editing,
         withInstallments: !locked,
         fixedTotal,
       }),
-    [editing, locked, fixedTotal],
+    [kind, editing, locked, fixedTotal],
   );
   const form = useForm<TitleFormInput, unknown, TitleFormValues>({
     resolver: zodResolver(schema),
@@ -204,7 +216,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const { isSubmitting } = form.formState;
 
   const blockers = [
-    ...(!editing && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
+    ...(!editing && kind === "receivable" && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),
     ...(!canReadCategories ? [CATEGORIES_NO_PERMISSION] : []),
   ];
 
@@ -268,7 +280,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
     try {
       created = await register.mutateAsync({
         kind,
-        partner_id: values.partner,
+        ...(values.partner ? { partner_id: values.partner } : {}),
         description: values.description,
         category_id: values.category,
         installments: values.installments ?? [],
@@ -372,11 +384,11 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
           )}
         />
         <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
-          {current ? (
+          {partnerLocked && current ? (
             <LabeledValueList>
               <LabeledValue
                 label={kindTexts.partnerLabel}
-                value={current.partner_name ?? REMOVED_PARTNER_LABEL}
+                value={payeeLabel(current)}
                 className="sm:grid-cols-1 sm:gap-1"
               />
             </LabeledValueList>
@@ -384,7 +396,8 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
             <FormField
               control={form.control}
               name="partner"
-              label={kindTexts.partnerLabel}
+              label={optionalPartner ? `${kindTexts.partnerLabel} (opcional)` : kindTexts.partnerLabel}
+              description={optionalPartner ? TITLE_FORM_TEXTS.payeeHelp : undefined}
               render={({ field, controlProps }) => (
                 <PartnerCombobox
                   {...controlProps}
@@ -392,6 +405,12 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
                   value={field.value}
                   onChange={(next) => field.onChange(next)}
                   onBlur={field.onBlur}
+                  {...(optionalPartner
+                    ? {
+                        placeholder: NO_PAYEE_LABEL,
+                        ...(clearablePartner ? { clearLabel: TITLE_FORM_TEXTS.clearPayee } : {}),
+                      }
+                    : {})}
                 />
               )}
             />
@@ -504,7 +523,7 @@ function TitleReadOnly({ title, kind }: { title: TitleDetail; kind: TitleKind })
       </Alert>
       <LabeledValueList>
         <LabeledValue label="Descrição" value={title.description} />
-        <LabeledValue label={texts.partnerLabel} value={title.partner_name ?? REMOVED_PARTNER_LABEL} />
+        <LabeledValue label={texts.partnerLabel} value={payeeLabel(title)} />
         <LabeledValue label="Categoria" value={title.category_name} />
         <LabeledValue label={TITLE_FORM_TEXTS.total} value={<Money value={title.amount} />} />
       </LabeledValueList>
