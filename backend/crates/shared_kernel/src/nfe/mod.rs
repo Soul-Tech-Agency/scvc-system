@@ -1,8 +1,10 @@
 mod access_key;
 mod anchors;
+mod c14n;
 pub mod depth;
 mod locate;
 mod read;
+mod signature;
 mod verdict;
 
 use chrono::{DateTime, FixedOffset, NaiveDate};
@@ -113,18 +115,17 @@ pub enum CompanyRole {
     Issuer,
 }
 
-/// Reads the note and verifies its XMLDSig signature. Until slice S0b lands, it runs the same
-/// hostile-input checks and locator as `read` and then always answers the `Rule` error
-/// `SIGNATURE_UNAVAILABLE`, so no caller can mistake an unverified note for a verified one.
+/// Reads the note and verifies its XMLDSig signature against `anchors` (ADR 0018 Decision 2 and
+/// Amendment 1). It runs the same hostile-input checks and the same locator as `read`, so it
+/// refuses exactly what `read` refuses, and the verdict is about the very `infNFe` node every
+/// field was read from. Only `SignatureVerdict::is_valid()` (a checked chain) means verified.
 pub fn read_verified(
     bytes: &[u8],
     anchors: &TrustAnchors,
 ) -> Result<(NfeData, SignatureVerdict), DomainError> {
-    let _ = anchors;
-    read(bytes)?;
-    Err(DomainError::Rule {
-        code: SIGNATURE_UNAVAILABLE,
-        message: "Não foi possível verificar a assinatura digital deste XML.".to_string(),
+    read::with_located(bytes, |located, data| {
+        let verdict = signature::verify(located, &data, anchors);
+        (data, verdict)
     })
 }
 
@@ -147,3 +148,6 @@ pub(crate) mod fixtures;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod signature_tests;

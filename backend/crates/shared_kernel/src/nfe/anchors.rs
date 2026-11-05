@@ -1,11 +1,29 @@
-use std::fmt;
+//! The ICP-Brasil certificates the NF-e verifier trusts, parsed once when the caller builds them.
+//!
+//! Roots end a path; intermediates may only sit inside one. The single certificate inside a note
+//! is never added here: it is only ever the leaf. A production caller builds these from the
+//! bundle in `crates/fiscal/certs/icp-brasil/` (roots) and `.../icp-brasil/acs/` (intermediates)
+//! with `from_pem` or `from_der`, both of which fail on an empty list or a certificate that does
+//! not parse, so `app` can refuse to start (ADR 0018 Amendment 1, H1). `empty()` exists only for
+//! tests.
 
-const DER_SEQUENCE: u8 = 0x30;
+use std::fmt;
+use std::sync::Arc;
+
+use x509_cert::Certificate;
+use x509_cert::der::{DecodePem, Encode};
+
+use super::signature::parse_certificate;
+
+pub(crate) struct Anchor {
+    pub der: Vec<u8>,
+    pub certificate: Certificate,
+}
 
 #[derive(Clone)]
 pub struct TrustAnchors {
-    roots: Vec<Vec<u8>>,
-    intermediates: Vec<Vec<u8>>,
+    roots: Arc<Vec<Anchor>>,
+    intermediates: Arc<Vec<Anchor>>,
 }
 
 impl fmt::Debug for TrustAnchors {
@@ -18,33 +36,71 @@ impl fmt::Debug for TrustAnchors {
     }
 }
 
-fn copied(kind: &str, certificates: &[&[u8]]) -> Result<Vec<Vec<u8>>, String> {
+fn none_of(kind: &str) -> String {
+    format!("the trust anchors hold no {kind} certificate")
+}
+
+fn parsed_der(kind: &str, certificates: &[&[u8]]) -> Result<Vec<Anchor>, String> {
+    if certificates.is_empty() {
+        return Err(none_of(kind));
+    }
     certificates
         .iter()
         .enumerate()
-        .map(|(index, der)| match der.first() {
-            Some(&DER_SEQUENCE) => Ok(der.to_vec()),
-            _ => Err(format!("{kind} certificate {index} is not DER")),
+        .map(|(index, der)| {
+            parse_certificate(der)
+                .map(|certificate| Anchor {
+                    der: der.to_vec(),
+                    certificate,
+                })
+                .ok_or_else(|| format!("{kind} certificate {index} is not a DER certificate"))
+        })
+        .collect()
+}
+
+fn parsed_pem(kind: &str, certificates: &[&str]) -> Result<Vec<Anchor>, String> {
+    if certificates.is_empty() {
+        return Err(none_of(kind));
+    }
+    certificates
+        .iter()
+        .enumerate()
+        .map(|(index, pem)| {
+            let not_pem = || format!("{kind} certificate {index} is not a PEM certificate");
+            let certificate = Certificate::from_pem(pem.trim()).map_err(|_| not_pem())?;
+            let der = certificate.to_der().map_err(|_| not_pem())?;
+            let certificate = parse_certificate(&der).ok_or_else(not_pem)?;
+            Ok(Anchor { der, certificate })
         })
         .collect()
 }
 
 impl TrustAnchors {
+    /// Builds the anchors from DER certificates. Fails when either list is empty or any
+    /// certificate does not parse as strict DER.
     pub fn from_der(roots: &[&[u8]], intermediates: &[&[u8]]) -> Result<Self, String> {
-        if roots.is_empty() {
-            return Err("the trust anchors hold no root certificate".to_string());
-        }
         Ok(Self {
-            roots: copied("root", roots)?,
-            intermediates: copied("intermediate", intermediates)?,
+            roots: Arc::new(parsed_der("root", roots)?),
+            intermediates: Arc::new(parsed_der("intermediate", intermediates)?),
         })
     }
 
+    /// Builds the anchors from PEM texts, one certificate each (the bundle's format). Fails when
+    /// either list is empty or any text is not one PEM certificate.
+    pub fn from_pem(roots: &[&str], intermediates: &[&str]) -> Result<Self, String> {
+        Ok(Self {
+            roots: Arc::new(parsed_pem("root", roots)?),
+            intermediates: Arc::new(parsed_pem("intermediate", intermediates)?),
+        })
+    }
+
+    /// No anchors: the verifier then skips the path and answers `valid_unchained` at best.
+    /// Tests only; production never builds it (H1).
     #[cfg(any(test, feature = "nfe-testing"))]
     pub fn empty() -> Self {
         Self {
-            roots: Vec::new(),
-            intermediates: Vec::new(),
+            roots: Arc::new(Vec::new()),
+            intermediates: Arc::new(Vec::new()),
         }
     }
 
@@ -53,48 +109,18 @@ impl TrustAnchors {
     }
 
     pub fn roots(&self) -> impl Iterator<Item = &[u8]> {
-        self.roots.iter().map(Vec::as_slice)
+        self.roots.iter().map(|anchor| anchor.der.as_slice())
     }
 
     pub fn intermediates(&self) -> impl Iterator<Item = &[u8]> {
-        self.intermediates.iter().map(Vec::as_slice)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const ROOT: &[u8] = &[0x30, 0x82, 0x01, 0x0a];
-
-    #[test]
-    fn anchors_need_at_least_one_root() {
-        assert!(TrustAnchors::from_der(&[], &[ROOT]).is_err());
-        assert!(TrustAnchors::empty().is_empty());
+        self.intermediates.iter().map(|anchor| anchor.der.as_slice())
     }
 
-    #[test]
-    fn keeps_the_certificates_it_is_handed() {
-        let anchors = TrustAnchors::from_der(&[ROOT], &[ROOT, ROOT]).unwrap();
-
-        assert!(!anchors.is_empty());
-        assert_eq!(anchors.roots().collect::<Vec<_>>(), [ROOT]);
-        assert_eq!(anchors.intermediates().count(), 2);
-        assert_eq!(
-            format!("{anchors:?}"),
-            "TrustAnchors { roots: 1, intermediates: 2 }"
-        );
-    }
-
-    #[test]
-    fn refuses_what_is_not_der() {
-        assert_eq!(
-            TrustAnchors::from_der(&[b"-----BEGIN CERTIFICATE-----"], &[]).unwrap_err(),
-            "root certificate 0 is not DER"
-        );
-        assert_eq!(
-            TrustAnchors::from_der(&[ROOT], &[ROOT, b""]).unwrap_err(),
-            "intermediate certificate 1 is not DER"
-        );
+    /// Every certificate that may issue another, with whether it ends a path.
+    pub(crate) fn candidates(&self) -> impl Iterator<Item = (&Anchor, bool)> {
+        self.roots
+            .iter()
+            .map(|anchor| (anchor, true))
+            .chain(self.intermediates.iter().map(|anchor| (anchor, false)))
     }
 }

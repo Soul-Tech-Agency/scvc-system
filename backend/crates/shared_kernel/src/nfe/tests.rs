@@ -678,22 +678,6 @@ fn a_megabyte_of_attributes_or_of_siblings_is_handled_within_a_time_bound() {
 }
 
 #[test]
-fn read_verified_is_not_available_until_the_verifier_lands() {
-    let anchors = TrustAnchors::from_der(&[&[0x30, 0x00]], &[]).unwrap();
-
-    match read_verified(processed(&the_key()).as_bytes(), &anchors) {
-        Err(DomainError::Rule { code, message }) => {
-            assert_eq!(code, SIGNATURE_UNAVAILABLE);
-            assert_eq!(
-                message,
-                "Não foi possível verificar a assinatura digital deste XML."
-            );
-        }
-        other => panic!("expected the verifier to be unavailable, got {other:?}"),
-    }
-}
-
-#[test]
 fn the_company_role_compares_against_every_company_document() {
     let data = read(processed(&the_key()).as_bytes()).unwrap();
     let branch = document(FARMER_CPF);

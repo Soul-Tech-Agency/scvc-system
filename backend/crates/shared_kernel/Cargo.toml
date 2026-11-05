@@ -11,28 +11,35 @@ postgres = ["dep:sqlx"]
 http = ["dep:axum", "dep:tracing", "dep:utoipa"]
 export = ["dep:chrono-tz", "dep:rust_decimal"]
 storage = ["dep:bytes", "dep:futures-util"]
-nfe = ["dep:roxmltree"]
+nfe = ["dep:base64", "dep:roxmltree", "dep:rsa", "dep:sha1", "dep:sha2-v0-10", "dep:x509-cert"]
 nfe-testing = ["nfe"]
 
 [dependencies]
 async-trait.workspace = true
 axum = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
 chrono.workspace = true
 chrono-tz = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
 roxmltree = { workspace = true, optional = true }
+rsa = { workspace = true, optional = true }
 rust_decimal = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
+sha1 = { workspace = true, optional = true }
+sha2-v0-10 = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing = { workspace = true, optional = true }
 unicode-normalization.workspace = true
 utoipa = { workspace = true, optional = true }
 uuid.workspace = true
+x509-cert = { workspace = true, optional = true }
 
 [dev-dependencies]
+fiscal-crypto.workspace = true
+rand_core = "0.6"
 shared_kernel = { path = ".", features = ["export", "http", "nfe", "nfe-testing", "postgres", "storage"] }
 sqlx.workspace = true
 tokio.workspace = true
