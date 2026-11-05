@@ -21,7 +21,7 @@ import { ProductCombobox } from "@/components/shared/product-combobox";
 import { CLEAR_SEARCH_LABEL } from "@/components/shared/search-input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
-import { useHarvestFilter } from "@/lib/harvest-filter";
+import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
@@ -335,11 +335,11 @@ function ContractsList() {
   const listFilters = useListFilters(contractFilters);
   const { setFilters, clearFilters } = listFilters;
   const filters = isFarm ? { ...listFilters.filters, tipo: null } : listFilters.filters;
-  const activeKeys = isFarm ? listFilters.activeKeys.filter((key) => key !== "tipo") : listFilters.activeKeys;
   const harvest = useHarvestFilter(filters.safra);
   const harvestId = harvest.harvestId;
-  const narrowedKeys =
-    harvestId !== null && !activeKeys.includes("safra") ? [...activeKeys, "safra" as const] : activeKeys;
+  const activeKeys = harvest.activeKeys(
+    isFarm ? listFilters.activeKeys.filter((key) => key !== "tipo") : listFilters.activeKeys,
+  );
   const filterParams: ContractsTotalsParams = {
     ...statusParam(filters.situacao),
     ...signedQuery(filters.assinado === null ? null : filters.assinado === "sim"),
@@ -365,8 +365,8 @@ function ContractsList() {
   const brokerChipName = usePartnerChipName(filters.corretor);
   const productChipName = useProductChipName(filters.produto);
   const harvestChipName = useHarvestChipName(harvestId);
-  const otherFilters = narrowedKeys.filter((key) => key !== "situacao");
-  const defaultView = narrowedKeys.length === 0;
+  const otherFilters = activeKeys.filter((key) => key !== "situacao");
+  const defaultView = activeKeys.length === 0;
   const emptyDefault = defaultView && contracts.data?.meta.total === 0;
   const anyContract = useQuery({
     ...contractListQueryOptions({ per_page: 1 }),
@@ -481,14 +481,11 @@ function ContractsList() {
     }),
   ]);
 
-  const clearWithHarvest = () => {
-    clearFilters();
-    if (harvest.defaultId !== null) setFilters({ safra: harvest.toParam(null) });
-  };
+  const clearAll = () => clearWithHarvest(harvest, clearFilters, setFilters);
 
   let empty: ReactNode;
   if (filters.numero) {
-    empty = <FilteredEmpty description={numberNotFoundText(filters.numero)} onClear={clearFilters} />;
+    empty = <FilteredEmpty description={numberNotFoundText(filters.numero)} onClear={clearAll} />;
   } else if (filters.assinado === "nao" && otherFilters.length === 1 && !contracts.isPending) {
     empty = (
       <EmptyState
@@ -496,14 +493,14 @@ function ContractsList() {
         title="Nada encontrado"
         description="Todos os contratos desta lista têm via assinada."
         action={
-          <Button type="button" variant="outline" onClick={clearFilters}>
+          <Button type="button" variant="outline" onClick={clearAll}>
             {CLEAR_FILTERS_LABEL}
           </Button>
         }
       />
     );
   } else if (otherFilters.length > 0 || filters.situacao === "closed") {
-    empty = <FilteredEmpty description={CONTRACTS_TEXTS.filteredText} onClear={clearWithHarvest} />;
+    empty = <FilteredEmpty description={CONTRACTS_TEXTS.filteredText} onClear={clearAll} />;
   } else if (emptyDefault && anyContract.isPending) {
     empty = <LoadingState rows={3} mobileRows={3} />;
   } else if (filters.situacao === "todos" || (emptyDefault && anyContract.data?.meta.total === 0)) {
@@ -546,7 +543,7 @@ function ContractsList() {
         key: "safra",
         label: "Safra",
         value: harvestChipName,
-        onRemove: () => setFilters({ safra: harvest.toParam(null) }),
+        onRemove: () => setFilters({ safra: harvest.clearedParam }),
       },
     ]),
     ...hiddenChips([
@@ -673,10 +670,10 @@ function ContractsList() {
         moreActiveCount={moreActiveCount}
         chips={filterChips}
         filterCount={isFarm ? 7 : 8}
-        activeCount={narrowedKeys.filter((key) => key !== "numero").length}
+        activeCount={activeKeys.filter((key) => key !== "numero").length}
         sheetActiveCount={sheetActiveCount}
         isFiltered={isFiltered}
-        onClear={clearFilters}
+        onClear={clearAll}
       />
     </div>
   );

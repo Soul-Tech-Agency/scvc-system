@@ -1,4 +1,5 @@
 import { configure, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { setDefaultHarvestId } from "@/lib/default-harvest";
@@ -35,5 +36,19 @@ describe("the default harvest on the stock balances", () => {
     await waitFor(() => expect(balances.queries.length).toBeGreaterThan(0));
     expect(lastQuery(balances).has("harvest_id")).toBe(false);
     expect(await screen.findByRole("combobox", { name: "Safra: Todas" })).toBeInTheDocument();
+  });
+
+  it("counts the default as a filter, shows the chip and clears to all harvests", async () => {
+    serveHarvests(() => [soy]);
+    setDefaultHarvestId({ userId: USER, companyId: activeCompany.id }, soy.id);
+    const balances = serveBalances(() => []);
+    const user = userEvent.setup();
+    renderPage(<StockBalancesPage />, { userId: USER });
+
+    await waitFor(() => expect(lastQuery(balances).get("harvest_id")).toBe(soy.id));
+    await user.click((await screen.findAllByRole("button", { name: /Limpar filtros/ }))[0]);
+
+    await waitFor(() => expect(lastQuery(balances).has("harvest_id")).toBe(false));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Limpar filtros/ })).not.toBeInTheDocument());
   });
 });

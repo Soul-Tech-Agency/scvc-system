@@ -13,7 +13,7 @@ import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
-import { useHarvestFilter } from "@/lib/harvest-filter";
+import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams, type PaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
@@ -167,7 +167,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   const periodRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
-  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(filterParsers);
+  const { filters, setFilters, clearFilters, activeKeys: rawKeys } = useListFilters(filterParsers);
   const [rawPeriod, setPeriodKeys] = useQueryStates(periodKeys);
   const period = usePeriodParams({ defaultPreset: DEFAULT_COMMERCIAL_PERIOD, allowAll: true });
   const [today] = useState(() => todayInBrasilia());
@@ -185,7 +185,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   const periodValue: PeriodValue = fromRecord ? { preset: "todos", from: null, to: null } : period.value;
   const otherPartnerKey: PartnerKey = config.partnerKey === "produtor" ? "comprador" : "produtor";
   const isChip = (key: string): key is CommercialChip => CHIP_KEYS.some((chip) => chip === key);
-  const known = activeKeys.filter(
+  const known = harvest.activeKeys(rawKeys).filter(
     (key) => key !== otherPartnerKey && (!isChip(key) || config.chips.includes(key)),
   );
   const periodChanged = periodValue.preset !== DEFAULT_COMMERCIAL_PERIOD;
@@ -204,7 +204,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   };
 
   const clearAll = () => {
-    clearFilters();
+    clearWithHarvest(harvest, clearFilters, setFilters);
     void setPeriodKeys(null);
   };
 
@@ -276,7 +276,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     "safra",
     "Safra",
     harvestChipName,
-    { safra: harvest.toParam(null) },
+    { safra: harvest.clearedParam },
   );
 
   const linkChips = (labels: ChipLabels): FilterChip[] => [
@@ -373,17 +373,12 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     </div>
   );
 
-  const narrowedByDefault = filters.safra === null && harvestId !== null;
-
   return {
     params,
     pagination,
     status: filters.situacao,
-    isFiltered: isFiltered || narrowedByDefault,
-    clearAll: () => {
-      clearAll();
-      if (narrowedByDefault) setFilters({ safra: harvest.toParam(null) });
-    },
+    isFiltered,
+    clearAll,
     showPending,
     openPeriod: () => openPeriodIn(periodRef, areaRef),
     filterArea,

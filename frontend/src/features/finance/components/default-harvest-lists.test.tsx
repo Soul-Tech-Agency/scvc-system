@@ -32,7 +32,7 @@ describe("the default harvest on the contracts list", () => {
     await waitFor(() => expect(lastQuery(contracts).get("harvest_id")).toBe(corn.id));
     expect(await screen.findByRole("combobox", { name: "Safra: Milho 2025" })).toBeInTheDocument();
     const bar = screen.getByRole("group", { name: "Filtros da lista" });
-    expect(within(bar).queryByRole("button", { name: "Limpar filtros" })).not.toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Limpar filtros" })).toBeInTheDocument();
   });
 
   it("lets an explicit safra in the URL win over the default", async () => {

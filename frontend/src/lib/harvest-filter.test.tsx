@@ -177,3 +177,17 @@ describe("useHarvestFilter", () => {
     expect(last.searchParams.has("pagina")).toBe(false);
   });
 });
+
+describe("useHarvestFilter active keys", () => {
+  it("counts the default, ignores safra=todas and clears to todas only when a default narrows", async () => {
+    serveHarvests();
+    setDefaultHarvestId(scope, newer.id);
+    const withDefault = renderHook(() => useHarvestFilter(null), { wrapper: wrapper() });
+    await waitFor(() => expect(withDefault.result.current.harvestId).toBe(newer.id));
+    expect(withDefault.result.current.activeKeys(["produto"])).toEqual(["produto", "safra"]);
+    expect(withDefault.result.current.clearedParam).toBe(ALL_HARVESTS_PARAM);
+
+    const chosenAll = renderHook(() => useHarvestFilter(ALL_HARVESTS_PARAM), { wrapper: wrapper() });
+    expect(chosenAll.result.current.activeKeys(["produto", "safra"])).toEqual(["produto"]);
+  });
+});

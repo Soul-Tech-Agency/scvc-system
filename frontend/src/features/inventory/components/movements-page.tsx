@@ -18,7 +18,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
-import { useHarvestFilter } from "@/lib/harvest-filter";
+import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import type { Movement, MovementListParams } from "@/lib/records/movements";
@@ -102,7 +102,7 @@ function MovementsList() {
   const canCreate = useCan("movement:create");
   const filtersRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
-  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(movementFilters);
+  const { filters, setFilters, clearFilters, activeKeys: rawKeys } = useListFilters(movementFilters);
   const fromRecord = Boolean(filters.origem && filters.origem_id);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
   const period = usePeriodParams({
@@ -112,7 +112,7 @@ function MovementsList() {
   const [today] = useState(() => todayInBrasilia());
   const harvestFilter = useHarvestFilter(filters.safra, { skip: fromRecord });
   const harvestId = harvestFilter.harvestId;
-  const byDefault = filters.safra === null && harvestId !== null;
+  const activeKeys = harvestFilter.activeKeys(rawKeys);
   const params: MovementListParams = {
     ...pagination.apiParams,
     ...period.apiParams(today),
@@ -138,11 +138,10 @@ function MovementsList() {
   const isFiltered = narrowed || periodChanged;
   const activeCount =
     activeKeys.filter((key) => key !== "origem" && key !== "origem_id").length +
-    (periodChanged ? 1 : 0) +
-    (byDefault ? 1 : 0);
+    (periodChanged ? 1 : 0);
 
   const clearAll = () => {
-    clearFilters();
+    clearWithHarvest(harvestFilter, clearFilters, setFilters);
     void setPeriodKeys(null);
   };
 
@@ -204,13 +203,10 @@ function MovementsList() {
   ]);
 
   const total = movements.data?.meta.total;
-  const empty = isFiltered || byDefault ? (
+  const empty = isFiltered ? (
     <FilteredEmpty
       description="Nenhum movimento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros."
-      onClear={() => {
-        clearAll();
-        if (byDefault) setFilters({ safra: harvestFilter.toParam(null) });
-      }}
+      onClear={clearAll}
     />
   ) : (
     <EmptyState
@@ -311,7 +307,7 @@ function MovementsList() {
               : []),
             ...stockChip("dono", "Dono", filters.dono && ownerName, setFilters, { dono: null }),
             ...(harvestId && harvestName
-              ? [{ key: "safra", label: "Safra", value: harvestName, onRemove: () => setFilters({ safra: harvestFilter.toParam(null) }) }]
+              ? [{ key: "safra", label: "Safra", value: harvestName, onRemove: () => setFilters({ safra: harvestFilter.clearedParam }) }]
               : []),
             ...stockChip("usada_na_safra", "Usado na safra", filters.usada_na_safra && usedHarvestName, setFilters, {
               usada_na_safra: null,

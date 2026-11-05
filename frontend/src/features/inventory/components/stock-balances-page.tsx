@@ -15,7 +15,7 @@ import { EmptyValue, Money, Quantity } from "@/components/shared/formatted-value
 import { PageHeader } from "@/components/shared/page-header";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCan } from "@/lib/account/active-company-context";
-import { useHarvestFilter } from "@/lib/harvest-filter";
+import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { isGrain, productCategoryText, subcategoryLabel } from "@/lib/product-categories";
 import type { StockBalance, StockBalanceListParams } from "@/lib/records/stock-balances";
@@ -28,7 +28,7 @@ import { isForbidden } from "../lib/page-errors";
 import { balanceQuery, harvestApiParams, ownerApiParams } from "../lib/stock-params";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { RowActions, type RowAction } from "./row-actions";
-import { stockChip, useOwnerName } from "./stock-filter-chips";
+import { stockChip, useHarvestName, useOwnerName } from "./stock-filter-chips";
 import {
   CategoryFilter,
   HarvestFilter,
@@ -146,10 +146,13 @@ function averageCostHeader() {
 function BalancesList() {
   const canRegister = useCan("movement:create");
   const pagination = usePaginationParams();
-  const { filters, setFilters, clearFilters, isFiltered, activeKeys } =
+  const { filters, setFilters, clearFilters, activeKeys: rawKeys } =
     useListFilters(balanceFilters);
   const harvest = useHarvestFilter(filters.safra);
-  const byDefault = filters.safra === null && harvest.harvestId !== null;
+  const activeKeys = harvest.activeKeys(rawKeys);
+  const isFiltered = activeKeys.length > 0;
+  const harvestName = useHarvestName(harvest.harvestId);
+  const clearAll = () => clearWithHarvest(harvest, clearFilters, setFilters);
   const params: StockBalanceListParams = {
     ...pagination.apiParams,
     ...(filters.produto ? { product_id: filters.produto } : {}),
@@ -229,7 +232,7 @@ function BalancesList() {
   ]);
 
   const total = balances.data?.meta.total;
-  const narrowed = byDefault || activeKeys.some((key) => key !== "zerados");
+  const narrowed = activeKeys.some((key) => key !== "zerados");
   const empty = narrowed ? (
     <FilteredEmpty
       description={
@@ -237,10 +240,7 @@ function BalancesList() {
           ? "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros."
           : "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros. Saldos zerados não aparecem; ligue \"Mostrar saldos zerados\" para vê-los."
       }
-      onClear={() => {
-        clearFilters();
-        if (byDefault) setFilters({ safra: harvest.toParam(null) });
-      }}
+      onClear={clearAll}
     />
   ) : (
     <EmptyState
@@ -310,9 +310,19 @@ function BalancesList() {
               </FilterField>
             </>
           )}
-          moreActiveCount={[filters.dono, filters.tipo, filters.zerados].filter(Boolean).length}
+          moreActiveCount={[filters.dono, harvest.harvestId, filters.tipo, filters.zerados].filter(Boolean).length}
           chips={[
             ...stockChip("dono", "Dono", filters.dono && ownerName, setFilters, { dono: null }),
+            ...(harvest.harvestId && harvestName
+              ? [
+                  {
+                    key: "safra",
+                    label: "Safra",
+                    value: harvestName,
+                    onRemove: () => setFilters({ safra: harvest.clearedParam }),
+                  },
+                ]
+              : []),
             ...stockChip(
               "tipo",
               "Tipo",
@@ -323,9 +333,9 @@ function BalancesList() {
             ...stockChip("zerados", "Saldos zerados", filters.zerados ? "mostrar" : null, setFilters, { zerados: null }),
           ]}
           filterCount={6}
-          activeCount={activeKeys.length + (byDefault ? 1 : 0)}
+          activeCount={activeKeys.length}
           isFiltered={isFiltered}
-          onClear={clearFilters}
+          onClear={clearAll}
         />
       </div>
       <DataTable<StockBalance>

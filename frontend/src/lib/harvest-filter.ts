@@ -70,7 +70,19 @@ export type HarvestFilter = {
   ready: boolean;
   shown: (param: string | null) => string | null;
   toParam: (next: string | null) => string | null;
+  activeKeys: <K extends string>(keys: readonly K[]) => K[];
+  clearedParam: string | null;
 };
+
+export function clearWithHarvest(
+  harvest: Pick<HarvestFilter, "toParam">,
+  clear: () => void,
+  setFilters: (patch: { safra: string | null }) => unknown,
+): void {
+  clear();
+  const next = harvest.toParam(null);
+  if (next !== null) void setFilters({ safra: next });
+}
 
 export function useHarvestFilter(
   param: string | null,
@@ -100,5 +112,22 @@ export function useHarvestFilter(
     if (before && before.id !== platform.id && followsDefault && !skip) resetPage();
   }, [platform.ready, platform.id, followsDefault, skip, resetPage]);
 
-  return { harvestId: shown(param), defaultId, ready: skip || platform.ready, shown, toParam };
+  const harvestId = shown(param);
+  const activeKeys = useCallback(
+    <K extends string>(keys: readonly K[]): K[] => {
+      const rest = keys.filter((key) => key !== "safra");
+      return harvestId === null ? rest : [...rest, "safra" as K];
+    },
+    [harvestId],
+  );
+
+  return {
+    harvestId,
+    defaultId,
+    ready: skip || platform.ready,
+    shown,
+    toParam,
+    activeKeys,
+    clearedParam: toParam(null),
+  };
 }
