@@ -168,6 +168,7 @@ export function aStockBalance(overrides: Partial<StockBalanceData> = {}): StockB
     harvest_id: "01960000-0000-7000-8000-0000000000f1",
     harvest_name: "Soja 2025/26",
     quantity: 12_500_000,
+    negative: false,
     value: 0,
     average_cost: null,
     ...overrides,

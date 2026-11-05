@@ -133,7 +133,7 @@ async function openDialog(name: string) {
 function reverseWorks(movement: ReturnType<typeof aMovement>) {
   server.use(
     http.post("/movements/{id}/reverse", ({ response }) =>
-      response(200).json({ data: { ...movement, reversed_by_id: "m9" } }),
+      response(200).json({ negative_balances: [], data: { ...movement, reversed_by_id: "m9" } }),
     ),
   );
 }

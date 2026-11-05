@@ -343,6 +343,7 @@ export function anInputPurchase(overrides: Partial<InputPurchaseData> = {}): Inp
 
 export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
   return {
+    stock_negative_balance: null,
     id: TICKET_ID,
     alerted_at: null,
     corrected: false,
