@@ -789,6 +789,36 @@ mod tests {
         assert_eq!(kit.store.live_titles().len(), 1);
     }
 
+    /// `staff` withdraws a purged partner's launches; finance must still answer every one,
+    /// because the withdrawal never consults the partner directory.
+    #[tokio::test]
+    async fn the_withdrawal_is_answered_after_the_partner_is_gone() {
+        let kit = Kit::new();
+        let jose = kit.employee("José");
+        let launch_id = Uuid::now_v7();
+        register(&kit, request(&kit, jose, launch_id))
+            .await
+            .unwrap();
+        // the partner no longer is an employee of the company (purged)
+        kit.partners.set_types(kit.company_id, jose, &[]);
+
+        assert_eq!(
+            withdraw(&kit, launch_id).await.unwrap(),
+            CancelScheduledSalaryOutcome::Canceled
+        );
+        assert_eq!(
+            withdraw(&kit, launch_id).await.unwrap(),
+            CancelScheduledSalaryOutcome::Canceled
+        );
+        assert_eq!(
+            answers(&kit)
+                .iter()
+                .filter(|(kind, _)| kind == ScheduledSalaryCanceled::TYPE)
+                .count(),
+            2
+        );
+    }
+
     #[tokio::test]
     async fn only_the_system_launches() {
         let kit = Kit::new();
