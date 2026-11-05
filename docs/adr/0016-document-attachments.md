@@ -59,6 +59,12 @@ The binding text is in [Amendment 4: shared interface with ADR 0018](#amendment-
 - M8: conflicting content and the upgrade to a verified XML.
 
 The binding text is in [Amendment 5: security rules](#amendment-5-security-rules), with the corrections made in place.
+
+**Amendment 6 (2026-11-05, compliance correction, the user's approval stands):** under NT Conjunta 2025.001, the access key carries the alphanumeric CNPJ.
+- Every access-key CHECK (`document_invoices.access_key`, `document_receipts.nfce_access_key`) and the `AccessKey` value object use `[0-9]{6}[0-9A-Z]{12}[0-9]{26}`, with mod-11 over 43 characters valued at ASCII−48.
+- CPF/CNPJ fields accept the alphanumeric CNPJ through the kernel `Document`.
+- The `finance.fiscal_notes.access_key` projection has no CHECK and copies fiscal's value. Fiscal's own `invoices` CHECK is ADR 0018's.
+- S0a (`build/be-attach-s0a`) implements this in `AccessKey`.
 **Spec:** [document-attachments](../product/features/document-attachments.md) (PO, `build/po-payment-receipts` @ 0cd9cbc0), from the user's brief `inbox/specs/user-attachments-spec-2026-11-05.md`.
 **User decisions:** [decisions](../delivery/decisions.md), 2026-11-05 "document attachments Q-1..Q-6".
 **Related:** [finance contract attachments](../../backend/crates/finance/docs/contract-attachments.md) (#68 slice 6, the pattern reused here), [kernel file storage](../../backend/crates/shared_kernel/docs/file-storage.md), [titles and settlements](../../backend/crates/finance/docs/titles-and-settlements.md), [company-data-export](../product/features/company-data-export.md), [invoice-import](../product/features/invoice-import.md) (`build/po-invoice-import` @ c0cc6887), ADR 0001/0004/0005 (assistant), ADR 0003 (offsets), ADR 0015 (scheduled salary), payroll ADR in progress (`build/arch-payroll`).
@@ -190,10 +196,10 @@ The PK is `document_id`. Each satellite has `company_id`, a composite FK `(docum
 
 | Table | Type(s) | Fields |
 |---|---|---|
-| `finance.document_invoices` | `nota_fiscal` | `access_key` (`~ '^[0-9]{44}$'`), `number`, `series`, `issuer_document`, `issuer_name`, `recipient_document`, `issued_on DATE`, `total BIGINT >= 0`, `fiscal_invoice_id UUID NULL` (the `fiscal.invoices` record of the same key; no FK, another module) |
+| `finance.document_invoices` | `nota_fiscal` | `access_key` (`~ '^[0-9]{6}[0-9A-Z]{12}[0-9]{26}$'` (Amendment 6)), `number`, `series`, `issuer_document`, `issuer_name`, `recipient_document`, `issued_on DATE`, `total BIGINT >= 0`, `fiscal_invoice_id UUID NULL` (the `fiscal.invoices` record of the same key; no FK, another module) |
 | `finance.document_boletos` | `boleto` | `digitable_line` (`~ '^[0-9]{47}$' OR ~ '^[0-9]{48}$'`), `due_on`, `amount`, `beneficiary_name`, `beneficiary_document` |
 | `finance.document_payment_proofs` | `comprovante`, `recibo` (same fields; `CHECK doc_type IN (...)`, one table for two identical shapes) | `paid_on`, `amount BIGINT > 0`, `bank` (text, ≤ 200), `transaction_id` (≤ 64, trimmed, `[A-Za-z0-9]`) |
-| `finance.document_receipts` | `cupom` | `issued_on`, `amount`, `establishment_name`, `establishment_document`, `nfce_access_key` (`~ '^[0-9]{44}$'`) |
+| `finance.document_receipts` | `cupom` | `issued_on`, `amount`, `establishment_name`, `establishment_document`, `nfce_access_key` (`~ '^[0-9]{6}[0-9A-Z]{12}[0-9]{26}$'` (Amendment 6)) |
 
 `contrato`, `pedido` and `outro` have no satellite in phase 1, because the brief gives them no fields.
 
@@ -206,7 +212,12 @@ Field rules (domain):
 - Texts are trimmed, ≤ 200 characters, with no control characters (finance rule).
 - Money is capped at R$ 100 bilhões.
 - Documents (CPF/CNPJ) go through the kernel `Document`.
-- Access keys go through the kernel `AccessKey`, mod-11 (moved from fiscal). The NFC-e key must also have model `65` at positions 21–22, and the NF key model `55`.
+- Access keys go through the kernel `AccessKey` (moved from fiscal).
+  - **Amendment 6, NT Conjunta 2025.001** (in force since July 2026, alphanumeric CNPJ): a key is 44 characters, `[0-9]{6}[0-9A-Z]{12}[0-9]{26}`. The 12 positions after cUF and AAMM are the first 12 characters of the issuer's CNPJ, which may hold letters. The CNPJ's two check digits and the rest are digits.
+  - Input is upper-cased after spaces and dots are stripped.
+  - The mod-11 check digit is computed over the first 43 characters, each valued at its ASCII code minus 48 (`'0'`–`'9'` → 0–9, `'A'`–`'Z'` → 17–42), with weights 2–9 from the right; a remainder of 0 or 1 gives 0. An all-digit key gives the same result as before.
+  - The NFC-e key must have model `65` at positions 21–22, and the NF key model `55`.
+  - `AccessKey::parts()` returns the issuer CNPJ root as text, never as a number.
 - **Boleto line:**
   - 47 digits is a bank boleto. The three field check digits are mod-10, and the general check digit (barcode position 5) is mod-11. The amount comes from the last 10 digits. The due date comes from the factor (4 digits) with the **2025-02-22 factor reset**: factor 1000 = 2025-02-22, the old base is 1997-10-07. Factor `0000` means no due date.
   - 48 digits is an arrecadação/convênio slip: first digit `8`, four blocks of 11 digits plus a check digit, mod-10 when the third digit is `6`/`7` and mod-11 when it is `8`/`9`. The amount is read only when the third digit is `6`/`8`. There is no due date.
@@ -727,7 +738,7 @@ These rules come from the Database Architect's review and bind S1, S2 and S6.
   - `amount IS NULL OR amount >= 0`, where "valor livre" is stored as `NULL`.
 - **L4.**
   - `transaction_id` is stored upper-cased.
-  - `*_document` is stored in the kernel `Document`'s canonical form.
+  - `*_document` is stored in the kernel `Document`'s canonical form. `Document` already accepts the alphanumeric CNPJ (upper-cased, check digits over ASCII−48), so `issuer_document`, `recipient_document`, `beneficiary_document` and `establishment_document` take it with no change and no CHECK beyond the domain (Amendment 6).
   - A unique violation on `document_invoices (company_id, access_key)`, for example from a `PATCH`, maps to the domain answer ("link existing" or `restricted_note`), never a 500.
   - Money caps stay in the domain.
 - **L5.** Retention:
@@ -965,7 +976,7 @@ Possible later expand/contract steps, not part of this ADR: contract attachments
 
 ## Validation expectations
 
-- Unit: access key mod-11 (valid, wrong check digit, wrong model), boleto 47 (field and general check digits, factor before and after the 2025 reset, factor 0000) and 48 (mod-10 and mod-11, value indicator), the E2E id shape, the XML parse fixtures (moved), the retention date.
+- Unit: access key mod-11 (valid, wrong check digit, wrong model; Amendment 6: an alphanumeric-CNPJ key from the NT 2025.001 examples, lower-case input upper-cased, a letter outside positions 7–18 refused, the ASCII−48 weighting), boleto 47 (field and general check digits, factor before and after the 2025 reset, factor 0000) and 48 (mod-10 and mod-11, value indicator), the E2E id shape, the XML parse fixtures (moved), the retention date.
 - Repository and migration tests:
   - Composite-FK type-target CHECKs, one current version, unique key per company.
   - The indicators: one receipt across 3 settlements (AC-35), reversal (AC-36), offset excluded, divergence by effective amount.
