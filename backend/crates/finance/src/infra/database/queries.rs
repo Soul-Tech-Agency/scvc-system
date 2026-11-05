@@ -334,6 +334,81 @@ pub async fn find_title_partner_id(
     .await?)
 }
 
+/// The payments created for these scheduled-salary launches (canceled ones included) with
+/// the state of their payables; installments due before `today` count as overdue.
+pub async fn find_scheduled_salary_payments(
+    pool: &PgPool,
+    company_id: Uuid,
+    launch_ids: &[Uuid],
+    today: NaiveDate,
+) -> Result<Vec<ScheduledSalaryPayment>, RepositoryError> {
+    if launch_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    type Row = (
+        Uuid,
+        Uuid,
+        String,
+        Option<Uuid>,
+        Option<i64>,
+        Option<i64>,
+        Option<NaiveDate>,
+        Option<bool>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT p.origin_id, p.id, p.status, t.id,
+                SUM(i.amount - i.settled)::bigint, SUM(i.amount)::bigint,
+                MIN(i.due_on) FILTER (WHERE i.settled < i.amount),
+                BOOL_OR(i.settled < i.amount AND i.due_on < $3)
+         FROM finance.employee_payments p
+         LEFT JOIN finance.titles t ON t.company_id = p.company_id
+              AND t.origin = 'employee_payment' AND t.origin_id = p.id AND t.deleted_at IS NULL
+         LEFT JOIN finance.installments i ON i.title_id = t.id
+         WHERE p.company_id = $1 AND p.origin_id = ANY($2)
+         GROUP BY p.origin_id, p.id, p.status, t.id
+         ORDER BY p.origin_id, p.id",
+    )
+    .bind(company_id)
+    .bind(launch_ids)
+    .bind(today)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(
+                launch_id,
+                payment_id,
+                payment_status,
+                title_id,
+                open,
+                total,
+                next_due_on,
+                overdue,
+            )| {
+                let title_status = match (title_id, open, total) {
+                    (Some(_), Some(0), _) => Some("settled".to_owned()),
+                    (Some(_), Some(open), Some(total)) if open < total => {
+                        Some("partial".to_owned())
+                    }
+                    (Some(_), Some(_), _) => Some("open".to_owned()),
+                    _ => None,
+                };
+                ScheduledSalaryPayment {
+                    launch_id,
+                    payment_id,
+                    payment_status,
+                    title_id,
+                    title_status,
+                    open_amount: open,
+                    next_due_on,
+                    overdue: title_id.map(|_| overdue.unwrap_or(false)),
+                }
+            },
+        )
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
@@ -840,79 +915,4 @@ mod tests {
             None
         );
     }
-}
-
-/// The payments created for these scheduled-salary launches (canceled ones included) with
-/// the state of their payables; installments due before `today` count as overdue.
-pub async fn find_scheduled_salary_payments(
-    pool: &PgPool,
-    company_id: Uuid,
-    launch_ids: &[Uuid],
-    today: NaiveDate,
-) -> Result<Vec<ScheduledSalaryPayment>, RepositoryError> {
-    if launch_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    type Row = (
-        Uuid,
-        Uuid,
-        String,
-        Option<Uuid>,
-        Option<i64>,
-        Option<i64>,
-        Option<NaiveDate>,
-        Option<bool>,
-    );
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT p.origin_id, p.id, p.status, t.id,
-                SUM(i.amount - i.settled)::bigint, SUM(i.amount)::bigint,
-                MIN(i.due_on) FILTER (WHERE i.settled < i.amount),
-                BOOL_OR(i.settled < i.amount AND i.due_on < $3)
-         FROM finance.employee_payments p
-         LEFT JOIN finance.titles t ON t.company_id = p.company_id
-              AND t.origin = 'employee_payment' AND t.origin_id = p.id AND t.deleted_at IS NULL
-         LEFT JOIN finance.installments i ON i.title_id = t.id
-         WHERE p.company_id = $1 AND p.origin_id = ANY($2)
-         GROUP BY p.origin_id, p.id, p.status, t.id
-         ORDER BY p.origin_id, p.id",
-    )
-    .bind(company_id)
-    .bind(launch_ids)
-    .bind(today)
-    .fetch_all(pool)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(
-                launch_id,
-                payment_id,
-                payment_status,
-                title_id,
-                open,
-                total,
-                next_due_on,
-                overdue,
-            )| {
-                let title_status = match (title_id, open, total) {
-                    (Some(_), Some(0), _) => Some("settled".to_owned()),
-                    (Some(_), Some(open), Some(total)) if open < total => {
-                        Some("partial".to_owned())
-                    }
-                    (Some(_), Some(_), _) => Some("open".to_owned()),
-                    _ => None,
-                };
-                ScheduledSalaryPayment {
-                    launch_id,
-                    payment_id,
-                    payment_status,
-                    title_id,
-                    title_status,
-                    open_amount: open,
-                    next_due_on,
-                    overdue: title_id.map(|_| overdue.unwrap_or(false)),
-                }
-            },
-        )
-        .collect())
 }
