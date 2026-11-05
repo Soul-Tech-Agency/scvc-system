@@ -882,3 +882,300 @@ Every route is company-scoped. The 403 descriptions follow `` Missing `perm` (`f
 
 - **The compare report's cross-company read** goes through the member's memberships (`party::find_membership` for each requested company). The DBA and the Architect review that path in S6.
 - Every write goes in the audit (Decision 12, A1-3, A1-6). The profile seed is per company kind (Decision 2).
+
+## Amendment 3 (2026-11-05): Database Architect conditions (`inbox/reports/dba-review-adr-0017.md`, APPROVED WITH CONDITIONS on `0c6aabf7..cff1a205`)
+
+All of M1–M3 and M5–M8, the two net-adjustment conditions, L1–L10, and the DBA's rulings (seeds, revenue codes, `name_key`, rates, migration order) are adopted. **Implement from this amendment.** Where it conflicts with Decisions 1–14 or Amendments 1–2, this amendment rules. **M4 waits for the user's answer** (the Maestro is asking). The data side supports both options, and the default is noted in A3-M4.
+
+### A3-0: migration order and the module's migrator
+
+- `crates/payroll/sqlx.toml`: `create-schemas = ["payroll"]`, `table-name = "payroll._sqlx_migrations"`. `payroll::migrate` runs in `app/src/main.rs` `migrate()`, after `farming` and before `data_export`.
+- Every file starts with `SET LOCAL lock_timeout = '5s'`. All the tables are new, so `CONCURRENTLY` isn't needed.
+- Files, in FK order:
+  1. `create_payroll_config`: `documents`, `charge_profiles`, `charge_profile_third_parties`, `rubrics`, `cost_centers`, `revenue_codes`.
+  2. `create_payroll_runs`: `import_mappings`, `imports`, `runs`, `run_versions`, `run_documents`, `run_employees`, `run_rubric_lines`, and the trigger functions (A3-M2).
+  3. `create_payroll_guides_allocations`: `guides`, `guide_titles`, `guide_lines`, `allocations`, `allocation_shares` (+ A3-M3), `provision_openings`.
+  
+  Down migrations drop in reverse order and raise while any `run_versions` row exists (as `allow_payables_without_payee.down.sql`).
+- **`staff` (P8):** one pair stamped after #74's `20261105120000_add_employee_salaries`. It adds `ADD COLUMN cost_center_id UUID` and the plain index `employees_cost_center_idx (company_id, cost_center_id) WHERE cost_center_id IS NOT NULL`. There is no FK, and `PartnerPurged` keeps the column (an id).
+- **`finance` (P5):** one pair stamped after #74's `20261105120000_add_employee_payment_origin` and ADR 0016 S1's `add_documents`. It is the DBA's SQL: `DROP CONSTRAINT employee_payments_origin_kind_check` (no `IF EXISTS`), then `ADD ... CHECK (origin IN ('manual','scheduled_salary','payroll_adjustment'))`. The down migration refuses while a `payroll_adjustment` row exists. No other finance schema change.
+- **Production-data doc (I1):** P1 adds a section to `backend/docs/production-data.md` covering the payroll guard triggers, the company-scoped purge setting, and the rule that fixing data under the guard is a reviewed migration that sets `payroll.purging_company` (for DELETE only), never `DISABLE TRIGGER`.
+
+### A3-M1: company-scoped composite FKs
+
+- **Every parent** gets `CONSTRAINT <table>_company_id_id_key UNIQUE (company_id, id)`. The parents are `documents`, `charge_profiles`, `rubrics`, `cost_centers`, `revenue_codes`, `import_mappings`, `imports`, `runs`, `run_versions`, `run_employees`, `guides`, `allocations`.
+- **Every in-schema reference** becomes `(company_id, <x>_id) REFERENCES payroll.<parent> (company_id, id)`, which follows the house precedent `party.partner_phones`. The references are:
+
+| Child | Columns → parent |
+|---|---|
+| `charge_profile_third_parties` | `(company_id, profile_id)` → `charge_profiles` |
+| `imports` | `(company_id, file_id)` → `documents`; `(company_id, mapping_id)` → `import_mappings` |
+| `run_versions` | `(company_id, run_id)` → `runs`; `(company_id, import_id)` → `imports` |
+| `run_documents` | `(company_id, run_id)` → `runs`; `(company_id, document_id)` → `documents` |
+| `run_employees` | `(company_id, run_version_id)` → `run_versions` |
+| `run_rubric_lines` | `(company_id, run_employee_id)` → `run_employees`; `(company_id, rubric_id)` → `rubrics` |
+| `guide_titles` | `(company_id, guide_id)` → `guides` |
+| `guide_lines` | `(company_id, guide_id)` → `guides`; `(company_id, revenue_code_id)` → `revenue_codes` |
+| `allocation_shares` | `(company_id, allocation_id)` → `allocations`; `(company_id, cost_center_id)` → `cost_centers` |
+| `provision_openings` | `(company_id, document_id)` → `documents` |
+
+- Nullable references (`import_id`, `mapping_id`, `document_id`) work under MATCH SIMPLE.
+- The single-column FKs of the earlier DDL are removed. The child-side indexes lead with `company_id` (A3-L4).
+- References to other modules (`employee_id`, `partner_id`, `title_id`, `field_id`) stay UUIDs without FK, filtered by `company_id` in every use case.
+
+### A3-M2: the guard triggers (replaces `payroll.forbid_change()` and `SET LOCAL payroll.purging` of Decision 4 and Decision 12)
+
+```sql
+CREATE FUNCTION payroll.forbid_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE'
+     AND OLD.company_id::text = coalesce(current_setting('payroll.purging_company', true), '') THEN
+    RETURN OLD;                                   -- only the company purge, only that company's rows
+  END IF;
+  RAISE EXCEPTION 'payroll.%: % of recorded payroll facts is not allowed', TG_TABLE_NAME, TG_OP
+    USING ERRCODE = 'restrict_violation';
+END $$;
+
+CREATE FUNCTION payroll.forbid_truncate() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'payroll.%: TRUNCATE is not allowed', TG_TABLE_NAME USING ERRCODE = 'restrict_violation';
+END $$;
+
+CREATE FUNCTION payroll.allow_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN                                             -- UPDATE may change only the columns named in TG_ARGV
+  IF (to_jsonb(NEW) - TG_ARGV) IS DISTINCT FROM (to_jsonb(OLD) - TG_ARGV) THEN
+    RAISE EXCEPTION 'payroll.%: only % may change', TG_TABLE_NAME, TG_ARGV USING ERRCODE = 'restrict_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+```
+
+| Table | BEFORE UPDATE (FOR EACH ROW) | BEFORE DELETE (FOR EACH ROW) | BEFORE TRUNCATE (FOR EACH STATEMENT) |
+|---|---|---|---|
+| `runs`, `run_versions`, `run_employees`, `run_rubric_lines`, `charge_profile_third_parties`, `allocation_shares`, `imports` | `forbid_change` | `forbid_change` | `forbid_truncate` |
+| `charge_profiles` | `allow_only('pending_confirmation','confirmed_at','confirmed_by','superseded_at','superseded_by')` | `forbid_change` | `forbid_truncate` |
+| `allocations`, `provision_openings`, `guide_lines` | `allow_only('superseded_at')` | `forbid_change` | `forbid_truncate` |
+| `guides` | `allow_only('removed_at','removed_by','version')` | `forbid_change` | `forbid_truncate` |
+| `guide_titles` | `allow_only('unlinked_at','unlinked_by')` | `forbid_change` | `forbid_truncate` |
+| `run_documents` | `allow_only('detached_at','detached_by')` | `forbid_change` | `forbid_truncate` |
+| `documents` | `allow_only('purged_at')` | `forbid_change` | `forbid_truncate` |
+| `rubrics`, `cost_centers`, `revenue_codes`, `import_mappings` (mutable reference data) | none | `forbid_change` (soft delete only) | `forbid_truncate` |
+
+- **UPDATE is never bypassed.** No path needs it: the partner purge writes nothing (A3-M4), and retention touches only `documents.purged_at`.
+- **Company purge** (`CompanyPurged` subscriber), in one transaction:
+  1. `delete_prefix("payroll/<company_id>/")` for the files, first, as finance's `company/purge.rs`.
+  2. `SELECT set_config('payroll.purging_company', $1::text, true)`. The `true` makes it transaction-local. Never `SET`/`SET LOCAL payroll.purging`.
+  3. Delete leaf-first, each `WHERE company_id = $1`, in this order:
+     1. `run_rubric_lines`
+     2. `run_employees`
+     3. `run_documents`
+     4. `run_versions`
+     5. `runs`
+     6. `imports`
+     7. `import_mappings`
+     8. `guide_lines`
+     9. `guide_titles`
+     10. `guides`
+     11. `revenue_codes`
+     12. `allocation_shares`
+     13. `allocations`
+     14. `provision_openings`
+     15. `cost_centers`
+     16. `rubrics`
+     17. `charge_profile_third_parties`
+     18. `charge_profiles`
+     19. `documents`
+  4. One `ActionPerformed` `payroll.company_purged` with counts.
+- **Repository tests** (M2):
+  - UPDATE, DELETE and TRUNCATE raise on each guarded table.
+  - `allow_only` refuses a rate change on a profile and accepts a confirmation.
+  - A purge of company A deletes A and cannot delete B (seed both).
+  - After the purge transaction commits, the same pooled connection cannot delete.
+- The guard protects against application bugs and is not a security boundary, because the application role owns the tables.
+
+### A3-M3: the sum to 100% (replaces "a DEFERRABLE constraint trigger" of Decision 8)
+
+```sql
+CREATE FUNCTION payroll.check_allocation_total(allocation UUID) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE total BIGINT;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM payroll.allocations WHERE id = allocation) THEN RETURN; END IF;  -- purged in this tx
+  SELECT coalesce(sum(share), 0) INTO total FROM payroll.allocation_shares WHERE allocation_id = allocation;
+  IF total <> 10000 THEN
+    RAISE EXCEPTION 'payroll.allocations: shares of % sum to %, not 10000', allocation, total
+      USING ERRCODE = 'check_violation';
+  END IF;
+END $$;
+CREATE FUNCTION payroll.allocations_total() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN PERFORM payroll.check_allocation_total(NEW.id); RETURN NULL; END $$;
+CREATE FUNCTION payroll.allocation_shares_total() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN PERFORM payroll.check_allocation_total(NEW.allocation_id); RETURN NULL; END $$;
+CREATE CONSTRAINT TRIGGER allocations_total AFTER INSERT ON payroll.allocations
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION payroll.allocations_total();
+CREATE CONSTRAINT TRIGGER allocation_shares_total AFTER INSERT ON payroll.allocation_shares
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION payroll.allocation_shares_total();
+```
+
+- Shares are immutable and are inserted only together with their allocation. The domain refuses an uneven split first. At commit, `check_violation` maps to 422 `allocation_sum`.
+- "Back to default" supersedes the month override, inserts nothing, and runs no check.
+- Tests: zero shares fails at commit, 60/30 fails, 60/40 passes.
+
+### A3-M4: partner purge (waits for the user's decision; the default is built)
+
+- **Rows:** `run_employees`, lines, bases and amounts are kept with `partner_id` after `PartnerPurged` (AC-36, LGPD art. 16 I, as staff and finance keep theirs). **Payroll has no `PartnerPurged` subscriber that writes**, and the name disappears with the partner. The reported `run_employees.job_title` is kept as part of the labor record. It is a fact on an append-only row, and clearing it would need the UPDATE bypass that A3-M2 refuses.
+- **Files (user decision, through the Maestro):**
+  - Default (a), recommended by the DBA: the accountant's PDF and the import files keep the person's name and CPF until their retention ends. The owner's partner-purge confirmation says so: "Os documentos da folha guardados pelo prazo legal mantêm o nome e o CPF até dd/mm/aaaa". That text is a `party` screen change, and the date comes from a new payroll public query `latest_retention_for_partner(company_id, partner_id)`.
+  - Option (b): delete every file of a run that names the person, which deletes the other employees' evidence too.
+  - Either way, no schema change.
+
+### A3-M5: cross-company compare (amends Decision 14 and A2's `/payroll/reports/compare`)
+
+1. **Check each company separately.** For each requested company id, `MembershipDirectory::allows(company_id, actor.user_id(), "payroll_summary:read")` (the owner passes). Never use `actor.has(...)` for the other company.
+2. **Query each company on its own.** The aggregate runs once per allowed company, with its own `company_id` bound, its own profile, its own guides through `FinanceDirectory(company_id)` and its own allocations. A request-built `company_id = ANY($ids)` is never used. The response never sums the two companies.
+3. **No existence oracle.** "Not a member", "removed company" and "missing permission" all answer the same side `{ "forbidden": true }`, with no name or kind.
+4. **The assistant.** When the caller is the assistant, `app`'s adapter adds an assistant-aware variant, `allows_for_assistant(company_id, user_id, connection, permission)`:
+   - the other company must have `assistant_enabled = true` (`find_assistant_companies`);
+   - the permission is narrowed by the connection's scope for that company (`READ_PERMISSIONS`/`NEVER_GRANTED`).
+   
+   Otherwise the answer is the same forbidden side.
+5. There are no per-employee rows, and each side uses the same derived queries as that company's own monthly report.
+6. The read is not audited, and logs carry company ids only.
+
+Tests in P6/S6, before merge (QA [Security] + QA [Backend]):
+- a member of both companies with the permission in both;
+- with the permission in one only;
+- not a member of the other company (same answer as missing permission);
+- the other company removed;
+- the assistant with the other company disabled;
+- the assistant in the `read` scope.
+
+### A3-M6: `guide_titles` can be unlinked (amends A1-3)
+
+```sql
+CREATE TABLE payroll.guide_titles (
+  company_id  UUID NOT NULL,
+  guide_id    UUID NOT NULL,
+  title_id    UUID NOT NULL,                       -- finance payable, no FK
+  role        TEXT NOT NULL CHECK (role IN ('personnel', 'funrural_production', 'funrural_withheld', 'other_tax')),
+  linked_by   UUID NOT NULL,
+  linked_at   TIMESTAMPTZ NOT NULL,
+  unlinked_at TIMESTAMPTZ,
+  unlinked_by UUID,
+  PRIMARY KEY (company_id, guide_id, title_id, linked_at),
+  FOREIGN KEY (company_id, guide_id) REFERENCES payroll.guides (company_id, id),
+  CONSTRAINT guide_titles_unlink_check CHECK ((unlinked_at IS NULL) = (unlinked_by IS NULL))
+);
+CREATE UNIQUE INDEX guide_titles_title_key ON payroll.guide_titles (company_id, title_id) WHERE unlinked_at IS NULL;
+```
+
+- Removing a guide unlinks all its live titles in the same transaction. A `PATCH` unlinks and inserts, and never deletes.
+- `guides` gains `version BIGINT NOT NULL CHECK (version > 0)`. A PATCH first runs `UPDATE payroll.guides SET version = version + 1 WHERE company_id = $1 AND id = $2 AND version = $3`, and 0 rows answers 409 `conflict` (L6). That serializes breakdown and title changes.
+
+### A3-M7: no circular FK between imports and run versions (amends A2)
+
+- `imports.run_version_id` is dropped, and so is the stored `recorded` status. `imports.status IN ('validated', 'failed')`, written once.
+- `CREATE UNIQUE INDEX run_versions_import_key ON payroll.run_versions (company_id, import_id) WHERE import_id IS NOT NULL`.
+- "Recorded" and the import's run version are derived (`EXISTS (SELECT 1 FROM payroll.run_versions v WHERE v.company_id = i.company_id AND v.import_id = i.id)`). Expiry is derived from `validated_at + interval '24 hours'`, and 410 `import_expired` is computed.
+- Commit idempotency: a second or concurrent commit hits `run_versions_import_key`, and the use case returns the existing version (200, same body).
+
+### A3-M8: the run's PDF is a satellite (replaces `run_versions.document_id`)
+
+```sql
+CREATE TABLE payroll.run_documents (
+  id          UUID PRIMARY KEY,
+  company_id  UUID NOT NULL,
+  run_id      UUID NOT NULL,
+  document_id UUID NOT NULL,
+  attached_by UUID NOT NULL,
+  attached_at TIMESTAMPTZ NOT NULL,
+  detached_at TIMESTAMPTZ,
+  detached_by UUID,
+  FOREIGN KEY (company_id, run_id) REFERENCES payroll.runs (company_id, id),
+  FOREIGN KEY (company_id, document_id) REFERENCES payroll.documents (company_id, id),
+  CONSTRAINT run_documents_detach_check CHECK ((detached_at IS NULL) = (detached_by IS NULL))
+);
+CREATE UNIQUE INDEX run_documents_document_key ON payroll.run_documents (company_id, document_id);
+CREATE INDEX run_documents_run_idx ON payroll.run_documents (company_id, run_id) WHERE detached_at IS NULL;
+```
+
+- The PDF belongs to the run (the same document across corrections), and attaching it later is the normal flow: `POST /payroll/runs/{id}/documents` (`payroll:create`). `DELETE /payroll/runs/{id}/documents/{document_id}` detaches (`payroll:update`), and the file stays until retention.
+- Audit: `payroll.run.document_attach`/`_detach`.
+- A document is attached at most once. Several PDFs per run are allowed (for example a re-sent report).
+
+### A3-NA: net adjustments (amends A2's `/employee-payments/net-adjustments`)
+
+- (a) **Lock order.** Before any check, finance locks the affected `employee_payments` rows `FOR UPDATE` in ascending `id` order (and then their titles, in the same order), so two concurrent bulks can't deadlock. `payment_changed` is decided from the locked rows.
+- (b) **Net ≤ 0** refuses that item with 422 `invalid` on `items[i]` ("O líquido do contador é zero ou negativo; não há conta a lançar."), because `employee_payments.amount > 0`. The whole request is refused, since it is atomic. The preview marks such rows `blocked_reason: net_not_positive`.
+- `FinanceDirectory` parameters are **partner ids** (`employee_payments.employee_id` is the partner, L8). The adapter never passes the staff record id.
+- QA [Backend] test: two employees of one run, both without a payment, both launched in one request (the H1 regression).
+
+### A3-L: low findings and rulings
+
+- **L1:** `documents.retain_until` becomes `GENERATED ALWAYS AS (coalesce(document_date, (uploaded_at AT TIME ZONE 'America/Sao_Paulo')::date) + interval '5 years') STORED`, plus the index `documents_retention_idx (company_id, retain_until) WHERE purged_at IS NULL` for the daily job. The DBA checks whether the expression is accepted as immutable at the migration. If not, the expression moves into the job's query.
+- **L2:** `imports.errors` becomes `problems JSONB` (`[{row, column, code, severity: 'error'|'warning', message}]`, with no names and CPFs masked, I4), with `CHECK (status <> 'failed' OR problems IS NOT NULL)`.
+- **L3:** query rules, binding on P4/P6:
+  - The current version is `DISTINCT ON (company_id, run_id) … ORDER BY company_id, run_id, number DESC`.
+  - Every window (`valid_to`, `provision_bases`) is `PARTITION BY company_id, …`.
+  - No BIGINT products in SQL: charges, RAT×FAP and prorations are computed in Rust `i128` (or `numeric`). Truncation is integer division on non-negative values, and half-up is `(x + d/2) / d`.
+  - The remainder of every proration goes to the last row in a fixed order (`employee_id`, `cost_center_id`, field-month). A zero denominator gives 0.
+  - Divergence is strictly `> 100` cents. Totals vs reported are exact.
+  - `provision_bases` aggregates per `(company_id, employee_id, competence)` over the current non-void `monthly` versions, then applies `sum(...) OVER w`, `count(*) OVER w` with `RANGE BETWEEN INTERVAL '11 months' PRECEDING AND CURRENT ROW`, and the average rounds as `(2·Σ + n) / (2·n)`.
+- **L4:** indexes:
+  - `guides (company_id, competence) WHERE removed_at IS NULL`
+  - `guide_lines (company_id, guide_id) WHERE superseded_at IS NULL` (replaces `guide_lines_guide_idx`)
+  - `run_employees (company_id, partner_id)`
+  - `run_versions_import_key` (A3-M7)
+  - child-side FK indexes led by `company_id`: `imports (company_id, file_id)`, `run_rubric_lines (company_id, rubric_id)`, `run_rubric_lines (company_id, run_employee_id)`, `run_employees (company_id, run_version_id)`, `guide_lines (company_id, revenue_code_id)`, `allocation_shares (company_id, cost_center_id)`, `provision_openings (company_id, document_id)`, and `run_documents` as above.
+- **L5:** bounds:
+  - Every money column `CHECK (… <= 10000000000000)`. `reported_earnings`/`_deductions >= 0`.
+  - `fap_factor BETWEEN 5000 AND 20000`.
+  - `runs.label`: `CHECK (label IS NULL OR btrim(label) <> '')`, and `UNIQUE NULLS NOT DISTINCT (company_id, competence, run_type, label)` replaces the `coalesce` expression index.
+  - `guide_lines`: `UNIQUE (company_id, guide_id, revenue_code_id) WHERE superseded_at IS NULL`. A DARF lists each code once with its total, and the October DARF is checked when the PO brings its composition.
+  - `cost_centers`: `CHECK (name_key <> '' AND name_key = lower(name_key))`.
+  - **The Funrural question, answered by the Architect:**
+    - Yes. A rural individual employer who contributes on revenue (Lei 8.212/1991 art. 25, with Lei 10.256/2001) replaces **both** the employer 20% (art. 22 I) **and** the GILRAT/RAT (art. 22 II) with the contribution on the sale of production (1,2% + 0,1% GILRAT, plus SENAR 0,2%). On payroll, only terceiros (salário-educação 2,5% + INCRA 0,2%, FPAS 604) and FGTS remain.
+    - Since Lei 13.606/2018 the producer may opt yearly for payroll instead. That year's profile then has `inss_substitution = NULL` with 20% and RAT×FAP, as a new vigência from January.
+    - The CHECK becomes `CONSTRAINT charge_profiles_substitution_check CHECK (inss_substitution IS NULL OR (employer_inss_rate = 0 AND rat_rate = 0))`. FAP is irrelevant then (any value in range; the seed keeps 10000).
+- **L6:** concurrency:
+  - Supersession is `UPDATE … SET superseded_at = now() WHERE company_id = $1 AND id = $old AND superseded_at IS NULL`, then the INSERT, in one transaction. 0 rows answers 409, and the partial unique indexes stop a second writer.
+  - A new vigência reads the latest profile row `FOR UPDATE` before checking that it starts later.
+  - Run versions carry the client's base `number`. A unique violation on `(run_id, number)` answers 409 `run_changed`.
+  - "Rubric used" and "cost center in use" are domain checks. A staff `cost_center_id` that is unknown or removed falls to case 4 ("pendente"), never an error.
+- **L7:** `payroll.rubric.update` records `management_category` and `in_provision_average` in before/after.
+- **L8:** guide titles are read in one batched call, `FinanceDirectory::titles_by_ids(company_id, &[ids])`, with partner ids as above.
+- **L9 (replaces Decision 10's port):**
+  - `payroll` exposes `field_labor_costs(company_id, field_ids, from, to) -> [(field_id, month, amount, pending)]`.
+  - `farming` maps each field-month to its plantings, applies U-9's rule (the safra covering the month, an equal split between overlapping safras, the remainder to the last planting by id), and produces `labor_total` and `labor_pending`.
+  - `FarmingDirectory` in payroll then only lists fields. There is no call cycle and no farming migration.
+- **L10:** the `folha/` export is the DBA's list:
+  - `perfis_encargos.csv` (+ `_terceiros`), `rubricas.csv` (active, in_provision_average), `centros_custo.csv` (kind, field_id, system), `codigos_receita.csv`
+  - `folhas.csv`, `folha_versoes.csv`, `folha_funcionarios.csv`, `folha_rubricas.csv`
+  - `guias_folha.csv`, `guias_folha_titulos.csv`, `guias_folha_linhas.csv`
+  - `rateios.csv` (+ `_percentuais`), `provisoes_saldo_inicial.csv`
+  - `importacoes_folha.csv` (mapping_snapshot, problems), `mapeamentos_importacao.csv`
+  - `folha_documentos.csv` (metadata, retain_until, purged_at, the runs it is attached to)
+  - `folha/arquivos/<aaaa-mm>/<tipo>[-<label>]-<file id>.pdf` for files not yet purged
+  
+  Only facts go in, never derived figures. Also add rows to `crates/data_export/docs/contents-and-format.md` and `LEIA-ME.txt`.
+
+### A3-S: seeds are lazy and idempotent (replaces the migration seeds of Decision 2, Decision 3, A1-8 and A1-3)
+
+- No migration seed and no subscriber: a migration can't read `party.companies` across schemas, and no `CompanyCreated` event exists.
+- On a company's first payroll read or write, `EnsurePayrollDefaults` runs as `System`, with the company kind from `CompanyDirectory`. In one transaction it inserts:
+  - the profile by kind, `ON CONFLICT (company_id, valid_from) WHERE superseded_at IS NULL DO NOTHING`;
+  - for a farm, the October rubrics, `ON CONFLICT (company_id, code) WHERE deleted_at IS NULL DO NOTHING`;
+  - Administrativo, `ON CONFLICT (company_id, system_key) WHERE system_key IS NOT NULL DO NOTHING`.
+  
+  This is finance's system-category pattern. One audit record `payroll.defaults.seed` is written only when rows were inserted.
+- **Revenue codes are seeded empty.** They come from the composition of the accountant's real October/2026 DARF and FGTS Digital guide, which the PO brings. The codes differ by FPAS and employer type, so none is taken from memory. Until then, "Registrar guia" offers "Cadastrar código", and a guide without a breakdown works by deduction ("guia sem discriminação").
+
+### A3-R: rates and name key (confirmed)
+
+- Rates are `INT` hundredths of a percent and the FAP is ten-thousandths. Both are enough for every rate in scope (DBA ruling).
+- `cost_centers.name_key` stays a stored column written only by `CostCenterName::key`, since `unaccent()` isn't IMMUTABLE. The importer matches by the same function. A change of the normalization is a backfill migration, noted in the function's doc.
+
+### Effects
+
+- **Slices:** P1 includes A3-0, A3-M1, A3-M2, A3-S and the production-data section. P2 includes A3-M3, M7 and M8. P4 includes A3-M6, L3 and L8. P5 includes A3-NA. P6 includes A3-M5, L9 and L10.
+- **The fixture tests** add the M2, M3, M5, M7 and NA tests above.
+- **R-11 (new):** these are the codebase's first triggers. An operator who uses `DISABLE TRIGGER` bypasses the history guard, which is mitigated by the production-data doc and review.
