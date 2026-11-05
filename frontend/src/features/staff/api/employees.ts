@@ -13,25 +13,28 @@ import { partnerKeys, partnerQueryOptions, type Partner, type PartnerType } from
 
 import { employeeKeys, memberKeys, staffKeys, type EmployeeListParams } from "./keys";
 
-export type Employee = components["schemas"]["EmployeeData"];
-export type EmployeePage = components["schemas"]["EmployeeListBody"];
-export type EmploymentKind = components["schemas"]["EmploymentKindData"];
-export type RegisterEmployeeBody = components["schemas"]["RegisterEmployeeBody"];
-export type UpdateEmployeeBody = components["schemas"]["UpdateEmployeeBody"];
+import type { Employee, EmployeeWithLaunches, EmploymentKind, SalaryBodyFields } from "./salary-types";
+
+export type { Employee, EmployeeWithLaunches, EmploymentKind };
+export type EmployeePage = Omit<components["schemas"]["EmployeeListBody"], "data"> & { data: Employee[] };
+// The salary fields and `contractor` are not in schema.ts yet (see salary-types.ts).
+export type RegisterEmployeeBody = Omit<components["schemas"]["RegisterEmployeeBody"], "kind"> &
+  SalaryBodyFields & { kind?: EmploymentKind | null };
+export type UpdateEmployeeBody = components["schemas"]["UpdateEmployeeBody"] & SalaryBodyFields;
 export type Member = components["schemas"]["MemberDetailsData"];
 
 export const EMPLOYEES_PAGE_SIZE = 100;
 
 export async function fetchEmployees(params: EmployeeListParams, signal?: AbortSignal): Promise<EmployeePage> {
-  return dataOf(await api.GET("/employees", { params: { query: params }, signal }));
+  return dataOf(await api.GET("/employees", { params: { query: params as never }, signal })) as EmployeePage;
 }
 
 export async function fetchEmployee(id: string, signal?: AbortSignal): Promise<Employee> {
-  return dataOf(await api.GET("/employees/{id}", { params: { path: { id } }, signal })).data;
+  return dataOf(await api.GET("/employees/{id}", { params: { path: { id } }, signal })).data as Employee;
 }
 
 export async function fetchOwnEmployee(signal?: AbortSignal): Promise<Employee> {
-  return dataOf(await api.GET("/employees/me", { signal })).data;
+  return dataOf(await api.GET("/employees/me", { signal })).data as Employee;
 }
 
 export function employeeQueryOptions(id: string) {
@@ -73,14 +76,15 @@ function useStaffMutation<TVariables, TResult>(mutationFn: (variables: TVariable
 
 export function useRegisterEmployee() {
   return useStaffMutation(
-    async (body: RegisterEmployeeBody) => dataOf(await api.POST("/employees", { body })).data,
+    async (body: RegisterEmployeeBody) =>
+      dataOf(await api.POST("/employees", { body: body as never })).data as EmployeeWithLaunches,
   );
 }
 
 export function useUpdateEmployee(id: string) {
   return useStaffMutation(
     async (body: UpdateEmployeeBody) =>
-      dataOf(await api.PATCH("/employees/{id}", { params: { path: { id } }, body })).data,
+      dataOf(await api.PATCH("/employees/{id}", { params: { path: { id } }, body: body as never })).data as EmployeeWithLaunches,
   );
 }
 

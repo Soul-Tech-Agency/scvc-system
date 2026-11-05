@@ -1,0 +1,52 @@
+import { createOpenApiHttp } from "openapi-msw";
+
+import { server } from "@/test/msw/server";
+import { API_URL } from "@/test/msw/http";
+
+import type { SalaryLaunch, SalaryPaths, SalaryPreviewMonth } from "../api/salary-types";
+
+// TODO: use the shared `http` from "@/test/msw/http" after S4 (schema.ts will carry these paths).
+export const salaryHttp = createOpenApiHttp<SalaryPaths>({ baseUrl: API_URL });
+
+export const SALARY_CATEGORY = "01960000-0000-7000-8000-00000000ca01";
+
+export function aLaunch(overrides: Partial<SalaryLaunch> = {}): SalaryLaunch {
+  return {
+    id: "launch-1",
+    due_month: "2026-10",
+    reference_month: "2026-09",
+    amount: 250000,
+    due_on: "2026-10-07",
+    status: "launched",
+    failure_code: null,
+    failure_message: null,
+    cancel_reason: null,
+    employee_payment_id: "payment-1",
+    payment_status: "registered",
+    title_id: "title-1",
+    title_status: "open",
+    open_amount: 250000,
+    title_next_due_on: "2026-10-07",
+    title_overdue: false,
+    created_at: "2026-10-01T03:05:00Z",
+    ...overrides,
+  };
+}
+
+export function serveSalaryLaunches(launches: SalaryLaunch[]) {
+  server.use(
+    salaryHttp.get("/employees/{id}/salary-launches", ({ response }) =>
+      response(200).json({ data: launches, meta: { page: 1, per_page: 12, total: launches.length } }),
+    ),
+  );
+}
+
+export function serveSalaryPreview(months: SalaryPreviewMonth[], queries: URLSearchParams[] = []) {
+  server.use(
+    salaryHttp.get("/employees/salary-preview", ({ request, response }) => {
+      queries.push(new URL(request.url).searchParams);
+      return response(200).json({ data: { today: "2026-10-16", months } });
+    }),
+  );
+  return queries;
+}

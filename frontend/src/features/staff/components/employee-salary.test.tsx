@@ -1,0 +1,226 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { seriousAxeViolations } from "@/test/axe";
+import { aPartner } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation, router } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
+
+import { anEmployee } from "../test/factories";
+import { jsonOf, renderPage, serveEmployee } from "../test/helpers";
+import { SALARY_CATEGORY, aLaunch, serveSalaryLaunches, serveSalaryPreview } from "../test/salary-helpers";
+import { EmployeeCreatePage, EmployeeEditPage } from "./employee-form";
+import { EmployeePage } from "./employee-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 60_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+function serveCategories() {
+  server.use(
+    http.get("/categories", ({ response }) =>
+      response(200).json({
+        data: [{ id: SALARY_CATEGORY, name: "Salários", kind: "expense", system_key: null, created_at: "2026-10-01T12:00:00Z", deleted_at: null }],
+        meta: { page: 1, per_page: 100, total: 1 },
+      }),
+    ),
+  );
+}
+
+function serveRegister(bodies: Record<string, unknown>[]) {
+  server.use(
+    http.get("/employees", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } })),
+    http.get("/partners", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 5, total: 0 } })),
+    http.post("/partners", ({ response }) =>
+      response(201).json({ data: aPartner({ id: "new-partner", name: "Marcos Consultoria", types: ["employee"] }) }),
+    ),
+    http.post("/employees", async ({ request, response }) => {
+      bodies.push(await jsonOf(request));
+      return response(201).json({ data: anEmployee({ id: "new-employee", kind: "registered" }) });
+    }),
+  );
+}
+
+beforeEach(() => {
+  resetNavigation();
+  sessionStorage.clear();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-16T15:00:00Z"));
+  serveCategories();
+});
+afterEach(() => vi.useRealTimers());
+
+describe("EmployeeCreatePage, salary", () => {
+  it("registers a PJ with the pay day, shows the first due dates, and keeps the salary out of the draft", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    serveRegister(bodies);
+    const queries = serveSalaryPreview([
+      { reference_month: "2026-09", due_on: "2026-10-10", overdue: true },
+      { reference_month: "2026-10", due_on: "2026-11-10", overdue: false },
+    ]);
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText("CPF ou CNPJ"), "11.222.333/0001-81");
+    await user.type(screen.getByLabelText("Nome"), "Marcos Consultoria");
+    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.click(await screen.findByRole("radio", { name: /PJ/ }));
+    expect((await screen.findAllByText(/Etapa 2 de 3/)).length).toBeGreaterThan(0);
+    await user.type(screen.getByLabelText("Função"), "Manutenção");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+
+    await user.type(await screen.findByLabelText("Salário mensal"), "400000");
+    await user.click(screen.getByRole("combobox", { name: /Dia do pagamento/ }));
+    await user.click(await screen.findByRole("option", { name: "10" }));
+    await user.click(screen.getByRole("combobox", { name: /Categoria do salário/ }));
+    await user.click(await screen.findByRole("option", { name: "Salários" }));
+
+    expect(await screen.findByText("Vencimentos: 10/10/2026 e 10/11/2026.")).toBeInTheDocument();
+    expect(screen.getByText(/O vencimento de 10\/2026 já passou. O salário de 09\/2026 entra como vencido/)).toBeInTheDocument();
+    expect(screen.getByText(/o salário de 09\/2026 e o de 10\/2026 entram em Contas a pagar/)).toBeInTheDocument();
+    expect(screen.getByText(/entram em Contas a pagar/)).toBeInTheDocument();
+    expect(queries.at(-1)?.get("kind")).toBe("contractor");
+    expect(queries.at(-1)?.get("pay_day")).toBe("10");
+    expect(JSON.stringify(Object.values(sessionStorage))).not.toContain("400000");
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios/new-employee"));
+    expect(bodies[0]).toMatchObject({ kind: "contractor", salary: 400000, pay_day: 10, salary_category_id: SALARY_CATEGORY });
+  });
+
+  it("asks for the salary fields in step 3", async () => {
+    serveRegister([]);
+    serveSalaryPreview([]);
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
+    await user.type(screen.getByLabelText("Nome"), "José");
+    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Função"), "Operador");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByText("Vencimento: 5º dia útil de cada mês")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+    expect(await screen.findByText("Informe o salário.")).toBeInTheDocument();
+    expect(screen.getByText("Escolha a categoria.")).toBeInTheDocument();
+  });
+
+  it("offers only Diarista without employee_payment:read", async () => {
+    serveRegister([]);
+    renderPage(<EmployeeCreatePage />, { membership: restrictedTo("employee:create", "partner:read") });
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
+    await user.type(screen.getByLabelText("Nome"), "José");
+    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByRole("radio", { name: "Diarista" })).toBeChecked();
+    expect(screen.queryByRole("radio", { name: "Registrado" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /PJ/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Para cadastrar um funcionário Registrado ou PJ, peça a quem tem acesso aos salários.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cadastrar funcionário" })).toBeInTheDocument();
+  });
+});
+
+describe("EmployeeEditPage, salary", () => {
+  it("tells an employee without salary to inform it, and saves empty as before", async () => {
+    serveEmployee(anEmployee({ salary: null }));
+    const patches: Record<string, unknown>[] = [];
+    server.use(
+      http.patch("/employees/{id}", async ({ request, response }) => {
+        patches.push(await jsonOf(request));
+        return response(200).json({ data: anEmployee() });
+      }),
+    );
+    renderPage(<EmployeeEditPage id={anEmployee().id} />);
+    const user = userEvent.setup();
+    expect(await screen.findByText(/Este funcionário ainda não tem salário/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Observações/), "x");
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).not.toHaveProperty("salary");
+  });
+
+  it("requires the whole group once one field is filled and reports the launched months", async () => {
+    serveEmployee(anEmployee({ salary: null }));
+    const patches: Record<string, unknown>[] = [];
+    server.use(
+      http.patch("/employees/{id}", async ({ request, response }) => {
+        patches.push(await jsonOf(request));
+        return response(200).json({
+          data: { ...anEmployee(), launched_months: [{ reference_month: "2026-09", due_on: "2026-10-07", status: "pending" }, { reference_month: "2026-10", due_on: "2026-11-05", status: "pending" }] },
+        } as never);
+      }),
+    );
+    vi.spyOn(notify, "success");
+    renderPage(<EmployeeEditPage id={anEmployee().id} />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText("Escolha a categoria.")).toBeInTheDocument();
+    await user.click(screen.getByRole("combobox", { name: /Categoria do salário/ }));
+    await user.click(await screen.findByRole("option", { name: "Salários" }));
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ salary: 250000, salary_category_id: SALARY_CATEGORY, version: 3 });
+    expect(notify.success).toHaveBeenCalledWith("Alterações salvas. Salário de 09/2026 e 10/2026 lançado.");
+  });
+
+  it("does not draw the salary section without employee_payment:read", async () => {
+    serveEmployee(anEmployee({ salary: null }));
+    renderPage(<EmployeeEditPage id={anEmployee().id} />, { membership: restrictedTo("employee:update", "employee:read") });
+    expect(await screen.findByLabelText(/Observações/)).toBeInTheDocument();
+    expect(screen.queryByText("Salário")).not.toBeInTheDocument();
+    expect(screen.queryByText(/ainda não tem salário/)).not.toBeInTheDocument();
+  });
+});
+
+describe("EmployeePage, Salário lançado", () => {
+  it("lists the launched months with their situation and an overdue summary", async () => {
+    serveEmployee(anEmployee({ salary: 250000, salary_due_rule: "fifth_business_day", salary_category_name: "Salários" }));
+    serveSalaryLaunches([
+      aLaunch({ id: "l3", due_month: "2026-11", reference_month: "2026-10", due_on: "2026-11-07", title_next_due_on: "2026-11-07", title_id: "t3" }),
+      aLaunch({ id: "l2", title_overdue: true, title_id: "t2" }),
+      aLaunch({ id: "l1", due_month: "2026-09", reference_month: "2026-08", due_on: "2026-09-07", title_status: "settled", open_amount: 0, title_id: "t1" }),
+      aLaunch({ id: "l0", due_month: "2026-12", reference_month: "2026-11", status: "canceled", cancel_reason: "terminated", title_id: null, employee_payment_id: null }),
+    ]);
+    renderPage(<EmployeePage id={anEmployee().id} />);
+
+    const heading = await screen.findByRole("heading", { name: "Salário lançado" });
+    expect(heading).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Salário lançado de José da Silva" });
+    expect(within(table).getByText("Vencida")).toBeInTheDocument();
+    expect(within(table).getByText("Paga")).toBeInTheDocument();
+    expect(within(table).getByText("Em aberto")).toBeInTheDocument();
+    expect(within(table).getByText("Cancelada: funcionário desligado")).toBeInTheDocument();
+    expect(within(table).getAllByText("Lançado automaticamente")).toHaveLength(4);
+    expect(screen.getByText("Salário 09/2026 vencido há 9 dias.")).toBeInTheDocument();
+    expect(within(table).getByRole("link", { name: "Ver a conta do salário 09/2026" })).toHaveAttribute("href", "/financeiro/contas-a-pagar/t2");
+    expect(screen.getByRole("link", { name: "Ver pagamentos" })).toBeInTheDocument();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("invites to inform the salary when none is set, and hides the section without employee_payment:read", async () => {
+    serveEmployee(anEmployee({ salary: null }));
+    serveSalaryLaunches([]);
+    const { unmount } = renderPage(<EmployeePage id={anEmployee().id} />);
+    expect(await screen.findByRole("link", { name: "Informar o salário" })).toHaveAttribute("href", "/funcionarios/01960000-0000-7000-8000-000000005e01/editar");
+    unmount();
+    renderPage(<EmployeePage id={anEmployee().id} />, { membership: restrictedTo("employee:read", "employee:update") });
+    expect(await screen.findByRole("heading", { level: 1, name: "José da Silva" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Salário lançado" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer the section to a Diarista", async () => {
+    serveEmployee(anEmployee({ kind: "day_laborer" }));
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "José da Silva" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Salário lançado" })).not.toBeInTheDocument();
+  });
+});

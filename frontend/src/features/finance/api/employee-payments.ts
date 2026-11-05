@@ -22,8 +22,10 @@ import {
   type EmployeePaymentSummaryParams,
 } from "./keys";
 
-export type EmployeePayment = components["schemas"]["EmployeePaymentData"];
-export type EmployeePaymentPage = components["schemas"]["EmployeePaymentListBody"];
+export type PaymentOrigin = "manual" | "scheduled_salary";
+// `origin` is not in schema.ts yet (ADR 0015); replace with the generated type after S4.
+export type EmployeePayment = components["schemas"]["EmployeePaymentData"] & { origin?: PaymentOrigin };
+export type EmployeePaymentPage = Omit<components["schemas"]["EmployeePaymentListBody"], "data"> & { data: EmployeePayment[] };
 export type EmployeeMonth = components["schemas"]["EmployeeMonthData"];
 export type RegisterEmployeePaymentBody = components["schemas"]["RegisterEmployeePaymentBody"];
 export type EmploymentKind = components["schemas"]["EmploymentKindData"];
@@ -32,7 +34,7 @@ export async function fetchEmployeePayments(
   params: EmployeePaymentListParams,
   signal?: AbortSignal,
 ): Promise<EmployeePaymentPage> {
-  return dataOf(await api.GET("/employee-payments", { params: { query: params }, signal }));
+  return dataOf(await api.GET("/employee-payments", { params: { query: params as never }, signal })) as EmployeePaymentPage;
 }
 
 export async function fetchEmployeePayment(id: string, signal?: AbortSignal): Promise<EmployeePayment> {
@@ -95,6 +97,29 @@ export function useEmploymentKind(partnerId: string | null, { enabled }: { enabl
     queryFn: ({ signal }) => fetchEmploymentKind(partnerId ?? "", signal),
     enabled: enabled && partnerId !== null,
     retry: false,
+  });
+}
+
+/** AC-14: true when the system already launched a salary for this employee and month. */
+export function useScheduledSalaryLaunched(employeeId: string | null, month: string | null) {
+  const params: EmployeePaymentListParams | null =
+    employeeId && month && /^\d{4}-\d{2}$/.test(month)
+      ? {
+          employee_id: employeeId,
+          kind: "salary",
+          status: "registered",
+          from_month: month,
+          to_month: month,
+          origin: "scheduled_salary",
+          per_page: 1,
+        }
+      : null;
+  return useQuery({
+    queryKey: employeePaymentKeys.list(params ?? {}),
+    queryFn: ({ signal }) => fetchEmployeePayments(params ?? {}, signal),
+    enabled: params !== null,
+    retry: false,
+    select: (page) => page.data.length > 0,
   });
 }
 

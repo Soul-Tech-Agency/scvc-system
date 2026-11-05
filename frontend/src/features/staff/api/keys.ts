@@ -1,6 +1,10 @@
 import type { operations } from "@/lib/api/schema";
 
-export type EmployeeListParams = NonNullable<operations["staff_employee_list"]["parameters"]["query"]>;
+import type { EmploymentKind } from "./salary-types";
+
+type ApiEmployeeListParams = NonNullable<operations["staff_employee_list"]["parameters"]["query"]>;
+// `kind` also accepts `contractor` (PJ) before schema.ts knows it (see salary-types.ts).
+export type EmployeeListParams = Omit<ApiEmployeeListParams, "kind"> & { kind?: EmploymentKind };
 
 const ROOT = ["staff"] as const;
 
@@ -25,6 +29,13 @@ export const timeKeys = {
   day: (date: string) => [...timeKeys.all, "day", date] as const,
   punches: (employeeId: string, date: string) => [...timeKeys.all, "punches", employeeId, date] as const,
   ownPunches: (companyId: string, date: string) => [...timeKeys.all, "punches", "own", companyId, date] as const,
+};
+
+export const salaryKeys = {
+  all: [...ROOT, "salary"] as const,
+  preview: (params: unknown) => [...salaryKeys.all, "preview", params] as const,
+  launches: (employeeId: string) => [...salaryKeys.all, "launches", employeeId] as const,
+  categories: () => [...salaryKeys.all, "categories"] as const,
 };
 
 export const memberKeys = {

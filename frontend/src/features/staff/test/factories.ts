@@ -1,5 +1,7 @@
 import type { components } from "@/lib/api/schema";
 
+import type { EmployeeSalaryFields } from "../api/salary-types";
+
 type S = components["schemas"];
 
 export const EMPLOYEE_ID = "01960000-0000-7000-8000-000000005e01";
@@ -7,7 +9,9 @@ export const PARTNER_ID = "01960000-0000-7000-8000-000000005p01";
 export const USER_ID = "01960000-0000-7000-8000-000000005u01";
 export const MANAGER_ID = "01960000-0000-7000-8000-000000005m01";
 
-export function anEmployee(overrides: Partial<S["EmployeeData"]> = {}): S["EmployeeData"] {
+export function anEmployee(
+  overrides: Partial<S["EmployeeData"]> & EmployeeSalaryFields = {},
+): S["EmployeeData"] & EmployeeSalaryFields {
   return {
     id: EMPLOYEE_ID,
     partner_id: PARTNER_ID,

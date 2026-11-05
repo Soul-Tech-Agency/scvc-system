@@ -4,8 +4,15 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
-import { useForm, useWatch, type ControllerRenderProps, type FieldValues, type Resolver } from "react-hook-form";
+import { useEffect, useRef, useState } from "react";
+import {
+  useForm,
+  useWatch,
+  type ControllerRenderProps,
+  type FieldValues,
+  type Resolver,
+  type UseFormReturn,
+} from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentInput } from "@/components/shared/document-input";
@@ -15,7 +22,7 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
 import { FormField, type FieldControlProps } from "@/components/shared/form-field";
-import { Phone } from "@/components/shared/formatted-values";
+import { EmptyValue, Money, Phone } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
@@ -23,6 +30,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PhoneInput } from "@/components/shared/phone-input";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup } from "@/components/ui/radio-group";
@@ -41,6 +49,7 @@ import {
   employeeQueryOptions,
   findPartnerByDocument,
   useEmployee,
+  useEmployees,
   useRegisterEmployee,
   useSavePartner,
   useUpdateEmployee,
@@ -48,6 +57,18 @@ import {
   type UpdateEmployeeBody,
 } from "../api/employees";
 import { staffKeys } from "../api/keys";
+import { useSalaryPreview } from "../api/salary";
+import { useSalaryAccess } from "../lib/salary-access";
+import {
+  DIARISTA_ONLY_TEXT,
+  NO_SALARY_TEXT,
+  dueRuleText,
+  monthText,
+  monthsListText,
+  previewDatesText,
+  salaryIsSet,
+} from "../lib/salary";
+import { InfoAlert, SalaryFields } from "./salary-fields";
 import {
   EMPLOYEES_PATH,
   KIND_LABELS,
@@ -66,6 +87,7 @@ import {
   type EmployeeEditValues,
   type EmployeeInput,
   type EmployeeValues,
+  type SalaryKind,
 } from "../schemas/staff-schemas";
 import { ProblemAlert, problemOf, type Problem } from "./dialog-parts";
 import { RadioChoice } from "./radio-choice";
@@ -84,7 +106,8 @@ const API_ERRORS: ApiErrorOptions<EmployeeInput> = {
     partner_document_in_use: "document",
     partner_not_employee: "alert",
     employee_exists: "alert",
-    forbidden: "alert",
+    forbidden: "none",
+    partner_forbidden: "alert",
     not_found: "alert",
     conflict: "alert",
   },
@@ -98,7 +121,33 @@ const EMPTY: EmployeeInput = {
   job_title: "",
   admitted_on: "",
   notes: "",
+  salary: null,
+  pay_day: "",
+  salary_category_id: "",
 };
+
+function previousMonthOf(month: string): string {
+  const [year, number] = month.split("-").map(Number);
+  return number === 1 ? `${year - 1}-12` : `${year}-${String(number - 1).padStart(2, "0")}`;
+}
+
+function nextMonthOf(month: string): string {
+  const [year, number] = month.split("-").map(Number);
+  return number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, "0")}`;
+}
+
+function kindOf(value: string): SalaryKind {
+  return value === "registered" || value === "contractor" ? value : "day_laborer";
+}
+
+/** The category of the most recently registered employee with a salary (Q-E4 default: the last one used). */
+function useLastSalaryCategory(enabled: boolean): string | null {
+  const list = useEmployees({ status: "all", per_page: 100 }, { enabled });
+  const latest = [...(list.data?.data ?? [])]
+    .filter((employee) => employee.salary_category_id)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  return latest?.salary_category_id ?? null;
+}
 
 function partnerSearchKey(document: string) {
   return [...staffKeys.all, "partner-by-document", document] as const;
@@ -154,6 +203,8 @@ function EmployeeCreate() {
   const register = useRegisterEmployee();
   const saved = useRef<Partner | null>(null);
   const [failure, setFailure] = useState<{ code: string; partnerId: string } | null>(null);
+  const forbiddenRef = useRef<HTMLDivElement>(null);
+  const { canSet: canSetSalary } = useSalaryAccess();
   const resolver: Resolver<EmployeeInput, unknown, EmployeeValues> = (values, context, options) => {
     const found = queryClient.getQueryData<Partner | null>(partnerSearchKey(normalizeDocument(values.document))) != null;
     return zodResolver(employeeSchema({ dayLaborer: values.kind === "day_laborer", found }))(values, context, options);
@@ -161,9 +212,24 @@ function EmployeeCreate() {
   const form = useForm<EmployeeInput, unknown, EmployeeValues>({
     resolver,
     mode: "onTouched",
-    defaultValues: { ...EMPTY, admitted_on: todayIn() },
+    defaultValues: { ...EMPTY, kind: canSetSalary ? "registered" : "day_laborer", admitted_on: todayIn() },
     shouldUnregister: false,
   });
+  const admittedOn = useWatch({ control: form.control, name: "admitted_on" });
+  const payDay = useWatch({ control: form.control, name: "pay_day" });
+  const salaryKind: SalaryKind = kindOf(useWatch({ control: form.control, name: "kind" }));
+  const withSalary = canSetSalary && salaryKind !== "day_laborer";
+  const previewParams = withSalary && /^\d{4}-\d{2}-\d{2}$/.test(admittedOn) && (salaryKind === "registered" || payDay !== "")
+    ? { kind: salaryKind, admitted_on: admittedOn, ...(salaryKind === "contractor" ? { pay_day: Number(payDay) } : {}) }
+    : null;
+  const preview = useSalaryPreview(previewParams);
+  const lastUsed = useLastSalaryCategory(canSetSalary);
+  useEffect(() => {
+    if (failure?.code === "forbidden") forbiddenRef.current?.focus();
+  }, [failure]);
+  useEffect(() => {
+    if (lastUsed && form.getValues("salary_category_id") === "") form.setValue("salary_category_id", lastUsed);
+  }, [lastUsed, form]);
   const document = useWatch({ control: form.control, name: "document" });
   const kind = useWatch({ control: form.control, name: "kind" });
   const name = useWatch({ control: form.control, name: "name" });
@@ -188,18 +254,23 @@ function EmployeeCreate() {
           ? "Nenhum cadastro com este CPF."
           : "";
 
+  // U-2 (user, 2026-11-05): the salary due in a month is the PREVIOUS month's work; the API names the
+  // reference month. Without the preview, the two launched payables are those worked last month and this one.
+  const firstMonth = preview.data?.months[0]?.reference_month ?? previousMonthOf(todayIn().slice(0, 7));
+  const secondMonth = preview.data?.months[1]?.reference_month ?? nextMonthOf(firstMonth);
+
   const steps: StepDefinition<EmployeeInput>[] = [
     {
       id: "pessoa",
       title: "A pessoa",
       fields: ["document", "name", "phone"],
-      sensitive: [{ name: "document", label: "CPF" }],
+      sensitive: [{ name: "document", label: "CPF ou CNPJ" }],
       render: () => (
         <div className="flex flex-col gap-4">
           <FormField
             control={form.control}
             name="document"
-            label="CPF"
+            label="CPF ou CNPJ"
             render={({ field, controlProps }) => (
               <DocumentInput
                 {...controlProps}
@@ -278,9 +349,24 @@ function EmployeeCreate() {
                   onValueChange={field.onChange}
                   className="grid gap-2 sm:grid-cols-2"
                 >
-                  <RadioChoice value="registered" label="Registrado" description="CLT." />
+                  {canSetSalary ? (
+                    <>
+                      <RadioChoice value="registered" label="Registrado" description="CLT. Salário fixo por mês." />
+                      <RadioChoice
+                        value="contractor"
+                        label="PJ"
+                        description="Presta serviço por uma empresa (CNPJ). Salário fixo por mês."
+                      />
+                    </>
+                  ) : null}
                   <RadioChoice value="day_laborer" label="Diarista" description="Paga por dia trabalhado." />
                 </RadioGroup>
+                {canSetSalary ? null : (
+                  <p className="flex items-start gap-2 text-sm text-muted-foreground">
+                    <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                    {DIARISTA_ONLY_TEXT}
+                  </p>
+                )}
                 <p className="text-sm text-muted-foreground">
                   {dayLaborer ? `${KIND_LINE} ${DAY_LABORER_LINE}` : KIND_LINE}
                 </p>
@@ -328,6 +414,49 @@ function EmployeeCreate() {
         </div>
       ),
     },
+    {
+      id: "salario",
+      title: "O salário",
+      fields: ["salary", "pay_day", "salary_category_id"],
+      sensitive: [{ name: "salary", label: "Salário" }],
+      appliesWhen: (values) => canSetSalary && kindOf(values.kind) !== "day_laborer",
+      render: () => (
+        <div className="flex flex-col gap-4">
+          {failure?.code === "forbidden" ? (
+            <Alert variant="destructive" role="alert" ref={forbiddenRef} tabIndex={-1}>
+              <AlertDescription className="flex flex-col items-start gap-2">
+                <p>
+                  Você não tem mais permissão para informar o salário. Seus dados continuam aqui; você pode cadastrar
+                  como Diarista ou sair.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setFailure(null);
+                    form.setValue("kind", "day_laborer");
+                  }}
+                >
+                  Cadastrar como Diarista
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <SalaryFields control={form.control} kind={salaryKind} autoFocusSalary />
+          {preview.data && preview.data.months.length > 0 ? (
+            <InfoAlert>{`Vencimentos: ${previewDatesText(preview.data.months)}.`}</InfoAlert>
+          ) : null}
+          {preview.data?.months[0]?.overdue ? (
+            <InfoAlert>
+              {`O vencimento de ${monthText(preview.data.months[0].due_on.slice(0, 7))} já passou. O salário de ${monthText(preview.data.months[0].reference_month)} entra como vencido, no valor cheio.`}
+            </InfoAlert>
+          ) : null}
+          <InfoAlert>
+            {`Ao cadastrar, o salário de ${monthText(firstMonth)} e o de ${monthText(secondMonth)} entram em Contas a pagar. A cada virada de mês, entra mais um.`}
+          </InfoAlert>
+        </div>
+      ),
+    },
   ];
 
   const ensurePartner = async (values: EmployeeValues): Promise<Partner> => {
@@ -349,7 +478,9 @@ function EmployeeCreate() {
     } catch (error) {
       if (!isApiError(error)) throw error;
       if (error.code === "partner_document_in_use") throw new ApiError({ ...error, message: DOCUMENT_IN_USE });
-      if (error.status === 403) throw new ApiError({ ...error, message: `${error.message} ${PARTNER_PERMISSION}` });
+      if (error.status === 403) {
+        throw new ApiError({ ...error, code: "partner_forbidden", message: `${error.message} ${PARTNER_PERMISSION}` });
+      }
       if (error.code === "not_found") void queryClient.invalidateQueries({ queryKey: partnerSearchKey(values.document) });
       throw error;
     }
@@ -366,6 +497,13 @@ function EmployeeCreate() {
         job_title: values.job_title,
         admitted_on: values.admitted_on,
         notes: values.notes,
+        ...(withSalary && values.salary !== null
+          ? {
+              salary: values.salary,
+              ...(values.pay_day !== null ? { pay_day: values.pay_day } : {}),
+              ...(values.salary_category_id ? { salary_category_id: values.salary_category_id } : {}),
+            }
+          : {}),
       });
       notify.success("Funcionário cadastrado.");
       router.push(employeeHref(employee.id));
@@ -386,7 +524,7 @@ function EmployeeCreate() {
         steps={steps}
         mode="steps"
         formId="funcionario"
-        draftVersion={1}
+        draftVersion={2}
         submitLabel={TITLE}
         pendingLabel="Cadastrando…"
         apiErrors={API_ERRORS}
@@ -398,17 +536,63 @@ function EmployeeCreate() {
 }
 
 function editDefaults(employee: Employee): EmployeeEditInput {
-  return { job_title: employee.job_title, admitted_on: employee.admitted_on, notes: employee.notes ?? "" };
+  return {
+    job_title: employee.job_title,
+    admitted_on: employee.admitted_on,
+    notes: employee.notes ?? "",
+    salary: employee.salary ?? null,
+    pay_day: employee.pay_day ? String(employee.pay_day) : "",
+    salary_category_id: employee.salary_category_id ?? "",
+  };
+}
+
+function SalarySection({ employee, form, editable }: { employee: Employee; form: UseFormReturn<EmployeeEditInput, unknown, EmployeeEditValues>; editable: boolean }) {
+  const kind = kindOf(employee.kind);
+  const terminated = employee.terminated_on !== null;
+  const set = salaryIsSet(employee);
+  return (
+    <section aria-labelledby="salario" className="flex flex-col gap-4">
+      <h2 id="salario" className="text-lg font-semibold">
+        Salário
+      </h2>
+      {!set && !terminated ? <InfoAlert>{NO_SALARY_TEXT}</InfoAlert> : null}
+      {editable ? (
+        <>
+          <SalaryFields
+            control={form.control}
+            kind={kind}
+            salaryNote={set ? "Mudar o salário vale só para os meses ainda não lançados. Os já lançados ficam como estão." : undefined}
+            dayNote={set && kind === "contractor" ? "Mudar o dia vale só para os meses ainda não lançados." : undefined}
+          />
+          {!set ? <p className="text-sm text-muted-foreground">Deixe os três campos em branco para salvar sem salário.</p> : null}
+        </>
+      ) : (
+        <>
+          <LabeledValueList>
+            <LabeledValue label="Salário mensal" value={employee.salary != null ? <Money value={employee.salary} /> : <EmptyValue />} />
+            <LabeledValue label="Dia do pagamento" value={dueRuleText(employee).replace("vence", "Vencimento:")} />
+            <LabeledValue label="Categoria do salário" value={employee.salary_category_name ?? <EmptyValue />} />
+          </LabeledValueList>
+          {terminated ? <p className="text-sm text-muted-foreground">Funcionário desligado: nenhum mês novo é lançado.</p> : null}
+        </>
+      )}
+    </section>
+  );
 }
 
 function EmployeeEditForm({ employee }: { employee: Employee }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const update = useUpdateEmployee(employee.id);
+  const { canSee, canSet } = useSalaryAccess();
   const [problem, setProblem] = useState<Problem | null>(null);
-  const dayLaborer = employee.kind === "day_laborer";
+  const kind = kindOf(employee.kind);
+  const dayLaborer = kind === "day_laborer";
+  const terminated = employee.terminated_on !== null;
+  const showSalary = canSee && !dayLaborer;
+  const salaryEditable = showSalary && canSet && !terminated;
   const form = useForm<EmployeeEditInput, unknown, EmployeeEditValues>({
-    resolver: zodResolver(employeeEditSchema(dayLaborer)),
+    resolver: zodResolver(employeeEditSchema({ kind, salaryEditable, salarySet: salaryIsSet(employee) })),
     mode: "onTouched",
     defaultValues: editDefaults(employee),
   });
@@ -419,15 +603,26 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
       ...(values.job_title !== employee.job_title ? { job_title: values.job_title } : {}),
       ...(values.admitted_on !== employee.admitted_on ? { admitted_on: values.admitted_on } : {}),
       ...(values.notes !== employee.notes ? { notes: values.notes } : {}),
+      ...(salaryEditable && values.salary !== null && values.salary !== employee.salary ? { salary: values.salary } : {}),
+      ...(salaryEditable && values.pay_day !== null && values.pay_day !== employee.pay_day ? { pay_day: values.pay_day } : {}),
+      ...(salaryEditable && values.salary_category_id && values.salary_category_id !== employee.salary_category_id
+        ? { salary_category_id: values.salary_category_id }
+        : {}),
       version: employee.version,
     };
+    let saved;
     try {
-      await update.mutateAsync(body);
+      saved = await update.mutateAsync(body);
     } catch (error) {
       if (isApiError(error) && error.code === "conflict") setProblem(problemOf(error));
       throw error;
     }
-    notify.success("Alterações salvas.");
+    const launched = (saved.launched_months ?? []).map((month) => month.reference_month);
+    notify.success(
+      launched.length > 0
+        ? `Alterações salvas. Salário de ${monthsListText(launched)} lançado.`
+        : "Alterações salvas.",
+    );
     router.push(employeeHref(employee.id));
   };
 
@@ -446,7 +641,7 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
         </h2>
         <LabeledValueList>
           <LabeledValue label="Nome" value={nameOf(employee)} />
-          <LabeledValue label="CPF" value={formatDocument(employee.partner_document)} />
+          <LabeledValue label="CPF ou CNPJ" value={formatDocument(employee.partner_document)} />
         </LabeledValueList>
         <p className="text-sm text-muted-foreground">Nome e celular mudam no cadastro do parceiro.</p>
       </section>
@@ -483,6 +678,7 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
         </div>
         <FormField control={form.control} name="notes" label="Observações" optional render={NotesControl} />
       </section>
+      {showSalary ? <SalarySection employee={employee} form={form} editable={salaryEditable} /> : null}
       <FormActions submitLabel="Salvar" pendingLabel="Salvando…" onCancel={() => router.push(employeeHref(employee.id))} />
     </Form>
   );

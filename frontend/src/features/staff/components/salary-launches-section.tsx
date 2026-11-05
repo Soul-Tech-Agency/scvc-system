@@ -1,0 +1,191 @@
+"use client";
+
+import { AlertCircle, CheckCircle2, CircleDashed, CircleSlash, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+
+import { ErrorAlert } from "@/components/shared/error-state";
+import { DateTime, Money } from "@/components/shared/formatted-values";
+import { StatusBadge, type StatusBadgeVariant } from "@/components/shared/status-badge";
+import { TextLink } from "@/components/shared/text-link";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useCan } from "@/lib/account/active-company-context";
+import { formatCalendarDate } from "@/lib/formatters";
+import { todayInBrasilia } from "@/lib/period";
+
+import { useSalaryLaunches } from "../api/salary";
+import type { Employee, SalaryLaunch } from "../api/salary-types";
+import { editEmployeeHref, nameOf, paymentsHref } from "../lib/labels";
+import { dueRuleText, monthText, orderLaunches, overdueSummary, salaryIsSet, situationOf, type LaunchSituation } from "../lib/salary";
+
+const BADGES: Record<LaunchSituation["kind"], { label: string; variant: StatusBadgeVariant; icon: LucideIcon }> = {
+  pending: { label: "Lançando", variant: "info", icon: Clock },
+  failed: { label: "Não lançado", variant: "destructive", icon: TriangleAlert },
+  open: { label: "Em aberto", variant: "outline", icon: CircleDashed },
+  overdue: { label: "Vencida", variant: "destructive", icon: AlertCircle },
+  partial: { label: "Paga parcialmente", variant: "warning", icon: Clock },
+  paid: { label: "Paga", variant: "success", icon: CheckCircle2 },
+  canceled: { label: "Cancelada", variant: "secondary", icon: CircleSlash },
+};
+
+function Situation({ launch, today }: { launch: SalaryLaunch; today: string }) {
+  const situation = situationOf(launch, today);
+  const badge = BADGES[situation.kind];
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <StatusBadge variant={badge.variant} icon={badge.icon} label={badge.label} />
+      {situation.kind === "canceled" ? <span className="text-sm text-muted-foreground">{situation.reason}</span> : null}
+      {situation.kind === "failed" ? <span className="text-sm text-muted-foreground">{situation.message}</span> : null}
+      <span className="text-sm text-muted-foreground">Lançado automaticamente</span>
+    </span>
+  );
+}
+
+function AccountLink({ launch, allowed }: { launch: SalaryLaunch; allowed: boolean }) {
+  if (!allowed || !launch.title_id) return null;
+  return (
+    <TextLink
+      href={`/financeiro/contas-a-pagar/${launch.title_id}`}
+      aria-label={`Ver a conta do salário ${monthText(launch.reference_month)}`}
+    >
+      Ver a conta
+    </TextLink>
+  );
+}
+
+function dueOf(launch: SalaryLaunch): string {
+  return launch.title_next_due_on ?? launch.due_on;
+}
+
+export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employee; canEdit: boolean }) {
+  const launches = useSalaryLaunches(employee.id, { enabled: true });
+  const canSeeTitles = useCan("title:read");
+  const [today] = useState(() => todayInBrasilia());
+  const rows = orderLaunches(launches.data?.data ?? []);
+  const terminated = employee.terminated_on !== null;
+  const summary = overdueSummary(rows, today);
+  const hasSalary = salaryIsSet(employee);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {hasSalary && !terminated && employee.salary != null ? (
+          <p>
+            {"Salário mensal "}
+            <Money value={employee.salary} />
+            {` · ${dueRuleText(employee)}`}
+          </p>
+        ) : (
+          <span />
+        )}
+        <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+          <Link href={paymentsHref(employee.partner_id)}>Ver pagamentos</Link>
+        </Button>
+      </div>
+      {summary && !terminated ? (
+        <Alert variant="destructive" role="status">
+          <AlertCircle aria-hidden="true" />
+          <AlertDescription>{summary}</AlertDescription>
+        </Alert>
+      ) : null}
+      {launches.isPending ? (
+        <div role="status" aria-busy="true" className="flex flex-col gap-2">
+          <span className="sr-only">Carregando…</span>
+          <Skeleton className="h-10" />
+          <Skeleton className="h-10" />
+          <Skeleton className="h-10" />
+        </div>
+      ) : launches.error ? (
+        <ErrorAlert message="Não foi possível carregar o salário lançado." onRetry={() => void launches.refetch()} />
+      ) : rows.length === 0 ? (
+        hasSalary ? (
+          <div className="flex flex-col items-start gap-2">
+            <p>Os meses ainda serão lançados. Isso leva alguns instantes.</p>
+            <Button type="button" variant="outline" onClick={() => void launches.refetch()}>
+              Atualizar
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-col items-start gap-2">
+            <p>Nenhum salário lançado. Este funcionário ainda não tem salário. Informe o salário para lançar os meses.</p>
+            {canEdit ? (
+              <Button asChild>
+                <Link href={editEmployeeHref(employee.id)}>Informar o salário</Link>
+              </Button>
+            ) : null}
+          </div>
+        )
+      ) : (
+        <>
+          <div className="max-md:hidden">
+            <Table>
+              <TableCaption className="sr-only">{`Salário lançado de ${nameOf(employee)}`}</TableCaption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col">Mês</TableHead>
+                  <TableHead scope="col">Vencimento</TableHead>
+                  <TableHead scope="col" className="text-right">
+                    Valor
+                  </TableHead>
+                  <TableHead scope="col">Situação</TableHead>
+                  <TableHead scope="col">Conta</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((launch) => (
+                  <TableRow
+                    key={launch.id}
+                    className={situationOf(launch, today).kind === "canceled" ? "text-muted-foreground" : undefined}
+                  >
+                    <TableCell className="tabular-nums">{monthText(launch.reference_month)}</TableCell>
+                    <TableCell className="tabular-nums">
+                      <DateTime value={dueOf(launch)} format="date" />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Money value={launch.amount} />
+                    </TableCell>
+                    <TableCell>
+                      <Situation launch={launch} today={today} />
+                    </TableCell>
+                    <TableCell>
+                      <AccountLink launch={launch} allowed={canSeeTitles} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <ul className="flex flex-col gap-3 md:hidden" aria-label={`Salário lançado de ${nameOf(employee)}`}>
+            {rows.map((launch) => (
+              <li key={launch.id} className="flex flex-col gap-1 rounded-lg border p-3">
+                <span className="font-medium tabular-nums">{monthText(launch.reference_month)}</span>
+                <Situation launch={launch} today={today} />
+                <span className="text-sm text-muted-foreground">{`Vence em ${formatCalendarDate(dueOf(launch))}`}</span>
+                <Money value={launch.amount} />
+                {canSeeTitles && launch.title_id ? (
+                  <Button asChild variant="outline" className="h-11 w-full">
+                    <Link
+                      href={`/financeiro/contas-a-pagar/${launch.title_id}`}
+                      aria-label={`Ver a conta do salário ${monthText(launch.reference_month)}`}
+                    >
+                      Ver a conta
+                    </Link>
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {terminated && employee.terminated_on ? (
+        <p className="text-sm text-muted-foreground">
+          {`Desligado em ${formatCalendarDate(employee.terminated_on)}: nenhum mês novo é lançado. Os meses seguintes ainda abertos foram cancelados.`}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+

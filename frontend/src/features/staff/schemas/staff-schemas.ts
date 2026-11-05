@@ -1,6 +1,13 @@
 import { z } from "zod";
 
-import { dateSchema, documentSchema, nameSchema, phoneSchema } from "@/lib/form-schemas";
+import {
+  dateSchema,
+  documentSchema,
+  moneySchema,
+  nameSchema,
+  phoneSchema,
+  type NumberFieldValue,
+} from "@/lib/form-schemas";
 
 export const TEXT_MAX_LENGTH = 200;
 const REASON_MIN_LENGTH = 3;
@@ -39,29 +46,97 @@ function notFuture(today: () => string, message: string) {
   };
 }
 
+export type SalaryKind = "registered" | "contractor" | "day_laborer";
+
+export const SALARY_MESSAGES = {
+  salaryRequired: "Informe o salário.",
+  salaryPositive: "Informe um valor maior que zero.",
+  payDay: "Escolha o dia do pagamento.",
+  category: "Escolha a categoria.",
+};
+
+const PAY_DAY_RANGE = /^(?:[1-9]|1\d|2[0-8])$/;
+
+export function hasSalary(kind: SalaryKind): boolean {
+  return kind === "registered" || kind === "contractor";
+}
+
+type SalaryInput = { salary: NumberFieldValue; pay_day: string; salary_category_id: string };
+export type SalaryValues = { salary: number | null; pay_day: number | null; salary_category_id: string | null };
+
+/**
+ * Validates the salary group for `kind`. `optionalGroup` (an existing employee with no salary yet, AC-26):
+ * all empty is fine; once any field is filled, every field that applies is required.
+ */
+export function checkSalary(
+  kind: SalaryKind,
+  input: SalaryInput,
+  context: z.RefinementCtx,
+  { optionalGroup = false }: { optionalGroup?: boolean } = {},
+): SalaryValues {
+  const empty: SalaryValues = { salary: null, pay_day: null, salary_category_id: null };
+  if (!hasSalary(kind)) return empty;
+  const salaryEmpty = input.salary === null;
+  const dayEmpty = input.pay_day === "";
+  const categoryEmpty = input.salary_category_id === "";
+  const untouched = salaryEmpty && (kind === "registered" || dayEmpty) && categoryEmpty;
+  if (optionalGroup && untouched) return empty;
+  const add = (path: string, message: string) => context.addIssue({ code: "custom", message, path: [path], input: "" });
+  let salary: number | null = null;
+  const parsed = moneySchema({ requiredMessage: SALARY_MESSAGES.salaryRequired }).safeParse(input.salary);
+  if (parsed.success) salary = parsed.data;
+  else add("salary", parsed.error.issues[0]?.message ?? SALARY_MESSAGES.salaryRequired);
+  let payDay: number | null = null;
+  if (kind === "contractor") {
+    if (PAY_DAY_RANGE.test(input.pay_day)) payDay = Number(input.pay_day);
+    else add("pay_day", SALARY_MESSAGES.payDay);
+  }
+  if (categoryEmpty) add("salary_category_id", SALARY_MESSAGES.category);
+  return { salary, pay_day: payDay, salary_category_id: categoryEmpty ? null : input.salary_category_id };
+}
+
+const salaryShape = {
+  salary: z.custom<NumberFieldValue>(),
+  pay_day: z.string(),
+  salary_category_id: z.string(),
+};
+
 export function employeeSchema({ dayLaborer, found }: { dayLaborer: boolean; found: boolean }) {
-  return z.object({
-    document: documentSchema({ requiredMessage: "Informe o CPF." }),
-    name: found ? z.string() : nameSchema({ requiredMessage: "Informe o nome." }),
-    phone: found ? z.string() : phoneSchema({ requiredMessage: "Informe o celular com DDD." }),
-    kind: z.enum(["registered", "day_laborer"]),
-    job_title: limitedText("Informe a função.").pipe(z.string()),
-    admitted_on: dateSchema({
-      requiredMessage: dayLaborer ? "Informe a data de início." : "Informe a data de admissão.",
-    }),
-    notes: limitedText(null),
-  });
+  return z
+    .object({
+      document: documentSchema({ requiredMessage: "Informe o CPF ou CNPJ." }),
+      name: found ? z.string() : nameSchema({ requiredMessage: "Informe o nome." }),
+      phone: found ? z.string() : phoneSchema({ requiredMessage: "Informe o celular com DDD." }),
+      kind: z.enum(["registered", "contractor", "day_laborer"]),
+      job_title: limitedText("Informe a função.").pipe(z.string()),
+      admitted_on: dateSchema({ requiredMessage: dayLaborer ? "Informe a data de início." : "Informe a data de admissão." }),
+      notes: limitedText(null),
+      ...salaryShape,
+    })
+    .transform((values, context) => {
+      const salary = checkSalary(values.kind, values, context);
+      return { ...values, ...salary };
+    });
 }
 
 export type EmployeeInput = z.input<ReturnType<typeof employeeSchema>>;
 export type EmployeeValues = z.output<ReturnType<typeof employeeSchema>>;
 
-export function employeeEditSchema(dayLaborer: boolean) {
-  return z.object({
-    job_title: limitedText("Informe a função.").pipe(z.string()),
-    admitted_on: dateSchema({ requiredMessage: dayLaborer ? "Informe a data de início." : "Informe a data de admissão." }),
-    notes: limitedText(null),
-  });
+export function employeeEditSchema(options: { kind: SalaryKind; salaryEditable: boolean; salarySet: boolean }) {
+  const dayLaborer = options.kind === "day_laborer";
+  return z
+    .object({
+      job_title: limitedText("Informe a função.").pipe(z.string()),
+      admitted_on: dateSchema({ requiredMessage: dayLaborer ? "Informe a data de início." : "Informe a data de admissão." }),
+      notes: limitedText(null),
+      ...salaryShape,
+    })
+    .transform((values, context) => {
+      const salary = options.salaryEditable
+        ? checkSalary(options.kind, values, context, { optionalGroup: !options.salarySet })
+        : { salary: null, pay_day: null, salary_category_id: null };
+      return { ...values, ...salary };
+    });
 }
 
 export type EmployeeEditInput = z.input<ReturnType<typeof employeeEditSchema>>;
