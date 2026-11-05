@@ -70,6 +70,7 @@ One change to data. Fed by the `ActionPerformed` event.
 ## Records are never edited or deleted
 
 - The only changes ever made to a record are anonymization and, when its company is purged, clearing a change record's `before` and `after` (see below). There is no `update`, `remove`, or `purge`, not even when the company is purged.
+- One exception, decided by the user (ADR 0015 Erratum 4, E4-3, decision 3a of 2026-11-05): the data migration `20261105190000_mark_employee_payment_amount_personal` marks `/amount` personal, with `read_permission` `employee_payment:read`, on the `finance.employee_payment.register` and `.cancel` records written before finance marked it, and anonymizes that amount where the employee's partner was already purged (its `subject_ids` hold the replacement id of `audit.purged_subjects`; `anonymized_at` alone is not enough, a purged actor sets it too). It is idempotent and aborts without changing anything on a record of another shape. Nothing else in those records changes.
 - Registering a record does **not** produce an `ActionPerformed`: otherwise every record would create another one, forever. This is the only change to data without an `ActionPerformed`.
 - Registering is idempotent by the event id: the same event delivered twice creates one record.
 
@@ -101,6 +102,7 @@ Some records hold data more sensitive than the audit itself, which only the memb
 
 - `get` and `list` show such a record to a reader without that permission (`Actor::has`, so the owner always has it) with every value at its `personal_fields`, in `before` and in `after`, replaced by the text `"[restricted]"`. Everything else in the record stays: the action, the entity, the ids, who did it, the other fields of `before` and `after`. A `null` at a marked path stays `null`, and a path missing from a state is skipped, as in Anonymization.
 - Only the answer changes: the stored record is never rewritten. A reader with the permission, and the owner, see it as stored (anonymized values included).
+- The employee-payment register and cancel records are protected by `employee_payment:read` whenever they were written (see the exception in Records are never edited or deleted).
 - A record without `read_permission` (every record registered before it existed: the column is `NULL`) shows as stored to anyone with `change_record:read`, as before.
 - The company's data export (`export_company`) goes to its owner, so it keeps `before` and `after` as stored.
 
