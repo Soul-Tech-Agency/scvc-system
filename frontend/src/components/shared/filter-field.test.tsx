@@ -14,7 +14,7 @@ function field(kind: Parameters<typeof FilterField>[0]["kind"]) {
 
 describe("FilterField", () => {
   it.each([
-    ["combobox", "md:w-56"],
+    ["combobox", "md:w-auto"],
     ["select", "md:w-auto"],
     ["period", "md:w-auto"],
     ["switch", "md:w-auto"],

@@ -3,7 +3,7 @@ import { CircleCheck, Info, TriangleAlert, type LucideIcon } from "lucide-react"
 import type { StatusBadgeVariant } from "@/components/shared/status-badge";
 import { formatQuantity } from "@/lib/units";
 
-import type { TotalsBasis, TotalsFigure, TotalsProduct } from "../api/contracts-totals";
+import type { TotalsBasis, TotalsFigure, TotalsGroup, TotalsProduct } from "../api/contracts-totals";
 
 export const TOTALS_TEXTS = {
   title: "Totais dos contratos",
@@ -15,6 +15,11 @@ export const TOTALS_TEXTS = {
   noneClosed: "Nenhum contrato encerrado",
   noOpen: "Nenhum contrato aberto.",
   error: "Não foi possível carregar os totais.",
+  show: "Ver totais",
+  hide: "Ocultar totais",
+  showLabel: "Ver totais dos contratos",
+  hideLabel: "Ocultar totais dos contratos",
+  retry: "Tentar de novo",
   loading: "Carregando os totais dos contratos",
   contracted: "Contratado",
   toMove: "A entregar / a receber",
@@ -135,4 +140,17 @@ export function productSummary(product: TotalsProduct): string {
   if (purchaseQuantity !== null) parts.push(`Compra ${formatQuantity(purchaseQuantity, "sc")}`);
   if (product.situation) parts.push(contractedSituation(product.situation.contracted).label);
   return parts.join(" · ");
+}
+
+export function totalsSummary(groups: readonly TotalsGroup[], withProductName: boolean): string {
+  const products = groups.flatMap((group) => group.products);
+  if (products.length === 0) return "";
+  if (products.length === 1 && groups.length === 1) {
+    const [product] = products;
+    const line = productSummary(product);
+    return withProductName ? `${productLabel(product.product_name)}: ${line}` : line;
+  }
+  const productWord = products.length === 1 ? "produto" : "produtos";
+  const harvestWord = groups.length === 1 ? "safra" : "safras";
+  return `${products.length} ${productWord} em ${groups.length} ${harvestWord}`;
 }

@@ -148,13 +148,19 @@ export function FilterBar<TValues extends object>({
   };
 
   const clearButton = isFiltered ? (
-    <Button type="button" variant="ghost" onClick={handleClear} className="self-start md:self-auto">
+    <Button type="button" variant="ghost" onClick={handleClear} className="shrink-0">
       {CLEAR_FILTERS_LABEL}
     </Button>
   ) : null;
 
   const shownChips = chips.filter((chip) => chip.show === "always" || chip.show === undefined || (chip.show === "desktop") === isDesktop);
   const chipRow = <FilterChips chips={shownChips} fallbackFocus={moreButton} />;
+  const appliedLine = (
+    <div className="flex flex-wrap items-center gap-2 max-md:flex-nowrap max-md:overflow-x-auto empty:hidden">
+      {chipRow}
+      {clearButton}
+    </div>
+  );
 
   const wrap = (surface: FilterSurface, content: ReactNode) => (
     <FilterBarContext.Provider value={{ surface, registerInline }}>{content}</FilterBarContext.Provider>
@@ -170,14 +176,9 @@ export function FilterBar<TValues extends object>({
     const sheetCount = sheetActiveCount ?? activeCount;
     const buttonLabel = inlineCount > 0 ? MORE_FILTERS_LABEL : FILTERS_LABEL;
     return (
-      <div ref={group} role="group" aria-label={BAR_LABEL} className="flex flex-col gap-3">
-        {search}
-
-        {hasMore ? (
-          <div className="flex flex-col gap-3 empty:hidden">{wrap("phone-bar", renderFilters(values, (patch) => onChange({ ...values, ...patch })))}</div>
-        ) : null}
-
-        <div className="flex flex-wrap items-center gap-2">
+      <div ref={group} role="group" aria-label={BAR_LABEL} className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          {search ? <div className="min-w-0 flex-1">{search}</div> : null}
           <Button
             ref={moreButton}
             type="button"
@@ -189,11 +190,15 @@ export function FilterBar<TValues extends object>({
             <SlidersHorizontal aria-hidden="true" data-icon="inline-start" />
             {filtersButtonText(sheetCount, buttonLabel)}
           </Button>
-
-          {clearButton}
         </div>
 
-        {chipRow}
+        {hasMore ? (
+          <div className="flex items-center gap-2 overflow-x-auto empty:hidden">
+            {wrap("phone-bar", renderFilters(values, (patch) => onChange({ ...values, ...patch })))}
+          </div>
+        ) : null}
+
+        {appliedLine}
 
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetContent
@@ -352,11 +357,9 @@ export function FilterBar<TValues extends object>({
         )}
 
         {moreTrigger}
-
-        {clearButton}
       </div>
 
-      {chipRow}
+      {appliedLine}
     </div>
   );
 }

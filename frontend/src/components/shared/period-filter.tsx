@@ -215,7 +215,7 @@ export function PeriodFilter({
 
   const isAll = value.preset === "todos";
   const trigger = (
-    <Button type="button" variant="outline" className={cn("w-full md:w-auto", className)}>
+    <Button type="button" variant="outline" className={cn("w-full font-normal md:w-auto", className)}>
       {isAll ? null : (
         <>
           <span className="sr-only">{label}:</span>{" "}
