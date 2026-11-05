@@ -41,8 +41,8 @@ UPDATE audit.change_records
    AND action IN ('finance.employee_payment.register', 'finance.employee_payment.cancel')
    AND (NOT ('/amount' = ANY (personal_fields)) OR read_permission IS NULL);
 
--- Only the records whose subject was purged: their subject_ids hold the purged subject's
--- replacement id. anonymized_at alone is not enough, since a purged actor sets it too.
+-- Only the records whose employee's partner was purged: their subject_ids hold the
+-- partner's replacement id. anonymized_at is not used, since a purged actor sets it too.
 -- As in the audit's own anonymization, null stays null and any other value becomes
 -- "[anonymized]".
 UPDATE audit.change_records
@@ -52,9 +52,8 @@ UPDATE audit.change_records
                      THEN jsonb_set(after, '{amount}', '"[anonymized]"') ELSE after END
  WHERE entity = 'employee_payment'
    AND action IN ('finance.employee_payment.register', 'finance.employee_payment.cancel')
-   AND anonymized_at IS NOT NULL
    AND subject_ids && ARRAY(SELECT replacement_id FROM audit.purged_subjects
-                            WHERE replacement_id IS NOT NULL)
+                            WHERE kind = 'partner')
    AND ((COALESCE(jsonb_typeof(before -> 'amount'), 'null') <> 'null'
          AND before -> 'amount' <> '"[anonymized]"'::jsonb)
         OR (COALESCE(jsonb_typeof(after -> 'amount'), 'null') <> 'null'
@@ -77,7 +76,7 @@ BEGIN
   WHERE entity = 'employee_payment'
     AND action IN ('finance.employee_payment.register', 'finance.employee_payment.cancel')
     AND subject_ids && ARRAY(SELECT replacement_id FROM audit.purged_subjects
-                             WHERE replacement_id IS NOT NULL)
+                             WHERE kind = 'partner')
     AND ((COALESCE(jsonb_typeof(before -> 'amount'), 'null') <> 'null'
           AND before -> 'amount' <> '"[anonymized]"'::jsonb)
          OR (COALESCE(jsonb_typeof(after -> 'amount'), 'null') <> 'null'
