@@ -12,7 +12,9 @@ use super::{
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
-use crate::application::usecases::salary::{access, check_category, salary_set_action};
+use crate::application::usecases::salary::{
+    access, check_category, first_starts_month, salary_set_action,
+};
 use crate::application::usecases::{rule, subjects};
 use crate::enterprise::entities::employee::{Employee, NewEmployee};
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
@@ -135,7 +137,16 @@ impl RegisterEmployeeUseCase {
             )
             .await?;
         }
-        if let Some(terms) = employee.salary() {
+        if let Some(terms) = employee.salary().copied() {
+            let (starts_month, _) = first_starts_month(
+                self.salary.finance.as_ref(),
+                actor.company_id(),
+                employee.partner_id(),
+                employee.admitted_on(),
+                Month::of(today),
+            )
+            .await?;
+            employee.set_salary(Some(terms.starting(starts_month)));
             check_category(
                 self.salary.finance.as_ref(),
                 actor.company_id(),

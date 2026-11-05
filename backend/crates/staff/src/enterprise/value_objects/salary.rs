@@ -229,6 +229,14 @@ impl SalaryTerms {
         }))
     }
 
+    /// The terms starting at `starts_month` instead (the first set, Erratum 4, E4-1).
+    pub fn starting(self, starts_month: Month) -> Self {
+        Self {
+            starts_month,
+            ..self
+        }
+    }
+
     pub fn amount(&self) -> i64 {
         self.amount
     }
@@ -263,6 +271,33 @@ pub struct PlannedMonth {
 /// Maestro; the PO confirms (and CR M2 waits on the user).
 pub fn first_due_month(starts_month: Month, admitted_on: NaiveDate) -> Month {
     starts_month.max(Month::of(admitted_on).next())
+}
+
+/// The 422 of an admission moved past a month already in the ledger (CR M1; QA I-4: the
+/// month may be launched, pending or refused, so the message doesn't say "paid").
+pub fn admission_past_launch_message(due_month: Month) -> String {
+    format!(
+        "O salário de {} já está nos lançamentos deste funcionário. A admissão pode ir até {}.",
+        reference_month_for(due_month).first_day().format("%m/%Y"),
+        latest_admission_for(due_month).format("%d/%m/%Y"),
+    )
+}
+
+/// The month the schedule starts at when the salary is first set (Erratum 4, E4-1, user
+/// answer 1a): the current month `C`, unless the employee was admitted before `C` and
+/// finance already has a `Salário` payment for `reference_month_for(C)`; then `C + 1`.
+pub fn first_starts_month(current: Month, admitted_on: NaiveDate, already_paid: bool) -> Month {
+    if Month::of(admitted_on) < current && already_paid {
+        current.next()
+    } else {
+        current
+    }
+}
+
+/// Whether setting a salary first on an employee admitted on `admitted_on` asks finance
+/// (E4-1): only one admitted before the current month.
+pub fn first_set_needs_check(current: Month, admitted_on: NaiveDate) -> bool {
+    Month::of(admitted_on) < current
 }
 
 /// The latest admission that keeps `due_month` inside the schedule: the last day of the
@@ -384,6 +419,30 @@ mod tests {
     fn the_reference_month_is_the_month_before_the_due_month() {
         assert_eq!(reference_month_for(month("2026-11")), month("2026-10"));
         assert_eq!(reference_month_for(month("2027-01")), month("2026-12"));
+    }
+
+    #[test]
+    fn a_first_salary_starts_next_month_when_this_months_reference_is_already_paid() {
+        let november = month("2026-11");
+
+        assert_eq!(
+            first_starts_month(november, date("2024-03-01"), false),
+            november
+        );
+        assert_eq!(
+            first_starts_month(november, date("2024-03-01"), true),
+            month("2026-12")
+        );
+        assert_eq!(
+            first_starts_month(november, date("2026-11-02"), true),
+            november
+        );
+        assert!(first_set_needs_check(november, date("2026-10-31")));
+        assert!(!first_set_needs_check(november, date("2026-11-01")));
+        assert_eq!(
+            admission_past_launch_message(month("2026-11")),
+            "O salário de 10/2026 já está nos lançamentos deste funcionário. A admissão pode ir até 31/10/2026."
+        );
     }
 
     #[test]

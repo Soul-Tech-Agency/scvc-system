@@ -116,7 +116,8 @@ impl CompanyDataRepository for FakeStore {
             })
             .collect();
         for employee in &of_partner {
-            self.run(employee, &[], &LedgerCommand::Remove, origin, now)?;
+            self.run(employee, &[], &LedgerCommand::Remove, origin, now)
+                .map_err(super::salary_ledger_repository::into_repository)?;
         }
         for employee in self.employees.lock().unwrap().iter_mut() {
             if employee.company_id() == company_id && employee.partner_id() == partner_id {

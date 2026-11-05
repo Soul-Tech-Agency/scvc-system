@@ -14,7 +14,32 @@ use uuid::Uuid;
 use crate::application::ports::finance_directory::{DirectoryCategoryKind, FinanceDirectory};
 use crate::application::usecases::{rule, subjects};
 use crate::enterprise::entities::employee::Employee;
-use crate::enterprise::value_objects::salary::{CATEGORY_REQUIRED, SalaryTerms};
+use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary::{self, CATEGORY_REQUIRED, SalaryTerms};
+
+/// The month the schedule starts at when the salary is first set now (Erratum 4, E4-1):
+/// asks finance only for an employee admitted before the current month. `Some(month)` is
+/// the reference month finance already paid (the preview shows it).
+pub(crate) async fn first_starts_month(
+    finance: &dyn FinanceDirectory,
+    company_id: Uuid,
+    partner_id: Uuid,
+    admitted_on: chrono::NaiveDate,
+    current: Month,
+) -> Result<(Month, Option<Month>), UseCaseError> {
+    if !salary::first_set_needs_check(current, admitted_on) {
+        return Ok((current, None));
+    }
+    let reference = salary::reference_month_for(current);
+    let paid = finance
+        .salary_payment_months(company_id, &[partner_id], &[reference.first_day()])
+        .await?
+        .contains(&(partner_id, reference.first_day()));
+    Ok((
+        salary::first_starts_month(current, admitted_on, paid),
+        paid.then_some(reference),
+    ))
+}
 
 pub const CATEGORY_KIND_MESSAGE: &str = "Escolha uma categoria de despesa.";
 
