@@ -4,6 +4,8 @@ DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM payroll.run_versions)
      OR EXISTS (SELECT 1 FROM payroll.guides)
+     OR EXISTS (SELECT 1 FROM payroll.guide_titles)
+     OR EXISTS (SELECT 1 FROM payroll.guide_lines)
      OR EXISTS (SELECT 1 FROM payroll.allocations)
      OR EXISTS (SELECT 1 FROM payroll.provision_openings) THEN
     RAISE EXCEPTION 'payroll has recorded runs, guides, allocations or openings; refusing to drop them';

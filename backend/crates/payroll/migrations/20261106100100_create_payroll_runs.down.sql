@@ -2,8 +2,12 @@ SET LOCAL lock_timeout = '5s';
 
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM payroll.run_versions) THEN
-    RAISE EXCEPTION 'payroll.run_versions has recorded payroll runs; refusing to drop them';
+  IF EXISTS (SELECT 1 FROM payroll.run_versions)
+     OR EXISTS (SELECT 1 FROM payroll.runs)
+     OR EXISTS (SELECT 1 FROM payroll.run_documents)
+     OR EXISTS (SELECT 1 FROM payroll.imports)
+     OR EXISTS (SELECT 1 FROM payroll.import_mappings) THEN
+    RAISE EXCEPTION 'payroll has runs, run documents, imports or mappings; refusing to drop them';
   END IF;
 END $$;
 
