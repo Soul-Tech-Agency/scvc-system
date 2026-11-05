@@ -50186,7 +50186,11 @@
             "type": "string"
           },
           "phone": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The principal phone; `null` when the partner has no phone.",
             "example": "+5514988887777"
           },
           "phones": {
@@ -50194,8 +50198,8 @@
             "items": {
               "$ref": "#/components/schemas/PartnerPhoneData"
             },
-            "maxItems": 5,
-            "minItems": 1
+            "description": "Empty when the partner has no phone.",
+            "maxItems": 5
           },
           "state_registration": {
             "type": [
@@ -53989,8 +53993,8 @@
             "items": {
               "$ref": "#/components/schemas/PartnerPhoneInput"
             },
-            "maxItems": 5,
-            "minItems": 1
+            "description": "Optional; omitted or empty means the partner has no phone.",
+            "maxItems": 5
           },
           "state_registration": {
             "type": [
@@ -59758,8 +59762,8 @@
             "items": {
               "$ref": "#/components/schemas/PartnerPhoneInput"
             },
-            "maxItems": 5,
-            "minItems": 1
+            "description": "Replaces the whole list; an empty list removes every phone.",
+            "maxItems": 5
           },
           "state_registration": {
             "type": [
