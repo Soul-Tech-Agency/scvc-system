@@ -132,10 +132,10 @@ pub(super) fn write_api(resource: String, ledger: Shared) -> Router {
             "/titles/{id}",
             get(|Path(id): Path<String>| async move {
                 let origin = if id == GENERATED { "purchase" } else { "manual" };
-                let partner = if id == EMPLOYEE_TITLE { EMPLOYEE } else { PARTNER };
+                let partner = if id == EMPLOYEE_TITLE { json!(EMPLOYEE) } else if id == QA_NOPAYEE { Value::Null } else { json!(PARTNER) };
                 Json(json!({ "data": {
                     "id": id, "origin": origin, "version": 3, "description": "Energia",
-                    "partner_id": partner, "partner_name": "Produtor",
+                    "partner_id": partner, "partner_name": if id == QA_NOPAYEE { Value::Null } else { json!("Produtor") },
                     "installments": [{ "number": 1, "due_on": "2026-11-10", "amount": 1000, "open": 1000 }],
                 } }))
             })
@@ -544,4 +544,64 @@ fn the_batch_hash_matches_the_vector_shared_with_the_api() {
         batch_sha256(&items),
         "e60964a6f41219150fbdef212b9bc3cae95d28397f588ae7b164f09504b3a645"
     );
+}
+
+const QA_NOPAYEE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a1";
+
+#[tokio::test]
+async fn qa73_read_get_of_a_payee_less_title_says_sem_favorecido() {
+    let (server, _) = writer().await;
+    let (is_error, text) = server
+        .call_as(WRITER, "read", json!({ "operation_id": "finance_title_get", "company_id": super::COMPANY, "path": { "id": QA_NOPAYEE } }))
+        .await;
+    assert!(!is_error, "{text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
+    println!("get: {body}");
+    assert!(body["data"]["partner_id"].is_null());
+    assert_eq!(body["data"]["partner_name"], "Sem favorecido");
+}
+
+#[tokio::test]
+async fn qa73_update_preview_sets_clears_and_creates_without_payee() {
+    let (server, ledger) = writer().await;
+    // set payee on a payee-less title
+    let (is_error, shown) = preview(
+        &server,
+        "finance_preview_titles",
+        json!([{ "action": "update", "id": QA_NOPAYEE, "body": { "partner_id": PARTNER } }]),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    println!("set: {shown}");
+    assert!(shown["items"][0]["before"]["partner_id"].is_null());
+    assert_eq!(shown["items"][0]["after"]["partner_id"], PARTNER);
+    // clear the payee of a manual title
+    let (is_error, shown) = preview(
+        &server,
+        "finance_preview_titles",
+        json!([{ "action": "update", "id": MANUAL, "body": { "partner_id": null } }]),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    println!("clear: {shown}");
+    assert_eq!(shown["items"][0]["before"]["partner_id"], PARTNER);
+    assert!(shown["items"][0]["after"]["partner_id"].is_null());
+    assert_eq!(shown["apply"]["items"][0]["body"]["partner_id"], Value::Null);
+    // clear on a payee-less title (before and after both null)
+    let (is_error, shown) = preview(
+        &server,
+        "finance_preview_titles",
+        json!([{ "action": "update", "id": QA_NOPAYEE, "body": { "partner_id": null } }]),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    // create without a payee
+    let (is_error, shown) = preview(
+        &server,
+        "finance_preview_titles",
+        json!([{ "action": "create", "body": { "kind": "payable", "description": "x", "category_id": PARTNER, "installments": [{ "due_on": "2026-11-10", "amount": 100 }] } }]),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    assert_eq!(ledger.lock().unwrap().previews.len(), 4);
 }
