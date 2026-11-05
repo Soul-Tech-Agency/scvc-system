@@ -1,0 +1,26 @@
+use async_trait::async_trait;
+use shared_kernel::RepositoryError;
+use shared_kernel::events::ActionPerformed;
+use uuid::Uuid;
+
+use crate::enterprise::entities::cost_center::CostCenter;
+
+#[async_trait]
+pub trait CostCenterRepository: Send + Sync {
+    async fn list(&self, company_id: Uuid) -> Result<Vec<CostCenter>, RepositoryError>;
+
+    async fn find(&self, company_id: Uuid, id: Uuid)
+    -> Result<Option<CostCenter>, RepositoryError>;
+
+    async fn register(
+        &self,
+        cost_center: &CostCenter,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn save(
+        &self,
+        cost_center: &CostCenter,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+}

@@ -1,0 +1,53 @@
+pub mod charge_profile_repository;
+pub mod cost_center_repository;
+pub mod defaults_repository;
+pub mod provision_opening_repository;
+pub mod rubric_repository;
+pub mod run_repository;
+
+#[cfg(test)]
+mod guard_tests;
+#[cfg(test)]
+mod october_tests;
+
+use shared_kernel::{DomainError, RepositoryError};
+
+fn corrupt(error: DomainError) -> RepositoryError {
+    RepositoryError::Unexpected(Box::new(error))
+}
+
+fn conflict(constraint: &str) -> RepositoryError {
+    RepositoryError::Conflict(constraint.to_string())
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use shared_kernel::Caller;
+    use shared_kernel::events::ActionPerformed;
+    use sqlx::PgPool;
+    use uuid::Uuid;
+
+    pub async fn migrate(pool: &PgPool) {
+        let mut outbox = sqlx::migrate!("../../app/migrations");
+        outbox.dangerous_set_table_name("outbox._sqlx_migrations");
+        outbox.create_schema("outbox");
+        outbox.run(pool).await.unwrap();
+        crate::migrate(pool).await.unwrap();
+    }
+
+    pub fn action(entity_id: Uuid) -> ActionPerformed {
+        ActionPerformed::new(&Caller::system(None), "payroll.test", "test", entity_id)
+    }
+
+    pub async fn actions(pool: &PgPool, action: &str) -> Vec<serde_json::Value> {
+        sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events
+             WHERE event_type = 'ActionPerformed' AND payload->'payload'->>'action' = $1
+             ORDER BY created_at, id",
+        )
+        .bind(action)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+}

@@ -1,0 +1,61 @@
+pub mod charge_profile;
+pub mod cost_center;
+pub mod defaults;
+pub mod provision_opening;
+pub mod rubric;
+pub mod run;
+
+#[cfg(test)]
+pub(crate) mod fixtures;
+
+use shared_kernel::{Actor, CallerKind, RepositoryError, UseCaseError};
+use uuid::Uuid;
+
+pub use crate::adr0016_stub::PAYROLL_READ;
+
+pub const PAYROLL_CREATE: &str = "payroll:create";
+pub const PAYROLL_UPDATE: &str = "payroll:update";
+pub const PAYROLL_SUMMARY_READ: &str = "payroll_summary:read";
+pub const EMPLOYEE_READ: &str = "employee:read";
+
+pub const AUDIT_READ_PERMISSION: &str = PAYROLL_READ;
+
+pub fn require_any(actor: &Actor, permissions: &[&'static str]) -> Result<(), UseCaseError> {
+    if permissions.iter().any(|permission| actor.has(permission)) {
+        Ok(())
+    } else {
+        Err(UseCaseError::Forbidden(
+            permissions.first().copied().unwrap_or(PAYROLL_READ),
+        ))
+    }
+}
+
+pub fn require_write(actor: &Actor, permission: &'static str) -> Result<(), UseCaseError> {
+    actor.require(permission)?;
+    actor.require(PAYROLL_READ)
+}
+
+pub fn actor_id(actor: &Actor) -> Uuid {
+    match actor.caller().kind() {
+        CallerKind::User(id) | CallerKind::Integration(id) => *id,
+        CallerKind::System | CallerKind::Anonymous => Uuid::nil(),
+    }
+}
+
+pub fn conflict(code: &'static str, message: &str) -> UseCaseError {
+    UseCaseError::Conflict {
+        code,
+        message: message.to_string(),
+    }
+}
+
+pub fn map_conflict(
+    error: RepositoryError,
+    constraint: &str,
+    mapped: impl FnOnce() -> UseCaseError,
+) -> UseCaseError {
+    match error {
+        RepositoryError::Conflict(found) if found == constraint => mapped(),
+        other => other.into(),
+    }
+}
