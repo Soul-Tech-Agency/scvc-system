@@ -23,7 +23,7 @@ The cerealista has 3 employees and the farm 3 more (separate companies), plus di
 | Employment | the new module `staff`: function, admission, termination, notes, the linked account | staff, Employee |
 | Account | the employee signs up on his phone, with or without e-mail; a manager adds him as a member and links the account | accounts-without-email; party, Member; staff, Employee |
 | Without access | allowed: the account is optional | staff, Employee |
-| Kinds | `Registrado` (CLT) or `Diarista` (paid per day worked); the same fields and rules for both; a diarista stays active between the days he works and is terminated only when he won't come back; the kind never changes (a diarista later registered gets a new record) | staff, Diaristas |
+| Kinds | `Registrado` (CLT), `Diarista`, or (backlog #74) `PJ` (paid per day worked); the same fields and rules for both; a diarista stays active between the days he works and is terminated only when he won't come back; the kind never changes (a diarista later registered gets a new record) | staff, Diaristas |
 | His own data | read without any permission by the account linked to a current employee | staff, The employee himself |
 | Leaving | slice 1: the termination screen offers to remove the member; slice 2: removed automatically when the termination takes effect (never an owner) | staff, Terminating; party, `remove_employee_access` |
 | Sectors | owned by `tasks` (#35), with who looks after each; the employee has only his function | tasks |
@@ -68,6 +68,53 @@ Rules in [staff, employees](../../../backend/crates/staff/docs/employees.md) unl
 - **AC-14** Given José's partner purged by the owner, then his employee record keeps its dates and punches, its function and notes are cleared, and the screens show his name as absent ([staff, integration](../../../backend/crates/staff/docs/integration.md#events)).
 - **AC-15** The company's data export adds `funcionarios/funcionarios.csv` (id, partner id, kind, function, admission, termination, linked user id, notes, created at, removed at; the name and CPF in `companhia/parceiros.csv`); a company purge deletes the module's data ([Public queries](../../../backend/crates/staff/docs/integration.md#public-queries)).
 - **AC-16** The module serves `Farm` and `GrainMerchant`.
+
+## PJ kind and the scheduled salary (backlog #74, user 2026-11-04)
+
+Decision: `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone". Backend-owned rules ([staff, employees](../../../backend/crates/staff/docs/employees.md)) are updated by the backend developer in the implementation change.
+
+| Topic | Decision |
+|---|---|
+| Kinds | a third kind, `PJ` (a contractor paid through a company), besides `Registrado` (CLT) and `Diarista`; same fields; the kind never changes |
+| Fixed salary | an employee of kind `Registrado` or `PJ` is created with a fixed monthly amount; a `Diarista` has none (paid per day) |
+| Q1 Open months | always two open months: on creation the current and the next month are launched as payables; each month turn launches one more, keeping two ahead until termination |
+| Q2 Current month already past | if the due date of the current month has already passed at registration, the current month is launched anyway with that due date and shows overdue (not skipped, not prorated) |
+| Q3 Due date | CLT: the 5th business day of the month; PJ: a fixed day of the month set per employee |
+| Q4 Business day | counts Monday to Saturday, excluding Sundays and national holidays |
+| Payable | each month's payable is a system-generated payable to the employee (keeps the payee, see [payables-without-payee](payables-without-payee.md)), type `Salário`, month of reference, the fixed amount (see [employee-pay](employee-pay.md), AC-13 to AC-17) |
+
+### User stories
+
+- As an owner, I want to register an employee as PJ, so that contractors paid through a company are in the system with their CNPJ.
+- As a financial clerk, I want the salary payables of the next two months to appear by themselves, so that I see what is coming and do not type them every month.
+
+### Acceptance criteria
+
+- **AC-17** Given the partner "Marcos Consultoria", type `Funcionário`, when the manager registers him as `PJ`, function "Manutenção", start 01/11/2026, salary R$ 4.000,00, payment day 10, then he appears as `PJ`, `Ativo`, the list filters by kind, and the kind cannot be changed afterwards (400, as for AC-2a). A PJ partner may have a CNPJ as document.
+- **AC-18** Given a `Registrado` or `PJ` employee, when he is registered without the fixed salary amount (or with 0 or less), then 422 `invalid` on `salary`; a `PJ` without the payment day, or with a day outside 1 to 28, 422 `invalid` on `pay_day`; a `Diarista` registered with a salary or payment day answers 422 `invalid` on that field ("Diarista é pago por dia trabalhado.").
+- **AC-19** Given a `Registrado` employee with salary R$ 2.500,00 registered on 04/11/2026, then payables "Salário 11/2026" and "Salário 12/2026" of R$ 2.500,00 to him are created in the same operation, each due on the 5th business day of its month (Monday to Saturday, no Sundays, no national holidays): 07/11/2026 for November (Sunday 01/11 and the holiday Monday 02/11 do not count; 03 to 07 are the 1st to 5th) and 05/12/2026 for December.
+- **AC-20** Given the 5th business day of the current month has already passed at registration (e.g., registration on 20/11/2026), then the current month's payable is launched with that due date and shows overdue; the next month is launched normally.
+- **AC-21** Given a `PJ` with payment day 10, then his payables are due on the 10th of each month; a day that is a Sunday or a holiday is kept as is (the member pays when it suits him; no business-day shift) **[recommended default, see Q-E1]**.
+- **AC-22** Given an active employee with two open months launched, when a month turn happens (the daily job on the 1st), then one more month is launched, so the employee always has the current and the next month launched; a month that already exists is never launched twice (idempotent per employee and month).
+- **AC-23** Given an employee terminated on 30/11/2026, then no month after the termination month is launched, and the launched payables of months after the termination month that are still unpaid are canceled **[recommended default, see Q-E2]**; the payables of the termination month and earlier are kept.
+- **AC-24** Given a launched salary payable, then it is editable like any title of this origin: the due date while unpaid; the amount is fixed ([employee-pay](employee-pay.md), AC-7); canceling it follows AC-6 there.
+- **AC-25** Given the salary changed from R$ 2.500,00 to R$ 2.700,00 on 10/11/2026, then only months not yet launched use the new amount; launched payables keep theirs **[recommended default, see Q-E3]**.
+- **AC-26** Given a company with employees registered before this change, then nothing is launched for them: the salary and payment day are optional on existing records and the scheduling starts only for employees that have a salary set ([production data](../../../backend/docs/production-data.md)).
+- **AC-27** Every launch is audited as `staff.employee.salary_launch` (employee, month, payable id) and the launched payables are listed in "Pagamentos a funcionários" as `Salário` ([employee-pay](employee-pay.md)).
+
+### Open questions (default to build if unanswered)
+
+- **Q-E1 PJ on Sunday or holiday.** Default: due on the chosen day as is.
+- **Q-E2 Termination.** Default: stop launching; cancel unpaid future-month payables (AC-23).
+- **Q-E3 Salary change.** Default: applies from the next launch only (AC-25).
+- **Q-E4 Category of the launched payables.** Titles need a category: default, one "Categoria do salário" chosen on the employee (preselected by the last used for the company); required when a salary is set.
+- **Q-E5 National holidays.** Default: the fixed list of national holidays by law plus Sexta-feira Santa, kept in code per year; the Software Architect confirms the source.
+- **Q-E6 PJ payment day outside 1 to 28.** Default: not allowed (avoids months without day 29 to 31). If the user wants "last day of month", it is a separate option.
+- **Q-E7 Existing employees.** Default: the manager sets salary and payment day on each (AC-26); no automatic launch.
+
+### Suggested slices
+
+Design: employee form (kind PJ, salary, payment day, category), the list of launched months in the employee page. Backend (`staff` + `finance`): kind `PJ`, fields (additive), business-day calendar, launcher (creation and daily job, idempotent), `EmployeePayment` creation through `finance`'s port. Frontend: form and screens.
 
 ## Out of scope
 
