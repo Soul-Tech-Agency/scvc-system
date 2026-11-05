@@ -4,7 +4,7 @@
 
 Rules: `backend/crates/finance/docs/contracts.md` (Contract, Fixation, ContractLink, Contract, Fixation, and ContractLink usecases), `docs/product/features/contract-payment-modalities.md`, `backend/crates/finance/docs/stock-and-pricing.md` (Pricing, Titles). Contract: `src/infra/http/contract.rs` (`finance_contract_*`). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.9 (contracts), 6.12, 7.1, 7.2, 7.12, 8.
 
-> **Totals block (#70):** between the filter bar and the table the page shows "Totais dos contratos" (sale, purchase, and the situation per safra and product; a farm sees sale only). It follows the filters of this list; its layout, states, and 360 px version are in `contracts-totals.md`, and it is not the coverage bar ("Coberto/Descoberto" here, "Mais venda/Mais compra" there).
+> **Totals block (#70):** between the filter bar and the table the page shows "Totais dos contratos" **as one 44 px summary line with "Ver totais" (collapsed by default, user decision 2026-11-05; the table sits right under the filters)** ("Ver totais" opens the block: sale, purchase, and the situation per safra and product; a farm sees sale only). It follows the filters of this list; its layout, states, and 360 px version are in `contracts-totals.md`, and it is not the coverage bar ("Coberto/Descoberto" here, "Mais venda/Mais compra" there).
 
 ## Purpose
 

@@ -10,7 +10,66 @@ The list shows one contract per row. This block answers the owner's question bef
 
 ## Where it sits
 
-Between the filter bar (with its chips) and the table, because the filters narrow it (AC-8). Order on the page: `PageHeader`, `FilterBar`, chips, **totals block**, table, pager. It is one `section` with the heading **"Totais dos contratos"** (`h2`, `text-lg`) and, under it, one line of `text-muted-foreground`: "Soma de todos os contratos do filtro, com ou sem ligação entre eles. A cobertura de cada contrato, por ligações, está na coluna «Cobertura»." (cerealista) / "Soma dos contratos de venda do filtro." (farm).
+Between the filter bar (with its chips) and the table, because the filters narrow it (AC-8). Order on the page: `PageHeader`, `FilterBar`, chips, **totals block (one collapsed line by default, next section)**, table, pager. It is one `section` with the heading **"Totais dos contratos"** (`h2`, `text-lg`) and, under it, one line of `text-muted-foreground`: "Soma de todos os contratos do filtro, com ou sem ligação entre eles. A cobertura de cada contrato, por ligações, está na coluna «Cobertura»." (cerealista) / "Soma dos contratos de venda do filtro." (farm).
+
+## Collapsed by default: one summary line with "Ver totais" (decided by the user, 2026-11-05)
+
+The user chose option (c) of the filters report: the block no longer pushes the table down. On arrival, and after every filter change, it is **one line**; the full block of "Layout" below is what "Ver totais" opens. Nothing else of this spec changes (data, groups, rules, call).
+
+### Closed (default)
+
+```
++-------------------------------------------------------------------------------------------------------------+
+| Totais dos contratos   Venda 4.500,00 sc · Compra 3.500,00 sc · Mais compra do que venda      [ Ver totais v ] |
++-------------------------------------------------------------------------------------------------------------+
+| (table)                                                                                                      |
+```
+
+- **Container:** one `section` `aria-labelledby` its heading, `rounded-md border bg-card px-4`, **44 px high** (`min-h-11`) on desktop and phone, `gap-3`, `mb-4`. It replaces the 80 px block (140 px with the error), so the table starts about **60 px higher** at 1440 × 900 when the bar is one line. No new token: `border`, `bg-card`, `text-muted-foreground`.
+- **Heading:** "Totais dos contratos" stays an `h2`, now `text-sm font-medium` (the `text-lg` is for the open block); the helper sentence ("Soma de todos os contratos do filtro…") is shown only when open.
+- **Summary text** (`text-sm text-muted-foreground`, `tabular-nums` figures, one line, `truncate` with `title` on desktop; the full text is also the button's description):
+  - **One product in the filter result** (one product block): that product's line, the same words as the closed safra line ("Venda 4.500,00 sc · Compra 3.500,00 sc · Mais compra do que venda"; the product name prefixes it only when the filter has no `Produto`: "Soja: Venda…"). With a situation the word is the same text-and-icon badge of 6.9 reduced to words ("Mais compra do que venda"), never color alone. Farm: "Venda 4.500,00 sc".
+  - **More than one product or safra:** no figure is added across products (sacas of two products are never summed): **"{n} produtos em {m} safras"** (singular: "1 produto em 1 safra"). The figures wait in "Ver totais".
+  - **"Situação: Encerrados":** the closed lines, with no "Encerrados" prefix, as the open block (the chip says it).
+- **Trigger:** `Button` `ghost` `sm` "Ver totais" with `ChevronDown`, at the end of the row; `aria-expanded="false"`, `aria-controls` the content id. Accessible name "Ver totais dos contratos". It is the only control of the row; the row itself is not clickable.
+
+### Open
+
+The row stays as the header of the block (same height, the summary text is replaced by nothing: the figures are below), the trigger reads **"Ocultar totais"** with `ChevronUp`, `aria-expanded="true"`, and under it comes the content of this spec (helper line, safra groups, tables), inside the same `section` with the border continuing (`rounded-md border`, content `px-4 pb-4`). Opening **pushes the table down** (no overlay, no focus trap, no scroll jump: the row keeps its position). The first safra group is open and the others closed, as in "Layout".
+
+- **Memory:** open or closed is local state, **remembered while the page is open** (as the safra groups) and **not** in the URL; every new arrival on the page starts closed. Changing a filter, paging or sorting does **not** reset it: a user who opened it keeps it open while filtering.
+- **Height:** the open block is the one of "Layout"; the bar and the closed line together are what 6.26a budgets (bar 40 + chips + this 44).
+
+### Keyboard and focus
+
+`Tab` reaches the trigger once (after the filter chips and "Limpar filtros", before the table); `Enter` and `Space` toggle; focus **stays on the trigger** after toggling (never moves into the content or the table); `Esc` does nothing. Closing hides the content with `hidden`, so its safra triggers, "Tentar de novo" and links leave the tab order; opening adds them after the trigger, in reading order. The toggle is **not announced** by a live region (`aria-expanded` is the state); the data reload is not announced, as in "States and texts".
+
+### Phone (360 px)
+
+The row grows to two lines, **at most 88 px**: line 1 the heading (`h2`) with the trigger at the end (44 px target, label "Ver totais" / "Ocultar totais", chevron); line 2 the summary text, **wrapping up to 2 lines** (`line-clamp-2` with the full text as `title` is not enough on touch, so the full text is in the open block's first lines; a clamped summary never hides the situation word: the situation comes first on a phone, "Mais compra do que venda · Venda 4.500,00 sc · Compra 3.500,00 sc"). Open: the content is the phone lists of "Phone (360 px)"; no horizontal scroll, reflow 10 holds at 320 px and 400 % zoom.
+
+### States of the closed row
+
+| State | What the row shows |
+|---|---|
+| Loading, first | the heading, a `Skeleton` in place of the summary text (one line, 220 px; phone: 2 lines of 60 % and 40 %), and the trigger **enabled**: opening during loading shows the one skeleton product block of "States and texts" |
+| Loading, again | the old summary at `opacity-60`, `aria-busy="true"` on the `section`; trigger enabled |
+| Empty, nothing in the filter | "Nenhum contrato · Venda 0,00 sc · Compra 0,00 sc" (farm: "Venda 0,00 sc"); trigger still opens the zero block |
+| "Situação: Abertos" and only closed contracts | "Nenhum contrato aberto" |
+| Error | the row stays 44 px: `AlertCircle` + "Não foi possível carregar os totais." in `text-destructive` (text, not color alone) and **"Tentar de novo"** (`Button` `outline` `sm`, "Tentando…" and disabled while it runs) **in place of** "Ver totais"; no destructive `Alert` block, so an error never costs 140 px. Focus stays on the button; on success it goes to the trigger "Ver totais". The list keeps working |
+| No contract at all, no filter | the row is not drawn (the list's empty state is the answer) |
+| No permission / 403 | as in "States and texts" (`ForbiddenState`, no half page) |
+
+### Dark and contrast
+
+Only semantic tokens; in dark `bg-card` and `border` follow the theme, summary text is `text-muted-foreground` (4.5:1 on `bg-card` in both themes, `tokens-color.md`), the error text `text-destructive` with its icon, the focus ring `ring` on the trigger (3:1 against the card). Capture list for QA: closed, open, error, loading, empty at 1440 × 900 and 360 × 800, light and dark.
+
+### Acceptance (new, on top of AC-1 to AC-17)
+
+- On arrival the block is one line of 44 px and the first table row is not pushed by the figures; "Ver totais" opens the full block, "Ocultar totais" closes it, and the same state survives a filter change.
+- The line never adds sacas of two products; it names the number of products and safras instead.
+- Error and loading never grow the line.
+- Keyboard: one tab stop, Enter and Space, focus stays on the trigger, hidden content is out of the tab order.
 
 ## Layout
 
@@ -240,5 +299,7 @@ There is no action, so there is no submit to duplicate and nothing to cancel; "T
 - **D-2** (answered by the PO, AC-17) The sections follow the Situação filter, with no exception; the list's default stays "Abertos" (designer's pick, offered by AC-17). If the user prefers closed lines always visible, it is a short follow-up.
 - **D-3** (answered 2026-11-03, decision A) R$ is shown as the sale value and the purchase value side by side, for the contracted and for the to-move quantity, **without a difference line**; the difference exists only in sacas.
 - **D-4** Q-2's assumption (one number per product inside a safra) is kept; if the user wants one number per safra across products, only the grouping changes.
+
+- **D-5** (answered 2026-11-05, option c of the filters report) The block is one collapsed summary line with "Ver totais"; the table sits right under the filters. If the user wants it open by default or remembered across visits, only the initial state changes.
 
 **Architect:** ADR 0011 answers the premises (see "The answer of the server"). **To QA:** the example of the feature with the R$ figures of this spec (the "A entregar" R$ 310.800,00 and "A receber" R$ 57.500,00 come from the proposed R$ rule applied to V1, V2, C1, C2; confirm with the Architect), the kilos in the `title` and in the text, the phone lists, and axe on the open and closed groups.
