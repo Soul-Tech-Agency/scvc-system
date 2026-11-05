@@ -129,6 +129,14 @@ fn partner_phones(
     rows: Vec<PhoneRow>,
 ) -> Result<PartnerPhones, RepositoryError> {
     if legacy.is_empty() {
+        if !rows.is_empty() {
+            let (company_id, partner_id) = partner;
+            tracing::warn!(
+                %company_id,
+                %partner_id,
+                "partner has phone rows but an empty party.partners.phone, reading it as no phone"
+            );
+        }
         return Ok(PartnerPhones::empty());
     }
     let legacy = Phone::new(legacy).map_err(corrupt)?;
@@ -528,6 +536,48 @@ mod tests {
     use crate::infra::database::company_repository::PgCompanyRepository;
     use crate::infra::database::testing::{migrate, outbox_types, wait_for_a_row_lock_wait};
     use crate::infra::database::user_repository::PgUserRepository;
+
+    struct WarnSeen(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+    impl tracing::Subscriber for WarnSeen {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+        fn event(&self, event: &tracing::Event<'_>) {
+            if *event.metadata().level() == tracing::Level::WARN {
+                self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
+    }
+
+    #[test]
+    fn an_empty_legacy_phone_with_phone_rows_reads_as_no_phone_and_warns() {
+        let row = PhoneRow {
+            partner_id: Uuid::now_v7(),
+            phone: "+5514988887777".to_string(),
+            label: None,
+            is_main: true,
+        };
+        let seen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let phones = tracing::subscriber::with_default(WarnSeen(seen.clone()), || {
+            partner_phones((Uuid::now_v7(), Uuid::now_v7()), "", vec![row]).unwrap()
+        });
+        assert!(phones.is_empty());
+        assert!(seen.load(std::sync::atomic::Ordering::SeqCst));
+
+        let quiet = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        tracing::subscriber::with_default(WarnSeen(quiet.clone()), || {
+            partner_phones((Uuid::now_v7(), Uuid::now_v7()), "", vec![]).unwrap()
+        });
+        assert!(!quiet.load(std::sync::atomic::Ordering::SeqCst));
+    }
 
     fn action(id: Uuid) -> ActionPerformed {
         ActionPerformed::new(&anonymous(), "party.partner.test", "partner", id)
