@@ -6722,10 +6722,7 @@ mod tests {
             let (status, _, body) = api
                 .call(
                     "GET",
-                    &format!(
-                        "/employee-payments?origin=scheduled_salary&employee_id={}&per_page=100",
-                        hired.employee_id
-                    ),
+                    "/employee-payments?origin=scheduled_salary&per_page=100",
                     Some(&hired.token),
                     Some(&hired.company),
                     None,
