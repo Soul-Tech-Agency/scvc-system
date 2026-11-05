@@ -40,7 +40,21 @@ pub fn at_startup() -> Job {
 mod tests {
     use std::time::Duration;
 
+    use sqlx::PgPool;
+
+    use super::super::{Outcome, run_once};
     use super::*;
+
+    #[sqlx::test]
+    async fn both_salary_jobs_run_through_the_lock_and_the_usecase(pool: PgPool) {
+        staff::migrate(&pool).await.unwrap();
+
+        let daily = run_once(&pool, &daily(chrono::Utc::now())).await;
+        let at_startup = run_once(&pool, &at_startup()).await;
+
+        assert_eq!(daily, Outcome::Ran(0));
+        assert_eq!(at_startup, Outcome::Ran(0));
+    }
 
     #[test]
     fn the_daily_run_waits_for_five_past_midnight_in_brasilia() {

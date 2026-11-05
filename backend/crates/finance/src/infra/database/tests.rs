@@ -5712,6 +5712,150 @@ mod employee_payments {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_scheduled_salary_states_read_the_payable_of_each_launch(pool: PgPool) {
+        use crate::application::usecases::employee_payment::scheduled_salary::{
+            RegisterScheduledSalaryOutcome, RegisterScheduledSalaryUseCase,
+        };
+        use crate::infra::database::queries::find_scheduled_salary_payment_states;
+        let pg = Pg::new(&pool).await;
+        let category = pg.categories().await[6].clone();
+        let system = pg.kit.system();
+        let register = RegisterScheduledSalaryUseCase::new(pg.repositories.clone(), pg.ports());
+        let mut launches = Vec::new();
+        for name in ["Ana", "Bruno", "Carla", "Davi", "Eva"] {
+            let launch_id = Uuid::now_v7();
+            let outcome = register
+                .handle(
+                    &system,
+                    launch_request(&category, pg.kit.employee(name), launch_id),
+                )
+                .await
+                .unwrap();
+            let RegisterScheduledSalaryOutcome::Registered {
+                employee_payment_id,
+                title_id,
+            } = outcome
+            else {
+                panic!("{outcome:?}")
+            };
+            launches.push((launch_id, employee_payment_id, title_id));
+        }
+        let [open, partial, settled, two_installments, canceled] =
+            [0, 1, 2, 3, 4].map(|i| launches[i]);
+        sqlx::query("UPDATE finance.installments SET settled = 100000 WHERE title_id = $1")
+            .bind(partial.2)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE finance.installments SET settled = amount WHERE title_id = $1")
+            .bind(settled.2)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE finance.installments SET amount = 100000, settled = 100000 WHERE title_id = $1",
+        )
+        .bind(two_installments.2)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
+             VALUES ($1, 2, '2026-12-07', 150000, 0)",
+        )
+        .bind(two_installments.2)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE finance.employee_payments SET status = 'canceled' WHERE id = $1")
+            .bind(canceled.1)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE finance.titles SET deleted_at = now() WHERE id = $1")
+            .bind(canceled.2)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let ids: Vec<Uuid> = launches.iter().map(|launch| launch.0).collect();
+        let state = |states: &[crate::ScheduledSalaryPayment], launch: Uuid| {
+            states
+                .iter()
+                .find(|state| state.launch_id == launch)
+                .unwrap()
+                .clone()
+        };
+
+        let before_the_due_date =
+            find_scheduled_salary_payment_states(&pool, pg.company_id(), &ids, date("2026-11-05"))
+                .await
+                .unwrap();
+        let after_it =
+            find_scheduled_salary_payment_states(&pool, pg.company_id(), &ids, date("2026-11-08"))
+                .await
+                .unwrap();
+
+        assert_eq!(before_the_due_date.len(), 5);
+        let open_state = state(&before_the_due_date, open.0);
+        assert_eq!(open_state.payment_status, "registered");
+        assert_eq!(open_state.payment_id, open.1);
+        assert_eq!(open_state.title_id, Some(open.2));
+        assert_eq!(open_state.title_status.as_deref(), Some("open"));
+        assert_eq!(open_state.open_amount, Some(250_000));
+        assert_eq!(open_state.next_due_on, Some(date("2026-11-07")));
+        assert_eq!(open_state.overdue, Some(false));
+        assert_eq!(state(&after_it, open.0).overdue, Some(true));
+        let partial_state = state(&before_the_due_date, partial.0);
+        assert_eq!(partial_state.title_status.as_deref(), Some("partial"));
+        assert_eq!(partial_state.open_amount, Some(150_000));
+        let settled_state = state(&after_it, settled.0);
+        assert_eq!(settled_state.title_status.as_deref(), Some("settled"));
+        assert_eq!(settled_state.open_amount, Some(0));
+        assert_eq!(settled_state.next_due_on, None);
+        assert_eq!(settled_state.overdue, Some(false));
+        let two = state(&after_it, two_installments.0);
+        assert_eq!(two.title_status.as_deref(), Some("partial"));
+        assert_eq!(two.open_amount, Some(150_000));
+        assert_eq!(two.next_due_on, Some(date("2026-12-07")));
+        assert_eq!(two.overdue, Some(false));
+        let gone = state(&after_it, canceled.0);
+        assert_eq!(gone.payment_status, "canceled");
+        assert_eq!(
+            (
+                gone.title_id,
+                gone.title_status,
+                gone.open_amount,
+                gone.next_due_on,
+                gone.overdue
+            ),
+            (None, None, None, None, None)
+        );
+        assert!(
+            find_scheduled_salary_payment_states(&pool, Uuid::now_v7(), &ids, date("2026-11-08"))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            find_scheduled_salary_payment_states(&pool, pg.company_id(), &[], date("2026-11-08"))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            find_scheduled_salary_payment_states(
+                &pool,
+                pg.company_id(),
+                &[Uuid::now_v7()],
+                date("2026-11-08")
+            )
+            .await
+            .unwrap()
+            .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_scheduled_salary_is_launched_once_per_launch_and_company_and_withdrawn_unless_paid(
         pool: PgPool,
     ) {
