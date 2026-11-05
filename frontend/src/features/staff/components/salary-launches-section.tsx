@@ -39,7 +39,6 @@ function Situation({ launch, today }: { launch: SalaryLaunch; today: string }) {
       <StatusBadge variant={badge.variant} icon={badge.icon} label={badge.label} />
       {situation.kind === "canceled" ? <span className="text-sm text-muted-foreground">{situation.reason}</span> : null}
       {situation.kind === "failed" ? <span className="text-sm text-muted-foreground">{situation.message}</span> : null}
-      <span className="text-sm text-muted-foreground">Lançado automaticamente</span>
     </span>
   );
 }
@@ -85,7 +84,7 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
           <Link href={paymentsHref(employee.partner_id)}>Ver pagamentos</Link>
         </Button>
       </div>
-      {summary && !terminated ? (
+      {summary ? (
         <Alert variant="destructive" role="status">
           <AlertCircle aria-hidden="true" />
           <AlertDescription>{summary}</AlertDescription>
@@ -161,8 +160,10 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
           <ul className="flex flex-col gap-3 md:hidden" aria-label={`Salário lançado de ${nameOf(employee)}`}>
             {rows.map((launch) => (
               <li key={launch.id} className="flex flex-col gap-1 rounded-lg border p-3">
-                <span className="font-medium tabular-nums">{monthText(launch.reference_month)}</span>
-                <Situation launch={launch} today={today} />
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-medium tabular-nums">{monthText(launch.reference_month)}</span>
+                  <Situation launch={launch} today={today} />
+                </div>
                 <span className="text-sm text-muted-foreground">{`Vence em ${formatCalendarDate(dueOf(launch))}`}</span>
                 <Money value={launch.amount} />
                 {canSeeTitles && launch.title_id ? (

@@ -140,7 +140,11 @@ function kindOf(value: string): SalaryKind {
   return value === "registered" || value === "contractor" ? value : "day_laborer";
 }
 
-/** The category of the most recently registered employee with a salary (Q-E4 default: the last one used). */
+/**
+ * The category of the most recently registered employee with a salary (Q-E4 default: the last one used).
+ * Looks at the first 100 employees only (the API has no "newest with a salary" query); it is just a
+ * pre-selected default the user can change.
+ */
 function useLastSalaryCategory(enabled: boolean): string | null {
   const list = useEmployees({ status: "all", per_page: 100 }, { enabled });
   const latest = [...(list.data?.data ?? [])]
@@ -202,7 +206,8 @@ function EmployeeCreate() {
   const savePartner = useSavePartner();
   const register = useRegisterEmployee();
   const saved = useRef<Partner | null>(null);
-  const [failure, setFailure] = useState<{ code: string; partnerId: string } | null>(null);
+  const [failure, setFailure] = useState<{ code: string; partnerId: string; salary: boolean } | null>(null);
+  const refocusStep = useRef(false);
   const forbiddenRef = useRef<HTMLDivElement>(null);
   const { canSet: canSetSalary } = useSalaryAccess();
   const resolver: Resolver<EmployeeInput, unknown, EmployeeValues> = (values, context, options) => {
@@ -227,6 +232,11 @@ function EmployeeCreate() {
   useEffect(() => {
     if (failure?.code === "forbidden") forbiddenRef.current?.focus();
   }, [failure]);
+  useEffect(() => {
+    if (!refocusStep.current || salaryKind !== "day_laborer") return;
+    refocusStep.current = false;
+    requestAnimationFrame(() => window.document.querySelector<HTMLElement>('form h2[tabindex="-1"]')?.focus());
+  }, [salaryKind]);
   useEffect(() => {
     if (lastUsed && form.getValues("salary_category_id") === "") form.setValue("salary_category_id", lastUsed);
   }, [lastUsed, form]);
@@ -256,6 +266,35 @@ function EmployeeCreate() {
 
   // U-2 (user, 2026-11-05): the salary due in a month is the PREVIOUS month's work; the API names the
   // reference month. Without the preview, the two launched payables are those worked last month and this one.
+  const forbiddenAlert =
+    failure?.code === "forbidden" ? (
+      <Alert variant="destructive" role="alert" ref={forbiddenRef} tabIndex={-1}>
+        <AlertDescription className="flex flex-col items-start gap-2">
+          {failure.salary ? (
+            <>
+              <p>
+                Você não tem mais permissão para informar o salário. Seus dados continuam aqui; você pode cadastrar
+                como Diarista ou sair.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setFailure(null);
+                  refocusStep.current = true;
+                  form.setValue("kind", "day_laborer");
+                }}
+              >
+                Cadastrar como Diarista
+              </Button>
+            </>
+          ) : (
+            <p>Você não tem permissão para cadastrar funcionários.</p>
+          )}
+        </AlertDescription>
+      </Alert>
+    ) : null;
+
   const firstMonth = preview.data?.months[0]?.reference_month ?? previousMonthOf(todayIn().slice(0, 7));
   const secondMonth = preview.data?.months[1]?.reference_month ?? nextMonthOf(firstMonth);
 
@@ -329,6 +368,7 @@ function EmployeeCreate() {
       fields: ["kind", "job_title", "admitted_on", "notes"],
       render: () => (
         <div className="flex flex-col gap-4">
+          {withSalary ? null : forbiddenAlert}
           {failure?.code === "employee_exists" ? (
             <TextLink href={`${EMPLOYEES_PATH}?parceiro=${failure.partnerId}&situacao=all`} className="self-start">
               Ver os funcionários
@@ -422,26 +462,7 @@ function EmployeeCreate() {
       appliesWhen: (values) => canSetSalary && kindOf(values.kind) !== "day_laborer",
       render: () => (
         <div className="flex flex-col gap-4">
-          {failure?.code === "forbidden" ? (
-            <Alert variant="destructive" role="alert" ref={forbiddenRef} tabIndex={-1}>
-              <AlertDescription className="flex flex-col items-start gap-2">
-                <p>
-                  Você não tem mais permissão para informar o salário. Seus dados continuam aqui; você pode cadastrar
-                  como Diarista ou sair.
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setFailure(null);
-                    form.setValue("kind", "day_laborer");
-                  }}
-                >
-                  Cadastrar como Diarista
-                </Button>
-              </AlertDescription>
-            </Alert>
-          ) : null}
+          {forbiddenAlert}
           <SalaryFields control={form.control} kind={salaryKind} autoFocusSalary />
           {preview.data && preview.data.months.length > 0 ? (
             <InfoAlert>{`Vencimentos: ${previewDatesText(preview.data.months)}.`}</InfoAlert>
@@ -509,7 +530,7 @@ function EmployeeCreate() {
       router.push(employeeHref(employee.id));
     } catch (error) {
       if (!isApiError(error)) throw error;
-      setFailure({ code: error.code, partnerId: person.id });
+      setFailure({ code: error.code, partnerId: person.id, salary: withSalary });
       if (error.code === "invalid" || error.status === 401) throw error;
       throw new ApiError({ ...error, message: `O cadastro de ${person.name} foi salvo, mas o funcionário não. ${error.message}` });
     }
@@ -546,7 +567,17 @@ function editDefaults(employee: Employee): EmployeeEditInput {
   };
 }
 
-function SalarySection({ employee, form, editable }: { employee: Employee; form: UseFormReturn<EmployeeEditInput, unknown, EmployeeEditValues>; editable: boolean }) {
+function SalarySection({
+  employee,
+  form,
+  editable,
+  canSet,
+}: {
+  employee: Employee;
+  form: UseFormReturn<EmployeeEditInput, unknown, EmployeeEditValues>;
+  editable: boolean;
+  canSet: boolean;
+}) {
   const kind = kindOf(employee.kind);
   const terminated = employee.terminated_on !== null;
   const set = salaryIsSet(employee);
@@ -555,7 +586,9 @@ function SalarySection({ employee, form, editable }: { employee: Employee; form:
       <h2 id="salario" className="text-lg font-semibold">
         Salário
       </h2>
-      {!set && !terminated ? <InfoAlert>{NO_SALARY_TEXT}</InfoAlert> : null}
+      {!set && !terminated ? (
+        <InfoAlert>{canSet ? NO_SALARY_TEXT : "Este funcionário ainda não tem salário."}</InfoAlert>
+      ) : null}
       {editable ? (
         <>
           <SalaryFields
@@ -678,7 +711,7 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
         </div>
         <FormField control={form.control} name="notes" label="Observações" optional render={NotesControl} />
       </section>
-      {showSalary ? <SalarySection employee={employee} form={form} editable={salaryEditable} /> : null}
+      {showSalary ? <SalarySection employee={employee} form={form} editable={salaryEditable} canSet={canSet} /> : null}
       <FormActions submitLabel="Salvar" pendingLabel="Salvando…" onCancel={() => router.push(employeeHref(employee.id))} />
     </Form>
   );

@@ -115,8 +115,8 @@ export function useScheduledSalaryLaunched(employeeId: string | null, month: str
         }
       : null;
   return useQuery({
-    queryKey: employeePaymentKeys.list(params ?? {}),
-    queryFn: ({ signal }) => fetchEmployeePayments(params ?? {}, signal),
+    queryKey: [...employeePaymentKeys.all, "scheduled-salary", employeeId, month] as const,
+    queryFn: ({ signal }) => fetchEmployeePayments(params as EmployeePaymentListParams, signal),
     enabled: params !== null,
     retry: false,
     select: (page) => page.data.length > 0,

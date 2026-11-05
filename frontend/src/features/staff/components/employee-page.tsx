@@ -267,7 +267,7 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
   const name = nameOf(employee);
   const purged = employee.partner_name === null;
   const dayLaborer = isDayLaborer(employee);
-  const { canSee: canSeeSalary } = useSalaryAccess();
+  const { canSee: canSeeSalary, canSet: canSetSalary } = useSalaryAccess();
   const canChange =
     permissions.canUpdate || permissions.canDelete || permissions.canGiveAccess || permissions.canRemoveAccess;
   const closeDialog = (isOpen: boolean) => {
@@ -357,7 +357,7 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
 
       {canSeeSalary && hasFixedSalary(employee.kind) ? (
         <Section id="salario-lancado" title="Salário lançado">
-          <SalaryLaunchesSection employee={employee} canEdit={permissions.canUpdate} />
+          <SalaryLaunchesSection employee={employee} canEdit={permissions.canUpdate && canSetSalary} />
         </Section>
       ) : null}
 

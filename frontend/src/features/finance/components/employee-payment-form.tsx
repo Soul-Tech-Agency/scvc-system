@@ -315,7 +315,7 @@ function PaymentStep({
           />
         )}
       />
-      {launched.data ? (
+      {launched.data === true ? (
         <Alert variant="warning" role="status">
           <AlertDescription>{`Já existe um salário lançado para ${formatYearMonth(monthValue)}.`}</AlertDescription>
         </Alert>

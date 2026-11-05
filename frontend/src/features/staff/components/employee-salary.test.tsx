@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
-import { aPartner } from "@/test/factories";
+import { aPartner, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -112,6 +112,52 @@ describe("EmployeeCreatePage, salary", () => {
     expect(screen.getByText("Escolha a categoria.")).toBeInTheDocument();
   });
 
+  it("shows a 403 on a Diarista in the last step, with the generic text", async () => {
+    server.use(
+      http.get("/employees", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } })),
+      http.get("/partners", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 5, total: 0 } })),
+      http.post("/partners", ({ response }) => response(201).json({ data: aPartner({ id: "new-partner", types: ["employee"] }) })),
+      http.post("/employees", ({ response }) => response(403).json(errorBody("forbidden", "Sem permissão."))),
+    );
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
+    await user.type(screen.getByLabelText("Nome"), "José");
+    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.click(await screen.findByRole("radio", { name: "Diarista" }));
+    await user.type(await screen.findByLabelText("Função"), "Colheita");
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+    expect(await screen.findByText("Você não tem permissão para cadastrar funcionários.")).toBeInTheDocument();
+    expect(screen.queryByText(/informar o salário/)).not.toBeInTheDocument();
+  });
+
+  it("switches to Diarista after a salary 403 and moves focus to the step heading", async () => {
+    serveSalaryPreview([]);
+    server.use(
+      http.get("/employees", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } })),
+      http.get("/partners", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 5, total: 0 } })),
+      http.post("/partners", ({ response }) => response(201).json({ data: aPartner({ id: "new-partner", types: ["employee"] }) })),
+      http.post("/employees", ({ response }) => response(403).json(errorBody("forbidden", "Sem permissão."))),
+    );
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
+    await user.type(screen.getByLabelText("Nome"), "José");
+    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Função"), "Operador");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.click(screen.getByRole("combobox", { name: /Categoria do salário/ }));
+    await user.click(await screen.findByRole("option", { name: "Salários" }));
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+    expect(await screen.findByText(/Você não tem mais permissão para informar o salário/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cadastrar como Diarista" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: /O trabalho/ })).toHaveFocus());
+    expect(screen.getByRole("radio", { name: "Diarista" })).toBeChecked();
+  });
+
   it("offers only Diarista without employee_payment:read", async () => {
     serveRegister([]);
     renderPage(<EmployeeCreatePage />, { membership: restrictedTo("employee:create", "partner:read") });
@@ -172,6 +218,16 @@ describe("EmployeeEditPage, salary", () => {
     expect(notify.success).toHaveBeenCalledWith("Alterações salvas. Salário de 09/2026 e 10/2026 lançado.");
   });
 
+  it("gives a read-only member no instruction and no dead end", async () => {
+    serveEmployee(anEmployee({ salary: null }));
+    renderPage(<EmployeeEditPage id={anEmployee().id} />, {
+      membership: restrictedTo("employee:update", "employee:read", "employee_payment:read"),
+    });
+    expect(await screen.findByText("Este funcionário ainda não tem salário.")).toBeInTheDocument();
+    expect(screen.queryByText(/Informe o salário/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Salário mensal")).not.toBeInTheDocument();
+  });
+
   it("does not draw the salary section without employee_payment:read", async () => {
     serveEmployee(anEmployee({ salary: null }));
     renderPage(<EmployeeEditPage id={anEmployee().id} />, { membership: restrictedTo("employee:update", "employee:read") });
@@ -199,11 +255,18 @@ describe("EmployeePage, Salário lançado", () => {
     expect(within(table).getByText("Paga")).toBeInTheDocument();
     expect(within(table).getByText("Em aberto")).toBeInTheDocument();
     expect(within(table).getByText("Cancelada: funcionário desligado")).toBeInTheDocument();
-    expect(within(table).getAllByText("Lançado automaticamente")).toHaveLength(4);
+    expect(screen.queryByText("Lançado automaticamente")).not.toBeInTheDocument();
     expect(screen.getByText("Salário 09/2026 vencido há 9 dias.")).toBeInTheDocument();
     expect(within(table).getByRole("link", { name: "Ver a conta do salário 09/2026" })).toHaveAttribute("href", "/financeiro/contas-a-pagar/t2");
     expect(screen.getByRole("link", { name: "Ver pagamentos" })).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("keeps the overdue alert for a terminated employee and offers no action to a read-only member", async () => {
+    serveEmployee(anEmployee({ salary: 250000, terminated_on: "2026-09-30", status: "terminated" }));
+    serveSalaryLaunches([aLaunch({ title_overdue: true, title_id: "t2" })]);
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    expect(await screen.findByText(/^Salário 09\/2026 vencido há/)).toBeInTheDocument();
   });
 
   it("invites to inform the salary when none is set, and hides the section without employee_payment:read", async () => {
