@@ -1,6 +1,6 @@
 # ADR 0017: Payroll and employer charges per company (recorded from the accountant, never recalculated)
 
-**Status:** Proposed (2026-11-05, Software Architect, second instance). Not built. **Stop for the user's approval**, then Database Architect review.
+**Status:** Proposed (2026-11-05, Software Architect, second instance). Amendment 1 (2026-11-05) adds the user's answers U-1 to U-9. Not built. Waiting for the user's approval of the schema and the Database Architect review (in progress on `0c6aabf7`; this amendment changes the guides, cost centers, allocations and staff parts).
 **Number:** 0017, assigned by the Maestro (0015 salary, 0016 document attachments, 0018 invoice import).
 **Spec:** [payroll](../product/features/payroll.md) AC-1 to AC-31 (`build/po-payroll` `ff0fdcc1`). **User brief:** `inbox/specs/user-payroll-spec-2026-11-05.md`. **User decisions:** `docs/delivery/decisions.md`, "2026-11-05 — Payroll and employer charges per company", payroll Q1 to Q7.
 **Overlaps:** ADR 0015 with Errata 1–5 (`build/arch-employee-salary`, backlog #74, in final review on `build/be-salary-s4`); ADR 0016 document attachments (`build/arch-attachments` `defd6a65`, Decision 9: the shared payroll interface `finance.categories.is_payroll`, `Title::is_payroll()`, view `finance.payroll_titles`, kernel constant `PAYROLL_READ`).
@@ -145,6 +145,8 @@ CREATE UNIQUE INDEX rubrics_code_key ON payroll.rubrics (company_id, code) WHERE
 
 ## Decision 4: payroll runs, append-only versions, satellite lines
 
+> **Amendment 1 applies:** A1-7 (no reported cost center on the line).
+
 ```sql
 CREATE TABLE payroll.runs (                       -- identity of a run; immutable
   id          UUID PRIMARY KEY,
@@ -225,6 +227,8 @@ CREATE INDEX runs_company_idx ON payroll.runs (company_id, competence DESC);
 
 ## Decision 5: guides are finance payables linked to a company and competência
 
+> **Amendment 1 applies:** A1-3 (guides by revenue code, the Funrural split, actual charges).
+
 ```sql
 CREATE TABLE payroll.guides (                     -- a link, not the money: the amount is the finance title's
   id            UUID PRIMARY KEY,
@@ -285,6 +289,8 @@ For competência M, the run's current version, and the profile P in effect in M:
 
 ## Decision 7: provisions (accrual and consumption, derived; `payroll.provisions` query)
 
+> **Amendment 1 applies:** A1-5 (base + variable average) and A1-6 (opening balances).
+
 - **Accrual** per employee per competência M in which he has a non-void `monthly` run line:
   - vacation = `base_salary / 12 × 4/3`, plus charges.
   - 13th = `base_salary / 12`, plus charges.
@@ -299,6 +305,8 @@ For competência M, the run's current version, and the profile P in effect in M:
 - No opening balance: the balance starts at the first recorded competência. An opening-balance fact table, `payroll.provision_openings` (company, employee, kind, amount, as_of, created_by), is part of the phase-1 schema because a mid-year start (November 2026) would otherwise show every vacation paid in 2027 as a negative balance. **User decision U-6.**
 
 ## Decision 8: cost centers and allocation (defaults + monthly overrides)
+
+> **Amendment 1 applies:** A1-7 (staff field, allocation order) and A1-8 (cost-center registry).
 
 No cost center exists in the system. `payroll` introduces the minimal one, designed so it can later move to a shared `costing` module (backlog #51/#52) without a data change:
 
@@ -359,6 +367,8 @@ CREATE TABLE payroll.allocation_shares (
 
 ## Decision 9: employer cost per employee (derived; `payroll.employer_costs` query)
 
+> **Amendment 1 applies:** A1-4 (accrual basis).
+
 For employee i, competência M (user decision U-4 on the formula):
 
 - `earnings_i`: Σ earnings of the non-void runs of M.
@@ -379,6 +389,8 @@ For employee i, competência M (user decision U-4 on the formula):
 - **Double counting with finance:** labor paid through payables (#74 salaries, guides) never carries `planting_id` (generated titles can't), so `expenses_total` doesn't already include it. A manual payable for labor with a plantio would be double counted. This is documented in the screen help as a known limitation.
 
 ## Decision 11: relation with #74 (scheduled salary), as the user decided (Q1, Q3)
+
+> **Amendment 1 applies:** A1-1 (the adjustment key and routes).
 
 - **The two stay separate.** #74's launcher remains the **forecast** and the payable for each month's salary (ADR 0015 unchanged). The payroll run is the accountant's record. Neither replaces the other, and nothing changes automatically.
 - **Reconciliation** (derived, `GET /payroll/runs/{id}/reconciliation`, `payroll:read`). For each employee of a `monthly` run of competência M:
@@ -434,6 +446,8 @@ For employee i, competência M (user decision U-4 on the formula):
   - The accountant's PDF and the import files get `retain_until` = 5 years. A daily `app` job (like ADR 0016's "expired documents" job, under its own advisory lock) deletes each expired file and sets `purged_at`. The version keeps its numbers and shows "Arquivo descartado (prazo legal)".
 
 ## Decision 13: data entry: manual form, CSV/Excel import with a template and mapping
+
+> **Amendment 1 applies:** A1-7 (no `centro_custo` column).
 
 - **Manual:** `POST /payroll/runs` (new run, version 1) and `POST /payroll/runs/{id}/versions` (correction or reversal). Each carries the header, the reported totals, the PDF document id, and the employees with their rubric lines. Validation is all or nothing.
 - **Import** (`POST /payroll/imports`, multipart, CSV `;`/`,` UTF-8 or Latin-1, or `.xlsx`):
@@ -571,10 +585,219 @@ All migrations are additive and nothing existing is moved or reinterpreted (`bac
 
 ## Questions for the user
 
-Listed in Portuguese in `inbox/reports/arch-payroll-exploration.md`, "Decisões do usuário": U-1 to U-9.
+U-1 to U-9 were answered on 2026-11-05 ("1a 2a 3a 4a 5b 6a 7b 8a 9a") and are folded into Amendment 1. No open question remains in this ADR.
 
 ## Consequences
 
 - A new crate and schema, with no change to #74's design. Finance gains one flag, one origin and one use case.
 - Payroll figures are always recomputed from recorded facts. A correction or rate change shows up immediately and keeps history.
 - Cost centers start minimal inside `payroll` and can become shared later.
+
+## Amendment 1 (2026-11-05): the user's answers U-1 to U-9 ("1a 2a 3a 4a 5b 6a 7b 8a 9a")
+
+Source: `docs/delivery/decisions.md`, "User decisions (2026-11-05), payroll ADR 0017 U-1..U-9". Each item below **replaces** the parts of the decisions it names. Where an item says "as written", the decision stands unchanged.
+
+### A1-1 (U-1a): paid salary, and the adjustment key (amends Decision 11)
+
+- **As written:** "Lançar complemento" when the net is higher than the paid amount. When the net is lower, only the warning "Pago acima do líquido do contador" is shown, and nothing is reversed.
+- **Correction of the idempotency key.** Decision 11 used the run version id as the `origin_id` for "Lançar salário pelo líquido". That id is shared by every employee of the version, so it would collide on `employee_payments_origin_key (company_id, origin_id)`. Every `payroll_adjustment` payment now uses **`origin_id` = the `payroll.run_employees.id`**, which identifies the employee's line in that run version.
+  - One adjustment is allowed per employee per version: replace, complement or launch, which are mutually exclusive by the payment's state.
+  - A second confirm answers 409 `already_adjusted`.
+  - A correction (version n+1) has new line ids, so it can be adjusted again.
+  - The canceled payment's id travels in the audit record `finance.employee_payment.replace_with_net`, not in `origin_id`.
+- The route becomes `POST /employee-payments/{id}/replace-with-net { payroll_run_employee_id }`. The no-payment case becomes `POST /employee-payments/from-net { payroll_run_employee_id }`, which has the same preview and the same permissions.
+
+### A1-2 (U-2a): aggregates permission (confirms Decision 12)
+
+- `payroll_summary:read`, labelled "Custos de pessoal (totais)", stands as written.
+- With 2a the user took the recommendation, which included accepting risk R-3: a cost center with a single employee reveals that person's cost to holders of this permission and `field_cost:read`. The Maestro records it as an accepted risk.
+
+### A1-3 (U-3a): the DARF broken down by revenue code; the Funrural part is a tax on sales (replaces `payroll.guides` / `payroll.guide_components` and the "Actual charges" bullets of Decision 5)
+
+A guide becomes a header, the finance payables it is split into, and the breakdown lines the member types by revenue code (código de receita). Later the breakdown can be read from the PDF (phase 2, through the same `RunSourceParser`-style trait).
+
+```sql
+CREATE TABLE payroll.guides (                      -- one guide (one DARF / one FGTS Digital guide)
+  id          UUID PRIMARY KEY,
+  company_id  UUID NOT NULL,
+  competence  DATE NOT NULL CHECK (competence = date_trunc('month', competence)::date),
+  guide_kind  TEXT NOT NULL CHECK (guide_kind IN ('fgts_digital', 'dctfweb_darf', 'darf_irrf', 'other')),
+  created_by  UUID NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL,
+  removed_at  TIMESTAMPTZ,
+  removed_by  UUID,
+  CONSTRAINT guides_removed_check CHECK ((removed_at IS NULL) = (removed_by IS NULL))
+);
+
+CREATE TABLE payroll.guide_titles (                -- the finance payables the guide was recorded as
+  guide_id    UUID NOT NULL REFERENCES payroll.guides (id),
+  company_id  UUID NOT NULL,
+  title_id    UUID NOT NULL,                       -- finance payable, no FK
+  role        TEXT NOT NULL CHECK (role IN ('personnel', 'funrural_production', 'funrural_withheld', 'other_tax')),
+  PRIMARY KEY (guide_id, title_id)
+);
+CREATE UNIQUE INDEX guide_titles_title_key ON payroll.guide_titles (company_id, title_id);
+
+CREATE TABLE payroll.revenue_codes (               -- per company: what each código de receita means for payroll
+  id          UUID PRIMARY KEY,
+  company_id  UUID NOT NULL,
+  code        TEXT NOT NULL CHECK (code ~ '^[0-9]{4}(-[0-9]{2})?$'),
+  description TEXT NOT NULL,
+  component   TEXT NOT NULL CHECK (component IN ('employer_inss', 'rat', 'third_parties', 'employee_inss', 'irrf', 'fgts',
+                                                 'funrural_production', 'funrural_withheld', 'other_tax')),
+  version     BIGINT NOT NULL CHECK (version > 0),
+  created_at  TIMESTAMPTZ NOT NULL,
+  deleted_at  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX revenue_codes_key ON payroll.revenue_codes (company_id, code) WHERE deleted_at IS NULL;
+
+CREATE TABLE payroll.guide_lines (                 -- the breakdown as typed (facts); append-only per guide version via supersession
+  id              UUID PRIMARY KEY,
+  company_id      UUID NOT NULL,
+  guide_id        UUID NOT NULL REFERENCES payroll.guides (id),
+  revenue_code_id UUID NOT NULL REFERENCES payroll.revenue_codes (id),
+  amount          BIGINT NOT NULL CHECK (amount > 0),
+  created_by      UUID NOT NULL,
+  created_at      TIMESTAMPTZ NOT NULL,
+  superseded_at   TIMESTAMPTZ
+);
+CREATE INDEX guide_lines_guide_idx ON payroll.guide_lines (guide_id) WHERE superseded_at IS NULL;
+```
+
+- **The meaning of a line is derived** from its revenue code's `component`, so remapping a code reclassifies the reports, with an audit record. Seed: the usual DCTFWeb/DARF codes for each kind, each one "confirmar com contador". The Database Architect and PO list the codes from the accountant's guide. ADR 0017 does not hardcode them.
+- **How the Funrural part is split** (the user: "not personnel cost; a tax on the sale of production, in its own category"):
+  - A finance title has one category, so one DARF is recorded as **one finance payable per destination**, all linked to the same guide:
+    - `personnel`: a manual payable in an `is_payroll` category.
+    - `funrural_production` (farm, S-1260): a manual payable in the owner's "Funrural sobre a produção" expense category, which is **not** `is_payroll`.
+    - `funrural_withheld` (grain merchant, S-1250): the **existing** `monthly_withholding` payable of finance's withholdings, linked and never duplicated.
+  - In the "Registrar guia" step on the payroll screen, the member types the DARF total, its due date and the breakdown. The screen then:
+    - creates the `personnel` payable;
+    - when the breakdown has `funrural_production` lines, creates the Funrural payable;
+    - when it has `funrural_withheld` lines, offers the month's withholding payable to link.
+    
+    These are existing finance routes (`POST /titles`), called by the frontend as the member, each with the same guide PDF linked as a finance document (ADR 0016 Q-3 allows one document on several targets). Then `POST /payroll/guides` links the titles.
+  - **Consistency, derived:** for each role, Σ the totals of the linked titles must equal Σ the breakdown lines whose component maps to that role. `personnel` takes employer_inss, rat, third_parties, employee_inss, irrf and fgts. A mismatch is shown as "Guia incompleta ou divergente" and blocks nothing, because a failed second `POST /titles` must not leave the screen stuck.
+  - Linking a `personnel` title whose category is not `is_payroll` answers 422 `guide_category_not_payroll`. A `funrural_*` or `other_tax` title whose category **is** `is_payroll` answers 422 `guide_category_payroll` ("O Funrural não é custo de pessoal: use uma categoria de imposto sobre a venda."), so the Funrural is never counted as personnel cost or hidden behind Folha.
+  - Rejected: a per-title category split in finance (`title_category_shares`), a large finance change for one case, and one payable with the whole DARF reclassified only in payroll's reports, which the user rejected because the finance category report would still show the Funrural as payroll.
+  - **Limitation, for the finance owner (P5):** paying the DARF settles two payables, so the bank account shows two debits on the same day whose sum is the DARF. If finance can settle several titles with one transaction, use it. Otherwise this is a documented limitation.
+- **Actual charges**, which replace the bullets of Decision 5:
+  - FGTS actual = Σ the `fgts` lines (an FGTS Digital guide without lines counts its `personnel` title total).
+  - Employer previdenciário actual = Σ the `employer_inss + rat + third_parties` lines.
+  - **Without a breakdown** (no lines): the `personnel` title total − Σ the run's `employee_inss` − Σ `irrf` deductions, marked "Guia sem discriminação" (user note).
+  - `employee_inss`, `irrf` and every `funrural_*` and `other_tax` line are never employer cost. A divergence of `employee_inss` and `irrf` against the run's deductions is also shown (> R$ 1,00), as a check of the guide.
+
+### A1-4 (U-4a): accrual basis (confirms Decision 9)
+
+The recommended formula of Decision 9 is the rule, and the literal (b) is dropped:
+
+`cost_i = earnings_i − provision-consuming earnings_i + charges on the remainder + provisions_i (with charges)`
+
+### A1-5 (U-5b): provision base = salary + average of variable pay (replaces the base in Decision 7)
+
+- **Variable pay is a rubric flag**, not a fixed list: `payroll.rubrics ADD in_provision_average BOOLEAN NOT NULL`.
+  - Default on creation, by management category: **true** for `overtime` (horas extras), `dsr` (reflexo DSR) and `bonus` (gratificação), plus three new categories that payrolls commonly have, `night_premium` (adicional noturno), `hazard_premium` (insalubridade/periculosidade) and `commission` (comissões).
+  - Default **false** for `salary`, `vacation`, `vacation_third`, `advance`, `employee_inss`, `irrf`, `thirteenth`, `termination` and `other`.
+  - The member can change it per rubric, since the accountant knows which ones integrate.
+  - It is not copied onto lines, so changing it recomputes the derived provisions. It is audited, and the screen warns "muda as provisões já calculadas".
+  - Farm seed: 150 and 250 true, 512 true (função gratificada habitual, "confirmar com contador"), the others false.
+- **The average, derived** in the view `payroll.provision_bases` (company, employee, competence → base_salary, variable_average, months_counted):
+  - Window: the competências M−11 … M (M inclusive) in which the employee has a line in a non-void `monthly` run. At most 12; fewer while fewer exist in the system. That is "the months available": Oct/2026 alone gives the average = October's variable pay, e.g. the 48 h of overtime.
+  - `variable_average = round_half_up(Σ earnings of in_provision_average rubrics in the window's monthly runs / months_counted)`.
+  - Only `monthly` runs count. Vacation and 13th runs already contain averages, and counting them would double them.
+  - `provision base = base_salary(M) + variable_average(M)`, then the 1/12, 4/3 and 1/12 of Decision 7.
+- **Note (not a question):** the accountant values overtime averages by hours at the current hourly rate. This average is by amount. The difference shows up as a small provision balance left after payment, which is visible and expected.
+
+### A1-6 (U-6a): opening balances (completes Decision 7)
+
+```sql
+CREATE TABLE payroll.provision_openings (
+  id            UUID PRIMARY KEY,
+  company_id    UUID NOT NULL,
+  employee_id   UUID NOT NULL,                     -- staff record, no FK
+  kind          TEXT NOT NULL CHECK (kind IN ('vacation_due', 'vacation_proportional', 'thirteenth_proportional')),
+  as_of         DATE NOT NULL CHECK (as_of = date_trunc('month', as_of)::date),   -- balance at the start of this competência
+  amount        BIGINT NOT NULL CHECK (amount >= 0),  -- without charges, as the accountant reports (vacation already with the 1/3)
+  document_id   UUID REFERENCES payroll.documents (id),  -- the accountant's provision report, optional
+  created_by    UUID NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL,
+  superseded_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX provision_openings_key ON payroll.provision_openings (company_id, employee_id, kind) WHERE superseded_at IS NULL;
+```
+
+- The balance at M is the opening (when `as_of <= M`), plus the charges at the profile in effect on `as_of`, plus Σ accrual from `as_of` on, minus Σ consumption from `as_of` on. `vacation_due` and `vacation_proportional` are both vacation, shown separately. Accruals before `as_of` are ignored, because the opening replaces them.
+- Permission `payroll:create`. Audit `payroll.provision_opening.set` with `/amount` personal and `read_permission payroll:read`. Correction is by supersession. Export `folha/provisoes_saldo_inicial.csv`.
+
+### A1-7 (U-7b): the employee's default cost center is a `staff` field (replaces the auto-allocation of Decision 8)
+
+- **`staff` owns it:** `ALTER TABLE staff.employees ADD COLUMN cost_center_id UUID`. It is nullable on purpose ("no area" is a normal state that means something), has no FK because the cost center is `payroll`'s, and keeps existing rows `NULL`, so there is no data change.
+  - Set by `register`/`update` with `employee:create`/`employee:update` (not salary data, so it needs no Folha), and visible with `employee:read`.
+  - Checked through a new `staff` port, `CostCenterDirectory::find(company_id, id)`, which `app` implements over `payroll`'s public query `find_cost_centers`. The cost center must exist in the company and not be removed (404 `not_found` on `cost_center_id`).
+  - Audit: inside `staff.employee.register`/`.update` (an id, not personal). The `funcionarios.csv` export appends "Id do centro de custo".
+- **`payroll` reads it** through `EmployeeDirectory` (the field is added to the employee query it already uses).
+- **The allocation in effect** for (employee, M), derived, in this order:
+  1. the month override (`scope = 'month'`);
+  2. the latest payroll default split with `valid_from <= M` (`scope = 'default'`; the percentage split for employees who work in several centers);
+  3. the staff field, at 100%;
+  4. **Administrativo at 100%, "rateio pendente"**.
+  
+  "Pendente" is derived: it means case 4 applies. No row and no flag are stored.
+- **Removed from Decision 8:** the `origin` values `auto_reported_cost_center`/`auto_administrative`, and the `confirmed_at`/`confirmed_by` columns of `payroll.allocations`. The system creates nothing automatically, so `allocations.origin` keeps only `user` (and phase 2's `work_log` and `machine_hours`).
+- **Removed from Decision 4 and the import template:** `run_employees.cost_center_id` and the `centro_custo` column. The accountant's lotação is "CC 1/Depto 1/Filial 1" for everyone (user note), so it carries no information.
+- **Removing a cost center that is in use** (a staff field, a split or an override in effect now or later) answers 422 `cost_center_in_use` ("Há funcionários neste centro de custo. Troque o centro deles antes."). The staff side is checked through `EmployeeDirectory.count_with_cost_center`.
+- **Sequencing:** the `staff` slice (P8) edits `staff.employees`, the employee use cases, the DTOs and the employee form, all of which #74 is integrating now. **P8 starts only after #74 is integrated** and is owned by one Backend Developer for `staff` plus the Frontend Developer of the employee form. Until P8 lands, payroll falls back to case 4 or a payroll split. Nothing else waits on it.
+
+### A1-8 (U-8a, refined): a registered list of cost centers with a type (replaces `payroll.cost_centers` of Decision 8)
+
+```sql
+CREATE TABLE payroll.cost_centers (
+  id          UUID PRIMARY KEY,
+  company_id  UUID NOT NULL,
+  kind        TEXT NOT NULL CHECK (kind IN ('machine', 'silo', 'field', 'administrative')),
+  name        TEXT NOT NULL CHECK (btrim(name) <> ''),
+  name_key    TEXT NOT NULL,                    -- normalized name: trimmed, inner spaces collapsed, lower-case, accents removed (domain function)
+  field_id    UUID,                             -- farming.fields id, required for kind 'field', no FK
+  system_key  TEXT CHECK (system_key IN ('administrative')),   -- the company's Administrativo, used by the fallback; cannot be removed
+  version     BIGINT NOT NULL CHECK (version > 0),
+  created_at  TIMESTAMPTZ NOT NULL,
+  deleted_at  TIMESTAMPTZ,
+  CONSTRAINT cost_centers_field_check CHECK ((kind = 'field') = (field_id IS NOT NULL)),
+  CONSTRAINT cost_centers_system_check CHECK (system_key IS NULL OR (kind = 'administrative' AND deleted_at IS NULL))
+);
+CREATE UNIQUE INDEX cost_centers_name_key   ON payroll.cost_centers (company_id, name_key) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX cost_centers_field_key  ON payroll.cost_centers (company_id, field_id) WHERE field_id IS NOT NULL AND deleted_at IS NULL;
+CREATE UNIQUE INDEX cost_centers_system_key ON payroll.cost_centers (company_id, system_key) WHERE system_key IS NOT NULL;
+```
+
+- **Normalized uniqueness.** "Silo 3", " silo  3 " and "SÍLO 3" are the same name: 409 `cost_center_exists` ("Já existe um centro de custo com esse nome."). `name_key` is a technical index key, written by the single domain function `CostCenterName::key` with tests, not a business figure. The Database Architect may prefer an expression index over an `IMMUTABLE` SQL function. In that case `unaccent` would need an extension and an immutable wrapper, which is the DBA's call.
+- **A `field` cost center** is created from the talhão list ("Adicionar talhão"). Its name is copied and its `field_id` set. A talhão is not created automatically.
+- **Seed:** one "Administrativo" (`system_key = 'administrative'`) per company. A new company gets it through a `CompanyCreated` subscriber, or lazily on first use (the DBA decides).
+- **Machines register later:** a `machine_id UUID` column with `CHECK ((kind = 'machine') = (machine_id IS NOT NULL) OR machine_id IS NULL)` will be added when a machines module exists. Existing `machine` cost centers are linked by an explicit "Vincular à máquina" action, with no data migration. The same applies to a future silo registry.
+- Permissions: list with `payroll_summary:read` or `payroll:read`, or `employee:read` (the staff form's picker uses the port, not the route). Create and update with `payroll:create`/`payroll:update`. Audit `payroll.cost_center.*`.
+
+### A1-9 (U-9a): talhão to plantio (confirms Decision 10)
+
+As written: the talhão's share goes to the plantio of the field whose safra covers the month. Two overlapping safras split it equally. Without a plantio, the cost appears only in the cost-center report.
+
+### Effects on the rest of the ADR
+
+- **Decision 3:** the management categories gain `night_premium`, `hazard_premium` and `commission`, and the rubrics gain `in_provision_average` (A1-5).
+- **Migration plan, step 1.**
+  - Item 1 adds `revenue_codes`, the new `cost_centers` and `rubrics.in_provision_average`.
+  - Item 3 replaces `guides`/`guide_components` with `guides`, `guide_titles` and `guide_lines`, and adds `provision_openings`. `allocations` loses `confirmed_*`.
+  - **New step 1b (`staff`, P8, after #74):** `ALTER TABLE staff.employees ADD COLUMN cost_center_id UUID`, plus the index `employees_cost_center_idx (company_id, cost_center_id) WHERE cost_center_id IS NOT NULL`. It is metadata only; existing rows stay `NULL`.
+- **Slices:**
+  - P4 adds the revenue codes, the guide titles and lines, `provision_bases` and the openings.
+  - **New P8:** the `staff` cost-center field (`crates/staff/**` migration, the employee use cases, the DTO, the `CostCenterDirectory` port; `app` adapter; frontend employee form). It runs after #74 is integrated and gets QA [Backend], the Code Reviewer and a DBA review of the migration.
+  - F-slices: the "Registrar guia" flow with the breakdown, the cost-center registry and the openings form.
+- **Fixture tests:**
+  - `allocation`: an employee without a staff field and without a split → Administrativo, pending; with the staff field → 100% to it; a split overrides the field; a month override overrides both.
+  - `provisions`: October/2026 alone → the average is October's variable pay (overtime 150 + DSR 250 + gratificação 512), with months_counted = 1; an opening balance with `as_of` 10/2026 plus accruals, minus October's vacation consumption.
+  - `guide`:
+    - A farm DARF whose breakdown has a terceiros line of 366,91 and an employee INSS line → actual terceiros 366,91, no divergence.
+    - A farm DARF with a `funrural_production` line → two linked titles. A Funrural title in an `is_payroll` category → 422 `guide_category_payroll`. The Funrural is never in the employer cost.
+    - A grain-merchant DARF → the `monthly_withholding` payable is linked as `funrural_withheld`.
+- **Risks:**
+  - R-1 is mitigated by A1-3.
+  - **New R-9:** two debits for one DARF in the bank account (A1-3 limitation).
+  - **New R-10:** the provision average by amount vs the accountant's average by hours (A1-5 note).
