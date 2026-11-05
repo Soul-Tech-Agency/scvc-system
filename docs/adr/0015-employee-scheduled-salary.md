@@ -1,6 +1,6 @@
 # ADR 0015: PJ employees and the scheduled salary (launcher, events, calendar, contract)
 
-**Status:** proposed (2026-11-05, Software Architect; amended 2026-11-05 with the user's answers to Q-D1 and Q-D4), not built · **Spec:** [employees](../product/features/employees.md) "PJ kind and the scheduled salary" AC-17 to AC-27, [employee-pay](../product/features/employee-pay.md) AC-13 to AC-17 (branch `build/po-finance-employees` `9236cab3`) · **Design:** `frontend/docs/design/screens/staff/employee-salary.md` (`build/design-employees-salary` `9fba283e`, Q-D1 to Q-D4) · **User decisions:** `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone" (Q1 to Q4) and "2026-11-04 — Payables without a payee" · **Related:** [events and queries](../../backend/docs/events-and-queries.md), [database](../../backend/docs/database.md), [production data](../../backend/docs/production-data.md), [authorization](../../backend/docs/authorization.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [app jobs](../../backend/app/docs/jobs.md), [staff](../../backend/crates/staff/CLAUDE.md), [finance employee payments](../../backend/crates/finance/docs/employee-payments.md), [finance receiving capacity, business days](../../backend/crates/finance/docs/receiving-capacity.md)
+**Status:** proposed (2026-11-05, Software Architect; amended 2026-11-05 with the user's answers to Q-D1 and Q-D4; Erratum 1 2026-11-05 with the Database Architect's conditions, `inbox/reports/dba-review-adr-0015.md`, approved with conditions 0/3/8/6 on `f6ce8bba`), not built · **Spec:** [employees](../product/features/employees.md) "PJ kind and the scheduled salary" AC-17 to AC-27, [employee-pay](../product/features/employee-pay.md) AC-13 to AC-17 (branch `build/po-finance-employees` `9236cab3`) · **Design:** `frontend/docs/design/screens/staff/employee-salary.md` (`build/design-employees-salary` `9fba283e`, Q-D1 to Q-D4) · **User decisions:** `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone" (Q1 to Q4) and "2026-11-04 — Payables without a payee" · **Related:** [events and queries](../../backend/docs/events-and-queries.md), [database](../../backend/docs/database.md), [production data](../../backend/docs/production-data.md), [authorization](../../backend/docs/authorization.md), [gateways and audit](../../backend/docs/gateways-and-audit.md), [app jobs](../../backend/app/docs/jobs.md), [staff](../../backend/crates/staff/CLAUDE.md), [finance employee payments](../../backend/crates/finance/docs/employee-payments.md), [finance receiving capacity, business days](../../backend/crates/finance/docs/receiving-capacity.md)
 
 ## Context
 
@@ -23,6 +23,8 @@
 Rejected alternatives: (a) a synchronous write port from `staff` to `finance` (breaks "ports only read", couples transactions across schemas); (b) the launcher in `finance` with a copy of the terms (finance would need termination, kind and admission from `staff` through ports plus its own job, and the salary form saves through `staff`'s `/employees`, so the terms would travel by event anyway; two owners of one rule); (c) `finance` reading `staff` tables (forbidden).
 
 ## Decision 2: idempotency keys
+
+> **Erratum 1 applies** (2026-11-05, DBA review): the staff key is `due_month`, not `reference_month` (E1-M3); the finance key is the SQL form `WHERE origin_id IS NOT NULL` (E1-L8).
 
 | Layer | Key | Mechanism |
 |---|---|---|
@@ -81,6 +83,8 @@ If the user answers Q-E5 otherwise: "also Carnival/Corpus Christi" → salary us
 
 ## Decision 6: termination, removal, purge (Q-E2)
 
+> **Erratum 1 applies** (2026-11-05, DBA review): the purge rule and its message are replaced by E1-M2.
+
 - `terminate` (and an `update` that sets or moves `terminated_on` earlier) marks every ledger row of a month after the termination month as to be withdrawn, in the same transaction:
   - `launched` → `withdrawing`, and enqueues `EmployeeSalaryLaunchWithdrawn`;
   - `requested` (finance has not answered yet) → keeps `requested` with `withdrawal_requested_at`; when `ScheduledSalaryRegistered` arrives, the subscriber turns it into `withdrawing` and enqueues the withdrawal; when `ScheduledSalaryRejected` arrives, it becomes `withdrawn`. This handles out-of-order delivery without a withdrawal ever arriving before its payment;
@@ -114,6 +118,8 @@ User decision: registering a `Registrado` or `PJ` employee requires `finance`'s 
 `GET /employees/salary-preview` computes, without saving, what `SalarySchedule` would launch now: months, due dates, overdue. Pure, no amount needed. Owner, `employee:create` or `employee:update`. The form calls it on kind, pay day or admission change (debounced). This keeps the holiday rule only in the backend (the design's requirement).
 
 ## Decision 9: data model and migration outline (additive only; Database Architect review)
+
+> **Erratum 1 applies** (2026-11-05, DBA review): the SQL below is superseded by the migration outline in Erratum 1 (E1-M3, L1, L2, L6, L8). Implement from the erratum.
 
 `staff` (new migration):
 
@@ -200,6 +206,8 @@ CREATE UNIQUE INDEX employee_payments_origin_key
 - Export: `funcionarios/funcionarios.csv` gains (appended) `salario`, `dia_do_pagamento`, `categoria_do_salario_id`, kind `PJ`; new `funcionarios/salarios_lancados.csv` (launch id, employee id, month `mm/aaaa`, amount, due date, category id, status in words, payment id, title id, created at); `financeiro/pagamentos_a_funcionarios.csv` gains `lancado_automaticamente` (`Sim`/`Não`) and `lancamento_id` (AC-17).
 
 ## Decision 12: company isolation and concurrency
+
+> **Erratum 1 applies** (2026-11-05, DBA review): the ledger lock order and version rules are E1-M1.
 
 - Every staff query filters by `actor.company_id()`; the job iterates companies and runs each employee with `Actor::system(request_id, company_id)`. Every event carries `company_id`; subscribers build `Actor::system` with it and look up by `(company_id, launch_id)`. `finance` checks the partner and the category **in that company** (the category's own `company_id`, not only the FK), so a malformed event can never create a payable in another company. Staff's port calls pass the actor's `company_id`.
 - Job vs manual edit: the launcher, inside its transaction, locks the employee row (`SELECT ... FOR UPDATE`, as punches already do), reads the terms and the ledger, and inserts with `ON CONFLICT DO NOTHING`. `register`/`update`/`terminate` write the employee with the version check (which takes the same row lock) and insert their launches the same way in the same transaction. Whoever comes second sees the first one's rows and terms; a month inserted by the job just before a salary change keeps the old amount, which is exactly Q-E3. The job does not bump the employee's version, so a manager's `PATCH` with the version he read is not refused because the job ran.
@@ -367,6 +375,121 @@ Gates: QA [Backend] on S1 and S2; Code Reviewer on all; QA [Security] (personal 
 
 - **U-1 (Q-D1): answered 2026-11-05** (Decision 7). Open point for Maestro: confirm that writing the terms also needs `employee_payment:create` (recommended) and not `:read` alone.
 - **U-2, before release (implementation proceeds with the default):** the salary due on 07/11 is the salary of **November** (as AC-19 says, built) or of **October** (the month worked, as the manual "Pagamento a funcionário" rule and CLT do)? With "month worked", the description becomes "Salário 10/2026", the reports count it in October, and a new hire would get his first payable in the month after admission; the window of the two open months shifts accordingly.
+
+## Erratum 1 (2026-11-05): Database Architect conditions
+
+Review of `f6ce8bba`: approved with conditions (0 high, 3 medium, 8 low, 6 info). Each item below replaces the text it names; S1 and S2 implement from here.
+
+### E1-M1: ledger concurrency (replaces the ledger part of Decision 12)
+
+1. **Every write to a `staff.salary_launches` row bumps `version`** (`SET version = version + 1`), whoever writes it: register, update, terminate, remove, the job (retries), and the four subscribers. An insert starts at `version = 1`.
+2. **One lock order for everyone: the employee row, then the ledger rows, then decide.**
+   - Staff usecases that change existing ledger rows (terminate, an update that moves or clears `terminated_on`, remove, the job's retries of `rejected` and stuck `requested` rows) lock the employee row first (`lock_employee`, `FOR UPDATE`, as today), then read the employee's ledger rows with `SELECT ... FOR UPDATE`, and decide from that locked state. They write those rows **without** an optimistic version check (they hold the lock), so a racing subscriber never makes the user's request fail with 409 or 500. The employee's own `version` check for `PATCH` stays as today.
+   - The four `ScheduledSalary*` subscribers take the same order: lock the employee row (found through the launch's `employee_id`, filtered by the event's `company_id`), then the ledger row `FOR UPDATE`, then apply the transition from the locked state. They also keep the version predicate on the `UPDATE`; an `UPDATE` that affects 0 rows **returns `Err`** (the outbox redelivers), never "0 rows and success". A launch row that no longer exists (deleted by a purge, E1-M2) is the only case acknowledged with no write.
+   - The job, for new months, locks the employee row and inserts (E1-L3). The job may use `FOR NO KEY UPDATE` on the employee row (it doesn't change the key and doesn't block punch inserts' `KEY SHARE`); the usecases keep `FOR UPDATE`. Both take the same row first, so there is no deadlock.
+3. Consequence for the race terminate vs `ScheduledSalaryRegistered` on a `requested` December: whoever locks the employee row first wins; if terminate wins, the subscriber then sees `withdrawal_requested_at` and turns the row into `withdrawing` and enqueues the withdrawal; if the subscriber wins, terminate sees `launched` and turns it into `withdrawing`. December is withdrawn either way.
+4. **Required test (QA [Backend], S1, DB test with two connections):** `terminate_racing_scheduled_salary_registered_still_withdraws`: connection A opens a transaction, locks the employee and terminates on 30/11 (holding the lock); connection B runs the `ScheduledSalaryRegistered` subscriber for December's `requested` row and must block; A commits; B completes; assert December is `withdrawing` with one `EmployeeSalaryLaunchWithdrawn` in the outbox, `version` grew by 2, and no 409/500 on A. The mirror case (B commits first, then A) gives the same final state.
+
+### E1-M2: purge (replaces the purge bullet of Decision 6) — PO to confirm
+
+- **Delete order.** `EmployeeRepository::purge` deletes, in one transaction and filtered by `company_id`: `salary_launches`, then `employee_salaries`, then the existing rows (`time_sheet_closings`, …), then `employees`. The company purge (`company_data_repository.rs`) adds `salary_launches` and `employee_salaries` to its fixed list **before** `employees`. The purge audit counts the deleted launch rows. DB tests seed salary rows in both paths.
+- **Rule (option a, remove before purge).** Purge is allowed only when every ledger row of the employee is `withdrawn`, `kept`, or `rejected`; otherwise 422 `employee_has_salary_launches`, message **"Remova o funcionário antes: isso cancela os salários lançados ainda não pagos."** (replaces "Cancele-os ou desligue-o antes", which was wrong: termination keeps the termination month and earlier `launched`). `remove` already withdraws every row (ending `withdrawn` or `kept`), so the path is always remove → (seconds later) purge.
+- **What purge does with `kept` and `withdrawn` rows:** deletes them with the employee; `finance` keeps its payments and payables (settled ones are accounting history, as titles are kept on `PartnerPurged`). A `ScheduledSalary*` answer arriving after the purge finds no row and is acknowledged (E1-M1).
+- **Behaviour change the user sees (PO to confirm):** today `purge` works on an employee that was not removed first ("same rule as remove; also works on a removed employee"). With this rule, an employee **with a salary** that has live launches must be removed first, and removing cancels his unpaid launched months, the termination month and earlier included. Employees without a salary purge exactly as today. Alternative for the PO (b): allow purge with `launched` rows, deleting the ledger and leaving the payables open in finance; the data side supports both.
+
+### E1-M3: the ledger key is the due month (replaces the key of Decision 2 and the "reference_month" note of Decision 3)
+
+- `staff.salary_launches` gains **`due_month DATE NOT NULL`** (the schedule's month `M`, first of month) and the partial unique index is on `(company_id, employee_id, due_month) WHERE status <> 'withdrawn'`. The window and idempotency rules of Decision 3 use `due_month`.
+- `reference_month` stays on the row as the value sent to finance, computed by the single function `reference_month_for(due_month)`: today the identity (AC-19, `due 07/11 = November's salary`). If U-2 is answered "month worked", only that function changes (to `due_month − 1 month`); no key, no data migration.
+- **No CHECK ties `due_on` or `due_month` to `reference_month`.** A CHECK `due_month = date_trunc('month', due_on)` is kept (that holds under both answers for the 5th business day and the PJ day, both inside `M`).
+
+### E1-L1 … L8
+
+- **L1:** add `CREATE INDEX salary_launches_employee_idx ON staff.salary_launches (company_id, employee_id, due_month DESC);` for `GET /employees/{id}/salary-launches` (ordered by `due_month DESC`), the export, the purges and the job's per-employee read.
+- **L2:** add `CREATE INDEX employee_salaries_company_idx ON staff.employee_salaries (company_id);`. The job's companies: `SELECT DISTINCT company_id FROM staff.employee_salaries`; per company: `employee_salaries s JOIN staff.employees e ON e.id = s.employee_id AND e.company_id = s.company_id WHERE s.company_id = $1 AND e.deleted_at IS NULL AND (e.terminated_on IS NULL OR e.terminated_on >= $current_month_start)`.
+- **L3:** inserts are `INSERT ... ON CONFLICT (company_id, employee_id, due_month) WHERE status <> 'withdrawn' DO NOTHING RETURNING id` (never a bare `DO NOTHING`). Status values are SQL literals (`status <> 'withdrawn'`, `status IN ('requested', 'rejected')`), never bind parameters, so generic plans still use the partial indexes.
+- **L4 (adopted):** the daily job also re-enqueues `EmployeeSalaryLaunchRequested` for rows `requested` with `last_requested_at < now() - interval '1 day'` (same `launch_id`, `attempts + 1`, `last_requested_at = now()`, `withdrawal_requested_at` untouched); finance is idempotent on `(company_id, origin_id)`. Decision 4's retry row covers both `rejected` and stuck `requested`.
+- **L5 (decided: not adopted):** keep the plain `REFERENCES staff.employees (id)`, as every staff table. A composite FK needs a new unique index `(company_id, id)` on `staff.employees`, which `production-data.md` treats as a unique index over existing rows (user approval), for a guarantee every write path already gives (the employee is locked by `(id, company_id)` first). QA [Security] verifies isolation with tests (an event whose `company_id` differs from the launch's company is acknowledged with no write and no payable). Revisit only if QA [Security] requires a DB-level guarantee.
+- **L6:** add `CONSTRAINT salary_launches_title_check CHECK ((employee_payment_id IS NULL) = (title_id IS NULL))`; relax the rejection check to `CONSTRAINT salary_launches_rejection_check CHECK (status <> 'rejected' OR rejection_code IS NOT NULL)` so the last code is kept when a row is retried or withdrawn (the API shows `failure_code` only while `status = rejected`); no CHECK on `withdrawal_requested_at`.
+- **L7 (release note for DevOps):** once a PJ exists, old staff code can't decode `kind = 'contractor'`: roll forward only; deploy with a single replica (no old pod serving during the rollout) before anyone registers a PJ. The pre-deploy and post-deploy read-only checklists are in the DBA report and go into the release task.
+- **L8:** the finance key is stated once, in SQL form (`WHERE origin_id IS NOT NULL`); the finance columns are added in one `ALTER TABLE` with named CHECKs; the staff inline CHECKs are named.
+
+### Migration outline (replaces the SQL of Decision 9)
+
+Files: `backend/crates/staff/migrations/20261105xxxxxx_add_employee_salaries.{up,down}.sql` and `backend/crates/finance/migrations/20261105xxxxxx_add_employee_payment_origin.{up,down}.sql`, stamps later than each crate's latest file; no order dependency between them.
+
+```sql
+-- staff up
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE staff.employees DROP CONSTRAINT employees_kind_check;
+ALTER TABLE staff.employees ADD CONSTRAINT employees_kind_check
+  CHECK (kind IN ('registered', 'day_laborer', 'contractor'));
+
+CREATE TABLE staff.employee_salaries (
+  employee_id  UUID PRIMARY KEY REFERENCES staff.employees (id),
+  company_id   UUID NOT NULL,
+  amount       BIGINT NOT NULL,
+  due_rule     TEXT NOT NULL,
+  pay_day      SMALLINT,
+  category_id  UUID NOT NULL,
+  starts_month DATE NOT NULL,
+  updated_at   TIMESTAMPTZ NOT NULL,
+  CONSTRAINT employee_salaries_amount_check CHECK (amount > 0 AND amount <= 10000000000000),
+  CONSTRAINT employee_salaries_due_rule_check CHECK (due_rule IN ('fifth_business_day', 'fixed_day')),
+  CONSTRAINT employee_salaries_pay_day_range_check CHECK (pay_day BETWEEN 1 AND 28),
+  CONSTRAINT employee_salaries_pay_day_check CHECK ((due_rule = 'fixed_day') = (pay_day IS NOT NULL)),
+  CONSTRAINT employee_salaries_starts_month_check CHECK (starts_month = date_trunc('month', starts_month)::date)
+);
+CREATE INDEX employee_salaries_company_idx ON staff.employee_salaries (company_id);
+
+CREATE TABLE staff.salary_launches (
+  id                      UUID PRIMARY KEY,
+  company_id              UUID NOT NULL,
+  employee_id             UUID NOT NULL REFERENCES staff.employees (id),
+  due_month               DATE NOT NULL,
+  reference_month         DATE NOT NULL,
+  amount                  BIGINT NOT NULL,
+  due_on                  DATE NOT NULL,
+  category_id             UUID NOT NULL,
+  status                  TEXT NOT NULL,
+  rejection_code          TEXT,
+  employee_payment_id     UUID,
+  title_id                UUID,
+  attempts                INT NOT NULL DEFAULT 1,
+  last_requested_at       TIMESTAMPTZ NOT NULL,
+  withdrawal_requested_at TIMESTAMPTZ,
+  version                 BIGINT NOT NULL,
+  created_at              TIMESTAMPTZ NOT NULL,
+  CONSTRAINT salary_launches_due_month_check CHECK (due_month = date_trunc('month', due_on)::date),
+  CONSTRAINT salary_launches_reference_month_check CHECK (reference_month = date_trunc('month', reference_month)::date),
+  CONSTRAINT salary_launches_amount_check CHECK (amount > 0),
+  CONSTRAINT salary_launches_status_check CHECK (status IN ('requested', 'launched', 'rejected', 'withdrawing', 'withdrawn', 'kept')),
+  CONSTRAINT salary_launches_version_check CHECK (version > 0),
+  CONSTRAINT salary_launches_rejection_check CHECK (status <> 'rejected' OR rejection_code IS NOT NULL),
+  CONSTRAINT salary_launches_payment_check CHECK (status NOT IN ('launched', 'withdrawing', 'kept') OR employee_payment_id IS NOT NULL),
+  CONSTRAINT salary_launches_title_check CHECK ((employee_payment_id IS NULL) = (title_id IS NULL))
+);
+CREATE UNIQUE INDEX salary_launches_month_key
+  ON staff.salary_launches (company_id, employee_id, due_month) WHERE status <> 'withdrawn';
+CREATE INDEX salary_launches_retry_idx
+  ON staff.salary_launches (company_id, status) WHERE status IN ('requested', 'rejected');
+CREATE INDEX salary_launches_employee_idx
+  ON staff.salary_launches (company_id, employee_id, due_month DESC);
+
+-- finance up
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE finance.employee_payments
+  ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual',
+  ADD COLUMN origin_id UUID,
+  ADD CONSTRAINT employee_payments_origin_kind_check CHECK (origin IN ('manual', 'scheduled_salary')),
+  ADD CONSTRAINT employee_payments_origin_check CHECK ((origin = 'manual') = (origin_id IS NULL));
+CREATE UNIQUE INDEX employee_payments_origin_key
+  ON finance.employee_payments (company_id, origin_id) WHERE origin_id IS NOT NULL;
+```
+
+- `employee_payments_origin_check` needs no user approval (it constrains only columns created in the same statement); the DO-block proof is optional. Plain (not `CONCURRENTLY`) unique index while `finance.employee_payments` has fewer than 200k rows (pre-deploy checklist item 3); above that, a `-- no-transaction` migration of its own.
+- Down files (dev only) as in the DBA report: staff drops the two tables, then `LOCK TABLE staff.employees IN SHARE ROW EXCLUSIVE MODE`, a DO block that raises if any `kind = 'contractor'`, then restores the two-value CHECK; finance drops the index, the two constraints and the two columns. Up/down/up in each crate's DB tests.
+- API: `SalaryLaunch` gains `due_month` (`yyyy-mm`); `GET /employees/{id}/salary-launches` orders by `due_month DESC`; `reference_month` stays in the response (the payment's month).
 
 ## Consequences
 
