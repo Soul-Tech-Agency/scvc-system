@@ -1,5 +1,7 @@
 mod assistant;
 mod assistant_confirmation;
+
+pub use assistant_confirmation::ApprovalRequired;
 mod integration_key;
 mod login_code;
 mod session;
@@ -27,6 +29,9 @@ use crate::application::repositories::traits::integration_key_repository::Integr
 use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
 use crate::application::repositories::traits::session_repository::SessionRepository;
 use crate::application::usecases::assistant::AssistantPolicy;
+use crate::application::usecases::assistant::approval::{
+    DecideConfirmationUseCase, GetConfirmationUseCase,
+};
 use crate::application::usecases::assistant::decide::DecideAuthorizationUseCase;
 use crate::application::usecases::assistant::get_authorization::GetAuthorizationUseCase;
 use crate::application::usecases::assistant::issue_confirmation::IssueConfirmationUseCase;
@@ -216,10 +221,18 @@ pub fn assistant_router(
         revoke_token: RevokeTokenUseCase::new(repository.clone()),
         list_connections: ListConnectionsUseCase::new(repository.clone(), companies.clone()),
         remove_connection: RemoveConnectionUseCase::new(repository.clone(), companies.clone()),
-        remove_company: RemoveCompanyUseCase::new(repository, companies),
+        remove_company: RemoveCompanyUseCase::new(repository, companies.clone()),
         issue_confirmation: IssueConfirmationUseCase::new(Arc::new(
             PgAssistantConfirmationRepository::new(pool.clone()),
         )),
+        get_confirmation: GetConfirmationUseCase::new(
+            Arc::new(PgAssistantConfirmationRepository::new(pool.clone())),
+            companies.clone(),
+        ),
+        decide_confirmation: DecideConfirmationUseCase::new(
+            Arc::new(PgAssistantConfirmationRepository::new(pool.clone())),
+            companies.clone(),
+        ),
         policy,
     };
 
@@ -257,6 +270,18 @@ pub fn assistant_router(
             "/assistant/confirmations",
             post(assistant_confirmation::register),
         )
+        .route(
+            "/assistant/confirmations/{id}",
+            get(assistant_confirmation::get),
+        )
+        .route(
+            "/assistant/confirmations/{id}/approve",
+            post(assistant_confirmation::approve),
+        )
+        .route(
+            "/assistant/confirmations/{id}/refuse",
+            post(assistant_confirmation::refuse),
+        )
         .with_state(Arc::new(usecases)))
 }
 
@@ -288,6 +313,9 @@ pub fn assistant_router(
         assistant::remove_connection,
         assistant::remove_company,
         assistant_confirmation::register,
+        assistant_confirmation::get,
+        assistant_confirmation::approve,
+        assistant_confirmation::refuse,
     ),
     components(schemas(
         login_code::RegisterLoginCodeBody,
@@ -318,6 +346,11 @@ pub fn assistant_router(
         assistant_confirmation::ConfirmationItemData,
         assistant_confirmation::ConfirmationData,
         assistant_confirmation::ConfirmationBody,
+        assistant_confirmation::ConfirmationApprovalData,
+        assistant_confirmation::PendingConfirmationData,
+        assistant_confirmation::PendingConfirmationBody,
+        assistant_confirmation::DecidedConfirmationData,
+        assistant_confirmation::DecidedConfirmationBody,
         assistant::AuthorizationServerMetadata,
         assistant::OAuthError,
         assistant::TokenForm,

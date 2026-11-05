@@ -80,7 +80,7 @@ import {
   type FreightFormValues,
 } from "../schemas/freight-schema";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 import { RemoveFreightDialog } from "./remove-freight-dialog";
 import { TicketField, TICKET_FIELD_TEXTS, directionWord } from "./ticket-field";
 

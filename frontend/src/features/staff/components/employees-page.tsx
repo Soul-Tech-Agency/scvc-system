@@ -37,7 +37,7 @@ import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { EmployeeAccessDialog, type AccessMode } from "./employee-access-dialog";
 import { AccessText, needsAccess } from "./employee-access-text";
 import { EmployeeTerminateDialog } from "./employee-terminate-dialog";
-import { CreateLink, FilteredEmpty, FoundAnnouncement } from "./list-parts";
+import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 import { RemoveEmployeeDialog } from "./remove-employee-dialog";
 import { KindBadge, SituationBadge } from "./staff-badges";
 import { TextLink } from "@/components/shared/text-link";

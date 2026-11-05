@@ -13,6 +13,7 @@ use crate::config::Config;
 
 mod companies;
 mod generic;
+mod invoices;
 mod writes;
 
 const SECRET: &str = "introspection-secret";

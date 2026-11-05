@@ -1,17 +1,18 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import type { Control, FieldPath, FieldValues } from "react-hook-form";
+import { useController, type Control, type FieldPath, type FieldValues } from "react-hook-form";
 
 import { FormField } from "@/components/shared/form-field";
 import { HARVEST_PAGE_SIZE, HarvestSelect } from "@/components/shared/harvest-select";
+import { PlantingDialog } from "@/components/shared/planting-dialog";
 import { PLANTING_CLEARED_TEXT, PlantingCombobox, pickHarvestInProgress } from "@/components/shared/planting-picker";
 import { TextLink } from "@/components/shared/text-link";
 import { Label } from "@/components/ui/label";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { todayInBrasilia } from "@/lib/period";
-import { harvestListQueryOptions } from "@/lib/records/harvests";
+import { harvestListQueryOptions, type Harvest } from "@/lib/records/harvests";
 import { plantingQueryOptions } from "@/lib/records/plantings";
 
 export const PLANTING_TEXTS = {
@@ -48,7 +49,7 @@ function usePlantingHarvest(value: string | null, onChange: (value: string | nul
   });
   const harvests = useQuery({
     ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE }),
-    enabled: canReadHarvests && chosen === null && initialId === null,
+    enabled: canReadHarvests,
   });
   const [status, setStatus] = useState("");
   const inProgress = harvests.data ? (pickHarvestInProgress(harvests.data.data, today)?.id ?? null) : null;
@@ -61,7 +62,8 @@ function usePlantingHarvest(value: string | null, onChange: (value: string | nul
       setStatus(PLANTING_CLEARED_TEXT);
     }
   };
-  return { harvestId, changeHarvest, status };
+  const harvest = harvests.data?.data.find((each) => each.id === harvestId) ?? null;
+  return { harvestId, harvest, changeHarvest, status };
 }
 
 export function PlantingField<
@@ -80,7 +82,10 @@ export function PlantingField<
   onCleared: () => void;
 }) {
   const harvestFieldId = useId();
-  const { harvestId, changeHarvest, status } = usePlantingHarvest(value, onCleared);
+  const { harvestId, harvest, changeHarvest, status } = usePlantingHarvest(value, onCleared);
+  const queryClient = useQueryClient();
+  const { field: controller } = useController({ control, name });
+  const [addingTo, setAddingTo] = useState<Harvest | null>(null);
   return (
     <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
       <div className="flex flex-col gap-2">
@@ -105,6 +110,7 @@ export function PlantingField<
             harvestId={harvestId}
             value={field.value ?? null}
             clearLabel={PLANTING_TEXTS.clear}
+            onAddPlanting={harvest ? () => setAddingTo(harvest) : undefined}
             onChange={(next) => field.onChange(next)}
             onBlur={field.onBlur}
           />
@@ -113,6 +119,15 @@ export function PlantingField<
       <p aria-live="polite" className="sr-only">
         {status}
       </p>
+      <PlantingDialog
+        mode={addingTo ? { kind: "from-harvest", harvest: addingTo } : null}
+        onClose={() => setAddingTo(null)}
+        onSaved={(created) => {
+          if (!created) return;
+          queryClient.setQueryData(plantingQueryOptions(created.id).queryKey, created);
+          controller.onChange(created.id);
+        }}
+      />
     </div>
   );
 }

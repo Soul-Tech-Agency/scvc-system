@@ -1,14 +1,15 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
-use shared_kernel::RepositoryError;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{RepositoryError, outbox};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::assistant_confirmation_repository::AssistantConfirmationRepository;
 use crate::enterprise::entities::assistant_confirmation::{
-    AssistantConfirmation, ConfirmationItem, ConfirmationOwner, ItemState,
+    Approval, AssistantConfirmation, ConfirmationItem, ConfirmationOwner, ItemState,
 };
 use crate::enterprise::value_objects::secret::SecretHash;
 
@@ -31,6 +32,9 @@ struct ConfirmationRow {
     company_id: Uuid,
     connection_id: Uuid,
     tool: String,
+    summary: Option<Value>,
+    approval: Option<String>,
+    decided_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
 }
@@ -85,6 +89,66 @@ impl TryFrom<ItemRow> for ConfirmationItem {
     }
 }
 
+macro_rules! confirmation_select {
+    () => {
+        "SELECT id, token_hash, batch_sha256, user_id, company_id, connection_id, tool,
+                summary, approval, decided_at, created_at, expires_at
+         FROM auth.assistant_confirmations"
+    };
+}
+
+impl PgAssistantConfirmationRepository {
+    async fn with_items(
+        &self,
+        row: Option<ConfirmationRow>,
+    ) -> Result<Option<AssistantConfirmation>, RepositoryError> {
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let items: Vec<ItemRow> = sqlx::query_as(
+            "SELECT index, item_sha256, state, started_at, status, response
+             FROM auth.assistant_confirmation_items
+             WHERE confirmation_id = $1 ORDER BY index",
+        )
+        .bind(row.id)
+        .fetch_all(&self.pool)
+        .await?;
+        let approval = match row.approval.as_deref() {
+            None => None,
+            Some(value) => {
+                Some(Approval::parse(value).ok_or_else(|| unexpected("unknown approval state"))?)
+            }
+        };
+        let summary = match row.summary {
+            None => None,
+            Some(value) => Some(
+                serde_json::from_value(value)
+                    .map_err(|_| unexpected("confirmation summary is not lines"))?,
+            ),
+        };
+        Ok(Some(AssistantConfirmation {
+            id: row.id,
+            token_hash: SecretHash::restore(&row.token_hash).map_err(corrupt)?,
+            batch_sha256: row.batch_sha256,
+            owner: ConfirmationOwner {
+                user_id: row.user_id,
+                company_id: row.company_id,
+                connection_id: row.connection_id,
+            },
+            tool: row.tool,
+            items: items
+                .into_iter()
+                .map(ConfirmationItem::try_from)
+                .collect::<Result<_, _>>()?,
+            summary,
+            approval,
+            decided_at: row.decided_at,
+            created_at: row.created_at,
+            expires_at: row.expires_at,
+        }))
+    }
+}
+
 #[async_trait]
 impl AssistantConfirmationRepository for PgAssistantConfirmationRepository {
     async fn register(&self, confirmation: &AssistantConfirmation) -> Result<(), RepositoryError> {
@@ -92,8 +156,8 @@ impl AssistantConfirmationRepository for PgAssistantConfirmationRepository {
         sqlx::query(
             "INSERT INTO auth.assistant_confirmations
                  (id, token_hash, batch_sha256, user_id, company_id, connection_id, tool,
-                  item_count, created_at, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                  item_count, created_at, expires_at, summary, approval)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         )
         .bind(confirmation.id)
         .bind(confirmation.token_hash.as_str())
@@ -105,6 +169,13 @@ impl AssistantConfirmationRepository for PgAssistantConfirmationRepository {
         .bind(i32::try_from(confirmation.items.len()).unwrap_or(i32::MAX))
         .bind(confirmation.created_at)
         .bind(confirmation.expires_at)
+        .bind(
+            confirmation
+                .summary
+                .as_ref()
+                .map(|summary| serde_json::json!(summary)),
+        )
+        .bind(confirmation.approval.map(|approval| approval.as_str()))
         .execute(&mut *tx)
         .await?;
         let indexes: Vec<i32> = confirmation.items.iter().map(|item| item.index).collect();
@@ -131,42 +202,12 @@ impl AssistantConfirmationRepository for PgAssistantConfirmationRepository {
         &self,
         token_hash: &SecretHash,
     ) -> Result<Option<AssistantConfirmation>, RepositoryError> {
-        let Some(row): Option<ConfirmationRow> = sqlx::query_as(
-            "SELECT id, token_hash, batch_sha256, user_id, company_id, connection_id, tool,
-                    created_at, expires_at
-             FROM auth.assistant_confirmations WHERE token_hash = $1",
-        )
-        .bind(token_hash.as_str())
-        .fetch_optional(&self.pool)
-        .await?
-        else {
-            return Ok(None);
-        };
-        let items: Vec<ItemRow> = sqlx::query_as(
-            "SELECT index, item_sha256, state, started_at, status, response
-             FROM auth.assistant_confirmation_items
-             WHERE confirmation_id = $1 ORDER BY index",
-        )
-        .bind(row.id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(Some(AssistantConfirmation {
-            id: row.id,
-            token_hash: SecretHash::restore(&row.token_hash).map_err(corrupt)?,
-            batch_sha256: row.batch_sha256,
-            owner: ConfirmationOwner {
-                user_id: row.user_id,
-                company_id: row.company_id,
-                connection_id: row.connection_id,
-            },
-            tool: row.tool,
-            items: items
-                .into_iter()
-                .map(ConfirmationItem::try_from)
-                .collect::<Result<_, _>>()?,
-            created_at: row.created_at,
-            expires_at: row.expires_at,
-        }))
+        let row: Option<ConfirmationRow> =
+            sqlx::query_as(concat!(confirmation_select!(), " WHERE token_hash = $1"))
+                .bind(token_hash.as_str())
+                .fetch_optional(&self.pool)
+                .await?;
+        self.with_items(row).await
     }
 
     async fn start_item(
@@ -213,6 +254,51 @@ impl AssistantConfirmationRepository for PgAssistantConfirmationRepository {
         .await?;
         Ok(())
     }
+
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<AssistantConfirmation>, RepositoryError> {
+        let row: Option<ConfirmationRow> =
+            sqlx::query_as(concat!(confirmation_select!(), " WHERE id = $1"))
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+        self.with_items(row).await
+    }
+
+    async fn client_name(&self, connection_id: Uuid) -> Result<Option<String>, RepositoryError> {
+        Ok(
+            sqlx::query_scalar("SELECT client_name FROM auth.assistant_connections WHERE id = $1")
+                .bind(connection_id)
+                .fetch_optional(&self.pool)
+                .await?,
+        )
+    }
+
+    async fn decide(
+        &self,
+        confirmation: &AssistantConfirmation,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError> {
+        let (Some(approval), Some(decided_at)) = (confirmation.approval, confirmation.decided_at)
+        else {
+            return Err(unexpected("deciding a confirmation needs its decision"));
+        };
+        let mut tx = self.pool.begin().await?;
+        let decided = sqlx::query(
+            "UPDATE auth.assistant_confirmations SET approval = $2, decided_at = $3
+             WHERE id = $1 AND approval = 'required' AND expires_at > $3",
+        )
+        .bind(confirmation.id)
+        .bind(approval.as_str())
+        .bind(decided_at)
+        .execute(&mut *tx)
+        .await?;
+        if decided.rows_affected() != 1 {
+            return Ok(false);
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
 }
 
 #[cfg(test)]
@@ -245,12 +331,14 @@ mod tests {
                 method: "POST".to_string(),
                 path: "/partners".to_string(),
                 body: json!({ "name": name }),
+                summary: None,
             })
             .collect();
         let (_, confirmation) = AssistantConfirmation::issue(
             owner(),
             "party_preview_partners",
             &items,
+            false,
             &secret(3),
             Utc::now(),
         )
@@ -352,5 +440,119 @@ mod tests {
             found.claim(found.owner, &claim, found.expires_at),
             Err(Refusal::Expired)
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn keeps_the_summary_and_decides_an_awaiting_confirmation_once(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgAssistantConfirmationRepository::new(pool.clone());
+        let (_, mut confirmation) = AssistantConfirmation::issue(
+            owner(),
+            "preview_write",
+            &[ItemInput {
+                method: "POST".to_string(),
+                path: "/invoices/issue".to_string(),
+                body: json!({ "sale_id": Uuid::now_v7() }),
+                summary: Some(vec!["Empresa: X".to_string(), "Emitir".to_string()]),
+            }],
+            true,
+            &secret(4),
+            Utc::now(),
+        )
+        .unwrap();
+        repository.register(&confirmation).await.unwrap();
+
+        let found = repository
+            .find_by_id(confirmation.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.id, confirmation.id);
+        assert_eq!(found.batch_sha256, confirmation.batch_sha256);
+        assert_eq!(found.items, confirmation.items);
+        assert_eq!(found.summary, confirmation.summary);
+        assert_eq!(found.approval, Some(Approval::Required));
+        assert_eq!(found.decided_at, None);
+
+        let owner = confirmation.owner;
+        confirmation
+            .decide(owner.user_id, owner.company_id, true, Utc::now())
+            .unwrap();
+        let action = ActionPerformed::new(
+            &shared_kernel::Actor::user(
+                None,
+                owner.user_id,
+                owner.company_id,
+                false,
+                Default::default(),
+            ),
+            "assistant.confirmation.approve",
+            "assistant_confirmation",
+            confirmation.id,
+        );
+        let (first, second) = tokio::join!(
+            repository.decide(&confirmation, &action),
+            repository.decide(&confirmation, &action),
+        );
+        assert_eq!(
+            [first.unwrap(), second.unwrap()]
+                .iter()
+                .filter(|done| **done)
+                .count(),
+            1
+        );
+        let stored = repository
+            .find_by_id(confirmation.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.approval, Some(Approval::Approved));
+        assert!(stored.decided_at.is_some());
+        let events: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events
+             WHERE event_type = 'ActionPerformed' AND payload::text LIKE '%assistant.confirmation.approve%'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(events, 1);
+        assert!(
+            repository
+                .find_by_id(Uuid::now_v7())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_confirmation_past_its_expiry_is_never_decided(pool: PgPool) {
+        migrate(&pool).await;
+        let repository = PgAssistantConfirmationRepository::new(pool.clone());
+        let (_, mut confirmation) = AssistantConfirmation::issue(
+            owner(),
+            "preview_write",
+            &[ItemInput {
+                method: "POST".to_string(),
+                path: "/invoices/issue".to_string(),
+                body: json!({}),
+                summary: Some(vec!["Emitir".to_string()]),
+            }],
+            true,
+            &secret(5),
+            Utc::now() - chrono::TimeDelta::minutes(11),
+        )
+        .unwrap();
+        repository.register(&confirmation).await.unwrap();
+        confirmation.approval = Some(Approval::Approved);
+        confirmation.decided_at = Some(Utc::now());
+        let action = ActionPerformed::new(
+            &shared_kernel::Actor::system(None, confirmation.owner.company_id),
+            "assistant.confirmation.approve",
+            "assistant_confirmation",
+            confirmation.id,
+        );
+
+        assert!(!repository.decide(&confirmation, &action).await.unwrap());
     }
 }

@@ -38,7 +38,7 @@ import {
 } from "../lib/movement-view";
 import { isForbidden } from "../lib/page-errors";
 import { harvestApiParams, ownerApiParams } from "../lib/stock-params";
-import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { MovementBadges } from "./movement-kind-badge";
 import { OriginText } from "./origin-text";
 import { stockChip, useHarvestName, useOwnerName } from "./stock-filter-chips";

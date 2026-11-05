@@ -52,8 +52,7 @@ export const OPERATION_LABELS: Record<FieldOperation, string> = {
 
 export const OPERATIONS = ["planting", "fertilizing", "spraying", "fueling", "other"] as const satisfies readonly FieldOperation[];
 
-export const REMOVED_FIELD_LABEL = "Talhão removido";
-export const REMOVED_HARVEST_LABEL = "Safra removida";
+export { REMOVED_FIELD_LABEL, REMOVED_HARVEST_LABEL } from "@/lib/records/plantings";
 export const REMOVED_PRODUCT_LABEL = "Produto removido";
 
 export function rejectionText(code: string, productName: string | null): string {
@@ -95,15 +94,7 @@ export function rejectedCountText(total: number): string {
     : `${formatCount(total)} aplicações foram recusadas pelo estoque e nada saiu dele.`;
 }
 
-const SEASON_LABELS: Readonly<Record<string, string>> = {
-  first: "1ª safra (verão)",
-  second: "2ª safra (safrinha)",
-  third: "3ª safra (inverno)",
-};
-
-export function seasonLabel(season: string | null): string | null {
-  return season && Object.hasOwn(SEASON_LABELS, season) ? (SEASON_LABELS[season] ?? null) : null;
-}
+export { seasonLabel } from "@/lib/records/harvests";
 
 export function harvestRecordCountText(total: number): string {
   return total === 1 ? "1 carga" : `${formatCount(total)} cargas`;

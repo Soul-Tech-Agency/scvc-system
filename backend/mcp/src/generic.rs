@@ -138,6 +138,102 @@ struct Prepared<'a> {
     body: Value,
 }
 
+const SUMMARY_LINES: usize = 40;
+const SUMMARY_BYTES: usize = 8 * 1024;
+const SUMMARY_LINE_CHARS: usize = 1000;
+const SUMMARY_HEAD: usize = 4;
+const SUMMARY_TAIL: usize = 15;
+
+fn clipped(line: &str) -> String {
+    match line.char_indices().nth(SUMMARY_LINE_CHARS) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line.to_owned(),
+    }
+}
+
+fn omitted(count: usize) -> String {
+    format!("({count} linhas omitidas)")
+}
+
+fn rendered(lines: &[String], keep: &[bool]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut gap = 0;
+    for (line, kept) in lines.iter().zip(keep) {
+        if *kept {
+            if gap > 0 {
+                out.push(omitted(gap));
+                gap = 0;
+            }
+            out.push(line.clone());
+        } else {
+            gap += 1;
+        }
+    }
+    if gap > 0 {
+        out.push(omitted(gap));
+    }
+    out
+}
+
+fn fits(lines: &[String]) -> bool {
+    lines.len() <= SUMMARY_LINES && lines.iter().map(String::len).sum::<usize>() <= SUMMARY_BYTES
+}
+
+/// The lines the member approves, within the API's 40 lines and 8 KiB per
+/// item. When they don't fit, middle lines (items, installments) go, each
+/// run replaced by "(N linhas omitidas)". The first lines (operation,
+/// recipient, environment, production), the pinned line (the note's total,
+/// marked by its position, never by its text) and the last line (the SEFAZ
+/// line) always stay; then up to 15 last lines, then the others in order,
+/// while they fit. `None` when even those don't fit.
+pub(crate) fn fit_summary(lines: Vec<String>, pinned: Option<usize>) -> Option<Vec<String>> {
+    let lines: Vec<String> = lines.iter().map(|line| clipped(line)).collect();
+    if fits(&lines) {
+        return Some(lines);
+    }
+    let total = lines.len();
+    let head = SUMMARY_HEAD.min(total);
+    let base = |tail: usize| -> Vec<bool> {
+        (0..total)
+            .map(|index| index < head || index >= total - tail || Some(index) == pinned)
+            .collect()
+    };
+    let mut tail = SUMMARY_TAIL.min(total - head);
+    while tail > 1 && !fits(&rendered(&lines, &base(tail))) {
+        tail -= 1;
+    }
+    let mut keep = base(tail);
+    if !fits(&rendered(&lines, &keep)) {
+        return None;
+    }
+    for index in 0..total {
+        if keep[index] {
+            continue;
+        }
+        keep[index] = true;
+        if !fits(&rendered(&lines, &keep)) {
+            keep[index] = false;
+        }
+    }
+    Some(rendered(&lines, &keep))
+}
+
+const SUMMARY_TOO_LONG: &str =
+    "A prévia é longa demais para a aprovação na tela. Faça esta operação pela tela.";
+
+fn summary_of(entry: &Value, pinned: Option<usize>) -> Option<Vec<Value>> {
+    let lines: Vec<String> = std::iter::once(entry["label"].clone())
+        .chain(entry["lines"].as_array().into_iter().flatten().cloned())
+        .filter_map(|line| line.as_str().map(str::to_owned))
+        .collect();
+    Some(
+        fit_summary(lines, pinned)?
+            .into_iter()
+            .map(Value::String)
+            .collect(),
+    )
+}
+
 fn with_query(path: &str, query: &[(String, String)]) -> String {
     if query.is_empty() {
         return path.to_owned();
@@ -367,13 +463,22 @@ impl Assistant {
         let mut writes = Vec::with_capacity(prepared.len());
         let mut shown = Vec::with_capacity(prepared.len());
         let mut enriched = Vec::with_capacity(prepared.len());
+        let mut ready = true;
+        let mut pins = Vec::with_capacity(prepared.len());
         for (index, item) in prepared.iter_mut().enumerate() {
             let at = |failure: ToolFailure| ToolFailure {
                 status: failure.status,
                 message: format!("Item {index}: {}", failure.message),
             };
             let operation = item.operation;
-            let before = self.before(identity, item, &employees).await.map_err(at)?;
+            if let Some(refusal) = enrichers::refused_early(&operation.id, &item.body) {
+                return Err(at(ToolFailure::new(refusal)));
+            }
+            let before = if enrichers::reads_before(&operation.id) {
+                self.before(identity, item, &employees).await.map_err(at)?
+            } else {
+                None
+            };
             if operation.id == "finance_title_update"
                 && !full
                 && before
@@ -415,9 +520,15 @@ impl Assistant {
                 )
                 .await
                 .map_err(at)?;
+            if let Some(body) = &extra.body {
+                item.body = body.clone();
+            }
             let mut lines = Vec::new();
             match operation.delete {
-                Delete::Soft => lines.push(SOFT_REMOVED.to_owned()),
+                Delete::Soft if enrichers::shows_soft_removal(&operation.id) => {
+                    lines.push(SOFT_REMOVED.to_owned());
+                }
+                Delete::Soft => {}
                 Delete::Physical if enrichers::removes(&operation.id, &item.body) => {
                     lines.push(PHYSICAL_REMOVED.to_owned());
                 }
@@ -426,6 +537,7 @@ impl Assistant {
             }
             lines.extend(enrichers::note(&operation.id).map(str::to_owned));
             lines.extend(enrichers::body_note(&operation.id, &item.body).map(str::to_owned));
+            pins.push(extra.pinned.map(|pinned| 1 + lines.len() + pinned));
             lines.extend(extra.lines.iter().cloned());
             let touched = matches!(operation.method.as_str(), "patch" | "put");
             let before_shown = match (&before, touched) {
@@ -458,6 +570,11 @@ impl Assistant {
             }
             if !extra.detail.is_null() {
                 entry["detail"] = extra.detail.clone();
+            }
+            if let Some(check) = &extra.blocked {
+                entry["ready"] = Value::Bool(false);
+                entry["check"] = check.clone();
+                ready = false;
             }
             shown.push(entry);
             writes.push(json!({
@@ -496,6 +613,28 @@ impl Assistant {
                 return Err(ToolFailure::new(privacy::UNAVAILABLE));
             }
         }
+        for ((write, entry), pinned) in writes
+            .iter_mut()
+            .zip(shown["items"].as_array_mut().into_iter().flatten())
+            .zip(&pins)
+        {
+            match summary_of(entry, *pinned) {
+                Some(summary) => write["summary"] = Value::Array(summary),
+                None => {
+                    entry["ready"] = Value::Bool(false);
+                    entry["check"] = json!({
+                        "code": "summary_too_long",
+                        "message": SUMMARY_TOO_LONG,
+                        "hint": null,
+                    });
+                    ready = false;
+                }
+            }
+        }
+        if !ready {
+            shown["apply"] = Value::Null;
+            return Ok(shown);
+        }
         let issued = self
             .state
             .api
@@ -505,6 +644,14 @@ impl Assistant {
                 &json!({ "tool": "preview_write", "items": writes }),
             )
             .await?;
+        if let Some(url) = issued["data"]["approval"]["url"].as_str() {
+            for entry in shown["items"].as_array_mut().into_iter().flatten() {
+                if let Some(lines) = entry["lines"].as_array_mut() {
+                    lines.push(Value::String(enrichers::approval_line(url)));
+                }
+            }
+            shown["approval"] = json!({ "required": true, "url": url });
+        }
         shown["expires_at"] = issued["data"]["expires_at"].clone();
         shown["apply"] = json!({ "confirmation": issued["data"]["confirmation"], "items": writes });
         Ok(shown)
@@ -532,6 +679,214 @@ mod tests {
         assert!(validate(&schema, &json!({ "amount": 0 }), "body").is_err());
         assert!(validate(&schema, &json!({ "amount": 1, "kind": "c" }), "body").is_err());
         assert!(validate(&schema, &json!({ "amount": 1, "other": 1 }), "body").is_err());
+    }
+
+    #[test]
+    fn a_summary_that_fits_is_kept_whole() {
+        let lines: Vec<String> = (0..40).map(|n| format!("linha {n}")).collect();
+        assert_eq!(fit_summary(lines.clone(), None), Some(lines));
+    }
+
+    #[test]
+    fn a_long_note_keeps_its_first_and_last_lines_and_says_how_many_went() {
+        let data = json!({
+            "operation": "issue", "environment": "production", "series": 1,
+            "buyer_name": "João da Silva",
+            "tax_rule": { "name": "Venda a produtor" },
+            "document": {
+                "recipient": { "document": "52998224725" },
+                "items": [{ "description": "Milho", "quantity_grams": 1000, "unit_price": 1, "value": 1, "cfop": "5101", "ncm": "10059010" }],
+                "installments": (1..=35).map(|n| json!({ "number": format!("{n:03}"), "due_on": "2026-12-01", "amount": 100 })).collect::<Vec<_>>(),
+                "transport": { "mode": "no_freight" },
+                "total": 3500,
+                "additional_info": "Pedido 1",
+            },
+            "notes": ["Nota da regra."],
+        });
+        let (note, at) = enrichers::note_lines(enrichers::INVOICE_ISSUE, &data).unwrap();
+        let mut lines = vec!["Emitir nota fiscal".to_owned()];
+        lines.extend(note);
+        let total = lines.len();
+        assert!(total > 40, "{total}");
+
+        let kept = fit_summary(lines.clone(), Some(1 + at)).unwrap();
+
+        assert_eq!(kept.len(), 40);
+        assert_eq!(kept[..4], lines[..4]);
+        assert_eq!(kept[2], "Ambiente: produção. A nota tem valor fiscal.");
+        assert_eq!(
+            kept[3],
+            "Em produção, a nota só é emitida com a sua confirmação."
+        );
+        assert!(kept.contains(&"Total: R$ 35,00".to_owned()), "{kept:?}");
+        assert_eq!(
+            kept.last().unwrap(),
+            "Ao confirmar, a nota é enviada à SEFAZ."
+        );
+        assert!(kept.contains(&"Regra fiscal: Venda a produtor".to_owned()));
+        assert!(kept.contains(&"Nota da regra.".to_owned()));
+        let marker = format!("({} linhas omitidas)", total - 39);
+        assert_eq!(
+            kept.iter().filter(|line| **line == marker).count(),
+            1,
+            "{kept:?}"
+        );
+    }
+
+    fn note(items: usize, installments: usize) -> (Vec<String>, Option<usize>) {
+        note_described(items, installments, "Produto")
+    }
+
+    fn note_described(
+        items: usize,
+        installments: usize,
+        description: &str,
+    ) -> (Vec<String>, Option<usize>) {
+        let data = json!({
+            "operation": "issue", "environment": "production", "series": 1,
+            "buyer_name": "João da Silva",
+            "tax_rule": { "name": "Venda a produtor" },
+            "document": {
+                "recipient": { "document": "52998224725" },
+                "items": (1..=items).map(|n| json!({ "description": format!("{description} {n}"), "quantity_grams": 1000, "unit_price": 1, "value": 1, "cfop": "5101", "ncm": "10059010" })).collect::<Vec<_>>(),
+                "installments": (1..=installments).map(|n| json!({ "number": format!("{n:03}"), "due_on": "2026-12-01", "amount": 100 })).collect::<Vec<_>>(),
+                "transport": { "mode": "no_freight" },
+                "total": 987_654,
+                "additional_info": "Pedido 1",
+            },
+            "notes": ["Nota da regra."],
+        });
+        let (note, at) = enrichers::note_lines(enrichers::INVOICE_ISSUE, &data).unwrap();
+        let mut lines = vec!["Emitir nota fiscal".to_owned()];
+        lines.extend(note);
+        (lines, Some(1 + at))
+    }
+
+    fn omitted_lines(kept: &[String]) -> usize {
+        kept.iter()
+            .filter_map(|line| {
+                line.strip_prefix('(')?
+                    .strip_suffix(" linhas omitidas)")?
+                    .parse::<usize>()
+                    .ok()
+            })
+            .sum()
+    }
+
+    #[test]
+    fn the_total_always_stays_with_many_installments_or_many_items() {
+        for (items, installments) in [(1, 30), (60, 1), (45, 45), (3, 120)] {
+            let (lines, at) = note(items, installments);
+            assert!(lines.len() > 40);
+
+            let kept = fit_summary(lines.clone(), at).unwrap();
+
+            let label = format!("{items} itens, {installments} parcelas");
+            assert!(kept.len() <= 40, "{label}");
+            assert!(
+                kept.iter().map(String::len).sum::<usize>() <= 8 * 1024,
+                "{label}"
+            );
+            assert_eq!(kept[..4], lines[..4], "{label}");
+            assert!(
+                kept.contains(&"Total: R$ 9.876,54".to_owned()),
+                "{label} {kept:?}"
+            );
+            assert_eq!(
+                kept.last().unwrap(),
+                "Ao confirmar, a nota é enviada à SEFAZ.",
+                "{label}"
+            );
+            assert!(
+                kept.contains(&"Regra fiscal: Venda a produtor".to_owned()),
+                "{label}"
+            );
+            let shown = kept
+                .iter()
+                .filter(|line| !line.ends_with("linhas omitidas)"))
+                .count();
+            assert_eq!(shown + omitted_lines(&kept), lines.len(), "{label}");
+            let total_at = kept
+                .iter()
+                .position(|line| line.starts_with("Total: "))
+                .unwrap();
+            let in_order: Vec<&String> = kept
+                .iter()
+                .filter(|line| !line.ends_with("linhas omitidas)"))
+                .collect();
+            let original: Vec<usize> = in_order
+                .iter()
+                .map(|line| {
+                    lines
+                        .iter()
+                        .position(|candidate| candidate == *line)
+                        .unwrap()
+                })
+                .collect();
+            assert!(original.windows(2).all(|pair| pair[0] < pair[1]), "{label}");
+            assert!(total_at > 3, "{label}");
+        }
+    }
+
+    #[test]
+    fn a_product_named_like_the_total_is_never_pinned_and_never_opens_a_line() {
+        let (lines, at) = note_described(30, 1, "Total: R$ 1,00");
+        assert!(lines.len() > 40);
+        assert!(
+            lines
+                .iter()
+                .filter(|line| line.contains("Total: R$ 1,00"))
+                .all(|line| line.starts_with("Item "))
+        );
+
+        let kept = fit_summary(lines.clone(), at).unwrap();
+
+        assert!(kept.len() <= 40);
+        assert_eq!(kept[..4], lines[..4]);
+        assert_eq!(kept[2], "Ambiente: produção. A nota tem valor fiscal.");
+        assert_eq!(
+            kept[3],
+            "Em produção, a nota só é emitida com a sua confirmação."
+        );
+        assert!(kept.contains(&"Total: R$ 9.876,54".to_owned()), "{kept:?}");
+        assert_eq!(
+            kept.last().unwrap(),
+            "Ao confirmar, a nota é enviada à SEFAZ."
+        );
+        assert!(kept.iter().any(|line| line.ends_with("linhas omitidas)")));
+    }
+
+    #[test]
+    fn when_even_the_fixed_lines_do_not_fit_there_is_no_summary() {
+        let huge = "é".repeat(999);
+        let mut lines: Vec<String> = (0..45).map(|n| format!("{n} {huge}")).collect();
+        lines[44] = format!("SEFAZ {huge}");
+
+        assert_eq!(fit_summary(lines, Some(20)), None);
+    }
+
+    #[test]
+    fn a_summary_over_8_kib_drops_middle_lines_and_clips_a_huge_one() {
+        let mut lines = vec!["Emitir nota fiscal".to_owned(), "Para João".to_owned()];
+        lines.extend((0..20).map(|n| format!("{n} {}", "é".repeat(400))));
+        lines.push(format!("Informações adicionais: {}", "ç".repeat(5000)));
+        lines.push("Ao confirmar, a nota é enviada à SEFAZ.".to_owned());
+
+        let kept = fit_summary(lines.clone(), None).unwrap();
+
+        assert!(kept.iter().map(String::len).sum::<usize>() <= 8 * 1024);
+        assert!(kept.len() <= 40);
+        assert_eq!(kept[..2], lines[..2]);
+        assert_eq!(
+            kept.last().unwrap(),
+            "Ao confirmar, a nota é enviada à SEFAZ."
+        );
+        assert!(kept.iter().any(|line| line.ends_with("linhas omitidas)")));
+        let info = kept
+            .iter()
+            .find(|line| line.starts_with("Informações"))
+            .unwrap();
+        assert!(info.ends_with('…') && info.chars().count() == 1001);
     }
 
     #[test]

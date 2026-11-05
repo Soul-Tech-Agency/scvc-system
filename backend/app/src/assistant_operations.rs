@@ -305,12 +305,15 @@ mod tests {
     ];
     const COMPANY_PURGE_CONFIRMATION: &str = "auth_login_code_confirm_company_purge";
     const REMOVING_WORDS: [&str; 4] = ["remove", "cancel", "revert", "reverse"];
-    const SENSITIVE: [&str; 11] = [
+    const SENSITIVE: [&str; 14] = [
         "auth_assistant_connection_remove",
         "finance_account_transfer",
         "finance_settings_update",
         "finance_settlement_register",
         "finance_settlement_remove",
+        "fiscal_invoice_cancel",
+        "fiscal_invoice_issue",
+        "fiscal_invoice_retry",
         "fiscal_profile_set_environment",
         "fiscal_profile_update",
         "party_company_remove",
@@ -318,7 +321,7 @@ mod tests {
         "party_company_update_assistant",
         "procurement_settings_update",
     ];
-    const WAITING_FOR_AN_ENRICHER: [&str; 16] = [
+    const WAITING_FOR_AN_ENRICHER: [&str; 13] = [
         "auth_integration_key_register",
         "auth_integration_key_remove",
         "auth_integration_key_update",
@@ -326,15 +329,17 @@ mod tests {
         "auth_session_remove_all",
         "finance_employee_payment_cancel",
         "finance_employee_payment_register",
-        "fiscal_invoice_cancel",
-        "fiscal_invoice_issue",
-        "fiscal_invoice_retry",
         "party_member_register",
         "party_member_remove",
         "party_member_update",
         "party_partner_payment_account_register",
         "party_partner_payment_account_remove",
         "party_partner_payment_account_update",
+    ];
+
+    const READ_BY_POST: [&str; 2] = [
+        "fiscal_invoice_issue_preview",
+        "fiscal_invoice_retry_preview",
     ];
 
     struct Operation {
@@ -507,13 +512,34 @@ mod tests {
             let class = lines[&operation.id].class;
             let reads = matches!(class, Class::Read | Class::FullRead);
             let writes = matches!(class, Class::WritePt | Class::Write | Class::WriteS);
-            if reads {
+            if reads && READ_BY_POST.contains(&operation.id.as_str()) {
+                assert_eq!(class, Class::FullRead, "{}", operation.id);
+                assert_eq!(operation.method, "POST", "{}", operation.id);
+            } else if reads {
                 assert_eq!(operation.method, "GET", "{}", operation.id);
             }
             if writes {
                 assert_ne!(operation.method, "GET", "{}", operation.id);
             }
         }
+    }
+
+    #[test]
+    fn the_note_s_previews_are_full_reads_and_its_issue_retry_and_cancel_sensitive_writes() {
+        let lines = lines();
+
+        for id in READ_BY_POST {
+            assert_eq!(lines[id].class, Class::FullRead, "{id}");
+            assert_ne!(lines[id].label, "-", "{id}");
+        }
+        for id in [
+            "fiscal_invoice_issue",
+            "fiscal_invoice_retry",
+            "fiscal_invoice_cancel",
+        ] {
+            assert_eq!(lines[id].class, Class::WriteS, "{id}");
+        }
+        assert_eq!(lines["fiscal_invoice_cancel"].delete, Delete::Soft);
     }
 
     #[test]

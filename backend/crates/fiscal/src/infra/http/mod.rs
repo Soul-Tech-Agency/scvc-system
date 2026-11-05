@@ -27,6 +27,7 @@ use crate::application::usecases::invoice::get::GetInvoiceUseCase;
 use crate::application::usecases::invoice::issue::IssueInvoiceUseCase;
 use crate::application::usecases::invoice::issuing::IssuingDeps;
 use crate::application::usecases::invoice::list::ListInvoicesUseCase;
+use crate::application::usecases::invoice::preview::PreviewInvoiceUseCase;
 use crate::application::usecases::invoice::purge::PurgeInvoiceUseCase;
 use crate::application::usecases::invoice::remove::RemoveInvoiceUseCase;
 use crate::application::usecases::invoice::retry::RetryInvoiceUseCase;
@@ -91,6 +92,7 @@ struct UseCases {
     attach_invoice: AttachInvoiceUseCase,
     issue_invoice: IssueInvoiceUseCase,
     retry_invoice: RetryInvoiceUseCase,
+    preview_invoice: PreviewInvoiceUseCase,
     cancel_invoice: CancelInvoiceUseCase,
     get_invoice: GetInvoiceUseCase,
     list_invoices: ListInvoicesUseCase,
@@ -187,6 +189,7 @@ fn router_with(pool: PgPool, ports: FiscalPorts, engines: Engines) -> Router {
         attach_invoice: AttachInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
         issue_invoice: IssueInvoiceUseCase::new(deps.clone()),
         retry_invoice: RetryInvoiceUseCase::new(deps.clone()),
+        preview_invoice: PreviewInvoiceUseCase::new(deps.clone()),
         cancel_invoice: CancelInvoiceUseCase::new(deps.clone()),
         get_invoice: GetInvoiceUseCase::new(
             invoices.clone(),
@@ -250,6 +253,7 @@ fn router_with(pool: PgPool, ports: FiscalPorts, engines: Engines) -> Router {
                 .get(invoice::list),
         )
         .route("/invoices/issue", post(invoice::issue))
+        .route("/invoices/issue/preview", post(invoice::issue_preview))
         .route(
             "/invoices/{id}",
             get(invoice::get)
@@ -257,6 +261,7 @@ fn router_with(pool: PgPool, ports: FiscalPorts, engines: Engines) -> Router {
                 .delete(invoice::remove),
         )
         .route("/invoices/{id}/retry", post(invoice::retry))
+        .route("/invoices/{id}/retry/preview", post(invoice::retry_preview))
         .route("/invoices/{id}/cancel", post(invoice::cancel))
         .route("/invoices/{id}/purge", post(invoice::purge))
         .route("/invoices/{id}/xml", get(invoice::xml))
@@ -289,6 +294,8 @@ fn router_with(pool: PgPool, ports: FiscalPorts, engines: Engines) -> Router {
         tax_rule::remove,
         invoice::attach,
         invoice::issue,
+        invoice::issue_preview,
+        invoice::retry_preview,
         invoice::list,
         invoice::get,
         invoice::update,
@@ -328,6 +335,11 @@ fn router_with(pool: PgPool, ports: FiscalPorts, engines: Engines) -> Router {
         invoice::AttachInvoiceForm,
         invoice::IssueInvoiceBody,
         invoice::RetryInvoiceBody,
+        invoice::IssuePreviewBody,
+        invoice::RetryPreviewBody,
+        invoice::InvoicePreviewTaxRule,
+        invoice::InvoicePreviewData,
+        invoice::InvoicePreviewBody,
         invoice::CancelInvoiceBody,
         invoice::UpdateInvoiceBody,
         invoice::SefazAnswerData,
@@ -1335,6 +1347,18 @@ mod tests {
             ),
             (
                 Method::POST,
+                "/invoices/issue/preview".to_string(),
+                Some(json!({ "sale_id": api.sale_id })),
+                "invoice:create",
+            ),
+            (
+                Method::POST,
+                format!("/invoices/{id}/retry/preview"),
+                None,
+                "invoice:create",
+            ),
+            (
+                Method::POST,
                 format!("/invoices/{id}/cancel"),
                 Some(json!({ "reason": "Venda desfeita a pedido do comprador" })),
                 "invoice:update",
@@ -1787,6 +1811,109 @@ mod tests {
         assert_eq!(garbage, StatusCode::BAD_REQUEST);
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn a_previewed_note_is_issued_with_its_hash_and_refused_once_it_changed(pool: PgPool) {
+        let api = api(&pool).await;
+        ready_to_issue(&api).await;
+        let body = json!({ "sale_id": api.sale_id, "additional_info": "Pedido 123" });
+
+        let (status, preview) = api
+            .owner(Method::POST, "/invoices/issue/preview", Some(body.clone()))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        let data = &preview["data"];
+        assert_eq!(data["operation"], "issue");
+        assert_eq!(data["invoice_id"], Value::Null);
+        assert_eq!(data["environment"], "homologation");
+        assert_eq!(data["expected_number"], 1);
+        assert_eq!(data["buyer_name"], "João da Silva");
+        assert_eq!(
+            data["tax_rule"]["name"],
+            "Venda a produtor rural dentro do estado"
+        );
+        assert_eq!(data["document"]["items"][0]["ncm"], "10059010");
+        assert!(data["document"].get("number").is_none());
+        let hash = data["document_sha256"].as_str().unwrap().to_string();
+        let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
+        assert_eq!(profile["data"]["next_number"], 1);
+        let (_, listed) = api.owner(Method::GET, "/invoices", None).await;
+        assert_eq!(listed["meta"]["total"], 0);
+
+        let (status, refused) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({ "sale_id": api.sale_id, "additional_info": "Pedido 124", "document_sha256": hash })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        assert_eq!(refused["error"]["code"], "invoice_preview_changed");
+        let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
+        assert_eq!(profile["data"]["next_number"], 1);
+
+        let mut issued_body = body;
+        issued_body["document_sha256"] = json!(hash);
+        let (status, issued) = api
+            .owner(Method::POST, "/invoices/issue", Some(issued_body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{issued}");
+        assert_eq!(issued["data"]["number"], "1");
+
+        let (status, again) = api
+            .owner(
+                Method::POST,
+                "/invoices/issue/preview",
+                Some(json!({ "sale_id": api.sale_id })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(again["error"]["code"], "sale_already_invoiced");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_previews_refuse_unknown_fields_and_the_issue_a_malformed_hash(pool: PgPool) {
+        let api = api(&pool).await;
+        let id = Uuid::now_v7();
+
+        for (uri, body) in [
+            (
+                "/invoices/issue/preview".to_string(),
+                json!({ "sale_id": api.sale_id, "document_sha256": "0".repeat(64) }),
+            ),
+            (
+                format!("/invoices/{id}/retry/preview"),
+                json!({ "document_sha256": "0".repeat(64) }),
+            ),
+            (
+                format!("/invoices/{id}/retry/preview"),
+                json!({ "status": "authorized" }),
+            ),
+        ] {
+            let (status, answer) = api.owner(Method::POST, &uri, Some(body)).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri} {answer}");
+        }
+        let (empty, _) = api
+            .owner(Method::POST, &format!("/invoices/{id}/retry/preview"), None)
+            .await;
+        assert_eq!(empty, StatusCode::NOT_FOUND);
+
+        for (uri, body) in [
+            (
+                "/invoices/issue".to_string(),
+                json!({ "sale_id": api.sale_id, "document_sha256": "ABC" }),
+            ),
+            (
+                format!("/invoices/{id}/retry"),
+                json!({ "document_sha256": "A".repeat(64) }),
+            ),
+        ] {
+            let (status, answer) = api.owner(Method::POST, &uri, Some(body)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri} {answer}");
+            assert_eq!(answer["error"]["code"], "invalid");
+            assert_eq!(answer["error"]["field"], "document_sha256");
+        }
+    }
+
     #[test]
     fn every_operation_documents_its_security_and_the_errors_it_can_give() {
         let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
@@ -1829,7 +1956,8 @@ mod tests {
                     assert!(
                         operation["requestBody"].is_object()
                             || path.ends_with("/purge")
-                            || path.ends_with("/retry"),
+                            || path.ends_with("/retry")
+                            || path.ends_with("/retry/preview"),
                         "{label} has no request body"
                     );
                 }

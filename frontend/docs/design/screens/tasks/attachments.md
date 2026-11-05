@@ -77,7 +77,7 @@ Every state has an icon and words; color is never the only signal. The progress 
 |---|---|
 | Not a photo (JPG, PNG, WEBP; a HEIC the browser reads becomes JPEG) or a video (MP4, MOV, WEBM) | "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)." |
 | Empty file | "O arquivo está vazio." |
-| A photo the browser cannot decode (an unreadable HEIC, a damaged file) | "Não foi possível ler esta foto. Envie em JPG ou PNG." |
+| A photo the browser cannot decode (an unreadable HEIC, a damaged file) | "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP." |
 | A photo still above 10 MB after the reduction | "A foto passa de 10 MB." |
 | A video above 60 MB | "O vídeo passa de 60 MB. Grave um vídeo mais curto." |
 | More than 10 photos or 3 videos | "Esta observação já tem 10 fotos." · "Esta observação já tem 3 vídeos." |
@@ -109,7 +109,7 @@ The observation is saved first (`POST /observations`, in `observation-form.md`).
 | Answer | The row says | Notes |
 |---|---|---|
 | network failure, or the connection dropped midway | "Não enviada. Sem conexão com o servidor. Confira a internet e tente de novo." | nothing of it is stored; "Reenviar" sends it again from the start (file-storage AC-4) |
-| 422 `invalid` on `file` | the API's message ("O vídeo passa de 60 MB. Grave um vídeo mais curto.", "A foto passa de 10 MB.", "Não foi possível ler esta foto. Envie em JPG ou PNG.", the type message) | "Reenviar" is not offered (it would fail again): only "Remover da lista" |
+| 422 `invalid` on `file` | the API's message ("O vídeo passa de 60 MB. Grave um vídeo mais curto.", "A foto passa de 10 MB.", "Não foi possível ler esta foto. Envie em JPG, PNG ou WEBP.", the type message) | "Reenviar" is not offered (it would fail again): only "Remover da lista" |
 | 422 `attachment_limit` | "Esta observação já tem 10 fotos." · "Esta observação já tem 3 vídeos." | only "Remover da lista" |
 | 403 `forbidden` | "Você não pode enviar arquivos para esta observação." (the API's message when it sends one) | only "Remover da lista" |
 | 404 `not_found` | "Esta observação não existe mais." | only "Remover da lista" |

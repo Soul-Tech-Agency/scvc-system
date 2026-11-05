@@ -55,7 +55,7 @@ import {
   type HarvestUpdateValues,
 } from "../schemas/harvest-schema";
 import { BlocksSkeleton, ConflictAlert, ReadOnlyNotice, TitleSkeleton } from "./detail-parts";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 import { RemoveHarvestDialog } from "./remove-dialogs";
 
 const LIST_PATH = "/estoque/safras";

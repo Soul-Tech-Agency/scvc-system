@@ -40,7 +40,7 @@ import {
 } from "../lib/labels";
 import { NEW_SHIFT_PATH, auditHref, newReadingHref, shiftHref } from "../lib/paths";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
-import { FilteredEmpty } from "./list-parts";
+import { FilteredEmpty } from "@/components/shared/list-parts";
 import { Missing, Muted } from "./muted-text";
 import { RemoveShiftDialog } from "./remove-shift-dialog";
 import { InProgressBadge, PeriodBadge } from "./shift-badges";

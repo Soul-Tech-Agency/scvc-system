@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
 
 use crate::application::repositories::traits::assistant_confirmation_repository::AssistantConfirmationRepository;
 use crate::application::usecases::random_secret;
@@ -26,9 +27,12 @@ pub fn owner_of(actor: &Actor) -> Result<ConfirmationOwner, UseCaseError> {
 pub struct IssueConfirmationRequest {
     pub tool: String,
     pub items: Vec<ItemInput>,
+    pub approval_required: bool,
 }
 
 pub struct IssuedConfirmation {
+    pub id: Uuid,
+    pub approval_required: bool,
     pub token: String,
     pub expires_at: DateTime<Utc>,
     pub batch_sha256: String,
@@ -66,12 +70,15 @@ impl IssueConfirmationUseCase {
             owner,
             &request.tool,
             &request.items,
+            request.approval_required,
             &random_secret()?,
             Utc::now(),
         )?;
         self.confirmation_repository.register(&confirmation).await?;
         Ok(IssueConfirmationResponse {
             data: IssuedConfirmation {
+                id: confirmation.id,
+                approval_required: confirmation.approval.is_some(),
                 token,
                 expires_at: confirmation.expires_at,
                 batch_sha256: confirmation.batch_sha256,
@@ -100,6 +107,7 @@ mod tests {
             method: "POST".to_string(),
             path: "/partners".to_string(),
             body: json!({ "name": "Ana" }),
+            summary: None,
         }
     }
 
@@ -107,6 +115,7 @@ mod tests {
         IssueConfirmationRequest {
             tool: "party_preview_partners".to_string(),
             items: vec![item(); count],
+            approval_required: false,
         }
     }
 

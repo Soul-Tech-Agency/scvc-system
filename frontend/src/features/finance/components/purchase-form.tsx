@@ -81,7 +81,7 @@ import { CONTRACT_SELECT_TEXTS } from "./contract-select";
 import { InfoNotice } from "./detail-parts";
 import { InstallmentsField } from "./installments-field";
 import { PurchasePriceFields, announcementFor, useChosenContract } from "./purchase-price-fields";
-import { RadioField } from "./radio-field";
+import { RadioField } from "@/components/shared/radio-field";
 import { WithholdingTaxesField } from "./withholding-taxes-field";
 
 export const PURCHASE_FORM_TEXTS = {

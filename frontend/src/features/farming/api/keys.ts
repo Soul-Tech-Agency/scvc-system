@@ -1,21 +1,8 @@
 import type { operations } from "@/lib/api/schema";
 
+export { applicationKeys, plantingCostKeys, type ApplicationListParams } from "@/lib/records/farming-keys";
+
 export type HarvestRecordListParams = NonNullable<operations["farming_harvest_record_list"]["parameters"]["query"]>;
-
-export type ApplicationListParams = NonNullable<operations["farming_application_list"]["parameters"]["query"]>;
-
-export const applicationKeys = {
-  all: ["field-applications"] as const,
-  lists: () => [...applicationKeys.all, "list"] as const,
-  list: (params: ApplicationListParams) => [...applicationKeys.lists(), params] as const,
-  details: () => [...applicationKeys.all, "detail"] as const,
-  detail: (id: string) => [...applicationKeys.details(), id] as const,
-};
-
-export const plantingCostKeys = {
-  all: ["planting-costs"] as const,
-  detail: (id: string) => [...plantingCostKeys.all, id] as const,
-};
 
 export const harvestRecordKeys = {
   all: ["harvest-records"] as const,

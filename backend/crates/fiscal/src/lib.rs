@@ -5,6 +5,8 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+#[cfg(feature = "testing")]
+pub use application::gateways::fakes::nfe_gateway::FakeNfeGateway;
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::finance_directory::{
     FinanceDirectory, FreightInfo, FreightTerms, InstallmentInfo, SaleInfo, SaleItemInfo,
@@ -13,6 +15,8 @@ pub use application::ports::partner_directory::{PartnerDirectory, PartnerInfo};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
 pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo};
 pub use enterprise::value_objects::invoice::OperationKind;
+pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
+pub use infra::assistant::{assistant_write_environment, sends_to_sefaz};
 pub use infra::database::export::export_company_page;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};

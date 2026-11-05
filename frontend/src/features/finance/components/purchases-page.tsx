@@ -30,7 +30,7 @@ import { isForbidden } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, historyPath, movementPath, purchasePath, titleHref } from "../lib/paths";
 import { useChipLabels, useCommercialFilters } from "./commercial-filters";
 import { CommercialStatusBadge } from "./finance-badges";
-import { CreateLink, FilteredEmpty, ListCount } from "./list-parts";
+import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { PurchasePriceDialog } from "./purchase-price-dialog";
 import { RowActions, type RowAction } from "./row-actions";

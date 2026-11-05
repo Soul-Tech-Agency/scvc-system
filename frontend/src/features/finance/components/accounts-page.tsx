@@ -22,7 +22,7 @@ import { accountCountText, bankText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, accountPath, historyPath, statementPath } from "../lib/paths";
 import { AccountKindBadge } from "./finance-badges";
-import { CreateLink, ListCount } from "./list-parts";
+import { CreateLink, ListCount } from "@/components/shared/list-parts";
 import { RemoveAccountDialog } from "./remove-account-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";

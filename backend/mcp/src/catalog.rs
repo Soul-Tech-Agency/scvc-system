@@ -413,6 +413,7 @@ mod tests {
             let mut expected: Vec<&str> = classes
                 .iter()
                 .filter(|(id, _)| id.as_str() != WHOAMI_ONLY)
+                .filter(|(id, _)| !crate::enrichers::PREVIEW_ONLY.contains(&id.as_str()))
                 .filter(|(_, entry)| entry.class.reached_by(scope))
                 .map(|(id, _)| id.as_str())
                 .collect();

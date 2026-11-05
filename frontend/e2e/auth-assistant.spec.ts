@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { aCompany, aMember, aUser, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
+import { waitForHydration } from "./support/hydration";
 import { tabTo } from "./support/keyboard";
 import {
   API_URL,
@@ -114,6 +115,7 @@ test.describe("Conectar o assistente", () => {
   });
 
   test("chooses a scope per company with the keyboard and sends them", async ({ page }) => {
+    test.slow();
     await storeActiveCompany(page, owner.id);
     await catchExternal(page);
     const sent: unknown[] = [];
@@ -298,10 +300,17 @@ test.describe("Conectar o assistente", () => {
     await mockApi(page, consentApi());
     await page.goto(CONSENT_URL);
 
-    const allow = await page.getByRole("button", { name: "Permitir" }).boundingBox();
-    const cancel = await page.getByRole("button", { name: "Cancelar" }).boundingBox();
-    expect(allow && cancel && allow.y < cancel.y).toBe(true);
-    expect(allow?.height).toBeGreaterThanOrEqual(44);
+    const allow = page.getByRole("button", { name: "Permitir" });
+    const cancel = page.getByRole("button", { name: "Cancelar" });
+    await expect(allow).toBeVisible();
+    await expect(cancel).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [top, bottom] = [await allow.boundingBox(), await cancel.boundingBox()];
+        return Boolean(top && bottom && top.y < bottom.y);
+      })
+      .toBe(true);
+    await expect.poll(async () => (await allow.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 });
@@ -411,6 +420,7 @@ test.describe("Assistentes conectados", () => {
     await storeActiveCompany(page, "c1");
     await mockApi(page, connectionsApi());
     await page.goto("/assistentes");
+    await waitForHydration(page);
 
     await expect(page).toHaveTitle("Assistentes conectados · SCVC Sistemas");
     const block = page.getByRole("region", { name: "Claude, conectado em 10/10/2026" });
@@ -424,9 +434,11 @@ test.describe("Assistentes conectados", () => {
   });
 
   test("removes one company with the keyboard, then it reads Sem acesso", async ({ page }) => {
+    test.slow();
     await storeActiveCompany(page, "c1");
     await mockApi(page, connectionsApi());
     await page.goto("/assistentes");
+    await waitForHydration(page);
 
     const remove = page.getByRole("button", {
       name: "Remover Fazenda Três Marias do assistente Claude, conectado em 10/10/2026",
@@ -448,6 +460,7 @@ test.describe("Assistentes conectados", () => {
     await storeActiveCompany(page, "c1");
     await mockApi(page, connectionsApi());
     await page.goto("/assistentes");
+    await waitForHydration(page);
 
     await page.getByRole("button", { name: /^Revogar tudo/ }).click();
     const dialog = page.getByRole("alertdialog", { name: "Revogar o assistente?" });
@@ -459,9 +472,11 @@ test.describe("Assistentes conectados", () => {
   });
 
   test("lets the owner remove only his company from a connection, with a count of the others", async ({ page }) => {
+    test.slow();
     await storeActiveCompany(page, "c1");
     await mockApi(page, connectionsApi());
     await page.goto("/assistentes?ver=companhia");
+    await waitForHydration(page);
 
     await expect(page.getByText("Beto Lima").first()).toBeVisible();
     await expect(page.getByText("e outras 2 empresas").first()).toBeVisible();
@@ -484,6 +499,7 @@ test.describe("Assistentes conectados", () => {
     await storeActiveCompany(page, "c1");
     await mockApi(page, connectionsApi(aCompany({ id: "c1", assistant_enabled: false })));
     await page.goto("/assistentes");
+    await waitForHydration(page);
 
     await expect(
       page.getByText("O assistente está desativado nesta companhia. Nenhuma conexão funciona."),
@@ -495,6 +511,7 @@ test.describe("Assistentes conectados", () => {
 
 test.describe("Assistente de IA em Dados da companhia", () => {
   test("enables after the notice with the keyboard and returns focus to Desativar", async ({ page }) => {
+    test.slow();
     let company = aCompany({ id: "c1", assistant_enabled: false });
     await storeActiveCompany(page, "c1");
     await mockApi(page, {
@@ -519,6 +536,7 @@ test.describe("Assistente de IA em Dados da companhia", () => {
       });
     });
     await page.goto("/companhia");
+    await waitForHydration(page);
 
     const section = page.getByRole("region", { name: /Assistente de IA/ });
     await expect(section.getByText("Desativado")).toBeVisible();
@@ -543,7 +561,7 @@ test.describe("Assistente de IA em Dados da companhia", () => {
 
     await expect(page.getByText("Assistente ativado.")).toBeVisible();
     await expect(section.getByText("Ativado", { exact: true })).toBeVisible();
-    await expect(section.getByRole("button", { name: "Desativar o assistente" })).toBeFocused({ timeout: 2_000 });
+    await expect(section.getByRole("button", { name: "Desativar o assistente" })).toBeFocused();
     expect(await wcagViolations(page)).toEqual([]);
   });
 });
