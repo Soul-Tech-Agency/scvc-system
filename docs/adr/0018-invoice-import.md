@@ -1,6 +1,6 @@
 # ADR 0018: Invoice import by XML or PDF (`fiscal` import batches, shared NF-e reader, notes in the bucket)
 
-**Status:** Proposed (2026-11-05). Not built. Waiting for the user's approval of the schema and the migration plan, then for the Database Architect's review (migrations M1 and M2, the expand/contract of `fiscal.invoice_files`) and QA [Security]'s review (signature verification, zip, PDF reading in the browser).
+**Status:** Proposed (2026-11-05). Not built. **Amendment 1 (2026-11-05)** adopts the QA [Security] design review (`inbox/reports/sec-review-adr-0018.md`, approved with conditions: 0 critical, 2 high, 8 medium, 7 low). Where Amendment 1 and the text below differ, Amendment 1 wins. A second amendment is expected from the Database Architect's review. Waiting for the user's approval of the schema and the migration plan, then for the Database Architect's review (migrations M1 and M2, the expand/contract of `fiscal.invoice_files`) and QA [Security]'s review (signature verification, zip, PDF reading in the browser).
 **Spec:** [invoice-import](../product/features/invoice-import.md) (PO, `build/po-invoice-import` @ dba98637), AC-1 to AC-33. Every business question was answered on 2026-11-05.
 **User decisions:** [decisions](../delivery/decisions.md), 2026-11-05: "invoice import Q-1..Q-9", the "never moves stock" rule, and the attachments decisions Q-4, Q-5, D-3 and D-4 (with the 1a 2b follow-ups).
 **Aligned with:** [ADR 0016](0016-document-attachments.md) (document attachments, `build/arch-attachments` @ 6be57436), Decisions 6 and 14 and the extension points (a) to (e). The payroll ADR 0017 (`build/arch-payroll`) owns `PAYROLL_READ`.
@@ -155,12 +155,12 @@ NF-e 4.00 uses an XMLDSig enveloped signature. The `<Signature>` is a sibling of
 
    Anything else is unsupported, and no other transform (XSLT, XPath) is ever run.
 4. **Reference** (`ReferenceMismatch`). The URI must be exactly `#` plus the `Id` of the `infNFe` that `read` used, and that `Id` must be `NFe` plus the access key. There must be exactly one element with that `Id` in the document, which defeats signature-wrapping.
-5. **Digest** (`DigestMismatch`, meaning tampered). C14N the referenced `infNFe` subtree, excluding any enveloped `Signature` inside it, hash it, and compare with `DigestValue`.
+5. **Digest** (`DigestMismatch`, meaning tampered). C14N the referenced `infNFe` subtree, hash it, and compare with `DigestValue`. The enveloped transform removes only the `Signature` that holds the Reference, which in NF-e is outside `infNFe`. A `Signature` inside `infNFe` is `Malformed` (Amendment 1, H2).
 6. **Signature** (`BadSignature`):
    - C14N the `SignedInfo`, which inherits the `xmldsig` default namespace.
    - Parse the certificate with `x509-cert` and take its RSA public key (`rsa::RsaPublicKey` from SPKI). The modulus must be at least 2048 bits.
    - Verify PKCS#1 v1.5 with `rsa::pkcs1v15::VerifyingKey<Sha1|Sha256>`.
-   - This is a public-key operation only. RUSTSEC-2023-0071 (Marvin) concerns private-key timing and does not apply. `deny.toml`'s reason text is updated to say so.
+   - This is a public-key operation only. `deny.toml`'s RUSTSEC-2023-0071 reason keeps saying that `fiscal-crypto` signs with private keys (a local operation with no oracle) and adds that the verifier uses only public keys. It never says the advisory does not apply to the workspace (Amendment 1, L2).
 7. **Signer is the issuer** (`SignerNotIssuer`). The ICP-Brasil `otherName` in the certificate's SubjectAltName names the signer:
    - OID `2.16.76.1.3.3` holds an e-CNPJ, and its first 8 digits (the root) must equal the root of the `emit` CNPJ. A head office's certificate signs its branches' notes.
    - OID `2.16.76.1.3.1` holds an e-CPF, at positions 9 to 19, which must equal the `emit` CPF exactly.
@@ -201,7 +201,8 @@ NF-e 4.00 uses an XMLDSig enveloped signature. The `<Signature>` is a sibling of
 
 | Verdict | Import (AC-29) | Attachment (ADR 0016 `POST /documents`, `xml-preview`) |
 |---|---|---|
-| `Valid` | kept, "Assinatura verificada" | kept |
+| `Valid` with `chain_checked = true` | kept, "Assinatura verificada" | kept |
+| `Valid` with `chain_checked = false` (`valid_unchained`) | the confirm-to-keep path below; stored and audited as `valid_unchained` (Amendment 1, H1) | same |
 | `Invalid(_)` or `Absent` | row shows "A assinatura digital desta nota não confere." Kept **only if the member confirms** per file (`keep_unverified_signature: true`), then marked **"Assinatura não verificada"** with who/when | same: a 422 `signature_not_verified` on `file` unless the request sends `confirm_unverified_signature=true`; the satellite `document_invoices` gets `signature TEXT NOT NULL` ('valid','invalid','absent') and the screen shows the same mark |
 | `Environment::Homologation` (`tpAmb = 2`) | refused, "Esta nota é de homologação e não tem valor fiscal." | same refusal |
 | Model ≠ 55, or CT-e | refused, "Importe aqui só NF-e (modelo 55). CT-e continua pela tela da nota." | `nota_fiscal` takes model 55 only, as ADR 0016 says |
@@ -256,7 +257,7 @@ In order; the first refusal ends the row:
    - in finance only, as an attachment: `already_attached`, read through `DocumentDirectory::by_access_key` (ADR 0016 extension point (c)). See the AC-33 handling below.
 5. **Signature:** `valid`, or `signature_not_verified` with the problem code (needs `keep_unverified_signature`).
 6. **Enrichment** (never blocks):
-   - the protocol line: "Com protocolo de autorização" when `protocol.status == 100 && key_matches`, otherwise "Sem protocolo (não verificada na SEFAZ)" (AC-11);
+   - the protocol line: "Protocolo informado no arquivo (não consultado na SEFAZ)" only when `protocol.status == 100 && key_matches && digest_matches`, otherwise "Sem protocolo no arquivo" (AC-11; Amendment 1, M1). The protocol never drives a decision;
    - `has_duplicatas`;
    - `partner` (the existing partner's id and name, or a `partner_draft`);
    - `link_suggestion` (Decision 7).
@@ -793,3 +794,261 @@ The rule is one writer per module per wave. S0 is **shared with ADR 0016**, and 
 - **Stock:** the four tests of Decision 10.
 - **MCP:** classification tests; enricher lines; `analysis_sha256` change gives 409; byte routes absent from the catalog.
 - **E2E:** 40 XMLs plus one zip, with an unknown partner, a link suggestion, the duplicatas payable and the assistant's upload link.
+
+## Amendment 1 (2026-11-05): QA [Security] design review conditions
+
+Source: `inbox/reports/sec-review-adr-0018.md` (QA [Security], on 35520d63). Verdict: **approved with conditions**, with 0 critical, 2 high, 8 medium and 7 low findings. Every condition is adopted as written. Each item below names what it changes in the decisions above.
+
+### H1. An unchecked chain is never "verified" (changes Decision 2)
+
+- `SignatureVerdict::is_valid()` returns `true` only for `Valid { chain_checked: true }`.
+- `Valid { chain_checked: false }` goes down the **confirm-to-keep** path, for import and for attachments (ADR 0016 `POST /documents` and `xml-preview`):
+  - the member must confirm;
+  - the note is marked "Assinatura não verificada";
+  - the stored value and the audit keep `valid_unchained`.
+- `xml-preview` returns the real verdict, and shows `valid_unchained` as not verified.
+- **Startup.** In a production build, `app` refuses to start when the fiscal anchor bundle (roots plus intermediates in `crates/fiscal/certs/icp-brasil/`) is empty or fails to parse. `TrustAnchors::empty()` exists only under `#[cfg(test)]` or a test feature. The earlier text, "until the intermediates are bundled, fiscal hands in `TrustAnchors::empty()`", is withdrawn. S0b therefore ships with the intermediate bundle.
+
+### H2. Node-identity binding (changes Decision 2, steps 1 to 5, and `read`)
+
+`nfe::read` and `nfe::read_verified` share one locator. The verifier never searches the document again.
+
+**`infNFe`**
+- The document holds **exactly one** element whose local name is `infNFe`, in any namespace and anywhere in the document.
+- It is in `http://www.portalfiscal.inf.br/nfe` and sits at the fixed path `NFe/infNFe`, where `NFe` is the root, or at `nfeProc/NFe/infNFe`, where `NFe` is a child of the root `nfeProc`.
+
+**`NFe`, `Signature` and `protNFe`**
+- The same "exactly one, at its fixed path, in its namespace" rule holds for each of them.
+- `Signature` is a direct child of that same `NFe`, in the xmldsig namespace, and appears exactly once in the whole document.
+- `protNFe` sits at `nfeProc/protNFe`.
+
+**Reference**
+- The `Reference` URI is resolved to **the same `roxmltree` node** that the reader used, compared by node identity.
+- Id uniqueness counts every attribute named `Id`, `ID` or `id`, in any namespace, and needs exactly one match.
+- An empty URI, an `#xpointer(...)` URI and any external URI give `ReferenceMismatch`.
+
+**Enveloped-signature transform**
+- It removes only the `Signature` that holds the Reference, which in NF-e is outside `infNFe`.
+- Any `Signature` inside `infNFe` is `Malformed`, never silently excluded.
+- A `Signature` with an `Object` child is `Malformed`.
+
+**Where the data comes from**
+- Every field of `NfeData` except `protocol` is read from inside that signed `infNFe` node.
+
+### M1. Protocol wording (changes Decisions 2 and 3)
+
+- The line is shown only when `status == 100 && key_matches && digest_matches`.
+- Its text is "Protocolo informado no arquivo (não consultado na SEFAZ)". It never says "autorizada".
+- The protocol is display only and drives no decision.
+- Verifying the `protNFe` SEFAZ signature against the ICP chain is a follow-up.
+
+### M2. Byte routes (changes Decisions 5 and 8)
+
+The rule covers `GET /invoice-imports/{id}/files/{fid}/content`, `/invoices/{id}/xml` and `/invoices/{id}/pdf`, whether served from the bucket or from BYTEA.
+
+- Each answer carries:
+  - `Content-Disposition: attachment`, with a system file name;
+  - `X-Content-Type-Options: nosniff`;
+  - `Content-Security-Policy: default-src 'none'; sandbox`;
+  - a fixed `Content-Type` taken from the sniffed media.
+- `original_name` never goes into a header (D-4).
+
+### M3. Visibility inside the company (changes Decisions 3, 7 and 11)
+
+The rule covers `attached_to`, `link_suggestion`, `matching_operations` and the assistant enricher.
+
+- They apply ADR 0016's visibility rules: `title:read` / `settlement:read`, and `PAYROLL_READ` for Folha titles.
+- When the caller may not see a match, the row shows a generic text ("já anexada a uma conta") or a count, with no description and no id.
+- `matching_operations` takes the caller's permissions and filters by them and by payroll.
+
+### M4. Zip limits before the zip crate allocates (changes "Zip handling")
+
+- Before `ZipArchive::new` runs, the server reads the EOCD record, and the ZIP64 EOCD when present. It refuses:
+  - a declared entry count above 100;
+  - a central directory above **64 KB**.
+- `extract` is never called. Entries are read one at a time with `take(limit + 1)`.
+- The compression ratio is computed on the bytes actually read, never on header sizes.
+- The 60 s budget is enforced cooperatively, checked between entries and between read chunks, since a `spawn_blocking` thread cannot be cancelled.
+- `deny.toml` / `cargo audit` track RUSTSEC advisories for `zip`.
+
+### M5. Staged-bytes caps (changes Decision 3)
+
+- Per batch: at most **200 MB** of stored bytes, and at most **5 zips not yet expanded**.
+- Both are checked before the body is read, from the declared `Content-Length` when present, and again after storing. A breach answers 422 `invoice_import_limit` and deletes the object just stored.
+
+### M6. Integrity of the move and of expiry (changes Decision 8 step B and Decision 3 expiry)
+
+- **Step B.** After `put`, the stored object is verified by reading it back and hashing it, or through the store's SHA-256 checksum when the provider supports one. Only then is `content = NULL` set.
+- **Serving and export.** A bucket-backed received file is hashed while it streams and compared with `invoice_files.sha256`. On a mismatch the request is aborted, the export build fails, and an alert is logged by id.
+- **Expiry.** The job deletes a staged object only when no `invoice_files.storage_key` references it. This is checked in the same transaction as the row's status update.
+- **Test.** An expired batch with imported and refused rows deletes only the refused objects.
+
+### M7. Certificate and chain checks, stated (changes Decision 2 steps 6 to 9)
+
+**Each CA certificate in the path**
+- `basicConstraints cA=true`, with `pathLen` respected;
+- `keyUsage keyCertSign`;
+- its subject name equals the issuer name of the certificate below it;
+- its validity covers `dhEmi`.
+
+**The leaf certificate**
+- it is not a CA;
+- its `keyUsage` includes `digitalSignature` or `nonRepudiation`;
+- the length of `SignatureValue` equals the modulus length.
+
+**Where the certificates come from**
+- Intermediates come **only** from the bundle.
+- The single `X509Certificate` in the file is used only as the leaf.
+
+**SubjectAltName**
+- It must hold exactly one identifying ICP-Brasil `otherName`: an e-CNPJ or an e-CPF.
+- Two of them, or a malformed one, gives `SignerNotIssuer`.
+- The DER is parsed strictly, accepting the string types the ACs use.
+
+**Issue date**
+- The AAMM in the access key must equal the year and month of `dhEmi`. Otherwise the verdict is `Malformed`.
+
+**Accepted limit (added to Risk 2)**
+- There is no CRL check, so a leaked key that has since expired can still sign backdated notes.
+
+### M8. A later verified XML can upgrade the record (changes Decision 3 duplicates and AC-33 handling)
+
+**A verified XML for a key that already has a weaker record**
+- This applies when the existing record for the key is unverified (`invalid`, `absent`, `valid_unchained`), `pdf_typed`, or an older note without a details row.
+- The row answers `upgrade_available`, "Este XML confirma a nota já cadastrada", instead of stopping at `already_imported`.
+- On confirm, with `upgrade: true` on the item:
+  - the XML is added, or replaces the old one; the old file is kept and marked superseded;
+  - the fields are re-read from the XML and locked;
+  - the signature becomes `valid`;
+  - the change is audited as `fiscal.invoice.upgrade`, with `before` and `after`.
+
+**A different XML for the same key**
+- When the signed digest, or the SHA-256, differs from the existing XML of the same key, the row answers `conflicting_content`, "Conteúdo diferente da nota já cadastrada". The new file is not kept.
+
+**The same rules on the AC-33 path**
+- They hold when the key exists only as a finance attachment.
+- They also hold when the finance copy and the fiscal copy of the same key differ. Finance reports the attachment's digest through `DocumentDirectory::by_access_key`, which gains `xml_sha256` and `signed_digest`.
+
+**Schema (M1)**
+- `invoice_import_files.status` gains `upgrade_available`, `upgraded` and `conflicting_content`.
+- `invoice_files` keeps the superseded XML as kind `received_xml_superseded`, added to the kind `CHECK`.
+
+### Low items
+
+- **L1. Algorithms.**
+  - Only the exact NF-e URIs are accepted:
+    - C14N `http://www.w3.org/TR/2001/REC-xml-c14n-20010315` (the "with comments" variant is dropped);
+    - `enveloped-signature`;
+    - `rsa-sha1` with `sha1`;
+    - `rsa-sha256` with `sha256`, as a listed pair.
+  - Any other pair, HMAC, DSA, ECDSA, MD5 or an unknown URI gives `UnsupportedAlgorithm`.
+- **L2. `deny.toml`.** As stated in Decision 2 step 6: the reason text still says `fiscal-crypto` signs with private keys. It never says the advisory does not apply.
+- **L3. pdf.js.**
+  - Pin the exact version in the lockfile, ≥ 4.2.67, with `npm audit` and Dependabot.
+  - Options: `isEvalSupported: false`, `enableXfa: false`, scripting off, text content only (no canvas or annotation layer), the first two pages only, and a worker timeout of 10 s.
+  - Serve the worker, cmaps and standard fonts from `'self'`.
+  - Add `worker-src 'self'` explicitly to the CSP. No `blob:` worker fallback and no `unsafe-eval`.
+  - Extracted text never goes into `innerHTML`.
+  - The optional Node `canvas` dependency is not installed in CI or production.
+- **L4. Assistant text hygiene.** `xNome`, `original_name` and addresses have control and bidi characters stripped and are capped at 120 characters in enricher lines. They stay inside the preview's data fields, never in its instruction text.
+- **L5. Concurrency.**
+  - Confirm takes `SELECT ... FOR UPDATE` on the batch row and sets the status `confirming`, which is added to the `CHECK`.
+  - An upload or PATCH into a batch that is `confirming` or `confirmed` answers 422 `invoice_import_closed`.
+  - The apply object binds `analysis_sha256` and every item carrying `keep_unverified_signature`, `restore` or `upgrade`. The preview lists those items in their own section.
+- **L6. Title preview.** The duplicatas preview, on the screen and in the enricher, shows the note's mark ("Assinatura não verificada" / "Sem XML") next to the installments.
+- **L7. Logs.**
+  - Parse, signature, zip and move errors log ids and fixed codes only.
+  - They never log XML content, names, CPF/CNPJ, `original_name` or object keys.
+  - The `UntrustedChain` alert counts codes only.
+
+### S0b definition of done: the security gate test list (verbatim from the review)
+
+S0b, and the S2 and S6 parts listed here, are done only when every item below exists and passes. QA [Security] gates against this list.
+
+
+**Fixtures** (in `shared_kernel/src/nfe/fixtures/`, anonymised only outside the signed bytes, or re-signed with a test ICP chain):
+- at least 3 real authorized NF-e 4.00 from each company, received and issued, from at least 2 different emitter programs;
+- a branch note signed with the head office's e-CNPJ;
+- a note signed with an e-CPF (rural producer);
+- an issued note signed by `fiscal-crypto` (round trip);
+- one with an `nfeProc` wrapper and one bare `NFe`;
+- one with a prefixed xmldsig namespace, and one with an extra namespace declared on an ancestor.
+
+**A test PKI** (generated, never a real key in the repository): test root, intermediate and leaf, with e-CNPJ and e-CPF SANs. Variants:
+- expired at `dhEmi`;
+- not yet valid;
+- self-signed with the right CNPJ;
+- a leaf with `cA=true`;
+- an intermediate without `keyCertSign`;
+- a 1024-bit key;
+- two SAN identities;
+- neither SAN OID.
+
+**Tamper cases** (each must give `DigestMismatch` or `BadSignature`, never `Valid`):
+- change one byte in each field the reader reads (`vNF`, `CNPJ`/`CPF` of emit and dest, `nNF`, `serie`, `dhEmi`, `tpAmb`, `mod`, `tpNF`, each `dup/vDup` and `dVenc`, `xNome`, `IE`, the address);
+- change one byte in `SignedInfo`, in `DigestValue` and in `SignatureValue`;
+- replace the certificate.
+
+**Signature-wrapping cases** (each `Malformed` or `ReferenceMismatch`):
+- a second `infNFe` before or after the signed one, in the same or another namespace, inside a foreign element or inside `Signature/Object`;
+- a duplicate `Id`, including `ID`, `id` and a namespaced `x:Id`;
+- a Reference URI pointing to another element, an empty URI, `#xpointer(...)` and external URIs;
+- two `Reference` elements, two `Signature` elements, and a `Signature` moved inside `infNFe`;
+- a `Signature` in the wrong namespace, a `Signature` with an `Object` element;
+- an `nfeProc` holding two `NFe`;
+- a fake `infNFe` with an unsigned copy placed first.
+
+**Algorithm cases:**
+- XSLT, XPath and base64 transforms;
+- a missing enveloped transform, and the transforms in reverse order;
+- HMAC-SHA1 with `HMACOutputLength`;
+- DSA, ECDSA and MD5 URIs;
+- an unknown canonicalization;
+- a mismatched digest/signature pair.
+Each must give `UnsupportedAlgorithm`, with no transform executed.
+
+**C14N cases:**
+- the W3C examples 3.1 to 3.4 and 3.6;
+- attribute values containing tab, newline and CR character references;
+- text containing `&#xD;`, `>`, `&`;
+- a comment and whitespace inside `infNFe` (still valid);
+- inherited `xml:` attributes;
+- unused prefixed namespaces on ancestors;
+- a default namespace being undeclared.
+
+**Verdict policy:**
+- `valid_unchained` goes down the confirm-to-keep path for import *and* for attachments (H1);
+- production startup with empty anchors fails;
+- a protocol line that is forged (wrong `digVal`, or a protocol taken from another note) is not shown as matching (M1).
+
+**XML hostile set**, moved from fiscal and run through `read_verified`:
+- billion laughs, external entity, DOCTYPE, depth 65, 1 MB + 1, UTF-16, an invalid UTF-8 byte;
+- a 1 MB file of attributes on one element, and a 1 MB flat file of siblings, each within a time bound.
+
+**S2 zip suite:**
+- a declared count above 100 refused before `ZipArchive` opens (M4);
+- a central directory above the byte cap;
+- declared sizes that lie (small header, large stream);
+- a ratio above 200:1;
+- overlapping local entries;
+- 50 MB + 1 in total;
+- an encrypted entry, the bzip2/lzma methods, a nested zip;
+- `../` and absolute names, and names with control or bidi characters;
+- a ZIP64 EOCD;
+- the time budget, using a slow-entry test hook;
+- the staged-bytes caps (M5);
+- expiry never deleting a referenced object (M6).
+
+**S2 isolation and permissions:**
+- 401 / 403 / 404 on every route;
+- another company's batch, and another user's batch;
+- `attached_to` and `link_suggestion` for a caller without `title:read` or `PAYROLL_READ` (M3);
+- the byte-route headers (M2).
+
+**S6:** a unit test of the pdf.js options, and CSP header tests (`worker-src`, no `unsafe-eval`); a malicious PDF with JavaScript and a font payload that the text-only path never executes; a PDF with a forged key that the server rejects.
+
+
+### Follow-ups recorded
+
+- Verify the `protNFe` SEFAZ signature against the ICP chain (M1).
+- Expect Amendment 2 from the Database Architect's review of M1, M2 and the expand/contract.
