@@ -33,6 +33,7 @@ sqlx = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing = { workspace = true, optional = true }
 unicode-normalization.workspace = true
+unicode-properties.workspace = true
 utoipa = { workspace = true, optional = true }
 uuid.workspace = true
 x509-cert = { workspace = true, optional = true }

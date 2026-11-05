@@ -16,8 +16,8 @@
 //! 5. the canonical `infNFe` hashes to another value → `DigestMismatch`;
 //! 6. the leaf key is not RSA ≥ 2048 bits, the `SignatureValue` length is not the modulus length,
 //!    or PKCS#1 v1.5 over the canonical `SignedInfo` fails → `BadSignature`;
-//! 7. the ICP-Brasil `otherName` is not exactly one e-CNPJ or e-CPF matching the issuer →
-//!    `SignerNotIssuer`;
+//! 7. the ICP-Brasil `otherName` is not exactly one e-CNPJ or e-CPF matching the `emit`
+//!    document, or the access key does not name that same `emit` document → `SignerNotIssuer`;
 //! 8. `dhEmi` is outside the leaf's validity → `CertificateNotValidAtIssue`;
 //! 9. the leaf is a CA, may not sign, carries an unknown critical extension, or no path reaches a
 //!    bundled root through bundled intermediates → `UntrustedChain`. With empty anchors (tests
@@ -615,7 +615,12 @@ fn verify_one(
 
     let leaf_extensions = extensions(&leaf).ok_or(SignatureProblem::UntrustedChain)?;
     let signer = signer(&leaf_extensions)?;
-    if !signer_is_issuer(&signer, &data.issuer.document) {
+    let key_names_issuer = data
+        .access_key
+        .parts()
+        .issuer_document()
+        .names(&data.issuer.document);
+    if !key_names_issuer || !signer_is_issuer(&signer, &data.issuer.document) {
         return Err(SignatureProblem::SignerNotIssuer);
     }
     if !valid_at(&leaf, &issued_at) {

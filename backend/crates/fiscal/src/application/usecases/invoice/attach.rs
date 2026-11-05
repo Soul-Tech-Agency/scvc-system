@@ -3,7 +3,7 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::{Document, capped_money};
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{PERSONAL_FIELDS, invoice_json, received_xml};
@@ -200,6 +200,13 @@ fn from_xml(bytes: &[u8], fields: TypedFields) -> Result<ReceivedData, DomainErr
     Ok(read)
 }
 
+async fn read_off_runtime(xml: Vec<u8>, fields: TypedFields) -> Result<ReceivedData, UseCaseError> {
+    let read = tokio::task::spawn_blocking(move || from_xml(&xml, fields))
+        .await
+        .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
+    Ok(read?)
+}
+
 pub async fn checked_operation(
     finance: &dyn FinanceDirectory,
     company_id: Uuid,
@@ -283,7 +290,7 @@ impl AttachInvoiceUseCase {
             });
         }
         let data = match &request.xml {
-            Some(xml) => from_xml(xml, request.fields)?,
+            Some(xml) => read_off_runtime(xml.clone(), request.fields).await?,
             None if files.is_empty() => {
                 return Err(invalid("xml", "Envie o XML, o PDF ou os dois."));
             }
@@ -318,7 +325,6 @@ impl AttachInvoiceUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::RepositoryError;
 
     use super::*;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;

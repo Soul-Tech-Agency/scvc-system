@@ -688,6 +688,22 @@ fn e_cpf_leaf(cpf: &str) -> Spec {
 }
 
 #[test]
+fn the_access_key_must_name_the_emit_document_the_signer_matches() {
+    // The key names the head office while emit is the branch: same root, signed by the head
+    // office's e-CNPJ, but the note contradicts itself.
+    let key = the_key();
+    let branch = info(&key).replace(
+        &format!("<emit><CNPJ>{ISSUER_CNPJ}</CNPJ>"),
+        &format!("<emit><CNPJ>{HEAD_OFFICE_BRANCH}</CNPJ>"),
+    );
+
+    assert_eq!(
+        verdict(&signed_with_protocol(&branch, &key), &anchors()),
+        invalid(SignatureProblem::SignerNotIssuer)
+    );
+}
+
+#[test]
 fn a_rural_producer_note_signed_with_an_e_cpf_is_valid() {
     let signed = sign_with(
         &processed_unsigned(&farmer_info()),

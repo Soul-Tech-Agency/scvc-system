@@ -1,6 +1,7 @@
 use std::fmt;
 
 use unicode_normalization::UnicodeNormalization;
+use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
 use crate::text::normalize_for_search;
 
@@ -15,11 +16,14 @@ impl fmt::Debug for OriginalName {
     }
 }
 
-fn is_bidi_control(character: char) -> bool {
-    matches!(
-        character,
-        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
-    )
+fn is_hidden(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character.general_category(),
+            GeneralCategory::Format
+                | GeneralCategory::LineSeparator
+                | GeneralCategory::ParagraphSeparator
+        )
 }
 
 fn hex(byte: u8) -> Option<u8> {
@@ -109,7 +113,7 @@ impl OriginalName {
         let segment = input.rsplit(['/', '\\']).next().unwrap_or(input);
         let cleaned: String = segment
             .nfc()
-            .filter(|character| !character.is_control() && !is_bidi_control(*character))
+            .filter(|character| !is_hidden(*character))
             .collect();
         let trimmed = cleaned.trim();
         let cut: String = trimmed.chars().take(ORIGINAL_NAME_MAX_CHARS).collect();
@@ -187,6 +191,29 @@ mod tests {
             Some("recibofdp.exe.pdf")
         );
         assert_eq!(name("\u{200E}\u{200F}\u{061C}").as_deref(), None);
+    }
+
+    #[test]
+    fn removes_invisible_format_characters_and_line_and_paragraph_separators() {
+        assert_eq!(
+            name("re\u{200B}ci\u{200C}bo\u{200D}\u{2060}\u{FEFF}\u{00AD}.pdf").as_deref(),
+            Some("recibo.pdf")
+        );
+        assert_eq!(
+            name("nota\u{2028}fiscal\u{2029}.xml").as_deref(),
+            Some("notafiscal.xml")
+        );
+        assert_eq!(
+            name("boleto\u{E0041}\u{E007F}\u{180E}.pdf").as_deref(),
+            Some("boleto.pdf")
+        );
+        assert_eq!(name("\u{FEFF}\u{200B}"), None);
+    }
+
+    #[test]
+    fn dots_alone_are_kept_as_a_display_name() {
+        assert_eq!(name(".").as_deref(), Some("."));
+        assert_eq!(name("..").as_deref(), Some(".."));
     }
 
     #[test]

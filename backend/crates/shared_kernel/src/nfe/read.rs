@@ -38,28 +38,52 @@ fn children_named<'a, 'input: 'a>(
     })
 }
 
-fn child<'a, 'input: 'a>(node: Node<'a, 'input>, name: &'a str) -> Option<Node<'a, 'input>> {
+fn child<'a, 'input: 'a>(
+    node: Node<'a, 'input>,
+    name: &'a str,
+) -> Result<Option<Node<'a, 'input>>, DomainError> {
     let mut found = children_named(node, name);
-    let first = found.next()?;
-    found.next().is_none().then_some(first)
+    let first = found.next();
+    if found.next().is_some() {
+        return Err(unreadable());
+    }
+    Ok(first)
 }
 
-fn own_text<'a>(node: Node<'a, '_>) -> Option<&'a str> {
-    node.text().map(str::trim).filter(|text| !text.is_empty())
+fn required<'a, 'input: 'a>(
+    node: Node<'a, 'input>,
+    name: &'a str,
+) -> Result<Node<'a, 'input>, DomainError> {
+    child(node, name)?.ok_or_else(unreadable)
 }
 
-fn text<'a>(node: Node<'a, '_>, name: &'a str) -> Option<&'a str> {
-    child(node, name).and_then(own_text)
+fn leaf<'a>(node: Node<'a, '_>) -> Result<Option<&'a str>, DomainError> {
+    let mut children = node.children();
+    let only = children.next();
+    if children.next().is_some() || only.is_some_and(|only| !only.is_text()) {
+        return Err(unreadable());
+    }
+    Ok(only
+        .and_then(|only| only.text())
+        .map(str::trim)
+        .filter(|text| !text.is_empty()))
 }
 
-fn owned(node: Node<'_, '_>, name: &str) -> Option<String> {
-    text(node, name).map(str::to_string)
+fn text<'a>(node: Node<'a, '_>, name: &'a str) -> Result<Option<&'a str>, DomainError> {
+    Ok(match child(node, name)? {
+        Some(found) => leaf(found)?,
+        None => None,
+    })
 }
 
-fn document_of(node: Node<'_, '_>) -> Option<Result<Document, DomainError>> {
-    text(node, "CNPJ")
-        .or_else(|| text(node, "CPF"))
-        .map(Document::new)
+fn owned(node: Node<'_, '_>, name: &str) -> Result<Option<String>, DomainError> {
+    Ok(text(node, name)?.map(str::to_string))
+}
+
+fn document_of(node: Node<'_, '_>) -> Result<Option<Document>, DomainError> {
+    let cnpj = text(node, "CNPJ")?;
+    let cpf = text(node, "CPF")?;
+    cnpj.or(cpf).map(Document::new).transpose()
 }
 
 pub fn cents(value: &str) -> Option<i64> {
@@ -90,87 +114,121 @@ fn moment(value: &str) -> Option<DateTime<FixedOffset>> {
     DateTime::parse_from_rfc3339(value).ok()
 }
 
-fn address(node: Option<Node<'_, '_>>) -> Option<RawAddress> {
-    let node = node?;
-    Some(RawAddress {
-        street: owned(node, "xLgr"),
-        number: owned(node, "nro"),
-        complement: owned(node, "xCpl"),
-        district: owned(node, "xBairro"),
-        city: owned(node, "xMun"),
-        city_code: owned(node, "cMun"),
-        state: owned(node, "UF"),
-        zip: owned(node, "CEP"),
+fn address(node: Option<Node<'_, '_>>) -> Result<Option<RawAddress>, DomainError> {
+    let Some(node) = node else {
+        return Ok(None);
+    };
+    Ok(Some(RawAddress {
+        street: owned(node, "xLgr")?,
+        number: owned(node, "nro")?,
+        complement: owned(node, "xCpl")?,
+        district: owned(node, "xBairro")?,
+        city: owned(node, "xMun")?,
+        city_code: owned(node, "cMun")?,
+        state: owned(node, "UF")?,
+        zip: owned(node, "CEP")?,
+    }))
+}
+
+fn party(node: Node<'_, '_>, document: Document, address_tag: &str) -> Result<Party, DomainError> {
+    let place = child(node, address_tag)?;
+    Ok(Party {
+        document,
+        name: owned(node, "xNome")?.unwrap_or_default(),
+        trade_name: owned(node, "xFant")?,
+        state_registration: owned(node, "IE")?,
+        address: address(place)?,
+        phone: match place {
+            Some(place) => owned(place, "fone")?,
+            None => None,
+        },
     })
 }
 
-fn party(node: Node<'_, '_>, document: Document, address_tag: &str) -> Party {
-    let place = child(node, address_tag);
-    Party {
-        document,
-        name: owned(node, "xNome").unwrap_or_default(),
-        trade_name: owned(node, "xFant"),
-        state_registration: owned(node, "IE"),
-        address: address(place),
-        phone: place.and_then(|place| owned(place, "fone")),
+fn duplicata(index: usize, entry: Node<'_, '_>) -> Result<Option<Duplicata>, DomainError> {
+    let number = owned(entry, "nDup")?;
+    let due_on = text(entry, "dVenc")?.and_then(date);
+    let amount = text(entry, "vDup")?
+        .and_then(cents)
+        .filter(|amount| *amount > 0);
+    let position = u16::try_from(index + 1).ok();
+    if number
+        .as_ref()
+        .is_some_and(|number| number.chars().count() > MAX_DUPLICATA_NUMBER)
+    {
+        return Ok(None);
     }
+    Ok(match (position, due_on, amount) {
+        (Some(position), Some(due_on), Some(amount)) => Some(Duplicata {
+            position,
+            number,
+            due_on,
+            amount,
+        }),
+        _ => None,
+    })
 }
 
-fn duplicatas(info: Node<'_, '_>) -> Duplicatas {
-    let Some(cobr) = child(info, "cobr") else {
-        return Duplicatas::None;
+fn duplicatas(info: Node<'_, '_>) -> Result<Duplicatas, DomainError> {
+    let Some(cobr) = child(info, "cobr")? else {
+        return Ok(Duplicatas::None);
     };
     let entries: Vec<_> = children_named(cobr, "dup").collect();
     if entries.is_empty() {
-        return Duplicatas::None;
+        return Ok(Duplicatas::None);
     }
     if entries.len() > MAX_DUPLICATAS {
-        return Duplicatas::Unreadable;
+        return Ok(Duplicatas::Unreadable);
     }
-    let read: Option<Vec<Duplicata>> = entries
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| {
-            let number = owned(*entry, "nDup");
-            if number
-                .as_ref()
-                .is_some_and(|number| number.chars().count() > MAX_DUPLICATA_NUMBER)
-            {
-                return None;
-            }
-            Some(Duplicata {
-                position: u16::try_from(index + 1).ok()?,
-                number,
-                due_on: text(*entry, "dVenc").and_then(date)?,
-                amount: text(*entry, "vDup")
-                    .and_then(cents)
-                    .filter(|amount| *amount > 0)?,
-            })
-        })
-        .collect();
-    read.map_or(Duplicatas::Unreadable, Duplicatas::Read)
+    let mut read = Vec::with_capacity(entries.len());
+    let mut readable = true;
+    for (index, entry) in entries.iter().enumerate() {
+        match duplicata(index, *entry)? {
+            Some(found) => read.push(found),
+            None => readable = false,
+        }
+    }
+    Ok(if readable {
+        Duplicatas::Read(read)
+    } else {
+        Duplicatas::Unreadable
+    })
 }
 
 fn signed_digest<'a>(signature: SignatureSlot<'a, '_>) -> Option<&'a str> {
     let SignatureSlot::One(signature) = signature else {
         return None;
     };
-    let reference = child(child(signature, "SignedInfo")?, "Reference")?;
-    is(reference, DSIG_NS, "Reference")
-        .then(|| text(reference, "DigestValue"))
-        .flatten()
+    let reference = child(child(signature, "SignedInfo").ok()??, "Reference").ok()??;
+    if !is(reference, DSIG_NS, "Reference") {
+        return None;
+    }
+    text(reference, "DigestValue").ok()?
 }
 
-fn protocol(located: &Located<'_, '_>, key: &AccessKey) -> Option<Protocol> {
-    let info = child(located.protocol?, "infProt")?;
+fn protocol(located: &Located<'_, '_>, key: &AccessKey) -> Result<Option<Protocol>, DomainError> {
+    let Some(envelope) = located.protocol else {
+        return Ok(None);
+    };
+    let Some(info) = child(envelope, "infProt")? else {
+        return Ok(None);
+    };
+    let status = text(info, "cStat")?.and_then(|status| status.parse().ok());
     let digest = signed_digest(located.signature);
-    Some(Protocol {
-        status: text(info, "cStat")?.parse().ok()?,
-        number: owned(info, "nProt"),
-        received_at: text(info, "dhRecbto").and_then(moment),
-        digest_matches: digest.is_some() && text(info, "digVal") == digest,
-        key_matches: text(info, "chNFe") == Some(key.as_str()),
-    })
+    let digest_value = text(info, "digVal")?;
+    let key_value = text(info, "chNFe")?;
+    let number = owned(info, "nProt")?;
+    let received_at = text(info, "dhRecbto")?.and_then(moment);
+    Ok(status.map(|status| Protocol {
+        status,
+        number,
+        received_at,
+        digest_matches: digest.is_some() && digest_value == digest,
+        key_matches: key_value
+            .and_then(|value| AccessKey::parse_strict(value).ok())
+            .as_ref()
+            == Some(key),
+    }))
 }
 
 fn extract(located: &Located<'_, '_>) -> Result<NfeData, DomainError> {
@@ -183,42 +241,45 @@ fn extract(located: &Located<'_, '_>) -> Result<NfeData, DomainError> {
         .attribute("Id")
         .and_then(|id| id.strip_prefix(prefix))
         .ok_or_else(unreadable)
-        .and_then(AccessKey::new)?;
-    let ide = child(info, "ide").ok_or_else(unreadable)?;
-    let emit = child(info, "emit").ok_or_else(unreadable)?;
-    let model = text(ide, "mod")
+        .and_then(AccessKey::parse_strict)?;
+    let ide = required(info, "ide")?;
+    let emit = required(info, "emit")?;
+    let model = text(ide, "mod")?
         .and_then(|model| model.parse::<u8>().ok())
         .ok_or_else(unreadable)?;
-    let environment = match text(ide, "tpAmb") {
+    let environment = match text(ide, "tpAmb")? {
         Some("1") => Environment::Production,
         Some("2") => Environment::Homologation,
         _ => return Err(unreadable()),
     };
-    let direction = match (located.kind, text(ide, "tpNF")) {
+    let direction = match (located.kind, text(ide, "tpNF")?) {
         (NfeKind::Nfe, Some("0")) => NoteDirection::Inbound,
         (NfeKind::Nfe, Some("1")) | (NfeKind::Cte, _) => NoteDirection::Outbound,
         _ => return Err(unreadable()),
     };
-    let number = text(ide, number_tag).ok_or_else(unreadable)?;
+    let number = text(ide, number_tag)?.ok_or_else(unreadable)?;
     let total = match located.kind {
-        NfeKind::Nfe => child(info, "total")
-            .and_then(|total| child(total, "ICMSTot"))
-            .and_then(|totals| text(totals, "vNF")),
-        NfeKind::Cte => child(info, "vPrest").and_then(|prest| text(prest, "vTPrest")),
+        NfeKind::Nfe => text(required(required(info, "total")?, "ICMSTot")?, "vNF")?,
+        NfeKind::Cte => text(required(info, "vPrest")?, "vTPrest")?,
     }
     .and_then(cents)
     .ok_or_else(unreadable)?;
-    let issuer_document = document_of(emit).ok_or_else(unreadable)??;
-    if text(emit, "xNome").is_none() {
+    let issuer_document = document_of(emit)?.ok_or_else(unreadable)?;
+    if text(emit, "xNome")?.is_none() {
         return Err(unreadable());
     }
-    let recipient = match child(info, "dest") {
-        Some(dest) => document_of(dest)
-            .transpose()?
-            .map(|document| party(dest, document, "enderDest")),
+    let recipient = match child(info, "dest")? {
+        Some(dest) => match document_of(dest)? {
+            Some(document) => Some(party(dest, document, "enderDest")?),
+            None => None,
+        },
         None => None,
     };
-    let emitted = text(ide, "dhEmi").or_else(|| text(ide, "dEmi"));
+    let date_time = text(ide, "dhEmi")?;
+    let emitted = match date_time {
+        Some(value) => Some(value),
+        None => text(ide, "dEmi")?,
+    };
 
     Ok(NfeData {
         kind: located.kind,
@@ -226,18 +287,18 @@ fn extract(located: &Located<'_, '_>) -> Result<NfeData, DomainError> {
         environment,
         direction,
         number: number.to_string(),
-        series: owned(ide, "serie"),
+        series: owned(ide, "serie")?,
         issued_on: emitted.and_then(date).ok_or_else(unreadable)?,
-        issued_at: text(ide, "dhEmi").and_then(moment),
-        issuer: party(emit, issuer_document, "enderEmit"),
+        issued_at: date_time.and_then(moment),
+        issuer: party(emit, issuer_document, "enderEmit")?,
         recipient,
         total,
         duplicatas: match located.kind {
-            NfeKind::Nfe => duplicatas(info),
+            NfeKind::Nfe => duplicatas(info)?,
             NfeKind::Cte => Duplicatas::None,
         },
         protocol: match located.kind {
-            NfeKind::Nfe => protocol(located, &access_key),
+            NfeKind::Nfe => protocol(located, &access_key)?,
             NfeKind::Cte => None,
         },
         access_key,
