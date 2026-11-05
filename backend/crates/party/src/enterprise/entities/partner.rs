@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::required_name;
 use crate::enterprise::value_objects::partner::normalized_name::NormalizedName;
-use crate::enterprise::value_objects::partner::phones::PartnerPhones;
+use crate::enterprise::value_objects::partner::phones::{PartnerPhone, PartnerPhones};
 use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,8 +101,9 @@ impl Partner {
         &self.normalized_name
     }
 
-    pub fn phone(&self) -> &Phone {
-        self.phones.main().phone()
+    /// The principal phone; `None` when the partner has no phone.
+    pub fn phone(&self) -> Option<&Phone> {
+        self.phones.main().map(PartnerPhone::phone)
     }
 
     pub fn phones(&self) -> &PartnerPhones {

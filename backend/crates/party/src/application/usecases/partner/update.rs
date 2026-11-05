@@ -390,7 +390,7 @@ mod tests {
             .unwrap()
             .data;
 
-        assert_eq!(updated.phone().as_str(), "+551432221111");
+        assert_eq!(updated.phone().unwrap().as_str(), "+551432221111");
     }
 
     fn item(phone: &str, is_main: bool) -> PartnerPhoneInput {
@@ -458,6 +458,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_last_phone_can_be_removed_and_a_legacy_phone_then_becomes_the_only_one() {
+        let (company, existing, repository) = setup();
+        let mut clear = empty(existing.id());
+        clear.phones = Some(vec![]);
+        let cleared = update(&repository, &company, clear).await.unwrap();
+        assert!(cleared.phones().is_empty());
+        assert_eq!(repository.stored(existing.id()), Some(cleared));
+
+        let mut legacy = empty(existing.id());
+        legacy.phone = Some("(14) 97777-6666".to_string());
+        let changed = update(&repository, &company, legacy).await.unwrap();
+        assert_eq!(numbers(&changed), ["+5514977776666"]);
+    }
+
+    #[tokio::test]
     async fn a_legacy_phone_equal_to_another_phone_is_refused() {
         let (company, existing, repository) = setup();
         let mut request = empty(existing.id());
@@ -481,7 +496,6 @@ mod tests {
         let (company, existing, repository) = setup();
         for (list, field) in [
             (vec![item("14988887777", false)], "phones"),
-            (vec![], "phones"),
             (
                 (1..=6)
                     .map(|index| item(&format!("1498888777{index}"), index == 1))
@@ -516,7 +530,7 @@ mod tests {
     async fn the_same_phones_write_nothing() {
         let (company, existing, repository) = setup();
         let mut request = empty(existing.id());
-        request.phones = Some(vec![item(existing.phone().as_str(), true)]);
+        request.phones = Some(vec![item(existing.phone().unwrap().as_str(), true)]);
 
         update(&repository, &company, request).await.unwrap();
 

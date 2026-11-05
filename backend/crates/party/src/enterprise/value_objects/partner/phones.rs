@@ -98,7 +98,7 @@ pub struct PartnerPhones(Vec<PartnerPhone>);
 impl PartnerPhones {
     pub fn new(phones: Vec<PartnerPhone>) -> Result<Self, DomainError> {
         if phones.is_empty() {
-            return Err(invalid("Informe pelo menos um telefone."));
+            return Ok(Self(phones));
         }
         if phones.len() > MAX_PHONES {
             return Err(invalid("Um parceiro pode ter até 5 telefones."));
@@ -117,16 +117,26 @@ impl PartnerPhones {
         Ok(Self(main.into_iter().chain(others).collect()))
     }
 
+    pub fn empty() -> Self {
+        Self(Vec::new())
+    }
+
     pub fn single(phone: Phone) -> Self {
         Self(vec![PartnerPhone::new(phone, None, true)])
     }
 
-    pub fn main(&self) -> &PartnerPhone {
-        &self.0[0]
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The principal phone; `None` when the partner has no phone.
+    pub fn main(&self) -> Option<&PartnerPhone> {
+        self.0.first()
     }
 
     pub fn others(&self) -> &[PartnerPhone] {
-        &self.0[1..]
+        self.0.get(1..).unwrap_or_default()
     }
 
     pub fn as_slice(&self) -> &[PartnerPhone] {
@@ -134,7 +144,10 @@ impl PartnerPhones {
     }
 
     pub fn with_main(&self, phone: Phone) -> Result<Self, DomainError> {
-        if self.main().phone == phone {
+        let Some(main) = self.main() else {
+            return Ok(Self::single(phone));
+        };
+        if main.phone == phone {
             return Ok(self.clone());
         }
         if self.others().iter().any(|other| other.phone == phone) {
@@ -187,8 +200,8 @@ mod tests {
         ])
         .unwrap();
 
-        assert_eq!(phones.main().phone().as_str(), "+5514988887777");
-        assert!(phones.main().is_main());
+        assert_eq!(phones.main().unwrap().phone().as_str(), "+5514988887777");
+        assert!(phones.main().unwrap().is_main());
         assert_eq!(
             phones
                 .others()
@@ -225,11 +238,12 @@ mod tests {
     }
 
     #[test]
-    fn needs_one_phone_and_exactly_one_main() {
-        assert_eq!(
-            message(PartnerPhones::new(vec![])),
-            "Informe pelo menos um telefone."
-        );
+    fn accepts_no_phone_but_a_non_empty_list_needs_exactly_one_main() {
+        let none = PartnerPhones::new(vec![]).unwrap();
+        assert!(none.is_empty());
+        assert!(none.main().is_none());
+        assert!(none.others().is_empty());
+        assert_eq!(none, PartnerPhones::empty());
         assert_eq!(
             message(PartnerPhones::new(vec![
                 item("14988887771", false),
@@ -283,6 +297,15 @@ mod tests {
     }
 
     #[test]
+    fn with_main_on_an_empty_list_makes_it_the_only_phone() {
+        let changed = PartnerPhones::empty()
+            .with_main(phone("14988887773"))
+            .unwrap();
+
+        assert_eq!(changed, PartnerPhones::single(phone("14988887773")));
+    }
+
+    #[test]
     fn with_main_replaces_only_the_main_number() {
         let phones = PartnerPhones::new(vec![
             PartnerPhone::new(
@@ -296,8 +319,8 @@ mod tests {
 
         let changed = phones.with_main(phone("14988887773")).unwrap();
 
-        assert_eq!(changed.main().phone().as_str(), "+5514988887773");
-        assert_eq!(changed.main().label().unwrap().as_str(), "Celular");
+        assert_eq!(changed.main().unwrap().phone().as_str(), "+5514988887773");
+        assert_eq!(changed.main().unwrap().label().unwrap().as_str(), "Celular");
         assert_eq!(changed.others(), phones.others());
         assert_eq!(phones.with_main(phone("14988887771")).unwrap(), phones);
         assert!(matches!(

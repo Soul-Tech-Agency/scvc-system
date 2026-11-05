@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::{AddressFields, Document, PartnerType, Phone};
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{Actor, UseCaseError};
 
 use super::{
     PERSONAL_FIELDS, PartnerPhoneInput, address, partner_json, phones, state_registration,
@@ -42,16 +42,17 @@ impl RegisterPartnerUseCase {
     ) -> Result<RegisterPartnerResponse, UseCaseError> {
         actor.require("partner:create")?;
 
-        let phones =
-            match phones(request.phone.as_deref(), request.phones.as_deref())? {
-                Some(phones) => phones,
-                None => PartnerPhones::single(Phone::new(request.phone.as_deref().ok_or_else(
-                    || DomainError::Invalid {
-                        field: "phone",
-                        message: "Informe o telefone.".to_string(),
-                    },
-                )?)?),
-            };
+        let phones = match phones(request.phone.as_deref(), request.phones.as_deref())? {
+            Some(phones) => phones,
+            None => match request
+                .phone
+                .as_deref()
+                .filter(|phone| !phone.trim().is_empty())
+            {
+                Some(phone) => PartnerPhones::single(Phone::new(phone)?),
+                None => PartnerPhones::empty(),
+            },
+        };
         let partner = Partner::new(
             actor.company_id(),
             &request.name,
@@ -85,6 +86,7 @@ impl RegisterPartnerUseCase {
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::DomainError;
     use uuid::Uuid;
 
     use super::*;
@@ -122,7 +124,7 @@ mod tests {
 
         assert_eq!(partner.company_id(), company.id());
         assert_eq!(partner.document().as_str(), "52998224725");
-        assert_eq!(partner.phone().as_str(), "+5514988887777");
+        assert_eq!(partner.phone().unwrap().as_str(), "+5514988887777");
         assert_eq!(
             partner.state_registration().unwrap().as_str(),
             "110042490114"
@@ -372,7 +374,7 @@ mod tests {
             .unwrap()
             .data;
 
-        assert_eq!(partner.phone().as_str(), "+5514988887777");
+        assert_eq!(partner.phone().unwrap().as_str(), "+5514988887777");
         assert_eq!(partner.phones().others().len(), 1);
         assert_eq!(
             partner.phones().others()[0].phone().as_str(),
@@ -389,14 +391,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn phone_with_phones_must_be_the_main_and_one_of_them_is_required() {
+    async fn phone_with_phones_must_be_the_main() {
         let mut both = request();
         both.phones = Some(vec![item("(14) 3222-1111", None, true)]);
         rejects(both, "phone").await;
-
-        let mut none = request();
-        none.phone = None;
-        rejects(none, "phone").await;
 
         let mut agreeing = request();
         agreeing.phones = Some(vec![
@@ -413,9 +411,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_partner_needs_no_phone_only_the_document() {
+        let company = company_owned_by(Uuid::now_v7());
+        for (phone, phones) in [
+            (None, None),
+            (None, Some(vec![])),
+            (Some("  ".to_string()), None),
+        ] {
+            let mut request = request();
+            request.phone = phone;
+            request.phones = phones;
+            let partner = RegisterPartnerUseCase::new(Arc::new(FakePartnerRepository::default()))
+                .handle(&actor(&company), request)
+                .await
+                .unwrap()
+                .data;
+
+            assert!(partner.phones().is_empty());
+            assert!(partner.phone().is_none());
+        }
+
+        let mut no_document = request();
+        no_document.phone = None;
+        no_document.document = String::new();
+        rejects(no_document, "document").await;
+    }
+
+    #[tokio::test]
     async fn rejects_an_invalid_phone_list_on_phones() {
         for list in [
-            vec![],
             vec![item("14988887777", None, false)],
             vec![
                 item("14988887777", None, true),

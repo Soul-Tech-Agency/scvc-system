@@ -128,6 +128,9 @@ fn partner_phones(
     legacy: &str,
     rows: Vec<PhoneRow>,
 ) -> Result<PartnerPhones, RepositoryError> {
+    if legacy.is_empty() {
+        return Ok(PartnerPhones::empty());
+    }
     let legacy = Phone::new(legacy).map_err(corrupt)?;
     let mut phones = rows
         .into_iter()
@@ -429,7 +432,7 @@ impl PartnerRepository for PgPartnerRepository {
         .bind(partner.company_id())
         .bind(partner.name())
         .bind(partner.normalized_name().as_str())
-        .bind(partner.phone().as_str())
+        .bind(partner.phone().map_or("", Phone::as_str))
         .bind(partner.document().as_str())
         .bind(types_of(partner))
         .bind(partner.state_registration().map(StateRegistration::as_str))
@@ -460,7 +463,7 @@ impl PartnerRepository for PgPartnerRepository {
         .bind(partner.company_id())
         .bind(partner.name())
         .bind(partner.normalized_name().as_str())
-        .bind(partner.phone().as_str())
+        .bind(partner.phone().map_or("", Phone::as_str))
         .bind(partner.document().as_str())
         .bind(types_of(partner))
         .bind(partner.state_registration().map(StateRegistration::as_str))
@@ -1197,7 +1200,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(numbers(&drifted), ["+5514988887773", "+5514988887772"]);
-        assert_eq!(drifted.phones().main().label(), None);
+        assert_eq!(drifted.phones().main().unwrap().label(), None);
 
         sqlx::query("DELETE FROM party.partner_phones WHERE partner_id = $1")
             .bind(stored.id())
@@ -1210,7 +1213,50 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(numbers(&legacy), ["+5514988887773"]);
-        assert!(legacy.phones().main().is_main());
+        assert!(legacy.phones().main().unwrap().is_main());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_partner_without_a_phone_is_stored_with_an_empty_legacy_column_and_read_back(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut stored = partner(company.id(), "João", "52998224725");
+        stored.change_phones(PartnerPhones::empty());
+
+        repository
+            .register(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+
+        assert!(stored_rows(&pool, stored.id()).await.is_empty());
+        assert_eq!(legacy_phone(&pool, stored.id()).await, "");
+        let loaded = repository
+            .find_by_id(company.id(), stored.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(loaded.phones().is_empty());
+        assert!(loaded.phone().is_none());
+
+        stored
+            .change_phone(Phone::new("14988887777").unwrap())
+            .unwrap();
+        repository
+            .save(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+        assert_eq!(legacy_phone(&pool, stored.id()).await, "+5514988887777");
+
+        stored.change_phones(PartnerPhones::empty());
+        repository
+            .save(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+        assert_eq!(legacy_phone(&pool, stored.id()).await, "");
+        assert!(stored_rows(&pool, stored.id()).await.is_empty());
     }
 
     #[sqlx::test(migrations = false)]
