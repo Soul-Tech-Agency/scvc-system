@@ -15,7 +15,7 @@
 //!    character (`-`, `/`, `'`, `.`...). Each part gets an upper-case first letter and
 //!    the rest lower case.
 //! 4. Connectives stay lower case unless they are the first word.
-//! 5. Legal forms get canonical spellings (`Ltda`, `S.A.`, `ME`, `EPP`, `Eireli`, `MEI`,
+//! 5. (Companies only, not CPF partners.) Legal forms get canonical spellings (`Ltda`, `S.A.`, `ME`, `EPP`, `Eireli`, `MEI`,
 //!    `S/S`, `Cia.`). `Ltda`, `S.A.`, `ME`, `S/S` are recognised only in the trailing run
 //!    of legal forms and dashes (`... Ltda - ME`).
 //! 6. Kept in capitals: parts without a vowel, Roman numerals II to XX, parts with
@@ -28,6 +28,15 @@ mod dictionary;
 mod tests;
 
 use unicode_normalization::UnicodeNormalization;
+
+/// Whose name is being suggested; decided by the partner's document (CPF or CNPJ).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NameKind {
+    /// A natural person (CPF): no legal-form rule.
+    Person,
+    /// A company (CNPJ): every rule.
+    Company,
+}
 
 /// Longest suggestion, in characters (counted before re-casing).
 const MAX_CHARS: usize = 200;
@@ -48,8 +57,14 @@ const ROMAN: &[&str] = &[
 ];
 
 /// Suggests a display name for a legal (razão social) name. See the module docs.
+///
+/// `kind` is `Company` for a CNPJ (all rules apply) and `Person` for a CPF (an individual,
+/// e.g. a rural producer): then the legal forms of step 5 are NOT applied,
+/// because `SA`, `ME`, `SS`, `MEI` can be parts of a person's name (`JOAO DE SA`); casing,
+/// connectives, accents and acronyms still are. The output is always NFC.
 #[must_use]
-pub fn suggest(raw: &str) -> String {
+pub fn suggest(raw: &str, kind: NameKind) -> String {
+    let legal_forms = kind == NameKind::Company;
     let cleaned = clean(raw);
     if cleaned.is_empty() {
         return cleaned;
@@ -59,12 +74,21 @@ pub fn suggest(raw: &str) -> String {
     let mixed = has_upper && has_lower;
 
     let words: Vec<&str> = cleaned.split(' ').collect();
-    let tail_start = legal_tail_start(&words, mixed);
+    let tail_start = if legal_forms {
+        legal_tail_start(&words, mixed)
+    } else {
+        words.len()
+    };
     let rendered: Vec<String> = words
         .iter()
         .enumerate()
         .map(|(index, word)| {
-            if let Some(form) = legal_form(word, index >= tail_start, mixed) {
+            let form = if legal_forms {
+                legal_form(word, index >= tail_start, mixed)
+            } else {
+                None
+            };
+            if let Some(form) = form {
                 form.to_string()
             } else if mixed {
                 (*word).to_string()
@@ -73,12 +97,14 @@ pub fn suggest(raw: &str) -> String {
             }
         })
         .collect();
-    rendered.join(" ")
+    rendered.join(" ").nfc().collect()
 }
 
 fn clean(raw: &str) -> String {
+    // Strip invisible characters first, then compose, so the result is always NFC even
+    // when a stripped character sat between a base letter and its combining mark.
     let mapped: String = raw
-        .nfc()
+        .chars()
         .filter_map(|c| {
             if c.is_whitespace() {
                 Some(' ')
@@ -88,6 +114,8 @@ fn clean(raw: &str) -> String {
                 Some(c)
             }
         })
+        .collect::<String>()
+        .nfc()
         .collect();
     let collapsed = mapped.split_whitespace().collect::<Vec<_>>().join(" ");
     truncate_on_word(&collapsed)

@@ -1,4 +1,8 @@
-use super::{dictionary, suggest};
+use super::{NameKind, dictionary, suggest};
+
+fn company(input: &str) -> String {
+    suggest(input, NameKind::Company)
+}
 
 /// (input, expected). Every ADR 0018 pinned example is in here.
 const CASES: &[(&str, &str)] = &[
@@ -148,7 +152,7 @@ const CASES: &[(&str, &str)] = &[
 fn table() {
     let mut failures = Vec::new();
     for (input, expected) in CASES {
-        let got = suggest(input);
+        let got = company(input);
         if got != *expected {
             failures.push(format!("{input:?}: expected {expected:?}, got {got:?}"));
         }
@@ -167,7 +171,7 @@ fn is_idempotent_on_every_expected_output() {
         if expected.is_empty() {
             continue;
         }
-        let again = suggest(expected);
+        let again = company(expected);
         assert_eq!(&again, expected, "not stable for input {input:?}");
     }
 }
@@ -175,7 +179,7 @@ fn is_idempotent_on_every_expected_output() {
 #[test]
 fn truncates_at_200_characters_on_a_word_boundary() {
     let input = "ABCDEFGHIJ ".repeat(30);
-    let got = suggest(&input);
+    let got = company(&input);
     assert!(got.chars().count() <= 200);
     assert!(got.ends_with("Abcdefghij"));
     assert!(!got.ends_with(' '));
@@ -183,14 +187,14 @@ fn truncates_at_200_characters_on_a_word_boundary() {
 
 #[test]
 fn truncates_a_single_long_word_hard() {
-    let got = suggest(&"A".repeat(500));
+    let got = company(&"A".repeat(500));
     assert_eq!(got.chars().count(), 200);
 }
 
 #[test]
 fn exactly_200_characters_is_untouched() {
     let input = "B".repeat(200);
-    assert_eq!(suggest(&input).chars().count(), 200);
+    assert_eq!(company(&input).chars().count(), 200);
 }
 
 #[test]
@@ -233,4 +237,31 @@ fn strip_accents(text: &str) -> String {
             other => other,
         })
         .collect()
+}
+
+#[test]
+fn person_gets_no_legal_forms() {
+    let person = |input: &str| suggest(input, NameKind::Person);
+    assert_eq!(person("JOAO DE SA"), "João de Sa");
+    assert_eq!(company("JOAO DE SA"), "João de S.A.");
+    assert_eq!(person("MARIA ME"), "Maria Me");
+    assert_eq!(company("BRF SA"), "BRF S.A.");
+    assert_eq!(person("ANA SS"), "Ana SS");
+    assert_eq!(person("JOSE MEI"), "José Mei");
+    assert_eq!(person("PEDRO LTDA"), "Pedro Ltda");
+    assert_eq!(person("CARLOS CIA"), "Carlos Cia");
+    // casing, connectives, accents and acronyms still apply
+    assert_eq!(person("JOSE DA SILVA MT"), "José da Silva MT");
+    assert_eq!(person("Joao Silva"), "Joao Silva");
+}
+
+#[test]
+fn output_is_nfc_even_when_an_invisible_char_splits_a_combining_mark() {
+    use unicode_normalization::is_nfc;
+    let got = company("CAFE\u{200B}\u{0301} BOM");
+    assert!(is_nfc(&got), "{got:?}");
+    assert_eq!(got, "Café Bom");
+    let mixed = company("Cafe\u{202E}\u{0301} Bom");
+    assert!(is_nfc(&mixed), "{mixed:?}");
+    assert_eq!(mixed, "Café Bom");
 }
