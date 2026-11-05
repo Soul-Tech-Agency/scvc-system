@@ -156,3 +156,7 @@ Raised by the Product Designer (`inbox/reports/design-attachments.md`); decided 
 - **AC-56 (barter, ADR 0016 D-1).** A settlement that is a barter compensation does not count as "sem comprovante"; the compensated account shows the link to the barter record as its proof.
 
 **Need the user (flagged):** only AC-51 (silent vs a visible "restricted" line for payroll documents) touches what the user decided on privacy (Q-6: payroll documents follow Folha); the PO default is silent. AC-49, AC-50, AC-52, AC-53 are low-risk and stay with the PO unless the user objects.
+
+## Stock rule (user, 2026-11-05)
+
+- **AC-57.** Attaching a document, a Nota fiscal included (by hand or by its XML), linking it to an account, settlement, purchase or freight, unlinking or replacing it, **never moves stock** (no entry, exit or adjustment, no change to stock balances). Stock changes only through its own flows: receiving (ticket), pickup and transfer. The same rule binds [invoice-import](invoice-import.md) AC-34, so an old note kept as history never creates a grain entry, even if linked to a purchase later. A stock test covers attach, link, unlink and replace leaving `inventory` untouched.
