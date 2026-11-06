@@ -5,11 +5,13 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use shared_kernel::events::{ActionPerformed, CompanyExportReady, EventEnvelope};
-use shared_kernel::export::{ExportContent, ExportEntry};
+use shared_kernel::export::{ExportContent, ExportEntry, StoredCheck};
 use shared_kernel::{Actor, Caller, DomainError, RepositoryError, UseCaseError};
 use tokio::sync::mpsc;
 use tracing::Instrument;
+use uuid::Uuid;
 
 use super::archive::{Archive, Command, Halt, unexpected};
 use super::{ENTITY, expire_file, file_state, require_system};
@@ -39,6 +41,7 @@ enum Cause {
     TooManyPages,
     DuplicatePath,
     MissingFile,
+    FileMismatch,
 }
 
 struct Failure {
@@ -68,6 +71,7 @@ impl Failure {
             Cause::TooManyPages => "too_many_pages".to_string(),
             Cause::DuplicatePath => "duplicate_path".to_string(),
             Cause::MissingFile => "missing_file".to_string(),
+            Cause::FileMismatch => "file_mismatch".to_string(),
         };
         format!("{step}/{kind}")
     }
@@ -358,8 +362,14 @@ impl BuildCompanyExportsUseCase {
                             return Err(failed(Cause::Error(other_company_key())));
                         }
                         let key = key.clone();
+                        let check = entry.stored_check().cloned();
                         let (path, _) = entry.into_content();
-                        self.stream_stored(path, &key, &entries, folder).await?;
+                        let stored = Stored {
+                            export_id: export.id(),
+                            key: &key,
+                            check: check.as_ref(),
+                        };
+                        self.stream_stored(path, stored, &entries, folder).await?;
                         continue;
                     }
                     entries
@@ -392,18 +402,34 @@ impl BuildCompanyExportsUseCase {
     }
 }
 
+struct Stored<'a> {
+    export_id: Uuid,
+    key: &'a str,
+    check: Option<&'a StoredCheck>,
+}
+
 impl BuildCompanyExportsUseCase {
     async fn stream_stored(
         &self,
         path: String,
-        key: &str,
+        stored: Stored<'_>,
         entries: &mpsc::Sender<Command>,
         folder: &'static str,
     ) -> Result<(), Stop> {
         let failed = |cause| Stop::Failed(Failure::of(Step::Source(folder), cause));
+        let mismatch = || {
+            tracing::error!(
+                export_id = %stored.export_id,
+                folder,
+                file_id = stored.key.rsplit('/').next().unwrap_or_default(),
+                code = "export_file_mismatch",
+                "a stored file of the company export differs from its recorded size or SHA-256; the build fails"
+            );
+            failed(Cause::FileMismatch)
+        };
         let file = self
             .file_storage
-            .get(key)
+            .get(stored.key)
             .await
             .map_err(|error| failed(Cause::Error(error)))?
             .ok_or_else(|| failed(Cause::MissingFile))?;
@@ -415,12 +441,26 @@ impl BuildCompanyExportsUseCase {
             .await
             .map_err(|_| Stop::Closed)?;
         let mut body = file.body;
+        let mut hasher = Sha256::new();
+        let mut read: u64 = 0;
         while let Some(chunk) = body.next().await {
             let chunk = chunk.map_err(|error| failed(Cause::Error(error)))?;
+            read += chunk.len() as u64;
+            if let Some(check) = stored.check {
+                if read > check.size_bytes {
+                    return Err(mismatch());
+                }
+                hasher.update(&chunk);
+            }
             entries
                 .send(Command::Chunk(chunk))
                 .await
                 .map_err(|_| Stop::Closed)?;
+        }
+        if let Some(check) = stored.check
+            && (read != check.size_bytes || hex::encode(hasher.finalize()) != check.sha256)
+        {
+            return Err(mismatch());
         }
         Ok(())
     }
@@ -1417,6 +1457,76 @@ mod tests {
         assert_eq!(setup.storage.aborted(), [export.storage_key()]);
         assert!(setup.storage.object(&export.storage_key()).is_none());
         assert!(setup.repository.events().is_empty());
+    }
+
+    fn checked(path: &str, key: &str, recorded: &[u8]) -> ExportEntry {
+        ExportEntry::stored_checked(
+            path,
+            key,
+            recorded.len() as u64,
+            hex::encode(Sha256::digest(recorded)),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_checked_stored_file_that_matches_its_size_and_digest_goes_into_the_zip() {
+        let export = building();
+        let mut setup = Setup::new(vec![export.clone()]);
+        let key = photo_key(export.company_id());
+        let bytes: Vec<u8> = (0..2 * 1024 * 1024)
+            .map(|index| (index % 253) as u8)
+            .collect();
+        setup.storage.insert(&key, &bytes);
+        with_stored(&mut setup, vec![checked("tarefas/nota.pdf", &key, &bytes)]);
+
+        let ready = setup.run().await;
+
+        assert_eq!(ready[0].status(), ExportStatus::Ready);
+        assert_eq!(setup.zip_of(&export)["tarefas/nota.pdf"].1, bytes);
+    }
+
+    #[tokio::test]
+    async fn a_tampered_longer_or_truncated_stored_file_fails_the_build_with_an_alert_by_id() {
+        for (object, recorded) in [
+            (&b"%PDF-1.7 adulterado"[..], &b"%PDF-1.7 verdadeiro"[..]),
+            (&b"%PDF-1.7 e mais"[..], &b"%PDF-1.7"[..]),
+            (&b"%PDF-1"[..], &b"%PDF-1.7"[..]),
+        ] {
+            let logs = captured::Logs::default();
+            let _guard = tracing::subscriber::set_default(logs.clone());
+            tracing::callsite::rebuild_interest_cache();
+            let export = building();
+            let mut setup = Setup::new(vec![export.clone()]);
+            let key = photo_key(export.company_id());
+            setup.storage.insert(&key, object);
+            with_stored(
+                &mut setup,
+                vec![checked("tarefas/nota.pdf", &key, recorded)],
+            );
+
+            setup.run().await;
+
+            let failed = setup.repository.find(export.id()).unwrap();
+            assert_eq!(failed.status(), ExportStatus::Building);
+            assert_eq!(failed.last_error(), Some("source:tarefas/file_mismatch"));
+            assert_eq!(setup.storage.aborted(), [export.storage_key()]);
+            assert!(setup.storage.object(&export.storage_key()).is_none());
+            assert!(setup.repository.events().is_empty());
+            let file_id = key.rsplit('/').next().unwrap();
+            let alerts: Vec<String> = logs
+                .events()
+                .into_iter()
+                .filter(|(level, fields)| {
+                    *level == tracing::Level::ERROR && fields.contains("export_file_mismatch")
+                })
+                .map(|(_, fields)| fields)
+                .collect();
+            assert_eq!(alerts.len(), 1, "{object:?}");
+            assert!(alerts[0].contains(&format!("export_id={};", export.id())));
+            assert!(alerts[0].contains(file_id));
+            assert!(!alerts[0].contains(&export.company_id().to_string()));
+        }
     }
 
     #[tokio::test]

@@ -571,6 +571,8 @@ struct FileRow {
     invoice_id: Uuid,
     kind: String,
     storage_key: Option<String>,
+    size: i64,
+    sha256: String,
     content: Option<Vec<u8>>,
 }
 
@@ -622,7 +624,7 @@ async fn note_files(
         Vec::new()
     } else {
         sqlx::query_as(
-            "SELECT f.invoice_id, f.kind, f.storage_key,
+            "SELECT f.invoice_id, f.kind, f.storage_key, f.size, f.sha256,
                     CASE WHEN f.storage_key IS NULL THEN f.content END AS content
              FROM fiscal.invoice_files f
              JOIN fiscal.invoices i ON i.id = f.invoice_id
@@ -658,7 +660,12 @@ async fn note_files(
         };
         if let Some(path) = file_path(note, kind)? {
             let entry = match (file.storage_key, file.content) {
-                (Some(key), _) => ExportEntry::stored(path, key),
+                (Some(key), _) => {
+                    let size = u64::try_from(file.size).map_err(|_| {
+                        RepositoryError::Unexpected("a note's file has a negative size".into())
+                    })?;
+                    ExportEntry::stored_checked(path, key, size, file.sha256)
+                }
                 (None, Some(content)) => ExportEntry::new(path, content),
                 (None, None) => {
                     return Err(RepositoryError::Unexpected(
@@ -721,7 +728,7 @@ mod tests {
     use chrono::{DateTime, Utc};
     use sha2::{Digest, Sha256};
     use shared_kernel::RepositoryError;
-    use shared_kernel::export::{ExportContent, ExportEntry};
+    use shared_kernel::export::{ExportContent, ExportEntry, StoredCheck};
     use sqlx::PgPool;
     use uuid::Uuid;
 
@@ -1400,6 +1407,17 @@ mod tests {
         };
 
         assert!(entry(in_bucket).unwrap().content() == &ExportContent::Stored { key });
+        assert_eq!(
+            entry(in_bucket).unwrap().stored_check(),
+            Some(&StoredCheck {
+                size_bytes: 10,
+                sha256: Sha256::digest(b"%PDF-balde")
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect(),
+            })
+        );
+        assert_eq!(entry(inline).unwrap().stored_check(), None);
         assert!(entry(inline).unwrap().content() == &ExportContent::Bytes(b"%PDF-banco".to_vec()));
         assert!(entry(foreign).is_none());
     }
