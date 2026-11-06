@@ -2,7 +2,7 @@
 
 **Routes:** `/fiscal/importar` (start, and the open batches) and `/fiscal/importar/{id}` (one batch; also the page the assistant links to) · **Layout:** App · **Users:** the financial clerk (loads the accountant's month), the owner · **Permission to open:** owner or `invoice:create`; without it the screen is not offered and the page shows `ForbiddenState` · **Company kinds:** farm and grain merchant · Desktop first, works at 320 px, dark
 
-Rules: `docs/product/features/invoice-import.md` (AC-1 to AC-39; `build/po-invoice-import` @ 6c34482c), `docs/adr/0018-invoice-import.md` (Decisions 2 policy, 3, 5, 6, 7, 9, 11, 12, "API sketch", Amendment 1 M1 M3 M8 L5 L6, Amendment 2 M2 M3 M9, Errata 1 and 3, **Amendment 3 @ `build/arch-invoice-import` d61611cf, proposed**). Where the spec and a later ADR amendment disagree, this spec follows the amendment and says so. **The contract is Amendment 3's API sketch delta,** which wins over any name here; the frontend mocks it with MSW. Its feasibility with the fiscal backend is pending (section 13). Patterns: `design-system.md` 6.4, 6.5, 6.6, 6.8, 6.9, 6.13, 6.17, 6.18, 6.20, 7.1, 7.5, 7.6, 7.11, 9; `screens/finance/document-attachments.md` (`build/design-attachments`: signature wording, upload states, retry, short windows); `screens/fiscal/invoice-attach-form.md` (typed fields); `screens/party/partner-form.md` (the partner form).
+Rules: `docs/product/features/invoice-import.md` (AC-1 to AC-40; `build/po-invoice-import` @ 31ecbddb), `docs/adr/0018-invoice-import.md` (Decisions 2 policy, 3, 5, 6, 7, 9, 11, 12, "API sketch", Amendment 1 M1 M3 M8 L5 L6, Amendment 2 M2 M3 M9, Errata 1 and 3, **Amendment 3 @ `build/arch-invoice-import` d61611cf, proposed**). Where the spec and a later ADR amendment disagree, this spec follows the amendment and says so. **The contract is Amendment 3's API sketch delta,** which wins over any name here; the frontend mocks it with MSW. Its feasibility with the fiscal backend is pending (section 13). Patterns: `design-system.md` 6.4, 6.5, 6.6, 6.8, 6.9, 6.13, 6.17, 6.18, 6.20, 7.1, 7.5, 7.6, 7.11, 9; `screens/finance/document-attachments.md` (`build/design-attachments`: signature wording, upload states, retry, short windows); `screens/fiscal/invoice-attach-form.md` (typed fields); `screens/party/partner-form.md` (the partner form).
 
 **Part B of this document (sections 10 to 12) is the note-detail delta** on `invoices.md` and `invoice.md` (slice S7).
 
@@ -198,7 +198,18 @@ The API column is `result_code`, with `status` where it says more (Amendment 3, 
 
 **"Não importar"** is the reversible choice: a `ghost` button named "Não importar {arquivo}". It marks the row and turns into "Desfazer"; a polite status says it. Focus stays on the same position (the button that replaced it). The file stays in the batch and in the result and the CSV as "Não importada".
 
-**"Tirar do lote"** takes the file out: a `ghost` icon button `X` at the row's end (44 px on phones, as "Remover o arquivo" in 6.17), named "Tirar {arquivo} do lote", with a tooltip. `DELETE /invoice-imports/{id}/files/{file_id}`. The row disappears from the list, the counts, the 100-file limit and the CSV, and the file can be sent again. No confirmation, since it costs one re-send; a polite status says "{arquivo} saiu do lote." and focus goes to the next row's "X", or to "Escolher arquivos" on the last. **A zip row asks first** (`simple`): "Tirar {arquivo} do lote?", "Os {n} arquivos que vieram dele também saem.", "Voltar" and "Tirar do lote". A failure is a toast with the API's message and the row stays; `invoice_import_in_progress` and `invoice_import_closed` also refetch the batch.
+**"Tirar do lote"** takes the file out: a `ghost` icon button `X` at the row's end (44 px on phones, as "Remover o arquivo" in 6.17), named "Tirar {arquivo} do lote", with a tooltip. `DELETE /invoice-imports/{id}/files/{file_id}`. The row disappears from the list, the counts, the 100-file limit and the CSV, and the file can be sent again. No confirmation when all it costs is one re-send; a polite status says "{arquivo} saiu do lote." and focus goes to the next row's "X", or to "Escolher arquivos" on the last. The audit keeps the action (AC-14, AC-40).
+
+**It asks first when more than a re-send is lost** (`simple`, title "Tirar {arquivo} do lote?", buttons "Voltar" and "Tirar do lote"):
+
+| The row | Text |
+|---|---|
+| A zip with one entry | "O arquivo que veio dele também sai." |
+| A zip with several | "Os {n} arquivos que vieram dele também saem." |
+| A zip still being opened (`expanding`) | "Nada dele será importado." |
+| A PDF with saved data (`pdf_ready`). A PDF with only its key saved does not ask: nothing was typed | "Os dados digitados neste PDF também saem." |
+
+**An XML with a PDF paired to it** (`pdf_with_xml` pointing at it): no question, the status adds "{pdf} volta a pedir os dados.", and on the refetch the PDF row shows "PDF: confira os dados.", with the key kept. A failure is a toast with the API's message and the row stays; `invoice_import_in_progress` and `invoice_import_closed` follow 8.7.
 
 ### 5.2 The primary button
 
@@ -220,7 +231,7 @@ The API column is `result_code`, with `status` where it says more (Amendment 3, 
 | `pdf_pending`, key saved | "PDF: confira os dados." | yes, with the key's data |
 
 - **No key:** `pdf_pending` stays and the form opens empty when the member asks.
-- **A confirm made before the fields are saved leaves the row out.** At confirm, a paired PDF is added after its XML. If the XML ended any other way, or the note already has a PDF, the result is "Não importada" with the API's message (`pdf_not_attached`). Taking the paired XML out of the batch returns the PDF to `pdf_pending`, key kept, and the refetch shows it.
+- **A confirm made before the fields are saved leaves the row out.** At confirm, a paired PDF is added after its XML. If the XML ended any other way, or the note already has a PDF, the result is "Não importada" with "Este PDF não foi adicionado: o XML dele não foi importado, ou a nota já tem um PDF." (`pdf_not_attached`). Taking the paired XML out of the batch returns the PDF to `pdf_pending`, key kept, and the refetch shows it.
 
 ```
 +----------------------------------------------------------------+
@@ -351,7 +362,7 @@ The partner **never blocks the import** (Decision 3, "enrichment never blocks"),
 
 ### 6.1 Batch limit
 
-`invoice_import_limit` (422) on `POST /invoice-imports` (3 open per member, 10 per company): `Alert` (`warning`) over the zone with the API's message and "Abra ou descarte um dos lotes em aberto.", and "Lotes em aberto" under it. A discarded batch stops counting (A1), so "Descartar" there frees the way. An owner cannot free another member's batch: those expire in 24 hours. The file that triggered it stays out; nothing is queued.
+`invoice_import_limit` (422) on `POST /invoice-imports` (3 open per member, 10 per company): `Alert` (`warning`) over the zone with the API's message and one sentence (AC-40). **The member has open batches of their own:** "Abra ou descarte um dos lotes em aberto.", with "Lotes em aberto" under it; a discarded batch stops counting (A1), so "Descartar" there frees the way. **None of their own (the company's limit):** "Os lotes abertos por outras pessoas expiram em até 24 horas. Tente de novo mais tarde.", and no list. The screen tells them apart by its own list; nobody, the owner included, can free another member's batch. The file that triggered it stays out; nothing is queued.
 
 The same code on `POST .../files` (200 MB stored, 5 zips waiting) becomes a row "Não enviado" with the API's message, and the queue stops sending further files of that kind with one `Alert` over the rows.
 
@@ -405,7 +416,7 @@ Sections appear only when non-empty. The batch closes on confirm (`invoice_impor
 |---|---|
 | 200 | the page turns into section 8; focus on the result heading |
 | 409 `invoice_import_changed` | nothing was written. `Alert` over the rows: "O lote mudou desde a última leitura. Confira as linhas e importe de novo." The rows reload; decisions on rows whose content did not change stay; focus on the alert |
-| 409 `invoice_import_in_progress` | "A importação deste lote já está em andamento." The page polls until `confirmed`, then shows section 8 |
+| 409 `invoice_import_in_progress` | the dialog closes; the notice of 8.7. The page polls until `confirmed`, then shows section 8 |
 | 422 `invoice_import_closed`, batch expired or discarded | section 8.4 or 8.6 |
 | 422 `invalid` on `items` (a row no longer in the batch) | nothing was written. The same `Alert` and reload as `invoice_import_changed` |
 | 422 `invoice_import_closed`, batch confirmed | section 8 with the stored summary |
@@ -442,7 +453,7 @@ Sections appear only when non-empty. The batch closes on confirm (`invoice_impor
 | `already_imported` | `secondary` "Já importada" | "Ver a nota" |
 | `already_imported`, a note the system issued | `secondary` "Já cadastrada" | "Esta nota foi emitida pelo sistema." "Ver a nota" (AC-37) |
 | `refused` | `destructive` "Recusado" | the API's message, the same at confirm or analysis (the server re-checks) |
-| `skipped` | `outline` "Não importada" | the API's `message` when there is one (`pdf_not_attached`, `pdf_fields_missing`) |
+| `skipped` | `outline` "Não importada" | `pdf_not_attached`: "Este PDF não foi adicionado: o XML dele não foi importado, ou a nota já tem um PDF." · `pdf_fields_missing`: "Este PDF não foi importado porque faltaram os dados." (AC-40) |
 
 A file can change result at confirm (the authoritative re-check): the result is what is true. When a new-looking row ends `already_imported` or `refused`, nothing explains it beyond its own line; the counts and the CSV follow the answer.
 
@@ -467,15 +478,21 @@ The same page (Decision 11). A line on top when `source = assistant` (A2): "Lote
 
 ### 8.6 Discarding a batch
 
-**"Descartar lote"** (`ghost`, `text-destructive`, at the left of the action bar) and "Descartar" in "Lotes em aberto". Open batches only; disabled while confirming. `simple` confirmation, with `destructive` confirm: title "Descartar este lote?", "Os {n} arquivos enviados são apagados e nada é importado." "Voltar" and "Descartar lote"; a running queue is aborted when confirmed. Pending "Descartando…". `DELETE /invoice-imports/{id}` (204, repeating is harmless).
+**"Descartar lote"** (`ghost`, `text-destructive`, at the left of the action bar) and "Descartar" in "Lotes em aberto". Open batches only; disabled while confirming. `simple` confirmation, with `destructive` confirm: title "Descartar este lote?", "O arquivo enviado é apagado e nada é importado." or "Os {n} arquivos enviados são apagados e nada é importado.", "Voltar" and "Descartar lote"; a running queue is aborted when confirmed. Pending "Descartando…". `DELETE /invoice-imports/{id}` (204, repeating is harmless).
 
 | Answer | What happens |
 |---|---|
 | 204 | toast "Lote descartado."; from the batch page, back to `/fiscal/importar` with focus on the page heading; from the list, the line leaves and focus goes to the next line's "Abrir", or to "Escolher arquivos" |
-| 409 `invoice_import_in_progress` | `Alert` in the dialog: "A importação deste lote já está em andamento." The dialog closes and the page polls (section 7) |
+| 409 `invoice_import_in_progress` | the dialog closes; the notice of 8.7 |
 | 422 `invoice_import_closed` | the dialog closes and the page refetches: section 8 or 8.4 |
 
 Opening a batch with `status = discarded`, before it is deleted 7 days later: `Alert` (`warning`) "Este lote foi descartado. Nada foi importado." and "Importar notas", with no rows.
+
+### 8.7 An answer that ends the dialog is said on the page
+
+**An error is never shown inside a dialog that closes in the same step:** it would disappear before anyone read it. A dialog keeps an `Alert` only for what the member can fix there and retry, such as a field or a network failure. When the answer means the dialog no longer applies, the dialog closes and the page says why.
+
+`invoice_import_in_progress`, from "Importar", "Descartar lote", "Descartar" or "Tirar do lote": the dialog closes and an `Alert` (`info`, `role="alert"`) over the rows says "A importação deste lote já está em andamento.", and takes the focus (`tabindex="-1"`). Row actions and the action bar are disabled. On the batch page it polls until `confirmed` and then shows section 8, with focus on the result heading. From "Lotes em aberto" it stands over the list, which reloads, with no polling; the batch's "Abrir" is the way to follow it.
 
 ## 9. Responsive, keyboard, accessibility
 
@@ -695,12 +712,13 @@ Amendment 3's "API sketch delta" over the ADR's "API sketch": mock it as written
 
 **For the PO (do not block; designed with the ADR's words until answered):**
 
-- **Q-P1 to Q-P6 are answered** (`build/po-invoice-import` @ 6c34482c: AC-33, AC-35 to AC-39) and are in the sections above.
+- **Q-P1 to Q-P6 are answered, and the PO reviewed the texts for discarding and restoring** (`build/po-invoice-import` @ 31ecbddb: AC-33, AC-35 to AC-40). All are in the sections above.
 - **Still with the user, none blocks a slice:** U-1 (how the 5 years are counted) can change the {data} of 11.5, and the words "prazo legal" stay out until the accountant confirms; U-2 (a note removed after its period ended) would change the second text of 11.5; U-3 (replacing or adding a PDF on a kept note) has no path here (AC-38).
 
 **For the Architect or Forja:**
 
 - **Q-A1 to Q-A10 are answered** by Amendment 3 (proposed) and are in the sections above.
+- **Q-A12. The verdict in a hand attach.** AC-38 asks for the AC-35 text when a signature does not verify. The 422 `signature_not_verified` on `xml` must carry it, as its `message` or through `signature_problem`, or the attach form can only show one generic sentence.
 - **Q-A11. The partner of a PDF row.** A4 matches the partner from `analysis`, which holds what came from the file. A PDF row with only a key saved has the issuer's document inside the key: does `GET` answer `partner` or `partner_draft` for it? Designed: `partner` pre-fills the name, and with neither the name is typed.
 
 **For the frontend:** `AccessKeyInput` must accept letters in `features/fiscal` as it does in the attachments (Amendment 2 M9, AC-39).
@@ -724,10 +742,11 @@ Amendment 3's "API sketch delta" over the ADR's "API sketch": mock it as written
 | 14, 16, 20 | no screen: backend, export, derived "Sem nota fiscal" |
 | 15, 31 | 2, 8.5; the chat's preview belongs to the assistant |
 | 17 | 11.2 (no suggestion, stays "Sem operação") |
+| 40 | 5.1, 6.1, 8.1, 8.6, 8.7 |
 | 22, 36 | 5.4, 8.1, 11.5 |
 | 33, 37 | 4.2, 8.1 |
 | 35 | 5.5 |
-| 38 | 4.2 (upgrade and refused content); `invoice.md`, `invoice-attach-form.md` |
+| 38 | 4.2 (upgrade and refused content); `invoice.md`, `invoice-attach-form.md` ("A removed key") |
 | 39 | 5.3; `invoice.md`, `invoice-attach-form.md` |
 | 25 | 11.3, 11.4 |
 | 32 | both kinds; the screen has no variation |

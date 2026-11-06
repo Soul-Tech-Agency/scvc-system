@@ -101,16 +101,32 @@ Attaching a key that belongs to a removed note **restores that note** (AC-38), i
 | Sent in the form | The note has | What happens |
 |---|---|---|
 | XML | an XML with the same signed digest | the note keeps its file |
-| XML | an XML with a different signed digest | 422 `conflicting_content`; nothing is restored |
+| XML | an XML with a different signed digest | 422 `conflicting_content`; nothing is restored (the error below) |
 | XML | no XML | added; fields re-read from it and locked. A signature that does not verify needs the checkbox below, otherwise 422 `signature_not_verified` and nothing is restored |
 | PDF | a PDF | the note keeps its PDF (U-3) |
 | PDF | no PDF | added |
 | Typed fields | any | ignored: changing them is "Editar" |
 | The link | none: removal took it away | applied, with the checks of an edit (`invoice_has_title` and the rest show as in an edit). A refused link fails the request and nothing is restored |
 
-**Success (200, `restored: true`):** the toast "A nota {número} estava removida e voltou para a lista com os arquivos que já tinha." For each entry of `ignored`, a line in the toast's description: `xml` "O XML enviado não foi usado: a nota manteve o dela." · `pdf` "O PDF enviado não foi usado: a nota manteve o dela." · `fields` "Os dados digitados não foram usados. Para mudá-los, use Editar."
+**Success (200, `restored: true`): the notice stays until it is closed.** A toast would vanish with lines the member must read, and the destination may be any operation's page, so the form opens **`RestoredNoteDialog`** instead: a `Dialog` (`sm:max-w-lg`, `grid-cols-[minmax(0,1fr)]`) that the form owns. It is used for every restore, so there is one path.
 
-**Signature checkbox:** "Manter esta nota marcada como "Assinatura não verificada"", help "Só importe se você conhece quem enviou o arquivo.", sent as `keep_unverified_signature=true`, as on the import (`import.md` 5.5).
+- **Title:** "Nota restaurada". **Text:** the lines below, in this order, tied to the dialog with `aria-describedby`; opening it announces them.
+- **Buttons:** "Ver a nota" (`default`). With `retorno`, also "Voltar" (`outline`), which goes there. **Esc and `X` go where the form would have gone:** `retorno`, or the note. Focus starts on the first button.
+- The note is already saved: the leave guard is off, the form's fields are disabled, and pressing again is impossible.
+
+| Line (AC-38) | Shown when |
+|---|---|
+| "A nota {número} estava removida e voltou para a lista com os arquivos que já tinha." | always, when no file was added |
+| "A nota {número} estava removida e voltou para a lista." | always, when a file was added |
+| "O PDF enviado foi adicionado à nota." | a PDF was sent and `pdf` is not in `ignored` |
+| "O XML enviado foi adicionado à nota, e os dados agora vêm dele." | an XML was sent and `xml` is not in `ignored` |
+| "O XML enviado tem o mesmo conteúdo do que a nota já tinha." | `xml` in `ignored` |
+| "O PDF enviado não foi usado: a nota continua com o PDF que já tinha." | `pdf` in `ignored` |
+| "Os dados digitados não foram usados. Para mudá-los, use Editar." | `fields` in `ignored`, and the note has no XML |
+| "Os dados digitados não foram usados: os dados desta nota vêm do XML." | `fields` in `ignored`, and the note has an XML (the answer's `files`) |
+| "Ela voltou sem o vínculo anterior." | no link was chosen in the form |
+
+**A signature that does not verify** (422 `signature_not_verified` on `xml`): under the XML field, the verdict's text of AC-35 (`import.md` 5.5; how it arrives is `import.md` Q-A12), then the checkbox "Manter esta nota marcada como "Assinatura não verificada"" with the help "Só anexe se você conhece quem enviou o arquivo." It goes as `keep_unverified_signature=true` on the next submit. Nothing is restored until then.
 
 ## The operation picker
 
@@ -126,7 +142,7 @@ Attaching a key that belongs to a removed note **restores that note** (AC-38), i
 
 | Action | What it does | Call |
 |---|---|---|
-| Anexar nota (submit; Enter) | sends the files and the fields as `multipart/form-data`. On 201 (`restored: false`): toast "Nota anexada.". On 200 (`restored: true`, a removed key): see "A removed key" below. Either way the user goes to `retorno` (the operation's page) or, without it, to the note (`/fiscal/notas/{id}`) | `POST /invoices` (`fiscal_invoice_attach`) |
+| Anexar nota (submit; Enter) | sends the files and the fields as `multipart/form-data`. On 201 (`restored: false`): toast "Nota anexada.". On 200 (`restored: true`, a removed key): see "A removed key" above. Either way, after the notice when there is one, the user goes to `retorno` (the operation's page) or, without it, to the note (`/fiscal/notas/{id}`) | `POST /invoices` (`fiscal_invoice_attach`) |
 | Salvar (edit) | sends only what changed: the link (`operation` and `operation_id`; `null` for both unlinks it) and, without an XML, the typed fields (`kind`, `access_key`, `number`, `series`, `issuer_name`, `issuer_document`, `recipient_document`, `issued_on`, `total`). Toast "Alterações salvas." and back to the note | `PATCH /invoices/{id}` (`fiscal_invoice_update`); any other field is a 400 |
 | Trocar (the preset link) | turns the text back into the picker | none |
 | Cancelar | back to `retorno` or to the list; a dirty form asks "Descartar as alterações?" (6.3) | none |
@@ -140,8 +156,8 @@ Attaching a key that belongs to a removed note **restores that note** (AC-38), i
 | 422 `invalid` | the API's message under the field in `field` (`xml`, `access_key`, `number`...); a field not in the form goes to an `Alert` at the top |
 | 409 `conflict` (the access key is already attached, or on an edit the note changed at the same time) | the module answers the kernel's generic `conflict` here, with no specific code: under "Chave de acesso" when typed, or an `Alert` at the top when it came from the XML, with the API's message and the fallback "Já existe uma nota com esta chave de acesso." and the link "Procurar na lista de notas" (`/fiscal/notas`); on an edit, the `Alert` also has "Atualizar" |
 | 404 `not_found` (the operation was removed) | the API answers with no `field`: an `Alert` at the top with the API's message, and the picker is refreshed (section 9) |
-| 422 `conflicting_content` on `xml` (a removed key whose XML differs) | under the XML field: "Conteúdo diferente da nota já cadastrada." Nothing is restored; the form stays |
-| 422 `signature_not_verified` on `xml` | under the XML field: the API's message, and the checkbox of "A removed key" below. Nothing is restored until it is checked and sent again |
+| 422 `conflicting_content` on `xml` (a removed key whose XML differs) | under the XML field: "Conteúdo diferente da nota removida com esta chave. A nota não foi restaurada." (AC-38). The form stays |
+| 422 `signature_not_verified` on `xml` | under the XML field: the verdict's text and the checkbox of "A removed key" above. Nothing is restored until it is checked and sent again |
 | 422 `invoice_read_from_xml` ("Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa.", AC-38) and `invoice_issued` | `Alert` destructive at the top with the API's message; not expected, since the form shows no typed field for a note with an XML and redirects an issued note |
 | 502 `gateway_error` (`finance` could not be read to check the link) | toast with the API's message; the person tries again |
 | Not found (edit) | `Not found` state (6.7): "Voltar para notas" |
