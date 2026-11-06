@@ -2,7 +2,7 @@
 
 **Routes:** `/fiscal/importar` (start, and the open batches) and `/fiscal/importar/{id}` (one batch; also the page the assistant links to) · **Layout:** App · **Users:** the financial clerk (loads the accountant's month), the owner · **Permission to open:** owner or `invoice:create`; without it the screen is not offered and the page shows `ForbiddenState` · **Company kinds:** farm and grain merchant · Desktop first, works at 320 px, dark
 
-Rules: `docs/product/features/invoice-import.md` (AC-1 to AC-40; `build/po-invoice-import` @ 01157daa), `docs/adr/0018-invoice-import.md` (Decisions 2 policy, 3, 5, 6, 7, 9, 11, 12, "API sketch", Amendment 1 M1 M3 M8 L5 L6, Amendment 2 M2 M3 M9, Errata 1 and 3, **Amendment 3 and additions 1 to 4 @ `build/arch-invoice-import` b7fbff71**). Where the spec and a later ADR amendment disagree, this spec follows the amendment and says so. **The contract is Amendment 3's API sketch delta,** which wins over any name here; the frontend mocks it with MSW. See section 13. Patterns: `design-system.md` 6.4, 6.5, 6.6, 6.8, 6.9, 6.13, 6.17, 6.18, 6.20, 7.1, 7.5, 7.6, 7.11, 9; `screens/finance/document-attachments.md` (`build/design-attachments`: signature wording, upload states, retry, short windows); `screens/fiscal/invoice-attach-form.md` (typed fields); `screens/party/partner-form.md` (the partner form).
+Rules: `docs/product/features/invoice-import.md` (AC-1 to AC-40; `build/po-invoice-import` @ 1a887e73), `docs/adr/0018-invoice-import.md` (Decisions 2 policy, 3, 5, 6, 7, 9, 11, 12, "API sketch", Amendment 1 M1 M3 M8 L5 L6, Amendment 2 M2 M3 M9, Errata 1 and 3, **Amendment 3 and additions 1 to 4 @ `build/arch-invoice-import` b7fbff71**). Where the spec and a later ADR amendment disagree, this spec follows the amendment and says so. **The contract is Amendment 3's API sketch delta,** which wins over any name here; the frontend mocks it with MSW. See section 13. Patterns: `design-system.md` 6.4, 6.5, 6.6, 6.8, 6.9, 6.13, 6.17, 6.18, 6.20, 7.1, 7.5, 7.6, 7.11, 9; `screens/finance/document-attachments.md` (`build/design-attachments`: signature wording, upload states, retry, short windows); `screens/fiscal/invoice-attach-form.md` (typed fields); `screens/party/partner-form.md` (the partner form).
 
 **Part B of this document (sections 10 to 12) is the note-detail delta** on `invoices.md` and `invoice.md` (slice S7).
 
@@ -691,8 +691,8 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 
 | The note | Text |
 |---|---|
-| Period still running | "Ela sai da lista e perde o vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem o vínculo." |
-| Period already over (an old note) | "Ela sai da lista e perde o vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita." |
+| Period still running | "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo." |
+| Period already over (an old note) | "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita." |
 
 A restored note comes back with no link. There is no purge action on these screens, so `invoice_retained` ("Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas.") is not expected here; if it comes, it is an `Alert` with the API's message. The words "prazo legal" are not used (U-1).
 
