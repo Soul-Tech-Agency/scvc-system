@@ -72,3 +72,49 @@ for (const [name, path, filtered] of SCREENS) {
     });
   });
 }
+
+const PARTNER = "parceiro=00000000-0000-4000-8000-000000000002";
+const PRODUCT = "produto=00000000-0000-4000-8000-000000000001";
+const CHIP_SETS: [number, string][] = [
+  [1, PARTNER],
+  [4, `${PARTNER}&${PRODUCT}&tipo=sale&pagamento=term`],
+  [5, `${PARTNER}&${PRODUCT}&tipo=sale&pagamento=term&corretor=00000000-0000-4000-8000-000000000002`],
+];
+const WIDTHS: [number, number][] = [[1920, 1080], [1440, 900], [1280, 720], [1024, 768], [768, 1024], [360, 800]];
+
+function ceiling(width: number, chips: number): number {
+  if (width >= 1280) return chips >= 5 ? 120.5 : 80.5;
+  if (width >= 768) return chips >= 5 ? 208.5 : 168.5;
+  return 148.5;
+}
+
+test.describe("6.26a measured heights contracts", () => {
+  for (const [width, height] of WIDTHS) {
+    test(`measure ${width}`, async ({ page }, info) => {
+      test.skip(info.project.name !== "desktop", "measured once per viewport size");
+      await page.setViewportSize({ width, height });
+      const group = page.getByRole("group", { name: "Filtros da lista" });
+      const heights: string[] = [];
+      const limits: boolean[] = [];
+      await open(page, "/comercial/contratos");
+      heights.push(`default=${Math.round((await group.boundingBox())!.height)}`);
+      for (const [chips, query] of CHIP_SETS) {
+        await page.goto(`/comercial/contratos?${query}`);
+        await group.waitFor();
+        await page.getByRole("list", { name: "Filtros aplicados" }).waitFor();
+        await expect(page.getByRole("list", { name: "Filtros aplicados" })).not.toContainText("0000");
+        await page.waitForLoadState("networkidle");
+        await page.waitForTimeout(500);
+        const box = (await group.boundingBox())!;
+        heights.push(`${chips}chips=${Math.round(box.height)}`);
+        expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+        const clear = await page.getByRole("button", { name: "Limpar filtros" }).boundingBox();
+        const first = await page.getByRole("list", { name: "Filtros aplicados" }).boundingBox();
+        if (width >= 768) expect(clear!.y).toBeLessThan(first!.y + first!.height);
+        limits.push(box.height <= ceiling(width, chips));
+      }
+      console.log(`MEASURE w=${width} ${heights.join(" ")}`);
+      expect(limits).not.toContain(false);
+    });
+  }
+});

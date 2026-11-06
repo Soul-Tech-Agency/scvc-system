@@ -128,8 +128,10 @@ export function productAnyPartial(product: TotalsProduct): boolean {
   return figures.some((figure) => figure !== null && isPartial(figure));
 }
 
-export function productSummary(product: TotalsProduct): string {
+export function productSummary(product: TotalsProduct, situationFirst = false): string {
   const parts: string[] = [];
+  const situation = product.situation ? contractedSituation(product.situation.contracted).label : null;
+  if (situationFirst && situation) parts.push(situation);
   const sale = product.open.sale ?? product.closed.sale;
   const purchase = product.open.purchase ?? product.closed.purchase;
   const quantityOf = (side: typeof sale | typeof purchase) =>
@@ -138,16 +140,16 @@ export function productSummary(product: TotalsProduct): string {
   const purchaseQuantity = quantityOf(purchase);
   if (saleQuantity !== null) parts.push(`Venda ${formatQuantity(saleQuantity, "sc")}`);
   if (purchaseQuantity !== null) parts.push(`Compra ${formatQuantity(purchaseQuantity, "sc")}`);
-  if (product.situation) parts.push(contractedSituation(product.situation.contracted).label);
+  if (!situationFirst && situation) parts.push(situation);
   return parts.join(" · ");
 }
 
-export function totalsSummary(groups: readonly TotalsGroup[], withProductName: boolean): string {
+export function totalsSummary(groups: readonly TotalsGroup[], withProductName: boolean, situationFirst = false): string {
   const products = groups.flatMap((group) => group.products);
   if (products.length === 0) return "";
   if (products.length === 1 && groups.length === 1) {
     const [product] = products;
-    const line = productSummary(product);
+    const line = productSummary(product, situationFirst);
     return withProductName ? `${productLabel(product.product_name)}: ${line}` : line;
   }
   const productWord = products.length === 1 ? "produto" : "produtos";

@@ -279,6 +279,14 @@ describe("ContractsTotalsPanel: collapsed by default", () => {
     expect(await screen.findByRole("table", { name: /Totais de Soja/ })).toBeInTheDocument();
   });
 
+  it("describes the Ver totais button with the summary line", async () => {
+    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup()] }));
+    renderPage(<ContractsTotalsPanel params={{}} />);
+    const trigger = await screen.findByRole("button", { name: "Ver totais dos contratos" });
+    const summary = await screen.findByTitle(/^Soja: Venda /);
+    expect(trigger).toHaveAttribute("aria-describedby", summary.id);
+  });
+
   it("never adds two products: says how many products in how many safras", async () => {
     serveContractsTotals(() => ({
       company_kind: "grain_merchant",

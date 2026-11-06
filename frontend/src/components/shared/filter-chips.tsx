@@ -45,7 +45,7 @@ export function FilterChips({ chips, fallbackFocus }: FilterChipsProps) {
   };
 
   return (
-    <ul aria-label={ACTIVE_FILTERS_LABEL} className="flex flex-wrap items-center gap-2 max-md:shrink-0 max-md:flex-nowrap">
+    <ul aria-label={ACTIVE_FILTERS_LABEL} className="flex min-w-0 flex-wrap items-center gap-2 max-md:shrink-0 max-md:flex-nowrap">
       {chips.map((chip, index) => {
         const text = chip.value === undefined ? chip.label : `${chip.label}: ${chip.value}`;
         return (
@@ -58,7 +58,7 @@ export function FilterChips({ chips, fallbackFocus }: FilterChipsProps) {
               type="button"
               variant="secondary"
               size="sm"
-              className="max-w-64 max-md:min-h-11 max-md:max-w-56"
+              className="md:max-w-48 max-md:min-h-11 max-md:max-w-56"
               title={text}
               aria-label={`${text} ${REMOVE_FILTER_SUFFIX}`}
               onClick={() => remove(chip, index)}

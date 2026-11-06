@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { formatQuantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
@@ -98,6 +99,8 @@ export function ContractsTotalsPanel({ params }: { params: ContractsTotalsParams
   const totals = useContractsTotals(params);
   const [open, setOpen] = useState(false);
   const headingId = useId();
+  const summaryId = useId();
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const contentId = useId();
   const farm = (totals.data?.company_kind ?? company?.company.kind) === "farm";
   const busy = totals.isFetching && !totals.isPending;
@@ -113,7 +116,7 @@ export function ContractsTotalsPanel({ params }: { params: ContractsTotalsParams
 
   const failed = totals.isError || (!totals.isPending && !totals.data);
   const groups = totals.data?.groups ?? [];
-  const summary = totals.data ? summaryOf(params, groups, farm) : "";
+  const summary = totals.data ? summaryOf(params, groups, farm, !isDesktop) : "";
 
   let content;
   if (totals.isPending) {
@@ -155,14 +158,14 @@ export function ContractsTotalsPanel({ params }: { params: ContractsTotalsParams
             {TOTALS_TEXTS.title}
           </h2>
           {failed ? (
-            <p className="flex items-center gap-1.5 text-sm text-destructive">
+            <p className="flex items-center gap-1.5 text-sm text-destructive max-md:order-last max-md:basis-full">
               <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
               {TOTALS_TEXTS.error}
             </p>
           ) : totals.isPending ? (
             <Skeleton className="h-4 w-56 max-w-full" />
           ) : open ? null : (
-            <p title={summary} className="min-w-0 flex-1 truncate text-sm tabular-nums text-muted-foreground max-md:order-last max-md:basis-full max-md:line-clamp-2 max-md:whitespace-normal">
+            <p id={summaryId} title={summary} className="min-w-0 flex-1 truncate text-sm tabular-nums text-muted-foreground max-md:order-last max-md:basis-full max-md:line-clamp-2 max-md:whitespace-normal">
               {summary}
             </p>
           )}
@@ -187,6 +190,7 @@ export function ContractsTotalsPanel({ params }: { params: ContractsTotalsParams
                 className="ml-auto max-md:h-11"
                 aria-label={open ? TOTALS_TEXTS.hideLabel : TOTALS_TEXTS.showLabel}
                 aria-controls={contentId}
+                aria-describedby={!open && summary ? summaryId : undefined}
               >
                 {open ? TOTALS_TEXTS.hide : TOTALS_TEXTS.show}
                 {open ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
@@ -203,12 +207,12 @@ export function ContractsTotalsPanel({ params }: { params: ContractsTotalsParams
   );
 }
 
-function summaryOf(params: ContractsTotalsParams, groups: TotalsGroup[], farm: boolean): string {
+function summaryOf(params: ContractsTotalsParams, groups: TotalsGroup[], farm: boolean, situationFirst: boolean): string {
   if (groups.length === 0) {
     if (params.status === "open") return TOTALS_TEXTS.noOpen.replace(/\.$/, "");
     const parts = [TOTALS_TEXTS.none, `${TOTALS_TEXTS.sale} ${formatQuantity(0, "sc")}`];
     if (!farm && params.kind !== "sale") parts.push(`${TOTALS_TEXTS.purchase} ${formatQuantity(0, "sc")}`);
     return parts.join(" · ");
   }
-  return totalsSummary(groups, !params.product_id);
+  return totalsSummary(groups, !params.product_id, situationFirst);
 }

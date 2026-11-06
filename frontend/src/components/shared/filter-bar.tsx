@@ -148,7 +148,7 @@ export function FilterBar<TValues extends object>({
   };
 
   const clearButton = isFiltered ? (
-    <Button type="button" variant="ghost" onClick={handleClear} className="shrink-0">
+    <Button type="button" variant="ghost" size={isDesktop ? "sm" : "default"} onClick={handleClear} className="shrink-0">
       {CLEAR_FILTERS_LABEL}
     </Button>
   ) : null;
@@ -156,7 +156,7 @@ export function FilterBar<TValues extends object>({
   const shownChips = chips.filter((chip) => chip.show === "always" || chip.show === undefined || (chip.show === "desktop") === isDesktop);
   const chipRow = <FilterChips chips={shownChips} fallbackFocus={moreButton} />;
   const appliedLine = (
-    <div className="flex flex-wrap items-center gap-2 max-md:flex-nowrap max-md:overflow-x-auto empty:hidden">
+    <div className="flex items-center gap-2 max-md:overflow-x-auto md:items-start empty:hidden">
       {chipRow}
       {clearButton}
     </div>
