@@ -25,6 +25,10 @@
 //!    bundled root through bundled intermediates → `UntrustedChain`. With empty anchors (tests
 //!    only) the path is not built and the verdict is `Valid { chain_checked: false }`.
 //!
+//!    Only when that fails, and the anchors pin a legacy root (ADR 0018 Erratum 3) and `dhEmi` is
+//!    before its cutoff, a second path may also use sha1WithRSA, ending only at that root; the
+//!    verdict is then `valid_legacy_chain`. Keys stay RSA >= 2048 and every M7 check still holds.
+//!
 //! There is no revocation check (no CRL, no OCSP): see ADR 0018 Risk 2.
 
 use base64::Engine as _;
@@ -68,6 +72,7 @@ const E_CPF: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.76.1.3.1");
 const RSA_ENCRYPTION: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.1");
 const SHA256_WITH_RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.11");
 const SHA512_WITH_RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.13");
+const SHA1_WITH_RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.5");
 
 const BASIC_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.19");
 const KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.15");
@@ -508,11 +513,20 @@ fn ca_may_issue(ca: &Certificate, below: usize, at: &DateTime<FixedOffset>) -> b
     constraints_hold && may_sign_certificates && valid_at(ca, at)
 }
 
-fn issued_by(certificate: &Certificate, issuer: &Certificate) -> bool {
+/// Which certificate signatures a path may use. `Legacy` adds sha1WithRSA and ends only at the
+/// pinned legacy root (ADR 0018 Erratum 3); `Strict` is every other path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Path {
+    Strict,
+    Legacy,
+}
+
+fn issued_by(certificate: &Certificate, issuer: &Certificate, path: Path) -> bool {
     let algorithm = &certificate.signature_algorithm;
-    let hash = match algorithm.oid {
-        SHA256_WITH_RSA => Hash::Sha256,
-        SHA512_WITH_RSA => Hash::Sha512,
+    let hash = match (algorithm.oid, path) {
+        (SHA256_WITH_RSA, _) => Hash::Sha256,
+        (SHA512_WITH_RSA, _) => Hash::Sha512,
+        (SHA1_WITH_RSA, Path::Legacy) => Hash::Sha1,
         _ => return false,
     };
     let parameters_ok = algorithm
@@ -588,6 +602,7 @@ pub(crate) fn same_name(left: &x509_cert::name::Name, right: &x509_cert::name::N
         })
 }
 
+/// Whether a strict path (sha256/sha512WithRSA only) leads from `certificate` to any root.
 pub(crate) fn reaches_root(
     certificate: &Certificate,
     below: usize,
@@ -595,11 +610,46 @@ pub(crate) fn reaches_root(
     anchors: &TrustAnchors,
     attempts: &mut usize,
 ) -> bool {
+    reaches(certificate, below, at, anchors, attempts, Path::Strict)
+}
+
+/// Whether a legacy path (sha1WithRSA also allowed) leads from `certificate` to the pinned legacy
+/// root, for a note issued before its cutoff. Any other root never ends a legacy path.
+pub(crate) fn reaches_legacy_root(
+    certificate: &Certificate,
+    below: usize,
+    at: &DateTime<FixedOffset>,
+    anchors: &TrustAnchors,
+    attempts: &mut usize,
+) -> bool {
+    match anchors.legacy_root() {
+        Some((_, cutoff)) if at.timestamp() < cutoff => {
+            reaches(certificate, below, at, anchors, attempts, Path::Legacy)
+        }
+        _ => false,
+    }
+}
+
+fn reaches(
+    certificate: &Certificate,
+    below: usize,
+    at: &DateTime<FixedOffset>,
+    anchors: &TrustAnchors,
+    attempts: &mut usize,
+    path: Path,
+) -> bool {
     if below >= MAX_PATH {
         return false;
     }
+    let legacy_root = anchors.legacy_root().map(|(root, _)| root);
     let issuer = &certificate.tbs_certificate.issuer;
     for (candidate, is_root) in anchors.candidates() {
+        if path == Path::Legacy
+            && is_root
+            && !legacy_root.is_some_and(|root| std::ptr::eq(root, candidate))
+        {
+            continue;
+        }
         let Anchor {
             certificate: ca, ..
         } = candidate;
@@ -610,7 +660,7 @@ pub(crate) fn reaches_root(
             return false;
         }
         *attempts += 1;
-        if !issued_by(certificate, ca) {
+        if !issued_by(certificate, ca, path) {
             continue;
         }
         if is_root {
@@ -619,7 +669,7 @@ pub(crate) fn reaches_root(
         if same_name(&ca.tbs_certificate.subject, &ca.tbs_certificate.issuer) {
             continue;
         }
-        if reaches_root(ca, below + 1, at, anchors, attempts) {
+        if reaches(ca, below + 1, at, anchors, attempts, path) {
             return true;
         }
     }
@@ -673,14 +723,20 @@ fn verify_one(
         return Ok(SignatureVerdict::Valid {
             signer,
             chain_checked: false,
+            legacy_sha1_chain: false,
         });
     }
-    if !reaches_root(&leaf, 0, &issued_at, anchors, &mut 0) {
+    let legacy_sha1_chain = if reaches_root(&leaf, 0, &issued_at, anchors, &mut 0) {
+        false
+    } else if reaches_legacy_root(&leaf, 0, &issued_at, anchors, &mut 0) {
+        true
+    } else {
         return Err(SignatureProblem::UntrustedChain);
-    }
+    };
     Ok(SignatureVerdict::Valid {
         signer,
         chain_checked: true,
+        legacy_sha1_chain,
     })
 }
 

@@ -522,6 +522,15 @@ fn valid_for(signer: &str) -> SignatureVerdict {
     SignatureVerdict::Valid {
         signer: Document::new(signer).unwrap(),
         chain_checked: true,
+        legacy_sha1_chain: false,
+    }
+}
+
+fn valid_legacy_for(signer: &str) -> SignatureVerdict {
+    SignatureVerdict::Valid {
+        signer: Document::new(signer).unwrap(),
+        chain_checked: true,
+        legacy_sha1_chain: true,
     }
 }
 
@@ -1855,7 +1864,8 @@ fn without_a_checked_chain_a_valid_signature_is_only_valid_unchained() {
         verdict,
         SignatureVerdict::Valid {
             signer: Document::new(ISSUER_CNPJ).unwrap(),
-            chain_checked: false
+            chain_checked: false,
+            legacy_sha1_chain: false,
         }
     );
     assert!(
@@ -1895,7 +1905,7 @@ fn anchors_that_are_empty_or_do_not_parse_refuse_to_build() {
     assert_eq!(built.intermediates().count(), 1);
     assert_eq!(
         format!("{built:?}"),
-        "TrustAnchors { roots: 1, intermediates: 1 }"
+        "TrustAnchors { roots: 1, intermediates: 1, legacy_sha1_root: false }"
     );
     assert!(TrustAnchors::empty().is_empty());
 }
@@ -2213,7 +2223,37 @@ fn of_the_signature_only_acs_exactly_the_raiz_v2_tree_is_reachable() {
     }
     // Raiz v2's 79 ACs (sha512WithRSA); v1's 39 (SHA-1) and v6's 3 (Ed448) are not accepted.
     assert_eq!(reached, 79);
+
+    // With the real Raiz v1 root pinned (Erratum 3), its 39 SHA-1 ACs are reachable on the
+    // legacy path at an instant before the cutoff, and nothing else is.
+    let legacy = anchors
+        .clone()
+        .with_legacy_sha1_root(RAIZ_V1_SHA256, true)
+        .unwrap();
+    let cutoff = chrono::DateTime::parse_from_rfc3339("2021-07-29T19:17:10Z")
+        .unwrap()
+        .timestamp();
+    let mut legacy_reached = 0;
+    for pem in &old_acs {
+        let certificate = <Certificate as x509_cert::der::DecodePem>::from_pem(pem.trim()).unwrap();
+        let validity = &certificate.tbs_certificate.validity;
+        let start = i64::try_from(validity.not_before.to_unix_duration().as_secs()).unwrap();
+        let end = i64::try_from(validity.not_after.to_unix_duration().as_secs()).unwrap();
+        let at = (start / 2 + end / 2).min(cutoff - 86_400).max(start);
+        let at = chrono::DateTime::from_timestamp(at, 0)
+            .unwrap()
+            .fixed_offset();
+        if !reaches_root(&certificate, 1, &at, &legacy, &mut 0)
+            && super::signature::reaches_legacy_root(&certificate, 1, &at, &legacy, &mut 0)
+        {
+            legacy_reached += 1;
+        }
+    }
+    assert_eq!(legacy_reached, 39);
 }
+
+/// The SHA-256 of the real Raiz v1 DER, as pinned in `fiscal`.
+const RAIZ_V1_SHA256: &str = "CBD8ED38D4A2D677D453D70DD8890AF4F6374CBA6299943F1AB3A6936C6FD795";
 
 // ---------------------------------------------------------------------------------------------
 // Review conditions: SSL/equipment leaves (SEC-M1) and roots that are not self-signed (SEC-L1 b)
@@ -2321,4 +2361,223 @@ fn a_root_that_is_not_self_signed_is_refused() {
     );
     assert!(TrustAnchors::from_pem(&[&ca_pem], &[&ca_pem]).is_err());
     assert!(TrustAnchors::from_der(&[&der(&pki.leaf)], &[&der(&pki.ca)]).is_err());
+}
+
+// ---------------------------------------------------------------------------------------------
+// Legacy SHA-1 chain under the pinned Raiz v1 root (ADR 0018 Erratum 3)
+// ---------------------------------------------------------------------------------------------
+
+const MD5_WITH_RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.4");
+const V1_ROOT: &str = "CN=AC Raiz Teste v1,OU=Testes,O=ICP-Brasil,C=BR";
+const V1_CA: &str = "CN=AC Teste v1 RFB,OU=Testes,O=ICP-Brasil,C=BR";
+
+fn sha256_hex(der: &[u8]) -> String {
+    sha2_v0_10::Sha256::digest(der)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The "v1" test root (RSA, expiring 2021-07-29 like the real one), a CA under it signing with
+/// `algorithm`, and a leaf issued by that CA with `algorithm`. `ca_key` is the CA's key pair.
+struct LegacyTree {
+    root: Certificate,
+    ca: Certificate,
+    leaf: Certificate,
+}
+
+fn legacy_tree(
+    root_until: &'static str,
+    algorithm: ObjectIdentifier,
+    ca_key: &RsaPrivateKey,
+    under_v2: bool,
+) -> LegacyTree {
+    let root = issue(&Spec {
+        serial: 40,
+        subject: V1_ROOT.to_string(),
+        issuer: V1_ROOT.to_string(),
+        public: keys().other.to_public_key(),
+        signer: keys().other.clone(),
+        from: "2008-07-29T00:00:00Z",
+        until: root_until,
+        algorithm: SHA1_WITH_RSA,
+        ..root_spec()
+    });
+    let (issuer, issuer_key) = if under_v2 {
+        (ROOT_NAME, keys().root.clone())
+    } else {
+        (V1_ROOT, keys().other.clone())
+    };
+    let ca = issue(&Spec {
+        serial: 41,
+        subject: V1_CA.to_string(),
+        issuer: issuer.to_string(),
+        public: ca_key.to_public_key(),
+        signer: issuer_key,
+        from: "2010-01-01T00:00:00Z",
+        until: "2024-01-01T00:00:00Z",
+        algorithm,
+        ..ca_spec()
+    });
+    let leaf = issue(&Spec {
+        serial: 42,
+        issuer: V1_CA.to_string(),
+        signer: ca_key.clone(),
+        from: "2019-01-01T00:00:00Z",
+        until: "2023-12-31T00:00:00Z",
+        algorithm,
+        ..leaf_spec()
+    });
+    LegacyTree { root, ca, leaf }
+}
+
+fn legacy_anchors(tree: &LegacyTree, allow: bool) -> TrustAnchors {
+    TrustAnchors::from_der(
+        &[&der(&pki().root), &der(&tree.root)],
+        &[&der(&pki().ca), &der(&tree.ca)],
+    )
+    .unwrap()
+    .with_legacy_sha1_root(&sha256_hex(&der(&tree.root)), allow)
+    .unwrap()
+}
+
+fn legacy_note(tree: &LegacyTree, year_month: &str, issued_at: &str) -> String {
+    let key = key_issued(year_month, 777);
+    let body = info(&key).replace("2026-10-01T22:30:00-03:00", issued_at);
+    with_protocol(
+        &sign_with(
+            &processed_unsigned(&body),
+            &keys().leaf,
+            &tree.leaf,
+            &Template::nfe(),
+        ),
+        &key,
+    )
+}
+
+const REAL_V1_UNTIL: &str = "2021-07-29T19:17:10Z";
+
+#[test]
+fn a_sha1_chain_under_the_pinned_v1_root_before_the_cutoff_is_valid_legacy_chain() {
+    let tree = legacy_tree(REAL_V1_UNTIL, SHA1_WITH_RSA, &keys().ca, false);
+    let legacy = verdict(
+        &legacy_note(&tree, "1906", "2019-06-10T10:00:00-03:00"),
+        &legacy_anchors(&tree, true),
+    );
+
+    assert_eq!(legacy, valid_legacy_for(ISSUER_CNPJ));
+    assert!(legacy.is_valid());
+    assert_eq!(legacy.code(), "valid_legacy_chain");
+    assert_eq!(legacy.stored(), "valid_legacy_chain");
+    // A strict chain stays plain `valid` with the legacy root pinned.
+    assert_eq!(
+        verdict(&signed_processed(), &legacy_anchors(&tree, true)),
+        valid_for(ISSUER_CNPJ)
+    );
+}
+
+#[test]
+fn the_same_sha1_chain_after_the_cutoff_is_untrusted() {
+    // After the root's notAfter (July 2021).
+    let tree = legacy_tree(REAL_V1_UNTIL, SHA1_WITH_RSA, &keys().ca, false);
+    assert_eq!(
+        verdict(
+            &legacy_note(&tree, "2109", "2021-09-10T10:00:00-03:00"),
+            &legacy_anchors(&tree, true)
+        ),
+        invalid(SignatureProblem::UntrustedChain)
+    );
+    // A root valid until 2025: the hard cap 2021-12-31T23:59:59-03:00 decides.
+    let late_root = legacy_tree("2025-01-01T00:00:00Z", SHA1_WITH_RSA, &keys().ca, false);
+    let anchors = legacy_anchors(&late_root, true);
+    assert_eq!(
+        verdict(
+            &legacy_note(&late_root, "2112", "2021-12-31T23:00:00-03:00"),
+            &anchors
+        ),
+        valid_legacy_for(ISSUER_CNPJ)
+    );
+    assert_eq!(
+        verdict(
+            &legacy_note(&late_root, "2201", "2022-01-01T00:00:00-03:00"),
+            &anchors
+        ),
+        invalid(SignatureProblem::UntrustedChain)
+    );
+}
+
+#[test]
+fn a_sha1_chain_under_the_v2_test_root_is_untrusted() {
+    // The CA is SHA-1-signed by the ordinary test root; only the pinned "v1" root allows SHA-1.
+    let tree = legacy_tree(REAL_V1_UNTIL, SHA1_WITH_RSA, &keys().ca, true);
+    assert_eq!(
+        verdict(
+            &legacy_note(&tree, "1906", "2019-06-10T10:00:00-03:00"),
+            &legacy_anchors(&tree, true)
+        ),
+        invalid(SignatureProblem::UntrustedChain)
+    );
+}
+
+#[test]
+fn an_md5_chain_under_the_pinned_v1_root_is_untrusted() {
+    let tree = legacy_tree(REAL_V1_UNTIL, MD5_WITH_RSA, &keys().ca, false);
+    assert_eq!(
+        verdict(
+            &legacy_note(&tree, "1906", "2019-06-10T10:00:00-03:00"),
+            &legacy_anchors(&tree, true)
+        ),
+        invalid(SignatureProblem::UntrustedChain)
+    );
+}
+
+#[test]
+fn a_1024_bit_key_in_the_v1_chain_is_untrusted() {
+    let tree = legacy_tree(REAL_V1_UNTIL, SHA1_WITH_RSA, &keys().weak, false);
+    assert_eq!(
+        verdict(
+            &legacy_note(&tree, "1906", "2019-06-10T10:00:00-03:00"),
+            &legacy_anchors(&tree, true)
+        ),
+        invalid(SignatureProblem::UntrustedChain)
+    );
+}
+
+#[test]
+fn with_the_kill_switch_off_the_sha1_chain_is_untrusted() {
+    let tree = legacy_tree(REAL_V1_UNTIL, SHA1_WITH_RSA, &keys().ca, false);
+    let anchors = legacy_anchors(&tree, false);
+
+    assert!(!anchors.allows_legacy_sha1_chain());
+    assert_eq!(
+        verdict(
+            &legacy_note(&tree, "1906", "2019-06-10T10:00:00-03:00"),
+            &anchors
+        ),
+        invalid(SignatureProblem::UntrustedChain)
+    );
+}
+
+#[test]
+fn a_legacy_pin_that_names_no_root_refuses_to_build() {
+    let tree = legacy_tree(REAL_V1_UNTIL, SHA1_WITH_RSA, &keys().ca, false);
+    let base = || TrustAnchors::from_der(&[&der(&pki().root)], &[&der(&pki().ca)]).unwrap();
+
+    assert!(
+        base()
+            .with_legacy_sha1_root(&sha256_hex(&der(&tree.root)), true)
+            .is_err()
+    );
+    assert!(
+        base()
+            .with_legacy_sha1_root(&sha256_hex(&der(&tree.ca)), true)
+            .is_err()
+    );
+    assert!(
+        !base()
+            .with_legacy_sha1_root("00", false)
+            .unwrap()
+            .allows_legacy_sha1_chain()
+    );
+    assert!(legacy_anchors(&tree, true).allows_legacy_sha1_chain());
 }

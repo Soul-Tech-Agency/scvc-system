@@ -23,11 +23,26 @@ fn texts<'a>(files: &[&[(&'a str, &'a [u8])]]) -> Result<Vec<&'a str>, String> {
         .collect()
 }
 
-/// The trust anchors for NF-e signatures. Fails when any list is empty or a file does not parse.
+/// SHA-256 of the DER of "Autoridade Certificadora Raiz Brasileira v1"
+/// (`certs/icp-brasil-signature/roots/ac-raiz-brasileira-v1.pem`): the only root whose tree may use
+/// sha1WithRSA certificate signatures (ADR 0018 Erratum 3).
+pub const RAIZ_V1_SHA256: &str = "CBD8ED38D4A2D677D453D70DD8890AF4F6374CBA6299943F1AB3A6936C6FD795";
+
+/// Kill switch for the legacy SHA-1 chain (Erratum 3). **false** until the user accepts the
+/// residual risk; flipping it to `true` is the whole change (no schema change either way).
+pub const ALLOW_LEGACY_SHA1_CHAIN: bool = false;
+
+/// The trust anchors for NF-e signatures. Fails when any list is empty, a file does not parse,
+/// a root is not self-signed, or (with the legacy chain on) the Raiz v1 pin names no root.
 pub fn signature_anchors() -> Result<TrustAnchors, String> {
+    signature_anchors_with(ALLOW_LEGACY_SHA1_CHAIN)
+}
+
+fn signature_anchors_with(allow_legacy_sha1_chain: bool) -> Result<TrustAnchors, String> {
     let roots = texts(&[ROOTS, SIGNATURE_ONLY_ROOTS])?;
     let intermediates = texts(&[SIGNATURE_INTERMEDIATES, SIGNATURE_ONLY_INTERMEDIATES])?;
-    TrustAnchors::from_pem(&roots, &intermediates)
+    TrustAnchors::from_pem(&roots, &intermediates)?
+        .with_legacy_sha1_root(RAIZ_V1_SHA256, allow_legacy_sha1_chain)
 }
 
 #[cfg(test)]
@@ -144,6 +159,36 @@ mod tests {
                 assert!(!tls.contains(&fingerprint), "{fingerprint} is a TLS root");
             }
         }
+    }
+
+    #[test]
+    fn the_production_anchors_follow_the_kill_switch() {
+        // Today the switch is off (until the user accepts the residual risk); flipping the one
+        // constant turns the pin on with no other change.
+        assert_eq!(
+            signature_anchors().unwrap().allows_legacy_sha1_chain(),
+            ALLOW_LEGACY_SHA1_CHAIN
+        );
+    }
+
+    #[test]
+    fn both_kill_switch_settings_build_and_the_pin_names_the_bundled_v1_root() {
+        assert!(
+            !signature_anchors_with(false)
+                .unwrap()
+                .allows_legacy_sha1_chain()
+        );
+        assert!(
+            signature_anchors_with(true)
+                .unwrap()
+                .allows_legacy_sha1_chain()
+        );
+
+        let v1 = SIGNATURE_ONLY_ROOTS
+            .iter()
+            .find(|(name, _)| *name == "ac-raiz-brasileira-v1.pem")
+            .expect("Raiz v1 is bundled");
+        assert_eq!(fingerprints(&[*v1]), [RAIZ_V1_SHA256.to_string()]);
     }
 
     #[test]

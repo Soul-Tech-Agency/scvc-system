@@ -13,7 +13,7 @@ use crate::error::DomainError;
 use crate::value_objects::Document;
 
 pub use access_key::{AccessKey, KeyIssuer, KeyParts, check_digit};
-pub use anchors::TrustAnchors;
+pub use anchors::{LEGACY_SHA1_HARD_CAP, TrustAnchors};
 pub use read::{cents, read};
 pub use verdict::{SignatureProblem, SignatureVerdict};
 
