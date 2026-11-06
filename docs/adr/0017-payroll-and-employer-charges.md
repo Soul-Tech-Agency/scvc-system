@@ -1317,3 +1317,70 @@ The item is the same as before: `POST /employee-payments/net-adjustments`, item 
   - The same employee also on the November `thirteenth_first` run → the double-payment warning.
   - A 1st installment recorded manually with reference 12 → the "confira o mês de referência" warnings in both rows.
   - The December `thirteenth_second` with the `advance` deduction → reconciled only against the reference-12 payment.
+
+## Erratum 1 (2026-11-06): rulings on P4 (`build/be-payroll-p4` `36b5b22a`, `inbox/reports/be-payroll-p4.md`)
+
+None of these rulings needs a user decision. E1-2 changes the schema, so the Database Architect checks it.
+
+### E1-1: "charges on the remainder" (confirms the P4 reading of A1-4)
+
+The P4 reading is correct. For employee *i* in competência M:
+
+- `charges_i` = the prorated FGTS (by `fgts_amount`) + the prorated employer previdenciário (by `inss_base`). Each comes from the guide when one is linked, otherwise from the estimate (Decision 9, A1-3).
+- `remainder_share_i = (earnings_i − consumed_i) / earnings_i`, where `consumed_i` is the earnings of the `vacation`, `vacation_third` and `thirteenth` rubrics.
+- `cost_i = (earnings_i − consumed_i) + round_half_up(charges_i × (earnings_i − consumed_i) / earnings_i) + provisions_i (with charges)`, computed in `i128`.
+- When `earnings_i = 0`, the charges term is 0 (A3-L3). `consumed_i ≤ earnings_i` holds by construction.
+- **Why:** the charges on the consumed part were already counted in the provision, which carries its own charges (Decision 7). So only the remainder's share of the month's actual charges is new cost.
+- **Known effect:** when the provision undershoots the payment (a negative balance), the uncovered vacation never reaches cost in that month. The statement shows it as "Pago além do provisionado", and the opening balances (A1-6) are the remedy. This stays as is.
+
+### E1-2: the 13th's DCTFWeb is a separate guide (amends A1-3, A3-M6; schema)
+
+- **The legal fact.** Social security on the 13th is declared in the DCTFWeb's **annual period (13º)**, with its own DARF due by 20/12, separate from December's monthly DCTFWeb. FGTS on the 13th goes in the monthly FGTS Digital guides: the 1st installment in November's, the 2nd in December's. So only the previdenciário needs the split.
+- **Schema.** `payroll.guides` gains `period TEXT NOT NULL DEFAULT 'monthly' CHECK (period IN ('monthly', 'thirteenth'))`, plus `CONSTRAINT guides_period_check CHECK (period = 'monthly' OR (guide_kind IN ('dctfweb_darf', 'darf_irrf') AND EXTRACT(MONTH FROM competence) = 12))`.
+  - `allow_only` on `guides` doesn't list it, so it is fixed at creation. Changing it means removing the guide and recording it again.
+  - P4 adds it as a new migration on `payroll`. The table has no production rows yet, so the `DEFAULT` holds. The DBA confirms.
+  - Index: `guides (company_id, competence, period) WHERE removed_at IS NULL` replaces A3-L4's `(company_id, competence)` index.
+- **Charges grouping (refines Decision 6's "the screen groups by run type"):**
+  - **Previdenciário, `monthly` group:** estimated from the bases of the competência's non-void runs except `thirteenth_first` and `thirteenth_second`; actual from guides with `period = 'monthly'`.
+  - **Previdenciário, `thirteenth` group** (December only): estimated from the `thirteenth_second` run's bases (the 1st installment has no INSS; the accountant reports the whole 13th INSS base on the 2nd); actual from guides with `period = 'thirteenth'`.
+  - **FGTS:** one group per competência, over every non-void run of M (the `thirteenth_first` run included in November), against the FGTS Digital guides of M.
+  - **Divergence** is computed per group. `GET /payroll/charges` returns the groups `fgts`, `social_security` and, in December, `social_security_thirteenth`.
+- **Without a breakdown** (`no_breakdown`), the deduction rule uses the employee INSS and IRRF of the same group's runs.
+- **API:** `POST /payroll/guides` takes `period` (default `monthly`). A `thirteenth` guide outside December, or of another kind, answers 422 `invalid` on `period`.
+- **Employer cost:** the `thirteenth` group's actual charges are prorated to the employees of the `thirteenth_second` run, by `inss_base`, and count in December. With the provision (E1-1), those charges fall on the consumed 13th part, so only their remainder share is cost.
+
+### E1-3: the provisions statement shows the history (keeps A2's Q-PF10)
+
+The statement keeps "Estorno do consumo" and "Ajuste do consumo". The **balance** stays derived from current versions only, as P4 built it. The **statement rows** are a separate derived query over each run's version history:
+
+- For every run that has, in any version, a consumption for the employee (vacation, vacation_third or thirteenth earnings > 0), walk its versions by `number`:
+  - The first version with a consumption gives "Consumo: folha {tipo} de mm/aaaa (versão n)".
+  - Each later `recorded` version whose consumption differs gives "Ajuste do consumo (versão n)", with the difference, positive or negative.
+  - A `reversal` version gives "Estorno do consumo (versão n)", the opposite of the last counted consumption.
+  - A `recorded` version after a reversal gives a new "Consumo" row.
+- Each row is dated by the version's `created_at` (Brasília) and filed under the run's competência.
+- **Invariant, tested:** the sum of the statement's rows equals the derived balance (current versions only), for every employee and month. A test covers record, correct, reverse and re-record.
+- P4 delta: one query, `provision_statement`, no schema change.
+
+### E1-4: a monthly run's 13th part gets its own adjustment (amends A5-3)
+
+Treating it as a limitation is not acceptable. The salary row would compare a net that includes the 13th with the salary payable and suggest a wrong adjustment. The rules:
+
+- **Two purposes per monthly line that has `thirteenth` lines:**
+  - `salary` = the line's net − Σ of its `thirteenth` lines;
+  - `thirteenth_first` = Σ of its `thirteenth` lines.
+  
+  A monthly line without `thirteenth` lines has only `salary` (= the net), as now.
+- **Idempotency keys:**
+  - The `salary` purpose keeps `origin_id = run_employees.id`.
+  - The `thirteenth_first` purpose uses `origin_id = UUIDv5(PAYROLL_ADJUSTMENT_NAMESPACE, run_employee_id ‖ ":thirteenth_first")`. The namespace is a fixed UUID constant in `payroll::enterprise`, with a test pinning one known value.
+  - A vacation or advance line keeps `run_employees.id` for its 13th part (A5-3), because its vacation pay is never reconciled, so that line has a single purpose.
+- **Port and API:**
+  - The `PayrollNetPay` port takes the purpose: `net_pay(company_id, partner_id, run_employee_id, purpose)`. It answers 422 `invalid` "Esta linha não tem 13º" when the purpose doesn't exist on the line.
+  - Each `net-adjustments` item gains `purpose` (default `salary`).
+  - The reconciliation rows already separate salary and 1st-installment rows, so each row sends its own purpose.
+- **Dependency:** finance needs no schema change (`origin_id` is just a UUID). The `uuid` crate's `v5` feature is a manifest change, made by the wave's owner of the shared file.
+- **Tests:**
+  - A monthly line of 3.000,00 net with a `thirteenth` line of 1.000,00 → the salary row compares 2.000,00, and the 1st-installment row compares 1.000,00.
+  - Both rows are launched in one request, giving two payments with distinct `origin_id`s.
+  - A second confirm of either answers 409 `already_adjusted`.
