@@ -1022,3 +1022,30 @@ The recheck judged the path safe because "the caller must already hold the file 
 - three tests: a typed key, a DANFE photo, and a `link_existing` override, each by a `title:update`-only member.
 
 If (2) is chosen, nothing changes in the code, and this erratum is amended.
+
+### Erratum 1, addition (2026-11-06): the PO's choice, and a key held only by a fiscal note
+
+**The PO chose option (1)** (spec @ 3f7bb304, AC-60).
+- Cases 2 and 3 above need the **link right**: owner or `settlement:create`.
+- A member with only the attach right gets `409 note_already_attached`, with the PO's text. On a conflict, no `link_existing` offer is made.
+- Case 1, same content, keeps the attach right.
+- The finance delta is the one described above: `require_manage` in `key_path` before `KeyPath::Link` without proof of possession, and before honouring `link_existing`, plus the three tests.
+
+**A key held only by a fiscal note** (imported or issued, with no finance document holding it). This is the PO's follow-up, read at `build/be-attachments-s1` @ 260b0f85, `create.rs` `key_path`, the `fiscal` branch.
+
+**What the code does.** Finance does not link anything there. It **creates a new finance document** from the caller's own upload (their bytes, or their typed fields), and only sets `document_invoices.fiscal_invoice_id` to the note's id.
+
+**No read widening.** Of the fiscal note, the caller receives only:
+- its id (`fiscal_invoice_id` in the answer, `fiscal_note.invoice_id` in `xml-preview`);
+- the fact that a note with that key exists.
+
+The caller holds the key already. Every field, file and link of the fiscal note is still behind fiscal's own rules: `GET /invoices/{id}` and its byte routes need owner or `invoice:read`. A payroll-hidden note answers 404 there, as ADR 0018 Decision 12 says. The title's "sem nota fiscal" indicator turns off, which is the intended effect of attaching a note. AC-60's rule is therefore **not needed** on this path, and the attach right stays enough.
+
+**One correctness gap on this path (no change to what a member can do).**
+- **Today.** `create.rs` refuses a different signed digest with `conflicting_content` (`existing: None`) unless the form sends `link_existing=true`. With that flag it **keeps the conflicting XML** as a new document pointing at the fiscal note. Amendment 5, M8 says "the new file is not kept", so one key would end up with two different contents in one record.
+- **Why it is not reachable from the screen.** The answer offers `link_existing` only when a finance document exists (`existing: Some`). Only a hand-made request reaches it.
+- **Ruling.** When the holder is a fiscal note only, `link_existing` is **ignored**: a different digest always answers `409 conflicting_content` and keeps nothing. There is no finance document to link to.
+- **Test:** `link_existing_on_a_fiscal_only_conflict_keeps_nothing`.
+- **Delivery.** Same finance delta as AC-60.
+
+**ADR 0018 does not change.** Its side, the import of a key held only by a finance attachment (AC-33, user decision 2a), needs `invoice:create`. It shows `attached_to` under Amendment 1, M3's visibility (a generic text without `title:read` or Folha), so the mirror case is already covered.
