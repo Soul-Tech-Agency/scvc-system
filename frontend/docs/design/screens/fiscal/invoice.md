@@ -117,7 +117,7 @@ A received note has no situation at SEFAZ for the company. The block is replaced
 
 | Label | Content | API field |
 |---|---|---|
-| Chave de acesso | `AccessKey` (7.11): 44 digits in groups of four, `font-mono`, selectable, with the button "Copiar" (`outline`, `sm`; "Copiado" for 3 seconds; polite status "Chave de acesso copiada."); "—" for a note without one | `access_key` |
+| Chave de acesso | `AccessKey` (7.11): 44 characters, which may include letters (AC-39), in groups of four, `font-mono`, selectable, with the button "Copiar" (`outline`, `sm`; "Copiado" for 3 seconds; polite status "Chave de acesso copiada."); "—" for a note without one | `access_key` |
 | Espécie | "NF-e (modelo 55)", "CT-e", or "Outra" | `kind` |
 | Número e série | "{número} · série {s}" | `number`, `series` |
 | Data | `issued_on` | `issued_on` |
@@ -131,7 +131,7 @@ A received note has no situation at SEFAZ for the company. The block is replaced
 
 ### Duplicatas (received notes)
 
-After "A nota", when the XML has duplicatas: `import.md` 11.3 and 11.4 (the section, "Criar conta a pagar a partir das duplicatas" and its preview).
+After "A nota", when the XML has duplicatas: `import.md` 11.3 and 11.4 (the section, "Criar conta a pagar a partir das duplicatas" or, on an own note, "Criar conta a receber a partir das duplicatas", and its preview).
 
 ### Respostas da SEFAZ (issued notes)
 
@@ -166,7 +166,7 @@ Before authorization, an issued note has no files to download: the section says 
 | Rejeitada | "Corrija o que a SEFAZ apontou, onde estiver o erro, e reenvie. A nota sai com o mesmo número, e a regra fiscal é escolhida de novo." | "Reenviar nota" |
 | Denegada | "Uma nota denegada não pode ser corrigida nem reenviada. Fale com o seu contador antes de emitir outra." | none |
 | Cancelada | "Nada a corrigir. A venda pode receber uma nova nota." | the link "Ver a venda" |
-| Received | "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam: para trocar um arquivo, remova a nota e anexe de novo." | "Editar", "Remover nota" |
+| Received | "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa." (AC-38; "Importar notas" is a link to `/fiscal/importar`, and its sentence shows only to the owner or `invoice:create`) | "Editar", "Remover nota" |
 
 An issued note is never removed while the company exists: the text for it says only what the table says.
 

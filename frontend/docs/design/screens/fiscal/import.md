@@ -2,7 +2,7 @@
 
 **Routes:** `/fiscal/importar` (start, and the open batches) and `/fiscal/importar/{id}` (one batch; also the page the assistant links to) · **Layout:** App · **Users:** the financial clerk (loads the accountant's month), the owner · **Permission to open:** owner or `invoice:create`; without it the screen is not offered and the page shows `ForbiddenState` · **Company kinds:** farm and grain merchant · Desktop first, works at 320 px, dark
 
-Rules: `docs/product/features/invoice-import.md` (AC-1 to AC-34), `docs/adr/0018-invoice-import.md` (Decisions 2 policy, 3, 5, 6, 7, 9, 11, 12, "API sketch", Amendment 1 M1 M3 M8 L5 L6, Amendment 2 M2 M3 M9, Errata 1 and 3). Where the spec and a later ADR amendment disagree, this spec follows the amendment and says so. **The API is a sketch:** the frontend mocks it with MSW and section 13 lists what it does not say yet. Patterns: `design-system.md` 6.4, 6.5, 6.6, 6.8, 6.9, 6.13, 6.17, 6.18, 6.20, 7.1, 7.5, 7.6, 7.11, 9; `screens/finance/document-attachments.md` (`build/design-attachments`: signature wording, upload states, retry, short windows); `screens/fiscal/invoice-attach-form.md` (typed fields); `screens/party/partner-form.md` (the partner form).
+Rules: `docs/product/features/invoice-import.md` (AC-1 to AC-39; `build/po-invoice-import` @ 6c34482c), `docs/adr/0018-invoice-import.md` (Decisions 2 policy, 3, 5, 6, 7, 9, 11, 12, "API sketch", Amendment 1 M1 M3 M8 L5 L6, Amendment 2 M2 M3 M9, Errata 1 and 3). Where the spec and a later ADR amendment disagree, this spec follows the amendment and says so. **The API is a sketch:** the frontend mocks it with MSW and section 13 lists what it does not say yet. Patterns: `design-system.md` 6.4, 6.5, 6.6, 6.8, 6.9, 6.13, 6.17, 6.18, 6.20, 7.1, 7.5, 7.6, 7.11, 9; `screens/finance/document-attachments.md` (`build/design-attachments`: signature wording, upload states, retry, short windows); `screens/fiscal/invoice-attach-form.md` (typed fields); `screens/party/partner-form.md` (the partner form).
 
 **Part B of this document (sections 10 to 12) is the note-detail delta** on `invoices.md` and `invoice.md` (slice S7).
 
@@ -110,7 +110,7 @@ Desktop (≥ 1024 px), review with a mix of results:
 | | nf-4822.xml        | 4822 · sér.1 | Comércio de Peças    | 15/10/2026 |  1.250,00 | [Nova]  | |
 | |                    |              | Novo · [Cadastrar parceiro]     |         |           | |
 | | nf-4830.xml        | 4830 · sér.1 | Transp. Xavier       | 16/10/2026 |  3.400,00 | [Precisa de você] | |
-| |  (!) A assinatura digital desta nota não confere.                                        | |
+| |  (!) Não reconhecemos o certificado que assinou esta nota.                                | |
 | |      [ ] Manter esta nota marcada como "Assinatura não verificada"     [Não importar]    | |
 | | danfe-77.pdf       | —            | —                    | —          | —       | [Precisa de você] | |
 | |  PDF: confira os dados.                                [Conferir os dados] [Não importar] | |
@@ -154,14 +154,14 @@ A word and an icon always; the colour is the second signal. Where the ADR gives 
 | Reading | `expanding`, or awaiting analysis | `Spinner` "Lendo…" | zip: "Abrindo o .zip…" | — | — |
 | New note | `analysed`, no code | `success` "Nova" | — | "Não importar" | `import` |
 | Own note issued elsewhere | `company_role = issuer` | `success` "Nova" + mark "Emitida por esta empresa" | — | "Não importar" | `import` |
-| Key only on a finance attachment | `analysed`, `attached_to[]` | `success` "Nova" | "Já é anexo da conta {descrição}" (link); without permission "Já é anexo de uma conta" (Amendment 1 M3). It stays one record (AC-19, AC-33) | "Não importar" | `import` |
+| Key only on a finance attachment | `analysed`, `attached_to[]` | `success` "Nova" | "Já é anexo da conta {descrição}" (link); several: "Já é anexo de {n} contas" and the list, each a link; a member who may not see them: "Já é anexo de uma conta", with no description, count or link (AC-33, Amendment 1 M3). It stays one record (AC-19) | "Não importar" | `import` |
 | Same key earlier in the batch | `duplicate_in_batch` | `secondary` "Repetida no lote" | "Mesma nota de {arquivo}." | — | `skip` |
 | Live note with this key | `existing` not removed | `secondary` "Já importada" | "Ver a nota" (link, AC-4) | — | `skip` |
-| A note the system issued | `already_imported`, system issued | `secondary` "Já importada" | "Esta nota foi emitida pelo sistema." "Ver a nota" (Amendment 2 M3; Q-P2) | — | `skip` |
+| A note the system issued | `already_imported`, system issued | `secondary` "Já cadastrada" | "Esta nota foi emitida pelo sistema." "Ver a nota" (AC-37: it was never imported) | — | `skip` |
 | Removed note | `existing.removed` | `warning` "Precisa de você" | "Esta nota foi removida." | checkbox "Restaurar a nota removida" (5.4) · "Não importar" | `import` + `restore: true` when checked |
 | Stronger XML for a weaker record | `upgrade_available` | `warning` "Precisa de você" | "Este XML confirma a nota já cadastrada." "Ver a nota" | checkbox "Usar este XML na nota" (5.4) · "Não importar" | `import` + `upgrade: true` when checked |
 | Different XML for the same key | `conflicting_content` | `destructive` "Recusado" | "Conteúdo diferente da nota já cadastrada." "Ver a nota" | — | `skip` |
-| Signature does not verify | `signature_not_verified` (`invalid`, `absent`, `valid_unchained`) | `warning` "Precisa de você" | "A assinatura digital desta nota não confere." | checkbox of 5.5 · "Não importar" | `import` + `keep_unverified_signature: true` when checked |
+| Signature does not verify | `signature_not_verified` (`invalid`, `absent`, `valid_unchained`) | `warning` "Precisa de você" | the verdict's text, 5.5 (AC-35) | checkbox of 5.5 · "Não importar" | `import` + `keep_unverified_signature: true` when checked |
 | PDF to check | `pdf_pending` | `warning` "Precisa de você" | "PDF: confira os dados." | "Conferir os dados" (5.3) · "Não importar" | `import` only after the fields are saved |
 | PDF checked | `source = pdf_typed`, fields saved | `success` "Nova" + mark "Sem XML" | "Dados digitados." | "Editar os dados" · "Não importar" | `import` |
 | PDF of an XML in this batch | key equal to an XML row | `secondary` "Vai com o XML" | "PDF da nota de {arquivo}." One note, two files (Decision 5) | — | see Q-A5 |
@@ -258,7 +258,7 @@ A `ghost` button named "Não importar {arquivo}". It marks the row and turns int
 
 | Case | Checkbox | Help under it |
 |---|---|---|
-| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha." |
+| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha, sem o vínculo." (AC-36) |
 | Stronger XML (Amendment 1 M8) | "Usar este XML na nota" | "Os dados passam a vir do XML e não mudam mais. O arquivo antigo fica guardado." |
 
 Both start unchecked. Unchecked means "not imported", so the button's count only rises when a person checks it.
@@ -271,9 +271,21 @@ Every XML row states both facts, in the Parceiro cell (below the name) on deskto
 |---|---|---|
 | `valid` | "Assinatura verificada" | `ShieldCheck`, muted |
 | `valid_legacy_chain` | "Assinatura verificada (cadeia ICP-Brasil antiga)" | `ShieldCheck`, muted |
-| `invalid`, `absent`, `valid_unchained` | "A assinatura digital desta nota não confere." | `warning`, decision line |
+| `invalid`, `absent`, `valid_unchained` | one text per verdict, in the table below (AC-35) | `warning`, decision line |
 | protocol shown by the API (status 100, key and digest match) | "Protocolo informado no arquivo (não consultado na SEFAZ)" | muted; never "autorizada" (Amendment 1 M1) |
 | otherwise | "Sem protocolo no arquivo" | muted |
+
+| `signature_problem` or verdict | Text in the row (AC-35) |
+|---|---|
+| `digest_mismatch`, `bad_signature`, `reference_mismatch`, `malformed` | "A assinatura digital desta nota não confere. O arquivo pode ter sido alterado depois de assinado." |
+| `signer_not_issuer` | "Esta nota foi assinada por um certificado que não é do emitente." |
+| `certificate_not_valid_at_issue` | "O certificado que assinou esta nota não era válido na data de emissão." |
+| `absent` | "Este XML não tem assinatura digital." |
+| `untrusted_chain`, `valid_unchained` | "Não reconhecemos o certificado que assinou esta nota." |
+| `unsupported_algorithm` | "Esta nota usa um tipo de assinatura que o sistema não consegue conferir." |
+| any other code | "Não foi possível verificar a assinatura digital desta nota." |
+
+The behaviour is the same in every case.
 
 **Confirmation:** a `Checkbox` per file, because the ADR requires a per-file decision and there is **no "confirm all"**: "Manter esta nota marcada como "Assinatura não verificada"". Help: "Só importe se você conhece quem enviou o arquivo." Unchecked is the default and is not imported. The final dialog lists the checked ones (section 7).
 
@@ -402,10 +414,11 @@ Sections appear only when non-empty. The batch closes on confirm (`invoice_impor
 | API | Badge | Line |
 |---|---|---|
 | `imported` | `success` "Importada" | "Ver a nota"; marks "Sem XML" or "Assinatura não verificada" when they apply; the suggestion of 8.2 |
-| `imported`, key was an attachment (`already_attached`, `attached_to`) | `success` "Importada" | "Importada; já era anexo da conta {descrição}" (link), per user decision 2a; wording with the PO (Q-P1); generic without permission |
-| `restored` | `success` "Restaurada" | "Ver a nota" |
+| `imported`, key was an attachment (`already_attached`, `attached_to`) | `success` "Importada" | "Importada; já era anexo da conta {descrição}" (link); several: "Importada; já era anexo de {n} contas" and the list; a member who may not see them: "Importada; já era anexo de uma conta", with no description, count or link (AC-33) |
+| `restored` | `success` "Restaurada" | "Ver a nota"; "A nota voltou sem o vínculo." (AC-36). No suggestion is assumed: the member links it again |
 | `upgraded` | `success` "Confirmada pelo XML" | "Ver a nota" |
 | `already_imported` | `secondary` "Já importada" | "Ver a nota" |
+| `already_imported`, a note the system issued | `secondary` "Já cadastrada" | "Esta nota foi emitida pelo sistema." "Ver a nota" (AC-37) |
 | `refused` | `destructive` "Recusado" | the API's message, the same at confirm or analysis (the server re-checks) |
 | `skipped` | `outline` "Não importada" | — |
 
@@ -451,8 +464,9 @@ Card at 320 px:
 | Transportes Irmãos Xavier    |
 | 16/10/2026 · R$ 3.400,00     |
 | [Precisa de você]            |
-| A assinatura digital desta   |
-| nota não confere.            |
+| Não reconhecemos o           |
+| certificado que assinou esta |
+| nota.                        |
 | [ ] Manter esta nota marcada |
 |     como "Assinatura não     |
 |     verificada"              |
@@ -551,7 +565,7 @@ Linking moves no stock (AC-34) and changes no amount (AC-18); the alert does not
 
 ### 11.3 "Criar conta a pagar a partir das duplicatas" (AC-25)
 
-**Where:** a button in a new section **"Duplicatas"** after "A nota", plus the same item in "Mais ações". The name follows the kind: "Criar conta a receber a partir das duplicatas" on an own note (`kind = receivable`; wording inferred from AC-25, Q-P5).
+**Where:** a button in a new section **"Duplicatas"** after "A nota", plus the same item in "Mais ações". The name follows the kind: "Criar conta a receber a partir das duplicatas" on an own note (`kind = receivable`, AC-25).
 
 | State (Q-A7) | The section |
 |---|---|
@@ -561,7 +575,7 @@ Linking moves no stock (AC-34) and changes no amount (AC-18); the alert does not
 | Has duplicatas, no permission | the count and sum, no action |
 | A conta already exists | "Esta nota gerou a conta {descrição}" (link). No action |
 
-Permission: owner, or `title:create` and `invoice:read` (user decision 3a; the spec's AC-25 still says `invoice:create`, PO to update).
+Permission: owner, or `title:create` and `invoice:read` (user decision 3a, AC-25).
 
 ### 11.4 Dialog: the preview
 
@@ -616,7 +630,14 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 
 ### 11.5 Remove: retention (AC-22, user decision 1a)
 
-The text of `invoices.md` and `invoice.md` ("Esta ação não pode ser desfeita.") is now wrong for received notes. **New text (`simple`):** title "Remover a nota {número}?"; "Ela sai da lista e perde o vínculo. Os arquivos ficam guardados até o fim do prazo de 5 anos. Nesse prazo, importar a nota de novo a traz de volta." Buttons "Cancelar", "Remover". `invoice_retained` has no screen: there is no purge action here, as before. Wording with the PO (Q-P3).
+`simple` confirmation (AC-36), title "Remover a nota {número}?", buttons "Cancelar" and "Remover". {data} is the note's retention end, sent by the API (Q-A7).
+
+| The note | Text |
+|---|---|
+| Period still running | "Ela sai da lista e perde o vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem o vínculo." |
+| Period already over (an old note) | "Ela sai da lista e perde o vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita." |
+
+A restored note comes back with no link. There is no purge action on these screens, so `invoice_retained` ("Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas.") is not expected here; if it comes, it is an `Alert` with the API's message. The words "prazo legal" are not used (U-1).
 
 ## 12. Part B states
 
@@ -639,13 +660,8 @@ Used: all routes of the ADR's "API sketch". The sketch wins over any name here. 
 
 **For the PO (do not block; designed with the ADR's words until answered):**
 
-- **Q-P1. AC-33 wording.** The spec says "Já cadastrada como anexo da conta X"; user decision 2a says "Importada; já era anexo da conta X" and leaves the final text to the PO. Used: the latter after confirm, "Já é anexo da conta {descrição}" before.
-- **Q-P2. "Esta nota foi emitida pelo sistema."** Amendment 2 M3: the PO confirms the text.
-- **Q-P3. Removal text** (11.5): new wording under retention, replacing a sentence that is no longer true. Also, AC-16's "deleted for good" is replaced by AC-22 and AC-3's "unless the member confirms keeping it as a third party's" by AC-23; the spec text still carries both. This screen refuses a third party's note with no confirmation.
-- **Q-P4. Signature wording.** "A assinatura digital desta nota não confere." is shown also for `absent` and for `valid_unchained` / an untrusted chain, where nothing was shown to be wrong. A clerk may read it as tampering. Should those two have a softer sentence? Used: the spec's one sentence for all.
-- **Q-P5. Name of the action on an own note.** "Criar conta a receber a partir das duplicatas" is inferred; AC-25 names only the payable.
-
-- **Q-P6. "Remova a nota e anexe de novo".** `invoice.md` (Como corrigir), `invoice-attach-form.md` and the API's `invoice_read_from_xml` message all tell the member to change a file this way. Under Amendment 2 M3 and AC-22, attaching a removed key restores the note with its old files, so the advice no longer changes the XML; only a verified XML upgrades it (Amendment 1 M8). Which instruction replaces it? Those texts are unchanged until answered.
+- **Q-P1 to Q-P6 are answered** (`build/po-invoice-import` @ 6c34482c: AC-33, AC-35 to AC-39) and are in the sections above.
+- **Still with the user, none blocks a slice:** U-1 (how the 5 years are counted) can change the {data} of 11.5, and the words "prazo legal" stay out until the accountant confirms; U-2 (a note removed after its period ended) would change the second text of 11.5; U-3 (replacing or adding a PDF on a kept note) has no path here (AC-38).
 
 **For the Architect or Forja (fiscal backend):**
 
@@ -655,11 +671,16 @@ Used: all routes of the ADR's "API sketch". The sketch wins over any name here. 
 - **Q-A4. Rows after a partner is created.** `partner` and `partner_draft` are written at analysis. After `POST /partners`, does `GET` re-evaluate them for every row with that document, and does that change `analysis_sha256` (a 409 on the next confirm)? It should not. Designed: refetch and expect the new partner; a 409 is handled, but it would be a needless stop.
 - **Q-A5. A PDF with a key already in the batch or the company.** The browser reads the key; `PATCH` requires number, issuer, date and total. What does a key-only PATCH do, and which `result_code` and item action do these rows have? Designed: row "Vai com o XML", no form.
 - **Q-A6. Row vocabulary.** The sketch's `counts` has no `upgrade_available` or `conflicting_content`, and the confirm item has no `upgrade`, though Amendment 1 M8 adds them. There is no named code for a PDF awaiting fields (`counts.pdf_pending` only), nor for `valid_legacy_chain` in the row's `signature` list. And is `invalid` on `file` an HTTP 422 with no row (then not in the CSV) or a stored row (`refused`)? Decision 3 and the sketch read differently. Designed: both are handled; the text of zip-level refusals is the API's `message`.
-- **Q-A7. What `GET /invoices` and `GET /invoices/{id}` add.** The note needs `source`, `signature`, `signature_kept_by` with a name, `signature_kept_at`, `protocol`, `company_role`, `link_suggestion`, and a duplicatas state (none, readable with count and sum, unreadable), plus the existing title. The list needs `source` and `signature` for the row marks. None is in the sketch.
+- **Q-A7. What `GET /invoices` and `GET /invoices/{id}` add.** The note needs `source`, `signature`, `signature_kept_by` with a name, `signature_kept_at`, `protocol`, `company_role`, `link_suggestion`, and a duplicatas state (none, readable with count and sum, unreadable), plus the existing title, and the retention end with whether it has passed (11.5). The list needs `source` and `signature` for the row marks, and the retention end for the Remover text. None is in the sketch.
 - **Q-A8. Partner draft from the note.** `title-draft` answers `partner_missing` with no draft, and the batch may be gone. Designed: "Cadastrar parceiro" opens the plain form with `retorno`, pre-filling only what the page has (`nome`, and the document must not go in the URL). Is a `partner_draft` on the note or on `title-draft` wanted?
 - **Q-A9. `fields` has no `kind`.** A typed no-key PDF is kind `other`; does a member who types a key get `nfe`? Inferred: yes, by the key.
+- **Q-A10. A hand attach that restores.** AC-38 has a message for it (`invoice-attach-form.md`), but `POST /invoices` as sketched says nothing. It needs a way to tell a restore from a new note, such as `restored: true` with the 201.
 
-**For the frontend:** `AccessKeyInput` must accept letters in `features/fiscal` as it does in the attachments (Amendment 2 M9). `invoice-attach-form.md` still says "44 números" and "Confira os números"; that form is not part of this wave's shared files.
+**For the frontend:** `AccessKeyInput` must accept letters in `features/fiscal` as it does in the attachments (Amendment 2 M9, AC-39).
+
+**For Forja:** the `invoice_read_from_xml` message in the backend (`usecases/invoice/update.rs`, `docs/invoices.md`) changes to the text of AC-38.
+
+**For the Maestro:** `system/inputs-documents-contacts.md` (7.11) and `system/patterns-form-steps.md` still describe the key as "44 digits". They were not in this delta's list; their wording should follow AC-39.
 
 ## 15. Acceptance criteria covered
 
@@ -668,7 +689,7 @@ Used: all routes of the ADR's "API sketch". The sketch wins over any name here. 
 | 1, 12, 30 | 3, 4, 6.2, 8 (per-file result, 100 files, zip, progress, CSV) |
 | 2, 5 | 4.2 (fields read, not editable; XML limits and refusals by the API) |
 | 3, 23 | 4.2 (refused, no third-party confirmation; own note marked) |
-| 4, 33, 19 | 4.2, 5.4, 8.1 (already imported, removed, attachment as one record, same file once) |
+| 4, 19 | 4.2, 5.4, 8.1 (already imported, removed, attachment as one record, same file once) |
 | 6, 28 | 5.6 |
 | 7, 27 | 5.7, 8.2, 11.2 |
 | 8, 24, 18, 34 | 1, 4, 7, 8, 10 (only the note; said on screen; "Sem operação" mark and filter) |
@@ -678,7 +699,11 @@ Used: all routes of the ADR's "API sketch". The sketch wins over any name here. 
 | 14, 16, 20 | no screen: backend, export, derived "Sem nota fiscal" |
 | 15, 31 | 2, 8.5; the chat's preview belongs to the assistant |
 | 17 | 11.2 (no suggestion, stays "Sem operação") |
-| 22 | 11.5 |
+| 22, 36 | 5.4, 8.1, 11.5 |
+| 33, 37 | 4.2, 8.1 |
+| 35 | 5.5 |
+| 38 | 4.2 (upgrade and refused content); `invoice.md`, `invoice-attach-form.md` |
+| 39 | 5.3; `invoice.md`, `invoice-attach-form.md` |
 | 25 | 11.3, 11.4 |
 | 32 | both kinds; the screen has no variation |
 
