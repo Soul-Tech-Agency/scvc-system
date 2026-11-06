@@ -3142,6 +3142,7 @@ mod withholdings {
 
     fn purchase_request(pg: &Pg, purchased_on: &str, priced: bool) -> RegisterPurchaseRequest {
         RegisterPurchaseRequest {
+            confirm_negative_balance: false,
             producer_id: pg.kit.producer,
             product_id: pg.kit.soybean.id,
             harvest_id: Some(pg.kit.harvest.id),
@@ -3954,6 +3955,7 @@ mod contract_numbers {
             brokerage: None,
             quality_items: None,
             barter_purchase_ids: None,
+            additional_buyer_ids: None,
         }
     }
 
@@ -4139,6 +4141,7 @@ mod contract_numbers {
                     brokerage: None,
                     quality_items: None,
                     barter_purchase_ids: None,
+                    additional_buyer_ids: None,
                 },
             )
             .await
@@ -4228,6 +4231,7 @@ mod contract_numbers {
             notes: None,
             closed_at: None,
             barter_purchase_ids: Vec::new(),
+            additional_buyer_ids: Vec::new(),
             version: 0,
             created_at: at(moment),
             deleted_at: None,
@@ -4352,6 +4356,7 @@ mod contract_numbers {
             brokerage: None,
             quality_items: None,
             barter_purchase_ids: None,
+            additional_buyer_ids: None,
         };
 
         let taken = usecase
@@ -4539,6 +4544,7 @@ mod quality_standards {
             quality_items: items,
             brokerage: None,
             barter_purchase_ids: None,
+            additional_buyer_ids: None,
         }
     }
 
@@ -4560,6 +4566,7 @@ mod quality_standards {
             quality_items: Some(items),
             brokerage: None,
             barter_purchase_ids: None,
+            additional_buyer_ids: None,
         }
     }
 
@@ -4980,6 +4987,7 @@ mod brokerages {
                     brokerage: Some(patch),
                     quality_items: None,
                     barter_purchase_ids: None,
+                    additional_buyer_ids: None,
                 },
             )
             .await
@@ -5027,6 +5035,7 @@ mod brokerages {
                     }),
                     quality_items: None,
                     barter_purchase_ids: None,
+                    additional_buyer_ids: None,
                 },
             )
             .await
@@ -5381,6 +5390,7 @@ mod brokerages {
                     }),
                     quality_items: None,
                     barter_purchase_ids: None,
+                    additional_buyer_ids: None,
                 },
             )
             .await
@@ -5433,6 +5443,7 @@ mod brokerages {
                     })),
                     quality_items: None,
                     barter_purchase_ids: None,
+                    additional_buyer_ids: None,
                 },
             )
             .await;
@@ -7150,6 +7161,7 @@ mod barter {
                         quality_items: None,
                         brokerage: None,
                         barter_purchase_ids: Some(Vec::new()),
+                        additional_buyer_ids: None,
                     },
                 ),
                 sales.handle(&owner, priced(&delivered, &barter.contract)),

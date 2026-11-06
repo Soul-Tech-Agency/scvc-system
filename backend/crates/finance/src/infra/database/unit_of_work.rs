@@ -727,7 +727,36 @@ async fn write_contract(
             expect_one(updated.rows_affected(), "contracts")?;
         }
     }
-    write_barter(conn, change.entity()).await
+    write_barter(conn, change.entity()).await?;
+    write_buyers(conn, change.entity()).await
+}
+
+async fn write_buyers(conn: &mut PgConnection, contract: &Contract) -> Result<(), RepositoryError> {
+    let ids = contract.additional_buyer_ids();
+    sqlx::query(
+        "DELETE FROM finance.contract_buyers
+         WHERE contract_id = $1 AND company_id = $2 AND partner_id <> ALL($3)",
+    )
+    .bind(contract.id())
+    .bind(contract.company_id())
+    .bind(ids)
+    .execute(&mut *conn)
+    .await?;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO finance.contract_buyers (contract_id, partner_id, company_id, added_at)
+         SELECT $1, id, $3, now() FROM unnest($2::uuid[]) AS id
+         ON CONFLICT (contract_id, partner_id) DO NOTHING",
+    )
+    .bind(contract.id())
+    .bind(ids)
+    .bind(contract.company_id())
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
 }
 
 async fn claim_suggested_number(

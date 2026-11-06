@@ -98,7 +98,7 @@ describe("operation mutations", () => {
     server.use(
       http.post("/purchases", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(201).json({ data: aPurchase({ stock_movement_id: null }) });
+        return response(201).json({ negative_balances: [], data: aPurchase({ stock_movement_id: null }) });
       }),
       http.patch("/purchases/{id}", async ({ request, response }) => {
         bodies.push(await request.json());

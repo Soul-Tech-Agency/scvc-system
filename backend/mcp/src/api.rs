@@ -7,7 +7,8 @@ use serde_json::Value;
 use uuid::Uuid;
 
 pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(30);
+pub const TIMEOUT: Duration = Duration::from_secs(30);
+pub const SEFAZ_TIMEOUT: Duration = Duration::from_secs(170);
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CompanyScope {
@@ -167,6 +168,16 @@ impl Api {
         self.send(identity, request).await
     }
 
+    pub async fn post(
+        &self,
+        identity: &Identity,
+        path: &str,
+        body: &Value,
+    ) -> Result<ApiResponse, ApiError> {
+        let request = self.client.post(format!("{}{path}", self.base)).json(body);
+        self.send(identity, request).await
+    }
+
     pub async fn write(
         &self,
         identity: &Identity,
@@ -174,10 +185,12 @@ impl Api {
         path: &str,
         body: &Value,
         confirmation: &str,
+        timeout: Duration,
     ) -> Result<ApiResponse, ApiError> {
         let mut request = self
             .client
             .request(method, format!("{}{path}", self.base))
+            .timeout(timeout)
             .header("assistant-confirmation", confirmation);
         if !body.is_null() {
             request = request.json(body);
@@ -284,6 +297,11 @@ impl ApiResponse {
         let detail = body.get("error").unwrap_or(&body);
         let text = |key: &str| detail.get(key)?.as_str().map(str::to_owned);
         (text("code"), text("message"))
+    }
+
+    pub fn error_field(&self, key: &str) -> Option<String> {
+        let body: Value = serde_json::from_slice(&self.body).unwrap_or_default();
+        body["error"][key].as_str().map(str::to_owned)
     }
 
     pub fn json(self) -> Result<Value, ToolFailure> {

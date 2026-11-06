@@ -42,7 +42,14 @@ fn apply_with(
     let operations = Arc::new(assistant_operations());
     router
         .layer(from_fn_with_state(
-            assistant_confirmation::ConfirmationGate::new(pool.clone(), operations.clone()),
+            assistant_confirmation::ConfirmationGate::new(
+                pool.clone(),
+                operations.clone(),
+                config
+                    .assistant
+                    .as_ref()
+                    .map_or("", |settings| settings.app_url.as_str()),
+            ),
             assistant_confirmation::gate,
         ))
         .layer(from_fn_with_state(

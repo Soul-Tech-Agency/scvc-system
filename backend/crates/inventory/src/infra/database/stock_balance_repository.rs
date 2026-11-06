@@ -14,7 +14,7 @@ use crate::enterprise::entities::stock_balance::{StockBalance, StockBalanceRecor
 macro_rules! filter_balances {
     () => {
         " FROM inventory.stock_balances b
-          JOIN inventory.products p ON p.id = b.product_id
+          JOIN inventory.products p ON p.id = b.product_id AND p.company_id = b.company_id
           WHERE b.company_id = $1
             AND ($2::uuid IS NULL OR b.product_id = $2)
             AND ($3::text = 'any' OR ($3 = 'none' AND b.owner_id IS NULL)
@@ -23,7 +23,8 @@ macro_rules! filter_balances {
                  OR ($5 = 'one' AND b.harvest_id = $6))
             AND ($7::text IS NULL OR p.category = $7)
             AND ($8::text IS NULL OR p.subcategory = $8)
-            AND ($9::boolean OR b.quantity > 0)"
+            AND ($9::boolean OR b.quantity <> 0)
+            AND (NOT $10::boolean OR b.quantity < 0)"
     };
 }
 
@@ -59,7 +60,7 @@ impl StockBalanceRepository for PgStockBalanceRepository {
             "SELECT b.company_id, b.product_id, b.owner_id, b.harvest_id, b.quantity, b.value",
             filter_balances!(),
             " ORDER BY p.name, b.product_id, b.owner_id NULLS FIRST, b.harvest_id NULLS FIRST
-              LIMIT $10 OFFSET $11"
+              LIMIT $11 OFFSET $12"
         ))
         .bind(company_id)
         .bind(filter.product_id)
@@ -70,6 +71,7 @@ impl StockBalanceRepository for PgStockBalanceRepository {
         .bind(filter.category.as_deref())
         .bind(filter.subcategory.as_deref())
         .bind(filter.include_zero)
+        .bind(filter.negative)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -99,6 +101,7 @@ impl StockBalanceRepository for PgStockBalanceRepository {
             .bind(filter.category.as_deref())
             .bind(filter.subcategory.as_deref())
             .bind(filter.include_zero)
+            .bind(filter.negative)
             .fetch_one(&self.pool)
             .await?;
 
@@ -133,7 +136,7 @@ mod tests {
     use crate::application::queries::balance::{BalanceKey, GrainBalanceSummary};
     use crate::application::repositories::traits::harvest_repository::HarvestRepository;
     use crate::application::repositories::traits::movement_repository::{
-        MovementRecords, MovementRepository,
+        MovementRecords, MovementRepository, NegativeBalance,
     };
     use crate::application::repositories::traits::product_repository::ProductRepository;
     use crate::application::repositories::traits::scope::{HarvestScope, OwnerScope};
@@ -150,7 +153,7 @@ mod tests {
     };
     use crate::infra::database::testing::{action, migrate};
 
-    fn records(saved: &[Movement]) -> MovementRecords {
+    fn records(saved: &[Movement], _: &[NegativeBalance]) -> MovementRecords {
         MovementRecords {
             actions: saved.iter().map(|movement| action(movement.id())).collect(),
             events: Vec::new(),
@@ -310,6 +313,60 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_negative_balance_shows_by_default_and_alone_with_the_negative_filter(pool: PgPool) {
+        migrate(&pool).await;
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let elsewhere = crate::application::usecases::fixtures::soybean(Uuid::now_v7());
+        let products = PgProductRepository::new(pool.clone());
+        for product in [&soybean, &elsewhere] {
+            products
+                .register(product, &action(product.id()))
+                .await
+                .unwrap();
+        }
+        let joao = Uuid::now_v7();
+        enter(&pool, &soybean, None, None, 1_000, 0).await;
+        for product in [&soybean, &elsewhere] {
+            sqlx::query(
+                "INSERT INTO inventory.stock_balances
+                   (company_id, product_id, owner_id, harvest_id, quantity, value)
+                 VALUES ($1, $2, $3, NULL, -700, 0)",
+            )
+            .bind(product.company_id())
+            .bind(product.id())
+            .bind(joao)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let repository = PgStockBalanceRepository::new(pool.clone());
+        let page = PageRequest::new(None, None).unwrap();
+
+        let default = repository
+            .list(company_id, &StockBalanceFilter::default(), &page)
+            .await
+            .unwrap();
+        let negative = repository
+            .list(
+                company_id,
+                &StockBalanceFilter {
+                    negative: true,
+                    ..StockBalanceFilter::default()
+                },
+                &page,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(default.total, 2);
+        assert_eq!(negative.total, 1);
+        assert_eq!(negative.items[0].quantity(), -700);
+        assert_eq!(negative.items[0].company_id(), company_id);
+        assert_eq!(negative.items[0].owner_id(), Some(joao));
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_public_queries_answer_for_the_company_only(pool: PgPool) {
         migrate(&pool).await;
         let company_id = Uuid::now_v7();
@@ -368,7 +425,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn finds_the_grain_balances_above_zero_of_the_company_per_harvest(pool: PgPool) {
+    async fn finds_the_grain_balances_not_zero_of_the_company_per_harvest(pool: PgPool) {
         migrate(&pool).await;
         let company_id = Uuid::now_v7();
         let products = PgProductRepository::new(pool.clone());
@@ -413,6 +470,19 @@ mod tests {
         .await
         .unwrap();
 
+        let ana = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO inventory.stock_balances
+               (company_id, product_id, owner_id, harvest_id, quantity, value)
+             VALUES ($1, $2, $3, $4, -5000, 0)",
+        )
+        .bind(company_id)
+        .bind(soybean.id())
+        .bind(ana)
+        .bind(current.id())
+        .execute(&pool)
+        .await
+        .unwrap();
         let in_current = find_grain_balances(&pool, company_id, Some(current.id()))
             .await
             .unwrap();
@@ -420,12 +490,20 @@ mod tests {
 
         assert_eq!(
             in_current,
-            vec![GrainBalanceSummary {
-                product_id: soybean.id(),
-                owner_id: Some(marco),
-                harvest_id: Some(current.id()),
-                quantity: 120_000,
-            }]
+            vec![
+                GrainBalanceSummary {
+                    product_id: soybean.id(),
+                    owner_id: Some(marco),
+                    harvest_id: Some(current.id()),
+                    quantity: 120_000,
+                },
+                GrainBalanceSummary {
+                    product_id: soybean.id(),
+                    owner_id: Some(ana),
+                    harvest_id: Some(current.id()),
+                    quantity: -5_000,
+                },
+            ]
         );
         let mut found: Vec<(Option<Uuid>, Option<Uuid>, i64)> = all
             .iter()
@@ -436,6 +514,7 @@ mod tests {
             (Some(marco), Some(current.id()), 120_000),
             (Some(joao), Some(previous.id()), 30_000),
             (Some(joao), None, 6_000),
+            (Some(ana), Some(current.id()), -5_000),
         ];
         expected.sort();
         assert_eq!(found, expected);

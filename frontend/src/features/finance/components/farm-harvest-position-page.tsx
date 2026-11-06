@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatTime } from "@/lib/formatters";
+import { useDefaultHarvest } from "@/lib/harvest-filter";
 import { harvestListQueryOptions } from "@/lib/records/harvests";
 import { formatHundredths, gramsToSacaHundredths } from "@/lib/units";
 import { useQuery } from "@tanstack/react-query";
@@ -168,6 +169,7 @@ function FarmPosition() {
   const canCreateContract = useCan("contract:create");
   const [harvestId, setHarvestId] = useQueryState("safra", parseAsString);
   const [announce, setAnnounce] = useState(false);
+  const platform = useDefaultHarvest();
   const harvests = useQuery({ ...harvestListQueryOptions({ per_page: 100 }), enabled: canReadHarvests });
   const production = useFarmProduction(harvestId, canReadProduction);
   const contracts = useFarmSaleContracts(harvestId, canReadContracts);
@@ -294,6 +296,7 @@ function FarmPosition() {
             variant="filter"
             label="Safra"
             required
+            pickDefault={platform.pick}
             value={harvestId}
             onChange={(next) => {
               setAnnounce(true);

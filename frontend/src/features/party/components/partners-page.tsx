@@ -62,6 +62,21 @@ const TYPE_OPTIONS = PARTNER_TYPES.map((type) => ({
 const NAME_LINK =
   "rounded-sm font-medium underline decoration-muted-foreground underline-offset-4 hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
+function PartnerPhone({ partner, className }: { partner: Partner; className?: string }) {
+  const others = partner.phones.length - 1;
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <Phone value={partner.phone} className={className} />
+      {others > 0 ? (
+        <Badge variant="outline">
+          <span aria-hidden="true">{`+${others}`}</span>
+          <span className="sr-only">{`e mais ${others === 1 ? "1 telefone" : `${others} telefones`}`}</span>
+        </Badge>
+      ) : null}
+    </span>
+  );
+}
+
 function PartnerName({ partner }: { partner: Partner }) {
   return (
     <Link href={partnerPath(partner.id)} className={NAME_LINK}>
@@ -190,7 +205,7 @@ function PartnersList() {
     helper.display({
       id: "phone",
       header: "Telefone",
-      cell: (info) => <Phone value={info.row.original.phone} />,
+      cell: (info) => <PartnerPhone partner={info.row.original} />,
     }),
     helper.display({
       id: "types",
@@ -259,7 +274,7 @@ function PartnersList() {
               value={filters.busca}
               onSearch={(busca) => setFilters({ busca: busca || null })}
               label="Buscar parceiros"
-              placeholder="Buscar por nome ou documento"
+              placeholder="Buscar por nome, documento ou telefone"
             />
           }
           values={{ tipo: filters.tipo }}
@@ -299,7 +314,7 @@ function PartnersList() {
             <div className="flex min-w-0 flex-col gap-1">
               <PartnerName partner={partner} />
               <Document value={partner.document} className="text-sm text-muted-foreground" />
-              <Phone value={partner.phone} className="text-sm text-muted-foreground" />
+              <PartnerPhone partner={partner} className="text-sm text-muted-foreground" />
               <PartnerTypes partner={partner} />
             </div>
             <PartnerActions

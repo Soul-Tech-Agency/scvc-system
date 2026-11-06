@@ -508,10 +508,32 @@ pub fn success_in(value: &Value, company: Option<&Company>) -> CallToolResult {
     if text.len() > MAX_RESPONSE_BYTES {
         return CallToolResult::error(vec![ContentBlock::text(TOO_LARGE)]);
     }
-    CallToolResult::success(vec![
-        ContentBlock::text(company_header(&company.name)),
-        ContentBlock::text(text),
-    ])
+    let mut blocks = Vec::with_capacity(3);
+    if let Some(previewed) = previewed_text(value) {
+        blocks.push(ContentBlock::text(previewed));
+    }
+    blocks.push(ContentBlock::text(company_header(&company.name)));
+    blocks.push(ContentBlock::text(text));
+    CallToolResult::success(blocks)
+}
+
+fn previewed_text(value: &Value) -> Option<String> {
+    let items = value.get("previewed")?.as_array()?;
+    let text = items
+        .iter()
+        .map(|lines| {
+            lines
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .filter(|lines| !lines.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    (!text.is_empty()).then_some(text)
 }
 
 impl Assistant {

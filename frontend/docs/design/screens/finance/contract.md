@@ -53,6 +53,7 @@ Desktop, a sale contract a fixar, open, with one link:
 | O contrato                                                                   |
 |   Número         004/2026                              [ Mudar o número ]    |
 |   Comprador      Empresa B                                                   |
+|   Outros compradores (when there are any: see contract-buyers.md)            |
 |   Produto        Soja                                                        |
 |   Safra          Soja 2025/26                                                |
 |   Quantidade     10.000,00 sc  (600.000 kg)                                  |

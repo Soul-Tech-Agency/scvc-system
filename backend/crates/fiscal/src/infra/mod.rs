@@ -1,3 +1,4 @@
+pub mod assistant;
 pub mod database;
 pub mod events;
 pub mod gateways;
@@ -6,6 +7,7 @@ pub mod jobs;
 
 use std::sync::Arc;
 
+use crate::application::gateways::nfe_gateway::NfeGateway;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -27,7 +29,7 @@ pub struct FiscalPorts {
 
 #[derive(Clone)]
 pub struct FiscalGateways {
-    nfe: Arc<FiscalCrateGateway>,
+    nfe: Arc<dyn NfeGateway>,
     cipher: Arc<AesCertificateCipher>,
 }
 
@@ -37,6 +39,14 @@ impl FiscalGateways {
             nfe: Arc::new(FiscalCrateGateway::new()?),
             cipher: Arc::new(AesCertificateCipher::new(certificate_key)),
         })
+    }
+
+    #[cfg(feature = "testing")]
+    pub fn with_engines(nfe: Arc<dyn NfeGateway>, certificate_key: [u8; 32]) -> Self {
+        Self {
+            nfe,
+            cipher: Arc::new(AesCertificateCipher::new(certificate_key)),
+        }
     }
 
     fn engines(&self) -> Engines {

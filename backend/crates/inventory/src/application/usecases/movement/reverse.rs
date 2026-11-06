@@ -10,7 +10,7 @@ use super::{movement_action, movement_labels, movement_registered, registered};
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository,
+    MovementRecords, MovementRepository, NegativeBalance,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::{Labels, rule};
@@ -24,6 +24,9 @@ pub struct ReverseMovementRequest {
 pub struct ReverseMovementResponse {
     pub data: Movement,
     pub labels: Labels,
+    pub negative_balances: Vec<NegativeBalance>,
+    /// Same rule as `RegisterMovementResponse::shows_balances`.
+    pub shows_balances: bool,
 }
 
 pub struct ReverseMovementUseCase {
@@ -103,10 +106,10 @@ impl ReverseMovementUseCase {
             .collect::<Option<Vec<_>>>()
             .ok_or(UseCaseError::NotFound("product"))?;
 
-        let records = |saved: &[Movement]| MovementRecords {
+        let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
             actions: saved
                 .iter()
-                .map(|reversal| movement_action(actor, "reverse", reversal))
+                .map(|reversal| movement_action(actor, "reverse", reversal, negatives))
                 .collect(),
             events: saved
                 .iter()
@@ -117,7 +120,7 @@ impl ReverseMovementUseCase {
                 })
                 .collect(),
         };
-        let saved = registered(
+        let (saved, negative_balances) = registered(
             self.movement_repository
                 .register(&reversals, None, &records)
                 .await?,
@@ -140,6 +143,8 @@ impl ReverseMovementUseCase {
         Ok(ReverseMovementResponse {
             data: movement,
             labels,
+            negative_balances,
+            shows_balances: actor.has("stock_balance:read"),
         })
     }
 }

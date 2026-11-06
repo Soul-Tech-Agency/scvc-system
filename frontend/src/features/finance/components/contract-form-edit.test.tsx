@@ -310,6 +310,7 @@ describe("contract changes", () => {
     quality_items: null,
     qualityTouched: false,
     barter_ids: null,
+    additional_buyer_ids: null,
   };
 
   it("computes the update body against the contract", () => {
@@ -325,6 +326,22 @@ describe("contract changes", () => {
     expect(contractChanges(contract, values, locksOf({ delivered: 1, fixed: 0, covered: 0 }))).toEqual({
       payment_term_days: null,
     });
+  });
+
+  it("sends the additional buyers only when the set changed, and [] to clear it", () => {
+    const withBuyer = aContract({
+      payment_modality: "term",
+      buyers: [
+        { partner_id: PRODUCER_ID, name: "A", document: null, principal: true },
+        { partner_id: "b2", name: "B", document: null, principal: false },
+      ],
+    });
+    const locks = locksOf(withBuyer);
+    const base = { ...values, harvest_id: withBuyer.harvest_id, pricing: "fixed" as const, price_per_sack: withBuyer.price_per_sack, payment_modality: "term" as const };
+    expect(contractChanges(withBuyer, { ...base, additional_buyer_ids: ["b2"] }, locks).additional_buyer_ids).toBeUndefined();
+    expect(contractChanges(withBuyer, { ...base, additional_buyer_ids: ["b3", "b2"] }, locks).additional_buyer_ids).toEqual(["b3", "b2"]);
+    expect(contractChanges(withBuyer, { ...base, additional_buyer_ids: [] }, locks).additional_buyer_ids).toEqual([]);
+    expect(contractChanges(withBuyer, { ...base, additional_buyer_ids: null }, locks).additional_buyer_ids).toBeUndefined();
   });
 
   it("sends the brokerage's changes only", () => {

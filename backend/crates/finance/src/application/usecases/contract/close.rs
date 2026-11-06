@@ -3,7 +3,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::figures::{ContractView, owe, view};
-use super::{contract_json, label_ids};
+use super::{contract_json, detail_label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 
@@ -70,7 +70,7 @@ impl CloseContractUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&data)),
+            detail_label_ids(actor, &data),
         )
         .await?;
         Ok(CloseContractResponse { data, labels })

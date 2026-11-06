@@ -18,6 +18,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { Button } from "@/components/ui/button";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import type { Movement, MovementListParams } from "@/lib/records/movements";
@@ -101,7 +102,7 @@ function MovementsList() {
   const canCreate = useCan("movement:create");
   const filtersRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
-  const { filters, setFilters, clearFilters, activeKeys } = useListFilters(movementFilters);
+  const { filters, setFilters, clearFilters, activeKeys: rawKeys } = useListFilters(movementFilters);
   const fromRecord = Boolean(filters.origem && filters.origem_id);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
   const period = usePeriodParams({
@@ -109,13 +110,16 @@ function MovementsList() {
     allowAll: fromRecord,
   });
   const [today] = useState(() => todayInBrasilia());
+  const harvestFilter = useHarvestFilter(filters.safra, { skip: fromRecord });
+  const harvestId = harvestFilter.harvestId;
+  const activeKeys = harvestFilter.activeKeys(rawKeys);
   const params: MovementListParams = {
     ...pagination.apiParams,
     ...period.apiParams(today),
     ...(filters.tipo ? { kind: filters.tipo } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
     ...ownerApiParams(filters.dono),
-    ...harvestApiParams(filters.safra),
+    ...harvestApiParams(harvestId),
     ...(filters.usada_na_safra ? { used_in_harvest_id: filters.usada_na_safra } : {}),
     ...(fromRecord && filters.origem && filters.origem_id
       ? { origin: filters.origem, origin_id: filters.origem_id }
@@ -123,7 +127,7 @@ function MovementsList() {
   };
   const movements = useMovements(params);
   const ownerName = useOwnerName(filters.dono);
-  const harvestName = useHarvestName(filters.safra);
+  const harvestName = useHarvestName(harvestId);
   const usedHarvestName = useHarvestName(filters.usada_na_safra);
 
   if (isForbidden(movements.error)) return <ForbiddenState />;
@@ -137,7 +141,7 @@ function MovementsList() {
     (periodChanged ? 1 : 0);
 
   const clearAll = () => {
-    clearFilters();
+    clearWithHarvest(harvestFilter, clearFilters, setFilters);
     void setPeriodKeys(null);
   };
 
@@ -281,7 +285,10 @@ function MovementsList() {
                 <OwnerFilter value={draft.dono} onChange={(dono) => change({ dono })} />
               </FilterField>
               <FilterField kind="select">
-                <HarvestFilter value={draft.safra} onChange={(safra) => change({ safra })} />
+                <HarvestFilter
+                  value={harvestFilter.shown(draft.safra)}
+                  onChange={(safra) => change({ safra: harvestFilter.toParam(safra) })}
+                />
               </FilterField>
               <FilterField kind="select">
                 <HarvestFilter
@@ -293,13 +300,15 @@ function MovementsList() {
               </FilterField>
             </>
           )}
-          moreActiveCount={[filters.dono, filters.safra, filters.usada_na_safra].filter(Boolean).length}
+          moreActiveCount={[filters.dono, harvestId, filters.usada_na_safra].filter(Boolean).length}
           chips={[
             ...(fromRecord && filters.origem
               ? [{ key: "origem", label: `Origem: ${ORIGIN_LABELS[filters.origem]}`, onRemove: removeOrigin }]
               : []),
             ...stockChip("dono", "Dono", filters.dono && ownerName, setFilters, { dono: null }),
-            ...stockChip("safra", "Safra", filters.safra && harvestName, setFilters, { safra: null }),
+            ...(harvestId && harvestName
+              ? [{ key: "safra", label: "Safra", value: harvestName, onRemove: () => setFilters({ safra: harvestFilter.clearedParam }) }]
+              : []),
             ...stockChip("usada_na_safra", "Usado na safra", filters.usada_na_safra && usedHarvestName, setFilters, {
               usada_na_safra: null,
             }),

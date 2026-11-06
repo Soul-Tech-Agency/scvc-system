@@ -1,3 +1,4 @@
+use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -12,8 +13,11 @@ const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
 const COMPANY_REMOVE: &str = "party_company_remove";
 const ASSISTANT_UPDATE: &str = "party_company_update_assistant";
 const CONNECTION_REMOVE: &str = "auth_assistant_connection_remove";
+pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
+pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
+pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 
-pub const ENRICHED: [&str; 11] = [
+pub const ENRICHED: [&str; 14] = [
     SETTLEMENT_REGISTER,
     SETTLEMENT_REMOVE,
     ACCOUNT_TRANSFER,
@@ -25,6 +29,16 @@ pub const ENRICHED: [&str; 11] = [
     "fiscal_profile_set_environment",
     ASSISTANT_UPDATE,
     CONNECTION_REMOVE,
+    INVOICE_ISSUE,
+    INVOICE_RETRY,
+    INVOICE_CANCEL,
+];
+
+/// Read by an enricher only, never a tool: a `full_read` that is a `POST`.
+#[cfg(test)]
+pub const PREVIEW_ONLY: [&str; 2] = [
+    "fiscal_invoice_issue_preview",
+    "fiscal_invoice_retry_preview",
 ];
 
 const BATCHED: [&str; 2] = [SETTLEMENT_REGISTER, SETTLEMENT_REMOVE];
@@ -37,6 +51,18 @@ const ENDS_THIS: &str =
     "Encerra esta conexão; o assistente para de funcionar até você conectar de novo";
 const COMPANY_GONE: &str =
     "A empresa sai do sistema para todos os membros e não há como restaurá-la pelo sistema";
+
+const PRODUCTION: &str = "Ambiente: produção. A nota tem valor fiscal.";
+const HOMOLOGATION: &str = "Ambiente de homologação: a nota é de teste e não tem valor fiscal.";
+const PRODUCTION_CONFIRMS: &str = "Em produção, a nota só é emitida com a sua confirmação.";
+const ISSUE_SENDS: &str = "Ao confirmar, a nota é enviada à SEFAZ.";
+const RETRY_SENDS: &str = "Ao confirmar, a nota é reenviada à SEFAZ.";
+const CANCEL_SENDS: &str = "O cancelamento é enviado à SEFAZ e não pode ser desfeito.";
+const ENVIRONMENT_UNKNOWN: &str = "Não foi possível confirmar o ambiente da nota. Faça pela tela.";
+const NO_PRODUCTION: &str =
+    "O ambiente de produção só pode ser ativado na tela Perfil fiscal, pelo próprio usuário.";
+const SET_ENVIRONMENT: &str = "fiscal_profile_set_environment";
+const NOT_AUTHORIZED: &str = "Só uma nota autorizada pela SEFAZ pode ser cancelada.";
 
 pub fn has(operation_id: &str) -> bool {
     ENRICHED.contains(&operation_id)
@@ -60,6 +86,240 @@ pub fn removes(operation_id: &str, body: &Value) -> bool {
     }
 }
 
+pub const PHONE_LABELS_KEPT: &str = "Os rótulos dos telefones que continuam na lista são mantidos.";
+
+pub fn body_note(operation_id: &str, body: &Value) -> Option<&'static str> {
+    (operation_id == "party_partner_update" && body.get("phones").is_some_and(Value::is_array))
+        .then_some(PHONE_LABELS_KEPT)
+}
+
+/// A refusal decided by the body alone, before anything is read.
+pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
+    (operation_id == SET_ENVIRONMENT && body["environment"] != "homologation")
+        .then_some(NO_PRODUCTION)
+}
+
+/// Whether the generic preview reads the record the write starts from. An
+/// issue creates a note, so the list of notes at its parent path is no record.
+pub fn reads_before(operation_id: &str) -> bool {
+    operation_id != INVOICE_ISSUE
+}
+
+/// Whether the generic line of a soft removal is shown: a canceled note stays
+/// on the screens, so its cancel never shows it.
+pub fn shows_soft_removal(operation_id: &str) -> bool {
+    operation_id != INVOICE_CANCEL
+}
+
+pub fn hint(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "fiscal_profile_incomplete" => {
+            "O perfil fiscal da empresa ou o certificado A1 precisa ser completado na tela Perfil fiscal. O certificado nunca passa pelo assistente."
+        }
+        "sale_not_priced" => "Informe o preço da venda e peça a prévia de novo.",
+        "sale_already_invoiced" => {
+            "Esta venda já tem nota. Consulte as notas da venda antes de tentar de novo."
+        }
+        "recipient_incomplete" => {
+            "Complete o cadastro do cliente (a mensagem acima diz o que falta) e peça a prévia de novo. O assistente pode ajudar a alterar o cadastro, com prévia."
+        }
+        "product_without_ncm" => {
+            "Informe o NCM do produto na tributação do produto e peça a prévia de novo."
+        }
+        "tax_rule_missing" => {
+            "Cadastre a regra fiscal para este tipo de cliente e destino e peça a prévia de novo."
+        }
+        "nfe_data_pending" => {
+            "Os dados fiscais ainda dependem do contador. Por enquanto a nota não pode ser emitida; não há o que fazer pelo assistente."
+        }
+        _ => return None,
+    })
+}
+
+pub fn environment_line(environment: &Value) -> Option<&'static str> {
+    match environment.as_str() {
+        Some("production") => Some(PRODUCTION),
+        Some("homologation") => Some(HOMOLOGATION),
+        _ => None,
+    }
+}
+
+fn environment_unknown() -> Enriched {
+    Enriched {
+        lines: vec![ENVIRONMENT_UNKNOWN.to_owned()],
+        blocked: Some(json!({
+            "code": "environment_unknown",
+            "message": ENVIRONMENT_UNKNOWN,
+            "hint": null,
+        })),
+        ..Enriched::default()
+    }
+}
+
+pub fn date(value: &Value) -> String {
+    let text = text(value);
+    match text.get(..10).map(|day| day.split('-').collect::<Vec<_>>()) {
+        Some(parts) if parts.len() == 3 => format!("{}/{}/{}", parts[2], parts[1], parts[0]),
+        _ => text.to_owned(),
+    }
+}
+
+fn grouped(whole: u64) -> String {
+    let whole = whole.to_string();
+    let mut grouped = String::new();
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && (whole.len() - index).is_multiple_of(3) {
+            grouped.push('.');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+pub fn kilograms(grams: i64) -> String {
+    let sign = if grams < 0 { "-" } else { "" };
+    let grams = grams.unsigned_abs();
+    let rest = grams % 1000;
+    if rest == 0 {
+        format!("{sign}{} kg", grouped(grams / 1000))
+    } else {
+        let fraction = format!("{rest:03}");
+        format!(
+            "{sign}{},{} kg",
+            grouped(grams / 1000),
+            fraction.trim_end_matches('0')
+        )
+    }
+}
+
+fn freight_line(transport: &Value) -> String {
+    let carrier = transport["carrier"]["name"].as_str();
+    let terms = match transport["mode"].as_str() {
+        Some("by_issuer") => "por conta do emitente (CIF)",
+        Some("by_recipient") => "por conta do destinatário (FOB)",
+        _ => return "Sem frete".to_owned(),
+    };
+    match carrier {
+        Some(carrier) => format!("Frete {terms}, transportadora {carrier}"),
+        None => format!("Frete {terms}"),
+    }
+}
+
+/// The note's preview lines and the index of its total among them.
+pub fn note_lines(operation_id: &str, data: &Value) -> Option<(Vec<String>, usize)> {
+    let document = &data["document"];
+    let environment = environment_line(&data["environment"])?;
+    let mut lines = vec![if operation_id == INVOICE_RETRY {
+        format!(
+            "Reenviar a nota {}-{} rejeitada, para {} ({})",
+            data["series"],
+            data["expected_number"],
+            text(&data["buyer_name"]),
+            text(&document["recipient"]["document"])
+        )
+    } else {
+        format!(
+            "Emitir nota fiscal da venda para {}",
+            text(&data["buyer_name"])
+        )
+    }];
+    lines.push(environment.to_owned());
+    if environment == PRODUCTION {
+        lines.push(PRODUCTION_CONFIRMS.to_owned());
+    }
+    for (number, item) in document["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        lines.push(format!(
+            "Item {}: {}: {} a {}/kg, {}; CFOP {}, NCM {}",
+            number + 1,
+            text(&item["description"]),
+            kilograms(cents(&item["quantity_grams"])),
+            brl(cents(&item["unit_price"])),
+            brl(cents(&item["value"])),
+            text(&item["cfop"]),
+            text(&item["ncm"]),
+        ));
+    }
+    let total = lines.len();
+    lines.push(format!("Total: {}", brl(cents(&document["total"]))));
+    for installment in document["installments"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "Parcela {}: {} em {}",
+            text(&installment["number"]),
+            brl(cents(&installment["amount"])),
+            date(&installment["due_on"])
+        ));
+    }
+    lines.push(freight_line(&document["transport"]));
+    lines.push(format!("Regra fiscal: {}", text(&data["tax_rule"]["name"])));
+    if let Some(info) = document["additional_info"].as_str() {
+        lines.push(format!("Informações adicionais: {info}"));
+    }
+    lines.extend(
+        data["notes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned),
+    );
+    lines.push(
+        if operation_id == INVOICE_RETRY {
+            RETRY_SENDS
+        } else {
+            ISSUE_SENDS
+        }
+        .to_owned(),
+    );
+    Some((lines, total))
+}
+
+pub fn approval_line(url: &str) -> String {
+    format!(
+        "Nota em produção: o membro precisa aprovar na tela do sistema antes de confirmar. Abra: {url}"
+    )
+}
+
+pub fn cancel_lines(note: &Value, body: &Value) -> Option<Vec<String>> {
+    let environment = environment_line(&note["issue"]["environment"])?;
+    Some(vec![
+        format!(
+            "Cancelar a nota {}-{} de {}, {}, emitida em {}",
+            text(&note["series"]),
+            text(&note["number"]),
+            note["recipient_name"]
+                .as_str()
+                .unwrap_or("destinatário sem nome"),
+            brl(cents(&note["total"])),
+            date(&note["issued_on"])
+        ),
+        format!("Chave de acesso: {}", text(&note["access_key"])),
+        environment.to_owned(),
+        format!("Motivo: {}", text(&body["reason"])),
+        CANCEL_SENDS.to_owned(),
+    ])
+}
+
+fn blocked(operation_id: &str, code: &str, message: &str) -> Enriched {
+    let opening = if operation_id == INVOICE_RETRY {
+        "A nota não pode ser reenviada agora"
+    } else {
+        "A nota não pode ser emitida agora"
+    };
+    Enriched {
+        lines: vec![format!("{opening}: {message}")]
+            .into_iter()
+            .chain(hint(code).map(str::to_owned))
+            .collect(),
+        blocked: Some(json!({ "code": code, "message": message, "hint": hint(code) })),
+        ..Enriched::default()
+    }
+}
+
 pub fn note(operation_id: &str) -> Option<&'static str> {
     match operation_id {
         "inventory_movement_reverse" => Some("Desfaz a entrada no estoque"),
@@ -78,20 +338,15 @@ pub struct Enriched {
     pub lines: Vec<String>,
     pub detail: Value,
     pub amount: Option<i64>,
+    pub body: Option<Value>,
+    pub blocked: Option<Value>,
+    pub pinned: Option<usize>,
 }
 
 pub fn brl(cents: i64) -> String {
     let sign = if cents < 0 { "-" } else { "" };
     let cents = cents.unsigned_abs();
-    let whole = (cents / 100).to_string();
-    let mut grouped = String::new();
-    for (index, digit) in whole.chars().enumerate() {
-        if index > 0 && (whole.len() - index).is_multiple_of(3) {
-            grouped.push('.');
-        }
-        grouped.push(digit);
-    }
-    format!("{sign}R$ {grouped},{:02}", cents % 100)
+    format!("{sign}R$ {},{:02}", grouped(cents / 100), cents % 100)
 }
 
 pub fn total_line(operation_id: &str, items: &[Enriched]) -> Option<String> {
@@ -188,7 +443,91 @@ impl Assistant {
                     Err(ToolFailure::new(OWN_CONNECTION_ONLY))
                 }
             }
+            INVOICE_ISSUE | INVOICE_RETRY => {
+                self.invoice_preview(identity, &operation.id, path_args, body)
+                    .await
+            }
+            INVOICE_CANCEL => Ok(Self::invoice_cancel(before, body)),
             _ => Ok(Enriched::default()),
+        }
+    }
+
+    async fn invoice_preview(
+        &self,
+        identity: &Identity,
+        operation_id: &str,
+        path_args: &Map<String, Value>,
+        body: &Value,
+    ) -> Result<Enriched, ToolFailure> {
+        let mut asked = Map::new();
+        let path = if operation_id == INVOICE_RETRY {
+            format!(
+                "{}/retry/preview",
+                record_path("invoices", &path_args["id"])?
+            )
+        } else {
+            asked.insert("sale_id".to_owned(), body["sale_id"].clone());
+            "/invoices/issue/preview".to_owned()
+        };
+        if let Some(info) = body.get("additional_info").filter(|info| !info.is_null()) {
+            asked.insert("additional_info".to_owned(), info.clone());
+        }
+        let response = self
+            .state
+            .api
+            .post(identity, &path, &Value::Object(asked))
+            .await?;
+        if response.status == StatusCode::UNPROCESSABLE_ENTITY {
+            let (code, message) = response.error();
+            return Ok(blocked(
+                operation_id,
+                code.as_deref().unwrap_or("invalid"),
+                message.as_deref().unwrap_or("A nota não pode ser montada."),
+            ));
+        }
+        let mut answer = response.json()?;
+        let mut data = answer["data"].take();
+        let hash = data
+            .as_object_mut()
+            .and_then(|data| data.remove("document_sha256"))
+            .filter(Value::is_string)
+            .ok_or_else(|| ToolFailure::new("O sistema respondeu algo inesperado."))?;
+        let mut sent = match body {
+            Value::Object(fields) => fields.clone(),
+            _ => Map::new(),
+        };
+        sent.insert("document_sha256".to_owned(), hash);
+        let Some((lines, total)) = note_lines(operation_id, &data) else {
+            return Ok(environment_unknown());
+        };
+        Ok(Enriched {
+            lines,
+            pinned: Some(total),
+            detail: data,
+            body: Some(Value::Object(sent)),
+            ..Enriched::default()
+        })
+    }
+
+    fn invoice_cancel(before: Option<&Value>, body: &Value) -> Enriched {
+        match before {
+            Some(note) if note["issue"]["status"] == "authorized" => match cancel_lines(note, body)
+            {
+                Some(lines) => Enriched {
+                    lines,
+                    ..Enriched::default()
+                },
+                None => environment_unknown(),
+            },
+            _ => Enriched {
+                lines: vec![format!("A nota não pode ser cancelada: {NOT_AUTHORIZED}")],
+                blocked: Some(json!({
+                    "code": "invoice_not_authorized",
+                    "message": NOT_AUTHORIZED,
+                    "hint": null,
+                })),
+                ..Enriched::default()
+            },
         }
     }
 
@@ -208,7 +547,7 @@ impl Assistant {
         Ok(Enriched {
             lines: vec![line],
             detail: json!({ "company": company["name"], "purge": purge }),
-            amount: None,
+            ..Enriched::default()
         })
     }
 
@@ -258,6 +597,7 @@ impl Assistant {
                 "open_after": open.saturating_sub(amount),
             }),
             amount: Some(amount),
+            ..Enriched::default()
         })
     }
 
@@ -297,6 +637,7 @@ impl Assistant {
                 "open_after": installment.map(|installment| cents(&installment["open"]).saturating_add(amount)),
             }),
             amount: Some(amount),
+            ..Enriched::default()
         })
     }
 
@@ -327,7 +668,7 @@ impl Assistant {
                 "to": { "name": to["name"], "balance": to["balance"], "balance_after": cents(&to["balance"]).saturating_add(amount) },
                 "amount": amount,
             }),
-            amount: None,
+            ..Enriched::default()
         })
     }
 }

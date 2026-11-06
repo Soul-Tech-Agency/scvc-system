@@ -221,7 +221,7 @@ describe("movements api", () => {
     server.use(
       http.post("/movements", async ({ request, response }) => {
         body = await request.json();
-        return response(201).json({ data: aMovement() });
+        return response(201).json({ negative_balances: [], data: aMovement() });
       }),
     );
     const client = createTestQueryClient();

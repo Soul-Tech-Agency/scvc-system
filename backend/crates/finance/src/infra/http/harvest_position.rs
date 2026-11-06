@@ -72,6 +72,8 @@ pub struct ProductPositionData {
     house_total: Option<i64>,
     #[schema(required = true)]
     third_party_total: Option<i64>,
+    #[schema(required = true, example = -3_600_000)]
+    owing_total: Option<i64>,
     #[schema(required = true)]
     silo_total: Option<i64>,
 }
@@ -99,6 +101,7 @@ impl TryFrom<ProductPosition> for ProductPositionData {
             uncovered: position.uncovered()?,
             house_total: balances.as_ref().map(|balances| balances.house_total),
             third_party_total: balances.as_ref().map(|balances| balances.third_party_total),
+            owing_total: balances.as_ref().map(|balances| balances.owing_total),
             silo_total: balances.as_ref().map(|balances| balances.silo_total),
             owners: balances.map(|balances| balances.owners.into_iter().map(Into::into).collect()),
         })
@@ -109,6 +112,8 @@ impl TryFrom<ProductPosition> for ProductPositionData {
 pub struct HarvestPositionTotals {
     bought: i64,
     sold: i64,
+    #[schema(required = true)]
+    owing_total: Option<i64>,
     #[schema(required = true)]
     silo_total: Option<i64>,
 }
@@ -144,7 +149,7 @@ pub struct HarvestPositionBody {
     security(("session" = []), ("integration_key" = [])),
     params(HarvestPositionQuery),
     responses(
-        (status = 200, description = "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest above 0, `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `owners`, `house_total`, `third_party_total`, and `silo_total` (also in `totals`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live", body = HarvestPositionBody),
+        (status = 200, description = "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's balance may be negative: grain that left beyond what he had, until a transfer covers it), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `house_total` and `third_party_total` sum only the positive balances of their group, `owing_total` sums the negative ones (zero or less), and `silo_total` is net: `house_total + third_party_total + owing_total`; `owners`, the totals, and `owing_total` (also in `totals` with `silo_total`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live", body = HarvestPositionBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `finance_report:read` (`forbidden`)", body = ErrorBody),
@@ -183,6 +188,7 @@ pub async fn position(
             totals: HarvestPositionTotals {
                 bought: response.bought,
                 sold: response.sold,
+                owing_total: response.owing_total,
                 silo_total: response.silo_total,
             },
         },

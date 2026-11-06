@@ -100,6 +100,29 @@ pub async fn find_sales(
             .collect()
     };
 
+    let contract_ids: Vec<Uuid> = sales.iter().filter_map(|sale| sale.contract_id()).collect();
+    let contract_buyers: HashMap<Uuid, Vec<Uuid>> = if contract_ids.is_empty() {
+        HashMap::new()
+    } else {
+        let rows: Vec<(Uuid, Uuid, Vec<Uuid>)> = sqlx::query_as(
+            "SELECT c.id, c.partner_id,
+                    ARRAY(SELECT cb.partner_id FROM finance.contract_buyers cb
+                          WHERE cb.contract_id = c.id AND cb.company_id = c.company_id
+                          ORDER BY cb.partner_id)
+             FROM finance.contracts c
+             WHERE c.company_id = $1 AND c.id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(&contract_ids)
+        .fetch_all(&mut *conn)
+        .await?;
+        rows.into_iter()
+            .map(|(id, principal, additional)| {
+                (id, std::iter::once(principal).chain(additional).collect())
+            })
+            .collect()
+    };
+
     Ok(sales
         .into_iter()
         .map(|sale| {
@@ -142,6 +165,10 @@ pub async fn find_sales(
                 freight: sale
                     .ticket_id()
                     .and_then(|ticket_id| freights.get(&ticket_id).cloned()),
+                contract_buyer_ids: sale
+                    .contract_id()
+                    .and_then(|id| contract_buyers.get(&id).cloned())
+                    .unwrap_or_default(),
             }
         })
         .collect())

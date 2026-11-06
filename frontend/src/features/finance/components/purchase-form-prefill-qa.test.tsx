@@ -38,7 +38,7 @@ function setup() {
     http.get("/stock-balances", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } })),
     http.post("/purchases", async ({ request, response }) => {
       bodies.push(await request.json());
-      return response(201).json({ data: aPurchase() });
+      return response(201).json({ negative_balances: [], data: aPurchase() });
     }),
   );
   return bodies;
