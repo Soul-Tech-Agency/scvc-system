@@ -408,13 +408,19 @@ function SettlementForm({
       </div>
       <Collapsible open={showExtras} onOpenChange={setExtrasOpen} className="flex flex-col gap-1">
         <CollapsibleTrigger asChild>
-          <Button type="button" variant="ghost" className="group -ml-2.5 self-start max-md:h-11">
+          <Button
+            type="button"
+            variant="ghost"
+            className="group -ml-2.5 h-auto min-h-11 self-start py-2 text-left whitespace-normal md:min-h-10"
+          >
             <ChevronRight
               aria-hidden="true"
               data-icon="inline-start"
               className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
             />
-            <FieldLabelText label={SETTLEMENT_TEXTS.extras} optional />
+            <span className="min-w-0">
+              <FieldLabelText label={SETTLEMENT_TEXTS.extras} optional />
+            </span>
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="grid grid-cols-1 gap-4 pt-2 *:min-w-0 sm:grid-cols-2">

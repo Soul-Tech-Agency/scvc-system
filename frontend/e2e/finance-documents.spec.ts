@@ -262,6 +262,22 @@ test.describe("Documentos da conta", () => {
     }
   });
 
+  test("lets the Dar baixa dialog reflow without sideways scroll at 320 px", async ({ page }) => {
+    for (const height of [800, 256]) {
+      await page.setViewportSize({ width: 320, height });
+      await open(page, `/financeiro/contas-a-pagar/${unpaidProof.id}`, handlers(unpaidProof));
+      await page.getByRole("button", { name: "Dar baixa", exact: true }).first().click();
+      const dialog = page.getByRole("dialog", { name: /Dar baixa em/ });
+      const extras = dialog.getByRole("button", { name: /Juros, multa ou desconto/ });
+      await expect(extras).toBeVisible();
+      await extras.click();
+      await expect(dialog.getByRole("textbox", { name: /Juros e multa/ })).toBeAttached();
+      const sizes = await dialog.evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }));
+      expect(sizes.scroll).toBeLessThanOrEqual(sizes.client);
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    }
+  });
+
   test("keeps the type and the fields reachable at 320 x 256", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 256 });
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, handlers(paid));
