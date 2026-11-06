@@ -113,7 +113,7 @@ describe("EmployeeCreatePage, salary", () => {
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     await user.type(await screen.findByLabelText("Função"), "Operador");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    expect(await screen.findByText(/10\/2026 já pago manualmente: os lançamentos começam em 11\/2026/)).toBeInTheDocument();
+    expect(await screen.findByText(/O salário de 10\/2026 já foi pago manualmente\. Os lançamentos começam pelo de 11\/2026\./)).toBeInTheDocument();
     expect(queries.at(-1)?.get("partner_id")).toBe("p-found");
   });
 
@@ -248,7 +248,7 @@ describe("EmployeeEditPage, salary", () => {
       "2026-10",
     );
     renderPage(<EmployeeEditPage id={anEmployee().id} />);
-    expect(await screen.findByText(/10\/2026 já pago manualmente: os lançamentos começam em 11\/2026/)).toBeInTheDocument();
+    expect(await screen.findByText(/O salário de 10\/2026 já foi pago manualmente\. Os lançamentos começam pelo de 11\/2026\./)).toBeInTheDocument();
     expect(queries.at(-1)?.get("employee_id")).toBe(anEmployee().id);
   });
 
