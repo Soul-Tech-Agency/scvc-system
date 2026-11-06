@@ -680,8 +680,6 @@ Used: all routes of the ADR's "API sketch". The sketch wins over any name here. 
 
 **For Forja:** the `invoice_read_from_xml` message in the backend (`usecases/invoice/update.rs`, `docs/invoices.md`) changes to the text of AC-38.
 
-**For the Maestro:** `system/inputs-documents-contacts.md` (7.11) and `system/patterns-form-steps.md` still describe the key as "44 digits". They were not in this delta's list; their wording should follow AC-39.
-
 ## 15. Acceptance criteria covered
 
 | AC | Where |
