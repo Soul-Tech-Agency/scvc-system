@@ -16,6 +16,8 @@ mod qa_http_tests;
 #[cfg(test)]
 mod qa_p4_tests;
 #[cfg(test)]
+mod qa_p4d1_tests;
+#[cfg(test)]
 mod tests;
 
 use std::sync::Arc;

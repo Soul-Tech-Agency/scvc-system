@@ -33,7 +33,7 @@ use crate::infra::database::testing::migrate;
 /// (total, category_is_payroll, belongs_to_company_a)
 type TitleSpec = (i64, bool, bool);
 
-async fn env_with(pool: PgPool, specs: &[TitleSpec]) -> (Env, Vec<Uuid>) {
+pub(super) async fn env_with(pool: PgPool, specs: &[TitleSpec]) -> (Env, Vec<Uuid>) {
     migrate(&pool).await;
     let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
     let mut directories = FakeDirectories::default()
@@ -78,11 +78,11 @@ async fn env_with(pool: PgPool, specs: &[TitleSpec]) -> (Env, Vec<Uuid>) {
     (env, ids)
 }
 
-fn data(reply: &super::qa_http_tests::Reply) -> Value {
+pub(super) fn data(reply: &super::qa_http_tests::Reply) -> Value {
     reply.json()["data"].clone()
 }
 
-async fn get_json(
+pub(super) async fn get_json(
     router: &Router,
     actor: shared_kernel::Actor,
     uri: &str,
@@ -90,7 +90,7 @@ async fn get_json(
     send(router, Some(actor), req(Method::GET, uri, None)).await
 }
 
-async fn charges(router: &Router, env: &Env) -> Value {
+pub(super) async fn charges(router: &Router, env: &Env) -> Value {
     let reply = get_json(
         router,
         full(env.a),
@@ -101,7 +101,7 @@ async fn charges(router: &Router, env: &Env) -> Value {
     data(&reply)
 }
 
-async fn guide(
+pub(super) async fn guide(
     router: &Router,
     env: &Env,
     kind: &str,
@@ -124,7 +124,7 @@ async fn guide(
     .await
 }
 
-async fn drop_guide(router: &Router, env: &Env, reply: &super::qa_http_tests::Reply) {
+pub(super) async fn drop_guide(router: &Router, env: &Env, reply: &super::qa_http_tests::Reply) {
     let id = reply.json()["data"]["id"].as_str().unwrap().to_string();
     let version = reply.json()["data"]["version"].as_i64().unwrap();
     let gone = send(
@@ -140,7 +140,7 @@ async fn drop_guide(router: &Router, env: &Env, reply: &super::qa_http_tests::Re
     assert!(gone.status.is_success(), "{} {}", gone.status, gone.text());
 }
 
-async fn revenue_code(router: &Router, env: &Env, code: &str, component: &str) -> Uuid {
+pub(super) async fn revenue_code(router: &Router, env: &Env, code: &str, component: &str) -> Uuid {
     let reply = send(
         router,
         Some(full(env.a)),
@@ -239,18 +239,24 @@ async fn qa_p4_october_fixture_charges_and_the_darf_breakdown(pool: PgPool) {
     let c = charges(&router, &env).await;
     assert_eq!(c["profile_missing"], false);
     assert_eq!(
-        (c["employer_inss"].as_i64(), c["rat"].as_i64()),
+        (
+            c["social_security"]["employer_inss"].as_i64(),
+            c["social_security"]["rat"].as_i64()
+        ),
         (Some(0), Some(0)),
         "farm: employer INSS and RAT are 0,00"
     );
-    assert_eq!(c["third_parties"], 36_692, "2,7% of 13.589,70 = 366,92");
-    assert_eq!(c["previdenciario"]["estimated"], 36_692);
+    assert_eq!(
+        c["social_security"]["third_parties"], 36_692,
+        "2,7% of 13.589,70 = 366,92"
+    );
+    assert_eq!(c["social_security"]["estimated"], 36_692);
     assert_eq!(c["fgts"]["estimated"], 108_714);
     assert_eq!(
-        c["employee_inss"]["run"], inss,
+        c["social_security"]["employee_inss"]["run"], inss,
         "withheld employee INSS comes from the run's lines"
     );
-    assert_eq!(c["irrf"]["run"], 0);
+    assert_eq!(c["social_security"]["irrf"]["run"], 0);
 
     // fgts_by_employee: the five reported amounts, only for payroll:read.
     let mut reported_fgts: Vec<i64> = c["fgts_by_employee"]
@@ -305,11 +311,11 @@ async fn qa_p4_october_fixture_charges_and_the_darf_breakdown(pool: PgPool) {
     .await;
     assert_eq!(darf.status, StatusCode::CREATED, "{}", darf.text());
     let c = charges(&router, &env).await;
-    assert_eq!(c["previdenciario"]["actual"], 36_691);
-    assert_eq!(c["previdenciario"]["status"], "ok");
-    assert_eq!(c["previdenciario"]["cost_basis"], "guide");
-    assert_eq!(c["employee_inss"]["guide"], inss);
-    assert_eq!(c["employee_inss"]["divergent"], false);
+    assert_eq!(c["social_security"]["actual"], 36_691);
+    assert_eq!(c["social_security"]["status"], "ok");
+    assert_eq!(c["social_security"]["cost_basis"], "guide");
+    assert_eq!(c["social_security"]["employee_inss"]["guide"], inss);
+    assert_eq!(c["social_security"]["employee_inss"]["divergent"], false);
     let consistency = c["guides"][0]["consistency"].as_array().unwrap();
     assert!(
         consistency.iter().all(|r| r["consistent"] == true),
@@ -322,10 +328,10 @@ async fn qa_p4_october_fixture_charges_and_the_darf_breakdown(pool: PgPool) {
     assert_eq!(bare.status, StatusCode::CREATED, "{}", bare.text());
     let c = charges(&router, &env).await;
     assert_eq!(
-        c["previdenciario"]["actual"], 36_691,
+        c["social_security"]["actual"], 36_691,
         "title - employee INSS - IRRF"
     );
-    assert_eq!(c["previdenciario"]["status"], "no_breakdown");
+    assert_eq!(c["social_security"]["status"], "no_breakdown");
     assert_eq!(c["guides"][0]["no_breakdown"], true);
     drop_guide(&router, &env, &bare).await;
 
@@ -340,7 +346,7 @@ async fn qa_p4_october_fixture_charges_and_the_darf_breakdown(pool: PgPool) {
     .await;
     assert_eq!(off.status, StatusCode::CREATED, "{}", off.text());
     let c = charges(&router, &env).await;
-    assert_eq!(c["previdenciario"]["status"], "divergent");
+    assert_eq!(c["social_security"]["status"], "divergent");
     assert!(
         c["guides"][0]["consistency"]
             .as_array()
@@ -989,7 +995,7 @@ async fn qa_p4_the_13th_first_installment_run_consumes_the_13th_provision(pool: 
 
 // -------------------------------------------------------------- allocations
 
-async fn center(router: &Router, env: &Env, name: &str) -> Uuid {
+pub(super) async fn center(router: &Router, env: &Env, name: &str) -> Uuid {
     let reply = send(
         router,
         Some(full(env.a)),
@@ -1004,7 +1010,7 @@ async fn center(router: &Router, env: &Env, name: &str) -> Uuid {
     data(&reply)["id"].as_str().unwrap().parse().unwrap()
 }
 
-async fn administrative(router: &Router, env: &Env) -> Uuid {
+pub(super) async fn administrative(router: &Router, env: &Env) -> Uuid {
     let list = data(&get_json(router, full(env.a), "/payroll/cost-centers").await);
     list.as_array()
         .unwrap()
@@ -1017,7 +1023,7 @@ async fn administrative(router: &Router, env: &Env) -> Uuid {
         .unwrap()
 }
 
-async fn put_split(
+pub(super) async fn put_split(
     router: &Router,
     env: &Env,
     employee: Uuid,
@@ -1030,7 +1036,7 @@ async fn put_split(
             "lines": lines.iter().map(|(c, s)| json!({ "cost_center_id": c, "share": s })).collect::<Vec<_>>() })))).await
 }
 
-async fn row_of(router: &Router, env: &Env, month: &str, employee: Uuid) -> Value {
+pub(super) async fn row_of(router: &Router, env: &Env, month: &str, employee: Uuid) -> Value {
     let reply = get_json(
         router,
         full(env.a),
@@ -1047,7 +1053,7 @@ async fn row_of(router: &Router, env: &Env, month: &str, employee: Uuid) -> Valu
         .unwrap_or(Value::Null)
 }
 
-fn shares(row: &Value) -> Vec<(String, i64)> {
+pub(super) fn shares(row: &Value) -> Vec<(String, i64)> {
     let mut out: Vec<(String, i64)> = row["lines"]
         .as_array()
         .unwrap()
@@ -1393,4 +1399,29 @@ async fn qa_p4_allocation_sums_to_one_hundred_percent_and_the_precedence_holds(p
         NaiveDate::MIN,
         PR,
     );
+}
+
+pub(super) async fn guide_at(
+    router: &Router,
+    env: &Env,
+    competence: &str,
+    kind: &str,
+    period: Option<&str>,
+    titles: &[(Uuid, &str)],
+    lines: &[(Uuid, i64)],
+) -> super::qa_http_tests::Reply {
+    send(
+        router,
+        Some(full(env.a)),
+        req(
+            Method::POST,
+            "/payroll/guides",
+            Some(json!({
+                "competence": competence, "guide_kind": kind, "period": period,
+                "titles": titles.iter().map(|(id, role)| json!({ "title_id": id, "role": role })).collect::<Vec<_>>(),
+                "lines": lines.iter().map(|(id, amount)| json!({ "revenue_code_id": id, "amount": amount })).collect::<Vec<_>>(),
+            })),
+        ),
+    )
+    .await
 }
