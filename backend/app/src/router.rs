@@ -369,7 +369,12 @@ fn api_routes(
 
     Ok(match &gateways.fiscal {
         Some(fiscal_gateways) => routes.merge(company_kind::serving(
-            fiscal::router(pool.clone(), fiscal_ports(&pool), fiscal_gateways.clone()),
+            fiscal::router(
+                pool.clone(),
+                fiscal_ports(&pool),
+                fiscal_gateways.clone(),
+                gateways.file_storage.clone(),
+            ),
             fiscal::COMPANY_KINDS,
         )),
         None => routes,
