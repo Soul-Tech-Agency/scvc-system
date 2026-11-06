@@ -136,7 +136,7 @@ Part of the same 6.26a delivery, `frontend-dev` `Owns: finance`, reviewed by `fr
 
 1. `ContractsTotalsPanel` renders the closed row first (44 px, heading + summary + "Ver totais"), the content inside a `Collapsible` (`hidden` when closed), local open state kept while the page is open, default closed, not reset by filters. Spec: `screens/finance/contracts-totals.md` "Collapsed by default".
 2. Summary: one product, its line; several, "{n} produtos em {m} safras"; never sums two products.
-3. Error, loading, empty stay on the 44 px line; "Tentar de novo" replaces "Ver totais" on error.
+3. Error, loading, empty stay on the 44 px line (phone: the two lines of the closed row, at most 88 px); "Tentar de novo" replaces "Ver totais" on error.
 4. QA: axe closed and open, keyboard (one tab stop, focus stays), 360 px (max 88 px), dark, first row of the table y at 1440 × 900 (about 60 px higher than with the block).
 
 ## Open points

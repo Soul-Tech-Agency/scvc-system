@@ -38,15 +38,15 @@ Line 2, applied:   [Produto: Soja x] [Parceiro: Cooperativa Agrop… x]  Limpar 
 
 - **Line 1** holds the search, the main filters, and "Mais filtros". Nothing else.
 - **Line 2 ("applied")** exists only when the list is filtered (`isFiltered`): the chips (link chips first, then hidden filters), then **"Limpar filtros" at the end of this line**. "Limpar filtros" moves out of line 1: on line 1 it was the item that wrapped alone. When only a visible filter changed (no chip), line 2 holds just "Limpar filtros".
-- The `ul` "Filtros aplicados" keeps its name; "Limpar filtros" sits after the `ul`, in the same flex row (`flex flex-wrap items-center gap-2`). The Tab order stays: search, main filters, "Mais filtros", chips, "Limpar filtros" (the chips before the clear button; update the order in "Accessibility" below accordingly).
+- The `ul` "Filtros aplicados" keeps its name; "Limpar filtros" sits after the `ul`, as its neighbor in a row that does not wrap (from 768 px: outer `flex items-start gap-2`; `ul` `min-w-0 flex flex-wrap gap-2`; the button `shrink-0`, `size="sm"`, 32 px like the chips, 44 px on phones). Only the chips wrap, so **"Limpar filtros" is never alone on a line**: with short chips it follows the last chip; when the chips wrap, it stays at the end of their first line. The Tab order stays: search, main filters, "Mais filtros", chips, "Limpar filtros" (the chips before the clear button; update the order in "Accessibility" below accordingly).
 
 ### Height budget (closed panel, measured from the top of line 1 to the bottom of the filter area)
 
 | Width | Default (nothing filtered) | Filtered | Never more than |
 |---|---|---|---|
 | ≥ 1280 px | 1 line: **40 px** | 2 lines: **80 px** (40 + 8 + 32) | 80 px, with chips truncated, not wrapped onto a 3rd line, up to 4 chips; a 5th+ chip may wrap once (120 px) |
-| 1024–1279 px | 1 line: 40 px for screens with search + 3 main; may be 2 control lines only when the screen's widest values are set | up to 128 px | 128 px |
-| 768–1023 px | up to 2 control lines (88 px) | up to 128 px | 128 px |
+| 1024–1279 px | 1 line (40 px) when it fits, else 2 control lines (88 px): contracts needs 850 px and has about 800 px at 1100 with the sidebar open | up to 128 px (one chip line) | 168 px with up to 4 chips (two chip lines); a 5th+ chip may add a line |
+| 768–1023 px | up to 2 control lines (88 px) | up to 128 px (one chip line) | 168 px with up to 4 chips (two chip lines); a 5th+ chip may add a line |
 | < 768 px (phone) | **44 px** (1 line) or 96 px when the screen has "phone inline" controls | + 1 line of chips (52 px) | **148 px** |
 
 `frontend-qa` checks these with `boundingBox()` of `role="group"` "Filtros da lista" on contracts, tickets, tasks, purchases, and audit at 1920 × 1080, 1440 × 900, 1280 × 720, 768 × 1024, and 360 × 800 (light and dark: the layout is the same, so dark is a visual check only).
@@ -60,14 +60,14 @@ Line 2, applied:   [Produto: Soja x] [Parceiro: Cooperativa Agrop… x]  Limpar 
 | combobox (partner, product, member, option, field) **and harvest select** | `w-auto`, `min-w-36`, `max-w-64`, the name truncated with `title` | was a fixed `w-56`: "Safra: Todas" took 224 px with 100 px of empty border. The list that opens keeps `min-w-72` (its own width), so long names are readable in the list |
 | period / month | `w-auto` | unchanged |
 | "Mais filtros" | `w-auto` | unchanged |
-| chip | `max-w-64`, one line, `truncate`, the full text in the accessible name (already "{texto} (remover filtro)") and in `title` | was `whitespace-normal` with `wrap-anywhere`: a long partner made a two-line chip |
+| chip | `md:max-w-48` (192 px; phones keep `max-w-56`), one line, `truncate`, the full text in the accessible name (already "{texto} (remover filtro)") and in `title` | was `whitespace-normal` with `wrap-anywhere`: a long partner made a two-line chip |
 
-With these widths the default state of every screen in `filters-rollout.md` fits one line at 1280 px with the sidebar open (976 px of content): contracts is 240 + 154 + 166 + 144 + 114 + 4 × 8 = 850 px.
+With these widths the default state of every screen in `filters-rollout.md` fits one line at 1280 px with the sidebar open (976 px of content): contracts is 240 + 154 + 166 + 144 + 114 + 4 × 8 = 850 px. Four long chips and "Limpar filtros" also fit one line there: 4 × 192 + 3 × 8 + 8 + about 110 = 910 px.
 
 ### Wrapping (768–1279 px)
 
-- Line 1 wraps (`flex-wrap`) but **"Mais filtros" never ends up alone on a line**: wrap it with the last main filter in an inline `div` (`flex gap-2`, no wrap), so the two go down together.
-- Line 2 wraps at most once on desktop; on phones it does not wrap (below).
+- Line 1 wraps (`flex-wrap`). **"Mais filtros" may be alone on the second control line**, at the start of the line and at natural width (never `w-full`, never pushed right). Decided on 2026-11-06, replacing the rule that glued it to the last main filter: the bar takes the filters through `renderFilters`, so it cannot reach the last one, and gluing never saves a line (the two would go down together and the height is the same or larger). The height budget above is the check.
+- Line 2: only the chips wrap (see "The two lines"). **An applied filter is never hidden:** no "+n" chip and no sideways scroll from 768 px, because the chip is the only sign of a hidden filter and a mouse user has no way to see what is off-screen. On phones the line scrolls sideways (below).
 
 ### Phones (< 768 px)
 

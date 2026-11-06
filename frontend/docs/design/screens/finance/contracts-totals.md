@@ -46,7 +46,7 @@ The row stays as the header of the block (same height, the summary text is repla
 
 ### Phone (360 px)
 
-The row grows to two lines, **at most 88 px**: line 1 the heading (`h2`) with the trigger at the end (44 px target, label "Ver totais" / "Ocultar totais", chevron); line 2 the summary text, **wrapping up to 2 lines** (`line-clamp-2` with the full text as `title` is not enough on touch, so the full text is in the open block's first lines; a clamped summary never hides the situation word: the situation comes first on a phone, "Mais compra do que venda · Venda 4.500,00 sc · Compra 3.500,00 sc"). Open: the content is the phone lists of "Phone (360 px)"; no horizontal scroll, reflow 10 holds at 320 px and 400 % zoom.
+The row grows to two lines, **at most 88 px**: line 1 the heading (`h2`) with the trigger at the end (44 px target, label "Ver totais" / "Ocultar totais", chevron); line 2 the summary text, **wrapping up to 2 lines** (`line-clamp-2` with the full text as `title` is not enough on touch, so the full text is in the open block's first lines; a clamped summary never hides the situation word: the situation comes first on a phone, "Mais compra do que venda · Venda 4.500,00 sc · Compra 3.500,00 sc"; a product prefix stays before it, "Soja: Mais compra do que venda · Venda…"). Open: the content is the phone lists of "Phone (360 px)"; no horizontal scroll, reflow 10 holds at 320 px and 400 % zoom.
 
 ### States of the closed row
 
@@ -56,7 +56,7 @@ The row grows to two lines, **at most 88 px**: line 1 the heading (`h2`) with th
 | Loading, again | the old summary at `opacity-60`, `aria-busy="true"` on the `section`; trigger enabled |
 | Empty, nothing in the filter | "Nenhum contrato · Venda 0,00 sc · Compra 0,00 sc" (farm: "Venda 0,00 sc"); trigger still opens the zero block |
 | "Situação: Abertos" and only closed contracts | "Nenhum contrato aberto" |
-| Error | the row stays 44 px: `AlertCircle` + "Não foi possível carregar os totais." in `text-destructive` (text, not color alone) and **"Tentar de novo"** (`Button` `outline` `sm`, "Tentando…" and disabled while it runs) **in place of** "Ver totais"; no destructive `Alert` block, so an error never costs 140 px. Focus stays on the button; on success it goes to the trigger "Ver totais". The list keeps working |
+| Error | the row stays 44 px: `AlertCircle` + "Não foi possível carregar os totais." in `text-destructive` (text, not color alone) and **"Tentar de novo"** (`Button` `outline` `sm`, "Tentando…" and disabled while it runs) **in place of** "Ver totais"; no destructive `Alert` block, so an error never costs 140 px. Focus stays on the button; on success it goes to the trigger "Ver totais". The list keeps working. **Phone:** the two lines of the closed row, at most 88 px: line 1 the heading and "Tentar de novo" (44 px), line 2 the icon and the message; never heading, message and button on three lines. At 320 px the heading may wrap |
 | No contract at all, no filter | the row is not drawn (the list's empty state is the answer) |
 | No permission / 403 | as in "States and texts" (`ForbiddenState`, no half page) |
 
