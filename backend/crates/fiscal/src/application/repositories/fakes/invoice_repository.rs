@@ -11,7 +11,8 @@ use uuid::Uuid;
 use super::fiscal_profile_repository::FakeFiscalProfileRepository;
 use super::paginate;
 use crate::application::repositories::traits::invoice_repository::{
-    ACTIVE_SALE_CONFLICT, FileInfo, InvoiceFilter, InvoiceRepository, NewFile, StoredFile,
+    ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
+    StoredFile,
 };
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{
@@ -22,6 +23,7 @@ use crate::enterprise::value_objects::invoice::{
 pub struct FakeInvoiceRepository {
     invoices: Mutex<Vec<Invoice>>,
     files: Mutex<Vec<(Uuid, FileKind, Vec<u8>)>>,
+    stored: Mutex<Vec<(Uuid, String, FileInfo)>>,
     number_conflicts: Mutex<usize>,
     rival: Mutex<Option<Invoice>>,
     profiles: Mutex<Option<Arc<FakeFiscalProfileRepository>>>,
@@ -53,6 +55,20 @@ impl FakeInvoiceRepository {
             .lock()
             .unwrap()
             .push((invoice_id, kind, bytes.to_vec()));
+        self
+    }
+
+    pub fn with_stored_file(
+        self,
+        invoice_id: Uuid,
+        kind: FileKind,
+        key: &str,
+        bytes: &[u8],
+    ) -> Self {
+        self.stored
+            .lock()
+            .unwrap()
+            .push((invoice_id, key.to_string(), info(kind, bytes)));
         self
     }
 
@@ -275,6 +291,18 @@ impl InvoiceRepository for FakeInvoiceRepository {
         if self.find_any(company_id, id).await?.is_none() {
             return Ok(None);
         }
+        if let Some((_, key, stored)) = self
+            .stored
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(stored, _, info)| *stored == id && info.kind == kind)
+        {
+            return Ok(Some(StoredFile {
+                info: stored.clone(),
+                content: FileContent::Stored { key: key.clone() },
+            }));
+        }
         Ok(self
             .files
             .lock()
@@ -283,7 +311,7 @@ impl InvoiceRepository for FakeInvoiceRepository {
             .find(|(stored, stored_kind, _)| *stored == id && *stored_kind == kind)
             .map(|(_, kind, bytes)| StoredFile {
                 info: info(*kind, bytes),
-                bytes: bytes.clone(),
+                content: FileContent::Inline(bytes.clone()),
             }))
     }
 

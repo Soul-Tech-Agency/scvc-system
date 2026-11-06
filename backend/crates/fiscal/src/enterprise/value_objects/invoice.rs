@@ -131,6 +131,7 @@ pub enum FileKind {
     CancellationXml,
     ReceivedXml,
     ReceivedPdf,
+    ReceivedXmlSuperseded,
 }
 
 text_enum!(FileKind, "kind", "Tipo de arquivo inválido.", {
@@ -140,6 +141,7 @@ text_enum!(FileKind, "kind", "Tipo de arquivo inválido.", {
     CancellationXml => "cancellation_xml",
     ReceivedXml => "received_xml",
     ReceivedPdf => "received_pdf",
+    ReceivedXmlSuperseded => "received_xml_superseded",
 });
 
 impl FileKind {
@@ -149,7 +151,8 @@ impl FileKind {
             FileKind::SignedXml
             | FileKind::AuthorizedXml
             | FileKind::CancellationXml
-            | FileKind::ReceivedXml => "application/xml",
+            | FileKind::ReceivedXml
+            | FileKind::ReceivedXmlSuperseded => "application/xml",
         }
     }
 }

@@ -40,9 +40,15 @@ pub struct FileInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileContent {
+    Inline(Vec<u8>),
+    Stored { key: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredFile {
     pub info: FileInfo,
-    pub bytes: Vec<u8>,
+    pub content: FileContent,
 }
 
 #[async_trait]

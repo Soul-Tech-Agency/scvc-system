@@ -3,21 +3,29 @@ mod company_purged;
 use std::sync::Arc;
 
 use shared_kernel::events::EventSubscriber;
+use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 
 use crate::application::usecases::company_fiscal::purge::PurgeCompanyFiscalUseCase;
 use crate::infra::database::company_fiscal_repository::PgCompanyFiscalRepository;
 use company_purged::CompanyPurgedSubscriber;
 
-pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
+pub fn subscribers(
+    pool: PgPool,
+    file_storage: Arc<dyn FileStorage>,
+) -> Vec<Arc<dyn EventSubscriber>> {
     vec![Arc::new(CompanyPurgedSubscriber::new(
-        PurgeCompanyFiscalUseCase::new(Arc::new(PgCompanyFiscalRepository::new(pool))),
+        PurgeCompanyFiscalUseCase::new(
+            Arc::new(PgCompanyFiscalRepository::new(pool)),
+            file_storage,
+        ),
     ))]
 }
 
 #[cfg(test)]
 mod tests {
     use shared_kernel::events::{CompanyPurged, EventEnvelope, UserPurged};
+    use shared_kernel::storage::InMemoryFileStorage;
     use shared_kernel::{Actor, Caller};
     use uuid::Uuid;
 
@@ -29,7 +37,7 @@ mod tests {
 
     fn registered() -> Vec<Arc<dyn EventSubscriber>> {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
-        subscribers(pool)
+        subscribers(pool, Arc::new(InMemoryFileStorage::default()))
     }
 
     #[tokio::test]
@@ -77,10 +85,16 @@ mod tests {
             &Actor::system(None, company_id),
             &CompanyPurged { company_id },
         );
-        let subscriber = &subscribers(pool.clone())[0];
+        let storage = Arc::new(InMemoryFileStorage::with(
+            &format!("fiscal/{company_id}/{}", Uuid::now_v7()),
+            b"<NFe/>",
+        ));
+        let subscriber = &subscribers(pool.clone(), storage.clone())[0];
 
         subscriber.handle(&envelope).await.unwrap();
         subscriber.handle(&envelope).await.unwrap();
+
+        assert!(storage.keys().is_empty());
 
         let left: i64 = sqlx::query_scalar("SELECT count(*) FROM fiscal.invoices")
             .fetch_one(&pool)

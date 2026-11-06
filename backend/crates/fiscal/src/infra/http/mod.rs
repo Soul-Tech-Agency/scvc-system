@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{get, post};
 use shared_kernel::http::error_response;
+use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
@@ -126,11 +127,21 @@ pub fn issuing_deps(pool: &PgPool, ports: &FiscalPorts, engines: &Engines) -> Is
     }
 }
 
-pub fn router(pool: PgPool, ports: FiscalPorts, gateways: FiscalGateways) -> Router {
-    router_with(pool, ports, gateways.engines())
+pub fn router(
+    pool: PgPool,
+    ports: FiscalPorts,
+    gateways: FiscalGateways,
+    file_storage: Arc<dyn FileStorage>,
+) -> Router {
+    router_with(pool, ports, gateways.engines(), file_storage)
 }
 
-fn router_with(pool: PgPool, ports: FiscalPorts, engines: Engines) -> Router {
+fn router_with(
+    pool: PgPool,
+    ports: FiscalPorts,
+    engines: Engines,
+    file_storage: Arc<dyn FileStorage>,
+) -> Router {
     let deps = Arc::new(issuing_deps(&pool, &ports, &engines));
     let profiles = deps.profiles.clone();
     let invoices = deps.invoices.clone();
@@ -200,7 +211,11 @@ fn router_with(pool: PgPool, ports: FiscalPorts, engines: Engines) -> Router {
             ports.finance.clone(),
             ports.partners.clone(),
         ),
-        download_invoice: DownloadInvoiceUseCase::new(invoices.clone(), engines.nfe.clone()),
+        download_invoice: DownloadInvoiceUseCase::new(
+            invoices.clone(),
+            engines.nfe.clone(),
+            file_storage,
+        ),
         update_invoice: UpdateInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
         remove_invoice: RemoveInvoiceUseCase::new(invoices.clone()),
         purge_invoice: PurgeInvoiceUseCase::new(invoices),
@@ -462,7 +477,12 @@ mod tests {
             )),
         };
         Api {
-            router: router_with(pool.clone(), ports, engines),
+            router: router_with(
+                pool.clone(),
+                ports,
+                engines,
+                Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+            ),
             company_id,
             user_id: Uuid::now_v7(),
             sale_id,

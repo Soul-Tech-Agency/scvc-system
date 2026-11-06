@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
+use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::gateways::nfe_gateway::NfeGateway;
-use crate::application::repositories::traits::invoice_repository::{
-    FileInfo, InvoiceRepository, StoredFile,
-};
+use crate::application::repositories::traits::invoice_repository::{FileInfo, InvoiceRepository};
+use crate::application::usecases::invoice::file_content::{FileBytes, file_bytes};
 use crate::enterprise::value_objects::invoice::FileKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,23 +21,26 @@ pub struct DownloadInvoiceRequest {
 }
 
 pub struct DownloadInvoiceResponse {
-    pub data: StoredFile,
+    pub data: FileBytes,
     pub file_name: String,
 }
 
 pub struct DownloadInvoiceUseCase {
     invoice_repository: Arc<dyn InvoiceRepository>,
     gateway: Arc<dyn NfeGateway>,
+    file_storage: Arc<dyn FileStorage>,
 }
 
 impl DownloadInvoiceUseCase {
     pub fn new(
         invoice_repository: Arc<dyn InvoiceRepository>,
         gateway: Arc<dyn NfeGateway>,
+        file_storage: Arc<dyn FileStorage>,
     ) -> Self {
         Self {
             invoice_repository,
             gateway,
+            file_storage,
         }
     }
 
@@ -73,16 +76,18 @@ impl DownloadInvoiceUseCase {
             .file(actor.company_id(), invoice.id(), kind)
             .await?;
         let file = match (stored, kind) {
-            (Some(file), _) => file,
+            (Some(file), _) => file_bytes(self.file_storage.as_ref(), invoice.id(), file).await?,
             (None, FileKind::Danfe) => {
                 let authorized = self
                     .invoice_repository
                     .file(actor.company_id(), invoice.id(), FileKind::AuthorizedXml)
                     .await?
                     .ok_or(UseCaseError::NotFound("file"))?;
+                let authorized =
+                    file_bytes(self.file_storage.as_ref(), invoice.id(), authorized).await?;
                 let xml = String::from_utf8_lossy(&authorized.bytes);
                 let pdf = self.gateway.danfe(&xml).await?;
-                StoredFile {
+                FileBytes {
                     info: FileInfo {
                         kind,
                         content_type: kind.content_type().to_string(),
@@ -108,6 +113,7 @@ mod tests {
     use crate::application::gateways::fakes::nfe_gateway::{Call, FakeNfeGateway};
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::usecases::fixtures::{member, received};
+    use shared_kernel::storage::InMemoryFileStorage;
 
     fn actor(company_id: Uuid) -> Actor {
         member(company_id, &["invoice:read"])
@@ -126,6 +132,7 @@ mod tests {
                 ),
             ),
             Arc::new(FakeNfeGateway::default()),
+            Arc::new(InMemoryFileStorage::default()),
         );
 
         let response = usecase
@@ -160,6 +167,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_received_file_kept_in_the_bucket_is_served_after_its_digest_is_checked() {
+        let company_id = Uuid::now_v7();
+        let invoice = received(company_id, None);
+        let key = format!("fiscal/{company_id}/{}", Uuid::now_v7());
+        let usecase = DownloadInvoiceUseCase::new(
+            Arc::new(
+                FakeInvoiceRepository::with(vec![invoice.clone()]).with_stored_file(
+                    invoice.id(),
+                    FileKind::ReceivedPdf,
+                    &key,
+                    b"%PDF-1.7",
+                ),
+            ),
+            Arc::new(FakeNfeGateway::default()),
+            Arc::new(InMemoryFileStorage::with(&key, b"%PDF-1.7")),
+        );
+
+        let response = usecase
+            .handle(
+                &actor(company_id),
+                DownloadInvoiceRequest {
+                    id: invoice.id(),
+                    format: DownloadFormat::Pdf,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.bytes, b"%PDF-1.7");
+        assert_eq!(response.data.info.content_type, "application/pdf");
+    }
+
+    #[tokio::test]
     async fn a_missing_danfe_of_an_authorized_note_is_rendered_from_its_xml() {
         let company_id = Uuid::now_v7();
         let invoice = received(company_id, None);
@@ -189,6 +229,7 @@ mod tests {
                 b"<nfeProc/>",
             )),
             gateway.clone(),
+            Arc::new(InMemoryFileStorage::default()),
         );
 
         let response = usecase
@@ -213,6 +254,7 @@ mod tests {
         let usecase = DownloadInvoiceUseCase::new(
             Arc::new(FakeInvoiceRepository::with(vec![invoice.clone()])),
             Arc::new(FakeNfeGateway::default()),
+            Arc::new(InMemoryFileStorage::default()),
         );
         let company_id = Uuid::now_v7();
 

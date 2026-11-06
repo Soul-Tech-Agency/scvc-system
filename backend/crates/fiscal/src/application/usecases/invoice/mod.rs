@@ -2,6 +2,7 @@ pub mod attach;
 pub mod cancel;
 pub mod check_processing;
 pub mod download;
+pub mod file_content;
 pub mod get;
 pub mod issue;
 pub mod issuing;

@@ -570,7 +570,8 @@ struct PlacedNote {
 struct FileRow {
     invoice_id: Uuid,
     kind: String,
-    content: Vec<u8>,
+    storage_key: Option<String>,
+    content: Option<Vec<u8>>,
 }
 
 async fn note_files(
@@ -594,7 +595,8 @@ async fn note_files(
              SELECT GREATEST($3::bigint, CASE WHEN i.direction = 'received' THEN (
                       SELECT COALESCE(sum(f.size), 0)
                       FROM fiscal.invoice_files f
-                      WHERE f.invoice_id = i.id AND f.kind IN ('received_xml', 'received_pdf'))
+                      WHERE f.invoice_id = i.id AND f.kind IN ('received_xml', 'received_pdf',
+                                     'received_xml_superseded'))
                     ELSE 0 END) AS weight
            ) w
            WHERE i.company_id = $1
@@ -620,12 +622,15 @@ async fn note_files(
         Vec::new()
     } else {
         sqlx::query_as(
-            "SELECT invoice_id, kind, content
-             FROM fiscal.invoice_files
-             WHERE invoice_id = ANY($1)
-               AND kind IN ('authorized_xml', 'danfe', 'cancellation_xml', 'received_xml',
-                            'received_pdf')
-             ORDER BY array_position($1, invoice_id), kind",
+            "SELECT f.invoice_id, f.kind, f.storage_key,
+                    CASE WHEN f.storage_key IS NULL THEN f.content END AS content
+             FROM fiscal.invoice_files f
+             JOIN fiscal.invoices i ON i.id = f.invoice_id
+             WHERE f.invoice_id = ANY($1)
+               AND (f.storage_key IS NULL OR f.storage_key LIKE 'fiscal/' || i.company_id || '/%')
+               AND f.kind IN ('authorized_xml', 'danfe', 'cancellation_xml', 'received_xml',
+                              'received_pdf', 'received_xml_superseded')
+             ORDER BY array_position($1, f.invoice_id), f.kind",
         )
         .bind(&ids)
         .fetch_all(&mut *tx)
@@ -645,13 +650,23 @@ async fn note_files(
         let note = notes.get(&file.invoice_id).ok_or_else(|| {
             RepositoryError::Unexpected("a file of a note not in the page".into())
         })?;
-        let rendered = if kind == FileKind::AuthorizedXml && !with_danfe.contains(&note.id) {
-            rendered_danfe(note.id, &file.content).await
-        } else {
-            None
+        let rendered = match &file.content {
+            Some(content) if kind == FileKind::AuthorizedXml && !with_danfe.contains(&note.id) => {
+                rendered_danfe(note.id, content).await
+            }
+            _ => None,
         };
         if let Some(path) = file_path(note, kind)? {
-            entries.push(ExportEntry::new(path, file.content).map_err(corrupt)?);
+            let entry = match (file.storage_key, file.content) {
+                (Some(key), _) => ExportEntry::stored(path, key),
+                (None, Some(content)) => ExportEntry::new(path, content),
+                (None, None) => {
+                    return Err(RepositoryError::Unexpected(
+                        "a note's file is in no place".into(),
+                    ));
+                }
+            };
+            entries.push(entry.map_err(corrupt)?);
         }
         if let (Some(pdf), Some(path)) = (rendered, file_path(note, FileKind::Danfe)?) {
             entries.push(ExportEntry::new(path, pdf).map_err(corrupt)?);
@@ -689,6 +704,9 @@ fn file_path(note: &PlacedNote, kind: FileKind) -> Result<Option<String>, Reposi
         FileKind::CancellationXml => Some(format!("{ISSUED_FOLDER}/{name}-cancelamento.xml")),
         FileKind::ReceivedXml => Some(format!("{RECEIVED_FOLDER}/{name}.xml")),
         FileKind::ReceivedPdf => Some(format!("{RECEIVED_FOLDER}/{name}.pdf")),
+        FileKind::ReceivedXmlSuperseded => {
+            Some(format!("{RECEIVED_FOLDER}/{name}-substituido.xml"))
+        }
         FileKind::SignedXml => None,
     })
 }
@@ -703,7 +721,7 @@ mod tests {
     use chrono::{DateTime, Utc};
     use sha2::{Digest, Sha256};
     use shared_kernel::RepositoryError;
-    use shared_kernel::export::ExportEntry;
+    use shared_kernel::export::{ExportContent, ExportEntry};
     use sqlx::PgPool;
     use uuid::Uuid;
 
@@ -1340,6 +1358,50 @@ mod tests {
                 .iter()
                 .all(|entry| entry.bytes() != b"<NFe>assinada</NFe>")
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_received_file_in_the_bucket_goes_as_a_stored_entry_with_its_key(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company_id = Uuid::now_v7();
+        let in_bucket = seed
+            .plain_received(company_id, "2026-10-15T14:30:00Z", b"%PDF-balde")
+            .await;
+        let inline = seed
+            .plain_received(company_id, "2026-10-15T14:31:00Z", b"%PDF-banco")
+            .await;
+        let foreign = seed
+            .plain_received(company_id, "2026-10-15T14:32:00Z", b"%PDF-fora")
+            .await;
+        let key = format!("fiscal/{company_id}/{}", Uuid::now_v7());
+        for (id, key) in [
+            (in_bucket, key.clone()),
+            (
+                foreign,
+                format!("fiscal/{}/{}", Uuid::now_v7(), Uuid::now_v7()),
+            ),
+        ] {
+            sqlx::query(
+                "UPDATE fiscal.invoice_files SET storage_key = $2, content = NULL
+                 WHERE invoice_id = $1",
+            )
+            .bind(id)
+            .bind(key)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let files = every_page(&pool, company_id).await;
+        let entry = |id: Uuid| {
+            let path = format!("fiscal/notas/recebidas/{id}.pdf");
+            files.iter().find(|entry| entry.path() == path)
+        };
+
+        assert!(entry(in_bucket).unwrap().content() == &ExportContent::Stored { key });
+        assert!(entry(inline).unwrap().content() == &ExportContent::Bytes(b"%PDF-banco".to_vec()));
+        assert!(entry(foreign).is_none());
     }
 
     #[sqlx::test(migrations = false)]

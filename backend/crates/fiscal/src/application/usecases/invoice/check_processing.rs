@@ -8,6 +8,7 @@ use super::issuing::{
     transmit,
 };
 use crate::application::gateways::nfe_gateway::QueryReply;
+use crate::application::repositories::traits::invoice_repository::FileContent;
 use crate::application::usecases::require_system;
 use crate::enterprise::entities::fiscal_profile::incomplete;
 use crate::enterprise::entities::invoice::Invoice;
@@ -91,7 +92,10 @@ impl CheckProcessingInvoicesUseCase {
         match (invoice.access_key().cloned(), signed) {
             (Some(access_key), Some(signed)) => {
                 let secret = certificate(deps, &profile).await?;
-                let xml = String::from_utf8(signed.bytes).map_err(|_| unusable())?;
+                let FileContent::Inline(bytes) = signed.content else {
+                    return Err(unusable());
+                };
+                let xml = String::from_utf8(bytes).map_err(|_| unusable())?;
                 match deps
                     .gateway
                     .query(&secret, issue.environment, &access_key, &xml)

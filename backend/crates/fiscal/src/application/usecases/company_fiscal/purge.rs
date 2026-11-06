@@ -2,12 +2,14 @@ use std::sync::Arc;
 
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 
 use crate::application::repositories::traits::company_fiscal_repository::{
     CompanyFiscalCounts, CompanyFiscalRepository,
 };
 use crate::application::usecases::require_system;
+use crate::enterprise::value_objects::file_location::company_folder;
 
 pub struct PurgeCompanyFiscalRequest {
     pub inbox: InboxEntry,
@@ -19,12 +21,17 @@ pub struct PurgeCompanyFiscalResponse {
 
 pub struct PurgeCompanyFiscalUseCase {
     company_fiscal_repository: Arc<dyn CompanyFiscalRepository>,
+    file_storage: Arc<dyn FileStorage>,
 }
 
 impl PurgeCompanyFiscalUseCase {
-    pub fn new(company_fiscal_repository: Arc<dyn CompanyFiscalRepository>) -> Self {
+    pub fn new(
+        company_fiscal_repository: Arc<dyn CompanyFiscalRepository>,
+        file_storage: Arc<dyn FileStorage>,
+    ) -> Self {
         Self {
             company_fiscal_repository,
+            file_storage,
         }
     }
 
@@ -35,6 +42,9 @@ impl PurgeCompanyFiscalUseCase {
     ) -> Result<PurgeCompanyFiscalResponse, UseCaseError> {
         require_system(actor)?;
 
+        self.file_storage
+            .delete_prefix(&company_folder(actor.company_id()))
+            .await?;
         let counts = self
             .company_fiscal_repository
             .count(actor.company_id())
@@ -78,6 +88,7 @@ mod tests {
     use super::*;
     use crate::application::repositories::fakes::company_fiscal_repository::FakeCompanyFiscalRepository;
     use crate::application::usecases::fixtures::{inbox, owner, system};
+    use shared_kernel::storage::InMemoryFileStorage;
 
     fn counts() -> CompanyFiscalCounts {
         CompanyFiscalCounts {
@@ -94,7 +105,14 @@ mod tests {
     async fn purges_every_fiscal_record_once_with_only_counts_in_the_audit() {
         let company_id = Uuid::now_v7();
         let repository = Arc::new(FakeCompanyFiscalRepository::holding(company_id, counts()));
-        let usecase = PurgeCompanyFiscalUseCase::new(repository.clone());
+        let storage = Arc::new(InMemoryFileStorage::default());
+        let other = Uuid::now_v7();
+        storage.insert(
+            &format!("fiscal/{company_id}/{}", Uuid::now_v7()),
+            b"<NFe/>",
+        );
+        storage.insert(&format!("fiscal/{other}/{}", Uuid::now_v7()), b"<NFe/>");
+        let usecase = PurgeCompanyFiscalUseCase::new(repository.clone(), storage.clone());
         let entry = inbox("fiscal.CompanyPurged");
 
         let first = usecase
@@ -113,6 +131,8 @@ mod tests {
             .unwrap();
 
         assert_eq!(first.data, Some(counts()));
+        assert_eq!(storage.keys().len(), 1);
+        assert!(storage.keys()[0].starts_with(&format!("fiscal/{other}/")));
         assert_eq!(again.data, None);
         assert_eq!(repository.purged(), [company_id]);
         let action = &repository.actions()[0];
@@ -128,13 +148,16 @@ mod tests {
         let repository = Arc::new(FakeCompanyFiscalRepository::default());
         let entry = inbox("fiscal.CompanyPurged");
 
-        let response = PurgeCompanyFiscalUseCase::new(repository.clone())
-            .handle(
-                &system(company_id),
-                PurgeCompanyFiscalRequest { inbox: entry },
-            )
-            .await
-            .unwrap();
+        let response = PurgeCompanyFiscalUseCase::new(
+            repository.clone(),
+            Arc::new(InMemoryFileStorage::default()),
+        )
+        .handle(
+            &system(company_id),
+            PurgeCompanyFiscalRequest { inbox: entry },
+        )
+        .await
+        .unwrap();
 
         assert_eq!(response.data, None);
         assert!(repository.recorded(&entry));
@@ -144,9 +167,14 @@ mod tests {
     #[tokio::test]
     async fn only_the_system_purges() {
         let company_id = Uuid::now_v7();
-        let usecase = PurgeCompanyFiscalUseCase::new(Arc::new(
-            FakeCompanyFiscalRepository::holding(company_id, counts()),
+        let storage = Arc::new(InMemoryFileStorage::with(
+            &format!("fiscal/{company_id}/{}", Uuid::now_v7()),
+            b"<NFe/>",
         ));
+        let usecase = PurgeCompanyFiscalUseCase::new(
+            Arc::new(FakeCompanyFiscalRepository::holding(company_id, counts())),
+            storage.clone(),
+        );
 
         assert!(matches!(
             usecase
@@ -159,5 +187,28 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("system"))
         ));
+        assert_eq!(storage.keys().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_bucket_failure_stops_before_any_row_so_the_event_is_tried_again() {
+        let company_id = Uuid::now_v7();
+        let repository = Arc::new(FakeCompanyFiscalRepository::holding(company_id, counts()));
+        let storage = Arc::new(InMemoryFileStorage::default());
+        storage.fail_deletes(true);
+        let usecase = PurgeCompanyFiscalUseCase::new(repository.clone(), storage);
+
+        let result = usecase
+            .handle(
+                &system(company_id),
+                PurgeCompanyFiscalRequest {
+                    inbox: inbox("fiscal.CompanyPurged"),
+                },
+            )
+            .await;
+
+        assert!(matches!(result, Err(UseCaseError::Gateway { .. })));
+        assert!(repository.purged().is_empty());
+        assert!(repository.actions().is_empty());
     }
 }

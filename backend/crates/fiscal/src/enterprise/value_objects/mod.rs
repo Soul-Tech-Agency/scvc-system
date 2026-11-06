@@ -41,6 +41,7 @@ pub mod access_key;
 pub mod cfop;
 pub mod commercial_unit;
 pub mod destination;
+pub mod file_location;
 pub mod fiscal_operation;
 pub mod invoice;
 pub mod ncm;
