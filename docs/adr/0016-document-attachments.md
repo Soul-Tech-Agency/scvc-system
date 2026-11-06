@@ -479,7 +479,8 @@ All records are written through the outbox in the same transaction. They carry m
 | See a settlement's documents | owner or `settlement:read` |
 | Attach to a title | owner, `settlement:create`, or `title:update` |
 | Attach to a settlement | owner or `settlement:create` (AC-39) |
-| Link, unlink, edit fields, replace | owner or `settlement:create` (brief §6; the PO confirms whether `title:update` may also unlink and edit on account documents, as the brief gives it only "attach") |
+| Link, unlink, edit fields, replace | owner or `settlement:create` (brief §6; **PO answer, spec @ 97d7c914: `title:update` attaches only**, and never unlinks, edits fields, replaces or links an existing document; Erratum 1 and AC-60 cover the implicit link) |
+| A new document to several targets | the attach right on **each** target (PO, 97d7c914) |
 | See prior versions | owner only |
 | **Payroll titles** (Decision 9) | every row above also needs the payroll permission (or owner) |
 
