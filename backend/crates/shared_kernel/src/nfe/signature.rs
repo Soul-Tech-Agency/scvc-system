@@ -23,7 +23,7 @@
 //!    without `clientAuth`/`emailProtection`, or a `dNSName`/`iPAddress` SAN), carries an unknown
 //!    critical extension, or no path reaches a
 //!    bundled root through bundled intermediates → `UntrustedChain`. With empty anchors (tests
-//!    only) the path is not built and the verdict is `Valid { chain_checked: false }`.
+//!    only) the path is not built and the verdict is `Valid { chain: ChainTrust::Unchecked }`.
 //!
 //!    Only when that fails, and the anchors pin a legacy root (ADR 0018 Erratum 3) and `dhEmi` is
 //!    before its cutoff, a second path may also use sha1WithRSA, ending only at that root; the
@@ -49,7 +49,7 @@ use x509_cert::ext::pkix::{BasicConstraints, ExtendedKeyUsage, KeyUsage, Subject
 use super::anchors::{Anchor, TrustAnchors};
 use super::c14n::canonicalize;
 use super::locate::{DSIG_NS, Located, SignatureSlot};
-use super::{NfeData, SignatureProblem, SignatureVerdict};
+use super::{ChainTrust, NfeData, SignatureProblem, SignatureVerdict};
 use crate::value_objects::{Document, DocumentKind};
 
 pub(crate) const C14N: &str = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
@@ -722,22 +722,17 @@ fn verify_one(
     if anchors.is_empty() {
         return Ok(SignatureVerdict::Valid {
             signer,
-            chain_checked: false,
-            legacy_sha1_chain: false,
+            chain: ChainTrust::Unchecked,
         });
     }
-    let legacy_sha1_chain = if reaches_root(&leaf, 0, &issued_at, anchors, &mut 0) {
-        false
+    let chain = if reaches_root(&leaf, 0, &issued_at, anchors, &mut 0) {
+        ChainTrust::Checked
     } else if reaches_legacy_root(&leaf, 0, &issued_at, anchors, &mut 0) {
-        true
+        ChainTrust::Legacy
     } else {
         return Err(SignatureProblem::UntrustedChain);
     };
-    Ok(SignatureVerdict::Valid {
-        signer,
-        chain_checked: true,
-        legacy_sha1_chain,
-    })
+    Ok(SignatureVerdict::Valid { signer, chain })
 }
 
 /// The verdict for the note the reader located. Never panics and never searches the document.
