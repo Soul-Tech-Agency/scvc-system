@@ -1,6 +1,6 @@
 # ADR 0018: Invoice import by XML or PDF (`fiscal` import batches, shared NF-e reader, notes in the bucket)
 
-**Status:** Accepted (2026-11-05). The user approved it with decisions 1a, 2a and 3a; see "User decisions on acceptance" at the end. The amendments and the erratum are part of what was accepted. History: Proposed (2026-11-05). **Amendment 1 (2026-11-05)** adopts the QA [Security] design review (`inbox/reports/sec-review-adr-0018.md`, approved with conditions: 0 critical, 2 high, 8 medium, 7 low). **Amendment 2 (2026-11-05)** adopts the Database Architect's review (`inbox/reports/dba-review-adr-0018.md`, approved with conditions: 2 high, 9 medium, 12 low) and the alphanumeric CNPJ finding. **Amendment 3 (2026-11-06, proposed)** answers the import design's API questions (Q-A1 to Q-A10) and the PO's alignment items. Where the amendments and the text below differ, the later amendment wins. Waiting for the user's approval of the schema and the migration plan, then for the Database Architect's review (migrations M1 and M2, the expand/contract of `fiscal.invoice_files`) and QA [Security]'s review (signature verification, zip, PDF reading in the browser).
+**Status:** Accepted (2026-11-05). The user approved it with decisions 1a, 2a and 3a; see "User decisions on acceptance" at the end. The amendments and the erratum are part of what was accepted. History: Proposed (2026-11-05). **Amendment 1 (2026-11-05)** adopts the QA [Security] design review (`inbox/reports/sec-review-adr-0018.md`, approved with conditions: 0 critical, 2 high, 8 medium, 7 low). **Amendment 2 (2026-11-05)** adopts the Database Architect's review (`inbox/reports/dba-review-adr-0018.md`, approved with conditions: 2 high, 9 medium, 12 low) and the alphanumeric CNPJ finding. **Amendment 3 (2026-11-06, accepted by the Architect after the fiscal backend dev's feasibility check; additions 1–4)** answers the import design's API questions (Q-A1 to Q-A10) and the PO's alignment items. Where the amendments and the text below differ, the later amendment wins. Waiting for the user's approval of the schema and the migration plan, then for the Database Architect's review (migrations M1 and M2, the expand/contract of `fiscal.invoice_files`) and QA [Security]'s review (signature verification, zip, PDF reading in the browser).
 **Spec:** [invoice-import](../product/features/invoice-import.md) (PO, `build/po-invoice-import` @ dba98637), AC-1 to AC-33. Every business question was answered on 2026-11-05.
 **User decisions:** [decisions](../delivery/decisions.md), 2026-11-05: "invoice import Q-1..Q-9", the "never moves stock" rule, and the attachments decisions Q-4, Q-5, D-3 and D-4 (with the 1a 2b follow-ups).
 **Aligned with:** [ADR 0016](0016-document-attachments.md) (document attachments, `build/arch-attachments` @ 6be57436), Decisions 6 and 14 and the extension points (a) to (e). The payroll ADR 0017 (`build/arch-payroll`) owns `PAYROLL_READ`.
@@ -1490,7 +1490,7 @@ The RSA-only verifier cannot use these four. They stay bundled, and they do no h
 
 **Source.** The Product Designer's import design (`build/design-invoice-import` @ 73332459, `frontend/docs/design/screens/fiscal/import.md`, section 14, Q-A1 to Q-A9). Each answer below is contract-level: it fixes routes, fields, codes and authorization, so S6/S7 can mock it with MSW and S2 builds the same shape. **Where this amendment and the API sketch, Decision 3, Decision 12 or Amendments 1–2 differ, this amendment wins.** Business wording stays the PO's; every user-facing text below is the ADR's existing text or a placeholder the PO may change.
 
-**State.** Proposed by the Architect. **Feasibility with the fiscal backend dev (S2) is pending:** the consult could not reach him when this was written (see "Feasibility" at the end). It narrows access (A3) and adds routes and fields; it widens nothing the user decided. It also adopts the PO's alignment items from `build/po-invoice-import` @ 6c34482c (section "PO alignment" below).
+**State.** **Accepted (Architect, 2026-11-06)**, after the fiscal backend dev's feasibility check on d61611cf, whose three changes and two notes are folded in as addition 3. Nothing in it needs the user: it narrows access (A3), adds routes and fields, and leaves user question U-1 (retention counting) untouched. It narrows access (A3) and adds routes and fields; it widens nothing the user decided. It also adopts the PO's alignment items from `build/po-invoice-import` @ 6c34482c (section "PO alignment" below).
 
 ### A1. Discarding a batch or a row (new routes)
 
@@ -1552,7 +1552,7 @@ The key is always validated (alphanumeric pattern, mod-11, model 55: `422 invali
 
 | Key matches | Row answer (`200`, the row) | At confirm, item `import` |
 |---|---|---|
-| an XML row of this batch that is not refused or discarded | `result_code = "pdf_with_xml"`, `paired_with: <xml file_id>`; no fields needed | processed **after** that XML's item: the PDF is added as `received_pdf` to the note the XML ended as (`imported`, `restored`, `upgraded`) → final `imported`. When the XML item ended otherwise, or that note already has a `received_pdf` → final `skipped`, `result_code = "pdf_not_attached"` |
+| the first XML row of the key in this batch (not a `duplicate_in_batch` repeat), not refused or discarded | `result_code = "pdf_with_xml"`, `paired_with: <xml file_id>`; no fields needed | processed **after** that XML's item: the PDF is added as `received_pdf` to the note the XML ended as (`imported`, `restored`, `upgraded`) → final `imported`. When the XML item ended otherwise, or that note already has a `received_pdf` → final `skipped`, `result_code = "pdf_not_attached"` |
 | another PDF row of this batch already paired or with saved fields | `duplicate_in_batch` | `skipped` |
 | a live note | `already_imported`, `existing` set | `already_imported`; nothing created (Decision 5, AC-4) |
 | a removed note | `removed`, `existing.removed = true` | with `restore: true`: restored (Decision 3), and the PDF added if the note has no `received_pdf`; without it, `skipped` |
@@ -1682,7 +1682,7 @@ New error codes: none beyond `invoice_import_in_progress` (Amendment 2, M2) on t
    | Sent in the form | Restored note has | Result |
    |---|---|---|
    | XML | an XML with the same signed digest | not stored again (the note keeps its file) |
-   | XML | an XML with a different signed digest | the request fails: `422 conflicting_content` on `xml`, "Conteúdo diferente da nota já cadastrada."; **nothing is restored** |
+   | XML | an XML with a different signed digest | the request fails: `409 conflicting_content` on `xml`, "Conteúdo diferente da nota removida com esta chave. A nota não foi restaurada." (addition 2); **nothing is restored** |
    | XML | no XML (`pdf_typed`, or a pre-ADR note) | added as in Amendment 2, M10's last row: fields re-read from the XML and locked, `received_invoice_details` upserted with the verdict. A verdict other than `valid`/`valid_legacy_chain` needs the form field `keep_unverified_signature=true`, else `422 signature_not_verified` on `xml` and nothing is restored (Decision 2's policy, the same field name as the import item) |
    | PDF | a `received_pdf` | not stored; the old PDF stays (spec AC-38, user question U-3 (a)) |
    | PDF | no `received_pdf` | added |
@@ -1696,3 +1696,107 @@ New error codes: none beyond `invoice_import_in_progress` (Amendment 2, M2) on t
 ### Feasibility
 
 The brief asked for a feasibility check with the fiscal backend dev before commit. `maestri ask "Forja @ Dev6"` answered "Terminal not found", so **no check was made**. The questions sent (A1 routes and the partial unique index, A4 read-time enrichment, A6 status/result split, A5 key-only PATCH, A7 `duplicatas` column, A8 XML re-read) go to him through the Maestro. Fiscal's S2 branch (`build/be-invoice-import` @ e18edd01) holds only the `invoice_files` expand migration so far, so A6's `CHECK` lists can still be written once, as stated here.
+
+### Amendment 3, addition 1 (2026-11-06): the partner of a PDF row (design Q-A11), and reading zip PDFs automatically
+
+**Q-A11. A PDF row answers `partner` or `partner_draft` from its key** (adds to A4 and A5).
+
+The key carries the issuer's document (`AccessKey::parts()`), and A5's key-only `PATCH` stores it in `analysis`. On `GET`, the row gets the same read-time enrichment as an XML row (A4), with the counterpart worked out from the key:
+
+| PDF row | Counterpart document | `partner` / `partner_draft` |
+|---|---|---|
+| `pdf_pending` with a key, or `pdf_ready` with a key; the key's issuer is **not** one of the company's documents | the key's issuer (the company is taken as the recipient) | `partner { id, name, removed }` when `PartnerDirectory::by_documents` finds it; otherwise `partner_draft { name: null, document, types, state_registration: null, address: null, phone: null }` (`types` by Decision 6: `supplier` for a CNPJ, `producer` for a CPF) |
+| same, but the key's issuer **is** one of the company's documents (own note issued elsewhere) | the typed `recipient_document`, when saved | matched or drafted as above; both null while no recipient document is saved |
+| `pdf_ready` (full fields saved) | as above | as above, and the draft's `name` is `business_name::suggest(issuer_name, kind)` (Erratum 1) from the typed name |
+| no key (`pdf_pending`, `pdf_ready` without a key) | the typed `issuer_document`, once saved | as above; both null before |
+| `pdf_with_xml`, `duplicate_in_batch`, `already_imported`, `removed` | — | both null: the XML row or the existing note carries the partner |
+
+- A draft from a key alone has **no name**: the PDF's text is never sent to the server (Decision 5), so there is nothing to suggest one from. The party form opens with the document and types pre-filled, and the member types the name. When `partner` is found, the PDF form pre-fills `issuer_name` from `partner.name`, as the design (d83540e6) does.
+- Enrichment stays outside `analysis_sha256` (A4). The key and the saved fields are inside it already.
+- Decision 6's "nothing is created unconfirmed" is unchanged: the draft only pre-fills party's own form.
+
+**Design choice 2 (d83540e6, section 5.3): keys of zip PDFs read automatically. Checked against Decision 5: it fits**, under these conditions, which the design already meets or S6 keeps:
+- **Same route, same reader.** The bytes come from `GET /invoice-imports/{id}/files/{file_id}/content` (session only, Amendment 1, M2 headers, closed to the assistant), and the read is Decision 5's pdf.js text-only read with Amendment 1, L3's options (eval off, first two pages, 10 s worker limit). Reading on arrival instead of on opening the dialog changes when it runs, not what runs.
+- **Load.** At most 2 downloads and reads at a time, only while the tab is visible. A batch holds at most 200 MB (Amendment 1, M5), so the worst case is bounded. No server change is needed: the byte route has no streaming-upload count.
+- **The automatic step only reports a key.** The browser sends A5's key-only `PATCH`, and the server validates it again. None of A5's outcomes creates anything without the member: `pdf_with_xml` takes its fields from the verified XML, `already_imported` creates nothing, `removed` needs the restore checkbox, and `pdf_pending` still needs the form. Confirm stays the only write.
+- **"Importar" waits, and must not wait forever.** Waiting is required, because a saved key changes `analysis_sha256`. Every read must end in one of two states: a key saved, or the "no key" path (failure or the 10 s limit). A hidden tab pauses the queue; the button's line says why. S6 tests: a stuck worker gives "no key" after 10 s; a reload resumes only the rows with no key saved.
+- **Accepted risk.** A PDF whose text holds another note's key, for example a DANFE of a different note dropped into the zip, is paired with that key's XML (`pdf_with_xml`). It then joins that note as `received_pdf` at confirm. The row shows "Vai com o XML" with the file name, and the member can leave it out ("Não importar" or discard). The PDF is never treated as evidence (`source` stays the XML's). This is the same trust Decision 5 gives a key read in the browser.
+
+### Amendment 3, addition 2 (2026-11-06): repeats after a discard, and the hand-attach conflict (spec @ 31ecbddb)
+
+**(a) A row discarded while other rows repeat it** (changes A1).
+
+When a discarded row is the one that other rows point at as `duplicate_in_batch` (same access key, the first of the key in the batch):
+- **The first remaining repeat takes its place,** ordered by `(created_at, id)`. It is **analysed again in full** (Decision 3's steps 1 to 6) and gets its own `result_code`. That code is not necessarily `new`: it may be `removed`, `upgrade_available`, `signature_not_verified`, `conflicting_content`, `pdf_pending`, and so on. Its file may be a different XML of the same key, with different bytes. The spec's "Nova" is the usual case, not a rule. The other repeats now point at it (`duplicate_of`, the row they repeat).
+- **Paired PDFs** (A5) of the discarded XML pair with the promoted row when it is an XML that is not refused. Otherwise they return to `pdf_pending`, keeping the key. This refines A1's last sentence on paired PDFs.
+- **When it runs, atomically.**
+  1. The `DELETE` reads the candidate's bytes first, outside the transaction: an XML of at most 1 MB, a few ms. A PDF row needs only its stored key.
+  2. It then analyses the candidate, also outside the transaction.
+  3. In the discard transaction, with the batch `FOR UPDATE`, it checks again that the candidate is still the first remaining row of the key. It then writes the discard and the promoted row's analysis together.
+
+  If the check fails, because a concurrent request changed the rows, the request repeats once and then answers `409 invoice_import_changed`. No row is left pointing at a discarded row, so no fallback job is needed.
+- **Discarding a repeat** changes nothing else.
+- Both cases change `analysis_sha256` (A4); the page refetches.
+- **Tests:**
+  - discard the first of three repeats: the second is promoted with its own result, and the third points at the second;
+  - the promoted row has an unverified signature: `signature_not_verified`;
+  - a paired PDF moves to the promoted XML;
+  - discarding a repeat leaves the first untouched.
+
+**(b) The hand attach's content conflict has its own text.**
+- **The hand attach:** `POST /invoices` on a removed key with an XML whose signed digest differs answers **`409 conflicting_content`** on `xml`, "Conteúdo diferente da nota removida com esta chave. A nota não foi restaurada.". Nothing is restored. This replaces the `422` and the text in "PO alignment", item 5; 409 matches the route's existing answer for a key conflict.
+- **The import row** keeps `result_code = conflicting_content` with "Conteúdo diferente da nota já cadastrada." (Amendment 1, M8; spec AC-38).
+- The code is the same in both places; only the message differs by route. The PO owns both texts.
+
+### Amendment 3, addition 3 (2026-11-06): the fiscal backend dev's feasibility check (on d61611cf)
+
+**Verdict:** feasible, with three changes and two notes. All five are adopted, and this closes the "Feasibility" section above.
+
+**Change 1. `new` and `new_attached` (changes A4 and A6).**
+- **The problem.** `attached_to` is read-time enrichment (A4), but `new_attached` was a stored `result_code` inside the hash.
+- **The change:**
+  - the stored and hashed code is **`new`**;
+  - `GET` answers `new_attached` when the read-time `attached_to` is not empty, and `new` otherwise;
+  - `counts.new` and `counts.new_attached` are split the same way, at read time;
+  - finance attaching or detaching the key between `GET` and confirm never gives 409.
+- **Unchanged.** Confirm's re-check already handles AC-33, and the final status stays `imported` with `attached_to`.
+
+**Change 2. Member names for `signature_kept_by_name` (changes A7).**
+- **The port.** `fiscal` gains `MemberDirectory::names(company_id, user_ids) -> HashMap<Uuid, String>`, with the same shape as `finance`'s and `procurement`'s existing `MemberDirectory`, so `app` can reuse that adapter's query. The trait lives in `fiscal` (S2); the adapter lives in `app` (S5), over the existing member/user read.
+- **Unknown member.** An id with no name (a member removed from the company) answers `signature_kept_by_name: null`, and the screen shows "um membro".
+- **Load.** It is called once per get. The list does not carry the name (A7).
+
+**Change 3. Signed digests are stored, so no bucket IO runs under a lock (changes A10 / "PO alignment" item 5, and Amendment 2, M10).**
+- **New column.** `received_invoice_details.signed_digest TEXT NULL` (base64 `DigestValue` of the signed `infNFe`). It is written at import, upgrade, and a hand-attach restore that adds an XML. M10's table and the hand attach compare this column, under the H2 `FOR UPDATE` lock, with no bucket read.
+- **Notes from before this ADR, or with no details row.** The usecase reads and hashes the note's stored XML **before** taking the lock. Under the lock it checks that `invoice_files.sha256` is unchanged. If it changed, the usecase retries once, then answers `409 invoice_import_changed` (import) or `409 conflict` (hand attach). A successful upgrade or restore then upserts the details row, filling `signed_digest`.
+- **DBA gate at S2:** the column, and the read-before-lock retry.
+
+**Note on A1 (zip job and discards).**
+- **The status check.** The zip job checks `status = 'expanding'` again under the batch `FOR UPDATE` before it inserts each entry row.
+- **A zip discarded mid-expansion.** The job stops, and every entry object it already put is enqueued as a tombstone (`batch_expiry`).
+- **Same-bytes upsert.** It uses `ON CONFLICT (import_id, sha256) WHERE status <> 'discarded' DO NOTHING`, naming the partial index's predicate, so the conflict target infers the partial unique index (Amendment 2, L4).
+
+**Note on A5 (pairing with a repeated key).**
+- A PDF whose key matches several XML rows of the batch pairs with **the first XML row of the key**: the one the others point at as `duplicate_in_batch`, never a repeat.
+- A5's table, first line, reads that way.
+- Addition 2 (a) moves the pairing when that row is discarded.
+
+### Amendment 3, addition 4 (2026-11-06): the verdict on the hand attach's `signature_not_verified` (design Q-A12, @ d79bc055)
+
+**The problem.** `POST /invoices` (the hand-attach restore of "PO alignment", item 5) refuses an XML whose verdict is not `valid` or `valid_legacy_chain` with `422 signature_not_verified` on `xml`, unless the form sends `keep_unverified_signature=true`. The kernel's `ErrorDetail` has only `code`, `message` and `field`, so the form cannot tell which of spec AC-35's texts applies.
+
+**Ruling.**
+- **Kernel change.** `shared_kernel::http::ErrorDetail` gains `reason: Option<String>`, a machine sub-code, serialized only when set (`skip_serializing_if`). The change is additive: every existing error body is byte-identical.
+- **The answer:**
+
+  ```json
+  { "error": { "code": "signature_not_verified", "field": "xml", "reason": "<verdict>", "message": "<AC-35 text>" } }
+  ```
+
+  - `reason` is `absent`, `valid_unchained`, or the `SignatureProblem` code (`malformed`, `unsupported_algorithm`, `reference_mismatch`, `digest_mismatch`, `bad_signature`, `signer_not_issuer`, `certificate_not_valid_at_issue`, `untrusted_chain`). These are the same values the batch row reports in `signature` / `signature_problem`.
+  - `message` is AC-35's text for that verdict, so a client that does not map `reason` still shows the right sentence.
+- **Same rule elsewhere.** It also applies to ADR 0016's `POST /documents` `signature_not_verified`. The Maestro hands that to the attachments developer; it is optional there and additive.
+- **Ownership.** The `ErrorDetail` field is a one-line kernel change. The Maestro assigns it to the kernel owner or to S2, whichever is first.
+- **Test:** each verdict gives its `reason`, and an error without a reason serializes exactly as before.
+
+**Not added: whether the restored note had a link.** The PO chose the neutral text "Ela voltou sem vínculo." (spec @ 01157daa), so `restored: true` (A10) stays as it is, with no previous-link field.
