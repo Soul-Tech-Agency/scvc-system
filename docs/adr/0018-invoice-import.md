@@ -1682,7 +1682,7 @@ New error codes: none beyond `invoice_import_in_progress` (Amendment 2, M2) on t
    | Sent in the form | Restored note has | Result |
    |---|---|---|
    | XML | an XML with the same signed digest | not stored again (the note keeps its file) |
-   | XML | an XML with a different signed digest | the request fails: `422 conflicting_content` on `xml`, "Conteúdo diferente da nota já cadastrada."; **nothing is restored** |
+   | XML | an XML with a different signed digest | the request fails: `409 conflicting_content` on `xml`, "Conteúdo diferente da nota removida com esta chave. A nota não foi restaurada." (addition 2); **nothing is restored** |
    | XML | no XML (`pdf_typed`, or a pre-ADR note) | added as in Amendment 2, M10's last row: fields re-read from the XML and locked, `received_invoice_details` upserted with the verdict. A verdict other than `valid`/`valid_legacy_chain` needs the form field `keep_unverified_signature=true`, else `422 signature_not_verified` on `xml` and nothing is restored (Decision 2's policy, the same field name as the import item) |
    | PDF | a `received_pdf` | not stored; the old PDF stays (spec AC-38, user question U-3 (a)) |
    | PDF | no `received_pdf` | added |
@@ -1721,3 +1721,29 @@ The key carries the issuer's document (`AccessKey::parts()`), and A5's key-only 
 - **The automatic step only reports a key.** The browser sends A5's key-only `PATCH`, and the server validates it again. None of A5's outcomes creates anything without the member: `pdf_with_xml` takes its fields from the verified XML, `already_imported` creates nothing, `removed` needs the restore checkbox, and `pdf_pending` still needs the form. Confirm stays the only write.
 - **"Importar" waits, and must not wait forever.** Waiting is required, because a saved key changes `analysis_sha256`. Every read must end in one of two states: a key saved, or the "no key" path (failure or the 10 s limit). A hidden tab pauses the queue; the button's line says why. S6 tests: a stuck worker gives "no key" after 10 s; a reload resumes only the rows with no key saved.
 - **Accepted risk.** A PDF whose text holds another note's key, for example a DANFE of a different note dropped into the zip, is paired with that key's XML (`pdf_with_xml`). It then joins that note as `received_pdf` at confirm. The row shows "Vai com o XML" with the file name, and the member can leave it out ("Não importar" or discard). The PDF is never treated as evidence (`source` stays the XML's). This is the same trust Decision 5 gives a key read in the browser.
+
+### Amendment 3, addition 2 (2026-11-06): repeats after a discard, and the hand-attach conflict (spec @ 31ecbddb)
+
+**(a) A row discarded while other rows repeat it** (changes A1).
+
+When a discarded row is the one that other rows point at as `duplicate_in_batch` (same access key, the first of the key in the batch):
+- **The first remaining repeat takes its place,** ordered by `(created_at, id)`. It is **analysed again in full** (Decision 3's steps 1 to 6) and gets its own `result_code`. That code is not necessarily `new`: it may be `removed`, `upgrade_available`, `signature_not_verified`, `conflicting_content`, `pdf_pending`, and so on. Its file may be a different XML of the same key, with different bytes. The spec's "Nova" is the usual case, not a rule. The other repeats now point at it (`duplicate_of`, the row they repeat).
+- **Paired PDFs** (A5) of the discarded XML pair with the promoted row when it is an XML that is not refused. Otherwise they return to `pdf_pending`, keeping the key. This refines A1's last sentence on paired PDFs.
+- **When it runs, atomically.**
+  1. The `DELETE` reads the candidate's bytes first, outside the transaction: an XML of at most 1 MB, a few ms. A PDF row needs only its stored key.
+  2. It then analyses the candidate, also outside the transaction.
+  3. In the discard transaction, with the batch `FOR UPDATE`, it checks again that the candidate is still the first remaining row of the key. It then writes the discard and the promoted row's analysis together.
+
+  If the check fails, because a concurrent request changed the rows, the request repeats once and then answers `409 invoice_import_changed`. No row is left pointing at a discarded row, so no fallback job is needed.
+- **Discarding a repeat** changes nothing else.
+- Both cases change `analysis_sha256` (A4); the page refetches.
+- **Tests:**
+  - discard the first of three repeats: the second is promoted with its own result, and the third points at the second;
+  - the promoted row has an unverified signature: `signature_not_verified`;
+  - a paired PDF moves to the promoted XML;
+  - discarding a repeat leaves the first untouched.
+
+**(b) The hand attach's content conflict has its own text.**
+- **The hand attach:** `POST /invoices` on a removed key with an XML whose signed digest differs answers **`409 conflicting_content`** on `xml`, "Conteúdo diferente da nota removida com esta chave. A nota não foi restaurada.". Nothing is restored. This replaces the `422` and the text in "PO alignment", item 5; 409 matches the route's existing answer for a key conflict.
+- **The import row** keeps `result_code = conflicting_content` with "Conteúdo diferente da nota já cadastrada." (Amendment 1, M8; spec AC-38).
+- The code is the same in both places; only the message differs by route. The PO owns both texts.
