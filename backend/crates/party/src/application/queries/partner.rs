@@ -23,3 +23,11 @@ pub struct PartnerDetails {
     pub state_registration: Option<String>,
     pub address: Option<Address>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerRef {
+    pub id: Uuid,
+    pub name: String,
+    pub document: Document,
+    pub removed: bool,
+}
