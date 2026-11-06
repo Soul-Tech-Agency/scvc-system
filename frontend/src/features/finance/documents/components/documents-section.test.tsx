@@ -89,6 +89,30 @@ describe("DocumentsSection", () => {
     expect(screen.queryByRole("menuitem", { name: /Desvincular/ })).not.toBeInTheDocument();
   });
 
+  it("lets a title:update-only member attach but not change or unlink account documents", async () => {
+    serveDocuments(() => documentsOf());
+    renderPage(<DocumentsSection title={title} />, { membership: restrictedTo("title:read", "title:update", "settlement:read") });
+    expect(await screen.findByRole("heading", { level: 2, name: "Documentos (2)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Anexar documento" })).toBeEnabled();
+    for (const menu of screen.getAllByRole("button", { name: /^Ações do documento/ })) {
+      await userEvent.click(menu);
+      expect((await screen.findAllByRole("menuitem")).length).toBeGreaterThan(0);
+      expect(screen.queryByRole("menuitem", { name: "Editar campos" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Substituir arquivo" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: /Desvincular/ })).not.toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
+    }
+  });
+
+  it("lets a settlement:create member change and unlink account documents", async () => {
+    serveDocuments(() => documentsOf({ settlements: [] }));
+    renderPage(<DocumentsSection title={title} />, { membership: restrictedTo("title:read", "settlement:read", "settlement:create") });
+    await userEvent.click(await screen.findByRole("button", { name: /^Ações do documento/ }));
+    expect(await screen.findByRole("menuitem", { name: "Editar campos" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Substituir arquivo" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Desvincular desta conta" })).toBeInTheDocument();
+  });
+
   it("is silent for a payroll account without Folha but keeps the indicators", () => {
     renderPage(
       <DocumentsSection

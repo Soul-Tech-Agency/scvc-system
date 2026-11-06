@@ -111,7 +111,7 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
       unlinkTarget: settlementId ? { kind: "settlement", dateLabel: date } : { kind: "title" },
       ownLink:
         entry.document.links.find((link) => (settlementId ? link.settlement_id === settlementId : link.target === "title" && link.title_id === title.id)) ?? null,
-      canChange: settlementId ? isOwner || canSettle : isOwner || canSettle || canUpdate,
+      canChange: isOwner || canSettle,
       isOwner,
       reversed: reversedOf(settlementId),
       settlementLabel: settlementId ? `Baixa de ${date}${parcelaOf(settlementId)}` : null,
