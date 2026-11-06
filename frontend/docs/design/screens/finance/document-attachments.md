@@ -122,7 +122,7 @@ The route needs the session and `X-Company-Id`, so the file is fetched through t
 
 ## 3. Attach flow: `AttachDocumentDialog`
 
-One `Dialog` (`sm:max-w-2xl`, `sm:max-h-[90dvh]`; below 640 px **full screen**, 360 px reflow; **at every width the header and footer stay fixed and only the form between them scrolls**: the content is a flex column and the footer sits outside the scroll area, so it never covers a control) with **one scrolling form in 4 blocks**, not a wizard: the clerk who has the paper in hand wants to see everything. Opened from "Anexar documento" (target: this conta) or "Anexar comprovante" (target: the baixa). The title says it: "Anexar documento a Energia de setembro" · "Anexar comprovante à baixa de 13/11/2026". `formId` `documento`; the typed fields are not kept in a draft (6.20), and **the file is never written to a draft**.
+One `Dialog` (`sm:max-w-2xl`, `sm:max-h-[90dvh]`; below 640 px **full screen**, 360 px reflow; **at every width the header and footer stay fixed and only the form between them scrolls**: the content is a flex column and the footer sits outside the scroll area, so it never covers a control. **Exception, windows under 480 px of height** (`max-height: 479px`; 400 % zoom, a phone held sideways): the header and footer are **not fixed** and the whole dialog scrolls as one, because the fixed parts would leave the form no room. At 320 × 256 in the check of ad887559 they left 48 px on opening and 0 px with a file chosen) with **one scrolling form in 4 blocks**, not a wizard: the clerk who has the paper in hand wants to see everything. Opened from "Anexar documento" (target: this conta) or "Anexar comprovante" (target: the baixa). The title says it: "Anexar documento a Energia de setembro" · "Anexar comprovante à baixa de 13/11/2026". `formId` `documento`; the typed fields are not kept in a draft (6.20), and **the file is never written to a draft**.
 
 ```
 +--------------------------------------------------------------------------+
@@ -289,9 +289,10 @@ A `Alert` `warning` (`Copy`) **above block 3**, never disabling "Anexar": "Poss�
 - The **Baixas table starts at 1280 px; below that each baixa is the block used on a phone** (the sidebar leaves less than 768 px under about 1100 px, and eight columns need all of it).
 - The "Conta" cell wraps **only between words** (`min-w-24`, no `wrap-anywhere`).
 - The scroll container stays as a fallback (long account names, large text) and is **always focusable**: `tabIndex={0}`, `role="region"`, `aria-label` "Baixas da conta", so a keyboard user can scroll it even with no button inside.
-- **To verify at implementation:** no sideways scroll at 1280 and 1440 with a typical account name; the fit was estimated from a screenshot, not measured.
+- **Cells and headers of this table use `px-2`**, not `px-3`. With `px-3` (check of ad887559) the content is 783 px in a 766 px container and "Estornar" is cut by 4 px; `px-2` frees about 64 px by arithmetic.
+- **Acceptance, measured at 1280 and 1440 with a typical account name ("Sicredi Principal", values up to R$ 99.999,99):** the container's `scrollWidth` equals its `clientWidth`, and "Estornar" is entirely inside it. Very long values (R$ 1.234.567,89 and a long account name, 841 px with `px-3`) may still scroll, in the focusable container above.
 
-On a phone, and in the blocks below 1280 px, each baixa block gets a **"Comprovante"** line with the same content, "Anexar comprovante" at 44 px full width; the two "no line" cases above draw no line there either.
+On a phone, and in the blocks below 1280 px, each baixa block gets a **"Comprovante"** line with the same content, "Anexar comprovante" at 44 px full width. **The two "no line" cases above draw no line there either:** the `dt` and `dd` are not rendered at all, so there is no "Comprovante" label, no "—" and no screen-reader text such as "Sem informação de comprovante". The test is the same as in the table (`showsReceiptLine`), and it applies to every block below 1280 px, not only to phones.
 
 ### 4.2 Comprovantes of a baixa that was reversed (AC-25)
 
@@ -385,7 +386,7 @@ A conta whose category is the **payroll** one (guides, payslips) has its documen
 | Place | What the member sees |
 |---|---|
 | The conta page | **no section "Documentos"**: no heading, no list, no count, no "Anexar documento", no restricted line, no empty container. Only the **indicator lines** that apply, in the section's place: "Sem nota fiscal", "Sem comprovante…", "Divergência de valor nos comprovantes" (AC-58). The rest of the conta is as for any payable |
-| The Baixas table and blocks | **no "Comprovante" line** (4.1) |
+| The Baixas table and blocks | **no "Comprovante" line**, at any width: no label, no "—", no screen-reader text (4.1, AC-51) |
 | The Dar baixa dialog | the "Comprovante (opcional)" part is **not drawn** |
 | The list | "Sem comprovante" and "Divergência de valor" markers as for any conta; **no** `Paperclip` count. The conta **is** in the three filters, with correct results (AC-58) |
 | The picker of 3.4 | those contas and baixas do not appear (section 12, item 4) |
@@ -414,6 +415,8 @@ The owner and Folha holders see the same indicators plus the section as in 2.
 | < 768 | the block stacks: name, fields (wrapping), indicators, links; the menu is a 44 px button; "Ver" is full width | full screen, fixed footer: **"Cancelar" and "Anexar" side by side**, half width each, 44 px; "Anexar e continuar" full width above them **only once a file is chosen** | third line of the row; the three filters in the "Filtros" sheet |
 
 The **Baixas table** follows its own rule, not this table: table from 1280 px, blocks below (4.1). The phone footer is smaller so that the fields keep their room, also with the on-screen keyboard open.
+
+**Short windows:** under 480 px of height, at any width, the dialog scrolls as a whole and its header and footer scroll with it (section 3). Acceptance at 320 × 256, with a file chosen and with "Nota fiscal" chosen: the type and every field can be reached and used by keyboard and by scrolling, "Anexar" is reached by scrolling, and there is no horizontal scroll. At 320 × 800 and taller, the fixed header and footer stay.
 
 ## 11. Components
 
