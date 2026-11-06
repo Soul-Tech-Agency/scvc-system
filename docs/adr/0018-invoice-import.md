@@ -1,6 +1,6 @@
 # ADR 0018: Invoice import by XML or PDF (`fiscal` import batches, shared NF-e reader, notes in the bucket)
 
-**Status:** Accepted (2026-11-05). The user approved it with decisions 1a, 2a and 3a; see "User decisions on acceptance" at the end. The amendments and the erratum are part of what was accepted. History: Proposed (2026-11-05). **Amendment 1 (2026-11-05)** adopts the QA [Security] design review (`inbox/reports/sec-review-adr-0018.md`, approved with conditions: 0 critical, 2 high, 8 medium, 7 low). **Amendment 2 (2026-11-05)** adopts the Database Architect's review (`inbox/reports/dba-review-adr-0018.md`, approved with conditions: 2 high, 9 medium, 12 low) and the alphanumeric CNPJ finding. **Amendment 3 (2026-11-06, accepted by the Architect after the fiscal backend dev's feasibility check; additions 1–3)** answers the import design's API questions (Q-A1 to Q-A10) and the PO's alignment items. Where the amendments and the text below differ, the later amendment wins. Waiting for the user's approval of the schema and the migration plan, then for the Database Architect's review (migrations M1 and M2, the expand/contract of `fiscal.invoice_files`) and QA [Security]'s review (signature verification, zip, PDF reading in the browser).
+**Status:** Accepted (2026-11-05). The user approved it with decisions 1a, 2a and 3a; see "User decisions on acceptance" at the end. The amendments and the erratum are part of what was accepted. History: Proposed (2026-11-05). **Amendment 1 (2026-11-05)** adopts the QA [Security] design review (`inbox/reports/sec-review-adr-0018.md`, approved with conditions: 0 critical, 2 high, 8 medium, 7 low). **Amendment 2 (2026-11-05)** adopts the Database Architect's review (`inbox/reports/dba-review-adr-0018.md`, approved with conditions: 2 high, 9 medium, 12 low) and the alphanumeric CNPJ finding. **Amendment 3 (2026-11-06, accepted by the Architect after the fiscal backend dev's feasibility check; additions 1–4)** answers the import design's API questions (Q-A1 to Q-A10) and the PO's alignment items. Where the amendments and the text below differ, the later amendment wins. Waiting for the user's approval of the schema and the migration plan, then for the Database Architect's review (migrations M1 and M2, the expand/contract of `fiscal.invoice_files`) and QA [Security]'s review (signature verification, zip, PDF reading in the browser).
 **Spec:** [invoice-import](../product/features/invoice-import.md) (PO, `build/po-invoice-import` @ dba98637), AC-1 to AC-33. Every business question was answered on 2026-11-05.
 **User decisions:** [decisions](../delivery/decisions.md), 2026-11-05: "invoice import Q-1..Q-9", the "never moves stock" rule, and the attachments decisions Q-4, Q-5, D-3 and D-4 (with the 1a 2b follow-ups).
 **Aligned with:** [ADR 0016](0016-document-attachments.md) (document attachments, `build/arch-attachments` @ 6be57436), Decisions 6 and 14 and the extension points (a) to (e). The payroll ADR 0017 (`build/arch-payroll`) owns `PAYROLL_READ`.
@@ -1762,7 +1762,7 @@ When a discarded row is the one that other rows point at as `duplicate_in_batch`
 - **Unchanged.** Confirm's re-check already handles AC-33, and the final status stays `imported` with `attached_to`.
 
 **Change 2. Member names for `signature_kept_by_name` (changes A7).**
-- **The port.** `fiscal` gains `MemberDirectory::names(company_id, user_ids) -> HashMap<Uuid, String>`. The trait lives in `fiscal` (S2); the adapter lives in `app` (S5), over the existing member/user read.
+- **The port.** `fiscal` gains `MemberDirectory::names(company_id, user_ids) -> HashMap<Uuid, String>`, with the same shape as `finance`'s and `procurement`'s existing `MemberDirectory`, so `app` can reuse that adapter's query. The trait lives in `fiscal` (S2); the adapter lives in `app` (S5), over the existing member/user read.
 - **Unknown member.** An id with no name (a member removed from the company) answers `signature_kept_by_name: null`, and the screen shows "um membro".
 - **Load.** It is called once per get. The list does not carry the name (A7).
 
@@ -1780,3 +1780,23 @@ When a discarded row is the one that other rows point at as `duplicate_in_batch`
 - A PDF whose key matches several XML rows of the batch pairs with **the first XML row of the key**: the one the others point at as `duplicate_in_batch`, never a repeat.
 - A5's table, first line, reads that way.
 - Addition 2 (a) moves the pairing when that row is discarded.
+
+### Amendment 3, addition 4 (2026-11-06): the verdict on the hand attach's `signature_not_verified` (design Q-A12, @ d79bc055)
+
+**The problem.** `POST /invoices` (the hand-attach restore of "PO alignment", item 5) refuses an XML whose verdict is not `valid` or `valid_legacy_chain` with `422 signature_not_verified` on `xml`, unless the form sends `keep_unverified_signature=true`. The kernel's `ErrorDetail` has only `code`, `message` and `field`, so the form cannot tell which of spec AC-35's texts applies.
+
+**Ruling.**
+- **Kernel change.** `shared_kernel::http::ErrorDetail` gains `reason: Option<String>`, a machine sub-code, serialized only when set (`skip_serializing_if`). The change is additive: every existing error body is byte-identical.
+- **The answer:**
+
+  ```json
+  { "error": { "code": "signature_not_verified", "field": "xml", "reason": "<verdict>", "message": "<AC-35 text>" } }
+  ```
+
+  - `reason` is `absent`, `valid_unchained`, or the `SignatureProblem` code (`malformed`, `unsupported_algorithm`, `reference_mismatch`, `digest_mismatch`, `bad_signature`, `signer_not_issuer`, `certificate_not_valid_at_issue`, `untrusted_chain`). These are the same values the batch row reports in `signature` / `signature_problem`.
+  - `message` is AC-35's text for that verdict, so a client that does not map `reason` still shows the right sentence.
+- **Same rule elsewhere.** It also applies to ADR 0016's `POST /documents` `signature_not_verified`. The Maestro hands that to the attachments developer; it is optional there and additive.
+- **Ownership.** The `ErrorDetail` field is a one-line kernel change. The Maestro assigns it to the kernel owner or to S2, whichever is first.
+- **Test:** each verdict gives its `reason`, and an error without a reason serializes exactly as before.
+
+**Not added: whether the restored note had a link.** The PO chose the neutral text "Ela voltou sem vínculo." (spec @ 01157daa), so `restored: true` (A10) stays as it is, with no previous-link field.
