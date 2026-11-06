@@ -120,7 +120,7 @@ function LinkList({ document }: { document: FinanceDocument }) {
         return (
           <li key={link.id}>
             {href ? (
-              <Link href={href} className="font-medium underline wrap-anywhere">
+              <Link href={href} className="inline-flex items-center font-medium underline wrap-anywhere max-md:min-h-11">
                 {label}
               </Link>
             ) : (
@@ -274,7 +274,7 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
           <RowActions label={`Ações do documento ${TYPE_LABELS[document.type]}, ${displayName(document)}`} actions={actions} />
         </div>
       </div>
-      {summary ? <p className="text-sm tabular-nums text-muted-foreground">{summary}</p> : null}
+      {summary ? <p className="text-sm tabular-nums text-muted-foreground wrap-anywhere">{summary}</p> : null}
       {accessKey ? <AccessKeyLine value={accessKey} /> : null}
       {document.fiscal_invoice_id ? (
         <p className="text-sm">

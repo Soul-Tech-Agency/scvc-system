@@ -278,6 +278,90 @@ test.describe("Documentos da conta", () => {
     }
   });
 
+  const longName = (length: number) => `${"comprovante-pix-banco-".repeat(5).slice(0, length - 4)}.pdf`;
+  const threeInstallments = aTitle({
+    amount: 37_037_034,
+    open_amount: 37_037_034,
+    installments: [1, 2, 3].map((number) => anInstallment({ number, due_on: `2026-${String(10 + number).padStart(2, "0")}-02`, amount: 12_345_678, open: 12_345_678 })),
+  });
+  const reflowCases: { name: string; title: ReturnType<typeof aTitle>; extra?: Handlers; file?: string }[] = [
+    { name: "a 30-character receipt name", title: unpaidProof, file: longName(30) },
+    { name: "a 60-character receipt name", title: unpaidProof, file: longName(60) },
+    { name: "a 93-character receipt name", title: unpaidProof, file: longName(93) },
+    { name: "three parcelas", title: threeInstallments },
+    {
+      name: "a 56-character account name",
+      title: unpaidProof,
+      extra: { "GET /accounts": () => ({ status: 200, body: pageOf([anAccount({ name: "Cooperativa de Crédito Rural Sicredi Agência CentroSul 1" })]) }) },
+    },
+  ];
+  for (const reflow of reflowCases) {
+    test(`keeps the Dar baixa dialog inside the screen with ${reflow.name}`, async ({ page }) => {
+      for (const width of [320, 360, 768, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await open(page, `/financeiro/contas-a-pagar/${reflow.title.id}`, handlers(reflow.title, reflow.extra));
+        await page.getByRole("button", { name: "Dar baixa", exact: true }).first().click();
+        const dialog = page.getByRole("dialog", { name: /Dar baixa em/ });
+        await expect(dialog).toBeVisible();
+        if (reflow.file) {
+          await dialog.getByRole("button", { name: /Comprovante \(opcional\)/ }).click();
+          await dialog.locator("input[type=file]").setInputFiles({ name: reflow.file, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+          await expect(dialog.getByText(reflow.file.slice(0, 12)).first()).toBeAttached();
+        }
+        const sizes = await dialog.evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }));
+        expect(sizes.scroll, `dialog at ${width} px`).toBeLessThanOrEqual(sizes.client);
+        expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+        const outside = await dialog.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return [...element.querySelectorAll<HTMLElement>("button, input:not([type=file]), [role=combobox]")]
+            .filter((control) => control.getClientRects().length > 0)
+            .filter((control) => {
+              const bounds = control.getBoundingClientRect();
+              return bounds.left < box.left - 1 || bounds.right > box.right + 1;
+            })
+            .map((control) => control.getAttribute("aria-label") ?? control.textContent ?? control.tagName);
+        });
+        expect(outside, `controls outside the dialog at ${width} px`).toEqual([]);
+        if (reflow.title === threeInstallments) {
+          const value = dialog.getByRole("combobox", { name: /Parcela/ }).locator("[data-slot=select-value]");
+          const clipped = await value.evaluate((element) => element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight);
+          expect(clipped, `parcela value not cut at ${width} px`).toBe(false);
+          await expect(value).toContainText("123.456,78");
+        }
+      }
+    });
+  }
+
+  test("gives the Ver vínculos links 44 px rows and wraps a long transaction at 320 px", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const transaction = "E60701190202611131530ABCDEF123456";
+    const proof = aProof({
+      id: "doc-long-transaction",
+      fields: { paid_on: "2026-11-13", amount: 1_098_000, bank: "Sicredi", transaction_id: transaction },
+      links: [
+        { id: "l1", target: "settlement", title_id: TITLE_ID, settlement_id: SETTLEMENT_ID, settlement_reversed: false, label: "Baixa de 13/11/2026" },
+        { id: "l2", target: "title", title_id: "title-other", settlement_id: null, settlement_reversed: false, label: "Aluguel de novembro" },
+      ],
+      links_count: 2,
+    });
+    await open(
+      page,
+      `/financeiro/contas-a-pagar/${TITLE_ID}`,
+      handlers(paid, { "GET /titles/*/documents": () => ({ status: 200, body: { data: documentsOf({ own: [], settlements: [aSettlementBlock({ settlement_id: SETTLEMENT_ID, documents: [proof] })] }) } }) }),
+    );
+    const summary = page.getByText(`Transação ${transaction}`);
+    await expect(summary).toBeVisible();
+    const sizes = await summary.evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }));
+    expect(sizes.scroll).toBeLessThanOrEqual(sizes.client);
+    await page.getByRole("button", { name: /Ver vínculos/ }).first().click();
+    const links = page.getByRole("list", { name: "Ver vínculos" }).getByRole("link");
+    await expect(links).toHaveCount(2);
+    for (const link of await links.all()) {
+      expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
   test("keeps the type and the fields reachable at 320 x 256", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 256 });
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, handlers(paid));

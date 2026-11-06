@@ -337,7 +337,11 @@ function SettlementForm({
           label={SETTLEMENT_TEXTS.installment}
           render={({ field, controlProps }) => (
             <Select value={field.value ?? ""} onValueChange={changeInstallment}>
-              <SelectTrigger {...controlProps} ref={field.ref} className="w-full max-md:h-11">
+              <SelectTrigger
+                {...controlProps}
+                ref={field.ref}
+                className="w-full max-md:h-11 max-sm:min-h-11 max-sm:text-left max-sm:whitespace-normal max-sm:data-[size=default]:h-auto max-sm:*:data-[slot=select-value]:line-clamp-none"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent position="popper" align="start">
@@ -522,7 +526,7 @@ export function SettlementDialog({
   return (
     <Dialog open={open && title !== null} onOpenChange={changeOpen}>
       <DialogContent
-        className="sm:max-w-lg"
+        className="grid-cols-[minmax(0,1fr)] sm:max-w-lg"
         onOpenAutoFocus={returnFocus.onOpenAutoFocus}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
         onSubmit={stopOuterSubmit}
