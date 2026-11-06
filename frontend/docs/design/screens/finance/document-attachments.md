@@ -2,7 +2,7 @@
 
 **Routes:** none of its own. A section **"Documentos"** on `/financeiro/contas-a-pagar/{id}` and `/financeiro/contas-a-receber/{id}` (`title.md`), a "Comprovante" part of the **Dar baixa** dialog (`settlement-dialog.md`), a column and three filters on `/financeiro/contas-a-pagar` and `/financeiro/contas-a-receber` (`titles.md`) · **Layout:** App · **Users:** the financial clerk (attaches the paperwork, the proof of each baixa), the owner (what is missing, what does not match) · **Permission:** see "Permissions" · **Company kinds:** farm and grain merchant · Desktop first, works at 360 px, dark
 
-Feature: `docs/product/features/document-attachments.md` (AC-1 to AC-59; build/po-payment-receipts @ bd32df32). Architecture: ADR 0016, accepted (`docs/adr/0016-document-attachments.md`, build/arch-attachments @ 3e511dc5, through Amendment 6): its API sketch is the contract for every call below, and section 12 lists what is still missing. Patterns: `design-system.md` 6.2, 6.4, 6.5, 6.9, 6.12, 6.17 (`FileInput`, documents variant), 6.18 (viewing a file), 6.26/6.26a (filters), 7.1, 7.5, 7.6, 7.11 (`AccessKeyInput`), 9. Words: **conta** (account to pay or receive), **baixa** (settlement), **documento** (file + type + fields), **comprovante** (receipt of a baixa).
+Feature: `docs/product/features/document-attachments.md` (AC-1 to AC-60; build/po-payment-receipts @ 3f7bb304). Architecture: ADR 0016, accepted (`docs/adr/0016-document-attachments.md`, build/arch-attachments @ 50a7cbb3, through Amendment 6 and Erratum 1): its API sketch is the contract for every call below, and section 12 lists what is still missing. Patterns: `design-system.md` 6.2, 6.4, 6.5, 6.9, 6.12, 6.17 (`FileInput`, documents variant), 6.18 (viewing a file), 6.26/6.26a (filters), 7.1, 7.5, 7.6, 7.11 (`AccessKeyInput`), 9. Words: **conta** (account to pay or receive), **baixa** (settlement), **documento** (file + type + fields), **comprovante** (receipt of a baixa).
 
 ## Purpose
 
@@ -70,7 +70,7 @@ Comprovante de pagamento
   5. **Prior versions** (owner only, AC-28): a `Collapsible` "Versões anteriores ({n})" under the document, closed; each row is the file name, size, "substituído em {data} por {usuário}" and **"Baixar"**. Not drawn for anyone else.
 - **Search:** from 4 documents in the section, a search field above the groups, placeholder **"Buscar por nome ou descrição"**, matching the original file name, the download name and the description (AC-53, AC-54). Nothing found: "Nenhum documento com esse nome."
 - **Indicator texts:**
-  - Duplicidade: "Este arquivo ou número de transação já está anexado em outra conta ou baixa da companhia." (one access key is one record, so it links rather than warns, 3.5) followed by up to 3 links ("Compra de Soja de 14/10/2026"), then "e mais {n}" as a `Popover`. The links depend on section 12, item 1. It is a warning: **nothing is blocked** (AC-21). A key already kept by "Importar notas" reads "Esta nota já foi importada em Notas fiscais." with the link to that note (AC-46: the same record).
+  - Duplicidade: "Este arquivo ou número de transação já está anexado em outra conta ou baixa da companhia." (one access key is one record, so it links or is refused rather than warns, 3.5) followed by up to 3 links ("Compra de Soja de 14/10/2026"), then "e mais {n}" as a `Popover`. The links depend on section 12, item 1. It is a warning: **nothing is blocked** (AC-21). A key already kept by "Importar notas" reads "Esta nota já foi importada em Notas fiscais." with the link to that note (AC-46: the same record).
   - Divergência: "O comprovante diz {valor}; as baixas ligadas a ele somam {soma}." (one baixa: "O comprovante diz {valor}; a baixa pagou {valor efetivo}."). The amount is **the effective one: valor + juros e multa − desconto** (AC-44), to the cent, no tolerance. It is a warning.
   - Baixa estornada: "A baixa foi estornada. O comprovante continua guardado." The document stays in its group, muted (`text-muted-foreground` on the fields), and **does not count** for "Sem comprovante" or "Divergência" (AC-25).
 - **Indicators of the conta** under the heading, one line each, plain text with an icon (`text-sm`):
@@ -236,11 +236,31 @@ Ligado também a (2)
 
 A `Alert` `warning` (`Copy`) **above block 3**, never disabling "Anexar": "Possível duplicidade. {motivo}" with the targets as links (a plain click leaves the dialog and the form's leave guard of 3.7 asks first when there is typed data or a file). Reasons: "Este arquivo já está anexado em …" · "A chave de acesso {…} já está anexada em …" · "O número de transação {…} já está anexado em …". The check runs on file choice (hash), on blur of the access key and of the transaction ID (`GET /documents/duplicates?sha256=&access_key=&transaction_id=`), results replace the previous ones, a polite status says "Possível duplicidade encontrada." once. After saving, the badge of 2.1 stays on the document until the cause is gone.
 
-**On submit (ADR 0016):** 409 `possible_duplicate` keeps the dialog open and the same `Alert` offers **"Vincular o mesmo documento"** (`POST /documents/{id}/links`, AC-6) and **"Anexar mesmo assim"** (resend with `confirm_duplicate=true`). The same access key already in finance links the existing nota (200, `linked_existing`): the dialog closes with the toast "Esta nota já estava anexada; vinculamos a mesma nota a esta conta." A key held by a restricted document answers 409 `restricted_note` (AC-59): the API's message as a destructive `Alert`, with no link and no refresh action.
+This warning does not change with the link right: it names only what the member may already read (`GET /documents/duplicates` counts the rest in `restricted_count`), and it offers no link.
+
+**On submit (ADR 0016):** 409 `possible_duplicate` keeps the dialog open and the same `Alert` offers **"Vincular o mesmo documento"** (`POST /documents/{id}/links`, AC-6), drawn **only for a member with the link right**, and **"Anexar mesmo assim"** (resend with `confirm_duplicate=true`), drawn for everyone. A key held by a restricted document answers 409 `restricted_note` (AC-59) to every member without Folha, before anything below: the API's message as a destructive `Alert`, with no link and no refresh action.
+
+**A nota whose access key the company already holds (AC-60, ADR 0016 Erratum 1).** The **link right** is the owner or `settlement:create`. A member with only `title:update` has the attach right and not the link right.
+
+| What is sent | With the link right | Without the link right |
+|---|---|---|
+| The same content (same signed digest or same bytes) | 200 `linked_existing`: the dialog closes with the toast "Esta nota já estava anexada; vinculamos a mesma nota a esta conta." | the same |
+| No proof: a typed key, or a photo or PDF of the DANFE | the same 200 and toast | 409 `note_already_attached`: "Esta nota já está anexada em outro registro. Nada foi guardado. Peça ao dono da empresa ou a quem registra baixas para ligá-la a esta conta." |
+| A different XML | 409 `conflicting_content`: "O conteúdo deste XML é diferente da nota já cadastrada com esta chave." with **"Vincular a nota existente"** (resend with `link_existing=true`), then the same 200 and toast | 409 `conflicting_content`: "O conteúdo deste XML é diferente da nota já cadastrada com esta chave. Nada foi guardado. Se a nota é a mesma, peça ao dono da empresa ou a quem registra baixas para ligá-la a esta conta." **No button** |
+
+**The two refusals in the right column:**
+
+- **Look:** the place and style of `restricted_note`: a destructive `Alert` (`AlertCircle`) with `role="alert"`, above block 3, with **no action inside**. The text wraps at 320 px.
+- **The form stays:** the dialog stays open with the file and the fields kept. "Anexar" is enabled again; sending the same thing gets the same answer. "Anexar e continuar" does not reopen the dialog.
+- **The way out:** "Trocar arquivo", changing the key, or "Cancelar" (the leave guard of 3.7 applies). Changing the file or the key clears the `Alert`.
+- **Nothing reloads:** nothing was kept, so the section does not change and the conta stays "Sem nota fiscal" until someone links the note (AC-47).
+- **Nothing is named:** no account, partner, amount or document in the `Alert`.
+
+**Which words, which button:** the screen shows the API's `message`, since `conflicting_content` is one code with two texts. It draws "Vincular a nota existente" and "Vincular o mesmo documento" from the member's own permissions (`useIsOwner()` or `useCan("settlement:create")`), never by reading the text. If the permission changed meanwhile, the 403 of 3.7 is the backstop: it refreshes the permissions, and the button goes away.
 
 ### 3.6 Edit, replace, attach and continue
 
-- **Editar campos:** the same form with the file block read-only ("{nome} · {tamanho}", a `LabeledValue`), the type read-only (the type does not change after saving; to change it, unlink and attach again; the line says "O tipo não muda depois de salvo."), the fields editable, block 4 **hidden** (links are changed from each target by "Desvincular", and added by "Anexar" on the other target, whose duplicate warning offers "Vincular o mesmo documento"; phase 1 has no separate "Ligar a mais contas" action). The button is "Salvar alterações"; only the changed fields are sent with the document's `version` (409 `conflict`: `Alert` "Este documento foi alterado por outra pessoa." with "Atualizar", like `title-form.md`).
+- **Editar campos:** the same form with the file block read-only ("{nome} · {tamanho}", a `LabeledValue`), the type read-only (the type does not change after saving; to change it, unlink and attach again; the line says "O tipo não muda depois de salvo."), the fields editable, block 4 **hidden** (links are changed from each target by "Desvincular", and added by "Anexar" on the other target, whose duplicate warning offers "Vincular o mesmo documento" to a member with the link right, 3.5; phase 1 has no separate "Ligar a mais contas" action). The button is "Salvar alterações"; only the changed fields are sent with the document's `version` (409 `conflict`: `Alert` "Este documento foi alterado por outra pessoa." with "Atualizar", like `title-form.md`).
 - **Substituir arquivo:** the dialog opens with block 1 only plus the fields (prefilled with the current values and editable, since a new file usually means new numbers) and the warning line: **"O arquivo anterior fica guardado como versão anterior. Só o dono vê as versões anteriores."** When the document has other links: an `Alert` info "Este documento está ligado a {n} contas ou baixas. A troca vale para todas." The button is "Substituir". A new XML runs the preview of 3.1 and replaces the filled fields.
 - **Anexar e continuar:** the second button (`outline`) saves and **reopens the empty dialog** for the same target ("Documento anexado. Anexe o próximo."), focus on "Escolher arquivo"; hidden at 10 documents. On a phone it appears only once a file is chosen (section 10).
 
@@ -259,6 +279,7 @@ A `Alert` `warning` (`Copy`) **above block 3**, never disabling "Anexar": "Poss�
 | 403 `forbidden` | `Alert` destructive "Você não tem permissão para anexar documentos nesta conta." and the member's permissions are refreshed |
 | 404 (conta or baixa removed, or another company's) | the dialog closes with the toast "A conta não existe mais." and the page shows its not-found state (6.7) |
 | 409 `conflict` | `Alert` with "Atualizar" (edit only) |
+| 409 `note_already_attached`, or `conflicting_content` | 3.5 (AC-60): the file and the fields kept; the button to link only with the link right |
 | Network failure | `Alert` destructive "Sem conexão com o servidor. Confira a internet e tente de novo." with the typed fields **and the file kept**; "Anexar" is enabled again |
 | Leaving with typed data or a file | the form's leave guard `ConfirmDialog` "Descartar o documento?" (6.20), body "O arquivo e os dados digitados ainda não foram enviados." |
 
@@ -330,6 +351,7 @@ In `settlement-dialog.md`, **after** the "Juros, multa ou desconto" collapsible 
   - The `Alert` is `warning` (`TriangleAlert`), `role="alert"`, focus goes to it; **the form is gone** (no "Dar baixa" button, no fields): only the two buttons remain.
   - **"Tentar enviar de novo"** resends the **same file kept in memory** (never a draft), "Enviando…", disabled; success closes with the toast of above; failure keeps the view and shows the new message. **"Fechar sem o comprovante"** closes with the toast "Baixa registrada. Sem comprovante." and the conta shows "Sem comprovante" with "Anexar comprovante" in the baixa's line (section 4.1) so nothing is lost. `Esc` and `X` do the same as "Fechar sem o comprovante", except while a resend runs, when they do nothing. The result view belongs to that one baixa: closing it ends it, and the next "Dar baixa", on this or any other conta, always opens the form.
   - A page reload loses the in-memory file: the fallback is always "Anexar comprovante" on the baixa.
+  - **The refusals of AC-60 do not reach this part in normal use:** whoever gives a baixa has `settlement:create`, which is the link right. If `note_already_attached` still arrives (the permission changed meanwhile), it stops like `restricted_note`: the API's message and no "Tentar enviar de novo".
 - **Without permission to attach** (`settlement:create` is what gives the baixa, so the part is shown to everyone who can give a baixa): the `Collapsible` appears for the owner and members with `settlement:create`; it does **not** appear for a payroll conta without "Folha" (section 8).
 - **Phone:** the part is the same inside the full-width dialog; the file button is 44 px; the result view stacks its buttons with "Tentar enviar de novo" on top.
 
@@ -371,6 +393,7 @@ Three new filters, all in **"Mais filtros"** (6.26/6.26a: the bar keeps its main
 | See the section, view and download | whoever can read the conta (`title:read`) or the baixa; **except** a payroll conta (section 8) | the section is there, read-only |
 | Attach to a conta; edit fields; replace; unlink on a conta document | the owner, `settlement:create`, and, for account documents, `title:update` (AC-26) | no "Anexar documento", no menu items other than "Ver"/"Baixar" and "Ver vínculos"; no dead control, no disabled-with-no-reason button |
 | Attach a comprovante; edit, replace, unlink on a baixa | the owner and `settlement:create` | no "Anexar comprovante" in the baixa's line; "Sem comprovante" as plain text |
+| Link an existing document or nota (the link right, AC-60) | the owner and `settlement:create`. The same content (same signed digest or same bytes) needs only the attach right | no "Vincular o mesmo documento" and no "Vincular a nota existente"; the refusals of 3.5 |
 | Prior versions | the owner only (AC-28) | the "Versões anteriores" collapsible is not drawn |
 | The filters | whoever sees the list | the same results for everyone, computed over all documents (AC-58) |
 
@@ -426,23 +449,26 @@ The **Baixas table** follows its own rule, not this table: table from 1280 px, b
 
 ## 12. API: ADR 0016, and what is still missing
 
-The contract is the ADR's API sketch (Amendments 1 to 6), and it wins over any name here. Used by this screen: `POST /documents` (multipart, `Idempotency-Key`), `POST /documents/xml-preview`, `GET /documents/duplicates`, `GET /titles/{id}/documents`, `PATCH /documents/{id}`, `POST /documents/{id}/replace`, `POST` and `DELETE /documents/{id}/links`, `GET /documents/{id}/file`, `/preview`, `/versions`; on `GET /titles` and `GET /titles/{id}`: `indicators`, `documents_count`, `documents_restricted`, `payroll`, and per baixa `documents_count`, `receipt_missing`; filters `receipt`, `invoice`, `mismatch`. The effective amount of a baixa is `net`, with "juros e multa" as one figure (AC-44).
+The contract is the ADR's API sketch (Amendments 1 to 6, Erratum 1), and it wins over any name here. Used by this screen: `POST /documents` (multipart, `Idempotency-Key`), `POST /documents/xml-preview`, `GET /documents/duplicates`, `GET /titles/{id}/documents`, `PATCH /documents/{id}`, `POST /documents/{id}/replace`, `POST` and `DELETE /documents/{id}/links`, `GET /documents/{id}/file`, `/preview`, `/versions`; on `GET /titles` and `GET /titles/{id}`: `indicators`, `documents_count`, `documents_restricted`, `payroll`, and per baixa `documents_count`, `receipt_missing`; filters `receipt`, `invoice`, `mismatch`. The effective amount of a baixa is `net`, with "juros e multa" as one figure (AC-44).
 
 **Missing, with the backend (through the Maestro):**
 1. **Where a duplicate is.** `warnings.duplicates` on the document carries only `document_id` and `reason`; the links of 2.1 need the targets, as `GET /documents/duplicates` already answers. Until then the sentence shows without links.
 2. **The source of a nota not attached here.** "Nota fiscal: emitida pelo sistema" / "importada" and the link need the source and the note's id when `missing_invoice` is false with no own nota. Until then: "Nota fiscal: registrada em Notas fiscais", linking to the notes list. A document's own `fiscal_invoice_id` gives the link of AC-46.
 3. **A search on titles.** The picker of 3.4 searches by description, partner or value; `GET /titles` has no text parameter, and filtering the first 100 in the browser cannot find older contas.
 4. **Which targets the member may link.** The picker must leave out payroll contas without Folha and targets the member cannot attach to; the row needs to tell. A 403 remains the backstop (3.4).
+5. **The answers of AC-60.** `note_already_attached`, and the `message` of `conflicting_content` chosen by the member's link right, with the exact texts of 3.5. The screen shows that `message`, so it has to arrive as the PO worded it. Erratum 1 lists the code and its own suggested text, which AC-60 replaces.
 
 ## 13. Acceptance criteria covered
 
-AC-1, AC-2 (3, 5), AC-3 and AC-38 (5), AC-4 (2.1), AC-5 (all kinds), AC-6 and AC-7 (3.4, 2.4), AC-8 (3.1, 2.3), AC-9 to AC-11 (3.1, 2.5), AC-12 to AC-16 (3.3, 3.1), AC-17 (3.3 note), AC-18 to AC-24 (2.1, 6), AC-25 (2.1, 4.2), AC-26 and AC-39 (7), AC-28 (2.1, 3.6), AC-31/AC-32 (2.4 wording), AC-34 to AC-37 (3.1, 3.3, 3.4, 3.5), AC-43 to AC-48 (2.1, 2.4, 3.5, 8), AC-49 and AC-50 (6), AC-51 and AC-58 (8), AC-52 (3.4), AC-53 and AC-54 (2.1, 3.3.4), AC-56 (4.1, 2), AC-59 (3.5, 8). Backend-only: AC-27, AC-29 (no screen), AC-30, AC-33, AC-40 to AC-42, AC-55, AC-57.
+AC-1, AC-2 (3, 5), AC-3 and AC-38 (5), AC-4 (2.1), AC-5 (all kinds), AC-6 and AC-7 (3.4, 2.4), AC-8 (3.1, 2.3), AC-9 to AC-11 (3.1, 2.5), AC-12 to AC-16 (3.3, 3.1), AC-17 (3.3 note), AC-18 to AC-24 (2.1, 6), AC-25 (2.1, 4.2), AC-26 and AC-39 (7), AC-28 (2.1, 3.6), AC-31/AC-32 (2.4 wording), AC-34 to AC-37 (3.1, 3.3, 3.4, 3.5), AC-43 to AC-48 (2.1, 2.4, 3.5, 8), AC-49 and AC-50 (6), AC-51 and AC-58 (8), AC-52 (3.4, 3.5, 7), AC-53 and AC-54 (2.1, 3.3.4), AC-56 (4.1, 2), AC-59 (3.5, 8), AC-60 (3.5, 3.7, 5, 7). Backend-only: AC-27, AC-29 (no screen), AC-30, AC-33, AC-40 to AC-42, AC-55, AC-57.
 
 ## 14. Open points
 
 The PO's questions are closed: AC-49 ("Com comprovante"), AC-50 (no row marker), AC-51 (payroll is silent), AC-52 (both kinds), AC-53 ("Descrição", 200 characters). AC-51 was flagged by the PO as touching the user's privacy decision (Q-6).
 
-**For the backend:** the four items of section 12.
+**For the PO:** AC-52 now says that linking needs the link right on each target. Block 4 (3.4) sends a **new** document to several targets in `POST /documents`, which ADR 0016 Decision 8 checks as attach. This spec keeps the attach right there, as it was, until the PO says whether AC-52 reaches this case.
+
+**For the backend:** the five items of section 12.
 
 **For the frontend:** the PDF "Ver" in a new tab and the CSP (2.5); no sideways scroll in the Baixas table at 1280 and 1440 (4.1).
 
