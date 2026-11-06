@@ -994,3 +994,31 @@ Possible later expand/contract steps, not part of this ADR: contract attachments
   - `captured_at` bounds; the stored JPEG has no EXIF (frontend test); the request carries no GPS.
   - An offset settlement shows the barter link and never counts as "sem comprovante".
   - S6: no `CompanyPurged` before a complete download is recorded, and an interrupted download records nothing.
+
+## Erratum 1 (2026-11-06): the implicit "link existing" path and Decision 8
+
+**Source.** The recheck of finance documents delta 1 @ 260b0f85 (`inbox/reports/cr-sec-be-attachments-s1.md`, "Recheck", finding 1; earlier S-2). `POST /documents` with an access key that an existing document already holds links that document to the upload's targets (`create.rs` `key_path` → `link_existing`). It is authorized on the **attach** right of each target, while Decision 8 gives "Link" to the owner or `settlement:create` only.
+
+**What the code does today** (read at 260b0f85). The holder is linked in three cases:
+1. **Proof of possession.** The upload is the same content: the same signed digest (`same_content`), or the same bytes (the `sha256` of the current version). This is AC-46's "one record per key" for someone who holds the file.
+2. **No proof.** The new side has no digest: a typed key, or a photo or PDF of the DANFE, whose key matches. `create.rs` compares digests only when both are known, so this falls through to `KeyPath::Link`.
+3. **Override.** The XML has a **different** digest, and the form sends `link_existing=true`, which the `conflicting_content` answer offers (Amendment 5, M8).
+
+The recheck judged the path safe because "the caller must already hold the file and key". That holds for case 1 only. In cases 2 and 3, a member with only `title:update` who knows a key (the key is printed on every DANFE) links an existing document to a title they may attach to. Through that title they can then read the document's fields and file, even when its other links are on targets they cannot see (for example a settlement, without `settlement:read`). Restricted (Folha) holders are still refused, and every link is audited. This is a **read widening**, not only a policy inconsistency. It stays Low: the key is needed, it is limited to the company, and it is audited.
+
+**Ruling for case 1 (decided here; nothing changes for a member).**
+- Decision 8 gains a row: **"Implicit link on upload, when the upload is the same content as the holder (same signed digest or same bytes): the attach right of each target."** Holding the identical file is the proof that explicit linking otherwise needs. AC-46 requires the link, and the code already behaves this way.
+- Decision 8's "Link" row applies to every other link: the explicit `POST /documents/{id}/links`, and cases 2 and 3 once the PO answers below.
+
+**Cases 2 and 3: options for the PO.** These change what a `title:update`-only member can do, so this erratum does not decide them.
+- **(1) Recommended: require the link right (owner or `settlement:create`).** With only the attach right, case 2 answers `409 note_already_attached` and keeps nothing. Case 3 answers `conflicting_content` without the `link_existing` offer.
+  - Suggested texts, the PO's to word: "Esta nota já está anexada a outra conta. Quem pode vincular documentos consegue ligá-la a esta conta." Members with the link right see no change.
+  - Cost: a member who only attaches to accounts, and wants a paper DANFE (photo or PDF) of an already attached note on a second account, must ask someone who can link.
+- **(2) Keep today's behaviour.** The attach right links on the key alone, and Decision 8 is amended to say so. The read widening above is accepted and recorded as a risk.
+- **(3) Rejected: link, but hide the document from the caller.** It would add a new visibility rule (a link the caller made but cannot read) for one path.
+
+**Until the PO answers.** The slice is not blocked; the recheck approved it. If (1) is chosen, it is a small finance delta in `key_path`:
+- `require_manage` before `KeyPath::Link` when there is no proof of possession, and before honouring `link_existing`;
+- three tests: a typed key, a DANFE photo, and a `link_existing` override, each by a `title:update`-only member.
+
+If (2) is chosen, nothing changes in the code, and this erratum is amended.
