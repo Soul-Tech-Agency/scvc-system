@@ -88,3 +88,9 @@ export function overdueSummary(launches: readonly SalaryLaunch[], today: string)
 export function orderLaunches(launches: readonly SalaryLaunch[]): SalaryLaunch[] {
   return [...launches].sort((a, b) => b.due_month.localeCompare(a.due_month));
 }
+
+export function paidNoteText(paidReferenceMonth: string): string {
+  const [year, month] = paidReferenceMonth.split("-").map(Number);
+  const next = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
+  return `${monthText(paidReferenceMonth)} já pago manualmente: os lançamentos começam em ${monthText(next)}.`;
+}

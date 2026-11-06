@@ -65,6 +65,7 @@ import {
   dueRuleText,
   monthText,
   monthsListText,
+  paidNoteText,
   previewDatesText,
   salaryIsSet,
 } from "../lib/salary";
@@ -219,10 +220,6 @@ function EmployeeCreate() {
   const payDay = useWatch({ control: form.control, name: "pay_day" });
   const salaryKind: SalaryKind = kindOf(useWatch({ control: form.control, name: "kind" }));
   const withSalary = canSetSalary && salaryKind !== "day_laborer";
-  const previewParams = withSalary && /^\d{4}-\d{2}-\d{2}$/.test(admittedOn) && (salaryKind === "registered" || payDay !== "")
-    ? { kind: salaryKind, admitted_on: admittedOn, ...(salaryKind === "contractor" ? { pay_day: Number(payDay) } : {}) }
-    : null;
-  const preview = useSalaryPreview(previewParams);
   const lastUsed = useLastSalaryCategory(canSetSalary);
   useEffect(() => {
     if (failure?.code === "forbidden") forbiddenRef.current?.focus();
@@ -247,6 +244,10 @@ function EmployeeCreate() {
     staleTime: 30_000,
   });
   const partner = searchable ? (search.data ?? null) : null;
+  const previewParams = withSalary && /^\d{4}-\d{2}-\d{2}$/.test(admittedOn) && (salaryKind === "registered" || payDay !== "")
+    ? { kind: salaryKind, admitted_on: admittedOn, ...(salaryKind === "contractor" ? { pay_day: Number(payDay) } : {}), ...(partner ? { partner_id: partner.id } : {}) }
+    : null;
+  const preview = useSalaryPreview(previewParams);
   const dayLaborer = kind === "day_laborer";
 
   const searchStatus = !searchable
@@ -458,7 +459,10 @@ function EmployeeCreate() {
           {forbiddenAlert}
           <SalaryFields control={form.control} kind={salaryKind} autoFocusSalary />
           {preview.data && preview.data.months.length > 0 ? (
-            <InfoAlert>{`Vencimentos: ${previewDatesText(preview.data.months)}.`}</InfoAlert>
+            <InfoAlert>
+              {`Vencimentos: ${previewDatesText(preview.data.months)}.`}
+              {preview.data.paid_reference_month ? ` ${paidNoteText(preview.data.paid_reference_month)}` : ""}
+            </InfoAlert>
           ) : null}
           {preview.data?.months[0]?.overdue ? (
             <InfoAlert>
@@ -574,6 +578,17 @@ function SalarySection({
   const kind = kindOf(employee.kind);
   const terminated = employee.terminated_on !== null;
   const set = salaryIsSet(employee);
+  const payDay = useWatch({ control: form.control, name: "pay_day" });
+  const previewParams =
+    editable && !set && (kind === "registered" || payDay !== "")
+      ? {
+          kind,
+          admitted_on: employee.admitted_on,
+          employee_id: employee.id,
+          ...(kind === "contractor" ? { pay_day: Number(payDay) } : {}),
+        }
+      : null;
+  const preview = useSalaryPreview(previewParams);
   return (
     <section aria-labelledby="salario" className="flex flex-col gap-4">
       <h2 id="salario" className="text-lg font-semibold">
@@ -590,6 +605,12 @@ function SalarySection({
             salaryNote={set ? "Mudar o salário vale só para os meses ainda não lançados. Os já lançados ficam como estão." : undefined}
             dayNote={set && kind === "contractor" ? "Mudar o dia vale só para os meses ainda não lançados." : undefined}
           />
+          {preview.data && preview.data.months.length > 0 ? (
+            <InfoAlert>
+              {`Vencimentos: ${previewDatesText(preview.data.months)}.`}
+              {preview.data.paid_reference_month ? ` ${paidNoteText(preview.data.paid_reference_month)}` : ""}
+            </InfoAlert>
+          ) : null}
           {!set ? <p className="text-sm text-muted-foreground">Deixe os três campos em branco para salvar sem salário.</p> : null}
         </>
       ) : (
