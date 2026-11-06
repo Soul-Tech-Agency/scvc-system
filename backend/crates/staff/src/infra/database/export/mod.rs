@@ -10,6 +10,7 @@ const EMPLOYEES: &str = "funcionarios/funcionarios.csv";
 const PUNCHES: &str = "funcionarios/marcacoes_de_ponto.csv";
 const ADJUSTMENTS: &str = "funcionarios/ajustes_de_ponto.csv";
 const CLOSINGS: &str = "funcionarios/meses_fechados.csv";
+const SALARY_LAUNCHES: &str = "funcionarios/salarios_lancados.csv";
 
 pub async fn export_company(
     pool: &PgPool,
@@ -28,6 +29,7 @@ pub async fn export_company(
         punches(&mut tx, company_id).await?,
         adjustments(&mut tx, company_id).await?,
         closings(&mut tx, company_id).await?,
+        salary_launches(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -46,6 +48,7 @@ fn kind_label(kind: &str) -> &str {
     match kind {
         "registered" => "Registrado",
         "day_laborer" => "Diarista",
+        "contractor" => "PJ",
         other => other,
     }
 }
@@ -93,6 +96,9 @@ struct EmployeeRow {
     terminated_on: Option<NaiveDate>,
     user_id: Option<Uuid>,
     notes: Option<String>,
+    salary: Option<i64>,
+    pay_day: Option<i16>,
+    salary_category_id: Option<Uuid>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -102,11 +108,14 @@ async fn employees(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<EmployeeRow> = sqlx::query_as(
-        "SELECT id, partner_id, kind, job_title, admitted_on, terminated_on, user_id, notes,
-                created_at, deleted_at
-         FROM staff.employees
-         WHERE company_id = $1
-         ORDER BY created_at, id",
+        "SELECT e.id, e.partner_id, e.kind, e.job_title, e.admitted_on, e.terminated_on,
+                e.user_id, e.notes, e.created_at, e.deleted_at, s.amount AS salary, s.pay_day,
+                s.category_id AS salary_category_id
+         FROM staff.employees e
+         LEFT JOIN staff.employee_salaries s
+           ON s.employee_id = e.id AND s.company_id = e.company_id
+         WHERE e.company_id = $1
+         ORDER BY e.created_at, e.id",
     )
     .bind(company_id)
     .fetch_all(&mut *conn)
@@ -123,6 +132,9 @@ async fn employees(
         "Observações",
         "Criado em",
         "Removido em",
+        "Salário",
+        "Dia do pagamento",
+        "Id da categoria do salário",
     ]);
     for row in rows {
         csv.row([
@@ -136,6 +148,11 @@ async fn employees(
             row.notes.map(CsvField::text).unwrap_or_default(),
             CsvField::date_time(row.created_at),
             optional_time(row.deleted_at),
+            row.salary.map(CsvField::money).unwrap_or_default(),
+            row.pay_day
+                .map(|day| CsvField::integer(i64::from(day)))
+                .unwrap_or_default(),
+            optional_uuid(row.salary_category_id),
         ]);
     }
     csv.finish(EMPLOYEES).map_err(corrupt)
@@ -292,6 +309,82 @@ async fn closings(
     csv.finish(CLOSINGS).map_err(corrupt)
 }
 
+fn launch_status_label(status: &str) -> &str {
+    match status {
+        "requested" => "Pendente",
+        "launched" => "Lançado",
+        "rejected" => "Falhou",
+        "withdrawing" => "Cancelando",
+        "withdrawn" => "Cancelado",
+        "kept" => "Mantido (pago)",
+        other => other,
+    }
+}
+
+fn month_label(month: NaiveDate) -> String {
+    month.format("%m/%Y").to_string()
+}
+
+#[derive(sqlx::FromRow)]
+struct LaunchRow {
+    id: Uuid,
+    employee_id: Uuid,
+    due_month: NaiveDate,
+    reference_month: NaiveDate,
+    amount: i64,
+    due_on: NaiveDate,
+    category_id: Uuid,
+    status: String,
+    employee_payment_id: Option<Uuid>,
+    title_id: Option<Uuid>,
+    created_at: DateTime<Utc>,
+}
+
+async fn salary_launches(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<LaunchRow> = sqlx::query_as(
+        "SELECT id, employee_id, due_month, reference_month, amount, due_on, category_id, status,
+                employee_payment_id, title_id, created_at
+         FROM staff.salary_launches
+         WHERE company_id = $1
+         ORDER BY employee_id, due_month, created_at, id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Id do funcionário",
+        "Mês do vencimento",
+        "Mês de referência",
+        "Valor",
+        "Vencimento",
+        "Id da categoria",
+        "Situação",
+        "Id do pagamento",
+        "Id do título",
+        "Criado em",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::uuid(row.employee_id),
+            CsvField::text(month_label(row.due_month)),
+            CsvField::text(month_label(row.reference_month)),
+            CsvField::money(row.amount),
+            CsvField::date(row.due_on),
+            CsvField::uuid(row.category_id),
+            CsvField::text(launch_status_label(&row.status).to_string()),
+            optional_uuid(row.employee_payment_id),
+            optional_uuid(row.title_id),
+            CsvField::date_time(row.created_at),
+        ]);
+    }
+    csv.finish(SALARY_LAUNCHES).map_err(corrupt)
+}
+
 #[cfg(test)]
 mod tests {
     use sqlx::PgPool;
@@ -377,7 +470,7 @@ mod tests {
 
         assert_eq!(
             files.iter().map(ExportEntry::path).collect::<Vec<_>>(),
-            [EMPLOYEES, PUNCHES, ADJUSTMENTS, CLOSINGS]
+            [EMPLOYEES, PUNCHES, ADJUSTMENTS, CLOSINGS, SALARY_LAUNCHES]
         );
         let employees_csv = text(&files[0]);
         assert!(employees_csv.starts_with(

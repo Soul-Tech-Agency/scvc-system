@@ -432,6 +432,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_salary_events_have_their_subscribers_on_both_sides() {
+        let types: std::collections::BTreeSet<&str> = {
+            let config = Config::from_lookup(|name| {
+                [
+                    ("DATABASE_URL", "postgres://nobody@localhost:1/none"),
+                    ("BIND_ADDRESS", "127.0.0.1:0"),
+                    ("APP_ENV", "development"),
+                    ("ALLOWED_ORIGINS", "http://localhost:3000"),
+                    (
+                        "AUTH_CODE_SECRET",
+                        "YS1kZXZlbG9wbWVudC1zZWNyZXQtb2YtYXQtbGVhc3QtMzItYnl0ZXM=",
+                    ),
+                    ("APP_NAME", "Safra"),
+                    (
+                        "CERTIFICATE_KEY",
+                        "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
+                    ),
+                ]
+                .into_iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_string())
+            })
+            .unwrap();
+            let gateways = Gateways {
+                file_storage: Arc::new(crate::gateways::LocalFileStorage::new(
+                    std::env::temp_dir().join(format!("main-{}", Uuid::now_v7())),
+                )),
+                fiscal: None,
+                client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
+                scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
+            };
+            let pool = PgPool::connect_lazy(&config.database_url).unwrap();
+            subscribers(
+                &pool,
+                &config,
+                Arc::new(notification::LogGateway),
+                &gateways,
+            )
+            .iter()
+            .map(|subscriber| subscriber.event_type())
+            .collect()
+        };
+
+        for event_type in [
+            "EmployeeSalaryLaunchRequested",
+            "EmployeeSalaryLaunchWithdrawn",
+            "ScheduledSalaryRegistered",
+            "ScheduledSalaryRejected",
+            "ScheduledSalaryCanceled",
+            "ScheduledSalaryCancelRefused",
+        ] {
+            assert!(types.contains(event_type), "{event_type}");
+        }
+    }
+
+    #[tokio::test]
     async fn the_immediate_mode_always_consumes_both_awaiting_link_events() {
         assert_eq!(
             awaiting_link_consumers(&[

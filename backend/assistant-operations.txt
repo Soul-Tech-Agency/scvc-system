@@ -306,6 +306,8 @@ staff_employee_list                        full_read  -        Listar funcionár
 staff_employee_purge                       purge      physical Excluir funcionário de vez
 staff_employee_register                    write      -        Cadastrar funcionário
 staff_employee_remove                      write      soft     Remover funcionário
+staff_employee_salary_launches             closed     -        -
+staff_employee_salary_preview              closed     -        -
 staff_employee_terminate                   write      -        Desligar funcionário
 staff_employee_update                      write      -        Atualizar funcionário
 staff_time_punch_add                       write      -        Adicionar ponto ao funcionário

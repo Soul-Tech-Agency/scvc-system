@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::assistant_gate::{self, CONFIRMATION_REGISTER, Refusal, Scope};
-use crate::assistant_operations::{Class, Operations};
+use crate::assistant_operations::{Class, Operation, Operations, Parameters};
 use crate::middleware::caller::{AssistantCall, ConnectionCompanies};
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -132,10 +132,27 @@ fn json_of(bytes: &[u8]) -> Option<Value> {
     serde_json::from_slice(bytes).ok()
 }
 
-type Checked = Vec<(
-    Arc<crate::assistant_operations::Operation>,
-    crate::assistant_operations::Parameters,
-)>;
+/// Whether the call targets an employee with salary terms. Works on the operation and
+/// parameters already resolved; a target that cannot be read is refused (fail closed).
+async fn salary_terms_refused(
+    pool: &PgPool,
+    actor: &Actor,
+    operation: &Operation,
+    parameters: &Parameters,
+) -> Result<bool, RepositoryError> {
+    let employee = match assistant_gate::employee_of_salary_target(operation, parameters) {
+        Ok(None) => return Ok(false),
+        Ok(Some(employee)) => employee,
+        Err(_) => return Ok(true),
+    };
+    Ok(
+        !staff::find_employee_salary_flags(pool, actor.company_id(), &[employee])
+            .await?
+            .is_empty(),
+    )
+}
+
+type Checked = Vec<(Arc<Operation>, Parameters)>;
 
 fn check_items(
     operations: &Operations,
@@ -181,6 +198,16 @@ async fn register(
         Ok(checked) => checked,
         Err(refusal) => return refusal.into_response(),
     };
+    // Salary terms first (ADR 0015, ruling (a) on M-1): an item that writes a salaried
+    // employee is refused before any approval is considered, so ApprovalRequired never
+    // reaches a salary write. The execution path checks it again (`gate`).
+    for (operation, parameters) in &checked {
+        match salary_terms_refused(&gate.pool, actor, operation, parameters).await {
+            Ok(false) => {}
+            Ok(true) => return Refusal::EmployeeSalary.into_response(),
+            Err(error) => return UseCaseError::Repository(error).into_response(),
+        }
+    }
     let mut approval = false;
     for (operation, parameters) in &checked {
         match needs_approval(&gate.pool, actor.company_id(), &operation.id, parameters).await {
@@ -232,6 +259,11 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
         &json,
     ) {
         return refusal.into_response();
+    }
+    match salary_terms_refused(&gate.pool, &actor, &call.operation, &call.parameters).await {
+        Ok(false) => {}
+        Ok(true) => return Refusal::EmployeeSalary.into_response(),
+        Err(error) => return UseCaseError::Repository(error).into_response(),
     }
     if !call.scope.follows_the_member() {
         match refused(&gate.pool, &actor, parts.uri.path(), &json).await {

@@ -11,7 +11,7 @@ use crate::application::repositories::traits::employee_repository::{
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::value_objects::employment_kind::EmploymentStatus;
 
-fn clashes(stored: &Employee, employee: &Employee) -> bool {
+pub(super) fn clashes(stored: &Employee, employee: &Employee) -> bool {
     stored.id() != employee.id()
         && stored.company_id() == employee.company_id()
         && stored.holds_uniqueness()
@@ -124,6 +124,7 @@ impl EmployeeRepository for FakeStore {
         }))
     }
 
+    #[cfg(test)]
     async fn register(
         &self,
         employee: &Employee,
@@ -142,6 +143,7 @@ impl EmployeeRepository for FakeStore {
         Ok(())
     }
 
+    #[cfg(test)]
     async fn save(
         &self,
         employee: &Employee,
@@ -186,6 +188,10 @@ impl EmployeeRepository for FakeStore {
             .lock()
             .unwrap()
             .retain(|closing| closing.employee_id() != employee.id());
+        self.launches
+            .lock()
+            .unwrap()
+            .retain(|launch| launch.employee_id() != employee.id());
         self.record(action);
         Ok(())
     }
