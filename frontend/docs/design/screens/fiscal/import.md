@@ -2,7 +2,7 @@
 
 **Routes:** `/fiscal/importar` (start, and the open batches) and `/fiscal/importar/{id}` (one batch; also the page the assistant links to) · **Layout:** App · **Users:** the financial clerk (loads the accountant's month), the owner · **Permission to open:** owner or `invoice:create`; without it the screen is not offered and the page shows `ForbiddenState` · **Company kinds:** farm and grain merchant · Desktop first, works at 320 px, dark
 
-Rules: `docs/product/features/invoice-import.md` (AC-1 to AC-40; `build/po-invoice-import` @ 31ecbddb), `docs/adr/0018-invoice-import.md` (Decisions 2 policy, 3, 5, 6, 7, 9, 11, 12, "API sketch", Amendment 1 M1 M3 M8 L5 L6, Amendment 2 M2 M3 M9, Errata 1 and 3, **Amendment 3 @ `build/arch-invoice-import` d61611cf, proposed**). Where the spec and a later ADR amendment disagree, this spec follows the amendment and says so. **The contract is Amendment 3's API sketch delta,** which wins over any name here; the frontend mocks it with MSW. Its feasibility with the fiscal backend is pending (section 13). Patterns: `design-system.md` 6.4, 6.5, 6.6, 6.8, 6.9, 6.13, 6.17, 6.18, 6.20, 7.1, 7.5, 7.6, 7.11, 9; `screens/finance/document-attachments.md` (`build/design-attachments`: signature wording, upload states, retry, short windows); `screens/fiscal/invoice-attach-form.md` (typed fields); `screens/party/partner-form.md` (the partner form).
+Rules: `docs/product/features/invoice-import.md` (AC-1 to AC-40; `build/po-invoice-import` @ 01157daa), `docs/adr/0018-invoice-import.md` (Decisions 2 policy, 3, 5, 6, 7, 9, 11, 12, "API sketch", Amendment 1 M1 M3 M8 L5 L6, Amendment 2 M2 M3 M9, Errata 1 and 3, **Amendment 3 @ `build/arch-invoice-import` d61611cf, proposed**). Where the spec and a later ADR amendment disagree, this spec follows the amendment and says so. **The contract is Amendment 3's API sketch delta,** which wins over any name here; the frontend mocks it with MSW. Its feasibility with the fiscal backend is pending (section 13). Patterns: `design-system.md` 6.4, 6.5, 6.6, 6.8, 6.9, 6.13, 6.17, 6.18, 6.20, 7.1, 7.5, 7.6, 7.11, 9; `screens/finance/document-attachments.md` (`build/design-attachments`: signature wording, upload states, retry, short windows); `screens/fiscal/invoice-attach-form.md` (typed fields); `screens/party/partner-form.md` (the partner form).
 
 **Part B of this document (sections 10 to 12) is the note-detail delta** on `invoices.md` and `invoice.md` (slice S7).
 
@@ -289,7 +289,7 @@ The API column is `result_code`, with `status` where it says more (Amendment 3, 
 
 | Case | Checkbox | Help under it |
 |---|---|---|
-| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha, sem o vínculo." (AC-36) |
+| Removed note (AC-4) | "Restaurar a nota removida" | "A nota volta para a lista com os arquivos que tinha, sem vínculo." (AC-36) |
 | Stronger XML (Amendment 1 M8) | "Usar este XML na nota" | "Os dados passam a vir do XML e não mudam mais. O arquivo antigo fica guardado." |
 
 Both start unchecked. Unchecked means "not imported", so the button's count only rises when a person checks it.
@@ -448,7 +448,7 @@ Sections appear only when non-empty. The batch closes on confirm (`invoice_impor
 |---|---|---|
 | `imported` | `success` "Importada" | "Ver a nota"; marks "Sem XML" or "Assinatura não verificada" when they apply; the suggestion of 8.2 |
 | `imported`, `attached_to` not empty | `success` "Importada" | "Importada; já era anexo da conta {descrição}" (link); several: "Importada; já era anexo de {n} contas" and the list; a member who may not see them: "Importada; já era anexo de uma conta", with no description, count or link (AC-33) |
-| `restored` | `success` "Restaurada" | "Ver a nota"; "A nota voltou sem o vínculo." (AC-36). No suggestion is assumed: the member links it again |
+| `restored` | `success` "Restaurada" | "Ver a nota"; "Ela voltou sem vínculo." (AC-36, AC-38). No suggestion is assumed: the member links it again |
 | `upgraded` | `success` "Confirmada pelo XML" | "Ver a nota" |
 | `already_imported` | `secondary` "Já importada" | "Ver a nota" |
 | `already_imported`, a note the system issued | `secondary` "Já cadastrada" | "Esta nota foi emitida pelo sistema." "Ver a nota" (AC-37) |
