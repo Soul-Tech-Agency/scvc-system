@@ -141,15 +141,17 @@ The form reads these parameters when it opens:
 | `nome` | fills "Nome" (trimmed, up to 200 characters); used when a purchase request sends the clerk to register a supplier whose name was already typed |
 | `retorno` | a relative path (only a value that starts with a single `/`, as in 12's `retorno`): after a successful save the form goes there with `parceiro={id}` added, and "Cancelar" goes there too |
 | `lote` and `arquivo` | ids of an import batch and one of its files, always both (`screens/fiscal/import.md` 5.6). The form reads the file's `partner_draft` through `GET /invoice-imports/{lote}` and pre-fills from it |
+| `nota` | the id of a received note, when the conta from its duplicatas needs the partner (`screens/fiscal/import.md` 11.4). The form reads `GET /invoices/{nota}/partner-draft` and pre-fills from it. Ignored when `lote` is present |
 
 This is what lets the finance forms opened from a purchase request (`screens/procurement/expense-from-request.md`) send the clerk to register the supplier and bring him back with the new supplier chosen (`title-form.md` reads `parceiro` for "Pagar a"; `input-purchase-form.md` reads it for "Fornecedor" when it is opened with `pedido`). Without these parameters the link "Cadastrar fornecedor" still works (`/parceiros/novo?tipo=supplier`); the clerk returns to the request by hand.
 
-**Pre-fill from an imported note (`lote`, `arquivo`).** A CPF or CNPJ, an address and a phone never go in the URL, where browser history and logs would keep them: the URL carries only the two ids.
+**Pre-fill from an imported note (`lote` and `arquivo`, or `nota`).** A CPF or CNPJ, an address and a phone never go in the URL, where browser history and logs would keep them: the URL carries only ids.
 
-- **Filled, and all editable:** "Nome" (the suggested form of ADR 0018 Decision 6 and Erratum 1), "CPF ou CNPJ", the types, the inscrição estadual, the address, and the phone. Nothing is saved until the member saves, through the normal `POST /partners` with all the rules of this page.
+- **Filled, and all editable:** "Nome" (the suggested form of ADR 0018 Decision 6 and Erratum 1), "CPF ou CNPJ", the types, the inscrição estadual, the address, and the phone. A note with no XML gives only name, document and types. Nothing is saved until the member saves, through the normal `POST /partners` with all the rules of this page.
 - **A line on top** (`Alert`, `info`): "Dados da nota. O nome foi ajustado para maiúsculas e minúsculas: confira." The second sentence shows only when the name differs from the note's.
-- **While loading:** `Skeleton` on the fields. The form's own draft (6.20) is neither read nor written when `lote` is present, because the batch is the source.
-- **Draft not available** (an id that is not the member's, a batch that expired, or a file with no `partner_draft`): the form opens empty with the line "Não foi possível trazer os dados da nota. Preencha o cadastro."; `retorno` still works.
+- **While loading:** `Skeleton` on the fields. The form's own draft (6.20) is neither read nor written in this mode, because the batch or the note is the source.
+- **The partner already exists** (`nota`, the answer's `partner` is set): nothing is pre-filled and the line is "Já existe o parceiro {nome} com este documento." with "Voltar" to `retorno`; for a removed one, "O parceiro {nome} com este documento foi removido."
+- **Draft not available** (an id that is not the member's, a batch that expired, a file or note with no draft, 403 or 404, or 422 for an issued note): the form opens empty with the line "Não foi possível trazer os dados da nota. Preencha o cadastro."; `retorno` still works.
 - **"Salvar e cadastrar outro" is not offered** in this mode: the member is on the way back to the batch.
 - **A taken document:** 409 `partner_document_in_use` shows under the field, as anywhere on this page. Each CNPJ is its own partner: a branch never pre-selects its head office.
 

@@ -127,7 +127,7 @@ A received note has no situation at SEFAZ for the company. The block is replaced
 | Ambiente | "Homologação" or "Produção" (issued only) | `issue.environment` |
 | Regra fiscal | the rule's name as a link to `/fiscal/regras/{tax_rule_id}` (with `tax_rule:read`); issued only; a rule removed since (`tax_rule_name` is `null`) reads "Regra removida" | `issue.tax_rule_id`, `issue.tax_rule_name` |
 | Vínculo | the operation as a link to its page (with the permission to read it; plain text without): "Venda", "Compra de grão", "Compra de insumos", "Frete", "Conta"; the `outline` badge "Sem operação" when none (the API gives the kind and the id, no label). The label is always "Vínculo", the same word as the column of `invoices.md` | `operation`, `operation_id` |
-| Origem dos dados · Assinatura digital · Protocolo no arquivo · Quem é a empresa | received notes only, texts in `import.md` 11.1 | `source`, `signature`, `signature_kept_by`, `signature_kept_at`, `protocol`, `company_role` (not in the API yet, `import.md` Q-A7) |
+| Origem dos dados · Assinatura digital · Protocolo no arquivo · Quem é a empresa | received notes only, texts in `import.md` 11.1 | `source`, `signature`, `signature_problem`, `signature_kept_by_name`, `signature_kept_at`, `protocol`, `company_role` (ADR 0018 Amendment 3, A7, proposed) |
 
 ### Duplicatas (received notes)
 
