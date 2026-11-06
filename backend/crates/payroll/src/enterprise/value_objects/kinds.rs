@@ -139,6 +139,60 @@ text_enum!(ProblemSeverity, "severity", "Gravidade inválida.", {
     Warning => "warning",
 });
 
+text_enum!(GuideKind, "guide_kind", "Tipo de guia inválido.", {
+    FgtsDigital => "fgts_digital",
+    DctfwebDarf => "dctfweb_darf",
+    DarfIrrf => "darf_irrf",
+    Other => "other",
+});
+
+text_enum!(TitleRole, "role", "Destino da conta inválido.", {
+    Personnel => "personnel",
+    FunruralProduction => "funrural_production",
+    FunruralWithheld => "funrural_withheld",
+    OtherTax => "other_tax",
+});
+
+text_enum!(GuideComponent, "component", "Componente da guia inválido.", {
+    EmployerInss => "employer_inss",
+    Rat => "rat",
+    ThirdParties => "third_parties",
+    EmployeeInss => "employee_inss",
+    Irrf => "irrf",
+    Fgts => "fgts",
+    FunruralProduction => "funrural_production",
+    FunruralWithheld => "funrural_withheld",
+    OtherTax => "other_tax",
+});
+
+impl GuideComponent {
+    pub fn role(&self) -> TitleRole {
+        match self {
+            Self::FunruralProduction => TitleRole::FunruralProduction,
+            Self::FunruralWithheld => TitleRole::FunruralWithheld,
+            Self::OtherTax => TitleRole::OtherTax,
+            _ => TitleRole::Personnel,
+        }
+    }
+
+    pub fn is_employer_previdenciario(&self) -> bool {
+        matches!(self, Self::EmployerInss | Self::Rat | Self::ThirdParties)
+    }
+}
+
+text_enum!(AllocationScope, "scope", "Escopo do rateio inválido.", {
+    Default => "default",
+    Month => "month",
+});
+
+text_enum!(AllocationOrigin, "origin", "Origem do rateio inválida.", {
+    User => "user",
+    EmployeeField => "employee_field",
+    Fallback => "fallback",
+    WorkLog => "work_log",
+    MachineHours => "machine_hours",
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +245,37 @@ mod tests {
                 "commission"
             ]
         );
+    }
+
+    mod guide_component {
+        use super::*;
+        text_enum_tests!(GuideComponent);
+    }
+
+    #[test]
+    fn each_component_belongs_to_one_title_role() {
+        let personnel: Vec<_> = GuideComponent::ALL
+            .iter()
+            .filter(|component| component.role() == TitleRole::Personnel)
+            .map(GuideComponent::as_str)
+            .collect();
+        assert_eq!(
+            personnel,
+            [
+                "employer_inss",
+                "rat",
+                "third_parties",
+                "employee_inss",
+                "irrf",
+                "fgts"
+            ]
+        );
+        assert_eq!(
+            GuideComponent::FunruralProduction.role(),
+            TitleRole::FunruralProduction
+        );
+        assert!(GuideComponent::Rat.is_employer_previdenciario());
+        assert!(!GuideComponent::EmployeeInss.is_employer_previdenciario());
     }
 
     #[test]

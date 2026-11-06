@@ -13,7 +13,7 @@ pub struct ChargeBase {
     pub fgts_base: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct EstimatedCharges {
     pub fgts: i64,
     pub employer_inss: i64,

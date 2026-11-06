@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
@@ -16,4 +18,10 @@ pub trait PartnerDirectory: Send + Sync {
         company_id: Uuid,
         documents: &[String],
     ) -> Result<Vec<DirectoryPartner>, UseCaseError>;
+
+    async fn names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError>;
 }

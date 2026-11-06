@@ -5,6 +5,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use crate::enterprise::entities::allocation::Allocation;
 use crate::enterprise::entities::run::{Run, RunVersion, Totals};
 use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::kinds::RunType;
@@ -95,16 +96,31 @@ pub trait RunRepository: Send + Sync {
         run_id: Uuid,
     ) -> Result<Vec<RunVersion>, RepositoryError>;
 
+    async fn run_of_line(
+        &self,
+        company_id: Uuid,
+        run_employee_id: Uuid,
+    ) -> Result<Option<(Run, Vec<RunVersion>)>, RepositoryError>;
+
+    async fn month_versions(
+        &self,
+        company_id: Uuid,
+        from: Competence,
+        to: Competence,
+    ) -> Result<Vec<(Run, RunVersion)>, RepositoryError>;
+
     async fn record(
         &self,
         run: &Run,
         version: &RunVersion,
+        snapshots: &[Allocation],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
     async fn add_version(
         &self,
         version: &RunVersion,
+        snapshots: &[Allocation],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 }

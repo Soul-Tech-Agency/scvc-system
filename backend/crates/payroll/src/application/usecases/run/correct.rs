@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{
     ReportedTotalsInput, RunDetail, RunEmployeeInput, build_employees, personal_fields,
-    run_changed, subjects, version_json,
+    run_changed, snapshots, subjects, version_json,
 };
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::repositories::traits::rubric_repository::RubricRepository;
@@ -34,6 +34,7 @@ pub struct CorrectRunUseCase {
     run_repository: Arc<dyn RunRepository>,
     rubric_repository: Arc<dyn RubricRepository>,
     employee_directory: Arc<dyn EmployeeDirectory>,
+    snapshot_sources: Option<super::SnapshotSources>,
 }
 
 impl CorrectRunUseCase {
@@ -46,7 +47,13 @@ impl CorrectRunUseCase {
             run_repository,
             rubric_repository,
             employee_directory,
+            snapshot_sources: None,
         }
+    }
+
+    pub fn with_allocations(mut self, sources: super::SnapshotSources) -> Self {
+        self.snapshot_sources = Some(sources);
+        self
     }
 
     pub async fn handle(
@@ -89,6 +96,15 @@ impl CorrectRunUseCase {
             now(),
         )?;
 
+        let snapshots = snapshots(
+            company_id,
+            run.competence(),
+            version.employees(),
+            self.snapshot_sources.as_ref(),
+            self.employee_directory.as_ref(),
+            version.created_at(),
+        )
+        .await?;
         let action = ActionPerformed::new(actor, "payroll.run.correct", "payroll_run", run.id())
             .before(version_json(&run, previous))
             .after(version_json(&run, &version))
@@ -101,7 +117,7 @@ impl CorrectRunUseCase {
             .subject_ids(subjects(&[previous, &version]))
             .read_permission(AUDIT_READ_PERMISSION);
         self.run_repository
-            .add_version(&version, &action)
+            .add_version(&version, &snapshots, &action)
             .await
             .map_err(|error| map_conflict(error, RUN_CHANGED, run_changed))?;
         Ok(CorrectRunResponse {

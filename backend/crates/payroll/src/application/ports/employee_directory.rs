@@ -11,6 +11,7 @@ pub struct DirectoryEmployee {
     pub job_title: String,
     pub admitted_on: NaiveDate,
     pub terminated_on: Option<NaiveDate>,
+    pub cost_center_id: Option<Uuid>,
 }
 
 impl DirectoryEmployee {

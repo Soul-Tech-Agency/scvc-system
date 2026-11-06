@@ -40,7 +40,7 @@ The design is ADR 0017 (`docs/adr/0017-payroll-and-employer-charges.md`) with Am
 payroll:create  payroll:read  payroll:update  payroll_summary:read
 ```
 
-`payroll:read` ("Folha") is ADR 0016's kernel constant `PAYROLL_READ`. Until ADR 0016 S0a merges, `src/adr0016_stub.rs` defines it; at the merge, delete the stub and import the kernel constant. Every write needs `payroll:read` as well.
+`payroll:read` ("Folha") is ADR 0016's kernel constant `PAYROLL_READ`. Until ADR 0016 S0a merges, `src/adr0016_stub.rs` defines it; at the merge, delete the stub and import the kernel constant. Every write needs `payroll:read` as well. Until #74 merges, `enterprise/services/calendar.rs` stands in for `shared_kernel::calendar` (weekdays only).
 
 ## Ports
 
@@ -50,7 +50,16 @@ payroll:create  payroll:read  payroll:update  payroll_summary:read
 | `EmployeeDirectory` | `find_many(company_id, ids)`, `all(company_id)` → id, partner id, registered, job title, admission, termination (not removed); `count_with_cost_center` (0 until P8) | `staff` employee query |
 | `PartnerDirectory` | `find_by_documents(company_id, cpfs)` → id, document, name | `party` partners |
 | `FarmingDirectory` | `find_field(company_id, field_id)` → id, name | `farming` fields |
+| `FinanceDirectory` | `titles_by_ids` (total, `is_payroll` category, payee, due date, removed); `employee_payments(partners, months)` (kind, reference month, amount, paid, canceled, adjustment origin); `unlinked_payroll_titles(partners, window)` | `finance` titles and employee payments (partner ids, never staff ids) |
 | `FileStorage` | the kernel's storage, keys `payroll/<company_id>/<document_id>` | `app`'s storage |
+
+## Derived figures (P4)
+
+- **Charges** (`GET /payroll/charges`): estimate from the profile in effect; actual from the guides' lines by revenue-code component (FGTS Digital without lines counts its personnel title; a DCTFWeb without lines = personnel total − the run's employee INSS − IRRF, "sem discriminação"); divergence > R$ 1,00; the Funrural and other-tax titles never count.
+- **Provisions**: accrual per monthly line = (base + 12-month variable average) × 4/36 and × 1/12, plus the profile's FGTS + INSS (0 with Funrural) + RAT×FAP + terceiros rates, half up; consumption = earnings of `vacation`/`vacation_third` and `thirteenth` rubrics in any run type (so the 13th 1st installment paid with vacation consumes the 13th); openings replace earlier months.
+- **Employer cost** (accrual, A1-4): earnings − consumed + the prorated charges on that remainder + the month's provisions with charges; FGTS and previdenciário are the guide's when linked, else the estimate; allocated by the effective split (month → default → staff field → Administrativo pending), the last center taking the remainder.
+- **Allocation snapshot** (A4-3): recording a run of a month up to the current one writes a month allocation per employee without one (`employee_field` or `fallback`), `ON CONFLICT … DO NOTHING RETURNING`, shares only when inserted.
+- **Reconciliation** (A4-2, A5): monthly vs `salary` payments of the month; `thirteenth_first` = the 13th run lines of Jan–Nov plus `thirteenth` lines paid with vacation/advance/monthly runs vs `thirteenth_salary` payments of Jan–Nov (both sources → `warn_only`); `thirteenth_second` vs December. `NetPayQuery` / `payroll::net_pay` is the read finance's P5 adjustment uses.
 
 ## Topics
 

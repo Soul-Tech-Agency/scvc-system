@@ -78,6 +78,7 @@ fn competence_of(value: &str) -> Option<Competence> {
 }
 
 struct Row<'a> {
+    separator: char,
     number: u32,
     values: &'a [String],
     columns: &'a HashMap<TemplateField, usize>,
@@ -119,6 +120,18 @@ impl Row<'_> {
     fn number(&mut self, field: TemplateField, scale: u32, signed: bool) -> Option<i64> {
         let value = self.required(field)?;
         let parsed = decimal(&value, scale, signed);
+        if self.separator == ',' && is_ambiguous(&value) {
+            self.problems.push(Problem::warning(
+                Some(self.number),
+                Some(self.mapping.column_for(field)),
+                "number_ambiguous",
+                format!(
+                    "O valor {} da coluna {} foi lido como milhar; confira se não são casas decimais.",
+                    echo(&value),
+                    self.mapping.column_for(field)
+                ),
+            ));
+        }
         if parsed.is_none() {
             self.fail(
                 field,
@@ -182,6 +195,7 @@ fn read_groups(
     let mut by_cpf: HashMap<String, usize> = HashMap::new();
     for (number, values) in &table.rows {
         let mut row = Row {
+            separator: table.separator,
             number: *number,
             values,
             columns,
@@ -239,17 +253,6 @@ fn read_groups(
             .and_then(|hours| i32::try_from(hours).ok());
         let code = row.required(TemplateField::CodigoRubrica);
         let referencia = row.optional_number(TemplateField::Referencia, 3);
-        if table.separator == ',' && is_ambiguous(row.text(TemplateField::Referencia)) {
-            row.problems.push(Problem::warning(
-                Some(row.number),
-                Some(row.mapping.column_for(TemplateField::Referencia)),
-                "number_ambiguous",
-                format!(
-                    "A referência {} foi lida como milhar; confira se não são casas decimais.",
-                    echo(row.text(TemplateField::Referencia))
-                ),
-            ));
-        }
         let valor = row.number(TemplateField::Valor, 2, false);
         let base_inss = row.number(TemplateField::BaseInss, 2, false);
         let base_fgts = row.number(TemplateField::BaseFgts, 2, false);

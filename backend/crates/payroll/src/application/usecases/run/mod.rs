@@ -237,3 +237,76 @@ pub fn run_changed() -> UseCaseError {
         "A folha mudou desde que você a abriu. Abra de novo e refaça a correção.",
     )
 }
+
+#[derive(Clone)]
+pub struct SnapshotSources {
+    pub allocations: std::sync::Arc<
+        dyn crate::application::repositories::traits::allocation_repository::AllocationRepository,
+    >,
+    pub cost_centers: std::sync::Arc<
+        dyn crate::application::repositories::traits::cost_center_repository::CostCenterRepository,
+    >,
+}
+
+pub async fn snapshots(
+    company_id: Uuid,
+    competence: crate::enterprise::value_objects::competence::Competence,
+    employees: &[RunEmployee],
+    sources: Option<&SnapshotSources>,
+    employee_directory: &dyn EmployeeDirectory,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Vec<crate::enterprise::entities::allocation::Allocation>, UseCaseError> {
+    use chrono::Datelike;
+
+    use crate::enterprise::entities::allocation::{Allocation, AllocationSplit};
+    use crate::enterprise::services::allocation::needs_snapshot;
+    use crate::enterprise::value_objects::competence::Competence;
+    use crate::enterprise::value_objects::kinds::{AllocationOrigin, AllocationScope};
+
+    let Some(sources) = sources else {
+        return Ok(Vec::new());
+    };
+    let today = now
+        .with_timezone(&chrono_tz::America::Sao_Paulo)
+        .date_naive();
+    if competence > Competence::of(today.year(), today.month())? {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<Uuid> = employees.iter().map(RunEmployee::employee_id).collect();
+    let allocations = sources.allocations.list(company_id, Some(&ids)).await?;
+    let centers = sources.cost_centers.list(company_id).await?;
+    let live: Vec<Uuid> = centers.iter().map(|center| center.id()).collect();
+    let administrative = crate::application::usecases::allocation::administrative(&centers);
+    let fields: HashMap<Uuid, Option<Uuid>> = employee_directory
+        .find_many(company_id, &ids)
+        .await?
+        .into_iter()
+        .map(|employee| (employee.id, employee.cost_center_id))
+        .collect();
+    Ok(ids
+        .into_iter()
+        .filter(|id| needs_snapshot(&allocations, *id, competence))
+        .filter_map(|id| {
+            let field = fields
+                .get(&id)
+                .copied()
+                .flatten()
+                .filter(|center| live.contains(center));
+            let (center, origin) = match (field, administrative) {
+                (Some(center), _) => (center, AllocationOrigin::EmployeeField),
+                (None, Some(center)) => (center, AllocationOrigin::Fallback),
+                (None, None) => return None,
+            };
+            Some(Allocation::new(
+                company_id,
+                id,
+                AllocationScope::Month,
+                competence,
+                origin,
+                AllocationSplit::whole(center),
+                Uuid::nil(),
+                now,
+            ))
+        })
+        .collect())
+}

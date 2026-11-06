@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::company_directory::CompanyDirectory;
 use super::employee_directory::{DirectoryEmployee, EmployeeDirectory};
 use super::farming_directory::{DirectoryField, FarmingDirectory};
+use super::finance_directory::{FinanceDirectory, FinancePayment, FinanceTitle};
 use super::partner_directory::{DirectoryPartner, PartnerDirectory};
 
 #[derive(Default, Clone)]
@@ -17,6 +18,8 @@ pub struct FakeDirectories {
     fields: HashMap<(Uuid, Uuid), DirectoryField>,
     partners: HashMap<Uuid, Vec<DirectoryPartner>>,
     cost_center_uses: HashMap<(Uuid, Uuid), i64>,
+    titles: HashMap<Uuid, Vec<FinanceTitle>>,
+    payments: HashMap<Uuid, Vec<FinancePayment>>,
 }
 
 impl FakeDirectories {
@@ -35,6 +38,7 @@ impl FakeDirectories {
                 job_title: "Tratorista".to_string(),
                 admitted_on: "2020-01-01".parse().unwrap_or_default(),
                 terminated_on: None,
+                cost_center_id: None,
             },
         )
     }
@@ -53,6 +57,16 @@ impl FakeDirectories {
                 document: document.to_string(),
                 name: name.to_string(),
             });
+        self
+    }
+
+    pub fn title(mut self, company_id: Uuid, title: FinanceTitle) -> Self {
+        self.titles.entry(company_id).or_default().push(title);
+        self
+    }
+
+    pub fn payment(mut self, company_id: Uuid, payment: FinancePayment) -> Self {
+        self.payments.entry(company_id).or_default().push(payment);
         self
     }
 
@@ -142,6 +156,84 @@ impl PartnerDirectory for FakeDirectories {
             .into_iter()
             .flatten()
             .filter(|partner| documents.contains(&partner.document))
+            .cloned()
+            .collect())
+    }
+
+    async fn names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        Ok(self
+            .partners
+            .get(&company_id)
+            .into_iter()
+            .flatten()
+            .filter(|partner| ids.contains(&partner.id))
+            .map(|partner| (partner.id, partner.name.clone()))
+            .collect())
+    }
+}
+
+#[async_trait]
+impl FinanceDirectory for FakeDirectories {
+    async fn titles_by_ids(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<FinanceTitle>, UseCaseError> {
+        Ok(self
+            .titles
+            .get(&company_id)
+            .into_iter()
+            .flatten()
+            .filter(|title| ids.contains(&title.id))
+            .cloned()
+            .collect())
+    }
+
+    async fn employee_payments(
+        &self,
+        company_id: Uuid,
+        partner_ids: &[Uuid],
+        from_month: chrono::NaiveDate,
+        to_month: chrono::NaiveDate,
+    ) -> Result<Vec<FinancePayment>, UseCaseError> {
+        Ok(self
+            .payments
+            .get(&company_id)
+            .into_iter()
+            .flatten()
+            .filter(|payment| {
+                partner_ids.contains(&payment.partner_id)
+                    && payment.reference_month >= from_month
+                    && payment.reference_month <= to_month
+            })
+            .cloned()
+            .collect())
+    }
+
+    async fn unlinked_payroll_titles(
+        &self,
+        company_id: Uuid,
+        partner_ids: &[Uuid],
+        from: chrono::NaiveDate,
+        to: chrono::NaiveDate,
+    ) -> Result<Vec<FinanceTitle>, UseCaseError> {
+        Ok(self
+            .titles
+            .get(&company_id)
+            .into_iter()
+            .flatten()
+            .filter(|title| {
+                title.category_is_payroll
+                    && title
+                        .payee_partner_id
+                        .is_some_and(|partner| partner_ids.contains(&partner))
+                    && title.due_on >= from
+                    && title.due_on <= to
+            })
             .cloned()
             .collect())
     }

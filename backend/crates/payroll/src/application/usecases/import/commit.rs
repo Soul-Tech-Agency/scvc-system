@@ -17,7 +17,8 @@ use crate::application::repositories::traits::run_repository::{
     IMPORT_RECORDED, RUN_CHANGED, RUN_EXISTS, RunRepository,
 };
 use crate::application::usecases::run::{
-    ReportedTotalsInput, RunDetail, personal_fields, run_changed, subjects, version_json,
+    ReportedTotalsInput, RunDetail, SnapshotSources, personal_fields, run_changed, snapshots,
+    subjects, version_json,
 };
 use crate::application::usecases::{
     AUDIT_READ_PERMISSION, PAYROLL_CREATE, actor_id, conflict, read_all, require_write, sha256_hex,
@@ -54,6 +55,7 @@ pub struct CommitImportUseCase {
     employee_directory: Arc<dyn EmployeeDirectory>,
     storage: Arc<dyn FileStorage>,
     clock: Arc<dyn Clock>,
+    snapshot_sources: Option<SnapshotSources>,
 }
 
 pub struct CommitImportDependencies {
@@ -85,7 +87,13 @@ impl CommitImportUseCase {
             employee_directory: dependencies.employee_directory,
             storage: dependencies.storage,
             clock: dependencies.clock,
+            snapshot_sources: None,
         }
+    }
+
+    pub fn with_allocations(mut self, sources: SnapshotSources) -> Self {
+        self.snapshot_sources = Some(sources);
+        self
     }
 
     async fn recorded(
@@ -223,7 +231,12 @@ impl CommitImportUseCase {
         };
         let base = current(&versions);
         if base.is_some_and(|base| request.base_number != Some(base.number())) {
-            return Err(run_changed());
+            return match self.recorded(company_id, &import).await? {
+                Some(detail) => Ok(CommitImportResponse {
+                    data: CommitOutcome::Recorded(Box::new(detail)),
+                }),
+                None => Err(run_changed()),
+            };
         }
         let number = base.map_or(1, |base| base.number() + 1);
         let version = RunVersion::recorded(
@@ -265,10 +278,23 @@ impl CommitImportUseCase {
         if let Some(base) = base {
             action = action.before(version_json(&run, base));
         }
+        let snapshots = snapshots(
+            company_id,
+            run.competence(),
+            version.employees(),
+            self.snapshot_sources.as_ref(),
+            self.employee_directory.as_ref(),
+            at,
+        )
+        .await?;
         let saved = if previous {
-            self.run_repository.add_version(&version, &action).await
+            self.run_repository
+                .add_version(&version, &snapshots, &action)
+                .await
         } else {
-            self.run_repository.record(&run, &version, &action).await
+            self.run_repository
+                .record(&run, &version, &snapshots, &action)
+                .await
         };
         match saved {
             Ok(()) => Ok(CommitImportResponse {

@@ -3,10 +3,11 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::storage::{FileStorage, MediaKind, MediaPolicy, MediaType};
-use shared_kernel::{Actor, DomainError, UseCaseError, now};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::document_json;
+use crate::application::ports::clock::Clock;
 use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::repositories::traits::run_repository::RunRepository;
 use crate::application::usecases::{
@@ -36,6 +37,7 @@ pub struct AttachRunDocumentUseCase {
     run_repository: Arc<dyn RunRepository>,
     document_repository: Arc<dyn DocumentRepository>,
     storage: Arc<dyn FileStorage>,
+    clock: Arc<dyn Clock>,
 }
 
 impl AttachRunDocumentUseCase {
@@ -43,11 +45,13 @@ impl AttachRunDocumentUseCase {
         run_repository: Arc<dyn RunRepository>,
         document_repository: Arc<dyn DocumentRepository>,
         storage: Arc<dyn FileStorage>,
+        clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             run_repository,
             document_repository,
             storage,
+            clock,
         }
     }
 
@@ -66,10 +70,8 @@ impl AttachRunDocumentUseCase {
             .ok_or(UseCaseError::NotFound("payroll_run"))?;
         let media = MediaType::sniff_for(&request.bytes, &ACCOUNTANT_REPORT)?;
         ACCOUNTANT_REPORT.check_size(media, request.bytes.len() as u64)?;
-        let at = now();
-        let today = at
-            .with_timezone(&chrono_tz::America::Sao_Paulo)
-            .date_naive();
+        let at = self.clock.now();
+        let today = self.clock.today();
         let document_date = request
             .document_date
             .or_else(|| run.competence().last_day().map(|last| last.min(today)));
@@ -152,6 +154,9 @@ mod tests {
             world.store.clone(),
             world.store.clone(),
             storage.clone(),
+            Arc::new(crate::application::ports::clock::FixedClock(
+                "2026-11-06T12:00:00Z".parse().unwrap(),
+            )),
         );
         let request = |bytes: Vec<u8>| AttachRunDocumentRequest {
             run_id,
@@ -202,6 +207,18 @@ mod tests {
             ),
             "payroll:create"
         );
+        for date in ["2026-09-30", "2026-11-07"] {
+            let mut dated = request(minimal_pdf());
+            dated.document_date = Some(date.parse().unwrap());
+            assert_eq!(
+                invalid_field(usecase.handle(&actor, dated).await.map(|r| r.data)),
+                "document_date",
+                "{date}"
+            );
+        }
+        let mut today = request(minimal_pdf());
+        today.document_date = Some("2026-11-06".parse().unwrap());
+        assert!(usecase.handle(&actor, today).await.is_ok());
         assert!(matches!(
             usecase
                 .handle(&folha(Uuid::now_v7()), request(minimal_pdf()))

@@ -88,6 +88,7 @@ impl Env {
                 employees: self.directories.clone(),
                 partners: self.directories.clone(),
                 fields: self.directories.clone(),
+                finance: self.directories.clone(),
                 storage: self.storage.clone(),
             },
             Arc::new(FixedClock(now.parse::<DateTime<Utc>>().unwrap())),
@@ -2185,7 +2186,6 @@ async fn qa_p2_concurrent_commits_never_duplicate_and_losers_converge_on_retry(p
 /// rule and is answered 409 `run_changed`, although the run's current version is this very import.
 /// A retry converges (see the active test above).
 #[sqlx::test(migrations = false)]
-#[ignore = "QA-P2-F1: loser of a concurrent commit can still get 409 run_changed"]
 async fn qa_p2_f1_every_concurrent_commit_of_one_import_answers_the_same_version(pool: PgPool) {
     let env = Env::new(pool).await;
     for _ in 0..3 {

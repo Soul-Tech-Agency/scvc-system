@@ -103,6 +103,9 @@ mod tests {
             world.store.clone(),
             world.store.clone(),
             storage.clone(),
+            Arc::new(crate::application::ports::clock::FixedClock(
+                "2026-11-06T12:00:00Z".parse().unwrap(),
+            )),
         )
         .handle(
             &actor,

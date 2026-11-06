@@ -6,8 +6,8 @@ use shared_kernel::{Actor, UseCaseError, now};
 use uuid::Uuid;
 
 use super::{
-    ReportedTotalsInput, RunDetail, RunEmployeeInput, build_employees, personal_fields, subjects,
-    version_json,
+    ReportedTotalsInput, RunDetail, RunEmployeeInput, build_employees, personal_fields, snapshots,
+    subjects, version_json,
 };
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::repositories::traits::rubric_repository::RubricRepository;
@@ -36,6 +36,7 @@ pub struct RecordRunUseCase {
     run_repository: Arc<dyn RunRepository>,
     rubric_repository: Arc<dyn RubricRepository>,
     employee_directory: Arc<dyn EmployeeDirectory>,
+    snapshot_sources: Option<super::SnapshotSources>,
 }
 
 fn run_exists() -> UseCaseError {
@@ -55,7 +56,13 @@ impl RecordRunUseCase {
             run_repository,
             rubric_repository,
             employee_directory,
+            snapshot_sources: None,
         }
+    }
+
+    pub fn with_allocations(mut self, sources: super::SnapshotSources) -> Self {
+        self.snapshot_sources = Some(sources);
+        self
     }
 
     pub async fn existing_run(
@@ -129,13 +136,22 @@ impl RecordRunUseCase {
             at,
         )?;
 
+        let snapshots = snapshots(
+            company_id,
+            run.competence(),
+            version.employees(),
+            self.snapshot_sources.as_ref(),
+            self.employee_directory.as_ref(),
+            at,
+        )
+        .await?;
         let action = ActionPerformed::new(actor, "payroll.run.record", "payroll_run", run.id())
             .after(version_json(&run, &version))
             .personal_fields(personal_fields(&version))
             .subject_ids(subjects(&[&version]))
             .read_permission(AUDIT_READ_PERMISSION);
         self.run_repository
-            .record(&run, &version, &action)
+            .record(&run, &version, &snapshots, &action)
             .await
             .map_err(|error| map_conflict(error, RUN_EXISTS, run_exists))?;
         Ok(RecordRunResponse {

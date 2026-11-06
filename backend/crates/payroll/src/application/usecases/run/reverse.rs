@@ -62,7 +62,7 @@ impl ReverseRunUseCase {
             .subject_ids(subjects(&[previous]))
             .read_permission(AUDIT_READ_PERMISSION);
         self.run_repository
-            .add_version(&version, &action)
+            .add_version(&version, &[], &action)
             .await
             .map_err(|error| map_conflict(error, RUN_CHANGED, run_changed))?;
         Ok(ReverseRunResponse {

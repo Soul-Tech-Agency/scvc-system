@@ -14,6 +14,9 @@ pub use adr0016_stub::PAYROLL_READ;
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::employee_directory::{DirectoryEmployee, EmployeeDirectory};
 pub use application::ports::farming_directory::{DirectoryField, FarmingDirectory};
+pub use application::ports::finance_directory::{
+    FinanceDirectory, FinancePayment, FinanceTitle, PaymentKind,
+};
 pub use application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
 pub use application::usecases::charge_profile::confirm::{
     ConfirmChargeProfileRequest, ConfirmChargeProfileUseCase,
@@ -41,9 +44,13 @@ pub use application::usecases::cost_center::register::{
 pub use application::usecases::cost_center::update::{
     UpdateCostCenterRequest, UpdateCostCenterUseCase,
 };
+pub use application::usecases::costs::{
+    CenterCost, CostRow, CostSources, EmployerCostsUseCase, GetEmployerCostsRequest, MonthCosts,
+};
 pub use application::usecases::defaults::ensure::{
     EnsurePayrollDefaultsRequest, EnsurePayrollDefaultsUseCase,
 };
+pub use application::usecases::net_pay::{NetPay, NetPayPurpose, NetPayQuery};
 pub use application::usecases::provision_opening::list::{
     ListProvisionOpeningsRequest, ListProvisionOpeningsUseCase,
 };
@@ -66,11 +73,14 @@ pub use application::usecases::run::{
     ReportedTotalsInput, RubricLineInput, RunEmployeeInput, version_json,
 };
 pub use enterprise::services::charges::{ChargeBase, EstimatedCharges, diverges, estimate};
+pub use infra::database::allocation_repository::PgAllocationRepository;
 pub use infra::database::charge_profile_repository::PgChargeProfileRepository;
 pub use infra::database::cost_center_repository::PgCostCenterRepository;
 pub use infra::database::defaults_repository::PgDefaultsRepository;
+pub use infra::database::guide_repository::PgGuideRepository;
 pub use infra::database::provision_opening_repository::PgProvisionOpeningRepository;
 pub use infra::database::purge_repository::PgPurgeRepository;
+pub use infra::database::revenue_code_repository::PgRevenueCodeRepository;
 pub use infra::database::rubric_repository::PgRubricRepository;
 pub use infra::database::run_repository::PgRunRepository;
 pub use infra::http::{ApiDoc, Ports, router};
@@ -83,6 +93,20 @@ pub const PERMISSIONS: &[&str] = &[
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
+
+pub async fn net_pay(
+    pool: &sqlx::PgPool,
+    company_id: uuid::Uuid,
+    partner_id: uuid::Uuid,
+    run_employee_id: uuid::Uuid,
+) -> Result<NetPay, shared_kernel::UseCaseError> {
+    NetPayQuery::new(
+        std::sync::Arc::new(PgRunRepository::new(pool.clone())),
+        std::sync::Arc::new(PgRubricRepository::new(pool.clone())),
+    )
+    .net_pay(company_id, partner_id, run_employee_id)
+    .await
+}
 
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
     sqlx::migrate!().run(db).await?;

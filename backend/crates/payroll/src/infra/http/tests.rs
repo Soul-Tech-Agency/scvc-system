@@ -46,7 +46,8 @@ async fn app(pool: PgPool, now: &str) -> App {
             companies: directories.clone(),
             employees: directories.clone(),
             partners: directories.clone(),
-            fields: directories,
+            fields: directories.clone(),
+            finance: directories,
             storage: storage.clone(),
         },
         Arc::new(FixedClock(now.parse::<DateTime<Utc>>().unwrap())),
@@ -335,6 +336,7 @@ async fn an_import_committed_after_24_hours_answers_410(pool: PgPool) {
                 employees: Arc::new(FakeDirectories::default()),
                 partners: Arc::new(FakeDirectories::default()),
                 fields: Arc::new(FakeDirectories::default()),
+                finance: Arc::new(FakeDirectories::default()),
                 storage: early.storage.clone(),
             },
             Arc::new(FixedClock("2026-11-03T12:00:00Z".parse().unwrap())),
@@ -499,4 +501,111 @@ async fn two_concurrent_commits_onto_an_existing_run_return_the_same_version(poo
     assert_eq!(b.0, StatusCode::OK, "{}", b.1);
     assert_eq!(a.1["data"]["id"], b.1["data"]["id"]);
     assert_eq!(a.1["data"]["number"], 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn p4_individual_routes_answer_403_without_folha_and_charges_take_the_summary(pool: PgPool) {
+    let app = app(pool, "2026-11-05T12:00:00Z").await;
+    let summary = member(app.company_id, &["payroll_summary:read", "employee:read"]);
+    let id = Uuid::now_v7();
+    let requests = [
+        get("/payroll/revenue-codes"),
+        get("/payroll/provisions?competence=2026-10-01"),
+        get(&format!(
+            "/payroll/provisions/{id}?from=2026-01-01&to=2026-10-01"
+        )),
+        get("/payroll/reconciliation?competence=2026-10-01"),
+        get("/payroll/allocations?competence=2026-10-01"),
+        json_request(
+            Method::POST,
+            "/payroll/revenue-codes",
+            json!({ "code": "1082", "description": "x", "component": "rat" }),
+        ),
+        json_request(
+            Method::POST,
+            "/payroll/guides",
+            json!({ "competence": "2026-10-01", "guide_kind": "other", "titles": [] }),
+        ),
+        json_request(
+            Method::PUT,
+            &format!("/payroll/allocations/{id}"),
+            json!({ "scope": "month", "valid_from": "2026-10-01", "lines": [] }),
+        ),
+        json_request(
+            Method::POST,
+            "/payroll/allocations/bulk",
+            json!({ "employee_ids": [id], "scope": "month", "valid_from": "2026-10-01", "lines": [] }),
+        ),
+    ];
+    for request in requests {
+        let uri = request.uri().to_string();
+        let (status, body) = call(&app, summary.clone(), request).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}: {body}");
+    }
+
+    let imported = import_october(&app).await;
+    let import_id = imported["data"]["id"].as_str().unwrap().to_string();
+    let (status, _) = call(
+        &app,
+        folha(app.company_id),
+        json_request(
+            Method::POST,
+            &format!("/payroll/imports/{import_id}/commit"),
+            json!({ "reported": reported() }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, charges) = call(
+        &app,
+        summary.clone(),
+        get("/payroll/charges?competence=2026-10-01"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{charges}");
+    assert_eq!(charges["data"]["previdenciario"]["estimated"], 36_692);
+    assert_eq!(charges["data"]["fgts"]["estimated"], 108_714);
+    assert_eq!(charges["data"]["fgts"]["status"], "no_guide");
+    assert_eq!(charges["data"]["fgts_by_employee"], Value::Null);
+
+    let (status, allocations) = call(
+        &app,
+        folha(app.company_id),
+        get("/payroll/allocations?competence=2026-10-01&pending=true"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{allocations}");
+    assert_eq!(allocations["data"].as_array().unwrap().len(), 5);
+    assert!(
+        allocations["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["source"] == "month")
+    );
+
+    let (status, rows) = call(
+        &app,
+        folha(app.company_id),
+        get("/payroll/reconciliation?competence=2026-10-01"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{rows}");
+    assert!(
+        rows["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["action"] == "launch")
+    );
+
+    let (status, provisions) = call(
+        &app,
+        folha(app.company_id),
+        get("/payroll/provisions?competence=2026-10-01"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{provisions}");
+    assert_eq!(provisions["data"].as_array().unwrap().len(), 5);
 }

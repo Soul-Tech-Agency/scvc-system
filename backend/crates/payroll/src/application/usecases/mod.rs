@@ -1,10 +1,21 @@
+pub mod allocation;
 pub mod charge_profile;
+pub mod charges;
 pub mod company;
 pub mod cost_center;
+pub mod costs;
 pub mod defaults;
 pub mod document;
+pub mod figures;
+#[cfg(test)]
+mod figures_tests;
+pub mod guide;
 pub mod import;
+pub mod net_pay;
 pub mod provision_opening;
+pub mod provisions;
+pub mod reconciliation;
+pub mod revenue_code;
 pub mod rubric;
 pub mod run;
 

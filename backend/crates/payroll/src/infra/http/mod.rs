@@ -1,9 +1,13 @@
+mod allocation;
 mod charge_profile;
 mod common;
 mod cost_center;
 mod document;
+mod figures;
+mod guide;
 mod import;
 mod provision_opening;
+mod revenue_code;
 mod rubric;
 mod run;
 
@@ -18,7 +22,7 @@ use axum::Router;
 use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use shared_kernel::Actor;
 use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
@@ -28,18 +32,26 @@ use crate::application::ports::clock::{Clock, SystemClock};
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::ports::farming_directory::FarmingDirectory;
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::repositories::traits::allocation_repository::AllocationRepository;
 use crate::application::repositories::traits::charge_profile_repository::ChargeProfileRepository;
 use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
 use crate::application::repositories::traits::document_repository::DocumentRepository;
+use crate::application::repositories::traits::guide_repository::GuideRepository;
 use crate::application::repositories::traits::import_repository::ImportRepository;
 use crate::application::repositories::traits::provision_opening_repository::ProvisionOpeningRepository;
+use crate::application::repositories::traits::revenue_code_repository::RevenueCodeRepository;
 use crate::application::repositories::traits::rubric_repository::RubricRepository;
 use crate::application::repositories::traits::run_repository::RunRepository;
+use crate::application::usecases::allocation::clear::ClearMonthAllocationUseCase;
+use crate::application::usecases::allocation::list::ListAllocationsUseCase;
+use crate::application::usecases::allocation::set::SetAllocationUseCase;
 use crate::application::usecases::charge_profile::confirm::ConfirmChargeProfileUseCase;
 use crate::application::usecases::charge_profile::create::CreateChargeProfileUseCase;
 use crate::application::usecases::charge_profile::list::ListChargeProfilesUseCase;
 use crate::application::usecases::charge_profile::supersede::SupersedeChargeProfileUseCase;
+use crate::application::usecases::charges::{ChargeSources, GetChargesUseCase};
 use crate::application::usecases::cost_center::list::ListCostCentersUseCase;
 use crate::application::usecases::cost_center::register::RegisterCostCenterUseCase;
 use crate::application::usecases::cost_center::remove::RemoveCostCenterUseCase;
@@ -50,16 +62,25 @@ use crate::application::usecases::defaults::ensure::{
 use crate::application::usecases::document::attach::AttachRunDocumentUseCase;
 use crate::application::usecases::document::detach::DetachRunDocumentUseCase;
 use crate::application::usecases::document::get_file::GetDocumentFileUseCase;
+use crate::application::usecases::guide::record::RecordGuideUseCase;
+use crate::application::usecases::guide::remove::RemoveGuideUseCase;
+use crate::application::usecases::guide::update::UpdateGuideUseCase;
 use crate::application::usecases::import::commit::{CommitImportDependencies, CommitImportUseCase};
 use crate::application::usecases::import::problems::GetImportProblemsUseCase;
 use crate::application::usecases::import::validate::ValidateImportUseCase;
 use crate::application::usecases::provision_opening::list::ListProvisionOpeningsUseCase;
 use crate::application::usecases::provision_opening::set::SetProvisionOpeningUseCase;
 use crate::application::usecases::provision_opening::update::UpdateProvisionOpeningUseCase;
+use crate::application::usecases::provisions::{ProvisionSources, ProvisionsUseCase};
+use crate::application::usecases::reconciliation::ReconciliationUseCase;
+use crate::application::usecases::revenue_code::list::ListRevenueCodesUseCase;
+use crate::application::usecases::revenue_code::register::RegisterRevenueCodeUseCase;
+use crate::application::usecases::revenue_code::update::UpdateRevenueCodeUseCase;
 use crate::application::usecases::rubric::list::ListRubricsUseCase;
 use crate::application::usecases::rubric::register::RegisterRubricUseCase;
 use crate::application::usecases::rubric::set_active::SetRubricActiveUseCase;
 use crate::application::usecases::rubric::update::UpdateRubricUseCase;
+use crate::application::usecases::run::SnapshotSources;
 use crate::application::usecases::run::correct::CorrectRunUseCase;
 use crate::application::usecases::run::diff::DiffRunVersionsUseCase;
 use crate::application::usecases::run::draft_defaults::GetDraftDefaultsUseCase;
@@ -67,12 +88,15 @@ use crate::application::usecases::run::get::GetRunUseCase;
 use crate::application::usecases::run::list::ListRunsUseCase;
 use crate::application::usecases::run::record::RecordRunUseCase;
 use crate::application::usecases::run::reverse::ReverseRunUseCase;
+use crate::infra::database::allocation_repository::PgAllocationRepository;
 use crate::infra::database::charge_profile_repository::PgChargeProfileRepository;
 use crate::infra::database::cost_center_repository::PgCostCenterRepository;
 use crate::infra::database::defaults_repository::PgDefaultsRepository;
 use crate::infra::database::document_repository::PgDocumentRepository;
+use crate::infra::database::guide_repository::PgGuideRepository;
 use crate::infra::database::import_repository::PgImportRepository;
 use crate::infra::database::provision_opening_repository::PgProvisionOpeningRepository;
+use crate::infra::database::revenue_code_repository::PgRevenueCodeRepository;
 use crate::infra::database::rubric_repository::PgRubricRepository;
 use crate::infra::database::run_repository::PgRunRepository;
 
@@ -84,6 +108,7 @@ pub struct Ports {
     pub employees: Arc<dyn EmployeeDirectory>,
     pub partners: Arc<dyn PartnerDirectory>,
     pub fields: Arc<dyn FarmingDirectory>,
+    pub finance: Arc<dyn FinanceDirectory>,
     pub storage: Arc<dyn FileStorage>,
 }
 
@@ -117,6 +142,18 @@ pub(crate) struct UseCases {
     pub list_openings: ListProvisionOpeningsUseCase,
     pub set_opening: SetProvisionOpeningUseCase,
     pub update_opening: UpdateProvisionOpeningUseCase,
+    pub list_revenue_codes: ListRevenueCodesUseCase,
+    pub register_revenue_code: RegisterRevenueCodeUseCase,
+    pub update_revenue_code: UpdateRevenueCodeUseCase,
+    pub record_guide: RecordGuideUseCase,
+    pub update_guide: UpdateGuideUseCase,
+    pub remove_guide: RemoveGuideUseCase,
+    pub list_allocations: ListAllocationsUseCase,
+    pub set_allocation: SetAllocationUseCase,
+    pub clear_allocation: ClearMonthAllocationUseCase,
+    pub charges: GetChargesUseCase,
+    pub provisions: ProvisionsUseCase,
+    pub reconciliation: ReconciliationUseCase,
 }
 
 pub(crate) type PayrollState = State<Arc<UseCases>>;
@@ -145,6 +182,23 @@ pub(crate) fn usecases(pool: PgPool, ports: Ports, clock: Arc<dyn Clock>) -> Use
     let imports: Arc<dyn ImportRepository> = Arc::new(PgImportRepository::new(pool.clone()));
     let openings: Arc<dyn ProvisionOpeningRepository> =
         Arc::new(PgProvisionOpeningRepository::new(pool.clone()));
+    let allocations: Arc<dyn AllocationRepository> =
+        Arc::new(PgAllocationRepository::new(pool.clone()));
+    let guides: Arc<dyn GuideRepository> = Arc::new(PgGuideRepository::new(pool.clone()));
+    let codes: Arc<dyn RevenueCodeRepository> =
+        Arc::new(PgRevenueCodeRepository::new(pool.clone()));
+    let snapshot_sources = SnapshotSources {
+        allocations: allocations.clone(),
+        cost_centers: centers.clone(),
+    };
+    let charge_sources = || ChargeSources {
+        runs: runs.clone(),
+        rubrics: rubrics.clone(),
+        profiles: profiles.clone(),
+        guides: guides.clone(),
+        codes: codes.clone(),
+        finance: ports.finance.clone(),
+    };
     UseCases {
         ensure_defaults: EnsurePayrollDefaultsUseCase::new(
             Arc::new(PgDefaultsRepository::new(pool)),
@@ -153,7 +207,7 @@ pub(crate) fn usecases(pool: PgPool, ports: Ports, clock: Arc<dyn Clock>) -> Use
         list_charge_profiles: ListChargeProfilesUseCase::new(profiles.clone()),
         create_charge_profile: CreateChargeProfileUseCase::new(profiles.clone()),
         supersede_charge_profile: SupersedeChargeProfileUseCase::new(profiles.clone()),
-        confirm_charge_profile: ConfirmChargeProfileUseCase::new(profiles),
+        confirm_charge_profile: ConfirmChargeProfileUseCase::new(profiles.clone()),
         list_rubrics: ListRubricsUseCase::new(rubrics.clone()),
         register_rubric: RegisterRubricUseCase::new(rubrics.clone()),
         update_rubric: UpdateRubricUseCase::new(rubrics.clone()),
@@ -161,18 +215,21 @@ pub(crate) fn usecases(pool: PgPool, ports: Ports, clock: Arc<dyn Clock>) -> Use
         list_cost_centers: ListCostCentersUseCase::new(centers.clone()),
         register_cost_center: RegisterCostCenterUseCase::new(centers.clone(), ports.fields.clone()),
         update_cost_center: UpdateCostCenterUseCase::new(centers.clone()),
-        remove_cost_center: RemoveCostCenterUseCase::new(centers, ports.employees.clone()),
+        remove_cost_center: RemoveCostCenterUseCase::new(centers.clone(), ports.employees.clone()),
         list_runs: ListRunsUseCase::new(runs.clone(), ports.employees.clone(), clock.clone()),
         draft_defaults: GetDraftDefaultsUseCase::new(runs.clone(), ports.employees.clone()),
-        record_run: RecordRunUseCase::new(runs.clone(), rubrics.clone(), ports.employees.clone()),
+        record_run: RecordRunUseCase::new(runs.clone(), rubrics.clone(), ports.employees.clone())
+            .with_allocations(snapshot_sources.clone()),
         get_run: GetRunUseCase::new(runs.clone(), documents.clone()),
         diff_run: DiffRunVersionsUseCase::new(runs.clone()),
-        correct_run: CorrectRunUseCase::new(runs.clone(), rubrics.clone(), ports.employees.clone()),
+        correct_run: CorrectRunUseCase::new(runs.clone(), rubrics.clone(), ports.employees.clone())
+            .with_allocations(snapshot_sources.clone()),
         reverse_run: ReverseRunUseCase::new(runs.clone()),
         attach_document: AttachRunDocumentUseCase::new(
             runs.clone(),
             documents.clone(),
             ports.storage.clone(),
+            clock.clone(),
         ),
         detach_document: DetachRunDocumentUseCase::new(documents.clone()),
         get_document_file: GetDocumentFileUseCase::new(documents.clone(), ports.storage.clone()),
@@ -187,17 +244,50 @@ pub(crate) fn usecases(pool: PgPool, ports: Ports, clock: Arc<dyn Clock>) -> Use
         commit_import: CommitImportUseCase::new(CommitImportDependencies {
             import_repository: imports.clone(),
             document_repository: documents,
-            run_repository: runs,
-            rubric_repository: rubrics,
-            partner_directory: ports.partners,
+            run_repository: runs.clone(),
+            rubric_repository: rubrics.clone(),
+            partner_directory: ports.partners.clone(),
             employee_directory: ports.employees.clone(),
-            storage: ports.storage,
-            clock,
-        }),
+            storage: ports.storage.clone(),
+            clock: clock.clone(),
+        })
+        .with_allocations(snapshot_sources),
         import_problems: GetImportProblemsUseCase::new(imports),
         list_openings: ListProvisionOpeningsUseCase::new(openings.clone()),
         set_opening: SetProvisionOpeningUseCase::new(openings.clone(), ports.employees.clone()),
-        update_opening: UpdateProvisionOpeningUseCase::new(openings, ports.employees),
+        update_opening: UpdateProvisionOpeningUseCase::new(
+            openings.clone(),
+            ports.employees.clone(),
+        ),
+        list_revenue_codes: ListRevenueCodesUseCase::new(codes.clone()),
+        register_revenue_code: RegisterRevenueCodeUseCase::new(codes.clone()),
+        update_revenue_code: UpdateRevenueCodeUseCase::new(codes.clone()),
+        record_guide: RecordGuideUseCase::new(guides.clone(), codes.clone(), ports.finance.clone()),
+        update_guide: UpdateGuideUseCase::new(guides.clone(), codes.clone(), ports.finance.clone()),
+        remove_guide: RemoveGuideUseCase::new(guides.clone()),
+        list_allocations: ListAllocationsUseCase::new(
+            allocations.clone(),
+            centers.clone(),
+            ports.employees.clone(),
+        ),
+        set_allocation: SetAllocationUseCase::new(
+            allocations.clone(),
+            centers,
+            ports.employees.clone(),
+            clock,
+        ),
+        clear_allocation: ClearMonthAllocationUseCase::new(allocations),
+        charges: GetChargesUseCase::new(charge_sources()),
+        provisions: ProvisionsUseCase::new(ProvisionSources {
+            charges: charge_sources(),
+            openings,
+        }),
+        reconciliation: ReconciliationUseCase::new(
+            runs.clone(),
+            rubrics.clone(),
+            ports.partners.clone(),
+            ports.finance.clone(),
+        ),
     }
 }
 
@@ -264,6 +354,27 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
             "/payroll/provision-openings/{id}",
             patch(provision_opening::update),
         )
+        .route(
+            "/payroll/revenue-codes",
+            get(revenue_code::list).post(revenue_code::register),
+        )
+        .route("/payroll/revenue-codes/{id}", patch(revenue_code::update))
+        .route("/payroll/guides", post(guide::record))
+        .route(
+            "/payroll/guides/{id}",
+            patch(guide::update).delete(guide::remove),
+        )
+        .route("/payroll/charges", get(figures::charges))
+        .route("/payroll/provisions", get(figures::provisions))
+        .route("/payroll/provisions/{employee_id}", get(figures::statement))
+        .route("/payroll/reconciliation", get(figures::reconciliation))
+        .route("/payroll/allocations", get(allocation::list))
+        .route("/payroll/allocations/bulk", post(allocation::bulk))
+        .route("/payroll/allocations/{employee_id}", put(allocation::put))
+        .route(
+            "/payroll/allocations/{employee_id}/months/{competence}",
+            delete(allocation::clear_month),
+        )
         .merge(uploads)
         .route_layer(from_fn_with_state(state.clone(), ensure_defaults))
         .with_state(state)
@@ -303,6 +414,20 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         provision_opening::list,
         provision_opening::set,
         provision_opening::update,
+        revenue_code::list,
+        revenue_code::register,
+        revenue_code::update,
+        guide::record,
+        guide::update,
+        guide::remove,
+        figures::charges,
+        figures::provisions,
+        figures::statement,
+        figures::reconciliation,
+        allocation::list,
+        allocation::put,
+        allocation::bulk,
+        allocation::clear_month,
     ),
     components(schemas(
         charge_profile::ThirdPartyData,
@@ -363,6 +488,42 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         provision_opening::OpeningData,
         provision_opening::OpeningBody,
         provision_opening::OpeningListBody,
+        revenue_code::RegisterRevenueCodeBody,
+        revenue_code::UpdateRevenueCodeBody,
+        revenue_code::RevenueCodeData,
+        revenue_code::RevenueCodeBody,
+        revenue_code::RevenueCodeListBody,
+        guide::GuideTitleBody,
+        guide::GuideLineBody,
+        guide::RecordGuideBody,
+        guide::UpdateGuideBody,
+        guide::GuideData,
+        guide::GuideBody,
+        figures::ChargeGroupData,
+        figures::WithholdingData,
+        figures::ConsistencyData,
+        figures::GuideTitleTotalData,
+        figures::ChargeGuideData,
+        figures::EmployeeFgtsData,
+        figures::ChargesData,
+        figures::ChargesBody,
+        figures::AmountsData,
+        figures::ProvisionBalanceData,
+        figures::ProvisionListBody,
+        figures::StatementRowData,
+        figures::ProvisionStatementBody,
+        figures::PaymentData,
+        figures::OriginData,
+        figures::UnmatchedTitleData,
+        figures::ReconciliationRowData,
+        figures::ReconciliationBody,
+        allocation::ShareData,
+        allocation::SetAllocationBody,
+        allocation::BulkAllocationBody,
+        allocation::AllocationRowData,
+        allocation::AllocationListBody,
+        allocation::AllocationSetData,
+        allocation::AllocationSetBody,
     ))
 )]
 pub struct ApiDoc;

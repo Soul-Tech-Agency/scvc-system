@@ -11,6 +11,7 @@ use super::corrupt;
 use crate::application::repositories::traits::run_repository::{
     LastLine, MonthlyHistory, RunCounts, RunFilter, RunRepository, RunSummary,
 };
+use crate::enterprise::entities::allocation::Allocation;
 use crate::enterprise::entities::run::{Bases, RubricLine, Run, RunEmployee, RunVersion, Totals};
 use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::kinds::RunType;
@@ -124,6 +125,68 @@ const FILTER: &str = "r.company_id = $1
   AND ($2::date IS NULL OR r.competence >= $2)
   AND ($3::date IS NULL OR r.competence <= $3)
   AND ($4::text IS NULL OR r.run_type = $4)";
+
+const SELECT_VERSION: &str = "SELECT id, company_id, run_id, number, kind, source, import_id,
+       reported_earnings, reported_deductions, reported_net, reason, created_by, created_at
+FROM payroll.run_versions";
+
+async fn load_versions(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    rows: Vec<VersionRow>,
+) -> Result<Vec<RunVersion>, RepositoryError> {
+    let version_ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let employees: Vec<EmployeeRow> = sqlx::query_as(
+        "SELECT id, run_version_id, employee_id, partner_id, job_title, base_salary,
+                monthly_hours, inss_base, fgts_base, fgts_amount, irrf_base
+         FROM payroll.run_employees
+         WHERE company_id = $1 AND run_version_id = ANY($2) ORDER BY run_version_id, id",
+    )
+    .bind(company_id)
+    .bind(&version_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let employee_ids: Vec<Uuid> = employees.iter().map(|row| row.id).collect();
+    let lines: Vec<LineRow> = sqlx::query_as(
+        "SELECT id, run_employee_id, rubric_id, nature, reference, amount, position
+         FROM payroll.run_rubric_lines
+         WHERE company_id = $1 AND run_employee_id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(&employee_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    assemble(rows, employees, lines).map_err(corrupt)
+}
+
+async fn insert_snapshots(
+    conn: &mut PgConnection,
+    snapshots: &[Allocation],
+) -> Result<(), RepositoryError> {
+    for snapshot in snapshots {
+        let inserted: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO payroll.allocations
+               (id, company_id, employee_id, scope, valid_from, origin, created_by, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (company_id, employee_id, scope, valid_from) WHERE superseded_at IS NULL
+             DO NOTHING RETURNING id",
+        )
+        .bind(snapshot.id())
+        .bind(snapshot.company_id())
+        .bind(snapshot.employee_id())
+        .bind(snapshot.scope().as_str())
+        .bind(snapshot.valid_from().first_day())
+        .bind(snapshot.origin().as_str())
+        .bind(snapshot.created_by())
+        .bind(snapshot.created_at())
+        .fetch_optional(&mut *conn)
+        .await?;
+        if inserted.is_some() {
+            super::allocation_repository::insert_shares(conn, snapshot).await?;
+        }
+    }
+    Ok(())
+}
 
 const SELECT_RUN: &str =
     "SELECT id, company_id, competence, run_type, label, created_by, created_at FROM payroll.runs";
@@ -498,43 +561,83 @@ impl RunRepository for PgRunRepository {
         run_id: Uuid,
     ) -> Result<Vec<RunVersion>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
-        let rows: Vec<VersionRow> = sqlx::query_as(
-            "SELECT id, company_id, run_id, number, kind, source, import_id, reported_earnings,
-                    reported_deductions, reported_net, reason, created_by, created_at
-             FROM payroll.run_versions WHERE company_id = $1 AND run_id = $2 ORDER BY number",
-        )
+        let rows: Vec<VersionRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{SELECT_VERSION} WHERE company_id = $1 AND run_id = $2 ORDER BY number"
+        )))
         .bind(company_id)
         .bind(run_id)
         .fetch_all(&mut *conn)
         .await?;
-        let version_ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-        let employees: Vec<EmployeeRow> = sqlx::query_as(
-            "SELECT id, run_version_id, employee_id, partner_id, job_title, base_salary,
-                    monthly_hours, inss_base, fgts_base, fgts_amount, irrf_base
-             FROM payroll.run_employees
-             WHERE company_id = $1 AND run_version_id = ANY($2) ORDER BY run_version_id, id",
+        load_versions(&mut conn, company_id, rows).await
+    }
+
+    async fn run_of_line(
+        &self,
+        company_id: Uuid,
+        run_employee_id: Uuid,
+    ) -> Result<Option<(Run, Vec<RunVersion>)>, RepositoryError> {
+        let run_id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT v.run_id FROM payroll.run_employees e
+             JOIN payroll.run_versions v ON v.company_id = e.company_id AND v.id = e.run_version_id
+             WHERE e.company_id = $1 AND e.id = $2",
         )
         .bind(company_id)
-        .bind(&version_ids)
+        .bind(run_employee_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(run_id) = run_id else {
+            return Ok(None);
+        };
+        let Some(run) = self.find(company_id, run_id).await? else {
+            return Ok(None);
+        };
+        Ok(Some((run, self.versions(company_id, run_id).await?)))
+    }
+
+    async fn month_versions(
+        &self,
+        company_id: Uuid,
+        from: Competence,
+        to: Competence,
+    ) -> Result<Vec<(Run, RunVersion)>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        let runs: Vec<RunRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{SELECT_RUN} WHERE company_id = $1 AND competence BETWEEN $2 AND $3 ORDER BY competence, id"
+        )))
+        .bind(company_id)
+        .bind(from.first_day())
+        .bind(to.first_day())
         .fetch_all(&mut *conn)
         .await?;
-        let employee_ids: Vec<Uuid> = employees.iter().map(|row| row.id).collect();
-        let lines: Vec<LineRow> = sqlx::query_as(
-            "SELECT id, run_employee_id, rubric_id, nature, reference, amount, position
-             FROM payroll.run_rubric_lines
-             WHERE company_id = $1 AND run_employee_id = ANY($2)",
+        let run_ids: Vec<Uuid> = runs.iter().map(|run| run.id).collect();
+        let rows: Vec<VersionRow> = sqlx::query_as(
+            "SELECT id, company_id, run_id, number, kind, source, import_id, reported_earnings,
+                    reported_deductions, reported_net, reason, created_by, created_at
+             FROM payroll.current_run_versions
+             WHERE company_id = $1 AND run_id = ANY($2) AND kind = 'recorded'",
         )
         .bind(company_id)
-        .bind(&employee_ids)
+        .bind(&run_ids)
         .fetch_all(&mut *conn)
         .await?;
-        assemble(rows, employees, lines).map_err(corrupt)
+        let versions = load_versions(&mut conn, company_id, rows).await?;
+        let mut by_run: HashMap<Uuid, RunVersion> = versions
+            .into_iter()
+            .map(|version| (version.run_id(), version))
+            .collect();
+        runs.into_iter()
+            .filter_map(|row| {
+                let version = by_run.remove(&row.id)?;
+                Some(row.into_run().map(|run| (run, version)).map_err(corrupt))
+            })
+            .collect()
     }
 
     async fn record(
         &self,
         run: &Run,
         version: &RunVersion,
+        snapshots: &[Allocation],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
@@ -552,6 +655,7 @@ impl RunRepository for PgRunRepository {
         .execute(&mut *tx)
         .await?;
         insert_version(&mut tx, version).await?;
+        insert_snapshots(&mut tx, snapshots).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -560,10 +664,12 @@ impl RunRepository for PgRunRepository {
     async fn add_version(
         &self,
         version: &RunVersion,
+        snapshots: &[Allocation],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         insert_version(&mut tx, version).await?;
+        insert_snapshots(&mut tx, snapshots).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())

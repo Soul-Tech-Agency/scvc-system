@@ -7,6 +7,7 @@ use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use crate::application::repositories::traits::allocation_repository::AllocationRepository;
 use crate::application::repositories::traits::charge_profile_repository::{
     ChargeProfileRepository, NOT_AFTER_LATEST,
 };
@@ -15,19 +16,26 @@ use crate::application::repositories::traits::defaults_repository::{
     Defaults, DefaultsRepository, SeededCounts,
 };
 use crate::application::repositories::traits::document_repository::DocumentRepository;
+use crate::application::repositories::traits::guide_repository::{GuideRepository, TITLE_LINKED};
 use crate::application::repositories::traits::import_repository::ImportRepository;
 use crate::application::repositories::traits::provision_opening_repository::ProvisionOpeningRepository;
 use crate::application::repositories::traits::purge_repository::{PurgeCounts, PurgeRepository};
+use crate::application::repositories::traits::revenue_code_repository::{
+    CODE_EXISTS, RevenueCodeRepository,
+};
 use crate::application::repositories::traits::rubric_repository::{RubricRepository, RubricUsage};
 use crate::application::repositories::traits::run_repository::{
     IMPORT_RECORDED, LastLine, MonthlyHistory, RUN_CHANGED, RUN_EXISTS, RunCounts, RunFilter,
     RunRepository, RunSummary,
 };
+use crate::enterprise::entities::allocation::Allocation;
 use crate::enterprise::entities::charge_profile::{ChargeProfile, latest_live};
 use crate::enterprise::entities::cost_center::CostCenter;
 use crate::enterprise::entities::document::Document;
+use crate::enterprise::entities::guide::Guide;
 use crate::enterprise::entities::import::{Import, Mapping};
 use crate::enterprise::entities::provision_opening::ProvisionOpening;
+use crate::enterprise::entities::revenue_code::RevenueCode;
 use crate::enterprise::entities::rubric::Rubric;
 use crate::enterprise::entities::run::{Run, RunVersion, current};
 use crate::enterprise::entities::run_document::RunDocument;
@@ -51,6 +59,9 @@ pub struct FakeStore {
     pub imports: Mutex<Vec<Import>>,
     pub mappings: Mutex<HashMap<(Uuid, Uuid), Mapping>>,
     pub inbox: Mutex<Vec<InboxEntry>>,
+    pub allocations: Mutex<Vec<Allocation>>,
+    pub revenue_codes: Mutex<Vec<RevenueCode>>,
+    pub guides: Mutex<Vec<Guide>>,
     pub actions: Mutex<Vec<ActionPerformed>>,
 }
 
@@ -84,6 +95,26 @@ impl FakeStore {
 
     pub fn put_cost_center(&self, cost_center: CostCenter) {
         self.cost_centers.lock().unwrap().push(cost_center);
+    }
+
+    fn snapshot(&self, snapshots: &[Allocation]) {
+        let mut allocations = self.allocations.lock().unwrap();
+        for snapshot in snapshots {
+            let taken = allocations.iter().any(|stored| {
+                stored.is_live()
+                    && stored.company_id() == snapshot.company_id()
+                    && stored.employee_id() == snapshot.employee_id()
+                    && stored.scope() == snapshot.scope()
+                    && stored.valid_from() == snapshot.valid_from()
+            });
+            if !taken {
+                allocations.push(snapshot.clone());
+            }
+        }
+    }
+
+    pub fn put_revenue_code(&self, code: RevenueCode) {
+        self.revenue_codes.lock().unwrap().push(code);
     }
 
     fn check_import(&self, version: &RunVersion) -> Result<(), RepositoryError> {
@@ -655,10 +686,62 @@ impl RunRepository for FakeStore {
         Ok(versions)
     }
 
+    async fn run_of_line(
+        &self,
+        company_id: Uuid,
+        run_employee_id: Uuid,
+    ) -> Result<Option<(Run, Vec<RunVersion>)>, RepositoryError> {
+        let versions = self.versions.lock().unwrap().clone();
+        let Some(run_id) = versions
+            .iter()
+            .find(|version| {
+                version.company_id() == company_id
+                    && version
+                        .employees()
+                        .iter()
+                        .any(|employee| employee.id() == run_employee_id)
+            })
+            .map(RunVersion::run_id)
+        else {
+            return Ok(None);
+        };
+        let run = RunRepository::find(self, company_id, run_id).await?;
+        let versions = RunRepository::versions(self, company_id, run_id).await?;
+        Ok(run.map(|run| (run, versions)))
+    }
+
+    async fn month_versions(
+        &self,
+        company_id: Uuid,
+        from: Competence,
+        to: Competence,
+    ) -> Result<Vec<(Run, RunVersion)>, RepositoryError> {
+        let runs = self.runs.lock().unwrap().clone();
+        let versions = self.versions.lock().unwrap().clone();
+        Ok(runs
+            .into_iter()
+            .filter(|run| {
+                run.company_id() == company_id && run.competence() >= from && run.competence() <= to
+            })
+            .filter_map(|run| {
+                let own: Vec<RunVersion> = versions
+                    .iter()
+                    .filter(|version| version.run_id() == run.id())
+                    .cloned()
+                    .collect();
+                current(&own)
+                    .filter(|version| !version.is_void())
+                    .cloned()
+                    .map(|version| (run, version))
+            })
+            .collect())
+    }
+
     async fn record(
         &self,
         run: &Run,
         version: &RunVersion,
+        snapshots: &[Allocation],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut runs = self.runs.lock().unwrap();
@@ -674,6 +757,7 @@ impl RunRepository for FakeStore {
         drop(runs);
         self.check_import(version)?;
         self.versions.lock().unwrap().push(version.clone());
+        self.snapshot(snapshots);
         self.record(action);
         Ok(())
     }
@@ -681,6 +765,7 @@ impl RunRepository for FakeStore {
     async fn add_version(
         &self,
         version: &RunVersion,
+        snapshots: &[Allocation],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut versions = self.versions.lock().unwrap();
@@ -701,6 +786,7 @@ impl RunRepository for FakeStore {
         }
         versions.push(version.clone());
         drop(versions);
+        self.snapshot(snapshots);
         self.record(action);
         Ok(())
     }
@@ -941,5 +1027,269 @@ impl PurgeRepository for FakeStore {
         purge!(documents, "documents");
         self.record(&action(&counts));
         Ok(Some(counts))
+    }
+}
+
+#[async_trait]
+impl RevenueCodeRepository for FakeStore {
+    async fn list(&self, company_id: Uuid) -> Result<Vec<RevenueCode>, RepositoryError> {
+        let mut codes: Vec<RevenueCode> = self
+            .revenue_codes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|code| code.company_id() == company_id && code.deleted_at().is_none())
+            .cloned()
+            .collect();
+        codes.sort_by(|a, b| a.code().cmp(b.code()));
+        Ok(codes)
+    }
+
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<RevenueCode>, RepositoryError> {
+        Ok(self
+            .revenue_codes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|code| code.company_id() == company_id && ids.contains(&code.id()))
+            .cloned()
+            .collect())
+    }
+
+    async fn register(
+        &self,
+        code: &RevenueCode,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut codes = self.revenue_codes.lock().unwrap();
+        if codes.iter().any(|stored| {
+            stored.company_id() == code.company_id()
+                && stored.code() == code.code()
+                && stored.deleted_at().is_none()
+        }) {
+            return Err(conflict(CODE_EXISTS));
+        }
+        codes.push(code.clone());
+        drop(codes);
+        self.record(action);
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        code: &RevenueCode,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut codes = self.revenue_codes.lock().unwrap();
+        let Some(stored) = codes.iter_mut().find(|stored| {
+            stored.company_id() == code.company_id()
+                && stored.id() == code.id()
+                && stored.version() == code.version()
+        }) else {
+            return Err(conflict("payroll.revenue_codes"));
+        };
+        let mut saved = code.clone();
+        saved.mark_saved();
+        *stored = saved;
+        drop(codes);
+        self.record(action);
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl GuideRepository for FakeStore {
+    async fn list(
+        &self,
+        company_id: Uuid,
+        competence: Competence,
+    ) -> Result<Vec<Guide>, RepositoryError> {
+        Ok(self
+            .guides
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|guide| {
+                guide.company_id() == company_id
+                    && guide.competence() == competence
+                    && guide.is_live()
+            })
+            .cloned()
+            .collect())
+    }
+
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Guide>, RepositoryError> {
+        Ok(self
+            .guides
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|guide| guide.company_id() == company_id && guide.id() == id)
+            .cloned())
+    }
+
+    async fn add(&self, guide: &Guide, action: &ActionPerformed) -> Result<(), RepositoryError> {
+        let mut guides = self.guides.lock().unwrap();
+        let taken = guides
+            .iter()
+            .filter(|stored| stored.company_id() == guide.company_id() && stored.is_live())
+            .flat_map(|stored| stored.titles())
+            .any(|title| {
+                guide
+                    .titles()
+                    .iter()
+                    .any(|new| new.title_id == title.title_id)
+            });
+        if taken {
+            return Err(conflict(TITLE_LINKED));
+        }
+        guides.push(guide.clone());
+        drop(guides);
+        self.record(action);
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        base_version: i64,
+        guide: &Guide,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut guides = self.guides.lock().unwrap();
+        let taken = guides
+            .iter()
+            .filter(|stored| {
+                stored.company_id() == guide.company_id()
+                    && stored.is_live()
+                    && stored.id() != guide.id()
+            })
+            .flat_map(|stored| stored.titles())
+            .any(|title| {
+                guide
+                    .titles()
+                    .iter()
+                    .any(|new| new.title_id == title.title_id)
+            });
+        if taken && guide.is_live() {
+            return Err(conflict(TITLE_LINKED));
+        }
+        let Some(stored) = guides.iter_mut().find(|stored| {
+            stored.company_id() == guide.company_id()
+                && stored.id() == guide.id()
+                && stored.version() == base_version
+        }) else {
+            return Err(conflict("payroll.guides"));
+        };
+        *stored = Guide::restore(
+            guide.id(),
+            guide.company_id(),
+            guide.competence(),
+            guide.kind(),
+            base_version + 1,
+            guide.titles().to_vec(),
+            guide.lines().to_vec(),
+            guide.created_by(),
+            guide.created_at(),
+            guide.removed(),
+        );
+        drop(guides);
+        self.record(action);
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl AllocationRepository for FakeStore {
+    async fn list(
+        &self,
+        company_id: Uuid,
+        employee_ids: Option<&[Uuid]>,
+    ) -> Result<Vec<Allocation>, RepositoryError> {
+        Ok(self
+            .allocations
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|allocation| {
+                allocation.company_id() == company_id
+                    && employee_ids.is_none_or(|ids| ids.contains(&allocation.employee_id()))
+            })
+            .cloned()
+            .collect())
+    }
+
+    async fn set(
+        &self,
+        allocations: &[Allocation],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut stored = self.allocations.lock().unwrap();
+        for allocation in allocations {
+            for old in stored.iter_mut().filter(|old| {
+                old.is_live()
+                    && old.company_id() == allocation.company_id()
+                    && old.employee_id() == allocation.employee_id()
+                    && old.scope() == allocation.scope()
+                    && old.valid_from() == allocation.valid_from()
+            }) {
+                *old = Allocation::restore(
+                    old.id(),
+                    old.company_id(),
+                    old.employee_id(),
+                    old.scope(),
+                    old.valid_from(),
+                    old.origin(),
+                    old.split().clone(),
+                    old.created_by(),
+                    old.created_at(),
+                    Some(Utc::now()),
+                );
+            }
+            stored.push(allocation.clone());
+        }
+        drop(stored);
+        self.record(action);
+        Ok(())
+    }
+
+    async fn clear_month(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        competence: Competence,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError> {
+        let mut stored = self.allocations.lock().unwrap();
+        let mut cleared = false;
+        for old in stored.iter_mut().filter(|old| {
+            old.is_live()
+                && old.company_id() == company_id
+                && old.employee_id() == employee_id
+                && old.scope() == crate::enterprise::value_objects::kinds::AllocationScope::Month
+                && old.valid_from() == competence
+        }) {
+            *old = Allocation::restore(
+                old.id(),
+                old.company_id(),
+                old.employee_id(),
+                old.scope(),
+                old.valid_from(),
+                old.origin(),
+                old.split().clone(),
+                old.created_by(),
+                old.created_at(),
+                Some(Utc::now()),
+            );
+            cleared = true;
+        }
+        drop(stored);
+        if cleared {
+            self.record(action);
+        }
+        Ok(cleared)
     }
 }
