@@ -35,24 +35,24 @@ use crate::farm_2026_10::{self as brief, cpf};
 use crate::infra::database::purge_repository::PgPurgeRepository;
 use crate::infra::database::testing::{actions, migrate};
 
-const PR: &str = "payroll:read";
-const PC: &str = "payroll:create";
-const PU: &str = "payroll:update";
-const PS: &str = "payroll_summary:read";
-const EM: &str = "employee:read";
-const T0: &str = "2026-11-05T12:00:00Z";
+pub(super) const PR: &str = "payroll:read";
+pub(super) const PC: &str = "payroll:create";
+pub(super) const PU: &str = "payroll:update";
+pub(super) const PS: &str = "payroll_summary:read";
+pub(super) const EM: &str = "employee:read";
+pub(super) const T0: &str = "2026-11-05T12:00:00Z";
 
-struct Env {
-    pool: PgPool,
-    a: Uuid,
-    b: Uuid,
-    employees_a: Vec<Uuid>,
-    directories: Arc<FakeDirectories>,
-    storage: Arc<InMemoryFileStorage>,
+pub(super) struct Env {
+    pub(super) pool: PgPool,
+    pub(super) a: Uuid,
+    pub(super) b: Uuid,
+    pub(super) employees_a: Vec<Uuid>,
+    pub(super) directories: Arc<FakeDirectories>,
+    pub(super) storage: Arc<InMemoryFileStorage>,
 }
 
 impl Env {
-    async fn new(pool: PgPool) -> Self {
+    pub(super) async fn new(pool: PgPool) -> Self {
         migrate(&pool).await;
         let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
         let mut directories = FakeDirectories::default()
@@ -80,7 +80,7 @@ impl Env {
         }
     }
 
-    fn router_at(&self, now: &str) -> Router {
+    pub(super) fn router_at(&self, now: &str) -> Router {
         routes(Arc::new(usecases(
             self.pool.clone(),
             Ports {
@@ -96,7 +96,7 @@ impl Env {
     }
 }
 
-fn user(company: Uuid, permissions: &[&str]) -> Actor {
+pub(super) fn user(company: Uuid, permissions: &[&str]) -> Actor {
     Actor::user(
         Some(Uuid::now_v7()),
         Uuid::now_v7(),
@@ -106,7 +106,7 @@ fn user(company: Uuid, permissions: &[&str]) -> Actor {
     )
 }
 
-fn owner(company: Uuid) -> Actor {
+pub(super) fn owner(company: Uuid) -> Actor {
     Actor::user(
         Some(Uuid::now_v7()),
         Uuid::now_v7(),
@@ -116,28 +116,28 @@ fn owner(company: Uuid) -> Actor {
     )
 }
 
-fn full(company: Uuid) -> Actor {
+pub(super) fn full(company: Uuid) -> Actor {
     user(company, &[PR, PC, PU])
 }
 
-struct Reply {
-    status: StatusCode,
-    headers: HeaderMap,
-    bytes: Vec<u8>,
+pub(super) struct Reply {
+    pub(super) status: StatusCode,
+    pub(super) headers: HeaderMap,
+    pub(super) bytes: Vec<u8>,
 }
 
 impl Reply {
-    fn json(&self) -> Value {
+    pub(super) fn json(&self) -> Value {
         serde_json::from_slice(&self.bytes)
             .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&self.bytes).into_owned()))
     }
 
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         String::from_utf8_lossy(&self.bytes).into_owned()
     }
 }
 
-async fn send(router: &Router, actor: Option<Actor>, request: Request<Body>) -> Reply {
+pub(super) async fn send(router: &Router, actor: Option<Actor>, request: Request<Body>) -> Reply {
     let router = router
         .clone()
         .layer(from_fn(move |mut request: Request<Body>, next: Next| {
@@ -166,7 +166,7 @@ async fn send(router: &Router, actor: Option<Actor>, request: Request<Body>) -> 
     }
 }
 
-fn req(method: Method, uri: &str, body: Option<Value>) -> Request<Body> {
+pub(super) fn req(method: Method, uri: &str, body: Option<Value>) -> Request<Body> {
     let mut builder = Request::builder().method(method).uri(uri);
     let body = match body {
         Some(body) => {
@@ -206,7 +206,7 @@ fn multipart(uri: &str, fields: &[(&str, &str)], file_name: &str, file: &[u8]) -
         .unwrap()
 }
 
-fn reported() -> Value {
+pub(super) fn reported() -> Value {
     json!({ "earnings": brief::REPORTED_EARNINGS, "deductions": brief::REPORTED_DEDUCTIONS, "net": brief::REPORTED_NET })
 }
 
@@ -241,13 +241,13 @@ async fn commit(router: &Router, company: Uuid, import_id: &str, body: Value) ->
     .await
 }
 
-async fn import_october(env: &Env, router: &Router, company: Uuid) -> String {
+pub(super) async fn import_october(env: &Env, router: &Router, company: Uuid) -> String {
     let reply = validate_csv(env, router, company, october_csv().as_bytes(), "folha.csv").await;
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.text());
     reply.json()["data"]["id"].as_str().unwrap().to_string()
 }
 
-async fn record_october(env: &Env, router: &Router, company: Uuid) -> String {
+pub(super) async fn record_october(env: &Env, router: &Router, company: Uuid) -> String {
     let import_id = import_october(env, router, company).await;
     let reply = commit(
         router,
@@ -260,7 +260,7 @@ async fn record_october(env: &Env, router: &Router, company: Uuid) -> String {
     reply.json()["data"]["id"].as_str().unwrap().to_string()
 }
 
-async fn rubric_id(router: &Router, company: Uuid, code: &str) -> (Uuid, i64) {
+pub(super) async fn rubric_id(router: &Router, company: Uuid, code: &str) -> (Uuid, i64) {
     let reply = send(
         router,
         Some(full(company)),
