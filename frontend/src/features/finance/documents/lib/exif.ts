@@ -1,5 +1,3 @@
-// Reads only DateTimeOriginal (and OffsetTimeOriginal) from the EXIF block of a JPEG or HEIC.
-// Nothing else is read or kept: the photo is re-encoded without any metadata (ADR 0016, Decision 5).
 
 const TAG_EXIF_IFD = 0x8769;
 const TAG_DATE_TIME_ORIGINAL = 0x9003;

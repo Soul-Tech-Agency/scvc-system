@@ -57,9 +57,9 @@ export const FIELD_SPECS: Readonly<Record<DocumentType, readonly FieldSpec[]>> =
     { name: "establishment_document", label: "CNPJ do estabelecimento", kind: "party" },
     { name: "nfce_access_key", label: "Chave de acesso da NFC-e", kind: "access_key" },
   ],
-  contrato: [{ name: "description", label: "Descrição", kind: "text", maxLength: 120 }],
-  pedido: [{ name: "description", label: "Descrição", kind: "text", maxLength: 120 }],
-  outro: [{ name: "description", label: "Descrição", kind: "text", maxLength: 120 }],
+  contrato: [{ name: "description", label: "Descrição", kind: "text", maxLength: 200 }],
+  pedido: [{ name: "description", label: "Descrição", kind: "text", maxLength: 200 }],
+  outro: [{ name: "description", label: "Descrição", kind: "text", maxLength: 200 }],
 };
 
 export const OPEN_BY_DEFAULT: ReadonlySet<DocumentType> = new Set(["nota_fiscal", "boleto", "comprovante", "recibo"]);
@@ -92,7 +92,6 @@ export function valuesFromDocument(type: DocumentType, fields: DocumentFieldValu
   return values;
 }
 
-/** Fields whose value comes from the digitable line (shown, not typed) while the line is valid. */
 export function derivedNames(type: DocumentType | null, values: FieldValueMap): ReadonlySet<string> {
   if (type !== "boleto") return new Set();
   const line = String(values.digitable_line ?? "");
@@ -147,7 +146,6 @@ export function validateFields(type: DocumentType | null, values: FieldValueMap,
   return errors;
 }
 
-/** Only the filled fields, by the API's names. */
 export function toApiFields(type: DocumentType | null, values: FieldValueMap, skip: ReadonlySet<string> = new Set()): Record<string, string | number> {
   const fields: Record<string, string | number> = {};
   for (const spec of specsOf(type)) {
@@ -159,7 +157,6 @@ export function toApiFields(type: DocumentType | null, values: FieldValueMap, sk
   return fields;
 }
 
-/** For PATCH: the changed fields only; a cleared field is sent as null. */
 export function changedFields(
   type: DocumentType,
   before: FieldValueMap,

@@ -11,7 +11,7 @@ import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 
 import type { DocumentTarget, DocumentType, TargetKind } from "../api/types";
 import { MAX_DOCUMENTS } from "../lib/labels";
-import { settlementInfoOf } from "../lib/info";
+import { documentInfoOf, settlementInfoOf } from "../lib/info";
 
 export type TargetChoice = DocumentTarget & { label: string };
 
@@ -42,7 +42,8 @@ export function pickerKind(type: DocumentType | null): TargetKind | "either" | n
 
 function titleText(title: Pick<Title, "description" | "partner_name" | "amount" | "kind">): string {
   const partner = title.partner_name ? ` · ${title.partner_name}` : "";
-  return `${title.description}${partner} · ${formatMoney(title.amount)}`;
+  const direction = title.kind === "receivable" ? "A receber" : "A pagar";
+  return `${direction} · ${title.description}${partner} · ${formatMoney(title.amount)}`;
 }
 
 function SettlementList({
@@ -113,13 +114,13 @@ export function DocumentTargetPicker({
   const [search, setSearch] = useState("");
   const [pickedTitle, setPickedTitle] = useState<string | null>(null);
   const titles = useTitles({ page: 1, per_page: 100 });
-  const rows = titles.data?.data ?? [];
+  const rows = (titles.data?.data ?? []).filter((title) => !documentInfoOf(title).documents_restricted);
   const taken = new Set([originId, ...selected.map((choice) => choice.id)]);
   const needle = search.trim().toLocaleLowerCase("pt-BR");
   const matching = rows.filter((title) => needle === "" || titleText(title).toLocaleLowerCase("pt-BR").includes(needle));
   const options: ComboboxOption[] = matching.map((title) => {
     const isTaken = mode === "title" && taken.has(title.id);
-    const full = mode === "title" && (documentCountOf(title) ?? 0) >= MAX_DOCUMENTS;
+    const full = mode === "title" && (documentInfoOf(title).documents_count ?? 0) >= MAX_DOCUMENTS;
     return {
       value: title.id,
       label: titleText(title),
@@ -224,9 +225,4 @@ export function DocumentTargetPicker({
       ) : null}
     </div>
   );
-}
-
-function documentCountOf(title: unknown): number | null {
-  const value = (title as { documents_count?: unknown }).documents_count;
-  return typeof value === "number" ? value : null;
 }

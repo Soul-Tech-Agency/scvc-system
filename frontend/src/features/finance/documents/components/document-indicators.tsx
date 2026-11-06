@@ -8,18 +8,19 @@ import { Badge } from "@/components/ui/badge";
 import type { TitleDocumentInfo } from "../api/types";
 import { DOCUMENT_TEXTS, documentCountLabel, missingReceiptLine } from "../lib/labels";
 
-/** Lines under the heading of the section; also drawn alone when the documents are restricted to Folha. */
 export function DocumentIndicatorLines({
   info,
   missingCount,
   hasOwnInvoice,
+  ready,
 }: {
   info: TitleDocumentInfo;
   missingCount: number | null;
   hasOwnInvoice: boolean;
+  ready: boolean;
 }) {
   const { indicators } = info;
-  const otherSource = !indicators.missing_invoice && !hasOwnInvoice && !info.documents_restricted;
+  const otherSource = ready && !indicators.missing_invoice && !hasOwnInvoice && !info.documents_restricted;
   if (!indicators.missing_invoice && !indicators.missing_receipt && !indicators.receipt_mismatch && !otherSource) return null;
   return (
     <ul className="flex flex-col gap-1 text-sm" aria-label="Pendências de documentos">
@@ -56,7 +57,6 @@ export function DocumentIndicatorLines({
   );
 }
 
-/** The markers of a row in the contas lists: only what needs attention, plus a muted count. */
 export function TitleDocumentMarkers({ info }: { info: TitleDocumentInfo }) {
   const { indicators } = info;
   const count = info.documents_restricted ? null : info.documents_count;

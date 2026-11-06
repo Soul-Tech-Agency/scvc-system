@@ -15,7 +15,6 @@ export function useTitleDocuments(titleId: string, { enabled = true }: { enabled
   });
 }
 
-/** After any change to a document: its section, the title (indicators, counts) and every list. */
 export function refreshAfterDocumentChange(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: documentKeys.all }),

@@ -47,9 +47,11 @@ import {
   TITLE_DOCUMENT_TYPES,
   TYPE_LABELS,
 } from "../lib/labels";
-import { DocumentPhotoError, isPhotoFile, preparePhoto } from "../lib/photo";
+import { createKeyRing } from "../lib/idempotency";
+import { DocumentPhotoError, prepareUpload } from "../lib/photo";
 import { sha256Hex } from "../lib/sha256";
 import { DocumentFields } from "./document-fields";
+import { displayName } from "./document-viewer";
 import { DuplicateNotice, DUPLICATE_TEXTS, mergeHits } from "./duplicate-notice";
 import { FieldBox } from "./field-box";
 import { DocumentTargetPicker, pickerKind, type TargetChoice } from "./target-picker";
@@ -73,7 +75,7 @@ export const ATTACH_DIALOG_TEXTS = {
   typeCleared: "Tipo alterado. Os dados do tipo anterior foram limpos.",
   reading: "Lendo a nota…",
   filled: "Dados da nota preenchidos.",
-  preparing: "Preparando a foto…",
+  preparing: "Preparando o arquivo…",
   attach: "Anexar",
   attaching: "Enviando…",
   attachNext: "Anexar e continuar",
@@ -114,15 +116,12 @@ function titleOf(target: AttachTarget, mode: AttachMode): string {
 
 type Prompt = { kind: "duplicate"; hits: DuplicateHit[] } | { kind: "conflicting_content" | "verified_xml_available" | "conflict"; message: string } | null;
 
-function newKey(): string {
-  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
 function Form({
   target,
   mode,
   existingCount,
   onClose,
+  onCancel,
   onDirty,
   onDone,
 }: {
@@ -130,6 +129,7 @@ function Form({
   mode: AttachMode;
   existingCount: number;
   onClose: () => void;
+  onCancel: () => void;
   onDirty: (dirty: boolean) => void;
   onDone: (document: FinanceDocument | null, next: boolean) => void;
 }) {
@@ -160,9 +160,13 @@ function Form({
   const [alert, setAlert] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [percent, setPercent] = useState<number | null>(null);
+  const [clicked, setClicked] = useState<"submit" | "next">("submit");
+  const [focusTick, setFocusTick] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
   const [polite, setPolite] = useState("");
   const abort = useRef<AbortController | null>(null);
-  const attempt = useRef<{ signature: string; key: string } | null>(null);
+  const [ring] = useState(createKeyRing);
+  const [fileSha, setFileSha] = useState<string | null>(null);
   const lastStep = useRef(-1);
   const link = useLinkDocument();
   const update = useUpdateDocumentFields();
@@ -173,12 +177,19 @@ function Form({
     : new Set((current?.locked_fields ?? []).filter(Boolean));
   const derived = derivedNames(type, values);
   const busy = submitting || preparing || previewing;
-  const dirty = file !== null || Object.values(values).some((v) => v !== "" && v !== null && v !== undefined) || extra.length > 0;
+  const fieldsChanged = current !== null && Object.keys(changedFields(current.type, initial.current, values, locked)).length > 0;
+  const dirty = editing ? fieldsChanged : replacing ? file !== null || fieldsChanged : file !== null || Object.values(values).some((v) => v !== "" && v !== null && v !== undefined) || extra.length > 0;
   const mergedHits = mergeHits(hits.file, hits.key, hits.tx);
   const link_kind = pickerKind(type);
 
   useEffect(() => () => abort.current?.abort(), []);
-  useEffect(() => onDirty(dirty && !editing), [dirty, editing, onDirty]);
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  useEffect(() => {
+    if (focusTick === 0) return;
+    const invalid = formRef.current?.querySelector<HTMLElement>("[aria-invalid='true']");
+    invalid?.focus();
+    invalid?.scrollIntoView({ block: "center" });
+  }, [focusTick]);
 
   const announce = (text: string) => setPolite(text);
 
@@ -204,21 +215,21 @@ function Form({
     setErrors((old) => ({ ...old, file: "" }));
     let ready = value;
     let captured: string | null = null;
-    if (isPhotoFile(value)) {
-      setPreparing(true);
-      announce(ATTACH_DIALOG_TEXTS.preparing);
-      try {
-        const prepared = await preparePhoto(value);
-        ready = prepared.file;
-        captured = prepared.capturedAt;
-      } catch (error) {
-        setPreparing(false);
-        setFile(null);
-        setFileError(error instanceof DocumentPhotoError ? error.message : FILE_MESSAGES.type);
-        return;
-      }
+    setPreparing(true);
+    announce(ATTACH_DIALOG_TEXTS.preparing);
+    try {
+      const prepared = await prepareUpload(value);
+      ready = prepared.file;
+      captured = prepared.capturedAt;
+    } catch (error) {
       setPreparing(false);
+      setFile(null);
+      setFileError(error instanceof DocumentPhotoError ? error.message : FILE_MESSAGES.type);
+      return;
     }
+    const digest = await sha256Hex(ready);
+    setPreparing(false);
+    setFileSha(digest);
     setFile(ready);
     setCapturedAt(captured);
     announce(`Arquivo escolhido: ${ready.name}, ${formatFileSize(ready.size)}.`);
@@ -240,14 +251,13 @@ function Form({
       setPreviewing(false);
       return;
     }
-    const digest = await sha256Hex(ready);
     if (digest && !editing) {
       try {
         const found = await checkDuplicates({ sha256: digest });
         setHits((old) => ({ ...old, file: found.duplicates, restricted: found.restricted_count }));
         if (found.duplicates.length > 0) announce(DUPLICATE_TEXTS.found);
       } catch {
-        // the API checks again on submit
+        setHits((old) => ({ ...old, file: [] }));
       }
     }
   };
@@ -283,7 +293,7 @@ function Form({
       setHits((old) => (name === "access_key" ? { ...old, key: found.duplicates } : { ...old, tx: found.duplicates }));
       if (found.duplicates.length > 0) announce(DUPLICATE_TEXTS.found);
     } catch {
-      // the API checks again on submit
+      setHits((old) => (name === "access_key" ? { ...old, key: [] } : { ...old, tx: [] }));
     }
   };
 
@@ -297,6 +307,7 @@ function Form({
         onClose();
         return;
       case "forbidden":
+      case "restricted_note":
         setAlert(failure.message);
         return;
       case "duplicate":
@@ -313,12 +324,13 @@ function Form({
         setPrompt({ kind: failure.kind, message: failure.message });
         return;
       case "key_reused":
-        attempt.current = null;
+        ring.reset();
         setAlert(failure.message);
         return;
       case "field":
         if (failure.field === "file") setFileError(failure.message);
         else setErrors((old) => ({ ...old, [failure.field]: failure.message }));
+        setFocusTick((value) => value + 1);
         if (failure.field === "file" || specsOf(type).some((spec) => spec.name === failure.field)) setDataOpen(true);
         return;
       default:
@@ -342,7 +354,10 @@ function Form({
       valid = false;
     }
     setErrors(next);
-    if (!valid) setDataOpen(true);
+    if (!valid) {
+      setDataOpen(true);
+      setFocusTick((value) => value + 1);
+    }
     return valid;
   };
 
@@ -375,9 +390,8 @@ function Form({
         onDone(current, false);
         return;
       }
-      const signature = JSON.stringify([file?.name, file?.size, type, values, links, flags, confirmUnverified]);
-      if (!attempt.current || attempt.current.signature !== signature) attempt.current = { signature, key: newKey() };
-      const idempotencyKey = attempt.current.key;
+      const identity = fileSha ?? `${file?.name}:${file?.size}:${file?.lastModified}`;
+      const idempotencyKey = ring.keyFor(JSON.stringify([identity, type, values, links, flags, confirmUnverified]));
       if (replacing && current && file) {
         const saved = await replaceDocument(current.id, { file, capturedAt, idempotencyKey }, { signal: controller.signal, onProgress: progressHandler });
         const changes = preview ? {} : changedFields(current.type, initial.current, values, locked);
@@ -443,7 +457,7 @@ function Form({
       abort.current.abort();
       return;
     }
-    onClose();
+    onCancel();
   };
 
   const showData = type !== null;
@@ -455,8 +469,9 @@ function Form({
 
   return (
     <form
+      ref={formRef}
       noValidate
-      className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto"
+      className="flex min-h-0 flex-1 flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
         void submit(false);
@@ -465,6 +480,7 @@ function Form({
         if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type !== "file") event.preventDefault();
       }}
     >
+      <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1">
       {alert ? (
         <Alert variant="destructive" role="alert">
           <CircleAlert aria-hidden="true" />
@@ -498,7 +514,7 @@ function Form({
       {!editing ? (
         <section aria-labelledby="doc-file" className="flex flex-col gap-2">
           <h3 id="doc-file" className="text-sm font-medium">{ATTACH_DIALOG_TEXTS.file}</h3>
-          <FieldBox label="Arquivo" error={fileError}>
+          <FieldBox label="Arquivo" hideLabel error={fileError}>
             {(props) => (
               <FileInput
                 {...props}
@@ -540,13 +556,20 @@ function Form({
                 <AlertDescription>{ATTACH_DIALOG_TEXTS.unverified}</AlertDescription>
               </Alert>
               <div className="flex items-start gap-2">
-                <Checkbox id="doc-unverified" checked={confirmUnverified} onCheckedChange={(checked) => { setConfirmUnverified(checked === true); setErrors((old) => ({ ...old, unverified: "" })); }} className="mt-1" />
+                <Checkbox id="doc-unverified" aria-invalid={errors.unverified ? true : undefined} checked={confirmUnverified} onCheckedChange={(checked) => { setConfirmUnverified(checked === true); setErrors((old) => ({ ...old, unverified: "" })); }} className="mt-1" />
                 <Label htmlFor="doc-unverified" className="text-sm">{ATTACH_DIALOG_TEXTS.unverifiedConfirm}</Label>
               </div>
               {errors.unverified ? <p role="alert" className="text-sm text-destructive">{errors.unverified}</p> : null}
             </div>
           ) : null}
         </section>
+      ) : null}
+
+      {editing && current ? (
+        <p className="text-sm">
+          <span className="font-medium wrap-anywhere">{displayName(current)}</span>
+          {` · ${formatFileSize(current.current_version.size_bytes)}`}
+        </p>
       ) : null}
 
       {replacing ? (
@@ -564,6 +587,7 @@ function Form({
         <h3 id="doc-type" className="text-sm font-medium">{ATTACH_DIALOG_TEXTS.type}</h3>
         <FieldBox
           label="Tipo do documento"
+          hideLabel
           error={errors.type || null}
           helper={xmlLocked ? ATTACH_DIALOG_TEXTS.typeFromFile : editing || replacing ? ATTACH_DIALOG_TEXTS.typeFixed : undefined}
         >
@@ -627,15 +651,16 @@ function Form({
 
       {percent !== null ? <p className="text-sm text-muted-foreground">{ATTACH_DIALOG_TEXTS.progress(percent)}</p> : null}
       <p role="status" className="sr-only">{polite}</p>
+      </div>
 
-      <DialogFooter className="sticky bottom-0 bg-background max-sm:flex-col-reverse">
-        <Button type="button" variant="outline" onClick={cancel} className="max-sm:h-11">{CANCEL_LABEL}</Button>
+      <DialogFooter className="max-sm:flex-row max-sm:flex-wrap max-sm:justify-end">
+        <Button type="button" variant="outline" onClick={cancel} className="max-sm:h-11 max-sm:flex-1">{CANCEL_LABEL}</Button>
         {canContinue ? (
-          <PendingButton type="button" variant="outline" pending={submitting} pendingLabel={pendingLabel} disabled={busy} onClick={() => void submit(true)} className="max-sm:h-11">
+          <PendingButton type="button" variant="outline" pending={submitting && clicked === "next"} pendingLabel={pendingLabel} disabled={busy} onClick={() => { setClicked("next"); void submit(true); }} className={`max-sm:order-first max-sm:h-11 max-sm:w-full ${file === null ? "max-sm:hidden" : ""}`}>
             {ATTACH_DIALOG_TEXTS.attachNext}
           </PendingButton>
         ) : null}
-        <PendingButton type="submit" pending={submitting} pendingLabel={pendingLabel} disabled={busy} className="max-sm:h-11">
+        <PendingButton type="submit" pending={submitting && clicked === "submit"} pendingLabel={pendingLabel} disabled={busy} onClick={() => setClicked("submit")} className="max-sm:h-11 max-sm:flex-1">
           {submitLabel}
         </PendingButton>
       </DialogFooter>
@@ -679,7 +704,7 @@ export function AttachDocumentDialog({
     <>
       <Dialog open={open} onOpenChange={request}>
         <DialogContent
-          className="max-h-dvh gap-4 max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-h-[90dvh] sm:max-w-2xl"
+          className="flex max-h-dvh flex-col gap-4 max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-h-[90dvh] sm:max-w-2xl"
           onCloseAutoFocus={onCloseAutoFocus}
         >
           <DialogHeader>
@@ -694,6 +719,7 @@ export function AttachDocumentDialog({
               existingCount={existingCount}
               onDirty={(dirty) => { dirtyRef.current = dirty; }}
               onClose={() => onOpenChange(false)}
+              onCancel={() => request(false)}
               onDone={(document, next) => {
                 dirtyRef.current = false;
                 onAttached?.(document);

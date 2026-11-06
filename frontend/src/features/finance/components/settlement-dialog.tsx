@@ -51,6 +51,7 @@ import {
   type SettlementFormInput,
   type SettlementFormValues,
 } from "../schemas/settlement-schema";
+import { classifyAttachError } from "../documents/lib/attach-errors";
 import { documentInfoOf } from "../documents/lib/info";
 import { refreshAfterDocumentChange } from "../documents/api/hooks";
 import {
@@ -59,6 +60,7 @@ import {
   ReceiptRetryView,
   uploadReceipt,
   useReceiptDraft,
+  receiptSignature,
   type ReceiptFailure,
 } from "../documents/components/receipt-part";
 import { AccountSelect } from "./account-select";
@@ -169,6 +171,7 @@ function SettlementForm({
   onCancel,
   showReceipt,
   onReceiptFailed,
+  onBusy,
 }: {
   register: ReturnType<typeof useRegisterSettlement>;
   title: SettlementTitle;
@@ -177,8 +180,13 @@ function SettlementForm({
   onCancel: () => void;
   showReceipt: boolean;
   onReceiptFailed: (failure: ReceiptFailure) => void;
+  onBusy: (busy: boolean) => void;
 }) {
   const receipt = useReceiptDraft();
+  const [sending, setSending] = useState(false);
+  const uploadController = useRef<AbortController | null>(null);
+
+  useEffect(() => () => uploadController.current?.abort(), []);
   const queryClient = useQueryClient();
   const kind = kindOf(title);
   const texts = DIRECTION_TEXTS[kind];
@@ -208,7 +216,7 @@ function SettlementForm({
     },
   });
   const values = useWatch({ control: form.control });
-  const { errors } = useFormState({ control: form.control });
+  const { errors, isSubmitting } = useFormState({ control: form.control });
   const typedAmount = useRef(false);
   const accountTouched = useRef(false);
   const focused = useRef(false);
@@ -286,18 +294,27 @@ function SettlementForm({
       throw error;
     }
     if (withReceipt) {
-      const idempotencyKey = globalThis.crypto.randomUUID();
+      const snapshot = {
+        file: receipt.file,
+        capturedAt: receipt.capturedAt,
+        sha256: receipt.sha256,
+        type: receipt.type,
+        values: receipt.values,
+      };
+      uploadController.current = new AbortController();
+      setSending(true);
+      onBusy(true);
       try {
-        await uploadReceipt(registered.id, receipt, idempotencyKey);
+        await uploadReceipt(registered.id, snapshot, receipt.ring.keyFor(receiptSignature(snapshot, "false")), {
+          signal: uploadController.current.signal,
+        });
         await refreshAfterDocumentChange(queryClient);
       } catch (error) {
-        onReceiptFailed({
-          settlementId: registered.id,
-          draft: { file: receipt.file, capturedAt: receipt.capturedAt, type: receipt.type, values: receipt.values },
-          idempotencyKey,
-          message: isApiError(error) ? error.message : null,
-        });
+        onReceiptFailed({ settlementId: registered.id, titleId: registered.title_id, snapshot, ring: receipt.ring, failure: classifyAttachError(error) });
         return;
+      } finally {
+        setSending(false);
+        onBusy(false);
       }
       notify.success(RECEIPT_TEXTS.done);
       onDone();
@@ -435,13 +452,13 @@ function SettlementForm({
           />
         </CollapsibleContent>
       </Collapsible>
-      {showReceipt ? <ReceiptPart draft={receipt} disabled={false} /> : null}
+      {showReceipt ? <ReceiptPart draft={receipt} disabled={isSubmitting} /> : null}
       <NetLine label={texts.net} accountName={account?.name ?? null} net={net} />
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel}>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={sending}>
           {CANCEL_LABEL}
         </Button>
-        <SubmitButton pendingLabel={SETTLEMENT_TEXTS.pending} disabled={blocked}>
+        <SubmitButton pendingLabel={sending ? RECEIPT_TEXTS.sending : SETTLEMENT_TEXTS.pending} disabled={blocked || receipt.preparing}>
           {SETTLEMENT_TEXTS.submit}
         </SubmitButton>
       </DialogFooter>
@@ -475,6 +492,8 @@ export function SettlementDialog({
   const pending = register.isPending;
   const kind = title ? kindOf(title) : "payable";
   const [failure, setFailure] = useState<ReceiptFailure | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (failure && (!open || title?.id !== failure.titleId)) setFailure(null);
   const canAttach = useCan("settlement:create");
   const showReceipt = canAttach && title !== null && !documentInfoOf(title).documents_restricted;
 
@@ -486,7 +505,7 @@ export function SettlementDialog({
   };
 
   const changeOpen = (next: boolean) => {
-    if (pending && !next) return;
+    if ((pending || busy) && !next) return;
     if (failure && !next) {
       giveUp();
       return;
@@ -516,6 +535,7 @@ export function SettlementDialog({
                 onSettled?.();
               }}
               onGiveUp={giveUp}
+              onBusy={setBusy}
             />
           </>
         ) : title ? (
@@ -538,6 +558,7 @@ export function SettlementDialog({
               onCancel={() => onOpenChange(false)}
               showReceipt={showReceipt}
               onReceiptFailed={setFailure}
+              onBusy={setBusy}
             />
           </>
         ) : null}

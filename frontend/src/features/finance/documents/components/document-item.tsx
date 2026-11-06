@@ -4,13 +4,14 @@ import { ChevronRight, Copy, ShieldAlert, TriangleAlert, Undo2 } from "lucide-re
 import Link from "next/link";
 import { useRef, useState } from "react";
 
-import { AccessKey } from "@/components/shared/access-key";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { RowActions, type RowAction } from "@/features/finance/components/row-actions";
 import { titleHref } from "@/features/finance/lib/paths";
+import { maskDocument } from "@/lib/masks";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { errorMessage, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatFileSize } from "@/lib/files";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
@@ -20,6 +21,8 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchPreviousVersions } from "../api/documents";
 import type { DocumentLink, DocumentType, FinanceDocument } from "../api/types";
 import { DOCUMENT_TEXTS, TYPE_LABELS, linkedToLine } from "../lib/labels";
+import { invoicePath } from "../lib/paths";
+import { AccessKeyLine } from "./access-key-line";
 import { AttachDocumentDialog, type AttachTarget } from "./attach-document-dialog";
 import { DocumentViewer, VIEWER_TEXTS, displayName, downloadDocument as downloadVersion, modeOf, openPdfInNewTab, useDocumentDownload } from "./document-viewer";
 import { UnlinkDocumentDialog, type UnlinkTarget } from "./unlink-dialog";
@@ -29,7 +32,6 @@ export type DocumentContext = {
   titleKind: "payable" | "receivable";
   attachTarget: AttachTarget;
   unlinkTarget: UnlinkTarget;
-  /** The link of this document that belongs to the section's own target. */
   ownLink: DocumentLink | null;
   canChange: boolean;
   isOwner: boolean;
@@ -69,7 +71,7 @@ export function summaryOf(type: DocumentType, fields: FinanceDocument["fields"])
       const series = text("series");
       return join([
         number ? `NF ${number}${series ? `, série ${series}` : ""}` : null,
-        text("issuer_document") ? `Emitente ${text("issuer_document")}` : null,
+        text("issuer_document") ? `Emitente ${maskDocument(text("issuer_document") ?? "")}` : null,
         date("issued_on"),
         money("total"),
       ]);
@@ -150,6 +152,15 @@ function PreviousVersions({ document }: { document: FinanceDocument }) {
         </Button>
       </CollapsibleTrigger>
       <CollapsibleContent>
+        {versions.isPending ? <p role="status" className="pt-1 text-sm text-muted-foreground">{DOCUMENT_TEXTS.versionsLoading}</p> : null}
+        {versions.isError ? (
+          <p role="alert" className="flex flex-wrap items-center gap-2 pt-1 text-sm">
+            {DOCUMENT_TEXTS.versionsError}
+            <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={() => void versions.refetch()}>
+              {DOCUMENT_TEXTS.retry}
+            </Button>
+          </p>
+        ) : null}
         <ul className="flex flex-col gap-2 pt-1 text-sm">
           {(versions.data ?? []).map((version) => (
             <li key={version.number} className="flex flex-wrap items-center justify-between gap-2">
@@ -181,6 +192,7 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
   const [viewing, setViewing] = useState(false);
   const [editing, setEditing] = useState<"edit" | "replace" | null>(null);
   const [unlinking, setUnlinking] = useState(false);
+  const [seeingLinks, setSeeingLinks] = useState(false);
   const [notice, setNotice] = useState("");
   const viewButton = useRef<HTMLButtonElement>(null);
   const reversed = context.reversed;
@@ -212,6 +224,7 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
 
   const actions: RowAction[] = [
     { kind: "select", label: viewLabel, onSelect: () => void open() },
+    ...(document.links.length > 0 ? ([{ kind: "select", label: DOCUMENT_TEXTS.linksTitle, onSelect: () => setSeeingLinks(true) }] as RowAction[]) : []),
     ...(context.canChange
       ? ([
           { kind: "select", label: "Editar campos", onSelect: () => setEditing("edit") },
@@ -229,8 +242,8 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
 
   return (
     <li className="flex flex-col gap-2 rounded-lg border p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col">
+      <div className="flex items-start justify-between gap-2 max-sm:flex-wrap">
+        <div className="flex min-w-0 flex-1 flex-col">
           <span className="font-medium wrap-anywhere" title={displayName(document)}>
             {displayName(document)}
           </span>
@@ -238,11 +251,12 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
             {`${formatFileSize(document.current_version.size_bytes)} · enviado em ${formatCalendarDate(document.current_version.uploaded_at.slice(0, 10))}`}
             {dateOfCapture ? ` · ${DOCUMENT_TEXTS.capturedAt} ${dateOfCapture}` : ""}
           </span>
+          {context.settlementLabel ? <span className="text-sm font-medium">{context.settlementLabel}</span> : null}
           {document.original_name && document.original_name !== document.file_name ? (
             <span className="text-xs text-muted-foreground wrap-anywhere">{`${DOCUMENT_TEXTS.downloadName}: ${document.file_name}`}</span>
           ) : null}
         </div>
-        <div className="flex items-center gap-2 max-sm:w-full">
+        <div className="flex shrink-0 items-center gap-2 max-sm:w-full">
           <Button
             ref={viewButton}
             id={viewButtonId(document.id)}
@@ -260,7 +274,16 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
         </div>
       </div>
       {summary ? <p className="text-sm tabular-nums text-muted-foreground">{summary}</p> : null}
-      {accessKey ? <AccessKey value={accessKey} className="text-sm" /> : null}
+      {accessKey ? <AccessKeyLine value={accessKey} /> : null}
+      {document.fiscal_invoice_id ? (
+        <p className="text-sm">
+          {"Esta nota já foi importada em "}
+          <Link href={invoicePath(document.fiscal_invoice_id)} className="font-medium underline">
+            Notas fiscais
+          </Link>
+          {"."}
+        </p>
+      ) : null}
       {document.description ? <p className="text-sm text-muted-foreground wrap-anywhere">{document.description}</p> : null}
       <div className="flex flex-col gap-2">
         {duplicate ? (
@@ -319,6 +342,15 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
           }}
         />
       ) : null}
+      <Dialog open={seeingLinks} onOpenChange={setSeeingLinks}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{DOCUMENT_TEXTS.linksTitle}</DialogTitle>
+            <DialogDescription className="wrap-anywhere">{displayName(document)}</DialogDescription>
+          </DialogHeader>
+          <LinkList document={document} />
+        </DialogContent>
+      </Dialog>
       <UnlinkDocumentDialog
         document={document}
         link={context.ownLink}

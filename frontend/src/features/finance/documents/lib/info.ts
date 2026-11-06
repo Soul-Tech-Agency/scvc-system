@@ -18,7 +18,6 @@ export const NO_INDICATORS: TitleIndicators = {
   receipt_mismatch: false,
 };
 
-/** The document fields of a title are not in schema.ts yet: read them defensively. */
 export function documentInfoOf(title: unknown): TitleDocumentInfo {
   const source = record(title);
   const indicators = record(source.indicators);

@@ -7,7 +7,6 @@ function readFile(file: Blob): Promise<Uint8Array> {
   });
 }
 
-/** jsdom's FormData cannot go through Node's fetch, so the parts are written by hand. */
 async function encodeMultipart(form: FormData): Promise<{ bytes: Uint8Array; boundary: string }> {
   const boundary = `----test${Math.random().toString(16).slice(2)}`;
   const encoder = new TextEncoder();
@@ -31,7 +30,6 @@ async function encodeMultipart(form: FormData): Promise<{ bytes: Uint8Array; bou
   return { bytes, boundary };
 }
 
-/** jsdom's XHR enforces CORS; the component tests run the upload through fetch, which MSW answers directly. */
 export class XhrOverFetch {
   upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
   withCredentials = false;

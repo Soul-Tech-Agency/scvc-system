@@ -1,6 +1,5 @@
 import { isApiError } from "@/lib/api/api-error";
 
-import { detailsOf } from "../api/request";
 import type { DuplicateHit } from "../api/types";
 import { FILE_MESSAGES } from "./labels";
 
@@ -11,6 +10,7 @@ export const ATTACH_TEXTS = {
   unverified: "Não foi possível verificar a assinatura digital deste XML.",
   keyReused: "Esta tentativa já foi usada para outro arquivo. Tente de novo.",
   limit: "Esta conta já tem 10 documentos.",
+  restrictedNote: "Nota já registrada em conta restrita.",
 } as const;
 
 export type AttachFailure =
@@ -21,13 +21,14 @@ export type AttachFailure =
   | { kind: "unverified"; message: string }
   | { kind: "conflicting_content"; message: string }
   | { kind: "verified_xml_available"; message: string }
+  | { kind: "restricted_note"; message: string }
   | { kind: "conflict"; message: string }
   | { kind: "key_reused"; message: string }
   | { kind: "field"; field: string; message: string }
   | { kind: "alert"; message: string };
 
 function hitsOf(error: unknown): DuplicateHit[] {
-  const raw = detailsOf(error).duplicates;
+  const raw = isApiError(error) ? error.details.duplicates : undefined;
   return Array.isArray(raw) ? (raw as DuplicateHit[]) : [];
 }
 
@@ -42,6 +43,7 @@ export function classifyAttachError(error: unknown): AttachFailure {
   if (code === "conflicting_content") return { kind: "conflicting_content", message };
   if (code === "verified_xml_available") return { kind: "verified_xml_available", message };
   if (code === "idempotency_key_reused") return { kind: "key_reused", message: message || ATTACH_TEXTS.keyReused };
+  if (code === "restricted_note") return { kind: "restricted_note", message: ATTACH_TEXTS.restrictedNote };
   if (status === 409) return { kind: "conflict", message: ATTACH_TEXTS.conflict };
   if (status === 413) return { kind: "field", field: "file", message: FILE_MESSAGES.tooLarge };
   if (status === 415) return { kind: "field", field: "file", message };

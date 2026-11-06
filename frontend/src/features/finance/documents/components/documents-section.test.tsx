@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderPage } from "@/features/finance/test/helpers";
 import { restrictedTo } from "@/test/render";
 
-import { aDocument, aProof, aSettlementBlock, documentsOf, serveDocuments, TITLE } from "../test/factories";
+import { SETTLEMENT, aDocument, aProof, aSettlementBlock, documentsOf, serveDocuments, TITLE } from "@/test/finance-documents/factories";
 import { DocumentsSection } from "./documents-section";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -43,6 +43,20 @@ describe("DocumentsSection", () => {
     renderPage(<DocumentsSection title={title} />);
     expect(await screen.findByText("Divergência de valor")).toBeInTheDocument();
     expect(screen.getByText(/O comprovante diz R\$\s10\.980,00; a baixa pagou R\$\s11\.200,00/)).toBeInTheDocument();
+  });
+
+  it("shows an access key with letters in full", async () => {
+    const key = "35261012ABC345000155001000004821112345678008";
+    serveDocuments(() => documentsOf({ own: [aDocument({ fields: { access_key: key, number: "4821" } })], settlements: [] }));
+    renderPage(<DocumentsSection title={title} />);
+    expect(await screen.findByText("3526 1012 ABC3 4500 0155 0010 0000 4821 1123 4567 8008")).toBeInTheDocument();
+  });
+
+  it("does not claim another source for the nota before the documents load", async () => {
+    serveDocuments(() => documentsOf({ own: [], settlements: [] }));
+    renderPage(<DocumentsSection title={title} />);
+    expect(screen.queryByText(/Nota fiscal: registrada/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Nota fiscal: registrada/)).toBeInTheDocument();
   });
 
   it("marks an XML kept without a verified signature", async () => {
@@ -100,8 +114,35 @@ describe("DocumentsSection", () => {
     const docs = ["recibo_joao.pdf", "boleto.pdf", "nota.xml", "foto.jpg"].map((name, index) => aDocument({ id: `d${index}`, original_name: name }));
     serveDocuments(() => documentsOf({ own: docs, settlements: [] }));
     renderPage(<DocumentsSection title={title} />);
-    await userEvent.type(await screen.findByRole("searchbox", { name: "Buscar documento pelo nome do arquivo" }), "João");
+    await userEvent.type(await screen.findByRole("searchbox", { name: "Buscar por nome ou descrição" }), "João");
     expect(screen.getByText("recibo_joao.pdf")).toBeInTheDocument();
     expect(screen.queryByText("boleto.pdf")).not.toBeInTheDocument();
+  });
+
+  it("names the baixa of a comprovante with its date and parcela", async () => {
+    serveDocuments(() => documentsOf({ own: [], settlements: [aSettlementBlock({ documents: [aProof()] })] }));
+    renderPage(
+      <DocumentsSection title={{ ...title, settlements: [{ id: SETTLEMENT, settled_on: "2026-11-13", installment_number: 2, receipt_missing: false }] }} />,
+    );
+    expect(await screen.findByText("Baixa de 13/11/2026, parcela 2")).toBeInTheDocument();
+  });
+
+  it("links a nota fiscal that was already imported and finds a document by its description", async () => {
+    serveDocuments(() =>
+      documentsOf({
+        own: [
+          aDocument({ id: "a", original_name: "a.pdf", fiscal_invoice_id: "inv9", type: "nota_fiscal" }),
+          aDocument({ id: "b", original_name: "b.pdf", type: "outro", description: "Contrato de safra" }),
+          aDocument({ id: "c", original_name: "c.pdf", type: "outro" }),
+          aDocument({ id: "d", original_name: "d.pdf", type: "outro" }),
+        ],
+        settlements: [],
+      }),
+    );
+    renderPage(<DocumentsSection title={title} />);
+    expect(await screen.findByRole("link", { name: "Notas fiscais" })).toHaveAttribute("href", "/fiscal/notas/inv9");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Buscar por nome ou descrição" }), "safra");
+    expect(screen.getByText("b.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("c.pdf")).not.toBeInTheDocument();
   });
 });

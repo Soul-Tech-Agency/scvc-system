@@ -8,17 +8,18 @@ import { renderPage } from "@/features/finance/test/helpers";
 import { notify } from "@/lib/notify";
 import { server } from "@/test/msw/server";
 
-import { aDocument, parseMultipart, URL_OF, type ParsedForm } from "../test/factories";
-import { XhrOverFetch } from "../test/xhr-over-fetch";
+import { aDocument, parseMultipart, URL_OF, type ParsedForm } from "@/test/finance-documents/factories";
+import { XhrOverFetch } from "@/test/finance-documents/xhr-over-fetch";
 import { AttachDocumentDialog } from "./attach-document-dialog";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 vi.mock("../lib/photo", async (original) => ({
   ...(await original<typeof import("../lib/photo")>()),
-  preparePhoto: vi.fn(async (file: File) => ({
-    file: new File(["jpeg"], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" }),
-    capturedAt: "2026-10-14T09:30:05-03:00",
-  })),
+  prepareUpload: vi.fn(async (file: File) =>
+    file.name.toLowerCase().endsWith(".heic")
+      ? { file: new File(["jpeg"], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" }), capturedAt: "2026-10-14T09:30:05-03:00" }
+      : { file, capturedAt: null },
+  ),
 }));
 vi.setConfig({ testTimeout: 60_000 });
 beforeEach(() => {
@@ -94,6 +95,7 @@ describe("AttachDocumentDialog", () => {
     await waitFor(() => expect(captured).toHaveLength(1));
     expect(captured[0].form.get("captured_at")).toBe("2026-10-14T09:30:05-03:00");
     expect(captured[0].form.file()?.type).toBe("image/jpeg");
+    expect(captured[0].form.keys()).toEqual(["type", "links", "captured_at", "file"]);
   });
 
   it("warns about a duplicate without blocking, then attaches anyway with confirm_duplicate", async () => {
@@ -190,6 +192,53 @@ describe("AttachDocumentDialog", () => {
     expect(await within(root).findByText("Sem conexão com o servidor. Confira a internet e tente de novo.")).toBeInTheDocument();
     expect(within(root).getByText("a.pdf")).toBeInTheDocument();
     expect(within(root).getByRole("button", { name: "Anexar" })).toBeEnabled();
+  });
+
+  it("shows the API wording for a note held by a restricted account and offers nothing else", async () => {
+    serveCreate(() =>
+      HttpResponse.json({ error: { code: "restricted_note", message: "texto do servidor", field: null } }, { status: 409 }),
+    );
+    const root = await dialog();
+    await userEvent.upload(root.querySelector("input[type=file]") as HTMLInputElement, new File(["%PDF"], "a.pdf", { type: "application/pdf" }));
+    await chooseType(root, "Outro");
+    await userEvent.click(within(root).getByRole("button", { name: "Anexar" }));
+    const alert = await within(root).findByRole("alert");
+    expect(alert).toHaveTextContent("Nota já registrada em conta restrita.");
+    expect(within(root).queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument();
+    expect(within(root).queryByText("Este documento foi alterado por outra pessoa.")).not.toBeInTheDocument();
+  });
+
+  it("reuses the key on a retry of the same request and renews it when the data changes", async () => {
+    const captured = serveCreate((index) =>
+      index === 1 ? HttpResponse.json({ error: { code: "internal", message: "Erro interno. Tente novamente.", field: null } }, { status: 500 }) : index === 2 ? HttpResponse.json({ error: { code: "internal", message: "Erro interno. Tente novamente.", field: null } }, { status: 500 }) : created(),
+    );
+    const root = await dialog();
+    await userEvent.upload(root.querySelector("input[type=file]") as HTMLInputElement, new File(["%PDF"], "a.pdf", { type: "application/pdf" }));
+    await chooseType(root, "Outro");
+    await userEvent.click(within(root).getByRole("button", { name: "Anexar" }));
+    await within(root).findByRole("alert");
+    await userEvent.click(within(root).getByRole("button", { name: "Anexar" }));
+    await waitFor(() => expect(captured).toHaveLength(2));
+    expect(captured[1].key).toBe(captured[0].key);
+    await userEvent.click(within(root).getByRole("button", { name: /Dados do documento/ }));
+    await userEvent.type(within(root).getByRole("textbox", { name: /Descrição/ }), "Energia");
+    await userEvent.click(within(root).getByRole("button", { name: "Anexar" }));
+    await waitFor(() => expect(captured).toHaveLength(3));
+    expect(captured[2].key).not.toBe(captured[0].key);
+  });
+
+  it("renews the key for two different files with the same name and size", async () => {
+    const captured = serveCreate(() => HttpResponse.json({ error: { code: "internal", message: "Erro interno. Tente novamente.", field: null } }, { status: 500 }));
+    const root = await dialog();
+    const input = () => root.querySelector("input[type=file]") as HTMLInputElement;
+    await chooseType(root, "Outro");
+    await userEvent.upload(input(), new File(["AAAA"], "a.pdf", { type: "application/pdf" }));
+    await userEvent.click(within(root).getByRole("button", { name: "Anexar" }));
+    await within(root).findByRole("alert");
+    await userEvent.upload(input(), new File(["BBBB"], "a.pdf", { type: "application/pdf" }));
+    await userEvent.click(within(root).getByRole("button", { name: "Anexar" }));
+    await waitFor(() => expect(captured).toHaveLength(2));
+    expect(captured[1].key).not.toBe(captured[0].key);
   });
 
   it("asks before discarding a typed document", async () => {

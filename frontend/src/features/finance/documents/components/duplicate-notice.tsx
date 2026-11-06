@@ -15,7 +15,7 @@ export const DUPLICATE_TEXTS = {
   sameKey: "A chave de acesso já está anexada em",
   sameTransaction: "O número de transação já está anexado em",
   restricted: (count: number) =>
-    count === 1 ? "Também há 1 documento em conta restrita." : `Também há ${count} documentos em contas restritas.`,
+    count === 1 ? "Também há 1 documento que você não pode ver." : `Também há ${count} documentos que você não pode ver.`,
   linkSame: "Vincular o mesmo documento",
   attachAnyway: "Anexar mesmo assim",
   more: (count: number) => `e mais ${count}`,

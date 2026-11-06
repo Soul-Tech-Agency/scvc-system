@@ -1,5 +1,3 @@
-// The browser mirrors the digitable-line rules only to show the result at once (design 3.3.2).
-// The API derives the due date and the amount and is the authority (ADR 0016, Decision 2).
 
 export const LINE_TEXTS = {
   length: "A linha digitável tem 47 ou 48 números.",
@@ -107,7 +105,6 @@ export function dueDateFromFactor(factor: number, today: Date = new Date()): str
 
 export type LineDerivation = { due_on: string | null; amount: number | null };
 
-/** Only meaningful for a valid line. */
 export function deriveFromLine(value: string, today: Date = new Date()): LineDerivation {
   const line = normalizeLine(value);
   if (line.length === 47) {

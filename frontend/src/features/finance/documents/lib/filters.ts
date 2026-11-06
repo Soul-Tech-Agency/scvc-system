@@ -35,7 +35,6 @@ export const DOCUMENT_FILTER_TEXTS = {
   emptyReceipt: "Nenhuma conta sem comprovante com estes filtros.",
 } as const;
 
-/** URL values (sem/com) to the API's `receipt`, `invoice` and `mismatch` parameters. */
 export function documentFilterParams(filters: DocumentFilters): DocumentListParams {
   return {
     ...(filters.comprovante ? { receipt: filters.comprovante === "sem" ? ("without" as const) : ("with" as const) } : {}),

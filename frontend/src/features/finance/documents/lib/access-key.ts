@@ -1,5 +1,3 @@
-// Amendment 6 (NT Conjunta 2025.001): a key is 44 characters, [0-9]{6}[0-9A-Z]{12}[0-9]{26}.
-// The mod-11 check digit runs over the first 43 characters valued at ASCII - 48.
 
 export const ACCESS_KEY_LENGTH = 44;
 const KEY_PATTERN = /^[0-9]{6}[0-9A-Z]{12}[0-9]{26}$/;

@@ -3,7 +3,7 @@
 import { Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -409,9 +409,10 @@ function SettlementsSection({
   headingRef: RefObject<HTMLHeadingElement | null>;
   onReverse: (settlement: Settlement) => void;
 }) {
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const isDesktop = useMediaQuery("(min-width: 1280px)", true);
   const restrictedDocuments = documentInfoOf(title).documents_restricted;
   const moved = TITLE_KIND_TEXTS[kind].moved;
+  const showsReceiptLine = (settlement: Settlement) => !restrictedDocuments && settlement.offset === null;
   const reverseButton = (settlement: Settlement, wide: boolean) =>
     canReverse ? (
       <Button
@@ -433,8 +434,13 @@ function SettlementsSection({
       {title.settlements.length === 0 ? (
         <p className="text-sm text-muted-foreground">{TITLE_PAGE_TEXTS.noSettlements}</p>
       ) : isDesktop ? (
-        <div className="rounded-lg border">
-          <Table>
+        <div
+          role="region"
+          tabIndex={0}
+          aria-label={TITLE_PAGE_TEXTS.settlementsCaption}
+          className="overflow-x-auto rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <table data-slot="table" className="w-full caption-bottom text-sm">
             <caption className="sr-only">{TITLE_PAGE_TEXTS.settlementsCaption}</caption>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -459,9 +465,6 @@ function SettlementsSection({
                 <TableHead scope="col" className="bg-muted px-3 text-right">
                   {moved}
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
-                  {RECEIPT_COLUMN}
-                </TableHead>
                 <TableHead scope="col" className="rounded-tr-lg bg-muted px-3">
                   <span className="sr-only">Ações</span>
                 </TableHead>
@@ -469,12 +472,13 @@ function SettlementsSection({
             </TableHeader>
             <TableBody>
               {title.settlements.map((settlement) => (
-                <TableRow key={settlement.id} className="h-10 hover:bg-transparent">
+                <Fragment key={settlement.id}>
+                <TableRow className={cn("h-10 hover:bg-transparent", showsReceiptLine(settlement) && "border-b-0")}>
                   <TableCell className="px-3 text-right">
                     <DateTime value={settlement.settled_on} format="date" />
                   </TableCell>
                   <TableCell className="px-3 text-right tabular-nums">{settlement.installment_number}</TableCell>
-                  <TableCell className="px-3 whitespace-normal wrap-anywhere">
+                  <TableCell className="min-w-24 px-3 whitespace-normal">
                     <AccountName settlement={settlement} kind={kind} />
                   </TableCell>
                   <TableCell className="px-3 text-right">
@@ -489,14 +493,28 @@ function SettlementsSection({
                   <TableCell className="px-3 text-right">
                     <MovedValue settlement={settlement} />
                   </TableCell>
-                  <TableCell className="px-3 text-right">
-                    <SettlementReceiptCell settlement={settlement} titleDescription={title.description} restricted={restrictedDocuments} />
-                  </TableCell>
                   <TableCell className="px-3 text-right">{reverseButton(settlement, false)}</TableCell>
                 </TableRow>
+                {showsReceiptLine(settlement) ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={8} className="px-3 pt-0 pb-3 whitespace-normal">
+                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                        <span className="text-muted-foreground">{RECEIPT_COLUMN}:</span>
+                        <SettlementReceiptCell
+                          settlement={settlement}
+                          titleId={title.id}
+                          titleDescription={title.description}
+                          restricted={restrictedDocuments}
+                          layout="line"
+                        />
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+                </Fragment>
               ))}
             </TableBody>
-          </Table>
+          </table>
         </div>
       ) : (
         <ul aria-label={TITLE_PAGE_TEXTS.settlementsCaption} className="flex flex-col gap-3">
@@ -529,7 +547,13 @@ function SettlementsSection({
                 </dd>
                 <dt className="text-muted-foreground">{RECEIPT_COLUMN}</dt>
                 <dd className="text-right">
-                  <SettlementReceiptCell settlement={settlement} titleDescription={title.description} restricted={restrictedDocuments} wide />
+                  <SettlementReceiptCell
+                    settlement={settlement}
+                    titleId={title.id}
+                    titleDescription={title.description}
+                    restricted={restrictedDocuments}
+                    layout="stack"
+                  />
                 </dd>
               </dl>
               {reverseButton(settlement, true)}

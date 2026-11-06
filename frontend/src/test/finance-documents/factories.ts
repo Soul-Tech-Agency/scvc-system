@@ -3,7 +3,7 @@ import { HttpResponse, http as rawHttp } from "msw";
 import { server } from "@/test/msw/server";
 import { API_URL } from "@/test/msw/http";
 
-import type { DocumentType, FinanceDocument, SettlementDocuments, TitleDocuments } from "../api/types";
+import type { DocumentType, FinanceDocument, SettlementDocuments, TitleDocuments } from "@/features/finance/documents/api/types";
 
 export const TITLE = "01960000-0000-7000-8000-0000000001a1";
 export const SETTLEMENT = "01960000-0000-7000-8000-0000000002a1";
@@ -75,7 +75,6 @@ export type ParsedForm = {
   file: () => { name: string; type: string } | null;
 };
 
-/** undici cannot parse a jsdom File, so the tests read the multipart text themselves. */
 export function parseMultipart(text: string, contentType: string): ParsedForm {
   const boundary = /boundary=(.+)$/.exec(contentType)?.[1] ?? "";
   const parts = text

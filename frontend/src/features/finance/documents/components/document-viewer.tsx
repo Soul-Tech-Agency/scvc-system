@@ -69,7 +69,6 @@ export function useDocumentDownload(document: Pick<FinanceDocument, "id" | "file
   return { download, pending, status };
 }
 
-/** A PDF opens in a new tab opened on the click itself, so the pop-up blocker lets it through. */
 export async function openPdfInNewTab(document: Pick<FinanceDocument, "id" | "file_name">): Promise<"opened" | "blocked"> {
   const tab = window.open("", "_blank");
   if (!tab) return "blocked";
@@ -130,7 +129,6 @@ function ImageBody({ document }: { document: FinanceDocument }) {
   if (!url) return <Skeleton className="h-64 w-full" aria-label="Carregando o arquivo" role="status" />;
   return (
     <div className="flex items-center justify-center rounded-md bg-muted">
-      {/* eslint-disable-next-line @next/next/no-img-element -- a blob: URL of a private file */}
       <img src={url} alt={`Imagem de ${displayName(document)}`} className="max-h-[70dvh] w-full object-contain" />
     </div>
   );

@@ -12,9 +12,9 @@ export type FieldBoxControl = {
   "aria-describedby": string | undefined;
 };
 
-/** A labeled field with a helper and an error tied to the control, for the dialog's plain-state forms. */
 export function FieldBox({
   label,
+  hideLabel = false,
   optional = false,
   helper,
   error,
@@ -22,6 +22,7 @@ export function FieldBox({
   children,
 }: {
   label: ReactNode;
+  hideLabel?: boolean;
   optional?: boolean;
   helper?: ReactNode;
   error?: string | null;
@@ -34,7 +35,7 @@ export function FieldBox({
   const describedBy = error ? errorId : helper ? helperId : undefined;
   return (
     <Field data-invalid={error ? true : undefined} className={className}>
-      <FieldLabel htmlFor={id}>
+      <FieldLabel htmlFor={id} className={hideLabel ? "sr-only" : undefined}>
         <FieldLabelText label={label} optional={optional} />
       </FieldLabel>
       {children({ id, "aria-invalid": error ? true : undefined, "aria-describedby": describedBy })}

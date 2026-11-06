@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { accessKeyCheckDigit, accessKeyProblem, groupAccessKey, isValidAccessKey, normalizeAccessKey } from "./access-key";
 import { deriveFromLine, dueDateFromFactor, isValidBankLine, isValidUtilityLine, lineProblem, maskLine } from "./digitable-line";
@@ -7,9 +7,10 @@ import { changedFields, derivedNames, emptyValues, toApiFields, validateFields }
 import { matchesName, normalizeForSearch } from "./normalize";
 import { documentInfoOf, missingReceiptCount } from "./info";
 import { documentFilterParams } from "./filters";
-import { jpegNameOf, isHeicFile } from "./photo";
+import { HeicDecodeError, decodeHeic } from "./heic";
+import { createKeyRing } from "./idempotency";
+import { jpegNameOf, namedLikeAPhoto, prepareUpload, sniffPhoto } from "./photo";
 import { classifyAttachError } from "./attach-errors";
-import { DocumentApiError } from "../api/request";
 import { ApiError } from "@/lib/api/api-error";
 
 const ALPHANUMERIC_KEY = "35261012ABC345000155001000004821112345678008";
@@ -132,11 +133,73 @@ describe("capture date from EXIF", () => {
   });
 });
 
-describe("photo names", () => {
-  it("swaps the extension to .jpg and detects HEIC", () => {
+describe("photo detection by magic bytes", () => {
+  const blob = (bytes: number[]) => new Blob([new Uint8Array(bytes)]);
+  const ftyp = (brand: string) => [0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, ...[...brand].map((c) => c.charCodeAt(0)), 0, 0, 0, 0];
+
+  it("swaps the extension to .jpg", () => {
     expect(jpegNameOf("IMG_1234.HEIC")).toBe("IMG_1234.jpg");
-    expect(isHeicFile({ name: "a.heic", type: "" })).toBe(true);
-    expect(isHeicFile({ name: "a.jpg", type: "image/jpeg" })).toBe(false);
+  });
+
+  it("decides by the bytes, whatever the name or the reported type", async () => {
+    expect(await sniffPhoto(blob([0xff, 0xd8, 0xff, 0xe0, 0, 0]))).toBe("jpeg");
+    expect(await sniffPhoto(blob([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]))).toBe("png");
+    expect(await sniffPhoto(blob(ftyp("heic")))).toBe("heic");
+    expect(await sniffPhoto(blob(ftyp("mif1")))).toBe("heic");
+    expect(await sniffPhoto(blob(ftyp("mp42")))).toBeNull();
+    expect(await sniffPhoto(new Blob(["%PDF-1.4"]))).toBeNull();
+    expect(await sniffPhoto(new Blob([]))).toBeNull();
+  });
+
+  it("refuses a file named like a photo whose bytes are something else, and passes PDFs and XML through", async () => {
+    const fake = new File(["%PDF-1.4"], "foto.jpg", { type: "image/pjpeg" });
+    await expect(prepareUpload(fake)).rejects.toThrow("O arquivo não é do tipo que parece.");
+    expect(namedLikeAPhoto({ name: "x", type: "image/pjpeg" })).toBe(true);
+    expect(namedLikeAPhoto({ name: "x.JPG", type: "application/octet-stream" })).toBe(true);
+    const pdf = new File(["%PDF-1.4"], "a.pdf", { type: "application/pdf" });
+    expect((await prepareUpload(pdf)).file).toBe(pdf);
+  });
+});
+
+describe("HEIC decoding", () => {
+  it("gives up with an error when the decoder never answers", async () => {
+    vi.doMock("./heic-loader", () => ({ heicDecoder: { heicTo: () => new Promise(() => undefined), license: "" } }));
+    await expect(decodeHeic(new Blob(["x"]), 20)).rejects.toBeInstanceOf(HeicDecodeError);
+    vi.doUnmock("./heic-loader");
+  });
+});
+
+describe("idempotency keys", () => {
+  it("keeps the key while the request is the same and renews it when anything changes", () => {
+    const ring = createKeyRing();
+    const first = ring.keyFor("a");
+    expect(ring.keyFor("a")).toBe(first);
+    const second = ring.keyFor("b");
+    expect(second).not.toBe(first);
+    ring.reset();
+    expect(ring.keyFor("b")).not.toBe(second);
+  });
+});
+
+describe("hostile EXIF", () => {
+  const wrap = (tiff: number[]) => {
+    const payload = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff];
+    const length = payload.length + 2;
+    return new Uint8Array([0xff, 0xd8, 0xff, 0xe1, length >> 8, length & 0xff, ...payload, 0xff, 0xd9]).buffer;
+  };
+
+  it("survives an entry count far beyond the data", () => {
+    expect(captureDateFromBytes(wrap([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0xff, 0xff]))).toBeNull();
+  });
+
+  it("survives an IFD that points at itself", () => {
+    const tiff = [0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x87, 0x69, 0, 4, 0, 0, 0, 1, 0, 0, 0, 8, 0, 0, 0, 0];
+    expect(captureDateFromBytes(wrap(tiff))).toBeNull();
+  });
+
+  it("survives JPEG segments of length 0 and 1", () => {
+    expect(captureDateFromBytes(new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, 0, 0xff, 0xd9]).buffer)).toBeNull();
+    expect(captureDateFromBytes(new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, 1, 0xff, 0xd9]).buffer)).toBeNull();
   });
 });
 
@@ -193,7 +256,7 @@ describe("search and indicators", () => {
 
 describe("attach errors", () => {
   const error = (status: number, code: string, details: Record<string, unknown> = {}, field: string | null = null) =>
-    new DocumentApiError(new ApiError({ status, code, message: "msg", field }), details);
+    new ApiError({ status, code, message: "msg", field, details });
 
   it("keeps the duplicates of a 409 and routes the other codes", () => {
     const hits = [{ document_id: "d1", file_name: "x", reason: "same_file", targets: [] }];
@@ -202,6 +265,10 @@ describe("attach errors", () => {
     expect(classifyAttachError(error(409, "conflicting_content")).kind).toBe("conflicting_content");
     expect(classifyAttachError(error(409, "verified_xml_available")).kind).toBe("verified_xml_available");
     expect(classifyAttachError(error(409, "conflict")).kind).toBe("conflict");
+    expect(classifyAttachError(error(409, "restricted_note"))).toEqual({
+      kind: "restricted_note",
+      message: "Nota já registrada em conta restrita.",
+    });
     expect(classifyAttachError(error(403, "forbidden")).kind).toBe("forbidden");
     expect(classifyAttachError(error(422, "invalid", {}, "access_key"))).toEqual({ kind: "field", field: "access_key", message: "msg" });
     expect(classifyAttachError(error(422, "attachment_limit")).kind).toBe("field");

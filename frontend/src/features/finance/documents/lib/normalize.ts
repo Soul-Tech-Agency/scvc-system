@@ -1,4 +1,3 @@
-/** The same rule as the server's `normalize_for_search` (ADR 0016, Decision 2): case, accents and extension ignored. */
 export function normalizeForSearch(value: string): string {
   return value
     .replace(/[._-]/g, " ")

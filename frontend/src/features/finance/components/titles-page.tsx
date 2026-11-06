@@ -576,7 +576,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
               onChange={(next) => change({ nota: next === "sem" || next === "com" ? next : null })}
             />
           </FilterField>
-          <FilterField kind="select">
+          <FilterField kind="select" className="sm:col-span-2">
             <FilterSelect
               label={DOCUMENT_FILTER_TEXTS.mismatch.label}
               allLabel={DOCUMENT_FILTER_TEXTS.mismatch.all}

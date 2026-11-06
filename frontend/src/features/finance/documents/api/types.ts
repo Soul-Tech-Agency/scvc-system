@@ -1,6 +1,3 @@
-// Hand-written from ADR 0016 "API sketch" (Amendments 2 to 6).
-// TODO: replace with the types of src/lib/api/schema.ts after slice S3 (openapi.json) lands.
-
 export type DocumentType =
   | "nota_fiscal"
   | "boleto"
@@ -40,9 +37,7 @@ export type DocumentLink = {
   settlement_reversed: boolean;
   linked_by?: PersonRef | null;
   linked_at?: string;
-  /** Assumption: a short label of the target so the screen can name it without another call. */
   label?: string | null;
-  /** Assumption: the kind of the title, to build its path. */
   title_kind?: "payable" | "receivable" | null;
 };
 
@@ -91,9 +86,7 @@ export type FinanceDocument = {
   links_count: number;
   warnings: DocumentWarnings;
   fiscal_invoice_id: string | null;
-  /** Assumption: the stored verdict of an XML nota fiscal (`document_invoices.signature`). */
   signature?: SignatureVerdict | null;
-  /** Assumption: set on the 200/201 of a create that linked an existing nota (Decision 4). */
   linked_existing?: boolean;
 };
 
@@ -110,7 +103,6 @@ export type SettlementDocuments = {
   reversed: boolean;
   kind: "payment" | "offset";
   net: number;
-  /** Assumptions: enough to name the baixa without another call. */
   settled_on?: string | null;
   installment_number?: number | null;
   offset: OffsetInfo | null;
@@ -129,7 +121,6 @@ export type TitleIndicators = {
   receipt_mismatch: boolean;
 };
 
-/** What `GET /titles` rows and `GET /titles/{id}` carry about documents (Decision 3, API sketch). */
 export type TitleDocumentInfo = {
   indicators: TitleIndicators;
   documents_count: number | null;
@@ -137,7 +128,6 @@ export type TitleDocumentInfo = {
   payroll: boolean;
 };
 
-/** Embedded in each settlement of `GET /titles/{id}`. */
 export type SettlementDocumentInfo = {
   documents_count: number | null;
   receipt_missing: boolean;
@@ -172,4 +162,13 @@ export type CreateDocumentInput = {
   linkExisting?: boolean;
   upgradeExisting?: boolean;
   idempotencyKey: string;
+};
+
+export type PreviousVersion = {
+  number: number;
+  file_name: string;
+  original_name: string | null;
+  size_bytes: number;
+  superseded_at: string;
+  superseded_by: { name: string } | null;
 };

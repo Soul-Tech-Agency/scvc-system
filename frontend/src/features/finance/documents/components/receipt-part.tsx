@@ -10,24 +10,28 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
 import type { FileFieldValue } from "@/lib/form-schemas";
 import { notify } from "@/lib/notify";
 
-import { createDocument } from "../api/documents";
-import { refreshAfterDocumentChange } from "../api/hooks";
-import type { DocumentType } from "../api/types";
+import { checkDuplicates, createDocument } from "../api/documents";
+import { refreshAfterDocumentChange, useLinkDocument } from "../api/hooks";
+import type { DocumentType, DuplicateHit } from "../api/types";
+import { classifyAttachError, type AttachFailure } from "../lib/attach-errors";
 import {
   emptyValues,
+  specsOf,
   toApiFields,
   validateFields,
   type FieldErrors,
   type FieldValue,
   type FieldValueMap,
 } from "../lib/field-specs";
+import { createKeyRing, type KeyRing } from "../lib/idempotency";
 import { ACCEPT_NO_XML, FILE_MESSAGES, FILE_MESSAGES_NO_XML, MAX_BYTES, SETTLEMENT_DOCUMENT_TYPES, TYPE_LABELS } from "../lib/labels";
-import { DocumentPhotoError, isPhotoFile, preparePhoto } from "../lib/photo";
+import { DocumentPhotoError, prepareUpload } from "../lib/photo";
+import { sha256Hex } from "../lib/sha256";
 import { DocumentFields } from "./document-fields";
+import { DuplicateNotice, mergeHits } from "./duplicate-notice";
 import { FieldBox } from "./field-box";
 
 export const RECEIPT_TEXTS = {
@@ -35,26 +39,35 @@ export const RECEIPT_TEXTS = {
   choose: "PDF, JPG, PNG ou HEIC, até 20 MB",
   type: "Tipo",
   data: "Dados do comprovante",
-  preparing: "Preparando a foto…",
+  preparing: "Preparando o arquivo…",
   sending: "Enviando o comprovante…",
   done: "Baixa registrada. Comprovante anexado.",
   withoutReceipt: "Baixa registrada. Sem comprovante.",
   failedTitle: "O comprovante não foi enviado.",
   failedBody: "A baixa está salva. Você pode tentar enviar de novo agora ou anexar depois, na conta.",
+  attachLater: "A baixa está salva. Anexe o comprovante depois, na conta.",
   close: "Fechar sem o comprovante",
   retry: "Tentar enviar de novo",
   retrying: "Enviando…",
   registered: "Baixa registrada",
+  linked: "Comprovante vinculado.",
 } as const;
 
-export type ReceiptDraft = {
+export type ReceiptSnapshot = {
   file: File | null;
   capturedAt: string | null;
-  fileError: string | null;
+  sha256: string | null;
   type: DocumentType;
   values: FieldValueMap;
+};
+
+export type ReceiptDraft = ReceiptSnapshot & {
+  fileError: string | null;
   errors: FieldErrors;
   preparing: boolean;
+  hits: DuplicateHit[];
+  restrictedCount: number;
+  ring: KeyRing;
   setType: (type: DocumentType) => void;
   setValue: (name: string, value: FieldValue) => void;
   chooseFile: (value: FileFieldValue) => Promise<void>;
@@ -64,13 +77,20 @@ export type ReceiptDraft = {
 export function useReceiptDraft(): ReceiptDraft {
   const [file, setFile] = useState<File | null>(null);
   const [capturedAt, setCapturedAt] = useState<string | null>(null);
+  const [sha256, setSha256] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [type, setTypeState] = useState<DocumentType>("comprovante");
   const [values, setValues] = useState<FieldValueMap>(() => emptyValues("comprovante"));
   const [errors, setErrors] = useState<FieldErrors>({});
   const [preparing, setPreparing] = useState(false);
+  const [hits, setHits] = useState<DuplicateHit[]>([]);
+  const [restrictedCount, setRestrictedCount] = useState(0);
+  const [ring] = useState(createKeyRing);
 
   const chooseFile = async (value: FileFieldValue) => {
+    setHits([]);
+    setRestrictedCount(0);
+    setSha256(null);
     if (value === null) {
       setFile(null);
       setCapturedAt(null);
@@ -83,16 +103,22 @@ export function useReceiptDraft(): ReceiptDraft {
       return;
     }
     setFileError(null);
-    if (!isPhotoFile(value)) {
-      setFile(value);
-      setCapturedAt(null);
-      return;
-    }
     setPreparing(true);
     try {
-      const prepared = await preparePhoto(value);
+      const prepared = await prepareUpload(value);
       setFile(prepared.file);
       setCapturedAt(prepared.capturedAt);
+      const digest = await sha256Hex(prepared.file);
+      setSha256(digest);
+      if (digest) {
+        try {
+          const found = await checkDuplicates({ sha256: digest });
+          setHits(found.duplicates);
+          setRestrictedCount(found.restricted_count);
+        } catch {
+          setHits([]);
+        }
+      }
     } catch (error) {
       setFile(null);
       setFileError(error instanceof DocumentPhotoError ? error.message : FILE_MESSAGES_NO_XML.type);
@@ -120,35 +146,41 @@ export function useReceiptDraft(): ReceiptDraft {
     return Object.keys(next).length === 0;
   };
 
-  return { file, capturedAt, fileError, type, values, errors, preparing, setType, setValue, chooseFile, validate };
+  return { file, capturedAt, sha256, type, values, fileError, errors, preparing, hits, restrictedCount, ring, setType, setValue, chooseFile, validate };
+}
+
+export function receiptSignature(snapshot: ReceiptSnapshot, flags: string): string {
+  const identity = snapshot.sha256 ?? `${snapshot.file?.name}:${snapshot.file?.size}:${snapshot.file?.lastModified}`;
+  return JSON.stringify([identity, snapshot.type, snapshot.values, flags]);
 }
 
 export async function uploadReceipt(
   settlementId: string,
-  draft: Pick<ReceiptDraft, "file" | "capturedAt" | "type" | "values">,
+  snapshot: ReceiptSnapshot,
   idempotencyKey: string,
-  signal?: AbortSignal,
+  { signal, confirmDuplicate = false }: { signal?: AbortSignal; confirmDuplicate?: boolean } = {},
 ) {
-  if (!draft.file) throw new Error("no file");
+  if (!snapshot.file) throw new Error("no file");
   return createDocument(
     {
-      type: draft.type,
-      fields: toApiFields(draft.type, draft.values),
+      type: snapshot.type,
+      fields: toApiFields(snapshot.type, snapshot.values),
       links: [{ target: "settlement", id: settlementId }],
-      file: draft.file,
-      capturedAt: draft.capturedAt,
+      file: snapshot.file,
+      capturedAt: snapshot.capturedAt,
+      confirmDuplicate,
       idempotencyKey,
     },
     { signal },
   );
 }
 
-/** The optional "Comprovante" part of the Dar baixa dialog. Not drawn when the member may not attach. */
 export function ReceiptPart({ draft, disabled }: { draft: ReceiptDraft; disabled: boolean }) {
   const [open, setOpen] = useState(false);
   const [dataOpen, setDataOpen] = useState(false);
   const shown = open || draft.file !== null || draft.fileError !== null;
   const dataShown = dataOpen || Object.values(draft.errors).some(Boolean);
+  const busy = disabled || draft.preparing;
   return (
     <Collapsible open={shown} onOpenChange={setOpen} className="flex flex-col gap-1">
       <CollapsibleTrigger asChild>
@@ -167,11 +199,12 @@ export function ReceiptPart({ draft, disabled }: { draft: ReceiptDraft; disabled
               accept={ACCEPT_NO_XML}
               maxBytes={MAX_BYTES}
               messages={{ type: FILE_MESSAGES_NO_XML.type, tooLarge: FILE_MESSAGES.tooLarge, empty: FILE_MESSAGES.empty }}
-              disabled={disabled || draft.preparing}
+              disabled={busy}
             />
           )}
         </FieldBox>
         {draft.preparing ? <p role="status" className="text-sm">{RECEIPT_TEXTS.preparing}</p> : null}
+        <DuplicateNotice hits={draft.hits} restrictedCount={draft.restrictedCount} />
         <FieldBox label={RECEIPT_TEXTS.type}>
           {(props) => (
             <Select value={draft.type} onValueChange={(next) => draft.setType(next as DocumentType)} disabled={disabled}>
@@ -196,15 +229,7 @@ export function ReceiptPart({ draft, disabled }: { draft: ReceiptDraft; disabled
             </Button>
           </CollapsibleTrigger>
           <CollapsibleContent className="pt-2">
-            <DocumentFields
-              type={draft.type}
-              values={draft.values}
-              errors={draft.errors}
-              locked={new Set()}
-              derived={new Set()}
-              disabled={disabled}
-              onChange={draft.setValue}
-            />
+            <DocumentFields type={draft.type} values={draft.values} errors={draft.errors} locked={new Set()} derived={new Set()} disabled={disabled} onChange={draft.setValue} />
           </CollapsibleContent>
         </Collapsible>
       </CollapsibleContent>
@@ -214,44 +239,82 @@ export function ReceiptPart({ draft, disabled }: { draft: ReceiptDraft; disabled
 
 export type ReceiptFailure = {
   settlementId: string;
-  draft: Pick<ReceiptDraft, "file" | "capturedAt" | "type" | "values">;
-  idempotencyKey: string;
-  message: string | null;
+  titleId: string;
+  snapshot: ReceiptSnapshot;
+  ring: KeyRing;
+  failure: AttachFailure;
 };
 
-/** After the baixa was saved and the file failed: no second baixa can be made from here (AC-3, AC-38). */
+const STOPS: ReadonlySet<AttachFailure["kind"]> = new Set(["forbidden", "gone", "restricted_note", "conflicting_content", "verified_xml_available", "conflict"]);
+
+function canRetry(failure: AttachFailure): boolean {
+  if (STOPS.has(failure.kind)) return false;
+  if (failure.kind === "field") return failure.field !== "file";
+  return failure.kind !== "duplicate";
+}
+
 export function ReceiptRetryView({
   failure,
   onSuccess,
   onGiveUp,
+  onBusy,
 }: {
   failure: ReceiptFailure;
   onSuccess: () => void;
   onGiveUp: () => void;
+  onBusy: (busy: boolean) => void;
 }) {
   const queryClient = useQueryClient();
+  const link = useLinkDocument();
   const alert = useRef<HTMLDivElement>(null);
+  const controller = useRef<AbortController | null>(null);
   const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState(failure.message);
+  const [current, setCurrent] = useState<AttachFailure>(failure.failure);
+  const [values, setValues] = useState<FieldValueMap>(failure.snapshot.values);
+  const [errors, setErrors] = useState<FieldErrors>(() => fieldErrorOf(failure.failure));
 
   useEffect(() => {
     alert.current?.focus();
-  }, [message]);
+  }, [current]);
 
-  const retry = async () => {
+  useEffect(() => () => controller.current?.abort(), []);
+
+  const run = async (action: () => Promise<void>) => {
     if (pending) return;
     setPending(true);
+    onBusy(true);
     try {
-      await uploadReceipt(failure.settlementId, failure.draft, failure.idempotencyKey);
+      await action();
       await refreshAfterDocumentChange(queryClient);
-      notify.success(RECEIPT_TEXTS.done);
       onSuccess();
     } catch (error) {
-      setMessage(isApiError(error) ? errorMessage(error) : null);
+      const next = classifyAttachError(error);
+      if (next.kind === "key_reused") failure.ring.reset();
+      setErrors(fieldErrorOf(next));
+      setCurrent(next);
     } finally {
       setPending(false);
+      onBusy(false);
     }
   };
+
+  const send = (confirmDuplicate: boolean) =>
+    run(async () => {
+      const snapshot = { ...failure.snapshot, values };
+      const key = failure.ring.keyFor(receiptSignature(snapshot, String(confirmDuplicate)));
+      controller.current = new AbortController();
+      await uploadReceipt(failure.settlementId, snapshot, key, { signal: controller.current.signal, confirmDuplicate });
+      notify.success(RECEIPT_TEXTS.done);
+    });
+
+  const linkSame = (hit: DuplicateHit) =>
+    run(async () => {
+      await link.mutateAsync({ id: hit.document_id, links: [{ target: "settlement", id: failure.settlementId }] });
+      notify.success(RECEIPT_TEXTS.linked);
+    });
+
+  const editable = current.kind === "field" && current.field !== "file";
+  const retry = canRetry(current);
 
   return (
     <div className="flex flex-col gap-4">
@@ -259,18 +322,46 @@ export function ReceiptRetryView({
         <TriangleAlert aria-hidden="true" />
         <AlertDescription className="flex flex-col gap-1">
           <p className="font-medium">{RECEIPT_TEXTS.failedTitle}</p>
-          <p>{RECEIPT_TEXTS.failedBody}</p>
-          {message ? <p>{message}</p> : null}
+          <p>{retry || current.kind === "duplicate" ? RECEIPT_TEXTS.failedBody : RECEIPT_TEXTS.attachLater}</p>
+          {current.kind !== "duplicate" ? <p>{current.message}</p> : null}
         </AlertDescription>
       </Alert>
+      {current.kind === "duplicate" ? (
+        <DuplicateNotice
+          hits={mergeHits(current.hits)}
+          onLinkSame={(hit) => void linkSame(hit)}
+          onAttachAnyway={() => void send(true)}
+          disabled={pending}
+        />
+      ) : null}
+      {editable || specsOf(failure.snapshot.type).some((spec) => errors[spec.name]) ? (
+        <DocumentFields
+          type={failure.snapshot.type}
+          values={values}
+          errors={errors}
+          locked={new Set()}
+          derived={new Set()}
+          disabled={pending}
+          onChange={(name, value) => {
+            setValues((old) => ({ ...old, [name]: value }));
+            setErrors((old) => ({ ...old, [name]: "" }));
+          }}
+        />
+      ) : null}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button type="button" variant="outline" disabled={pending} onClick={onGiveUp} className="max-sm:h-11">
           {RECEIPT_TEXTS.close}
         </Button>
-        <PendingButton type="button" pending={pending} pendingLabel={RECEIPT_TEXTS.retrying} onClick={() => void retry()} className="max-sm:h-11">
-          {RECEIPT_TEXTS.retry}
-        </PendingButton>
+        {retry ? (
+          <PendingButton type="button" pending={pending} pendingLabel={RECEIPT_TEXTS.retrying} onClick={() => void send(false)} className="max-sm:h-11">
+            {RECEIPT_TEXTS.retry}
+          </PendingButton>
+        ) : null}
       </div>
     </div>
   );
+}
+
+function fieldErrorOf(failure: AttachFailure): FieldErrors {
+  return failure.kind === "field" && failure.field !== "file" ? { [failure.field]: failure.message } : {};
 }

@@ -23,6 +23,7 @@ import {
   SETTLEMENT_GROUP_ORDER,
   TYPE_LABELS,
 } from "../lib/labels";
+import { invoicePath } from "../lib/paths";
 import { matchesName } from "../lib/normalize";
 import { AttachDocumentDialog } from "./attach-document-dialog";
 import { DocumentIndicatorLines } from "./document-indicators";
@@ -64,11 +65,7 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
   const missingCount = missingReceiptCount(title.settlements);
 
   if (restricted) {
-    return (
-      <div className="flex flex-col gap-3" data-testid="documents-restricted">
-        <DocumentIndicatorLines info={info} missingCount={missingCount} hasOwnInvoice={false} />
-      </div>
-    );
+    return <DocumentIndicatorLines info={info} missingCount={missingCount} hasOwnInvoice={false} ready={false} />;
   }
 
   const data = query.data;
@@ -79,7 +76,7 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
     ...own.map((document) => ({ document, settlementId: null as string | null })),
     ...(data?.settlements ?? []).flatMap((settlement) => settlement.documents.map((document) => ({ document, settlementId: settlement.settlement_id }))),
   ];
-  const shown = entries.filter((entry) => matchesName(search, [entry.document.original_name, entry.document.file_name]));
+  const shown = entries.filter((entry) => matchesName(search, [entry.document.original_name, entry.document.file_name, entry.document.description]));
   const accountEntries = shown.filter((entry) => entry.settlementId === null);
   const settlementEntries = shown.filter((entry) => entry.settlementId !== null);
   const reversedOf = (id: string | null) => data?.settlements.find((settlement) => settlement.settlement_id === id)?.reversed ?? false;
@@ -88,6 +85,18 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
     const fromDocs = data?.settlements.find((settlement) => settlement.settlement_id === id)?.settled_on;
     const value = date ?? fromDocs;
     return value ? formatCalendarDate(value) : "";
+  };
+
+  const parcelaOf = (id: string) => {
+    const number = (title.settlements as { id: string; installment_number?: number }[]).find((each) => each.id === id)?.installment_number;
+    return number ? `, parcela ${number}` : "";
+  };
+
+  const focusNeighbor = (documentId: string) => {
+    const at = shown.findIndex((entry) => entry.document.id === documentId);
+    const next = shown[at + 1] ?? shown[at - 1];
+    if (next && next.document.id !== documentId) focusDocumentView(next.document.id);
+    else heading.current?.focus();
   };
 
   const contextOf = (entry: { document: FinanceDocument; settlementId: string | null }): DocumentContext => {
@@ -105,7 +114,7 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
       canChange: settlementId ? isOwner || canSettle : isOwner || canSettle || canUpdate,
       isOwner,
       reversed: reversedOf(settlementId),
-      settlementLabel: settlementId ? `Baixa de ${date}` : null,
+      settlementLabel: settlementId ? `Baixa de ${date}${parcelaOf(settlementId)}` : null,
     };
   };
 
@@ -120,7 +129,7 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
             context={contextOf(entry)}
             onChanged={(next) => {
               if (next) focusDocumentView(next.id);
-              else heading.current?.focus();
+              else focusNeighbor(entry.document.id);
             }}
           />
         ))}
@@ -149,7 +158,7 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
         ) : null}
       </div>
       {full && canAttachTitle ? <p className="text-sm text-muted-foreground">{DOCUMENT_TEXTS.limit}</p> : null}
-      <DocumentIndicatorLines info={info} missingCount={missingCount} hasOwnInvoice={own.some((document) => document.type === "nota_fiscal")} />
+      <DocumentIndicatorLines info={info} missingCount={missingCount} hasOwnInvoice={own.some((document) => document.type === "nota_fiscal")} ready={query.isSuccess} />
       {query.isPending ? (
         <div className="flex flex-col gap-2" role="status" aria-label="Carregando os documentos">
           <Skeleton className="h-18 w-3/5" />
@@ -186,9 +195,9 @@ export function DocumentsSection({ title: source }: { title: SectionTitle }) {
               <Link href={contractPath(settlement.offset.contract_id)} className="font-medium underline">
                 {settlement.offset.contract_number ? `Contrato ${settlement.offset.contract_number}` : "Ver contrato"}
               </Link>
-              {settlement.offset.fiscal_notes.map((note) => (
-                <Link key={note.invoice_id} href={`/fiscal/notas/${note.invoice_id}`} className="font-medium underline">
-                  Ver nota fiscal
+              {settlement.offset.fiscal_notes.map((note, index, notes) => (
+                <Link key={note.invoice_id} href={invoicePath(note.invoice_id)} className="font-medium underline">
+                  {notes.length === 1 ? "Ver nota fiscal" : `Ver nota fiscal ${index + 1} de ${notes.length}`}
                 </Link>
               ))}
             </>
