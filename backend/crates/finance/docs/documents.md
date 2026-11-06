@@ -36,7 +36,7 @@ Set-shaped views, never stored: `titles_missing_receipt`, `titles_missing_invoic
 ## Payroll (Decision 9)
 
 - A payroll title: `origin = 'employee_payment'` or its category `is_payroll` (owner-only toggle on `PATCH /categories/{id}`, expense categories only).
-- A document is **restricted** when `restricted_sticky` is set (a purged payroll title) or any link row it ever had (unlinked, reversed and removed included) targets a payroll title or one of its settlements; only the category toggle declassifies.
+- A document is **restricted** when `restricted_sticky` is set (a purged payroll title) or any link row it ever had (unlinked, reversed and removed included) targets a payroll title or one of its settlements; only the category toggle declassifies, and it does not reach `restricted_sticky`: that flag is never cleared (fails closed; the document goes at the end of its retention).
 - Without the Folha permission (`payroll:read`, the owner always has it) a caller never sees a restricted document: not in lists, gets, files, duplicates; `documents_count` and the settlements' blocks are `null` and `documents_restricted` is true; the indicators stay. A nota fiscal whose key is held by a restricted document answers 409 `restricted_note`.
 
 ## Permissions (Decision 8)
@@ -48,6 +48,7 @@ Set-shaped views, never stored: `titles_missing_receipt`, `titles_missing_invoic
 | Attach to an account | owner, `settlement:create` or `title:update` |
 | Attach to a settlement | owner or `settlement:create` |
 | Link, unlink, edit fields, replace | owner or `settlement:create` (and attach permission on each new target) |
+| Implicit link on upload, the same content as the holder (same content digest or same bytes) | the attach permission of each target (Erratum 1, AC-60) |
 | Prior versions | owner only |
 | Payroll accounts | every row above also needs `payroll:read` |
 
@@ -71,9 +72,9 @@ The file's standardized name is `<tipo>-<ref>-<n>.<ext>` (`ref`: the note number
 
 Checked before the body: permissions, targets alive, a settlement not reversed (`settlement_reversed`), the limit of 10 visible links (`attachment_limit`). The file streams to the bucket counting its size and SHA-256 (an XML is read whole and parsed first, a photo gets a preview); then, in one transaction, the targets' titles are locked in ascending id order, the idempotency row is inserted first, the targets and the limit are checked again, and the document, version, satellite, links and audit records are saved. Stored objects of a request that is not saved are deleted (the `Unsaved` guard).
 
-- Same bytes on every target: 200 with the existing document. Same bytes elsewhere or the same transaction id: 409 `possible_duplicate` (resend with `confirm_duplicate=true`). Same access key: the existing nota fiscal is linked (Decision 6, Amendment 5 M8: known and different content digests answer 409 `conflicting_content`; an unverified note and a verified XML with a content digest answer 409 `verified_xml_available`, `upgrade_existing=true` replaces it).
+- Same bytes on every target: 200 with the existing document. Same bytes elsewhere or the same transaction id: 409 `possible_duplicate` (resend with `confirm_duplicate=true`). Same access key: the existing nota fiscal is linked (Decision 6, Amendment 5 M8: known and different content digests answer 409 `conflicting_content`; an unverified note and a verified XML with a content digest answer 409 `verified_xml_available`, `upgrade_existing=true` replaces it). Who may link (Erratum 1, AC-60): the same content needs only the attach permission; otherwise the link permission, and without it the answer is 409 `note_already_attached`, or `conflicting_content` without the offer, nothing kept. A note held only by fiscal has nothing to link: a different digest is always `conflicting_content` and `link_existing` is ignored.
 - An NF-e XML goes through the one shared reader (`shared_kernel::nfe::read_verified`, adapter `documents::nfe::KernelNfeReader` with the `TrustAnchors` `app` hands to `documents_router`); anything but a verified chain answers 422 `signature_not_verified`, whose message is the verdict's text (invoice-import AC-35, `documents::nfe::signature_text`), unless `confirm_unverified_signature=true`, and is kept with its verdict. The verdict stored is the kernel's (`valid`, `valid_legacy_chain` — both verified — `valid_unchained`, `invalid`, `absent`); the verification runs in `spawn_blocking`. Two notes have the same content only by the kernel's `nfe::same_content` (both `ContentDigest`s known and equal, algorithm included); the column keeps its stored form, `sha1:<base64>` or `sha256:<base64>`.
-- A JPEG with any APP1 (EXIF or XMP) or APP13 segment, a PNG with `eXIf` or a text chunk holding XMP or a raw EXIF/IPTC profile, or a photo whose segments cannot be walked, answers 422 `photo_has_metadata` (the device strips EXIF; this catches a bypass). `captured_at` is untrusted: kept only for a photo, between 2000-01-01 and now, and never used for retention.
+- A JPEG with any APP1 (EXIF or XMP) or APP13 segment, a PNG with `eXIf` or a text chunk holding XMP or a raw EXIF/IPTC profile, or a photo whose segments cannot be walked, answers 422 `photo_has_metadata` (the device strips EXIF; this catches a bypass, it is no metadata guarantee: trailing bytes, JPEG COM/APP2 and PNG `iCCP` are not inspected). `captured_at` is untrusted: kept only for a photo, between 2000-01-01 and now, and never used for retention.
 
 ## Retention and purge
 
@@ -108,7 +109,8 @@ Checked before the body: permissions, targets alive, a settlement not reversed (
 | `photo_has_metadata` | 422 | a photo still carrying EXIF |
 | `possible_duplicate` | 409 | same bytes elsewhere or same transaction id |
 | `conflicting_content`, `verified_xml_available` | 409 | the same access key with another content, or a verified XML for an unverified note |
-| `restricted_note` | 409 | the key is held by a Folha-restricted document |
+| `note_already_attached` | 409 | the key is held, no proof of the same content and no link right; nothing kept (AC-60) |
+| `restricted_note` | 409 | the key is held by a Folha-restricted document (comes first, AC-59) |
 | `access_key_in_use` | 409 | a typed key already held by another note |
 | `conflict` | 409 | a concurrent change (`version`) |
 

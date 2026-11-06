@@ -1295,9 +1295,16 @@ impl DocumentRepository for PgDocumentRepository {
         company_id: Uuid,
         access_key: &str,
     ) -> Result<Option<KeyHolder>, RepositoryError> {
-        let row: Option<(Uuid, Option<String>, Option<String>, Option<String>, bool)> =
-            sqlx::query_as(
-                "SELECT i.document_id, i.signature, i.content_digest,
+        #[allow(clippy::type_complexity)]
+        let row: Option<(
+            Uuid,
+            Option<String>,
+            Option<String>,
+            String,
+            Option<String>,
+            bool,
+        )> = sqlx::query_as(
+            "SELECT i.document_id, i.signature, i.content_digest, v.sha256,
                         CASE WHEN v.media = 'xml' THEN v.sha256 END,
                         EXISTS (SELECT 1 FROM finance.restricted_documents r
                                 WHERE r.company_id = i.company_id AND r.document_id = i.document_id)
@@ -1306,13 +1313,13 @@ impl DocumentRepository for PgDocumentRepository {
                  JOIN finance.document_versions v
                    ON v.document_id = i.document_id AND v.superseded_at IS NULL
                  WHERE i.company_id = $1 AND i.access_key = $2",
-            )
-            .bind(company_id)
-            .bind(access_key)
-            .fetch_optional(&self.pool)
-            .await?;
+        )
+        .bind(company_id)
+        .bind(access_key)
+        .fetch_optional(&self.pool)
+        .await?;
         row.map(
-            |(document_id, signature, content_digest, xml_sha256, restricted)| {
+            |(document_id, signature, content_digest, sha256, xml_sha256, restricted)| {
                 Ok(KeyHolder {
                     document_id,
                     restricted,
@@ -1324,6 +1331,7 @@ impl DocumentRepository for PgDocumentRepository {
                         })
                         .transpose()?,
                     content_digest: content_digest.as_deref().and_then(ContentDigest::parse),
+                    sha256,
                     xml_sha256,
                 })
             },
@@ -2087,8 +2095,21 @@ pub async fn delete_title_links(
     title_id: Uuid,
     audited: &[Uuid],
 ) -> Result<(), RepositoryError> {
-    // DBA L-4: lock the title first, then refuse when a link was added after the use case
-    // audited the ones it purges.
+    // The lock order of `link`: the documents (ascending id), then the title (recheck L-C).
+    sqlx::query(
+        "SELECT d.id FROM finance.documents d
+         WHERE d.company_id = $1 AND d.id IN (
+           SELECT l.document_id FROM finance.document_links l
+           WHERE l.company_id = $1 AND (l.title_id = $2 OR l.settlement_id IN (
+             SELECT id FROM finance.settlements WHERE company_id = $1 AND title_id = $2)))
+         ORDER BY d.id FOR UPDATE",
+    )
+    .bind(company_id)
+    .bind(title_id)
+    .execute(&mut *conn)
+    .await?;
+    // DBA L-4: lock the title, then refuse when a link was added after the use case audited the
+    // ones it purges.
     sqlx::query("SELECT id FROM finance.titles WHERE company_id = $1 AND id = $2 FOR UPDATE")
         .bind(company_id)
         .bind(title_id)

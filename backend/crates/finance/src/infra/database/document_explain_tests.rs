@@ -234,6 +234,29 @@ async fn the_documents_filters_use_the_partial_indexes_under_a_generic_plan(pool
             ));
         }
     }
+    // Recheck L-B: the sticky branch of a company-wide set does not read every company's rows.
+    let mut conn = pool.acquire().await.unwrap();
+    sqlx::raw_sql(
+        "SET plan_cache_mode = force_generic_plan;
+         PREPARE restricted_set (uuid) AS
+           SELECT document_id FROM finance.restricted_documents WHERE company_id = $1",
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    let lines: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN (COSTS OFF) EXECUTE restricted_set('{company_a}')"
+    )))
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("documents_restricted_sticky_idx")),
+        "{}",
+        lines.join("\n")
+    );
     eprintln!(
         "M4 generic-plan timings (company A of 2 large + {SMALL_COMPANIES} small, {TITLES} titles, {} settlements, {DOCUMENTS} documents each):\n{}",
         TITLES * 2,

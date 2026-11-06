@@ -751,7 +751,7 @@ fn head_error(error: HeadError) -> Response {
     }
 }
 
-fn outcome_response(outcome: CreateOutcome) -> Response {
+pub(super) fn outcome_response(outcome: CreateOutcome) -> Response {
     match outcome {
         CreateOutcome::Saved {
             answer,
@@ -784,13 +784,10 @@ fn outcome_response(outcome: CreateOutcome) -> Response {
             }),
         )
             .into_response(),
-        CreateOutcome::ConflictingContent { existing } => (
+        CreateOutcome::ConflictingContent { existing, message } => (
             StatusCode::CONFLICT,
             Json(ExistingDocumentBody {
-                error: error_detail(
-                    "conflicting_content",
-                    "O conteúdo deste XML é diferente da nota já cadastrada com esta chave.",
-                ),
+                error: error_detail("conflicting_content", message),
                 existing_document: existing
                     .map(|(id, file_name)| ExistingDocumentData { id, file_name }),
             }),
@@ -832,7 +829,7 @@ fn outcome_response(outcome: CreateOutcome) -> Response {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "May not attach to a target: `settlement:create`, or `title:update` for an account; the Folha permission for a payroll account (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A target doesn't exist in the company or was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "`possible_duplicate` (with `duplicates` and `restricted_count`; resend with `confirm_duplicate=true`), `conflicting_content` or `verified_xml_available` (with `existing_document`; resend with `link_existing=true` or `upgrade_existing=true`), `restricted_note`, or `conflict`", body = PossibleDuplicateBody),
+        (status = 409, description = "`possible_duplicate` (with `duplicates` and `restricted_count`; resend with `confirm_duplicate=true`), `conflicting_content` (with `existing_document` when the caller may link it: resend with `link_existing=true`; the message follows the caller's link right), `verified_xml_available` (with `existing_document`; resend with `upgrade_existing=true`), `note_already_attached` (the key is held, no proof of the same content and no link right; nothing kept), `restricted_note`, or `conflict`", body = PossibleDuplicateBody),
         (status = 422, description = "`invalid` (the file's type, size or content, a field, `links`), `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The file storage failed (`gateway`)", body = ErrorBody),

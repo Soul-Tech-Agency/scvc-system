@@ -11,8 +11,10 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use super::document::outcome_response;
 use super::documents_router;
 use crate::application::usecases::contract_attachment::preview::tests::photo;
+use crate::application::usecases::document::create::CreateOutcome;
 use crate::application::usecases::document::read::{Bytes as Which, DocumentFileUseCase};
 use crate::application::usecases::document::replace::{ReplaceDocumentUseCase, ReplaceForm};
 use crate::enterprise::entities::document::LinkTarget;
@@ -239,6 +241,30 @@ async fn a_possible_duplicate_answers_409_with_the_matches(pool: PgPool) {
     assert_eq!(body["error"]["code"], "possible_duplicate");
     assert_eq!(body["duplicates"][0]["reason"], "same_file");
     assert_eq!(body["restricted_count"], 0);
+}
+
+#[tokio::test]
+async fn a_conflicting_xml_answers_409_with_the_message_of_the_callers_right() {
+    let existing = Uuid::now_v7();
+    let (status, offered) = json(outcome_response(CreateOutcome::ConflictingContent {
+        existing: Some((existing, "nota-1.xml".to_string())),
+        message: "com o direito",
+    }))
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(offered["error"]["code"], "conflicting_content");
+    assert_eq!(offered["error"]["message"], "com o direito");
+    assert_eq!(offered["existing_document"]["id"], existing.to_string());
+
+    let (status, refused) = json(outcome_response(CreateOutcome::ConflictingContent {
+        existing: None,
+        message: "sem o direito",
+    }))
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refused["error"]["code"], "conflicting_content");
+    assert_eq!(refused["error"]["message"], "sem o direito");
+    assert!(refused["existing_document"].is_null());
 }
 
 fn assert_byte_headers(response: &Response, content_type: &str) {

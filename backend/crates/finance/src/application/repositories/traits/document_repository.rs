@@ -111,7 +111,9 @@ pub struct KeyHolder {
     pub restricted: bool,
     pub signature: Option<SignatureStatus>,
     pub content_digest: Option<ContentDigest>,
-    /// The current version's SHA-256 when its media is XML.
+    /// The current version's SHA-256: the same bytes are proof of possession (AC-60).
+    pub sha256: String,
+    /// The same, when its media is XML.
     pub xml_sha256: Option<String>,
 }
 

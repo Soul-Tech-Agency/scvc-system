@@ -65,7 +65,11 @@ pub enum CreateOutcome {
         restricted_count: usize,
     },
     ConflictingContent {
+        /// The holder a resend with `link_existing=true` can link; `None` when the note is only
+        /// fiscal's or the caller may not link it (AC-60).
         existing: Option<(Uuid, String)>,
+        /// One code, two texts chosen by the caller's link right (AC-60).
+        message: &'static str,
     },
     VerifiedXmlAvailable {
         existing: (Uuid, String),
@@ -74,6 +78,19 @@ pub enum CreateOutcome {
 
 pub struct CreateDocumentUseCase {
     documents: Documents,
+}
+
+const CONFLICTING_CONTENT: &str =
+    "O conteúdo deste XML é diferente da nota já cadastrada com esta chave.";
+/// AC-60: without the link right there is no offer to link.
+const CONFLICTING_CONTENT_NO_LINK: &str = "O conteúdo deste XML é diferente da nota já cadastrada com esta chave. Nada foi guardado. Se a nota é a mesma, peça ao dono da empresa ou a quem registra baixas para ligá-la a esta conta.";
+
+/// AC-60: the key is held, there is no proof of the same content and no link right.
+pub fn note_already_attached() -> UseCaseError {
+    conflict(
+        "note_already_attached",
+        "Esta nota já está anexada em outro registro. Nada foi guardado. Peça ao dono da empresa ou a quem registra baixas para ligá-la a esta conta.",
+    )
 }
 
 pub fn restricted_note() -> UseCaseError {
@@ -244,6 +261,7 @@ impl CreateDocumentUseCase {
         actor: &Actor,
         form: &CreateForm,
         satellite: &mut Satellite,
+        sha256: &str,
     ) -> Result<Result<KeyPath, CreateOutcome>, UseCaseError> {
         let Some(key) = satellite.access_key().map(|key| key.as_str().to_string()) else {
             return Ok(Ok(KeyPath::New));
@@ -271,29 +289,46 @@ impl CreateDocumentUseCase {
             restricted,
             signature,
             content_digest,
+            sha256: holder_sha256,
             ..
         }) = holder
         {
             if restricted && !visibility(actor).payroll {
                 return Err(restricted_note());
             }
+            // AC-60 (ADR 0016 Erratum 1): holding the identical file is the proof that lets the
+            // attach right link; every other link needs the link right (Decision 8).
+            let may_link = require_manage(actor).is_ok();
+            let same_bytes = holder_sha256 == sha256;
+            let proof = same_bytes || same_content(new_digest.as_ref(), content_digest.as_ref());
             // Different content only when both digests are known and not the same one.
-            if let (Some(new), Some(old)) = (&new_digest, &content_digest)
-                && !same_content(Some(new), Some(old))
-            {
-                if form.link_existing {
+            if !proof && let (Some(new), Some(old)) = (&new_digest, &content_digest) {
+                if form.link_existing && may_link {
                     return Ok(Ok(KeyPath::Link(document_id)));
                 }
                 self.conflict_detected(actor, &key, new, old, Some(document_id), None)
                     .await?;
+                if !may_link {
+                    return Ok(Err(CreateOutcome::ConflictingContent {
+                        existing: None,
+                        message: CONFLICTING_CONTENT_NO_LINK,
+                    }));
+                }
                 let name = self.holder_name(actor, document_id).await?;
                 return Ok(Err(CreateOutcome::ConflictingContent {
                     existing: Some((document_id, name)),
+                    message: CONFLICTING_CONTENT,
                 }));
             }
             let existing_verified = signature.is_some_and(|signature| signature.is_verified());
             // Upgrade only to a verified XML whose content digest the verifier recomputed.
-            if !existing_verified && new_verified && new_digest.is_some() && !form.link_existing {
+            // The offer goes only to who can accept it (a replace needs the link right too).
+            if !existing_verified
+                && new_verified
+                && new_digest.is_some()
+                && !form.link_existing
+                && (may_link || form.upgrade_existing)
+            {
                 let name = self.holder_name(actor, document_id).await?;
                 if !form.upgrade_existing {
                     return Ok(Err(CreateOutcome::VerifiedXmlAvailable {
@@ -305,16 +340,23 @@ impl CreateDocumentUseCase {
                 let view = seen_view(&self.documents, actor, document_id).await?;
                 return Ok(Ok(KeyPath::Upgrade(Box::new(view))));
             }
+            if !proof && !may_link {
+                return Err(note_already_attached());
+            }
             return Ok(Ok(KeyPath::Link(document_id)));
         }
         if let Some(fiscal) = fiscal {
             if let (Some(new), Some(old)) = (&new_digest, &fiscal.content_digest)
                 && !same_content(Some(new), Some(old))
-                && !form.link_existing
             {
+                // Erratum 1: only fiscal holds the key, so there is nothing to link and
+                // `link_existing` is ignored; the conflicting XML is never kept (M8).
                 self.conflict_detected(actor, &key, new, old, None, Some(fiscal.invoice_id))
                     .await?;
-                return Ok(Err(CreateOutcome::ConflictingContent { existing: None }));
+                return Ok(Err(CreateOutcome::ConflictingContent {
+                    existing: None,
+                    message: CONFLICTING_CONTENT,
+                }));
             }
             if let Some(fields) = satellite.invoice_mut() {
                 fields.fiscal_invoice_id = Some(fiscal.invoice_id);
@@ -516,7 +558,10 @@ impl CreateDocumentUseCase {
 
         for _ in 0..2 {
             if let Some(satellite) = satellite.as_mut() {
-                match self.key_path(actor, form, satellite).await? {
+                match self
+                    .key_path(actor, form, satellite, &stored.sha256)
+                    .await?
+                {
                     Err(outcome) => return Ok((outcome, false)),
                     Ok(KeyPath::Link(document_id)) => {
                         return Ok((self.link_existing(actor, permit, document_id).await?, false));

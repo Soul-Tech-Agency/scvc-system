@@ -54,6 +54,10 @@ CREATE TABLE finance.documents (
     CHECK ((description IS NULL) = (description_search IS NULL))
 );
 
+-- The sticky branch of restricted_documents, for a company-wide set (recheck L-B).
+CREATE INDEX documents_restricted_sticky_idx ON finance.documents (company_id, id)
+  WHERE restricted_sticky;
+
 CREATE INDEX documents_company_created_idx
   ON finance.documents (company_id, created_at DESC, id DESC);
 
@@ -181,8 +185,9 @@ CREATE TABLE finance.document_invoices (
   -- ADR 0018 Erratum 3: valid_legacy_chain (old Raiz v1 notes, opt-in) counts as verified.
   signature          TEXT CHECK (signature IN ('valid', 'valid_legacy_chain', 'valid_unchained', 'invalid', 'absent')),
   -- The stored form of the kernel's ContentDigest (S0b delta 5): the algorithm, then the
-  -- canonical base64 of a digest of that algorithm's length.
-  content_digest     TEXT CHECK (content_digest ~ '^(sha1:[A-Za-z0-9+/]{27}=|sha256:[A-Za-z0-9+/]{43}=)$'),
+  -- canonical base64 of a digest of that algorithm's length (the last character before the
+  -- padding carries two zero bits).
+  content_digest     TEXT CHECK (content_digest ~ '^(sha1:[A-Za-z0-9+/]{26}[AEIMQUYcgkosw048]=|sha256:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=)$'),
   CONSTRAINT document_invoices_document_fkey FOREIGN KEY (document_id, company_id, doc_type)
     REFERENCES finance.documents (id, company_id, doc_type),
   CONSTRAINT document_invoices_confirmed_check CHECK ((confirmed_by IS NULL) = (confirmed_at IS NULL)),

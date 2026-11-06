@@ -21,6 +21,7 @@ use crate::application::repositories::traits::document_repository::DocumentRepos
 use crate::application::repositories::traits::title_repository::{Presence, TitleFilter};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::contract_attachment::preview::tests::photo;
 use crate::application::usecases::document::create::{
     CreateDocumentUseCase, CreateForm, CreateOutcome,
 };
@@ -1738,10 +1739,14 @@ async fn a_different_content_digest_for_the_same_key_is_flagged_as_conflicting_c
         .await
         .unwrap();
 
-    let CreateOutcome::ConflictingContent { existing } = conflict else {
+    let CreateOutcome::ConflictingContent { existing, message } = conflict else {
         panic!("expected conflicting_content");
     };
     assert_eq!(existing.unwrap().0, original.view.document.id());
+    assert_eq!(
+        message,
+        "O conteúdo deste XML é diferente da nota já cadastrada com esta chave."
+    );
     assert_eq!(docs.audits("finance.document.conflict_detected").await, 1);
     assert_eq!(docs.kit.storage.keys().len(), 1);
     let (linked, _, linked_existing) = saved(
@@ -2854,6 +2859,16 @@ async fn the_database_refuses_a_content_digest_the_kernel_did_not_compute(pool: 
     .await;
 
     assert!(refused.is_err());
+    let not_canonical = format!("sha256:{}B=", "A".repeat(42));
+    let refused = sqlx::query(
+        "UPDATE finance.document_invoices SET content_digest = $2 WHERE document_id = $1",
+    )
+    .bind(kept.view.document.id())
+    .bind(&not_canonical)
+    .execute(&pool)
+    .await;
+    assert!(refused.is_err(), "the last character's padding bits");
+    assert!(ContentDigest::parse(&not_canonical).is_none());
 }
 
 #[sqlx::test(migrations = false)]
@@ -3093,4 +3108,387 @@ async fn a_version_cannot_be_superseded_by_a_version_of_another_document(pool: P
             .await;
 
     assert!(refused.is_err());
+}
+
+fn attach_only(docs: &Docs) -> Actor {
+    docs.kit.member(&["title:read", "title:update"])
+}
+
+const NOTE_ALREADY_ATTACHED: &str = "Esta nota já está anexada em outro registro. Nada foi guardado. Peça ao dono da empresa ou a quem registra baixas para ligá-la a esta conta.";
+
+async fn live_links(pool: &PgPool, document_id: Uuid) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM finance.document_links WHERE document_id = $1 AND unlinked_at IS NULL",
+    )
+    .bind(document_id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+fn assert_note_already_attached(result: Result<CreateOutcome, UseCaseError>) {
+    match result {
+        Err(UseCaseError::Conflict { code, message }) => {
+            assert_eq!(code, "note_already_attached");
+            assert_eq!(message, NOTE_ALREADY_ATTACHED);
+        }
+        Err(other) => panic!("unexpected error {other:?}"),
+        Ok(_) => panic!("expected note_already_attached"),
+    }
+}
+
+async fn typed_note(docs: &Docs, title: &Title, marker: &str) -> DocumentAnswer {
+    docs.attach(
+        CreateForm {
+            fields: fields(&[("access_key", NF_KEY)]),
+            ..form(DocType::NotaFiscal, &[LinkTarget::Title(title.id())])
+        },
+        pdf(marker),
+    )
+    .await
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_typed_key_needs_the_link_right_to_link_the_note_that_holds_it(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let first = docs.title().await;
+    let second = docs.title().await;
+    let held = typed_note(&docs, &first, "held").await;
+    let id = held.view.document.id();
+    let typed = |marker: &str| {
+        (
+            CreateForm {
+                fields: fields(&[("access_key", NF_KEY)]),
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(second.id())])
+            },
+            pdf(marker),
+        )
+    };
+    let objects = docs.kit.storage.keys().len();
+
+    let (typed_form, bytes) = typed("danfe");
+    assert_note_already_attached(docs.create(&attach_only(&docs), typed_form, bytes).await);
+
+    assert_eq!(live_links(&pool, id).await, 1);
+    assert_eq!(docs.kit.storage.keys().len(), objects, "nothing kept");
+
+    let (typed_form, bytes) = typed("danfe");
+    let (linked, created, linked_existing) =
+        saved(docs.create(&docs.clerk(), typed_form, bytes).await.unwrap());
+    assert!(!created);
+    assert!(linked_existing, "with the link right nothing changes");
+    assert_eq!(linked.view.document.id(), id);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_danfe_photo_needs_the_link_right_to_link_the_note_that_holds_it(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let first = docs.title().await;
+    let second = docs.title().await;
+    let held = typed_note(&docs, &first, "held").await;
+    let objects = docs.kit.storage.keys().len();
+
+    let refused = docs
+        .create(
+            &attach_only(&docs),
+            CreateForm {
+                fields: fields(&[("access_key", NF_KEY)]),
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(second.id())])
+            },
+            photo(8, 8, image::ImageFormat::Jpeg),
+        )
+        .await;
+
+    assert_note_already_attached(refused);
+    assert_eq!(live_links(&pool, held.view.document.id()).await, 1);
+    assert_eq!(docs.kit.storage.keys().len(), objects, "nothing kept");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_link_existing_override_needs_the_link_right(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let first = docs.title().await;
+    let second = docs.title().await;
+    docs.nfe.set(Check::Verified, "digest-one");
+    let held = docs
+        .attach(
+            form(DocType::NotaFiscal, &[LinkTarget::Title(first.id())]),
+            xml("one"),
+        )
+        .await;
+    let objects = docs.kit.storage.keys().len();
+    docs.nfe.set(Check::Verified, "digest-two");
+
+    for link_existing in [false, true] {
+        let answer = docs
+            .create(
+                &attach_only(&docs),
+                CreateForm {
+                    link_existing,
+                    ..form(DocType::NotaFiscal, &[LinkTarget::Title(second.id())])
+                },
+                xml("two"),
+            )
+            .await
+            .unwrap();
+
+        let CreateOutcome::ConflictingContent { existing, message } = answer else {
+            panic!("expected conflicting_content");
+        };
+        assert!(existing.is_none(), "names no document, offers no link");
+        assert_eq!(
+            message,
+            "O conteúdo deste XML é diferente da nota já cadastrada com esta chave. Nada foi guardado. Se a nota é a mesma, peça ao dono da empresa ou a quem registra baixas para ligá-la a esta conta."
+        );
+    }
+
+    assert_eq!(live_links(&pool, held.view.document.id()).await, 1);
+    assert_eq!(docs.kit.storage.keys().len(), objects, "nothing kept");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_same_content_links_on_the_attach_right_alone(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let first = docs.title().await;
+    let second = docs.title().await;
+    let third = docs.title().await;
+    docs.nfe.set(Check::Verified, "digest");
+    let held = docs
+        .attach(
+            form(DocType::NotaFiscal, &[LinkTarget::Title(first.id())]),
+            xml("signed"),
+        )
+        .await;
+
+    // The same signed digest in other bytes (a re-serialized XML).
+    let (by_digest, _, linked_existing) = saved(
+        docs.create(
+            &attach_only(&docs),
+            form(DocType::NotaFiscal, &[LinkTarget::Title(second.id())]),
+            xml("signed-again"),
+        )
+        .await
+        .unwrap(),
+    );
+    assert!(linked_existing);
+    assert_eq!(by_digest.view.document.id(), held.view.document.id());
+
+    // The same bytes.
+    let (by_bytes, _, linked_existing) = saved(
+        docs.create(
+            &attach_only(&docs),
+            form(DocType::NotaFiscal, &[LinkTarget::Title(third.id())]),
+            xml("signed"),
+        )
+        .await
+        .unwrap(),
+    );
+    assert!(linked_existing);
+    assert_eq!(by_bytes.view.document.id(), held.view.document.id());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_same_bytes_of_a_typed_note_link_on_the_attach_right_alone(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let first = docs.title().await;
+    let second = docs.title().await;
+    let held = typed_note(&docs, &first, "same-pdf").await;
+
+    let (linked, _, linked_existing) = saved(
+        docs.create(
+            &attach_only(&docs),
+            CreateForm {
+                fields: fields(&[("access_key", NF_KEY)]),
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(second.id())])
+            },
+            pdf("same-pdf"),
+        )
+        .await
+        .unwrap(),
+    );
+
+    assert!(linked_existing);
+    assert_eq!(linked.view.document.id(), held.view.document.id());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_restricted_key_answers_restricted_note_before_the_link_right(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let payroll = docs.payroll_title().await;
+    let normal = docs.title().await;
+    typed_note(&docs, &payroll, "payroll-note").await;
+
+    let refused = docs
+        .create(
+            &attach_only(&docs),
+            CreateForm {
+                fields: fields(&[("access_key", NF_KEY)]),
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(normal.id())])
+            },
+            pdf("danfe"),
+        )
+        .await;
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::Conflict {
+            code: "restricted_note",
+            ..
+        })
+    ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_verified_xml_for_a_typed_note_is_no_proof_and_no_offer_without_the_link_right(
+    pool: PgPool,
+) {
+    let docs = Docs::new(&pool).await;
+    let first = docs.title().await;
+    let second = docs.title().await;
+    typed_note(&docs, &first, "typed").await;
+    docs.nfe.set(Check::Verified, "digest");
+
+    let refused = docs
+        .create(
+            &attach_only(&docs),
+            form(DocType::NotaFiscal, &[LinkTarget::Title(second.id())]),
+            xml("verified"),
+        )
+        .await;
+
+    assert_note_already_attached(refused);
+}
+
+#[sqlx::test(migrations = false)]
+async fn link_existing_on_a_fiscal_only_conflict_keeps_nothing(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    docs.fiscal.insert(
+        docs.company_id(),
+        NF_KEY,
+        FiscalNoteRef {
+            invoice_id: Uuid::now_v7(),
+            direction: "received".to_string(),
+            active: true,
+            content_digest: Some(content_digest("digest-fiscal")),
+        },
+    );
+    docs.nfe.set(Check::Verified, "digest-other");
+
+    for actor in [docs.owner(), attach_only(&docs)] {
+        for link_existing in [false, true] {
+            let answer = docs
+                .create(
+                    &actor,
+                    CreateForm {
+                        link_existing,
+                        ..form(DocType::NotaFiscal, &[LinkTarget::Title(title.id())])
+                    },
+                    xml("conflicting"),
+                )
+                .await
+                .unwrap();
+            let CreateOutcome::ConflictingContent { existing, message } = answer else {
+                panic!("expected conflicting_content");
+            };
+            assert!(existing.is_none());
+            assert_eq!(
+                message,
+                "O conteúdo deste XML é diferente da nota já cadastrada com esta chave."
+            );
+        }
+    }
+
+    assert!(docs.kit.storage.keys().is_empty(), "nothing kept");
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.document_invoices")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(kept, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_fiscal_only_key_keeps_the_attach_right(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let invoice_id = Uuid::now_v7();
+    docs.fiscal.insert(
+        docs.company_id(),
+        NF_KEY,
+        FiscalNoteRef {
+            invoice_id,
+            direction: "received".to_string(),
+            active: true,
+            content_digest: Some(content_digest("digest-fiscal")),
+        },
+    );
+
+    let (answer, created, _) = saved(
+        docs.create(
+            &attach_only(&docs),
+            CreateForm {
+                fields: fields(&[("access_key", NF_KEY)]),
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(title.id())])
+            },
+            pdf("danfe"),
+        )
+        .await
+        .unwrap(),
+    );
+
+    assert!(created);
+    let invoice = answer.view.satellite.as_ref().unwrap().invoice().unwrap();
+    assert_eq!(invoice.fiscal_invoice_id, Some(invoice_id));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_hard_title_purge_locks_the_documents_before_the_title(pool: PgPool) {
+    let docs = Arc::new(Docs::new(&pool).await);
+    let title = docs.title().await;
+    let attached = docs
+        .attach(
+            form(DocType::Pedido, &[LinkTarget::Title(title.id())]),
+            pdf("locked"),
+        )
+        .await;
+    let mut linker = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM finance.documents WHERE id = $1 FOR UPDATE")
+        .bind(attached.view.document.id())
+        .execute(&mut *linker)
+        .await
+        .unwrap();
+
+    let purge = {
+        let docs = docs.clone();
+        let title = title.clone();
+        tokio::spawn(async move { purge_manual_title(&docs, &title).await })
+    };
+    let mut waiting = false;
+    for _ in 0..200 {
+        waiting = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if waiting {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(waiting, "the purge waits on the document");
+
+    // While it waits for the document it holds no title lock, so `link` cannot deadlock with it.
+    let mut other = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM finance.titles WHERE id = $1 FOR UPDATE NOWAIT")
+        .bind(title.id())
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    other.rollback().await.unwrap();
+
+    linker.commit().await.unwrap();
+    purge.await.unwrap();
+    assert_eq!(live_links(&pool, attached.view.document.id()).await, 0);
 }
