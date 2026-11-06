@@ -117,7 +117,7 @@ Q-1..Q-9 were **answered by the user on 2026-11-05** and are in AC-23 to AC-33 b
   - An XML with the same content: "O XML enviado tem o mesmo conteúdo do que a nota já tinha."
   - A PDF not used, since the note has one: "O PDF enviado não foi usado: a nota continua com o PDF que já tinha."
   - Typed fields not used: on a note without XML, "Os dados digitados não foram usados. Para mudá-los, use Editar."; on a note with XML, "Os dados digitados não foram usados: os dados desta nota vêm do XML."
-  - No link chosen in the form: "Ela voltou sem o vínculo anterior."
+  - No link chosen in the form: "Ela voltou sem vínculo." (true whether or not the note ever had one)
   - A different XML, which restores nothing: "Conteúdo diferente da nota removida com esta chave. A nota não foi restaurada."
   - A signature that does not verify: the text of AC-35, the confirmation of AC-29, and the help "Só anexe se você conhece quem enviou o arquivo."
 - **AC-39 (access key wording).** [PO wording, 2026-11-06] The key has 44 characters and may hold letters (ADR 0018 Amendment 2 M9). Texts: "A chave de acesso tem 44 caracteres." and "Chave de acesso inválida. Confira os caracteres." (the same as the attachments design). "44 números" is no longer used.
