@@ -51,8 +51,10 @@ krilla = { version = "0.8", default-features = false, features = ["simple-text"]
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1-rustls-tls"] }
 pbkdf2 = "0.12"
 pkcs12 = { version = "0.1", features = ["kdf"] }
+rand_core = "0.6"
 rc2 = "0.9"
 rmcp = { version = "3.7", default-features = false, features = ["server", "transport-streamable-http-server"] }
+rsa = "0.9"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 roxmltree = "0.21"
 rust_decimal = "1"
@@ -88,3 +90,11 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
+
+# RSA key generation and verification in debug builds (the NF-e signature tests generate a test
+# PKI at run time) are about 50 times slower unoptimized.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+
+[profile.dev.package.rsa]
+opt-level = 3

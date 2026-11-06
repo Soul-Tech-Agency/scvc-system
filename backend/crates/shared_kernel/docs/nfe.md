@@ -7,7 +7,6 @@ The one NF-e/CT-e XML reader of the project (ADR 0016 Decision 6, ADR 0018 Decis
 ```rust
 pub const MAX_XML_BYTES: usize = 1024 * 1024;
 pub const MAX_DUPLICATAS: usize = 120;
-pub const SIGNATURE_UNAVAILABLE: &str = "signature_verification_unavailable";
 
 pub struct AccessKey;                     // new(&str) (a paste: cleaned), parse_strict(&str) (as written), as_str, parts() -> KeyParts, model() -> u8
 pub fn check_digit(characters: &[u8]) -> u8;
@@ -27,11 +26,11 @@ pub struct NfeData { kind, model, environment, direction, access_key, number, se
 pub fn read(bytes: &[u8]) -> Result<NfeData, DomainError>;
 pub fn read_verified(bytes: &[u8], anchors: &TrustAnchors) -> Result<(NfeData, SignatureVerdict), DomainError>;
 pub fn cents(value: &str) -> Option<i64>;
-pub enum SignatureVerdict { Valid { signer: Document, chain_checked: bool }, Invalid(SignatureProblem), Absent }
-                                          // is_valid() only with chain_checked; code(); stored(): valid | valid_unchained | invalid | absent
+pub enum SignatureVerdict { Valid { signer: Document, chain_checked: bool, legacy_sha1_chain: bool }, Invalid(SignatureProblem), Absent }
+                                          // is_valid() only with chain_checked; code(); stored(): valid | valid_legacy_chain | valid_unchained | invalid | absent
 pub enum SignatureProblem { Malformed, UnsupportedAlgorithm, ReferenceMismatch, DigestMismatch, BadSignature,
                             SignerNotIssuer, CertificateNotValidAtIssue, UntrustedChain }   // code()
-pub struct TrustAnchors;                  // from_der(roots, intermediates) -> Result<_, String>; empty() in tests only
+pub struct TrustAnchors;                  // from_der / from_pem(roots, intermediates) -> Result<_, String> (both lists required, parsed eagerly); empty() in tests only
 pub enum CompanyRole { Recipient, Issuer }
 pub fn company_role(data: &NfeData, company_documents: &[Document]) -> Option<CompanyRole>;
 pub mod depth { MAX_DEPTH = 64, MAX_ATTRIBUTES = 64, MAX_NAMESPACES_PER_ELEMENT = 4, MAX_NAMESPACES = 16, MAX_ELEMENTS = 100_000, within_limit(bytes), within_limits(bytes) }
@@ -62,7 +61,7 @@ Every other refusal is "Não foi possível ler o XML da nota. Envie o XML de uma
 
 **Fields.** Every field except the protocol is read from inside that `infNFe`. A child is taken only in the parent's namespace. Every element the reader reads (`ide`, `emit`, `dest`, `enderEmit`, `enderDest`, `cobr`, `total`, `infProt` and every leaf) must appear at most once, or the note is refused, so a foreign `vNF` does not shadow the real one and a repeated one is not ignored. A leaf it reads holds only text, at most one text node (CDATA joins the text): a comment, a processing instruction or an element inside it refuses the note, because C14N and SEFAZ see the joined text (`<vNF>1<!---->2</vNF>` is `12` to them). Comments between elements are fine. The access key in `Id` is parsed strictly (no paste cleaning).
 - Required, or the note is refused: `Id` = `NFe`/`CTe` + a valid key, `ide`, `emit` with `CNPJ` or `CPF` (validated by `Document`) and `xNome`, `mod`, `tpAmb` (1 or 2), `tpNF` (0 or 1, NF-e only), `nNF`/`nCT`, `dhEmi` or `dEmi`, and `total/ICMSTot/vNF` (or `vPrest/vTPrest`) as cents.
-- `model` is the printed `mod`; the key's model is `access_key.model()`. Comparing them, and the key's AAMM with `dhEmi`, is the verifier's (S0b, Amendment 1 M7).
+- `model` is the printed `mod`; the key's model is `access_key.model()`. The verifier compares the key's AAMM with `dhEmi` (`Malformed` when they differ, Amendment 1 M7); the model-55 policy is the callers'.
 - `dest` without `CNPJ`/`CPF` (a foreign buyer) gives no recipient; a `dest` with an invalid one refuses the note, as before.
 - `Party` reads `xFant`, `IE`, and `enderEmit`/`enderDest` (with its `fone`).
 - **Duplicatas** (`infNFe/cobr/dup`): none is `None`; more than 120, or any `dup` with a missing or bad `dVenc`, a `vDup` not above zero, or an `nDup` over 60 characters, is `Unreadable`; a bad value never refuses the note, but a split leaf or a repeated `cobr` does. A CT-e has none.
@@ -71,9 +70,24 @@ Every other refusal is "Não foi possível ler o XML da nota. Envie o XML de uma
 
 ## Verification
 
-`read_verified` runs the same pre-scan, locator and fields, then, **until S0b lands**, always answers `DomainError::Rule { code: SIGNATURE_UNAVAILABLE, message: "Não foi possível verificar a assinatura digital deste XML." }`, so no caller can treat an unverified note as verified. S0b replaces the stub with the verifier (ADR 0018 Decision 2 steps 1 to 9, Amendment 1 H1, H2, M7, L1) and its gate test list.
+`read_verified` runs the same pre-scan, locator and fields as `read` (so it refuses exactly what `read` refuses), then verifies the XMLDSig signature of the very `infNFe` node the fields were read from (`signature.rs`, `c14n.rs`). Steps, first failure wins:
 
-`TrustAnchors::from_der` keeps DER copies and refuses an empty root list or bytes that are not a DER sequence; S0b parses them. `empty()` exists only under `cfg(test)` or the `nfe-testing` feature, so a production build cannot hand the verifier no anchors.
+1. no `Signature` → `Absent`; a misplaced or repeated one (locator) → `Malformed`;
+2. the key's AAMM is not the year/month of `dhEmi` (or there is no `dhEmi`), the signature is not the fixed NF-e shape (`SignedInfo`, `SignatureValue`, `KeyInfo/X509Data/X509Certificate`, one `Reference`, every element in the xmldsig namespace, no stray text), or a base64 value is bad or over 16 KB → `Malformed`;
+3. anything but C14N 1.0 `http://www.w3.org/TR/2001/REC-xml-c14n-20010315`, transforms exactly `[enveloped-signature, C14N 1.0]`, and the pairs `rsa-sha1`+`sha1` or `xmldsig-more#rsa-sha256`+`xmlenc#sha256` → `UnsupportedAlgorithm`, before anything is canonicalized (no transform ever runs; exclusive C14N, C14N 1.1 and "with comments" are unsupported);
+4. `Reference URI` is not `#` + the located `infNFe`'s `Id`, or an attribute named `Id`/`ID`/`id` (any namespace) with that value exists anywhere else → `ReferenceMismatch`;
+5. inclusive C14N (no comments) of the `infNFe` hashes to another value → `DigestMismatch`;
+6. leaf key not RSA ≥ 2048 bits, `SignatureValue` length ≠ modulus length, or PKCS#1 v1.5 over the canonical `SignedInfo` fails → `BadSignature`;
+7. the leaf's SubjectAltName holds not exactly one ICP-Brasil e-CNPJ (`2.16.76.1.3.3`, root compared with `emit`'s) or e-CPF (`2.16.76.1.3.1`, positions 9–19, equal to `emit`'s), or the access key does not name `emit`'s document → `SignerNotIssuer`;
+8. `dhEmi` outside the leaf's validity → `CertificateNotValidAtIssue`;
+9. the leaf is a CA, lacks `digitalSignature`/`nonRepudiation`, is an SSL or equipment certificate (EKU with `serverAuth`, or an EKU without `clientAuth`/`emailProtection`, or a `dNSName`/`iPAddress` in its SAN), carries an unknown critical extension, or no path of at most 6 CAs (each `cA`, `pathLen`, `keyCertSign`, valid at `dhEmi`, signed with `sha256`/`sha512WithRSAEncryption`, names compared per RFC 5280 7.1) reaches a root through the bundled intermediates → `UntrustedChain`. With `TrustAnchors::empty()` (tests only) the path is skipped and the best verdict is `valid_unchained`, which `is_valid()` never accepts (H1).
+
+**Legacy SHA-1 chain (ADR 0018 Erratum 3).** `TrustAnchors::with_legacy_sha1_root(sha256_hex, allow)` pins one root (in production the Raiz v1, `fiscal::RAIZ_V1_SHA256`). When the strict path fails, a second path may also use `sha1WithRSAEncryption` certificate signatures, ends only at that root, and applies only when `dhEmi` is earlier than the root's `notAfter` and `LEGACY_SHA1_HARD_CAP` (`2021-12-31T23:59:59-03:00`). RSA keys stay ≥ 2048 bits and every M7 check holds. The verdict is `Valid { chain_checked: true, legacy_sha1_chain: true }`, code and stored value `valid_legacy_chain`, `is_valid()` true. MD5 and every other algorithm stay refused. `fiscal::ALLOW_LEGACY_SHA1_CHAIN` is the kill switch, **false** until the user accepts the residual risk; with `allow` true a pin that names no root is an error.
+
+No revocation is checked (no CRL, no OCSP; ADR 0018 Risk 2). The certificate in the note is only ever the leaf.
+
+`TrustAnchors::from_pem` / `from_der` parse every certificate eagerly (strict DER) and fail when the roots or the intermediates are empty or one does not parse, so `app` can refuse to start (H1). The production bundle is `crates/fiscal/certs/icp-brasil/*.pem` (roots) plus `crates/fiscal/certs/icp-brasil/acs/*.pem` (intermediates, provenance in its README); wiring it into `app` is `app`'s. `empty()` exists only under `cfg(test)` or the `nfe-testing` feature.
+
 
 ## Company role
 

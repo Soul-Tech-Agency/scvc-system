@@ -603,7 +603,7 @@ fn elements_over_the_cap(valid: &str) -> Vec<u8> {
         .into_bytes()
 }
 
-fn hostile_set(valid: &str) -> Vec<(&'static str, Vec<u8>)> {
+pub(super) fn hostile_set(valid: &str) -> Vec<(&'static str, Vec<u8>)> {
     let body = valid.replace("<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "");
     let laughs = format!(
         "<!DOCTYPE lolz [<!ENTITY a \"aaaaaaaaaa\"><!ENTITY b \"&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;\"><!ENTITY c \"&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;\">]>{}",
@@ -944,22 +944,6 @@ fn a_protocol_whose_key_is_not_written_exactly_does_not_match() {
     );
 
     assert!(!read(xml.as_bytes()).unwrap().protocol.unwrap().key_matches);
-}
-
-#[test]
-fn read_verified_is_not_available_until_the_verifier_lands() {
-    let anchors = TrustAnchors::from_der(&[&[0x30, 0x00]], &[]).unwrap();
-
-    match read_verified(processed(&the_key()).as_bytes(), &anchors) {
-        Err(DomainError::Rule { code, message }) => {
-            assert_eq!(code, SIGNATURE_UNAVAILABLE);
-            assert_eq!(
-                message,
-                "Não foi possível verificar a assinatura digital deste XML."
-            );
-        }
-        other => panic!("expected the verifier to be unavailable, got {other:?}"),
-    }
 }
 
 #[test]
