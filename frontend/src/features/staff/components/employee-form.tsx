@@ -234,12 +234,12 @@ function EmployeeCreate() {
               <FormField
                 control={form.control}
                 name="phone"
-                label="Celular"
-                description="O número do WhatsApp dele."
+                label="Celular (opcional)"
+                description="O número do WhatsApp dele. Sem ele, não dá para dar acesso por mensagem."
                 render={({ field, controlProps }) => (
                   <PhoneInput
                     {...controlProps}
-                    value={field.value}
+                    value={field.value ?? ""}
                     onChange={field.onChange}
                     onBlur={field.onBlur}
                     ref={field.ref}

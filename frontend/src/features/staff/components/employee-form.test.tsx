@@ -54,7 +54,7 @@ async function fillPerson(user: ReturnType<typeof userEvent.setup>, { withName =
   await user.type(await screen.findByLabelText("CPF"), "529.982.247-25");
   if (withName) {
     await user.type(screen.getByLabelText("Nome"), "José da Silva");
-    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    await user.type(screen.getByLabelText(/^Celular/), "14999999999");
   }
   await user.click(screen.getByRole("button", { name: "Continuar" }));
 }
@@ -88,6 +88,21 @@ describe("EmployeeCreatePage", () => {
       admitted_on: "2026-10-16",
       notes: null,
     });
+  });
+
+  it("creates the person without a celular and sends no phone", async () => {
+    const calls = servePartnerFlow();
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText("CPF"), "529.982.247-25");
+    await user.type(screen.getByLabelText("Nome"), "José da Silva");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Função"), "Operador de secador");
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios/new-employee"));
+    expect(calls.partners[0]).toEqual({ document: "52998224725", name: "José da Silva", types: ["employee"] });
   });
 
   it("adds the type to a partner found by CPF and changes the words for a diarista", async () => {
@@ -146,7 +161,7 @@ describe("EmployeeCreatePage", () => {
     await user.click(await screen.findByRole("button", { name: "Continuar" }));
     expect(await screen.findByText("Informe o CPF.")).toBeInTheDocument();
     expect(screen.getByText("Informe o nome.")).toBeInTheDocument();
-    expect(screen.getByText("Informe o celular com DDD.")).toBeInTheDocument();
+    expect(screen.queryByText("Informe o celular com DDD.")).toBeNull();
   });
 });
 

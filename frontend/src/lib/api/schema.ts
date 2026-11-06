@@ -6606,8 +6606,12 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
-            /** @example +5514988887777 */
-            phone: string;
+            /**
+             * @description The principal phone; `null` when the partner has no phone.
+             * @example +5514988887777
+             */
+            phone: string | null;
+            /** @description Empty when the partner has no phone. */
             phones: components["schemas"]["PartnerPhoneData"][];
             state_registration: string | null;
             types: components["schemas"]["PartnerType"][];
@@ -7922,6 +7926,7 @@ export interface components {
             name: string;
             /** @example (14) 98888-7777 */
             phone?: string | null;
+            /** @description Optional; omitted or empty means the partner has no phone. */
             phones?: components["schemas"]["PartnerPhoneInput"][] | null;
             /** @example ISENTO */
             state_registration?: string | null;
@@ -9701,6 +9706,7 @@ export interface components {
             document?: string | null;
             name?: string | null;
             phone?: string | null;
+            /** @description Replaces the whole list; an empty list removes every phone. */
             phones?: components["schemas"]["PartnerPhoneInput"][] | null;
             state_registration?: string | null;
             types?: components["schemas"]["PartnerType"][] | null;

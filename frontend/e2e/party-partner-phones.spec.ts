@@ -91,4 +91,20 @@ test.describe("Partner phones", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     expect(await wcagViolations(page)).toEqual([]);
   });
+
+  test("a new partner needs no phone: empty line, optional legend, accessible", async ({ page }) => {
+    await storeActiveCompany(page, owner.id);
+    await mockApi(page, api([]));
+    await page.goto("/parceiros/novo");
+    await waitForHydration(page);
+    await expect(page.getByText("Telefones (opcional)")).toBeVisible();
+    await expect(page.getByText("Nenhum telefone cadastrado.")).toBeVisible();
+    await page.getByRole("button", { name: "Adicionar telefone" }).click();
+    await expect(page.getByRole("textbox", { name: "Telefone" })).toBeFocused();
+    await page.getByRole("button", { name: "Remover telefone 1" }).click();
+    await expect(page.getByText("Nenhum telefone cadastrado.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Adicionar telefone" })).toBeFocused();
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+    expect(await wcagViolations(page)).toEqual([]);
+  });
 });
