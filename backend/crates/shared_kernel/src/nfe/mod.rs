@@ -106,14 +106,16 @@ pub struct NfeData {
     pub total: i64,
     pub duplicatas: Duplicatas,
     pub protocol: Option<Protocol>,
-    /// The `DigestValue` of the located signature's single `Reference` (the one bound to this
-    /// `infNFe`), re-encoded as canonical base64 so spacing never matters. `None` without a
-    /// well-placed signature, for a CT-e, or when the value is not base64. It is what the file
-    /// *claims*: it is the hash of the signed `infNFe` only when `read_verified` checked the
-    /// digest, i.e. the verdict is `Valid` (any kind) or a problem found after step 5
-    /// (`BadSignature`, `SignerNotIssuer`, `CertificateNotValidAtIssue`, `UntrustedChain`).
-    /// Finance uses it for the conflicting-content and upgrade checks (ADR 0016 Am. 5, M8).
-    pub signed_digest: Option<String>,
+    /// The digest of the canonical signed `infNFe`, **computed** by `read_verified` and set only
+    /// when the digest step ran and matched the signature's `DigestValue` (base64, the
+    /// algorithm of the signature's `DigestMethod`). `None` on `DigestMismatch`, on every earlier
+    /// problem, without a signature, and always from `read`. The file's own `DigestValue` is
+    /// never exposed (review SEC-M2).
+    ///
+    /// For callers (ADR 0016 Amendment 5, M8): "same content" may compare **only**
+    /// `content_digest` (equal `Some` values); "upgrade to verified" additionally needs
+    /// `verdict.is_valid()`. A `None` never matches anything, not even another `None`.
+    pub content_digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,8 +132,9 @@ pub fn read_verified(
     bytes: &[u8],
     anchors: &TrustAnchors,
 ) -> Result<(NfeData, SignatureVerdict), DomainError> {
-    read::with_located(bytes, |located, data| {
-        let verdict = signature::verify(located, &data, anchors);
+    read::with_located(bytes, |located, mut data| {
+        let (verdict, content_digest) = signature::verify(located, &data, anchors);
+        data.content_digest = content_digest;
         (data, verdict)
     })
 }

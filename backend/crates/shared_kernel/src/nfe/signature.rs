@@ -689,6 +689,7 @@ fn verify_one(
     located: &Located<'_, '_>,
     data: &NfeData,
     anchors: &TrustAnchors,
+    content_digest: &mut Option<String>,
 ) -> Step<SignatureVerdict> {
     let issued_at = issued_in_key_month(data).ok_or(SignatureProblem::Malformed)?;
     let parts = shape(signature)?;
@@ -696,9 +697,13 @@ fn verify_one(
     reference(&parts, located)?;
 
     let signed = canonical(located.info, Some(signature))?;
-    if digest_hash.digest(&signed) != parts.digest_value {
+    let computed = digest_hash.digest(&signed);
+    if computed != parts.digest_value {
         return Err(SignatureProblem::DigestMismatch);
     }
+    // Only here, after the computed digest matched, does the caller learn the content's digest;
+    // later problems (BadSignature, chain, ...) keep it, earlier ones never set it (SEC-M2).
+    *content_digest = Some(BASE64.encode(computed));
 
     let leaf = parse_certificate(&parts.certificate).ok_or(SignatureProblem::Malformed)?;
     signature_step(&parts, signature_hash, &leaf)?;
@@ -735,18 +740,24 @@ fn verify_one(
     Ok(SignatureVerdict::Valid { signer, chain })
 }
 
-/// The verdict for the note the reader located. Never panics and never searches the document.
+/// The verdict for the note the reader located, and the digest of its canonical `infNFe` when
+/// the digest step ran and matched. Never panics and never searches the document.
 pub(crate) fn verify(
     located: &Located<'_, '_>,
     data: &NfeData,
     anchors: &TrustAnchors,
-) -> SignatureVerdict {
+) -> (SignatureVerdict, Option<String>) {
     let signature = match located.signature {
-        SignatureSlot::Absent => return SignatureVerdict::Absent,
-        SignatureSlot::Malformed => return SignatureVerdict::Invalid(SignatureProblem::Malformed),
+        SignatureSlot::Absent => return (SignatureVerdict::Absent, None),
+        SignatureSlot::Malformed => {
+            return (SignatureVerdict::Invalid(SignatureProblem::Malformed), None);
+        }
         SignatureSlot::One(signature) => signature,
     };
-    verify_one(signature, located, data, anchors).unwrap_or_else(SignatureVerdict::Invalid)
+    let mut content_digest = None;
+    let verdict = verify_one(signature, located, data, anchors, &mut content_digest)
+        .unwrap_or_else(SignatureVerdict::Invalid);
+    (verdict, content_digest)
 }
 
 #[cfg(test)]
