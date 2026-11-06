@@ -10,7 +10,9 @@ use crate::application::repositories::traits::guide_repository::GuideRepository;
 use crate::application::repositories::traits::revenue_code_repository::RevenueCodeRepository;
 use crate::application::repositories::traits::rubric_repository::RubricRepository;
 use crate::application::repositories::traits::run_repository::RunRepository;
-use crate::application::usecases::figures::{GuideView, Ledger, LedgerSources, charges_of_month};
+use crate::application::usecases::figures::{
+    GuideView, Ledger, LedgerSources, SocialSecurityGroup, charges_of_month,
+};
 use crate::application::usecases::{PAYROLL_READ, PAYROLL_SUMMARY_READ, require_any};
 use crate::enterprise::services::charges::diverges;
 use crate::enterprise::services::cost::RoleConsistency;
@@ -82,16 +84,39 @@ pub struct GetChargesRequest {
     pub competence: NaiveDate,
 }
 
-pub struct GetChargesResponse {
-    pub competence: Competence,
-    pub profile_missing: bool,
-    pub fgts: ChargeGroup,
-    pub previdenciario: ChargeGroup,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SocialSecurityCharges {
+    pub group: ChargeGroup,
     pub employer_inss: i64,
     pub rat: i64,
     pub third_parties: i64,
     pub employee_inss: WithholdingCheck,
     pub irrf: WithholdingCheck,
+}
+
+impl SocialSecurityCharges {
+    fn of(group: &SocialSecurityGroup) -> Self {
+        Self {
+            group: ChargeGroup::new(
+                group.employer_estimate(),
+                group.actual.employer_previdenciario,
+                group.actual.no_breakdown,
+            ),
+            employer_inss: group.estimated.employer_inss,
+            rat: group.estimated.rat,
+            third_parties: group.estimated.third_parties,
+            employee_inss: check(group.employee_inss, group.actual.employee_inss),
+            irrf: check(group.irrf, group.actual.irrf),
+        }
+    }
+}
+
+pub struct GetChargesResponse {
+    pub competence: Competence,
+    pub profile_missing: bool,
+    pub fgts: ChargeGroup,
+    pub social_security: SocialSecurityCharges,
+    pub social_security_thirteenth: Option<SocialSecurityCharges>,
     pub guides: Vec<(GuideView, Vec<RoleConsistency>)>,
     pub fgts_by_employee: Option<Vec<EmployeeFgts>>,
 }
@@ -151,7 +176,6 @@ impl GetChargesUseCase {
             self.sources.finance.as_ref(),
         )
         .await?;
-        let estimated = month.estimated.unwrap_or_default();
         let fgts_by_employee = actor.has(PAYROLL_READ).then(|| {
             let profile = ledger.profile(competence);
             ledger
@@ -175,18 +199,10 @@ impl GetChargesUseCase {
         });
         Ok(GetChargesResponse {
             competence,
-            profile_missing: ledger.profile(competence).is_none(),
-            fgts: ChargeGroup::new(estimated.fgts, month.actual.fgts, false),
-            previdenciario: ChargeGroup::new(
-                estimated.employer_inss + estimated.rat + estimated.third_parties,
-                month.actual.employer_previdenciario,
-                month.actual.no_breakdown,
-            ),
-            employer_inss: estimated.employer_inss,
-            rat: estimated.rat,
-            third_parties: estimated.third_parties,
-            employee_inss: check(month.employee_inss, month.actual.employee_inss),
-            irrf: check(month.irrf, month.actual.irrf),
+            profile_missing: !month.profile_found,
+            fgts: ChargeGroup::new(month.fgts_estimated, month.fgts_actual, false),
+            social_security: SocialSecurityCharges::of(&month.monthly),
+            social_security_thirteenth: month.thirteenth.as_ref().map(SocialSecurityCharges::of),
             guides: month
                 .guides
                 .into_iter()

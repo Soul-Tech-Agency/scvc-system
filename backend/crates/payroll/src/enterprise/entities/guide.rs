@@ -6,7 +6,9 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::charge_profile::Stamp;
 use crate::enterprise::value_objects::competence::Competence;
-use crate::enterprise::value_objects::kinds::{GuideKind, TitleRole};
+use chrono::Datelike;
+
+use crate::enterprise::value_objects::kinds::{GuideKind, GuidePeriod, TitleRole};
 use crate::enterprise::value_objects::money::cents;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +45,7 @@ pub struct Guide {
     company_id: Uuid,
     competence: Competence,
     kind: GuideKind,
+    period: GuidePeriod,
     version: i64,
     titles: Vec<GuideTitle>,
     lines: Vec<GuideLine>,
@@ -109,20 +112,31 @@ fn lines_of(inputs: &[LineInput]) -> Result<Vec<GuideLine>, DomainError> {
 }
 
 impl Guide {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         company_id: Uuid,
         competence: Competence,
         kind: GuideKind,
+        period: GuidePeriod,
         titles: &[TitleInput],
         lines: &[LineInput],
         by: Uuid,
         now: DateTime<Utc>,
     ) -> Result<Self, DomainError> {
+        let thirteenth_allowed = matches!(kind, GuideKind::DctfwebDarf | GuideKind::DarfIrrf)
+            && competence.first_day().month() == 12;
+        if period == GuidePeriod::Thirteenth && !thirteenth_allowed {
+            return Err(invalid(
+                "period",
+                "A guia do 13º é um DARF da DCTFWeb de dezembro.",
+            ));
+        }
         Ok(Self {
             id: Uuid::now_v7(),
             company_id,
             competence,
             kind,
+            period,
             version: 1,
             titles: titles_of(titles, by, now)?,
             lines: lines_of(lines)?,
@@ -138,6 +152,7 @@ impl Guide {
         company_id: Uuid,
         competence: Competence,
         kind: GuideKind,
+        period: GuidePeriod,
         version: i64,
         titles: Vec<GuideTitle>,
         lines: Vec<GuideLine>,
@@ -150,6 +165,7 @@ impl Guide {
             company_id,
             competence,
             kind,
+            period,
             version,
             titles,
             lines,
@@ -218,6 +234,10 @@ impl Guide {
         self.kind
     }
 
+    pub fn period(&self) -> GuidePeriod {
+        self.period
+    }
+
     pub fn version(&self) -> i64 {
         self.version
     }
@@ -270,6 +290,7 @@ mod tests {
             Uuid::nil(),
             Competence::of(2026, 10).unwrap(),
             GuideKind::DctfwebDarf,
+            GuidePeriod::Monthly,
             titles,
             lines,
             Uuid::nil(),
@@ -293,6 +314,34 @@ mod tests {
             )
             .is_ok()
         );
+    }
+
+    #[test]
+    fn only_a_december_darf_may_be_the_13th_guide() {
+        let personnel = [title(TitleRole::Personnel)];
+        let new = |month, kind| {
+            Guide::new(
+                Uuid::nil(),
+                Competence::of(2026, month).unwrap(),
+                kind,
+                GuidePeriod::Thirteenth,
+                &personnel,
+                &[],
+                Uuid::nil(),
+                Utc::now(),
+            )
+        };
+
+        assert!(new(12, GuideKind::DctfwebDarf).is_ok());
+        assert!(new(12, GuideKind::DarfIrrf).is_ok());
+        assert!(matches!(
+            new(11, GuideKind::DctfwebDarf),
+            Err(DomainError::Invalid {
+                field: "period",
+                ..
+            })
+        ));
+        assert!(new(12, GuideKind::FgtsDigital).is_err());
     }
 
     #[test]

@@ -9,7 +9,11 @@ use crate::application::repositories::traits::provision_opening_repository::Prov
 use crate::application::usecases::PAYROLL_READ;
 use crate::application::usecases::charges::ChargeSources;
 use crate::application::usecases::figures::Ledger;
-use crate::enterprise::services::provisions::{Amounts, Opening, StatementRow, statement};
+use crate::enterprise::entities::provision_opening::ProvisionOpening;
+use crate::enterprise::services::provisions::{
+    Amounts, Opening, RunHistory, StatementRow, VersionConsumption, statement,
+    statement_with_history,
+};
 use crate::enterprise::value_objects::competence::Competence;
 
 pub const MAX_MONTHS: u32 = 120;
@@ -19,36 +23,30 @@ pub struct ProvisionSources {
     pub openings: Arc<dyn ProvisionOpeningRepository>,
 }
 
-async fn employee_statement(
-    sources: &ProvisionSources,
+fn openings_from(
+    all: &[ProvisionOpening],
     ledger: &Ledger,
-    company_id: Uuid,
     employee_id: Uuid,
     to: Competence,
-) -> Result<Vec<StatementRow>, UseCaseError> {
-    let openings: Vec<Opening> = sources
-        .openings
-        .list(company_id, Some(employee_id))
-        .await?
-        .into_iter()
-        .filter(|opening| opening.as_of() <= to)
+) -> Vec<Opening> {
+    all.iter()
+        .filter(|opening| opening.employee_id() == employee_id && opening.as_of() <= to)
         .map(|opening| Opening {
             kind: opening.kind(),
             as_of: opening.as_of(),
             amount: opening.amount(),
             rates: ledger.rates(opening.as_of()),
         })
-        .collect();
-    let start = ledger
+        .collect()
+}
+
+fn first_month(ledger: &Ledger, to: Competence) -> Competence {
+    ledger
         .runs
         .iter()
         .map(|(run, _)| run.competence())
         .min()
-        .unwrap_or(to);
-    Ok(statement(
-        &ledger.provision_months(employee_id, start, to),
-        &openings,
-    ))
+        .unwrap_or(to)
 }
 
 fn invalid_range() -> UseCaseError {
@@ -113,15 +111,47 @@ impl ProvisionsUseCase {
         {
             return Err(invalid_range());
         }
-        let ledger = self.ledger(actor.company_id(), to).await?;
-        let rows = employee_statement(
-            &self.sources,
-            &ledger,
-            actor.company_id(),
-            request.employee_id,
-            to,
-        )
-        .await?;
+        let company_id = actor.company_id();
+        let ledger = self.ledger(company_id, to).await?;
+        let start = to.months_before(MAX_MONTHS).unwrap_or(to);
+        let histories: Vec<RunHistory> = self
+            .sources
+            .charges
+            .runs
+            .history(company_id, start, to)
+            .await?
+            .into_iter()
+            .map(|(run, versions)| RunHistory {
+                competence: run.competence(),
+                run_type: run.run_type(),
+                rates: ledger.rates(run.competence()),
+                versions: versions
+                    .iter()
+                    .map(|version| {
+                        let (vacation, thirteenth) =
+                            ledger.consumption_of(&run, version, request.employee_id);
+                        VersionConsumption {
+                            number: version.number(),
+                            void: version.is_void(),
+                            recorded_at: version.created_at(),
+                            vacation,
+                            thirteenth,
+                        }
+                    })
+                    .collect(),
+            })
+            .collect();
+        let all = self
+            .sources
+            .openings
+            .list(company_id, Some(request.employee_id))
+            .await?;
+        let openings = openings_from(&all, &ledger, request.employee_id, to);
+        let rows = statement_with_history(
+            &ledger.provision_months(request.employee_id, first_month(&ledger, to), to),
+            &histories,
+            &openings,
+        );
         Ok(GetProvisionStatementResponse {
             data: rows
                 .into_iter()
@@ -149,19 +179,15 @@ impl ProvisionsUseCase {
                     .map(|employee| employee.employee_id())
             })
             .collect();
-        employees.extend(
-            self.sources
-                .openings
-                .list(company_id, None)
-                .await?
-                .iter()
-                .map(|opening| opening.employee_id()),
-        );
+        let all = self.sources.openings.list(company_id, None).await?;
+        employees.extend(all.iter().map(ProvisionOpening::employee_id));
+        let first = first_month(&ledger, competence);
         let mut data = Vec::with_capacity(employees.len());
         for employee_id in employees {
-            let rows =
-                employee_statement(&self.sources, &ledger, company_id, employee_id, competence)
-                    .await?;
+            let rows = statement(
+                &ledger.provision_months(employee_id, first, competence),
+                &openings_from(&all, &ledger, employee_id, competence),
+            );
             let Some(last) = rows.last() else {
                 continue;
             };

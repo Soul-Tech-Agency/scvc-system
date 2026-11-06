@@ -68,13 +68,14 @@ impl UpdateGuideUseCase {
         if let Some(lines) = &lines {
             check_codes(company_id, lines, self.revenue_code_repository.as_ref()).await?;
         }
-        guide.replace(titles.as_deref(), lines.as_deref(), actor_id(actor), now())?;
+        let at = now();
+        guide.replace(titles.as_deref(), lines.as_deref(), actor_id(actor), at)?;
         let action =
             ActionPerformed::new(actor, "payroll.guide.update", "payroll_guide", guide.id())
                 .before(before)
                 .after(guide_json(&guide));
         self.guide_repository
-            .save(request.version, &guide, &action)
+            .save(request.version, &guide, actor_id(actor), at, &action)
             .await
             .map_err(linked_elsewhere)?;
         let saved = self

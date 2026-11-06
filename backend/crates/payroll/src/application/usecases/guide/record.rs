@@ -18,6 +18,7 @@ use crate::enterprise::value_objects::competence::Competence;
 pub struct RecordGuideRequest {
     pub competence: NaiveDate,
     pub guide_kind: String,
+    pub period: Option<String>,
     pub titles: Vec<TitleRequest>,
     pub lines: Vec<LineRequest>,
 }
@@ -58,6 +59,7 @@ impl RecordGuideUseCase {
             company_id,
             Competence::new("competence", request.competence)?,
             request.guide_kind.parse()?,
+            request.period.as_deref().unwrap_or("monthly").parse()?,
             &titles,
             &lines,
             actor_id(actor),

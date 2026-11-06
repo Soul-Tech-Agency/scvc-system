@@ -58,7 +58,7 @@ impl EmployerCostsUseCase {
         Self { sources }
     }
 
-    pub async fn month(
+    pub(crate) async fn month(
         &self,
         company_id: Uuid,
         competence: Competence,
@@ -79,16 +79,21 @@ impl EmployerCostsUseCase {
             self.sources.charges.finance.as_ref(),
         )
         .await?;
-        let estimated = charges.estimated.unwrap_or_default();
         let month = ledger.month(competence);
         let fgts_total = charges
-            .actual
-            .fgts
+            .fgts_actual
             .unwrap_or_else(|| month.values().map(|figures| figures.fgts_amount).sum());
         let previdenciario_total = charges
+            .monthly
             .actual
             .employer_previdenciario
-            .unwrap_or(estimated.employer_inss + estimated.rat + estimated.third_parties);
+            .unwrap_or(charges.monthly.employer_estimate());
+        let thirteenth_total = charges.thirteenth.map_or(0, |group| {
+            group
+                .actual
+                .employer_previdenciario
+                .unwrap_or(group.employer_estimate())
+        });
         let rates = ledger.rates(competence);
         let inputs: Vec<EmployeeMonth> = month
             .iter()
@@ -107,12 +112,13 @@ impl EmployerCostsUseCase {
                     earnings: figures.earnings,
                     consumed: figures.consumed(),
                     inss_base: figures.inss_base,
+                    inss_base_thirteenth: figures.inss_base_thirteenth,
                     fgts_amount: figures.fgts_amount,
                     provisions,
                 }
             })
             .collect();
-        let costs = employer_costs(&inputs, fgts_total, previdenciario_total);
+        let costs = employer_costs(&inputs, fgts_total, previdenciario_total, thirteenth_total);
 
         let ids: Vec<Uuid> = costs.iter().map(|cost| cost.employee_id).collect();
         let allocations = self
@@ -156,8 +162,11 @@ impl EmployerCostsUseCase {
         }
         Ok(MonthCosts {
             competence,
-            estimated: charges.actual.fgts.is_none()
-                || charges.actual.employer_previdenciario.is_none(),
+            estimated: charges.fgts_actual.is_none()
+                || charges.monthly.actual.employer_previdenciario.is_none()
+                || charges
+                    .thirteenth
+                    .is_some_and(|group| group.actual.employer_previdenciario.is_none()),
             employees: rows,
             centers: by_center,
         })

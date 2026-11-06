@@ -39,12 +39,13 @@ impl RemoveGuideUseCase {
             return Err(RepositoryError::Conflict("payroll.guides".to_string()).into());
         }
         let before = guide_json(&guide);
-        guide.remove(actor_id(actor), now())?;
+        let at = now();
+        guide.remove(actor_id(actor), at)?;
         let action =
             ActionPerformed::new(actor, "payroll.guide.unlink", "payroll_guide", guide.id())
                 .before(before);
         self.guide_repository
-            .save(request.version, &guide, &action)
+            .save(request.version, &guide, actor_id(actor), at, &action)
             .await?;
         Ok(RemoveGuideResponse)
     }

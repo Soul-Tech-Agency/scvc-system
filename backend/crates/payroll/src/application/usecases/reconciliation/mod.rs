@@ -13,9 +13,11 @@ use crate::application::repositories::traits::rubric_repository::RubricRepositor
 use crate::application::repositories::traits::run_repository::RunRepository;
 use crate::application::usecases::PAYROLL_READ;
 use crate::application::usecases::figures::Catalog;
+use crate::application::usecases::net_pay::NetPayPurpose;
 use crate::enterprise::entities::run::{Run, RunVersion};
 use crate::enterprise::services::calendar::fifth_business_day;
 use crate::enterprise::services::reconcile::{Decision, PaymentFacts, decide};
+use crate::enterprise::value_objects::adjustment_key::thirteenth_first_key;
 use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::kinds::{ManagementCategory, RubricNature, RunType};
 
@@ -42,6 +44,7 @@ pub struct Origin {
     pub competence: Competence,
     pub run_type: RunType,
     pub run_employee_id: Uuid,
+    pub adjustment_key: Uuid,
     pub amount: i64,
 }
 
@@ -52,6 +55,8 @@ pub struct ReconciliationRow {
     pub name: Option<String>,
     pub purged: bool,
     pub run_employee_id: Uuid,
+    pub purpose: NetPayPurpose,
+    pub adjustment_key: Uuid,
     pub net: i64,
     pub origins: Vec<Origin>,
     pub payments: Vec<FinancePayment>,
@@ -148,6 +153,10 @@ impl ReconciliationUseCase {
                     .iter()
                     .filter(|(run, _)| run.run_type() == RunType::Monthly)
                 {
+                    let thirteenth: HashMap<Uuid, i64> = thirteenth_lines(version, &catalog)
+                        .into_iter()
+                        .map(|(_, _, line, amount)| (line, amount))
+                        .collect();
                     for employee in version.employees() {
                         origins
                             .entry((employee.employee_id(), employee.partner_id()))
@@ -157,7 +166,9 @@ impl ReconciliationUseCase {
                                 competence: run.competence(),
                                 run_type: run.run_type(),
                                 run_employee_id: employee.id(),
-                                amount: employee.totals().net,
+                                adjustment_key: employee.id(),
+                                amount: employee.totals().net
+                                    - thirteenth.get(&employee.id()).copied().unwrap_or(0),
                             });
                     }
                 }
@@ -187,6 +198,7 @@ impl ReconciliationUseCase {
                                 competence: run.competence(),
                                 run_type: run.run_type(),
                                 run_employee_id: employee.id(),
+                                adjustment_key: employee.id(),
                                 amount: employee.totals().net,
                             });
                     }
@@ -211,16 +223,6 @@ impl ReconciliationUseCase {
                     .run_repository
                     .month_versions(company_id, month(year, 1)?, month(year, 11)?)
                     .await?;
-                let in_view: Vec<Uuid> = runs
-                    .iter()
-                    .filter(|(run, _)| run.competence() == competence && run.run_type() == run_type)
-                    .flat_map(|(_, version)| {
-                        version
-                            .employees()
-                            .iter()
-                            .map(|employee| employee.employee_id())
-                    })
-                    .collect();
                 for (run, version) in &runs {
                     match run.run_type() {
                         RunType::ThirteenthFirst => {
@@ -233,6 +235,7 @@ impl ReconciliationUseCase {
                                         competence: run.competence(),
                                         run_type: run.run_type(),
                                         run_employee_id: employee.id(),
+                                        adjustment_key: employee.id(),
                                         amount: employee.totals().net,
                                     });
                             }
@@ -247,6 +250,11 @@ impl ReconciliationUseCase {
                                         competence: run.competence(),
                                         run_type: run.run_type(),
                                         run_employee_id: line,
+                                        adjustment_key: if run.run_type() == RunType::Monthly {
+                                            thirteenth_first_key(line)
+                                        } else {
+                                            line
+                                        },
                                         amount,
                                     },
                                 );
@@ -256,11 +264,12 @@ impl ReconciliationUseCase {
                     }
                 }
                 if run_type != RunType::ThirteenthFirst {
-                    origins.retain(|(employee_id, _), found| {
-                        in_view.contains(employee_id)
-                            && found
-                                .iter()
-                                .any(|origin| origin.source == Source::PaidWithVacation)
+                    origins.retain(|_, found| {
+                        found.iter().any(|origin| {
+                            origin.source == Source::PaidWithVacation
+                                && origin.competence == competence
+                                && origin.run_type == run_type
+                        })
                     });
                 }
                 let november = NaiveDate::from_ymd_opt(year, 11, 30);
@@ -284,6 +293,11 @@ impl ReconciliationUseCase {
             }
         };
 
+        let purpose = match run_type {
+            RunType::Monthly => NetPayPurpose::Salary,
+            RunType::ThirteenthSecond => NetPayPurpose::ThirteenthSecond,
+            _ => NetPayPurpose::ThirteenthFirst,
+        };
         let partner_ids: Vec<Uuid> = origins.keys().map(|(_, partner)| *partner).collect();
         let payments = self
             .finance_directory
@@ -336,15 +350,29 @@ impl ReconciliationUseCase {
                 let chosen = found
                     .iter()
                     .find(|origin| origin.competence == competence && origin.run_type == run_type)
+                    .or_else(|| {
+                        found
+                            .iter()
+                            .find(|origin| origin.source == Source::ThirteenthRun)
+                    })
+                    .or_else(|| {
+                        found
+                            .iter()
+                            .find(|origin| origin.run_type != RunType::Monthly)
+                    })
                     .or_else(|| found.last())
-                    .map_or(Uuid::nil(), |origin| origin.run_employee_id);
+                    .map_or((Uuid::nil(), Uuid::nil()), |origin| {
+                        (origin.run_employee_id, origin.adjustment_key)
+                    });
                 let name = names.get(&partner_id).cloned();
                 ReconciliationRow {
                     employee_id,
                     partner_id,
                     purged: name.is_none(),
                     name,
-                    run_employee_id: chosen,
+                    run_employee_id: chosen.0,
+                    purpose,
+                    adjustment_key: chosen.1,
                     difference: net - own.iter().map(|payment| payment.amount).sum::<i64>(),
                     decision: decide(net, &facts, paid_twice),
                     net,

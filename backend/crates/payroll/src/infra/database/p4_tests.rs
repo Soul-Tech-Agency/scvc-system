@@ -32,7 +32,7 @@ use crate::enterprise::entities::guide::{Guide, LineInput, TitleInput};
 use crate::enterprise::entities::revenue_code::RevenueCode;
 use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::kinds::{
-    AllocationOrigin, AllocationScope, GuideComponent, GuideKind, TitleRole,
+    AllocationOrigin, AllocationScope, GuideComponent, GuideKind, GuidePeriod, TitleRole,
 };
 use crate::farm_2026_10::{REPORTED_DEDUCTIONS, REPORTED_EARNINGS, REPORTED_NET};
 
@@ -73,6 +73,7 @@ async fn a_guide_relinks_a_title_with_another_role_in_one_save(pool: PgPool) {
         company,
         october(),
         GuideKind::DctfwebDarf,
+        GuidePeriod::Monthly,
         &[TitleInput {
             title_id: title,
             role: TitleRole::OtherTax,
@@ -102,7 +103,7 @@ async fn a_guide_relinks_a_title_with_another_role_in_one_save(pool: PgPool) {
         )
         .unwrap();
     repository
-        .save(1, &guide, &action(guide.id()))
+        .save(1, &guide, Uuid::nil(), now(), &action(guide.id()))
         .await
         .unwrap();
 
@@ -121,7 +122,9 @@ async fn a_guide_relinks_a_title_with_another_role_in_one_save(pool: PgPool) {
     .unwrap();
     assert_eq!(history, (2, 2));
     assert!(matches!(
-        repository.save(1, &guide, &action(guide.id())).await,
+        repository
+            .save(1, &guide, Uuid::nil(), now(), &action(guide.id()))
+            .await,
         Err(RepositoryError::Conflict(_))
     ));
 
@@ -129,6 +132,7 @@ async fn a_guide_relinks_a_title_with_another_role_in_one_save(pool: PgPool) {
         company,
         october(),
         GuideKind::Other,
+        GuidePeriod::Monthly,
         &[TitleInput {
             title_id: title,
             role: TitleRole::Personnel,
@@ -144,7 +148,7 @@ async fn a_guide_relinks_a_title_with_another_role_in_one_save(pool: PgPool) {
     ));
     guide.remove(Uuid::nil(), now()).unwrap();
     repository
-        .save(2, &guide, &action(guide.id()))
+        .save(2, &guide, Uuid::nil(), now(), &action(guide.id()))
         .await
         .unwrap();
     repository.add(&other, &action(other.id())).await.unwrap();
@@ -313,4 +317,175 @@ async fn recording_a_run_snapshots_allocations_once_and_reads_it_back_by_month(p
             .unwrap()
             .is_none()
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_patch_stamps_whoever_saves_keeps_unchanged_lines_and_the_period_is_frozen(pool: PgPool) {
+    let (company, _) = seeded(&pool).await;
+    let codes = PgRevenueCodeRepository::new(pool.clone());
+    let terceiros = RevenueCode::new(
+        company,
+        "1082",
+        "Fictício",
+        GuideComponent::ThirdParties,
+        now(),
+    )
+    .unwrap();
+    let inss = RevenueCode::new(
+        company,
+        "1138",
+        "Fictício",
+        GuideComponent::EmployeeInss,
+        now(),
+    )
+    .unwrap();
+    for code in [&terceiros, &inss] {
+        codes.register(code, &action(code.id())).await.unwrap();
+    }
+    let repository = PgGuideRepository::new(pool.clone());
+    let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
+    let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+    let december = Competence::of(2026, 12).unwrap();
+    let mut guide = Guide::new(
+        company,
+        december,
+        GuideKind::DctfwebDarf,
+        GuidePeriod::Thirteenth,
+        &[TitleInput {
+            title_id: first,
+            role: TitleRole::Personnel,
+        }],
+        &[
+            LineInput {
+                revenue_code_id: terceiros.id(),
+                amount: 100,
+            },
+            LineInput {
+                revenue_code_id: inss.id(),
+                amount: 200,
+            },
+        ],
+        a,
+        now(),
+    )
+    .unwrap();
+    repository.add(&guide, &action(guide.id())).await.unwrap();
+
+    guide
+        .replace(
+            Some(&[TitleInput {
+                title_id: second,
+                role: TitleRole::Personnel,
+            }]),
+            Some(&[
+                LineInput {
+                    revenue_code_id: terceiros.id(),
+                    amount: 100,
+                },
+                LineInput {
+                    revenue_code_id: inss.id(),
+                    amount: 250,
+                },
+            ]),
+            b,
+            now(),
+        )
+        .unwrap();
+    repository
+        .save(1, &guide, b, now(), &action(guide.id()))
+        .await
+        .unwrap();
+
+    let unlinked_by: Option<Uuid> = sqlx::query_scalar(
+        "SELECT unlinked_by FROM payroll.guide_titles WHERE company_id = $1 AND title_id = $2",
+    )
+    .bind(company)
+    .bind(first)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(unlinked_by, Some(b));
+    let lines: Vec<(Uuid, i64, Uuid, bool)> = sqlx::query_as(
+        "SELECT revenue_code_id, amount, created_by, superseded_at IS NULL FROM payroll.guide_lines
+         WHERE company_id = $1 ORDER BY created_at, amount",
+    )
+    .bind(company)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(lines.len(), 3);
+    assert!(lines.contains(&(terceiros.id(), 100, a, true)));
+    assert!(lines.contains(&(inss.id(), 200, a, false)));
+    assert!(lines.contains(&(inss.id(), 250, b, true)));
+    let stored = repository.find(company, guide.id()).await.unwrap().unwrap();
+    assert_eq!(stored.period(), GuidePeriod::Thirteenth);
+
+    let frozen = sqlx::query("UPDATE payroll.guides SET period = 'monthly' WHERE id = $1")
+        .bind(guide.id())
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        frozen.as_database_error().unwrap().code().as_deref(),
+        Some("23001")
+    );
+    let outside = sqlx::query(
+        "INSERT INTO payroll.guides (id, company_id, competence, guide_kind, period, version, created_by, created_at)
+         VALUES ($1, $2, '2026-11-01', 'dctfweb_darf', 'thirteenth', 1, $2, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(company)
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        outside.as_database_error().unwrap().constraint(),
+        Some("guides_period_check")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_concurrent_sets_of_one_allocation_key_leave_one_live_and_answer_a_conflict(
+    pool: PgPool,
+) {
+    let (company, _) = seeded(&pool).await;
+    let admin = PgCostCenterRepository::new(pool.clone())
+        .list(company)
+        .await
+        .unwrap()[0]
+        .id();
+    let employee = Uuid::now_v7();
+    let allocation = || {
+        Allocation::new(
+            company,
+            employee,
+            AllocationScope::Month,
+            october(),
+            AllocationOrigin::User,
+            AllocationSplit::whole(admin),
+            Uuid::nil(),
+            now(),
+        )
+    };
+    let one = PgAllocationRepository::new(pool.clone());
+    let two = PgAllocationRepository::new(pool.clone());
+    let (a, b) = (allocation(), allocation());
+
+    let (first_action, second_action) = (action(employee), action(employee));
+    let (first, second) = tokio::join!(
+        one.set(std::slice::from_ref(&a), &first_action),
+        two.set(std::slice::from_ref(&b), &second_action)
+    );
+
+    let outcomes = [first, second];
+    assert!(outcomes.iter().any(Result::is_ok));
+    for outcome in &outcomes {
+        if let Err(error) = outcome {
+            assert!(
+                matches!(error, RepositoryError::Conflict(constraint) if constraint == "allocations_key"),
+                "{error:?}"
+            );
+        }
+    }
+    assert_eq!(one.list(company, Some(&[employee])).await.unwrap().len(), 1);
 }

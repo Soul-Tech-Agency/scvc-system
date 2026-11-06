@@ -564,10 +564,11 @@ async fn p4_individual_routes_answer_403_without_folha_and_charges_take_the_summ
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{charges}");
-    assert_eq!(charges["data"]["previdenciario"]["estimated"], 36_692);
+    assert_eq!(charges["data"]["social_security"]["estimated"], 36_692);
     assert_eq!(charges["data"]["fgts"]["estimated"], 108_714);
     assert_eq!(charges["data"]["fgts"]["status"], "no_guide");
     assert_eq!(charges["data"]["fgts_by_employee"], Value::Null);
+    assert_eq!(charges["data"]["social_security_thirteenth"], Value::Null);
 
     let (status, allocations) = call(
         &app,

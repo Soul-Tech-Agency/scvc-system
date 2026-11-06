@@ -86,6 +86,7 @@ fn darf(setup: &Setup, titles: Vec<(Uuid, &str)>) -> RecordGuideRequest {
     RecordGuideRequest {
         competence: "2026-10-01".parse().unwrap(),
         guide_kind: "dctfweb_darf".to_string(),
+        period: None,
         titles: titles
             .into_iter()
             .map(|(title_id, role)| TitleRequest {

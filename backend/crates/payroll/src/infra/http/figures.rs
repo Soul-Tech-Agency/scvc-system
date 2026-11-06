@@ -10,7 +10,9 @@ use uuid::Uuid;
 use super::PayrollState;
 use super::guide::GuideData;
 use crate::application::ports::finance_directory::PaymentKind;
-use crate::application::usecases::charges::{ChargeGroup, GetChargesRequest, WithholdingCheck};
+use crate::application::usecases::charges::{
+    ChargeGroup, GetChargesRequest, SocialSecurityCharges, WithholdingCheck,
+};
 use crate::application::usecases::provisions::{
     GetProvisionStatementRequest, ListProvisionsRequest,
 };
@@ -66,6 +68,30 @@ impl From<WithholdingCheck> for WithholdingData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct SocialSecurityData {
+    #[serde(flatten)]
+    group: ChargeGroupData,
+    employer_inss: i64,
+    rat: i64,
+    third_parties: i64,
+    employee_inss: WithholdingData,
+    irrf: WithholdingData,
+}
+
+impl From<SocialSecurityCharges> for SocialSecurityData {
+    fn from(charges: SocialSecurityCharges) -> Self {
+        Self {
+            group: charges.group.into(),
+            employer_inss: charges.employer_inss,
+            rat: charges.rat,
+            third_parties: charges.third_parties,
+            employee_inss: charges.employee_inss.into(),
+            irrf: charges.irrf.into(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct ConsistencyData {
     role: String,
     titles: i64,
@@ -102,12 +128,9 @@ pub struct ChargesData {
     competence: NaiveDate,
     profile_missing: bool,
     fgts: ChargeGroupData,
-    previdenciario: ChargeGroupData,
-    employer_inss: i64,
-    rat: i64,
-    third_parties: i64,
-    employee_inss: WithholdingData,
-    irrf: WithholdingData,
+    social_security: SocialSecurityData,
+    #[schema(required = true)]
+    social_security_thirteenth: Option<SocialSecurityData>,
     guides: Vec<ChargeGuideData>,
     #[schema(required = true)]
     fgts_by_employee: Option<Vec<EmployeeFgtsData>>,
@@ -157,12 +180,8 @@ pub async fn charges(
             competence: response.competence.first_day(),
             profile_missing: response.profile_missing,
             fgts: response.fgts.into(),
-            previdenciario: response.previdenciario.into(),
-            employer_inss: response.employer_inss,
-            rat: response.rat,
-            third_parties: response.third_parties,
-            employee_inss: response.employee_inss.into(),
-            irrf: response.irrf.into(),
+            social_security: response.social_security.into(),
+            social_security_thirteenth: response.social_security_thirteenth.map(Into::into),
             guides: response
                 .guides
                 .iter()
@@ -247,6 +266,12 @@ pub struct StatementRowData {
     variable_average: i64,
     months_counted: i64,
     balance: AmountsData,
+    #[schema(required = true)]
+    run_type: Option<String>,
+    #[schema(required = true)]
+    version: Option<i32>,
+    #[schema(required = true)]
+    recorded_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -350,6 +375,11 @@ pub async fn statement(
                 variable_average: row.variable_average,
                 months_counted: row.months_counted,
                 balance: row.balance.into(),
+                run_type: row
+                    .source
+                    .map(|source| source.run_type.as_str().to_string()),
+                version: row.source.map(|source| source.version),
+                recorded_at: row.source.map(|source| source.recorded_at),
             })
             .collect(),
     }))
@@ -388,6 +418,9 @@ pub struct ReconciliationRowData {
     employee_name: Option<String>,
     employee_purged: bool,
     payroll_run_employee_id: Uuid,
+    #[schema(example = "salary")]
+    purpose: String,
+    adjustment_origin_id: Uuid,
     net: i64,
     origins: Vec<OriginData>,
     payments: Vec<PaymentData>,
@@ -454,6 +487,8 @@ pub async fn reconciliation(
                 employee_name: row.name,
                 employee_purged: row.purged,
                 payroll_run_employee_id: row.run_employee_id,
+                purpose: row.purpose.as_str().to_string(),
+                adjustment_origin_id: row.adjustment_key,
                 net: row.net,
                 origins: row
                     .origins

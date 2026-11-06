@@ -500,6 +500,7 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         guide::GuideData,
         guide::GuideBody,
         figures::ChargeGroupData,
+        figures::SocialSecurityData,
         figures::WithholdingData,
         figures::ConsistencyData,
         figures::GuideTitleTotalData,

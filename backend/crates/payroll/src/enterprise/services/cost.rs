@@ -83,6 +83,10 @@ pub struct Actual {
 pub fn actual(guides: &[GuideFacts], run_employee_inss: i64, run_irrf: i64) -> Actual {
     let mut result = Actual::default();
     let add = |slot: &mut Option<i64>, amount: i64| *slot = Some(slot.unwrap_or(0) + amount);
+    let mut unbroken_personnel = 0;
+    let mut unbroken = false;
+    let mut itemized_inss = false;
+    let mut itemized_irrf = false;
     for guide in guides {
         let has = |wanted: fn(&GuideComponent) -> bool| {
             guide.lines.iter().any(|(component, _)| wanted(component))
@@ -95,30 +99,39 @@ pub fn actual(guides: &[GuideFacts], run_employee_inss: i64, run_irrf: i64) -> A
         } else if guide.kind == GuideKind::FgtsDigital {
             add(&mut result.fgts, guide.personnel_total());
         }
-        if has(GuideComponent::is_employer_previdenciario) {
-            add(
-                &mut result.employer_previdenciario,
-                guide.sum(|component| component.is_employer_previdenciario()),
-            );
-        } else if guide.kind == GuideKind::DctfwebDarf && guide.lines.is_empty() {
-            add(
-                &mut result.employer_previdenciario,
-                guide.personnel_total() - run_employee_inss - run_irrf,
-            );
-            result.no_breakdown = true;
-        }
         if has(|component| *component == GuideComponent::EmployeeInss) {
+            itemized_inss = true;
             add(
                 &mut result.employee_inss,
                 guide.sum(|component| component == GuideComponent::EmployeeInss),
             );
         }
         if has(|component| *component == GuideComponent::Irrf) {
+            itemized_irrf = true;
             add(
                 &mut result.irrf,
                 guide.sum(|component| component == GuideComponent::Irrf),
             );
         }
+        if has(GuideComponent::is_employer_previdenciario) {
+            add(
+                &mut result.employer_previdenciario,
+                guide.sum(|component| component.is_employer_previdenciario()),
+            );
+        } else if guide.kind == GuideKind::DctfwebDarf && guide.personnel_total() > 0 {
+            unbroken = true;
+            unbroken_personnel += guide.personnel_total()
+                - guide.sum(|component| component.role() == TitleRole::Personnel);
+        }
+    }
+    if unbroken {
+        let deduction = if itemized_inss { 0 } else { run_employee_inss }
+            + if itemized_irrf { 0 } else { run_irrf };
+        add(
+            &mut result.employer_previdenciario,
+            unbroken_personnel - deduction,
+        );
+        result.no_breakdown = true;
     }
     result
 }
@@ -129,6 +142,7 @@ pub struct EmployeeMonth {
     pub earnings: i64,
     pub consumed: i64,
     pub inss_base: i64,
+    pub inss_base_thirteenth: i64,
     pub fgts_amount: i64,
     pub provisions: i64,
 }
@@ -158,6 +172,7 @@ pub fn employer_costs(
     employees: &[EmployeeMonth],
     fgts_total: i64,
     previdenciario_total: i64,
+    thirteenth_total: i64,
 ) -> Vec<EmployeeCost> {
     let mut ordered: Vec<EmployeeMonth> = employees.to_vec();
     ordered.sort_by_key(|employee| employee.employee_id);
@@ -168,13 +183,25 @@ pub fn employer_costs(
             .map(|employee| employee.fgts_amount)
             .collect::<Vec<_>>(),
     );
-    let previdenciario = prorate(
+    let monthly = prorate(
         previdenciario_total,
         &ordered
             .iter()
             .map(|employee| employee.inss_base)
             .collect::<Vec<_>>(),
     );
+    let thirteenth = prorate(
+        thirteenth_total,
+        &ordered
+            .iter()
+            .map(|employee| employee.inss_base_thirteenth)
+            .collect::<Vec<_>>(),
+    );
+    let previdenciario: Vec<i64> = monthly
+        .iter()
+        .zip(&thirteenth)
+        .map(|(a, b)| a + b)
+        .collect();
     ordered
         .iter()
         .zip(fgts)
@@ -241,6 +268,34 @@ mod tests {
     }
 
     #[test]
+    fn two_darfs_without_breakdown_deduct_the_withholdings_once() {
+        let actual = actual(
+            &[darf(vec![], 100_000), darf(vec![], 100_000)],
+            120_000,
+            10_000,
+        );
+
+        assert_eq!(actual.employer_previdenciario, Some(70_000));
+        assert!(actual.no_breakdown);
+    }
+
+    #[test]
+    fn a_darf_without_employer_lines_is_treated_as_without_breakdown() {
+        let actual = actual(
+            &[darf(
+                vec![(GuideComponent::EmployeeInss, 125_954)],
+                36_691 + 125_954,
+            )],
+            125_954,
+            0,
+        );
+
+        assert_eq!(actual.employer_previdenciario, Some(36_691));
+        assert_eq!(actual.employee_inss, Some(125_954));
+        assert!(actual.no_breakdown);
+    }
+
+    #[test]
     fn an_fgts_guide_without_lines_counts_its_title_and_funrural_never_counts() {
         let fgts = GuideFacts {
             kind: GuideKind::FgtsDigital,
@@ -298,6 +353,7 @@ mod tests {
                 earnings: 223_509,
                 consumed: 128_509,
                 inss_base: 223_509,
+                inss_base_thirteenth: 0,
                 fgts_amount: 17_880,
                 provisions: 25_000,
             },
@@ -306,12 +362,13 @@ mod tests {
                 earnings: 350_837,
                 consumed: 0,
                 inss_base: 350_837,
+                inss_base_thirteenth: 0,
                 fgts_amount: 28_066,
                 provisions: 40_000,
             },
         ];
 
-        let costs = employer_costs(&employees, 46_000, 15_500);
+        let costs = employer_costs(&employees, 46_000, 15_500, 0);
 
         assert_eq!(costs[0].employee_id, a);
         assert_eq!(costs[0].fgts + costs[1].fgts, 46_000);

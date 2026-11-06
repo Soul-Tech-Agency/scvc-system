@@ -11,7 +11,9 @@ use crate::application::ports::clock::Clock;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::repositories::traits::allocation_repository::AllocationRepository;
 use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
-use crate::application::usecases::{PAYROLL_CREATE, actor_id, require_write};
+use crate::application::usecases::{
+    PAYROLL_CREATE, actor_id, conflict, map_conflict, require_write,
+};
 use crate::enterprise::entities::allocation::Allocation;
 use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::kinds::AllocationScope;
@@ -109,7 +111,15 @@ impl SetAllocationUseCase {
         .subject_ids(subjects);
         self.allocation_repository
             .set(&allocations, &action)
-            .await?;
+            .await
+            .map_err(|error| {
+                map_conflict(error, "allocations_key", || {
+                    conflict(
+                        "allocation_changed",
+                        "Outra pessoa mudou este rateio agora. Atualize e tente de novo.",
+                    )
+                })
+            })?;
         Ok(SetAllocationResponse { data: allocations })
     }
 }

@@ -16,7 +16,11 @@ use crate::enterprise::services::charges::{ChargeBase, EstimatedCharges, estimat
 use crate::enterprise::services::cost::{Actual, GuideFacts, TitleFacts, actual};
 use crate::enterprise::services::provisions::{MonthFacts, ProvisionRates, variable_average};
 use crate::enterprise::value_objects::competence::Competence;
-use crate::enterprise::value_objects::kinds::{ManagementCategory, RubricNature, RunType};
+use chrono::Datelike;
+
+use crate::enterprise::value_objects::kinds::{
+    GuidePeriod, ManagementCategory, RubricNature, RunType,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct EmployeeFigures {
@@ -29,6 +33,9 @@ pub struct EmployeeFigures {
     pub thirteenth: i64,
     pub variable: i64,
     pub inss_base: i64,
+    pub inss_base_thirteenth: i64,
+    pub employee_inss_thirteenth: i64,
+    pub irrf_thirteenth: i64,
     pub fgts_base: i64,
     pub fgts_amount: i64,
     pub monthly_base_salary: Option<i64>,
@@ -83,9 +90,23 @@ pub fn figures_of(
 ) -> BTreeMap<Uuid, EmployeeFigures> {
     let mut figures = BTreeMap::new();
     for employee in version.employees() {
+        let thirteenth_second = run.run_type() == RunType::ThirteenthSecond;
+        let monthly_social_security = !matches!(
+            run.run_type(),
+            RunType::ThirteenthFirst | RunType::ThirteenthSecond
+        );
         let mut entry = EmployeeFigures {
             partner_id: employee.partner_id(),
-            inss_base: employee.bases().inss_base,
+            inss_base: if monthly_social_security {
+                employee.bases().inss_base
+            } else {
+                0
+            },
+            inss_base_thirteenth: if thirteenth_second {
+                employee.bases().inss_base
+            } else {
+                0
+            },
             fgts_base: employee.bases().fgts_base,
             fgts_amount: employee.bases().fgts_amount,
             monthly_base_salary: (run.run_type() == RunType::Monthly)
@@ -110,11 +131,17 @@ pub fn figures_of(
                 }
                 RubricNature::Deduction => {
                     entry.deductions += line.amount();
-                    match category {
-                        Some(ManagementCategory::EmployeeInss) => {
-                            entry.employee_inss += line.amount()
+                    match (category, thirteenth_second, monthly_social_security) {
+                        (Some(ManagementCategory::EmployeeInss), true, _) => {
+                            entry.employee_inss_thirteenth += line.amount();
                         }
-                        Some(ManagementCategory::Irrf) => entry.irrf += line.amount(),
+                        (Some(ManagementCategory::Irrf), true, _) => {
+                            entry.irrf_thirteenth += line.amount();
+                        }
+                        (Some(ManagementCategory::EmployeeInss), _, true) => {
+                            entry.employee_inss += line.amount();
+                        }
+                        (Some(ManagementCategory::Irrf), _, true) => entry.irrf += line.amount(),
                         _ => {}
                     }
                 }
@@ -136,6 +163,9 @@ pub fn merge(into: &mut EmployeeFigures, other: &EmployeeFigures) {
     into.thirteenth += other.thirteenth;
     into.variable += other.variable;
     into.inss_base += other.inss_base;
+    into.inss_base_thirteenth += other.inss_base_thirteenth;
+    into.employee_inss_thirteenth += other.employee_inss_thirteenth;
+    into.irrf_thirteenth += other.irrf_thirteenth;
     into.fgts_base += other.fgts_base;
     into.fgts_amount += other.fgts_amount;
     if other.monthly_base_salary.is_some() {
@@ -201,7 +231,7 @@ impl Ledger {
         to: Competence,
     ) -> Vec<MonthFacts> {
         let mut variable: BTreeMap<Competence, i64> = BTreeMap::new();
-        let mut months: BTreeMap<Competence, EmployeeFigures> = BTreeMap::new();
+        let mut months: BTreeMap<Competence, (EmployeeFigures, Vec<(i64, i64)>)> = BTreeMap::new();
         for (run, version) in &self.runs {
             let Some(figures) = figures_of(run, version, &self.catalog).remove(&employee_id) else {
                 continue;
@@ -209,32 +239,32 @@ impl Ledger {
             if run.run_type() == RunType::Monthly {
                 *variable.entry(run.competence()).or_default() += figures.variable;
             }
-            merge(months.entry(run.competence()).or_default(), &figures);
+            let entry = months.entry(run.competence()).or_default();
+            entry.1.push((figures.vacation, figures.thirteenth));
+            merge(&mut entry.0, &figures);
         }
         months
             .into_iter()
             .filter(|(competence, _)| *competence >= from && *competence <= to)
-            .map(|(competence, figures)| {
+            .map(|(competence, (figures, consumed))| {
                 let (average, counted) = variable_average(&variable, competence);
+                let monthly = figures.monthly_base_salary.is_some();
                 MonthFacts {
                     competence,
                     base_salary: figures.monthly_base_salary,
-                    variable_average: if figures.monthly_base_salary.is_some() {
-                        average
-                    } else {
-                        0
-                    },
-                    months_counted: if figures.monthly_base_salary.is_some() {
-                        counted
-                    } else {
-                        0
-                    },
-                    consumed_vacation: figures.vacation,
-                    consumed_thirteenth: figures.thirteenth,
+                    variable_average: if monthly { average } else { 0 },
+                    months_counted: if monthly { counted } else { 0 },
+                    consumed,
                     rates: self.rates(competence),
                 }
             })
             .collect()
+    }
+
+    pub fn consumption_of(&self, run: &Run, version: &RunVersion, employee_id: Uuid) -> (i64, i64) {
+        figures_of(run, version, &self.catalog)
+            .remove(&employee_id)
+            .map_or((0, 0), |figures| (figures.vacation, figures.thirteenth))
     }
 }
 
@@ -245,12 +275,53 @@ pub struct GuideView {
     pub titles: Vec<(Uuid, Option<i64>)>,
 }
 
-pub struct ChargesOfMonth {
-    pub estimated: Option<EstimatedCharges>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SocialSecurityGroup {
+    pub estimated: EstimatedCharges,
     pub actual: Actual,
-    pub guides: Vec<GuideView>,
     pub employee_inss: i64,
     pub irrf: i64,
+}
+
+impl SocialSecurityGroup {
+    pub fn employer_estimate(&self) -> i64 {
+        self.estimated.employer_inss + self.estimated.rat + self.estimated.third_parties
+    }
+}
+
+pub struct ChargesOfMonth {
+    pub profile_found: bool,
+    pub fgts_estimated: i64,
+    pub fgts_actual: Option<i64>,
+    pub monthly: SocialSecurityGroup,
+    pub thirteenth: Option<SocialSecurityGroup>,
+    pub guides: Vec<GuideView>,
+}
+
+fn group(
+    profile: Option<&ChargeProfile>,
+    bases: &[i64],
+    guides: &[GuideFacts],
+    employee_inss: i64,
+    irrf: i64,
+) -> Result<SocialSecurityGroup, UseCaseError> {
+    let charge_bases: Vec<ChargeBase> = bases
+        .iter()
+        .map(|inss_base| ChargeBase {
+            inss_base: *inss_base,
+            fgts_base: 0,
+        })
+        .collect();
+    let estimated = match profile {
+        Some(profile) if !charge_bases.is_empty() => estimate(profile, &charge_bases)?,
+        _ => EstimatedCharges::default(),
+    };
+    Ok(SocialSecurityGroup {
+        estimated,
+        actual: actual(guides, employee_inss, irrf),
+        employee_inss,
+        irrf,
+    })
 }
 
 pub async fn charges_of_month(
@@ -262,27 +333,65 @@ pub async fn charges_of_month(
     finance: &dyn FinanceDirectory,
 ) -> Result<ChargesOfMonth, UseCaseError> {
     let month = ledger.month(competence);
-    let bases: Vec<ChargeBase> = month
+    let profile = ledger.profile(competence);
+    let fgts_bases: Vec<ChargeBase> = month
         .values()
         .map(|figures| ChargeBase {
-            inss_base: figures.inss_base,
+            inss_base: 0,
             fgts_base: figures.fgts_base,
         })
         .collect();
-    let estimated = match ledger.profile(competence) {
-        Some(profile) if !bases.is_empty() => Some(estimate(profile, &bases)?),
-        _ => None,
+    let fgts_estimated = match profile {
+        Some(profile) if !fgts_bases.is_empty() => estimate(profile, &fgts_bases)?.fgts,
+        _ => 0,
     };
-    let employee_inss: i64 = month.values().map(|figures| figures.employee_inss).sum();
-    let irrf: i64 = month.values().map(|figures| figures.irrf).sum();
     let guides = guide_views(company_id, competence, guides, codes, finance).await?;
-    let facts: Vec<GuideFacts> = guides.iter().map(|view| view.facts.clone()).collect();
+    let of_period = |period: GuidePeriod| -> Vec<GuideFacts> {
+        guides
+            .iter()
+            .filter(|view| view.guide.period() == period)
+            .map(|view| view.facts.clone())
+            .collect()
+    };
+    let all: Vec<GuideFacts> = guides.iter().map(|view| view.facts.clone()).collect();
+    let monthly_bases: Vec<i64> = month
+        .values()
+        .filter(|f| f.inss_base > 0)
+        .map(|f| f.inss_base)
+        .collect();
+    let monthly = group(
+        profile,
+        &monthly_bases,
+        &of_period(GuidePeriod::Monthly),
+        month.values().map(|figures| figures.employee_inss).sum(),
+        month.values().map(|figures| figures.irrf).sum(),
+    )?;
+    let thirteenth = if competence.first_day().month() == 12 {
+        let bases: Vec<i64> = month
+            .values()
+            .filter(|f| f.inss_base_thirteenth > 0)
+            .map(|f| f.inss_base_thirteenth)
+            .collect();
+        Some(group(
+            profile,
+            &bases,
+            &of_period(GuidePeriod::Thirteenth),
+            month
+                .values()
+                .map(|figures| figures.employee_inss_thirteenth)
+                .sum(),
+            month.values().map(|figures| figures.irrf_thirteenth).sum(),
+        )?)
+    } else {
+        None
+    };
     Ok(ChargesOfMonth {
-        estimated,
-        actual: actual(&facts, employee_inss, irrf),
+        profile_found: profile.is_some(),
+        fgts_estimated,
+        fgts_actual: actual(&all, 0, 0).fgts,
+        monthly,
+        thirteenth,
         guides,
-        employee_inss,
-        irrf,
     })
 }
 

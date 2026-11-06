@@ -594,6 +594,43 @@ impl RunRepository for PgRunRepository {
         Ok(Some((run, self.versions(company_id, run_id).await?)))
     }
 
+    async fn history(
+        &self,
+        company_id: Uuid,
+        from: Competence,
+        to: Competence,
+    ) -> Result<Vec<(Run, Vec<RunVersion>)>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        let runs: Vec<RunRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{SELECT_RUN} WHERE company_id = $1 AND competence BETWEEN $2 AND $3 ORDER BY competence, id"
+        )))
+        .bind(company_id)
+        .bind(from.first_day())
+        .bind(to.first_day())
+        .fetch_all(&mut *conn)
+        .await?;
+        let run_ids: Vec<Uuid> = runs.iter().map(|run| run.id).collect();
+        let rows: Vec<VersionRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{SELECT_VERSION} WHERE company_id = $1 AND run_id = ANY($2) ORDER BY run_id, number"
+        )))
+        .bind(company_id)
+        .bind(&run_ids)
+        .fetch_all(&mut *conn)
+        .await?;
+        let versions = load_versions(&mut conn, company_id, rows).await?;
+        let mut by_run: HashMap<Uuid, Vec<RunVersion>> = HashMap::new();
+        for version in versions {
+            by_run.entry(version.run_id()).or_default().push(version);
+        }
+        runs.into_iter()
+            .map(|row| {
+                let mut own = by_run.remove(&row.id).unwrap_or_default();
+                own.sort_by_key(RunVersion::number);
+                row.into_run().map(|run| (run, own)).map_err(corrupt)
+            })
+            .collect()
+    }
+
     async fn month_versions(
         &self,
         company_id: Uuid,

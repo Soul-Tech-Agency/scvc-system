@@ -73,6 +73,9 @@ pub use application::usecases::run::{
     ReportedTotalsInput, RubricLineInput, RunEmployeeInput, version_json,
 };
 pub use enterprise::services::charges::{ChargeBase, EstimatedCharges, diverges, estimate};
+pub use enterprise::value_objects::adjustment_key::{
+    PAYROLL_ADJUSTMENT_NAMESPACE, thirteenth_first_key,
+};
 pub use infra::database::allocation_repository::PgAllocationRepository;
 pub use infra::database::charge_profile_repository::PgChargeProfileRepository;
 pub use infra::database::cost_center_repository::PgCostCenterRepository;
@@ -96,15 +99,16 @@ pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::Grai
 
 pub async fn net_pay(
     pool: &sqlx::PgPool,
-    company_id: uuid::Uuid,
+    actor: &shared_kernel::Actor,
     partner_id: uuid::Uuid,
     run_employee_id: uuid::Uuid,
+    purpose: NetPayPurpose,
 ) -> Result<NetPay, shared_kernel::UseCaseError> {
     NetPayQuery::new(
         std::sync::Arc::new(PgRunRepository::new(pool.clone())),
         std::sync::Arc::new(PgRubricRepository::new(pool.clone())),
     )
-    .net_pay(company_id, partner_id, run_employee_id)
+    .net_pay(actor, partner_id, run_employee_id, purpose)
     .await
 }
 

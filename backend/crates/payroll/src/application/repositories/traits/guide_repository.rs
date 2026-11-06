@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
@@ -24,6 +25,8 @@ pub trait GuideRepository: Send + Sync {
         &self,
         base_version: i64,
         guide: &Guide,
+        by: Uuid,
+        at: DateTime<Utc>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 }

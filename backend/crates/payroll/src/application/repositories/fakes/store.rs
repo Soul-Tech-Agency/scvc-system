@@ -710,6 +710,31 @@ impl RunRepository for FakeStore {
         Ok(run.map(|run| (run, versions)))
     }
 
+    async fn history(
+        &self,
+        company_id: Uuid,
+        from: Competence,
+        to: Competence,
+    ) -> Result<Vec<(Run, Vec<RunVersion>)>, RepositoryError> {
+        let runs = self.runs.lock().unwrap().clone();
+        let versions = self.versions.lock().unwrap().clone();
+        Ok(runs
+            .into_iter()
+            .filter(|run| {
+                run.company_id() == company_id && run.competence() >= from && run.competence() <= to
+            })
+            .map(|run| {
+                let mut own: Vec<RunVersion> = versions
+                    .iter()
+                    .filter(|version| version.run_id() == run.id())
+                    .cloned()
+                    .collect();
+                own.sort_by_key(RunVersion::number);
+                (run, own)
+            })
+            .collect())
+    }
+
     async fn month_versions(
         &self,
         company_id: Uuid,
@@ -1157,6 +1182,8 @@ impl GuideRepository for FakeStore {
         &self,
         base_version: i64,
         guide: &Guide,
+        _by: Uuid,
+        _at: chrono::DateTime<Utc>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut guides = self.guides.lock().unwrap();
@@ -1189,6 +1216,7 @@ impl GuideRepository for FakeStore {
             guide.company_id(),
             guide.competence(),
             guide.kind(),
+            guide.period(),
             base_version + 1,
             guide.titles().to_vec(),
             guide.lines().to_vec(),

@@ -146,6 +146,11 @@ text_enum!(GuideKind, "guide_kind", "Tipo de guia inválido.", {
     Other => "other",
 });
 
+text_enum!(GuidePeriod, "period", "Período da guia inválido.", {
+    Monthly => "monthly",
+    Thirteenth => "thirteenth",
+});
+
 text_enum!(TitleRole, "role", "Destino da conta inválido.", {
     Personnel => "personnel",
     FunruralProduction => "funrural_production",

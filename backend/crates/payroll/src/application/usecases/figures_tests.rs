@@ -145,6 +145,7 @@ async fn link_guide(farm: &mut Farm, kind: &str, total: i64, lines: Vec<(GuideCo
         RecordGuideRequest {
             competence: "2026-10-01".parse().unwrap(),
             guide_kind: kind.to_string(),
+            period: None,
             titles: vec![TitleRequest {
                 title_id,
                 role: "personnel".to_string(),
@@ -170,8 +171,15 @@ async fn without_guides_the_october_charges_are_estimates_with_terceiros_366_92(
 
     assert_eq!(charges.fgts.estimated, FGTS_TOTAL);
     assert_eq!(charges.fgts.status, ChargeStatus::NoGuide);
-    assert_eq!(charges.previdenciario.estimated, TERCEIROS_ESTIMATED);
-    assert_eq!((charges.employer_inss, charges.rat), (0, 0));
+    assert_eq!(charges.social_security.group.estimated, TERCEIROS_ESTIMATED);
+    assert_eq!(
+        (
+            charges.social_security.employer_inss,
+            charges.social_security.rat
+        ),
+        (0, 0)
+    );
+    assert!(charges.social_security_thirteenth.is_none());
     assert!(charges.fgts_by_employee.is_none());
     assert!(!charges.profile_missing);
 }
@@ -196,14 +204,14 @@ async fn a_broken_down_darf_of_366_91_is_within_tolerance_and_an_fgts_guide_of_1
         .await
         .unwrap();
 
-    assert_eq!(charges.previdenciario.actual, Some(36_691));
-    assert_eq!(charges.previdenciario.status, ChargeStatus::Ok);
+    assert_eq!(charges.social_security.group.actual, Some(36_691));
+    assert_eq!(charges.social_security.group.status, ChargeStatus::Ok);
     assert_eq!(charges.fgts.actual, Some(110_000));
     assert_eq!(charges.fgts.difference, Some(1_286));
     assert_eq!(charges.fgts.status, ChargeStatus::Divergent);
-    assert_eq!(charges.employee_inss.guide, Some(125_954));
-    assert_eq!(charges.employee_inss.run, 125_954);
-    assert!(!charges.employee_inss.divergent);
+    assert_eq!(charges.social_security.employee_inss.guide, Some(125_954));
+    assert_eq!(charges.social_security.employee_inss.run, 125_954);
+    assert!(!charges.social_security.employee_inss.divergent);
     assert_eq!(
         charges
             .fgts_by_employee
@@ -273,8 +281,11 @@ async fn a_darf_without_breakdown_deducts_the_withholdings_and_is_flagged() {
         .await
         .unwrap();
 
-    assert_eq!(charges.previdenciario.actual, Some(36_691));
-    assert_eq!(charges.previdenciario.status, ChargeStatus::NoBreakdown);
+    assert_eq!(charges.social_security.group.actual, Some(36_691));
+    assert_eq!(
+        charges.social_security.group.status,
+        ChargeStatus::NoBreakdown
+    );
 }
 
 #[tokio::test]
@@ -473,7 +484,12 @@ async fn a_13th_first_installment_paid_with_vacation_is_reconciled_and_launched_
     assert_eq!(july[0].run_employee_id, november[0].run_employee_id);
 
     let pay = NetPayQuery::new(farm.world.store.clone(), farm.world.store.clone())
-        .net_pay(farm.world.company_id, partner, july[0].run_employee_id)
+        .net_pay(
+            &folha(farm.world.company_id),
+            partner,
+            july[0].run_employee_id,
+            NetPayPurpose::ThirteenthFirst,
+        )
         .await
         .unwrap();
     assert_eq!(pay.purpose, NetPayPurpose::ThirteenthFirst);
@@ -534,9 +550,10 @@ async fn the_monthly_reconciliation_compares_the_net_with_the_salary_payable() {
     assert!(rows.iter().all(|row| !row.purged));
     let pay = NetPayQuery::new(farm.world.store.clone(), farm.world.store.clone())
         .net_pay(
-            farm.world.company_id,
+            &folha(farm.world.company_id),
             unpaid,
             action(unpaid).run_employee_id,
+            NetPayPurpose::Salary,
         )
         .await
         .unwrap();
@@ -545,9 +562,10 @@ async fn the_monthly_reconciliation_compares_the_net_with_the_salary_payable() {
     assert!(
         NetPayQuery::new(farm.world.store.clone(), farm.world.store.clone())
             .net_pay(
-                farm.world.company_id,
+                &folha(farm.world.company_id),
                 Uuid::now_v7(),
-                action(unpaid).run_employee_id
+                action(unpaid).run_employee_id,
+                NetPayPurpose::Salary
             )
             .await
             .is_err()
@@ -596,4 +614,411 @@ async fn a_member_without_folha_reads_no_reconciliation_or_provisions() {
         ),
         "payroll:read"
     );
+}
+
+#[tokio::test]
+async fn the_statement_shows_consumption_history_and_always_sums_to_the_balance() {
+    use crate::application::usecases::run::correct::{CorrectRunRequest, CorrectRunUseCase};
+    use crate::application::usecases::run::reverse::{ReverseRunRequest, ReverseRunUseCase};
+    use crate::farm_2026_10::{REPORTED_DEDUCTIONS, REPORTED_EARNINGS};
+
+    let farm = farm().await;
+    let actor = folha(farm.world.company_id);
+    let employee = farm.october.inputs[3].employee_id;
+    let run_id = farm.world.store.runs.lock().unwrap()[0].id();
+    let provisions = ProvisionsUseCase::new(ProvisionSources {
+        charges: charge_sources(&farm.world),
+        openings: farm.world.store.clone(),
+    });
+    let check = || async {
+        let rows = provisions
+            .statement(
+                &actor,
+                GetProvisionStatementRequest {
+                    employee_id: employee,
+                    from: "2026-01-01".parse().unwrap(),
+                    to: "2026-10-01".parse().unwrap(),
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let balance = provisions
+            .list(
+                &actor,
+                ListProvisionsRequest {
+                    competence: "2026-10-01".parse().unwrap(),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .into_iter()
+            .find(|row| row.employee_id == employee)
+            .map(|row| row.balance)
+            .unwrap_or_default();
+        assert_eq!(
+            rows.last().map(|row| row.balance).unwrap_or_default(),
+            balance
+        );
+        rows.iter().map(|row| row.kind).collect::<Vec<_>>()
+    };
+    let corrected = |base: i32, extra: i64| {
+        let mut employees = farm.october.inputs.clone();
+        let third = farm
+            .october
+            .rubrics
+            .iter()
+            .find(|rubric| rubric.code() == "931")
+            .unwrap()
+            .id();
+        for line in employees[3]
+            .lines
+            .iter_mut()
+            .filter(|line| line.rubric_id == third)
+        {
+            line.amount += extra;
+        }
+        CorrectRunRequest {
+            run_id,
+            base_number: base,
+            reason: "Correção fictícia".to_string(),
+            reported: ReportedTotalsInput {
+                earnings: REPORTED_EARNINGS + extra,
+                deductions: REPORTED_DEDUCTIONS,
+                net: REPORTED_NET + extra,
+            },
+            employees,
+        }
+    };
+    let correct = CorrectRunUseCase::new(
+        farm.world.store.clone(),
+        farm.world.store.clone(),
+        farm.world.directories(),
+    );
+
+    assert_eq!(check().await, [RowKind::Accrual, RowKind::Consumption]);
+    correct.handle(&actor, corrected(1, 1_000)).await.unwrap();
+    assert_eq!(
+        check().await,
+        [
+            RowKind::Accrual,
+            RowKind::Consumption,
+            RowKind::ConsumptionAdjustment
+        ]
+    );
+    ReverseRunUseCase::new(farm.world.store.clone())
+        .handle(
+            &actor,
+            ReverseRunRequest {
+                run_id,
+                base_number: 2,
+                reason: "Estorno fictício".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        check().await,
+        [
+            RowKind::Consumption,
+            RowKind::ConsumptionAdjustment,
+            RowKind::ConsumptionReversal
+        ]
+    );
+    correct.handle(&actor, corrected(3, 0)).await.unwrap();
+    let kinds = check().await;
+    assert_eq!(
+        kinds,
+        [
+            RowKind::Accrual,
+            RowKind::Consumption,
+            RowKind::ConsumptionAdjustment,
+            RowKind::ConsumptionReversal,
+            RowKind::Consumption
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_monthly_line_with_a_13th_part_has_two_purposes_with_distinct_keys() {
+    use crate::application::usecases::run::correct::{CorrectRunRequest, CorrectRunUseCase};
+    use crate::enterprise::value_objects::adjustment_key::thirteenth_first_key;
+
+    let farm = farm().await;
+    let rubric = thirteenth_rubric(farm.world.company_id);
+    farm.world.store.put_rubric(rubric.clone());
+    let actor = folha(farm.world.company_id);
+    let mut employees = farm.october.inputs.clone();
+    employees[4].lines = vec![
+        RubricLineInput {
+            rubric_id: farm
+                .october
+                .rubrics
+                .iter()
+                .find(|r| r.code() == "8781")
+                .unwrap()
+                .id(),
+            reference: None,
+            amount: 300_000,
+        },
+        RubricLineInput {
+            rubric_id: rubric.id(),
+            reference: None,
+            amount: 100_000,
+        },
+        RubricLineInput {
+            rubric_id: farm
+                .october
+                .rubrics
+                .iter()
+                .find(|r| r.code() == "998")
+                .unwrap()
+                .id(),
+            reference: None,
+            amount: 100_000,
+        },
+    ];
+    let run_id = farm.world.store.runs.lock().unwrap()[0].id();
+    let version = CorrectRunUseCase::new(
+        farm.world.store.clone(),
+        farm.world.store.clone(),
+        farm.world.directories(),
+    )
+    .handle(
+        &actor,
+        CorrectRunRequest {
+            run_id,
+            base_number: 1,
+            reason: "Com 13º fictício".to_string(),
+            reported: ReportedTotalsInput {
+                earnings: 0,
+                deductions: 0,
+                net: 0,
+            },
+            employees,
+        },
+    )
+    .await
+    .unwrap()
+    .data
+    .version;
+    let line = version.employees()[4].id();
+    let partner = farm.october.partners[4];
+    let reconciliation = ReconciliationUseCase::new(
+        farm.world.store.clone(),
+        farm.world.store.clone(),
+        farm.world.directories(),
+        farm.world.directories(),
+    );
+
+    let monthly = reconciliation
+        .handle(
+            &actor,
+            GetReconciliationRequest {
+                competence: "2026-10-01".parse().unwrap(),
+                run_type: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+    let first = reconciliation
+        .handle(
+            &actor,
+            GetReconciliationRequest {
+                competence: "2026-11-01".parse().unwrap(),
+                run_type: Some("thirteenth_first".to_string()),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+
+    let salary = monthly
+        .iter()
+        .find(|row| row.partner_id == partner)
+        .unwrap();
+    assert_eq!(salary.net, 200_000);
+    assert_eq!(
+        (salary.purpose, salary.adjustment_key),
+        (NetPayPurpose::Salary, line)
+    );
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].net, 100_000);
+    assert_eq!(first[0].purpose, NetPayPurpose::ThirteenthFirst);
+    assert_eq!(first[0].adjustment_key, thirteenth_first_key(line));
+    let query = NetPayQuery::new(farm.world.store.clone(), farm.world.store.clone());
+    let salary_pay = query
+        .net_pay(
+            &folha(farm.world.company_id),
+            partner,
+            line,
+            NetPayPurpose::Salary,
+        )
+        .await
+        .unwrap();
+    let thirteenth_pay = query
+        .net_pay(
+            &folha(farm.world.company_id),
+            partner,
+            line,
+            NetPayPurpose::ThirteenthFirst,
+        )
+        .await
+        .unwrap();
+    assert_eq!((salary_pay.amount, salary_pay.origin_id), (200_000, line));
+    assert_eq!(
+        (thirteenth_pay.amount, thirteenth_pay.origin_id),
+        (100_000, thirteenth_first_key(line))
+    );
+    assert_ne!(salary_pay.origin_id, thirteenth_pay.origin_id);
+    let other = version.employees()[0].id();
+    assert!(matches!(
+        query.net_pay(&folha(farm.world.company_id), farm.october.partners[0], other, NetPayPurpose::ThirteenthFirst).await,
+        Err(shared_kernel::UseCaseError::Domain(shared_kernel::DomainError::Invalid { message, .. })) if message == "Esta linha não tem 13º."
+    ));
+}
+
+#[tokio::test]
+async fn net_pay_requires_folha() {
+    let farm = farm().await;
+    let line = farm.world.store.versions.lock().unwrap()[0].employees()[0].id();
+
+    assert!(matches!(
+        NetPayQuery::new(farm.world.store.clone(), farm.world.store.clone())
+            .net_pay(
+                &member(farm.world.company_id, &["employee_payment:read"]),
+                farm.october.partners[0],
+                line,
+                NetPayPurpose::Salary
+            )
+            .await,
+        Err(shared_kernel::UseCaseError::Forbidden("payroll:read"))
+    ));
+}
+
+async fn december_guide(farm: &mut Farm, period: &str, total: i64) {
+    let title_id = Uuid::now_v7();
+    farm.world.directories = farm.world.directories.clone().title(
+        farm.world.company_id,
+        FinanceTitle {
+            id: title_id,
+            total,
+            category_is_payroll: true,
+            payee_partner_id: None,
+            due_on: "2026-12-20".parse().unwrap(),
+            removed: false,
+        },
+    );
+    RecordGuideUseCase::new(
+        farm.world.store.clone(),
+        farm.world.store.clone(),
+        farm.world.directories(),
+    )
+    .handle(
+        &folha(farm.world.company_id),
+        RecordGuideRequest {
+            competence: "2026-12-01".parse().unwrap(),
+            guide_kind: "dctfweb_darf".to_string(),
+            period: Some(period.to_string()),
+            titles: vec![TitleRequest {
+                title_id,
+                role: "personnel".to_string(),
+            }],
+            lines: vec![],
+        },
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn december_splits_social_security_and_deducts_withholdings_once_per_group() {
+    let mut farm = farm().await;
+    let actor = folha(farm.world.company_id);
+    let rubric = thirteenth_rubric(farm.world.company_id);
+    farm.world.store.put_rubric(rubric.clone());
+    let inss = farm
+        .october
+        .rubrics
+        .iter()
+        .find(|r| r.code() == "998")
+        .unwrap()
+        .id();
+    let record = RecordRunUseCase::new(
+        farm.world.store.clone(),
+        farm.world.store.clone(),
+        farm.world.directories(),
+    );
+    record
+        .handle(
+            &actor,
+            RecordRunRequest {
+                competence: "2026-12-01".parse().unwrap(),
+                ..record_request(&farm.october, REPORTED_NET)
+            },
+        )
+        .await
+        .unwrap();
+    let mut second = farm.october.inputs[0].clone();
+    second.inss_base = 290_000;
+    second.fgts_base = 290_000;
+    second.lines = vec![
+        RubricLineInput {
+            rubric_id: rubric.id(),
+            reference: None,
+            amount: 290_000,
+        },
+        RubricLineInput {
+            rubric_id: inss,
+            reference: None,
+            amount: 25_000,
+        },
+    ];
+    record
+        .handle(
+            &actor,
+            RecordRunRequest {
+                competence: "2026-12-01".parse().unwrap(),
+                run_type: "thirteenth_second".to_string(),
+                label: None,
+                reported: ReportedTotalsInput {
+                    earnings: 290_000,
+                    deductions: 25_000,
+                    net: 265_000,
+                },
+                employees: vec![second],
+            },
+        )
+        .await
+        .unwrap();
+    december_guide(&mut farm, "monthly", 100_000).await;
+    december_guide(&mut farm, "monthly", 62_645).await;
+    december_guide(&mut farm, "thirteenth", 25_000 + 7_830).await;
+
+    let charges = GetChargesUseCase::new(charge_sources(&farm.world))
+        .handle(
+            &actor,
+            GetChargesRequest {
+                competence: "2026-12-01".parse().unwrap(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(charges.social_security.group.estimated, TERCEIROS_ESTIMATED);
+    assert_eq!(
+        charges.social_security.group.actual,
+        Some(100_000 + 62_645 - 125_954)
+    );
+    assert_eq!(
+        charges.social_security.group.status,
+        ChargeStatus::NoBreakdown
+    );
+    let thirteenth = charges.social_security_thirteenth.unwrap();
+    assert_eq!(thirteenth.group.estimated, 7_830);
+    assert_eq!(thirteenth.group.actual, Some(7_830));
+    assert_eq!(thirteenth.employee_inss.run, 25_000);
+    assert_eq!(charges.fgts.estimated, FGTS_TOTAL + 290_000 * 8 / 100);
 }

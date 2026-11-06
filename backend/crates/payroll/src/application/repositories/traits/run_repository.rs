@@ -102,6 +102,13 @@ pub trait RunRepository: Send + Sync {
         run_employee_id: Uuid,
     ) -> Result<Option<(Run, Vec<RunVersion>)>, RepositoryError>;
 
+    async fn history(
+        &self,
+        company_id: Uuid,
+        from: Competence,
+        to: Competence,
+    ) -> Result<Vec<(Run, Vec<RunVersion>)>, RepositoryError>;
+
     async fn month_versions(
         &self,
         company_id: Uuid,

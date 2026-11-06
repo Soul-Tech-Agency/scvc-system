@@ -35,6 +35,8 @@ pub struct RecordGuideBody {
     competence: NaiveDate,
     #[schema(example = "dctfweb_darf")]
     guide_kind: String,
+    #[schema(example = "monthly")]
+    period: Option<String>,
     titles: Vec<GuideTitleBody>,
     #[serde(default)]
     lines: Vec<GuideLineBody>,
@@ -52,6 +54,7 @@ pub struct GuideData {
     id: Uuid,
     competence: NaiveDate,
     guide_kind: String,
+    period: String,
     version: i64,
     titles: Vec<GuideTitleBody>,
     lines: Vec<GuideLineBody>,
@@ -64,6 +67,7 @@ impl GuideData {
             id: guide.id(),
             competence: guide.competence().first_day(),
             guide_kind: guide.kind().as_str().to_string(),
+            period: guide.period().as_str().to_string(),
             version: guide.version(),
             titles: guide
                 .titles()
@@ -148,6 +152,7 @@ pub async fn record(
             RecordGuideRequest {
                 competence: body.competence,
                 guide_kind: body.guide_kind,
+                period: body.period,
                 titles: titles(body.titles),
                 lines: lines(body.lines),
             },
