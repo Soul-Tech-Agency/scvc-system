@@ -444,28 +444,28 @@ function SettlementsSection({
             <caption className="sr-only">{TITLE_PAGE_TEXTS.settlementsCaption}</caption>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead scope="col" className="rounded-tl-lg bg-muted px-3 text-right">
+                <TableHead scope="col" className="rounded-tl-lg bg-muted px-2 text-right">
                   Data
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
+                <TableHead scope="col" className="bg-muted px-2 text-right">
                   Parcela
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3">
+                <TableHead scope="col" className="bg-muted px-2">
                   Conta
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
+                <TableHead scope="col" className="bg-muted px-2 text-right">
                   Valor
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
+                <TableHead scope="col" className="bg-muted px-2 text-right">
                   Juros e multa
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
+                <TableHead scope="col" className="bg-muted px-2 text-right">
                   Desconto
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
+                <TableHead scope="col" className="bg-muted px-2 text-right">
                   {moved}
                 </TableHead>
-                <TableHead scope="col" className="rounded-tr-lg bg-muted px-3">
+                <TableHead scope="col" className="rounded-tr-lg bg-muted px-2">
                   <span className="sr-only">Ações</span>
                 </TableHead>
               </TableRow>
@@ -474,30 +474,30 @@ function SettlementsSection({
               {title.settlements.map((settlement) => (
                 <Fragment key={settlement.id}>
                 <TableRow className={cn("h-10 hover:bg-transparent", showsReceiptLine(settlement) && "border-b-0")}>
-                  <TableCell className="px-3 text-right">
+                  <TableCell className="px-2 text-right">
                     <DateTime value={settlement.settled_on} format="date" />
                   </TableCell>
-                  <TableCell className="px-3 text-right tabular-nums">{settlement.installment_number}</TableCell>
-                  <TableCell className="min-w-24 px-3 whitespace-normal">
+                  <TableCell className="px-2 text-right tabular-nums">{settlement.installment_number}</TableCell>
+                  <TableCell className="min-w-24 px-2 whitespace-normal">
                     <AccountName settlement={settlement} kind={kind} />
                   </TableCell>
-                  <TableCell className="px-3 text-right">
+                  <TableCell className="px-2 text-right">
                     <Money value={settlement.amount} />
                   </TableCell>
-                  <TableCell className="px-3 text-right">
+                  <TableCell className="px-2 text-right">
                     <Money value={settlement.interest} />
                   </TableCell>
-                  <TableCell className="px-3 text-right">
+                  <TableCell className="px-2 text-right">
                     <Money value={settlement.discount} />
                   </TableCell>
-                  <TableCell className="px-3 text-right">
+                  <TableCell className="px-2 text-right">
                     <MovedValue settlement={settlement} />
                   </TableCell>
-                  <TableCell className="px-3 text-right">{reverseButton(settlement, false)}</TableCell>
+                  <TableCell className="px-2 text-right">{reverseButton(settlement, false)}</TableCell>
                 </TableRow>
                 {showsReceiptLine(settlement) ? (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={8} className="px-3 pt-0 pb-3 whitespace-normal">
+                    <TableCell colSpan={8} className="px-2 pt-0 pb-3 whitespace-normal">
                       <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                         <span className="text-muted-foreground">{RECEIPT_COLUMN}:</span>
                         <SettlementReceiptCell
@@ -545,16 +545,20 @@ function SettlementsSection({
                 <dd className="text-right">
                   <MovedValue settlement={settlement} />
                 </dd>
-                <dt className="text-muted-foreground">{RECEIPT_COLUMN}</dt>
-                <dd className="text-right">
-                  <SettlementReceiptCell
-                    settlement={settlement}
-                    titleId={title.id}
-                    titleDescription={title.description}
-                    restricted={restrictedDocuments}
-                    layout="stack"
-                  />
-                </dd>
+                {showsReceiptLine(settlement) ? (
+                  <>
+                    <dt className="text-muted-foreground">{RECEIPT_COLUMN}</dt>
+                    <dd className="text-right">
+                      <SettlementReceiptCell
+                        settlement={settlement}
+                        titleId={title.id}
+                        titleDescription={title.description}
+                        restricted={restrictedDocuments}
+                        layout="stack"
+                      />
+                    </dd>
+                  </>
+                ) : null}
               </dl>
               {reverseButton(settlement, true)}
             </li>

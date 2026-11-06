@@ -5,7 +5,7 @@ const GROUP = 4;
 
 export const ACCESS_KEY_TEXTS = {
   length: "A chave de acesso tem 44 caracteres.",
-  invalid: "Chave de acesso inválida. Confira os números.",
+  invalid: "Chave de acesso inválida. Confira os caracteres.",
 } as const;
 
 export function normalizeAccessKey(value: string): string {

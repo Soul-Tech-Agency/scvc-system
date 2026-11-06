@@ -29,7 +29,7 @@ describe("access key (Amendment 6)", () => {
   });
 
   it("refuses a wrong check digit and a letter outside positions 7 to 18", () => {
-    expect(accessKeyProblem(`${ALPHANUMERIC_KEY.slice(0, 43)}9`)).toBe("Chave de acesso inválida. Confira os números.");
+    expect(accessKeyProblem(`${ALPHANUMERIC_KEY.slice(0, 43)}9`)).toBe("Chave de acesso inválida. Confira os caracteres.");
     expect(isValidAccessKey(`A${ALPHANUMERIC_KEY.slice(1)}`)).toBe(false);
     expect(accessKeyProblem("3526")).toBe("A chave de acesso tem 44 caracteres.");
   });

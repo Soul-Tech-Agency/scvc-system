@@ -246,4 +246,35 @@ test.describe("Documentos da conta", () => {
     await expect(page.getByRole("button", { name: /Estornar a baixa/ }).first()).toBeVisible();
     await expectAccessible(page);
   });
+
+  test("has no sideways scroll in the Baixas table and shows Estornar at 1280 and 1440", async ({ page }) => {
+    for (const width of [1280, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, handlers(unpaidProof));
+      const region = page.getByRole("region", { name: "Baixas da conta" });
+      await expect(region).toBeVisible();
+      const sizes = await region.evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }));
+      expect(sizes.scroll).toBe(sizes.client);
+      const button = page.getByRole("button", { name: /Estornar a baixa/ }).first();
+      const box = await button.boundingBox();
+      const area = await region.boundingBox();
+      expect(box && area && box.x + box.width <= area.x + area.width).toBe(true);
+    }
+  });
+
+  test("keeps the type and the fields reachable at 320 x 256", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 256 });
+    await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, handlers(paid));
+    await page.getByRole("button", { name: "Anexar documento" }).click();
+    const dialog = page.getByRole("dialog", { name: "Anexar documento a Energia de setembro" });
+    await dialog.locator("input[type=file]").setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
+    const type = dialog.getByRole("combobox", { name: /Tipo do documento/ });
+    await type.scrollIntoViewIfNeeded();
+    await expect(type).toBeInViewport();
+    await type.click();
+    await page.getByRole("option", { name: "Nota fiscal" }).click();
+    const key = dialog.getByRole("textbox", { name: /Chave de acesso/ });
+    await key.scrollIntoViewIfNeeded();
+    await expect(key).toBeInViewport();
+  });
 });

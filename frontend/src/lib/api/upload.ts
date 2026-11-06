@@ -17,6 +17,8 @@ import { COMPANY_HEADER, apiUrl } from "./client";
 
 export const UPLOAD_FIELD = "file";
 
+const RESERVED_HEADERS: ReadonlySet<string> = new Set(["accept", COMPANY_HEADER.toLowerCase()]);
+
 export type UploadProgress = { loaded: number; total: number };
 
 export type UploadOptions = {
@@ -74,7 +76,9 @@ export function uploadWithProgress<T = unknown>(
     request.setRequestHeader("Accept", "application/json");
     const company = companyId ?? getActiveCompanyId();
     if (company) request.setRequestHeader(COMPANY_HEADER, company);
-    for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+    for (const [name, value] of Object.entries(headers)) {
+      if (!RESERVED_HEADERS.has(name.toLowerCase())) request.setRequestHeader(name, value);
+    }
 
     request.upload.onprogress = (event) => {
       if (!onProgress) return;

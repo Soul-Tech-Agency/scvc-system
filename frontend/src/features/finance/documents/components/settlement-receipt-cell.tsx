@@ -12,7 +12,7 @@ import { useTitleDocuments } from "../api/hooks";
 import { settlementInfoOf } from "../lib/info";
 import { DOCUMENT_TEXTS, MAX_DOCUMENTS } from "../lib/labels";
 import { AttachDocumentDialog } from "./attach-document-dialog";
-import { focusDocumentView } from "./document-item";
+import { focusDocumentView, viewButtonId } from "./document-item";
 import { SECTION_ID } from "./documents-section";
 
 export const RECEIPT_COLUMN = "Comprovante";
@@ -39,14 +39,7 @@ export function SettlementReceiptCell({
   const block = documents.data?.settlements.find((each) => each.settlement_id === settlement.id);
   const divergent = !block?.reversed && (block?.documents ?? []).some((document) => document.warnings.divergence !== null);
 
-  if (restricted || settlement.offset) {
-    return (
-      <>
-        <span aria-hidden="true">—</span>
-        <span className="sr-only">{settlement.offset ? DOCUMENT_TEXTS.offset : "Sem informação de comprovante"}</span>
-      </>
-    );
-  }
+  if (restricted || settlement.offset) return null;
   const count = info.documents_count ?? 0;
   const canAttach = isOwner || canSettle;
   const full = count >= MAX_DOCUMENTS;
@@ -56,8 +49,10 @@ export function SettlementReceiptCell({
     const section = document.getElementById(SECTION_ID);
     const first = block?.documents[0];
     section?.scrollIntoView({ block: "start" });
-    if (first) focusDocumentView(first.id);
-    else section?.querySelector<HTMLElement>("h2")?.focus();
+    if (first) {
+      focusDocumentView(first.id);
+      if (count === 1) window.setTimeout(() => document.getElementById(viewButtonId(first.id))?.click(), 0);
+    } else section?.querySelector<HTMLElement>("h2")?.focus();
   };
 
   return (

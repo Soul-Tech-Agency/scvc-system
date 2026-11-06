@@ -174,7 +174,7 @@ describe("AttachDocumentDialog", () => {
     const field = within(root).getByRole("textbox", { name: /Chave de acesso/ });
     await userEvent.type(field, "35261012abc345000155001000004821112345678009");
     await userEvent.click(within(root).getByRole("button", { name: "Anexar" }));
-    expect(await within(root).findByText("Chave de acesso inválida. Confira os números.")).toBeInTheDocument();
+    expect(await within(root).findByText("Chave de acesso inválida. Confira os caracteres.")).toBeInTheDocument();
     await userEvent.clear(field);
     await userEvent.type(field, "35261012abc345000155001000004821112345678008");
     expect(field).toHaveValue("3526 1012 ABC3 4500 0155 0010 0000 4821 1123 4567 8008");

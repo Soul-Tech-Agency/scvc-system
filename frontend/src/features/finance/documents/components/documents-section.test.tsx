@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { renderPage } from "@/features/finance/test/helpers";
+import { setViewportWidth } from "@/test/match-media";
 import { restrictedTo } from "@/test/render";
 
 import { SETTLEMENT, aDocument, aProof, aSettlementBlock, documentsOf, serveDocuments, TITLE } from "@/test/finance-documents/factories";
@@ -144,5 +145,34 @@ describe("DocumentsSection", () => {
     await userEvent.type(screen.getByRole("searchbox", { name: "Buscar por nome ou descrição" }), "safra");
     expect(screen.getByText("b.pdf")).toBeInTheDocument();
     expect(screen.queryByText("c.pdf")).not.toBeInTheDocument();
+  });
+
+  it("draws no Comprovante line in the blocks for a compensation or a payroll conta without Folha", async () => {
+    const { TitlePage } = await import("@/features/finance/components/title-page");
+    const { aSettlement, aTitle } = await import("@/features/finance/test/factories");
+    const { serveTitle } = await import("@/features/finance/test/helpers");
+    setViewportWidth(1000);
+    const offset = { id: "o1", contract_id: "c1", sale_id: "s1" };
+    const base = aTitle({
+      has_settlements: true,
+      settlements: [aSettlement({ id: "s-pay" }), aSettlement({ id: "s-off", kind: "offset", offset, account_id: null, account_name: null })],
+    });
+    serveTitle(() => base);
+    serveDocuments(() => documentsOf());
+    renderPage(<TitlePage id={base.id} kind="payable" />);
+    await screen.findByRole("heading", { level: 2, name: "Baixas" });
+    expect(screen.getAllByText("Comprovante", { selector: "dt" })).toHaveLength(1);
+  });
+
+  it("draws none for a payroll conta without Folha", async () => {
+    const { TitlePage } = await import("@/features/finance/components/title-page");
+    const { aSettlement, aTitle } = await import("@/features/finance/test/factories");
+    const { serveTitle } = await import("@/features/finance/test/helpers");
+    setViewportWidth(1000);
+    const payroll = { ...aTitle({ has_settlements: true, settlements: [aSettlement()] }), documents_restricted: true, payroll: true };
+    serveTitle(() => payroll);
+    renderPage(<TitlePage id={payroll.id} kind="payable" />, { membership: restrictedTo("title:read", "settlement:read") });
+    await screen.findByRole("heading", { level: 2, name: "Baixas" });
+    expect(screen.queryByText("Comprovante", { selector: "dt" })).not.toBeInTheDocument();
   });
 });

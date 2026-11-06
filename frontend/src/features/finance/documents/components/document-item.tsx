@@ -53,7 +53,7 @@ export function focusDocumentView(documentId: string): void {
       window.setTimeout(attempt, 100);
     }
   };
-  attempt();
+  window.setTimeout(attempt, 150);
 }
 
 export function summaryOf(type: DocumentType, fields: FinanceDocument["fields"]): string | null {
@@ -195,6 +195,7 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
   const [seeingLinks, setSeeingLinks] = useState(false);
   const [notice, setNotice] = useState("");
   const viewButton = useRef<HTMLButtonElement>(null);
+  const unlinked = useRef(false);
   const reversed = context.reversed;
   const divergence = document.warnings.divergence;
   const duplicate = document.warnings.duplicates.length > 0;
@@ -357,7 +358,11 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
         target={context.unlinkTarget}
         open={unlinking}
         onOpenChange={setUnlinking}
+        onCloseAutoFocus={(event) => {
+          if (unlinked.current) event.preventDefault();
+        }}
         onDone={() => {
+          unlinked.current = true;
           setUnlinking(false);
           onChanged?.(null);
         }}

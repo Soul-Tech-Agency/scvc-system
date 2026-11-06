@@ -26,7 +26,7 @@ import {
   type FieldValue,
   type FieldValueMap,
 } from "../lib/field-specs";
-import { createKeyRing, type KeyRing } from "../lib/idempotency";
+import { useKeyRing, type KeyRing } from "../lib/idempotency";
 import { ACCEPT_NO_XML, FILE_MESSAGES, FILE_MESSAGES_NO_XML, MAX_BYTES, SETTLEMENT_DOCUMENT_TYPES, TYPE_LABELS } from "../lib/labels";
 import { DocumentPhotoError, prepareUpload } from "../lib/photo";
 import { sha256Hex } from "../lib/sha256";
@@ -85,7 +85,7 @@ export function useReceiptDraft(): ReceiptDraft {
   const [preparing, setPreparing] = useState(false);
   const [hits, setHits] = useState<DuplicateHit[]>([]);
   const [restrictedCount, setRestrictedCount] = useState(0);
-  const [ring] = useState(createKeyRing);
+  const ring = useKeyRing();
 
   const chooseFile = async (value: FileFieldValue) => {
     setHits([]);
@@ -298,14 +298,20 @@ export function ReceiptRetryView({
     }
   };
 
-  const send = (confirmDuplicate: boolean) =>
-    run(async () => {
+  const send = (confirmDuplicate: boolean) => {
+    const problems = validateFields(failure.snapshot.type, values);
+    if (Object.keys(problems).length > 0) {
+      setErrors(problems);
+      return Promise.resolve();
+    }
+    return run(async () => {
       const snapshot = { ...failure.snapshot, values };
       const key = failure.ring.keyFor(receiptSignature(snapshot, String(confirmDuplicate)));
       controller.current = new AbortController();
       await uploadReceipt(failure.settlementId, snapshot, key, { signal: controller.current.signal, confirmDuplicate });
       notify.success(RECEIPT_TEXTS.done);
     });
+  };
 
   const linkSame = (hit: DuplicateHit) =>
     run(async () => {
@@ -323,7 +329,7 @@ export function ReceiptRetryView({
         <AlertDescription className="flex flex-col gap-1">
           <p className="font-medium">{RECEIPT_TEXTS.failedTitle}</p>
           <p>{retry || current.kind === "duplicate" ? RECEIPT_TEXTS.failedBody : RECEIPT_TEXTS.attachLater}</p>
-          {current.kind !== "duplicate" ? <p>{current.message}</p> : null}
+          {current.kind !== "duplicate" && !editable ? <p>{current.message}</p> : null}
         </AlertDescription>
       </Alert>
       {current.kind === "duplicate" ? (

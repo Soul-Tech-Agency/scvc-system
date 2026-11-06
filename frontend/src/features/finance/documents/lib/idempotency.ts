@@ -1,3 +1,5 @@
+import { useCallback, useMemo, useRef } from "react";
+
 export type KeyRing = { keyFor: (signature: string) => string; reset: () => void };
 
 export function newKey(): string {
@@ -15,4 +17,16 @@ export function createKeyRing(): KeyRing {
       current = null;
     },
   };
+}
+
+export function useKeyRing(): KeyRing {
+  const current = useRef<{ signature: string; key: string } | null>(null);
+  const keyFor = useCallback((signature: string) => {
+    if (!current.current || current.current.signature !== signature) current.current = { signature, key: newKey() };
+    return current.current.key;
+  }, []);
+  const reset = useCallback(() => {
+    current.current = null;
+  }, []);
+  return useMemo(() => ({ keyFor, reset }), [keyFor, reset]);
 }

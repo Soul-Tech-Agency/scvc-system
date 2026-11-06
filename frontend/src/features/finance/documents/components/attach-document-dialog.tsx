@@ -47,7 +47,7 @@ import {
   TITLE_DOCUMENT_TYPES,
   TYPE_LABELS,
 } from "../lib/labels";
-import { createKeyRing } from "../lib/idempotency";
+import { useKeyRing } from "../lib/idempotency";
 import { DocumentPhotoError, prepareUpload } from "../lib/photo";
 import { sha256Hex } from "../lib/sha256";
 import { DocumentFields } from "./document-fields";
@@ -146,7 +146,7 @@ function Form({
   const [preparing, setPreparing] = useState(false);
   const [type, setType] = useState<DocumentType | null>(current?.type ?? null);
   const [values, setValues] = useState<FieldValueMap>(() => (current ? valuesFromDocument(current.type, current.fields) : {}));
-  const initial = useRef<FieldValueMap>(values);
+  const [initial] = useState<FieldValueMap>(values);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [preview, setPreview] = useState<XmlPreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
@@ -165,7 +165,7 @@ function Form({
   const formRef = useRef<HTMLFormElement>(null);
   const [polite, setPolite] = useState("");
   const abort = useRef<AbortController | null>(null);
-  const [ring] = useState(createKeyRing);
+  const ring = useKeyRing();
   const [fileSha, setFileSha] = useState<string | null>(null);
   const lastStep = useRef(-1);
   const link = useLinkDocument();
@@ -177,7 +177,7 @@ function Form({
     : new Set((current?.locked_fields ?? []).filter(Boolean));
   const derived = derivedNames(type, values);
   const busy = submitting || preparing || previewing;
-  const fieldsChanged = current !== null && Object.keys(changedFields(current.type, initial.current, values, locked)).length > 0;
+  const fieldsChanged = current !== null && Object.keys(changedFields(current.type, initial, values, locked)).length > 0;
   const dirty = editing ? fieldsChanged : replacing ? file !== null || fieldsChanged : file !== null || Object.values(values).some((v) => v !== "" && v !== null && v !== undefined) || extra.length > 0;
   const mergedHits = mergeHits(hits.file, hits.key, hits.tx);
   const link_kind = pickerKind(type);
@@ -380,7 +380,7 @@ function Form({
     abort.current = controller;
     try {
       if (editing && current) {
-        const changes = changedFields(current.type, initial.current, values, locked);
+        const changes = changedFields(current.type, initial, values, locked);
         if (Object.keys(changes).length === 0) {
           onClose();
           return;
@@ -394,7 +394,7 @@ function Form({
       const idempotencyKey = ring.keyFor(JSON.stringify([identity, type, values, links, flags, confirmUnverified]));
       if (replacing && current && file) {
         const saved = await replaceDocument(current.id, { file, capturedAt, idempotencyKey }, { signal: controller.signal, onProgress: progressHandler });
-        const changes = preview ? {} : changedFields(current.type, initial.current, values, locked);
+        const changes = preview ? {} : changedFields(current.type, initial, values, locked);
         if (Object.keys(changes).length > 0) {
           try {
             await update.mutateAsync({ id: current.id, version: saved.version, fields: changes });
@@ -471,7 +471,7 @@ function Form({
     <form
       ref={formRef}
       noValidate
-      className="flex min-h-0 flex-1 flex-col gap-4"
+      className="flex min-h-0 flex-1 flex-col gap-4 [@media(max-height:480px)]:min-h-fit [@media(max-height:480px)]:shrink-0"
       onSubmit={(event) => {
         event.preventDefault();
         void submit(false);
@@ -480,7 +480,7 @@ function Form({
         if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type !== "file") event.preventDefault();
       }}
     >
-      <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1">
+      <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 [@media(max-height:480px)]:min-h-fit [@media(max-height:480px)]:shrink-0 [@media(max-height:480px)]:overflow-visible">
       {alert ? (
         <Alert variant="destructive" role="alert">
           <CircleAlert aria-hidden="true" />
