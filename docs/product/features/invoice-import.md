@@ -99,8 +99,8 @@ Q-1..Q-9 were **answered by the user on 2026-11-05** and are in AC-23 to AC-33 b
   | any other code | "Não foi possível verificar a assinatura digital desta nota." |
 
 - **AC-36 (removal and retention, user decision 1a).** [PO wording, 2026-11-06] Given a received note, then "Remover" asks "Remover a nota {número}?" with "Cancelar" and "Remover", and the text follows the note's retention end ({data}, AC-22):
-  - **Period still running:** "Ela sai da lista e perde o vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem o vínculo."
-  - **Period already over** (an old note): "Ela sai da lista e perde o vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita."
+  - **Period still running:** "Ela sai da lista e fica sem vínculo. Os arquivos ficam guardados até {data}. Até lá, importar ou anexar a nota de novo a traz de volta com os arquivos que já tinha, sem vínculo."
+  - **Period already over** (an old note): "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}: os arquivos serão apagados em definitivo em até um dia. Esta ação não pode ser desfeita."
 
   Given a removed note restored, then its link does not come back; the member links it again. Given a purge by the owner within the period, then the answer is `invoice_retained`: "Esta nota fica guardada até {data} (prazo de guarda). Ela já está removida das telas." The words "prazo legal" are not used while the accountant has not confirmed the period (U-1).
 - **AC-37 (a note the system issued).** [PO wording, 2026-11-06] Given an XML whose key belongs to a note the system issued, then the row shows the badge "Já cadastrada" (not "Já importada": it was never imported), the text "Esta nota foi emitida pelo sistema." and "Ver a nota"; nothing is created.
