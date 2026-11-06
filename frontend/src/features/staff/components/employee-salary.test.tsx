@@ -95,6 +95,28 @@ describe("EmployeeCreatePage, salary", () => {
     expect(bodies[0]).toMatchObject({ kind: "contractor", salary: 400000, pay_day: 10, salary_category_id: SALARY_CATEGORY });
   });
 
+  it("sends the found partner to the preview and notes a month already paid by hand", async () => {
+    const found = aPartner({ id: "p-found", name: "Marcos", document: "52998224725", types: ["employee"] });
+    server.use(
+      http.get("/employees", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } })),
+      http.get("/partners", ({ response }) => response(200).json({ data: [found], meta: { page: 1, per_page: 5, total: 1 } })),
+    );
+    const queries = serveSalaryPreview(
+      [{ reference_month: "2026-11", due_month: "2026-12", due_on: "2026-12-05", overdue: false }],
+      [],
+      "2026-10",
+    );
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
+    await screen.findByText(/Este cadastro já é Funcionário/);
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Função"), "Operador");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByText(/10\/2026 já pago manualmente: os lançamentos começam em 11\/2026/)).toBeInTheDocument();
+    expect(queries.at(-1)?.get("partner_id")).toBe("p-found");
+  });
+
   it("asks for the salary fields in step 3", async () => {
     serveRegister([]);
     serveSalaryPreview([]);
@@ -216,6 +238,18 @@ describe("EmployeeEditPage, salary", () => {
     await waitFor(() => expect(patches).toHaveLength(1));
     expect(patches[0]).toMatchObject({ salary: 250000, salary_category_id: SALARY_CATEGORY, version: 3 });
     expect(notify.success).toHaveBeenCalledWith("Alterações salvas. Salário de 09/2026 e 10/2026 lançado.");
+  });
+
+  it("notes a month already paid by hand when the salary is first set on edit", async () => {
+    serveEmployee(anEmployee({ salary: null }));
+    const queries = serveSalaryPreview(
+      [{ reference_month: "2026-11", due_month: "2026-12", due_on: "2026-12-05", overdue: false }],
+      [],
+      "2026-10",
+    );
+    renderPage(<EmployeeEditPage id={anEmployee().id} />);
+    expect(await screen.findByText(/10\/2026 já pago manualmente: os lançamentos começam em 11\/2026/)).toBeInTheDocument();
+    expect(queries.at(-1)?.get("employee_id")).toBe(anEmployee().id);
   });
 
   it("gives a read-only member no instruction and no dead end", async () => {

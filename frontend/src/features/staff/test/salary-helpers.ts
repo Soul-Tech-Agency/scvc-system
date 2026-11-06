@@ -41,11 +41,15 @@ export function serveSalaryLaunches(launches: SalaryLaunch[]) {
   );
 }
 
-export function serveSalaryPreview(months: SalaryPreviewMonth[], queries: URLSearchParams[] = []) {
+export function serveSalaryPreview(
+  months: SalaryPreviewMonth[],
+  queries: URLSearchParams[] = [],
+  paidReferenceMonth: string | null = null,
+) {
   server.use(
     http.get("/employees/salary-preview", ({ request, response }) => {
       queries.push(new URL(request.url).searchParams);
-      return response(200).json({ data: { today: "2026-10-16", months, paid_reference_month: null } });
+      return response(200).json({ data: { today: "2026-10-16", months, paid_reference_month: paidReferenceMonth } });
     }),
   );
   return queries;
