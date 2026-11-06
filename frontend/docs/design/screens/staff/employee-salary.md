@@ -1,8 +1,12 @@
 # Funcionário PJ e salário lançado (formulário e meses lançados)
 
-**Routes:** `/funcionarios/novo` (register, steps) · `/funcionarios/{id}/editar` (edit) · `/funcionarios/{id}` (section "Salário lançado") · **Layout:** App · **Users:** the owner and the manager (gestor) · **Permission:** as `employee-form.md` and `employee.md`; the salary fields and the launched-months section also need `employee_payment:read` (see Q-D1) · **Company kinds:** farm and grain merchant · Desktop first, works at 360 px
+**Routes:** `/funcionarios/novo` (register, steps) · `/funcionarios/{id}/editar` (edit) · `/funcionarios/{id}` (section "Salário lançado") · **Layout:** App · **Users:** the owner and the manager (gestor) · **Permission:** as `employee-form.md` and `employee.md`; the salary fields and the launched-months section also need `employee_payment:read` (Q-D1, decided: 1.5) · **Company kinds:** farm and grain merchant · Desktop first, works at 360 px
 
 This spec **extends** `employee-form.md` and `employee.md`; it does not replace them. Where it says "changes", the frontend developer applies it on top of those files, and the designer folds it into them at integration. Feature: `docs/product/features/employees.md`, "PJ kind and the scheduled salary" (AC-17 to AC-27) and `employee-pay.md` (AC-13 to AC-17). Patterns: `design-system.md` 6.3, 6.6, 6.9, 6.20, 7.1, 7.4, 7.6, 9.
+
+**Reference month (user decision 2026-11-05).** Every month named in this screen is the month **worked** (`reference_month`); the due date falls in the next month (due 07/11 pays 10/2026). The table column "Mês" shows the month worked, "Vencimento" the date. The frontend shows the API's `reference_month`, never computes it from the due date.
+
+**Write permission (user decision 2026-11-05).** Salary writes need `employee_payment:read` **and** `employee_payment:create`; seeing needs `read`. A member with `read` only sees the salary read-only (no fields, no "Informe o salário" text or button); without `read` nothing is drawn; without `create` only Diarista is offered (1.5).
 
 **Defaults assumed.** Each place the PO's recommended default is used is marked **[Q-xx default]**. If the user answers differently, only that place changes.
 
@@ -18,7 +22,7 @@ Step 2 "O trabalho" (and the edit page's section) now offers three option cards 
 | 2 | PJ | "Presta serviço por uma empresa (CNPJ). Salário fixo por mês." |
 | 3 | Diarista | "Paga por dia trabalhado." |
 
-The line "O tipo não muda depois de salvo." stays. A `PJ` uses the same date words as Registrado ("Admissão"); badge in lists and on the page: **PJ** (`outline` neutral, like Registrado and Diarista). The employees list gets "PJ" as an option of the kind filter ("Todos os tipos, Registrado, PJ, Diarista").
+The line "O tipo não muda depois de salvo." stays. **Without `employee_payment:read` the group offers only Diarista** (1.5). A `PJ` uses the same date words as Registrado ("Admissão"); badge in lists and on the page: **PJ** (`outline` neutral, like Registrado and Diarista). The employees list gets "PJ" as an option of the kind filter ("Todos os tipos, Registrado, PJ, Diarista").
 
 **Step 1, document.** "CPF" becomes "CPF ou CNPJ" (`DocumentInput` accepting both, 7.6), because a PJ partner may have a CNPJ (AC-17). The form does not tie document type to kind; the API is the authority. Everything else in step 1 is as today.
 
@@ -30,7 +34,7 @@ The form now has 10 questions, so a third step is added, shown **only when the t
 |---|---|---|---|---|
 | 3 | O salário | Salário mensal · Dia do pagamento (PJ) · Categoria do salário | tipo is Registrado or PJ | `salary`, `pay_day`, `salary_category_id` |
 
-The primary button moves from step 2 to step 3 ("Continuar" in step 2, "Cadastrar funcionário" in step 3). The info line above the buttons in step 3: "Ao cadastrar, o salário de {mês atual} e o de {mês seguinte} entram em Contas a pagar. A cada virada de mês, entra mais um." `formId` stays `funcionario`; `draftVersion` becomes 2; the salary is **not** `sensitive` per 6.20's list but is kept out of the draft by decision of this spec (money about a person): the draft holds no `salary`.
+The primary button moves from step 2 to step 3 ("Continuar" in step 2, "Cadastrar funcionário" in step 3). The info line above the buttons in step 3: "Ao cadastrar, o salário de {mês anterior} e o de {mês atual} entram em Contas a pagar. A cada virada de mês, entra mais um." `formId` stays `funcionario`; `draftVersion` becomes 2; the salary is **not** `sensitive` per 6.20's list but is kept out of the draft by decision of this spec (money about a person): the draft holds no `salary`.
 
 Fields:
 
@@ -40,9 +44,9 @@ Fields:
 | Dia do pagamento | PJ: `Select` of 1 to 28, label "Dia" + suffix "de cada mês" · Registrado: not a field, a `LabeledValue` "Vencimento: 5º dia útil de cada mês" with the line "Conta de segunda a sábado, sem domingos e feriados nacionais." | PJ: yes | PJ: empty ("Escolha o dia") | PJ: "Dias 1 a 28, para valer em todos os meses." **[Q-E6 default]** · "Se cair em domingo ou feriado, a conta vence nesse dia mesmo." **[Q-E1 default]** | "Escolha o dia do pagamento." | `pay_day` (PJ only; never sent for Registrado) |
 | Categoria do salário | `CategorySelect` (expense categories, 6.12) | yes | the last one used for the company, else empty **[Q-E4 default]** | "Em que categoria entram os salários lançados." | "Escolha a categoria." · from the API: `category_kind_mismatch` ("Escolha uma categoria de despesa.") | `salary_category_id` |
 
-The business-day rule and the holiday list are the backend's; the form only describes them. For Registrado, an `Alert` (info) shows the **first due dates**, computed by the API's preview if the contract offers one, else omitted: "Vencimentos: 07/11/2026 e 05/12/2026." (Question for the Architect, Q-D2; the form works without it.)
+The business-day rule and the holiday list are the backend's; the form only describes them. For Registrado, an `Alert` (info) shows the **first due dates**, computed by the API's preview if the contract offers one, else omitted: "Vencimentos: 07/11/2026 e 05/12/2026." (the months named are the months **worked**: due 07/11 pays 10/2026) (Question for the Architect, Q-D2; the form works without it.)
 
-**Current month already past [Q2 default].** If the due date of the current month is before today (computed by the API or, until then, only said in words), a second `Alert` (info) appears: "O vencimento de 11/2026 já passou. O salário desse mês entra como vencido, no valor cheio." No block, no choice.
+**Current month already past [Q2 default].** If the due date of the current month is before today (computed by the API or, until then, only said in words), a second `Alert` (info) appears: "O vencimento de 11/2026 já passou. O salário de 10/2026 entra como vencido, no valor cheio." No block, no choice.
 
 ### 1.3 Errors in the form
 
@@ -64,7 +68,7 @@ The business-day rule and the holiday list are the backend's; the form only desc
 | State | What the user sees |
 |---|---|
 | Employee with a salary | the three fields above, filled. The "Dia do pagamento" of a Registrado is the read-only line. Under "Salário mensal": "Mudar o salário vale só para os meses ainda não lançados. Os já lançados ficam como estão." **[Q-E3 default]** |
-| **Employee registered before this change (no salary)** [AC-26, Q-E7 default] | an `Alert` (info) at the top of the section: "Este funcionário ainda não tem salário. Informe o salário para que os meses passem a ser lançados em Contas a pagar. Nada é lançado antes disso." The three fields are empty, **optional as a group**: all empty saves as today; if any is filled, all that apply are required (messages above). Saving with the group complete launches the current and the next month, and the page says so in the toast: "Alterações salvas. Salário de 11/2026 e 12/2026 lançado." |
+| **Employee registered before this change (no salary)** [AC-26, Q-E7 default] | an `Alert` (info) at the top of the section: "Este funcionário ainda não tem salário. Informe o salário para que os meses passem a ser lançados em Contas a pagar. Nada é lançado antes disso." The three fields are empty, **optional as a group**: all empty saves as today; if any is filled, all that apply are required (messages above). Saving with the group complete launches the current and the next month, and the page says so in the toast: "Alterações salvas. Salário de 10/2026 e 11/2026 lançado." |
 | Changing `pay_day` of a PJ | the same line as the salary: "Mudar o dia vale só para os meses ainda não lançados." |
 | Terminated employee | the section is read-only (`LabeledValue`s) with the line "Funcionário desligado: nenhum mês novo é lançado." |
 | Clearing a salary already set | not offered: "Salário mensal" must stay above zero (422 on empty). To stop launching, terminate the employee. (Q-D4: does the PO want an explicit "Parar de lançar"?) |
@@ -73,7 +77,20 @@ The body sends only the changed fields; `kind` is never sent. 409 `conflict` and
 
 ### 1.5 Where the salary is seen
 
-`employee.md` said "nobody else sees a salary". That stays true: the salary, the day, the category, and the launched months show only to the owner and to members with `employee_payment:read`. Without it, step 3 and the "Salário" section are **not drawn** (no hint they exist). **Q-D1:** AC-18 makes the salary mandatory at registration for Registrado and PJ, so a manager with `employee:create` but without `employee_payment:read` cannot complete a registration of those kinds. Default assumed: such a manager can register only as Diarista from this form, and the cards for Registrado and PJ show the line "Peça ao dono para informar o salário." and stay selectable only for the owner and members with `employee_payment:read`. The PO decides.
+`employee.md` said "nobody else sees a salary". That stays true: the salary, the day, the category, and the launched months show only to the owner and to members with `employee_payment:read`. Without it, step 3 and the "Salário" section are **not drawn** (no hint they exist). **Q-D1 (decided by the user, 2026-11-05).** Registering a Registrado or a PJ requires `employee_payment:read` (AC-18 makes the salary mandatory, and the member who cannot see salaries cannot set one). Without it, the form offers only the kinds without a fixed salary. What the member (owner always has the permission) sees, step by step, with no dead end:
+
+| Where | Without `employee_payment:read` |
+|---|---|
+| Step 2, "Tipo" | the `RadioGroup` has **one card, "Diarista"**, already selected; the Registrado and PJ cards are **not drawn** (a disabled card would be a dead end that only explains itself). Under the card, plain `text-sm text-muted-foreground` text with `Info`: "Para cadastrar um funcionário Registrado ou PJ, peça a quem tem acesso aos salários." The line is text, not a link or a control; it does not name the permission or say who that is |
+| Progress | "Etapa 2 de 2" (Diarista has no step 3); the step 3 "O salário" is never drawn and the polite status of the tipo change never fires |
+| Step 1 | "CPF ou CNPJ" as for everybody; if a CNPJ is typed, the API's answer is the authority (1.1). The form does not guess the kind from the document |
+| Edit page, employee Registrado or PJ | the section "Salário" is not drawn (no hint it exists) and the body never carries `salary`, `pay_day` or `salary_category_id`; the "Tipo" is read-only as today, so nothing else changes. All other fields save as before; AC-26's "Este funcionário ainda não tem salário" alert is **not** shown to this member (it would ask for what he cannot give) |
+| Employee page | the section "Salário lançado" is not drawn (section 2) |
+| Employees list | the kind filter keeps "Registrado" and "PJ" (filtering and the badge reveal no salary); nothing else changes |
+| Permission revoked while the form is open on a Registrado or PJ card | the API answers 403 `forbidden` on save: `Alert` destructive at the top of the last step, "Você não tem mais permissão para informar o salário. Seus dados continuam aqui; você pode cadastrar como Diarista ou sair." with the button "Cadastrar como Diarista" (switches the tipo, keeps the typed data, shows step 2). Focus goes to the `Alert`. No data is lost |
+| Permission granted later | the next load of the form shows the three cards; nothing to do |
+
+The owner and members with `employee_payment:read` see the three cards and step 3 as in 1.1 and 1.2. **API note for the Architect/Backend:** the rule must also hold on the server (`POST /employees` with Registrado or PJ without `employee_payment:read` is 403 `forbidden`); the form hides the cards but is not the guard.
 
 ## 2. Launched months (employee page)
 
@@ -82,12 +99,12 @@ A new section **"Salário lançado"** on `/funcionarios/{id}`, after "Trabalho" 
 ```
 | Salário lançado                                        [ Ver pagamentos ] |
 | Salário mensal R$ 2.500,00 · vence no 5º dia útil (PJ: no dia 10)         |
-| (!) Salário 11/2026 vencido há 3 dias.                                    |
+| (!) Salário 10/2026 vencido há 3 dias.                                    |
 |                                                                           |
 | Mês       Vencimento   Valor         Situação        Conta               |
-| 11/2026   07/11/2026   R$ 2.500,00   [Vencida]       Ver a conta         |
-| 12/2026   05/12/2026   R$ 2.500,00   [Em aberto]     Ver a conta         |
-| 10/2026   07/10/2026   R$ 2.500,00   [Paga]          Ver a conta         |
+| 10/2026   07/11/2026   R$ 2.500,00   [Vencida]       Ver a conta         |
+| 11/2026   05/12/2026   R$ 2.500,00   [Em aberto]     Ver a conta         |
+| 09/2026   07/10/2026   R$ 2.500,00   [Paga]          Ver a conta         |
 ```
 
 **Content.** A small `Table` (no `DataTable` machinery: at most 12 rows, no sorting) fed by the employee's launched payments. The two **open** months come first (the ones the system keeps ahead), then older months in descending order, the first 12 in all; "Ver pagamentos" (link to `/financeiro/pagamentos-a-funcionarios?funcionario={id}`, with `employee_payment:read`) shows the rest. Columns: Mês (`MM/yyyy`), Vencimento (`dd/MM/yyyy`), Valor (money, right-aligned, tabular), Situação (badge), and "Ver a conta" (link to `/financeiro/contas-a-pagar/{title_id}`, shown with `title:read`; otherwise the cell is empty). A line "Lançado automaticamente" in `text-muted-foreground` marks the origin under each month (AC-15) so a manual "Salário" of the same month is told apart.
@@ -134,7 +151,7 @@ Text is always in the badge (color is not the only signal); "Vencida" also has t
 
 ## 4. Open points for the PO
 
-- **Q-D1** Who may register Registrado and PJ without `employee_payment:read` (1.5).
+- **Q-D1** Answered by the user (2026-11-05): registering Registrado or PJ needs `employee_payment:read`; without it only Diarista is offered (1.5). Backend/Architect confirm the 403 on the server.
 - **Q-D2** Does the API give the first due dates as a preview (1.2)? Architect.
 - **Q-D3** If the launch fails after saving, is it retried by the daily job (1.3)? Backend.
 - **Q-D4** A way to stop launching without terminating (1.4)?
