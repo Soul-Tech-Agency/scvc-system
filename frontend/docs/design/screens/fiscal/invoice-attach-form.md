@@ -124,7 +124,7 @@ Attaching a key that belongs to a removed note **restores that note** (AC-38), i
 | "O PDF enviado não foi usado: a nota continua com o PDF que já tinha." | `pdf` in `ignored` |
 | "Os dados digitados não foram usados. Para mudá-los, use Editar." | `fields` in `ignored`, and the note has no XML |
 | "Os dados digitados não foram usados: os dados desta nota vêm do XML." | `fields` in `ignored`, and the note has an XML (the answer's `files`) |
-| "Ela voltou sem o vínculo anterior." | no link was chosen in the form |
+| "Ela voltou sem vínculo." | no link was chosen in the form, whether or not the note ever had one |
 
 **A signature that does not verify** (422 `signature_not_verified` on `xml`): under the XML field, the verdict's text of AC-35 (`import.md` 5.5; how it arrives is `import.md` Q-A12), then the checkbox "Manter esta nota marcada como "Assinatura não verificada"" with the help "Só anexe se você conhece quem enviou o arquivo." It goes as `keep_unverified_signature=true` on the next submit. Nothing is restored until then.
 
