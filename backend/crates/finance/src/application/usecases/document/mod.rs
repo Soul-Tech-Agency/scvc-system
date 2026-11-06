@@ -3,6 +3,7 @@ pub mod create;
 pub mod fields;
 pub mod fiscal_note;
 pub mod link;
+pub mod preview;
 pub mod purge;
 pub mod read;
 pub mod replace;
@@ -330,7 +331,10 @@ pub fn audited(
 }
 
 pub fn partners_of(targets: &[TargetInfo]) -> Vec<Uuid> {
-    let mut partners: Vec<Uuid> = targets.iter().map(|target| target.partner_id).collect();
+    let mut partners: Vec<Uuid> = targets
+        .iter()
+        .filter_map(|target| target.partner_id)
+        .collect();
     partners.sort();
     partners.dedup();
     partners
@@ -448,19 +452,49 @@ pub async fn duplicate_report(
     Ok((shown, hidden.len()))
 }
 
-/// Reads an NF-e XML through the one shared verifier (Amendment 5) under the verdict policy:
-/// homologation and other models are refused; anything but a checked chain needs
-/// `confirm_unverified_signature` (H1).
-pub fn read_invoice_xml(
+/// An NF-e XML read through the one shared verifier (Amendment 5).
+pub struct ReadInvoice {
+    pub satellite: Satellite,
+    /// The AC-35 text of a signature that is not verified; `None` when verified.
+    pub signature_text: Option<&'static str>,
+}
+
+/// Reads an NF-e XML under the verdict policy: homologation and other models are refused;
+/// anything but a checked chain needs `confirm_unverified_signature` (H1).
+pub async fn read_invoice_xml(
     documents: &Documents,
-    bytes: &[u8],
+    bytes: &bytes::Bytes,
     confirm_unverified: bool,
 ) -> Result<Satellite, UseCaseError> {
+    let read = read_invoice(documents, bytes).await?;
+    match read.signature_text {
+        Some(text) if !confirm_unverified => Err(crate::application::usecases::rule(
+            "signature_not_verified",
+            text,
+        )),
+        _ => Ok(read.satellite),
+    }
+}
+
+/// The verified read alone, for a caller that decides on the verdict itself.
+pub async fn read_invoice(
+    documents: &Documents,
+    bytes: &bytes::Bytes,
+) -> Result<ReadInvoice, UseCaseError> {
     use shared_kernel::nfe::{Environment, NfeKind};
 
     use crate::enterprise::entities::document::{SignatureStatus, satellite_from_xml};
 
-    let verified = documents.document_ports.nfe.read_verified(bytes)?;
+    // Parsing and verifying up to 1 MB is CPU work: off the async workers (S-6).
+    let reader = documents.document_ports.nfe.clone();
+    let owned = bytes.clone();
+    let verified = tokio::task::spawn_blocking(move || reader.read_verified(&owned))
+        .await
+        .map_err(|_| {
+            UseCaseError::Repository(shared_kernel::RepositoryError::Unexpected(
+                "the NF-e reader stopped".into(),
+            ))
+        })??;
     let not_nfe = || crate::application::usecases::invalid("file", "Este XML não é de uma NF-e.");
     if verified.data.kind != NfeKind::Nfe {
         return Err(not_nfe());
@@ -474,16 +508,12 @@ pub fn read_invoice_xml(
     if verified.data.model != 55 || verified.data.access_key.model() != 55 {
         return Err(not_nfe());
     }
-    if !verified.is_verified() && !confirm_unverified {
-        return Err(crate::application::usecases::rule(
-            "signature_not_verified",
-            "Não foi possível verificar a assinatura digital deste XML.",
-        ));
-    }
+    let signature_text = verified.signature_text();
     let signature =
         SignatureStatus::from_text(verified.stored_signature()).unwrap_or(SignatureStatus::Invalid);
     let data = verified.data;
-    Ok(satellite_from_xml(
+    let content_digest = data.content_digest;
+    let satellite = satellite_from_xml(
         data.access_key,
         Some(data.number),
         data.series,
@@ -493,8 +523,12 @@ pub fn read_invoice_xml(
         Some(data.issued_on),
         Some(data.total),
         signature,
-        verified.signed_digest,
-    ))
+        content_digest,
+    );
+    Ok(ReadInvoice {
+        satellite,
+        signature_text,
+    })
 }
 
 /// The SHA-256 of what identifies one upload attempt (API sketch, Idempotency-Key).

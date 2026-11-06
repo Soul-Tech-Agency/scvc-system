@@ -25,7 +25,7 @@ use crate::enterprise::value_objects::boleto_line::BoletoLine;
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
 use crate::enterprise::value_objects::document_media::DocumentMedia;
 use crate::enterprise::value_objects::transaction_id::TransactionId;
-use shared_kernel::nfe::AccessKey;
+use shared_kernel::nfe::{AccessKey, ContentDigest};
 use shared_kernel::storage::OriginalName;
 use shared_kernel::text::normalize_for_search;
 
@@ -231,7 +231,7 @@ struct InvoiceRow {
     total: Option<i64>,
     fiscal_invoice_id: Option<Uuid>,
     signature: Option<String>,
-    signed_digest: Option<String>,
+    content_digest: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -274,7 +274,7 @@ async fn satellites(
     let mut found = HashMap::new();
     for row in sqlx::query_as::<_, InvoiceRow>(
         "SELECT document_id, source, access_key, number, series, issuer_document, issuer_name,
-                recipient_document, issued_on, total, fiscal_invoice_id, signature, signed_digest
+                recipient_document, issued_on, total, fiscal_invoice_id, signature, content_digest
          FROM finance.document_invoices WHERE company_id = $1 AND document_id = ANY($2)",
     )
     .bind(company_id)
@@ -304,7 +304,7 @@ async fn satellites(
                                 .ok_or_else(|| bad("A assinatura é inválida."))
                         })
                         .transpose()?,
-                    signed_digest: row.signed_digest,
+                    content_digest: row.content_digest,
                 }),
             },
         );
@@ -432,7 +432,7 @@ async fn write_satellite(
                 "INSERT INTO finance.document_invoices
                    (document_id, company_id, doc_type, source, access_key, number, series,
                     issuer_document, issuer_name, recipient_document, issued_on, total,
-                    fiscal_invoice_id, signature, signed_digest)
+                    fiscal_invoice_id, signature, content_digest)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
             )
             .bind(id)
@@ -449,7 +449,7 @@ async fn write_satellite(
             .bind(fields.total)
             .bind(fields.fiscal_invoice_id)
             .bind(fields.signature.map(SignatureStatus::as_str))
-            .bind(&fields.signed_digest)
+            .bind(&fields.content_digest)
             .execute(&mut *conn)
             .await?;
             if fields.access_key.is_some() && fields.fiscal_invoice_id.is_none() {
@@ -652,7 +652,7 @@ async fn lock_titles(
 struct TargetRow {
     id: Uuid,
     title_id: Uuid,
-    partner_id: Uuid,
+    partner_id: Option<Uuid>,
     payroll: bool,
     reversed: bool,
     offset: bool,
@@ -770,6 +770,7 @@ async fn same_bytes_in(
     company_id: Uuid,
     sha256: &str,
     targets: &[LinkTarget],
+    see_restricted: bool,
 ) -> Result<Option<Uuid>, RepositoryError> {
     let title_ids: Vec<Option<Uuid>> = targets.iter().map(|t| t.title_id()).collect();
     let settlement_ids: Vec<Option<Uuid>> = targets.iter().map(|t| t.settlement_id()).collect();
@@ -778,6 +779,9 @@ async fn same_bytes_in(
          JOIN finance.documents d ON d.id = v.document_id AND d.purged_at IS NULL
          WHERE v.company_id = $1 AND v.sha256 = $2
            AND v.superseded_at IS NULL AND v.purged_at IS NULL
+           AND ($5 OR NOT EXISTS (
+             SELECT 1 FROM finance.restricted_documents r
+             WHERE r.company_id = $1 AND r.document_id = v.document_id))
            AND NOT EXISTS (
              SELECT 1 FROM unnest($3::uuid[], $4::uuid[]) AS wanted(title_id, settlement_id)
              WHERE NOT EXISTS (
@@ -791,6 +795,7 @@ async fn same_bytes_in(
     .bind(sha256)
     .bind(&title_ids)
     .bind(&settlement_ids)
+    .bind(see_restricted)
     .fetch_optional(&mut *conn)
     .await?)
 }
@@ -1115,13 +1120,19 @@ impl DocumentRepository for PgDocumentRepository {
                    SELECT 1 FROM finance.document_versions o
                    JOIN finance.documents od ON od.id = o.document_id AND od.purged_at IS NULL
                    WHERE o.company_id = $1 AND o.sha256 = v.sha256 AND o.document_id <> d.id
-                     AND o.superseded_at IS NULL AND o.purged_at IS NULL)
+                     AND o.superseded_at IS NULL AND o.purged_at IS NULL
+                     AND ($4 OR NOT EXISTS (
+                       SELECT 1 FROM finance.restricted_documents x
+                       WHERE x.company_id = $1 AND x.document_id = o.document_id)))
                  OR EXISTS (
                    SELECT 1 FROM finance.document_payment_proofs p
                    JOIN finance.document_payment_proofs o
                      ON o.company_id = p.company_id AND o.transaction_id = p.transaction_id
                     AND o.document_id <> p.document_id
-                   WHERE p.document_id = d.id AND p.transaction_id IS NOT NULL)) = $11)
+                   WHERE p.document_id = d.id AND p.transaction_id IS NOT NULL
+                     AND ($4 OR NOT EXISTS (
+                       SELECT 1 FROM finance.restricted_documents x
+                       WHERE x.company_id = $1 AND x.document_id = o.document_id)))) = $11)
              ORDER BY d.created_at DESC, d.id DESC
              LIMIT $12 OFFSET $13",
         )
@@ -1273,9 +1284,10 @@ impl DocumentRepository for PgDocumentRepository {
         company_id: Uuid,
         sha256: &str,
         targets: &[LinkTarget],
+        see_restricted: bool,
     ) -> Result<Option<Uuid>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
-        same_bytes_in(&mut conn, company_id, sha256, targets).await
+        same_bytes_in(&mut conn, company_id, sha256, targets, see_restricted).await
     }
 
     async fn by_access_key(
@@ -1285,7 +1297,7 @@ impl DocumentRepository for PgDocumentRepository {
     ) -> Result<Option<KeyHolder>, RepositoryError> {
         let row: Option<(Uuid, Option<String>, Option<String>, Option<String>, bool)> =
             sqlx::query_as(
-                "SELECT i.document_id, i.signature, i.signed_digest,
+                "SELECT i.document_id, i.signature, i.content_digest,
                         CASE WHEN v.media = 'xml' THEN v.sha256 END,
                         EXISTS (SELECT 1 FROM finance.restricted_documents r
                                 WHERE r.company_id = i.company_id AND r.document_id = i.document_id)
@@ -1300,7 +1312,7 @@ impl DocumentRepository for PgDocumentRepository {
             .fetch_optional(&self.pool)
             .await?;
         row.map(
-            |(document_id, signature, signed_digest, xml_sha256, restricted)| {
+            |(document_id, signature, content_digest, xml_sha256, restricted)| {
                 Ok(KeyHolder {
                     document_id,
                     restricted,
@@ -1311,7 +1323,7 @@ impl DocumentRepository for PgDocumentRepository {
                                 .ok_or_else(|| bad("A assinatura é inválida."))
                         })
                         .transpose()?,
-                    signed_digest,
+                    content_digest: content_digest.as_deref().and_then(ContentDigest::parse),
                     xml_sha256,
                 })
             },
@@ -1382,8 +1394,14 @@ impl DocumentRepository for PgDocumentRepository {
         if let Some(refused) = recheck_targets(&mut tx, company_id, &targets, None).await? {
             return Ok(refused);
         }
-        if let Some(existing) =
-            same_bytes_in(&mut tx, company_id, &new.version.sha256, &targets).await?
+        if let Some(existing) = same_bytes_in(
+            &mut tx,
+            company_id,
+            &new.version.sha256,
+            &targets,
+            new.see_restricted,
+        )
+        .await?
         {
             return Ok(Saved::SameBytes(existing));
         }
@@ -1902,27 +1920,6 @@ impl DocumentRepository for PgDocumentRepository {
         if let Some(key) = &note.access_key {
             lock_access_key(&mut tx, note.company_id, key).await?;
         }
-        if note.purged {
-            let deleted = sqlx::query(
-                "DELETE FROM finance.fiscal_notes
-                 WHERE company_id = $1 AND invoice_id = $2 AND source_version < $3",
-            )
-            .bind(note.company_id)
-            .bind(note.invoice_id)
-            .bind(note.version)
-            .execute(&mut *tx)
-            .await?;
-            sqlx::query(
-                "UPDATE finance.document_invoices SET fiscal_invoice_id = NULL
-                 WHERE company_id = $1 AND fiscal_invoice_id = $2",
-            )
-            .bind(note.company_id)
-            .bind(note.invoice_id)
-            .execute(&mut *tx)
-            .await?;
-            tx.commit().await?;
-            return Ok(deleted.rows_affected() > 0);
-        }
         let changed: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO finance.fiscal_notes
                (invoice_id, company_id, access_key, direction, status, operation, operation_id,
@@ -1948,6 +1945,18 @@ impl DocumentRepository for PgDocumentRepository {
         .bind(note.version)
         .fetch_optional(&mut *tx)
         .await?;
+        if changed.is_some() && note.purged {
+            // DBA L-3: a purge is a tombstone (inactive, no key) by version, never a DELETE, so
+            // a late older event cannot bring the note back.
+            sqlx::query(
+                "UPDATE finance.document_invoices SET fiscal_invoice_id = NULL
+                 WHERE company_id = $1 AND fiscal_invoice_id = $2",
+            )
+            .bind(note.company_id)
+            .bind(note.invoice_id)
+            .execute(&mut *tx)
+            .await?;
+        }
         if changed.is_some()
             && note.active
             && let Some(key) = &note.access_key
@@ -2076,7 +2085,44 @@ pub async fn delete_title_links(
     conn: &mut PgConnection,
     company_id: Uuid,
     title_id: Uuid,
+    audited: &[Uuid],
 ) -> Result<(), RepositoryError> {
+    // DBA L-4: lock the title first, then refuse when a link was added after the use case
+    // audited the ones it purges.
+    sqlx::query("SELECT id FROM finance.titles WHERE company_id = $1 AND id = $2 FOR UPDATE")
+        .bind(company_id)
+        .bind(title_id)
+        .execute(&mut *conn)
+        .await?;
+    let unaudited: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM finance.document_links l
+         WHERE l.company_id = $1 AND NOT (l.id = ANY($3)) AND (l.title_id = $2 OR l.settlement_id IN (
+           SELECT id FROM finance.settlements WHERE company_id = $1 AND title_id = $2)))",
+    )
+    .bind(company_id)
+    .bind(title_id)
+    .bind(audited)
+    .fetch_one(&mut *conn)
+    .await?;
+    if unaudited {
+        return Err(super::conflict("document_links"));
+    }
+    // DBA N-M1 / S-3: before the link rows go, keep what they carried: the sticky
+    // restriction of a payroll title, and the detach time for the retention floor.
+    sqlx::query(
+        "UPDATE finance.documents d
+         SET detached_at = now(),
+             restricted_sticky = d.restricted_sticky OR EXISTS (
+               SELECT 1 FROM finance.payroll_titles p WHERE p.company_id = $1 AND p.title_id = $2)
+         WHERE d.company_id = $1 AND d.id IN (
+           SELECT l.document_id FROM finance.document_links l
+           WHERE l.company_id = $1 AND (l.title_id = $2 OR l.settlement_id IN (
+             SELECT id FROM finance.settlements WHERE company_id = $1 AND title_id = $2)))",
+    )
+    .bind(company_id)
+    .bind(title_id)
+    .execute(&mut *conn)
+    .await?;
     sqlx::query(
         "DELETE FROM finance.document_links
          WHERE company_id = $1 AND (title_id = $2 OR settlement_id IN (

@@ -1,16 +1,18 @@
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
+use shared_kernel::nfe::ContentDigest;
 use uuid::Uuid;
 
 /// Fiscal's note of an access key (ADR 0016 Decision 6, Amendment 5 M8).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct FiscalNoteRef {
     pub invoice_id: Uuid,
     /// `issued` or `received`.
     pub direction: String,
     pub active: bool,
-    /// The `DigestValue` of the note's signed `infNFe`, when fiscal kept its XML.
-    pub signed_digest: Option<String>,
+    /// The digest the verifier recomputed for the note's signed `infNFe`, when fiscal kept its
+    /// XML and the digest check passed (read a stored value with `ContentDigest::parse`).
+    pub content_digest: Option<ContentDigest>,
 }
 
 /// The read port finance calls on save of a nota fiscal with a key; `app` implements it over a

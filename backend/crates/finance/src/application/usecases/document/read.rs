@@ -106,7 +106,7 @@ impl ListDocumentsUseCase {
         actor: &Actor,
         request: ListDocumentsRequest,
     ) -> Result<ListDocumentsResponse, UseCaseError> {
-        actor.require("title:read")?;
+        require_reader(actor)?;
         let page = page(request.page, request.per_page)?;
         if let (Some(from), Some(to)) = (request.from, request.to)
             && from > to
@@ -305,7 +305,10 @@ impl TitleDocumentsUseCase {
             .repositories
             .documents
             .title_fiscal_notes(company_id, title_id)
-            .await?;
+            .await?
+            .into_iter()
+            .map(|(invoice_id, key)| (invoice_id, key.filter(|_| !documents_restricted)))
+            .collect();
         Ok(TitleDocumentsResponse {
             fiscal_notes,
             own,

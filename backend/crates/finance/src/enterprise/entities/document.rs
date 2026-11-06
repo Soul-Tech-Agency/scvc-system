@@ -10,7 +10,7 @@ use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
 use crate::enterprise::value_objects::document_media::DocumentMedia;
 use crate::enterprise::value_objects::text::TextRules;
 use crate::enterprise::value_objects::transaction_id::TransactionId;
-use shared_kernel::nfe::AccessKey;
+use shared_kernel::nfe::{AccessKey, ContentDigest};
 use shared_kernel::storage::OriginalName;
 
 const MODULE_FOLDER: &str = "finance";
@@ -215,7 +215,18 @@ pub struct InvoiceFields {
     pub total: Option<i64>,
     pub fiscal_invoice_id: Option<Uuid>,
     pub signature: Option<SignatureStatus>,
-    pub signed_digest: Option<String>,
+    /// The stored form of the kernel's `ContentDigest`. Never compare it as text: read it with
+    /// `digest()` and use `nfe::same_content` (SEC-L6).
+    pub content_digest: Option<String>,
+}
+
+impl InvoiceFields {
+    /// The note's content digest; `None` when not known, which never matches anything.
+    pub fn digest(&self) -> Option<ContentDigest> {
+        self.content_digest
+            .as_deref()
+            .and_then(ContentDigest::parse)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -598,7 +609,7 @@ impl Satellite {
                         .and_then(Satellite::invoice)
                         .and_then(|fields| fields.fiscal_invoice_id),
                     signature: None,
-                    signed_digest: None,
+                    content_digest: None,
                 }),
                 source: FieldSource::Manual,
             },
@@ -1035,7 +1046,7 @@ pub fn satellite_from_xml(
     issued_on: Option<NaiveDate>,
     total: Option<i64>,
     signature: SignatureStatus,
-    signed_digest: Option<String>,
+    content_digest: Option<ContentDigest>,
 ) -> Satellite {
     let cut = |value: Option<String>| {
         value
@@ -1054,7 +1065,7 @@ pub fn satellite_from_xml(
             total: total.filter(|total| *total >= 0 && capped_money("total", *total).is_ok()),
             fiscal_invoice_id: None,
             signature: Some(signature),
-            signed_digest: signed_digest.filter(|digest| (1..=88).contains(&digest.len())),
+            content_digest: content_digest.map(|digest| digest.as_str().to_string()),
         }),
         source: FieldSource::Xml,
     }
@@ -1168,7 +1179,7 @@ mod tests {
             None,
             Some(10_000),
             SignatureStatus::Valid,
-            Some("digest".into()),
+            ContentDigest::parse("sha1:AAAAAAAAAAAAAAAAAAAAAAAAAAA="),
         );
         let edit = Satellite::typed(
             DocType::NotaFiscal,

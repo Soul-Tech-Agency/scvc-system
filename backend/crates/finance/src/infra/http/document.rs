@@ -977,6 +977,121 @@ pub async fn replace(
     }
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct XmlPreviewFiscalNoteData {
+    invoice_id: Uuid,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct XmlPreviewData {
+    /// The nota fiscal fields read from the XML (they would be locked)
+    #[schema(value_type = Object)]
+    fields: Value,
+    /// The real verdict of the shared verifier: `valid`, `valid_legacy_chain` (verified),
+    /// `valid_unchained`, `invalid` or `absent` (not verified: saving needs
+    /// `confirm_unverified_signature=true`)
+    #[schema(example = "valid")]
+    signature: String,
+    /// What to show for a signature that is not verified (one text per verdict, invoice-import
+    /// AC-35); `null` when verified
+    #[schema(required = true)]
+    signature_text: Option<String>,
+    verified: bool,
+    #[schema(required = true)]
+    fiscal_note: Option<XmlPreviewFiscalNoteData>,
+    /// The nota fiscal already attached with this key; `null` when none or the caller may not
+    /// see it (a Folha-restricted one included)
+    #[schema(required = true)]
+    existing_document: Option<ExistingDocumentData>,
+    duplicates: Vec<DuplicateData>,
+    restricted_count: usize,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct XmlPreviewBody {
+    data: XmlPreviewData,
+}
+
+#[derive(ToSchema)]
+#[allow(dead_code)]
+pub struct XmlPreviewForm {
+    /// The NF-e XML, up to 1 MB
+    #[schema(value_type = String, format = Binary)]
+    file: Vec<u8>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/documents/xml-preview",
+    operation_id = "finance_document_xml_preview",
+    tag = "finance",
+    security(("session" = [])),
+    request_body(content = XmlPreviewForm, content_type = "multipart/form-data", description = "One part `file`: the NF-e XML. Nothing is stored"),
+    responses(
+        (status = 200, description = "The fields, the real signature verdict, the fiscal note and the attached nota fiscal of the same key, and possible duplicates of the file", body = XmlPreviewBody),
+        (status = 400, description = "Not a multipart form or an unknown part (`bad_request`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "May not attach anywhere (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Not an NF-e, a homologation note, over 1 MB, or hostile XML (`invalid` on `file`)", body = ErrorBody),
+    )
+)]
+pub async fn xml_preview(
+    State(state): DocumentsState,
+    actor: Actor,
+    multipart: Result<Multipart, MultipartRejection>,
+) -> Response {
+    use crate::application::usecases::document::preview::XmlPreviewUseCase;
+
+    if let Err(error) = XmlPreviewUseCase::authorize(&actor) {
+        return error.into_response();
+    }
+    let Ok(mut multipart) = multipart else {
+        return bad_request();
+    };
+    let usecase = XmlPreviewUseCase::new(finance_documents(&state));
+    let (head_sender, head_receiver) = oneshot::channel();
+    let (go_sender, go_receiver) = oneshot::channel();
+    let (sender, receiver) = mpsc::channel(CHUNKS_IN_FLIGHT);
+    let handle = async {
+        let head: Head = match head_receiver.await {
+            Ok(Ok(head)) => head,
+            Ok(Err(error)) => return Err(head_error(error)),
+            Err(_) => return Err(bad_request()),
+        };
+        if !head.parts.is_empty() {
+            let _ = go_sender.send(false);
+            return Err(bad_request());
+        }
+        let _ = go_sender.send(true);
+        Ok(usecase.handle(&actor, received(receiver)).await)
+    };
+    let (result, upload) = tokio::join!(
+        handle,
+        forward(&mut multipart, head_sender, go_receiver, sender)
+    );
+    match result {
+        Err(response) => response,
+        Ok(Ok(preview)) => Json(XmlPreviewBody {
+            data: XmlPreviewData {
+                fields: fields_value(&preview.satellite),
+                verified: preview.signature_text.is_none(),
+                signature_text: preview.signature_text.map(str::to_string),
+                signature: preview.signature.to_string(),
+                fiscal_note: preview
+                    .fiscal_invoice_id
+                    .map(|invoice_id| XmlPreviewFiscalNoteData { invoice_id }),
+                existing_document: preview
+                    .existing_document
+                    .map(|(id, file_name)| ExistingDocumentData { id, file_name }),
+                duplicates: preview.duplicates.iter().map(DuplicateData::of).collect(),
+                restricted_count: preview.restricted_count,
+            },
+        })
+        .into_response(),
+        Ok(Err(error)) => upload_error(error, upload),
+    }
+}
+
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct DuplicatesQuery {

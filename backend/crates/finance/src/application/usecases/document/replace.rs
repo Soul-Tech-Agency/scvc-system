@@ -155,7 +155,8 @@ impl ReplaceDocumentUseCase {
             }
             let bytes = incoming.whole().await?;
             let mut satellite =
-                read_invoice_xml(&self.documents, &bytes, form.confirm_unverified_signature)?;
+                read_invoice_xml(&self.documents, &bytes, form.confirm_unverified_signature)
+                    .await?;
             let same_key =
                 view.satellite.as_ref().and_then(Satellite::access_key) == satellite.access_key();
             if same_key

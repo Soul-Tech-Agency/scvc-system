@@ -17,7 +17,7 @@ use crate::application::usecases::document::read::{Bytes as Which, DocumentFileU
 use crate::application::usecases::document::replace::{ReplaceDocumentUseCase, ReplaceForm};
 use crate::enterprise::entities::document::LinkTarget;
 use crate::enterprise::value_objects::doc_type::DocType;
-use crate::infra::database::document_tests::{Check, Docs, body, form, pdf, xml};
+use crate::infra::database::document_tests::{Check, Docs, body, form, pdf, real_nfe, xml};
 
 const BOUNDARY: &str = "scvc-boundary";
 
@@ -399,4 +399,49 @@ async fn the_title_documents_route_groups_own_and_settlement_documents(pool: PgP
     assert_eq!(body["data"]["by_type"]["boleto"], 1);
     assert_eq!(body["data"]["by_type"]["comprovante"], 1);
     assert_eq!(body["data"]["documents_restricted"], false);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_xml_preview_route_takes_one_file_part(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let request = |payload: Vec<u8>| {
+        Request::builder()
+            .method(Method::POST)
+            .uri("/documents/xml-preview")
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(Body::from(payload))
+            .unwrap()
+    };
+
+    let (status, body) = json(
+        send(
+            &docs,
+            true,
+            request(multipart(&[], Some(("nota.xml", &real_nfe(77))), false)),
+        )
+        .await,
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_ne!(body["data"]["signature"], "valid");
+    assert_eq!(body["data"]["verified"], false);
+    assert!(body["data"]["signature_text"].is_string());
+    assert_eq!(body["data"]["fields"]["number"], "77");
+    assert!(body["data"]["existing_document"].is_null());
+    let extra = send(
+        &docs,
+        true,
+        request(multipart(
+            &[("type", "nota_fiscal")],
+            Some(("nota.xml", &real_nfe(77))),
+            false,
+        )),
+    )
+    .await;
+    assert_eq!(extra.status(), StatusCode::BAD_REQUEST);
+    assert!(docs.kit.storage.keys().is_empty());
 }

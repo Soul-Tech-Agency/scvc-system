@@ -10,7 +10,7 @@ use crate::application::repositories::traits::title_repository::{Presence, Title
 const TITLES: i64 = 50_000;
 const DOCUMENTS: i64 = 30_000;
 
-async fn seed(pool: &PgPool, company_id: Uuid) {
+async fn seed(pool: &PgPool, company_id: Uuid, titles: i64, documents: i64) {
     let category = Uuid::now_v7();
     let account = Uuid::now_v7();
     for sql in [
@@ -59,8 +59,8 @@ async fn seed(pool: &PgPool, company_id: Uuid) {
             .replace("$1", &format!("'{company_id}'::uuid"))
             .replace("$2", &format!("'{category}'::uuid"))
             .replace("$3", &format!("'{account}'::uuid"))
-            .replace("$4", &TITLES.to_string())
-            .replace("$5", &DOCUMENTS.to_string());
+            .replace("$4", &titles.to_string())
+            .replace("$5", &documents.to_string());
         // The local Postgres build has no LLVM; JIT plays no part in the plan shape.
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!("SET jit = off; {sql}")))
             .execute(pool)
@@ -74,15 +74,25 @@ const LIST_TAIL: &str = " SELECT t.id FROM filtered f JOIN finance.titles t ON t
 const TOTALS_TAIL: &str = " SELECT count(*), COALESCE(SUM(open_amount), 0)::bigint,
      COALESCE(SUM(overdue_amount), 0)::bigint FROM filtered";
 
-const SCANNED_BY_INDEX: [&str; 5] = [
+/// Never sequentially scanned (DBA L-1, with a realistic number of companies).
+const STRICT: [&str; 4] = [
     "document_links",
+    "documents",
     "document_versions",
-    "document_payment_proofs",
-    "document_invoices",
     "settlements",
 ];
+/// A cost-based hash of the satellite is acceptable (DBA Info 13), but the company qual must
+/// reach the scan.
+const SCOPED: [&str; 2] = ["document_payment_proofs", "document_invoices"];
+const SMALL_COMPANIES: usize = 20;
 
-async fn plan(pool: &PgPool, name: &str, sql: &str, company_id: Uuid, list: bool) -> (String, f64) {
+async fn plan(
+    pool: &PgPool,
+    name: &str,
+    sql: &str,
+    company_id: Uuid,
+    list: bool,
+) -> (String, Vec<f64>) {
     let mut conn = pool.acquire().await.unwrap();
     sqlx::query("SET plan_cache_mode = force_generic_plan")
         .execute(&mut *conn)
@@ -104,18 +114,23 @@ async fn plan(pool: &PgPool, name: &str, sql: &str, company_id: Uuid, list: bool
         if list { ", 20, 0" } else { "" }
     );
     let lines: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "EXPLAIN (ANALYZE, COSTS OFF) EXECUTE {name}({arguments})"
+        "EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF) EXECUTE {name}({arguments})"
     )))
     .fetch_all(&mut *conn)
     .await
     .unwrap();
-    let text = lines.join("\n");
-    let total = lines
-        .iter()
-        .find_map(|line| line.trim().strip_prefix("Execution Time: "))
-        .and_then(|time| time.trim_end_matches(" ms").parse::<f64>().ok())
-        .unwrap_or_default();
-    (text, total)
+    // DBA L-2: client-side times of three runs, no per-node timing.
+    let mut times = Vec::new();
+    for _ in 0..3 {
+        let started = std::time::Instant::now();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("EXECUTE {name}({arguments})")))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        times.push(started.elapsed().as_secs_f64() * 1000.0);
+    }
+    times.sort_by(f64::total_cmp);
+    (lines.join("\n"), times)
 }
 
 #[sqlx::test(migrations = false)]
@@ -123,14 +138,18 @@ async fn the_documents_filters_use_the_partial_indexes_under_a_generic_plan(pool
     migrate(&pool).await;
     let company_a = Uuid::now_v7();
     let company_b = Uuid::now_v7();
-    seed(&pool, company_a).await;
-    seed(&pool, company_b).await;
+    seed(&pool, company_a, TITLES, DOCUMENTS).await;
+    seed(&pool, company_b, TITLES, DOCUMENTS).await;
+    for _ in 0..SMALL_COMPANIES {
+        seed(&pool, Uuid::now_v7(), 1_000, 600).await;
+    }
     sqlx::raw_sql("SET jit = off; ANALYZE")
         .execute(&pool)
         .await
         .unwrap();
 
     let filters = [
+        ("baseline", TitleFilter::default()),
         (
             "receipt_without",
             TitleFilter {
@@ -166,15 +185,22 @@ async fn the_documents_filters_use_the_partial_indexes_under_a_generic_plan(pool
     for (name, filter) in &filters {
         for (kind, tail, list) in [("list", LIST_TAIL, true), ("totals", TOTALS_TAIL, false)] {
             let sql = filtered_sql(filter, tail, if list { 14 } else { 12 });
-            let (text, millis) =
-                plan(&pool, &format!("{name}_{kind}"), &sql, company_a, list).await;
-            // With only two seeded companies a company-scoped scan reads half the table, so
-            // the planner rightly prefers a sequential scan there; what must never happen is a
-            // scan of every company's rows (the company qual not reaching the scan).
+            let (text, times) = plan(&pool, &format!("{name}_{kind}"), &sql, company_a, list).await;
+            // The view's DISTINCT keeps the set evaluated once; a semi join probes it per title.
+            assert!(
+                *name != "mismatch" || !text.contains("Nested Loop Semi Join"),
+                "{name} {kind}: the mismatch view is probed per title\n{text}"
+            );
             let lines: Vec<&str> = text.lines().collect();
             let mut scoped = 0;
             for (index, line) in lines.iter().enumerate() {
-                let Some(table) = SCANNED_BY_INDEX
+                for table in STRICT {
+                    assert!(
+                        !line.contains(&format!("Seq Scan on {table} ")),
+                        "{name} {kind}: sequential scan on {table}\n{text}"
+                    );
+                }
+                let Some(table) = SCOPED
                     .iter()
                     .find(|table| line.contains(&format!("Seq Scan on {table} ")))
                 else {
@@ -203,12 +229,13 @@ async fn the_documents_filters_use_the_partial_indexes_under_a_generic_plan(pool
             .copied()
             .collect::<Vec<_>>();
             report.push(format!(
-                "{name} {kind}: {millis:.1} ms, company-scoped seq scans {scoped}, partial indexes {partial:?}"
+                "{name} {kind}: median {:.1} ms (min {:.1}, max {:.1}), scoped satellite scans {scoped}, partial indexes {partial:?}",
+                times[1], times[0], times[2]
             ));
         }
     }
     eprintln!(
-        "M4 generic-plan timings (company A of 2, {TITLES} titles, {} settlements, {DOCUMENTS} documents each):\n{}",
+        "M4 generic-plan timings (company A of 2 large + {SMALL_COMPANIES} small, {TITLES} titles, {} settlements, {DOCUMENTS} documents each):\n{}",
         TITLES * 2,
         report.join("\n")
     );

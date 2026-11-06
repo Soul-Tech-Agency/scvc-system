@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use chrono::NaiveDate;
 use shared_kernel::RepositoryError;
+use shared_kernel::nfe::ContentDigest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -335,13 +336,13 @@ pub async fn find_title_partner_id(
 
 /// ADR 0016 Amendment 4 `DocumentDirectory::by_access_key`: the finance nota fiscal holding a
 /// key, for fiscal's import ("Já anexada"); `restricted` follows Decision 9.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct DocumentNoteRef {
     pub document_id: Uuid,
     pub restricted: bool,
     /// `valid`, `valid_unchained`, `invalid` or `absent`; `None` for a note typed or from a PDF.
     pub signature: Option<String>,
-    pub signed_digest: Option<String>,
+    pub content_digest: Option<ContentDigest>,
     /// The current version's SHA-256 when its media is XML.
     pub xml_sha256: Option<String>,
 }
@@ -363,7 +364,7 @@ pub async fn find_document_by_access_key(
                 signature: holder
                     .signature
                     .map(|signature| signature.as_str().to_string()),
-                signed_digest: holder.signed_digest,
+                content_digest: holder.content_digest,
                 xml_sha256: holder.xml_sha256,
             }),
     )

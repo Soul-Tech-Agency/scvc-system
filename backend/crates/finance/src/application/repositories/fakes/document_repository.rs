@@ -77,6 +77,7 @@ impl DocumentRepository for NoDocuments {
         _: Uuid,
         _: &str,
         _: &[LinkTarget],
+        _: bool,
     ) -> Result<Option<Uuid>, RepositoryError> {
         Ok(None)
     }

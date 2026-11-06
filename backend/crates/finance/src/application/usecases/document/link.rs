@@ -165,8 +165,10 @@ impl UnlinkDocumentUseCase {
         let user_id = acting_user(actor)?;
         require_manage(actor)?;
         let view = seen_view(&self.documents, actor, document_id).await?;
+        let seen = super::visibility(actor);
         let link = view
             .visible_links()
+            .filter(|link| super::link_seen(seen, link.link.target))
             .find(|link| link.link.id == link_id)
             .cloned()
             .ok_or(UseCaseError::NotFound("document_link"))?;

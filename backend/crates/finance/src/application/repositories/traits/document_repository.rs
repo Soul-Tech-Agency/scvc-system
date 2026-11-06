@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::nfe::ContentDigest;
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -17,7 +18,8 @@ pub struct TargetInfo {
     pub target: LinkTarget,
     /// The title: the target itself or the settlement's.
     pub title_id: Uuid,
-    pub partner_id: Uuid,
+    /// `None` for a payable without a payee (build/be-payables-payee, DBA N-M2).
+    pub partner_id: Option<Uuid>,
     /// `Title::is_payroll()` through the `finance.payroll_titles` view.
     pub payroll: bool,
     pub settlement_reversed: bool,
@@ -103,12 +105,12 @@ pub struct DuplicateQuery {
 }
 
 /// The finance document holding a key (Decision 6; Amendment 4 `DocumentDirectory`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct KeyHolder {
     pub document_id: Uuid,
     pub restricted: bool,
     pub signature: Option<SignatureStatus>,
-    pub signed_digest: Option<String>,
+    pub content_digest: Option<ContentDigest>,
     /// The current version's SHA-256 when its media is XML.
     pub xml_sha256: Option<String>,
 }
@@ -140,6 +142,8 @@ pub struct NewDocument {
     pub version: DocumentVersion,
     pub satellite: Option<Satellite>,
     pub links: Vec<DocumentLink>,
+    /// The caller holds Folha: a restricted document may answer as the "same bytes" one.
+    pub see_restricted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -294,12 +298,14 @@ pub trait DocumentRepository: Send + Sync {
         query: &DuplicateQuery,
     ) -> Result<Vec<DuplicateMatch>, RepositoryError>;
 
-    /// A not-purged document with the same current bytes visibly linked to every target.
+    /// A not-purged document with the same current bytes visibly linked to every target; a
+    /// Folha-restricted one only when `see_restricted` (S-1).
     async fn same_bytes(
         &self,
         company_id: Uuid,
         sha256: &str,
         targets: &[LinkTarget],
+        see_restricted: bool,
     ) -> Result<Option<Uuid>, RepositoryError>;
 
     async fn by_access_key(

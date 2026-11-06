@@ -108,71 +108,87 @@ impl DocumentMedia {
     }
 }
 
-/// A JPEG that still carries an APP1 `Exif` segment before its scan data. The device strips
-/// every EXIF block (location, serial, thumbnail), so this only catches a bypass; it scans the
-/// segment markers only, with no decoder (sec-review-fe-attachments L-3).
+/// Whether a JPEG may still carry metadata, walking only the segment markers before the scan
+/// (no decoder; sec-review-fe-attachments L-3, review S-5). Any APP1 (EXIF or XMP, both can
+/// hold the location), APP13 (Photoshop/IPTC), or a structure the walk cannot follow counts:
+/// the device re-encodes every photo, so in doubt the upload is refused.
 pub fn jpeg_has_exif(bytes: &[u8]) -> bool {
     if !bytes.starts_with(&[0xFF, 0xD8]) {
-        return false;
+        return true;
     }
     let mut at = 2;
-    while at + 4 <= bytes.len() {
-        if bytes[at] != 0xFF {
-            return false;
+    loop {
+        if at + 2 > bytes.len() || bytes[at] != 0xFF {
+            return true;
         }
         let marker = bytes[at + 1];
         if marker == 0xFF {
             at += 1;
             continue;
         }
-        if marker == 0xDA || marker == 0xD9 {
+        if marker == 0xDA {
             return false;
+        }
+        if marker == 0xD9 {
+            return true;
         }
         if (0xD0..=0xD7).contains(&marker) || marker == 0x01 {
             at += 2;
             continue;
         }
-        let length = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
-        if length < 2 {
-            return false;
+        if at + 4 > bytes.len() {
+            return true;
         }
-        let data = &bytes[(at + 4).min(bytes.len())..(at + 2 + length).min(bytes.len())];
-        if marker == 0xE1 && data.starts_with(b"Exif\0") {
+        let length = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        if length < 2 || at + 2 + length > bytes.len() {
+            return true;
+        }
+        if marker == 0xE1 || marker == 0xED {
             return true;
         }
         at += 2 + length;
     }
-    false
 }
 
-/// A PNG with an `eXIf` chunk (the PNG form of EXIF), found by walking the chunk headers.
+/// Whether a PNG may still carry metadata, walking the chunk headers: `eXIf`, a text chunk
+/// (`tEXt`, `zTXt`, `iTXt`) holding XMP or a "Raw profile type" (EXIF/IPTC), or a chunk
+/// structure that cannot be followed (refused in doubt, review S-5).
 pub fn png_has_exif(bytes: &[u8]) -> bool {
     const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
     if !bytes.starts_with(SIGNATURE) {
-        return false;
+        return true;
     }
     let mut at = SIGNATURE.len();
-    while at + 8 <= bytes.len() {
-        let length = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-        let kind = &bytes[at + 4..at + 8];
-        if kind == b"eXIf" {
+    loop {
+        if at + 8 > bytes.len() {
             return true;
         }
-        if kind == b"IEND" {
-            return false;
-        }
-        let Some(next) = usize::try_from(length)
+        let length = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+        let kind = &bytes[at + 4..at + 8];
+        let Some(end) = usize::try_from(length)
             .ok()
             .and_then(|length| at.checked_add(12)?.checked_add(length))
+            .filter(|end| *end <= bytes.len())
         else {
-            return false;
+            return true;
         };
-        at = next;
+        let data = &bytes[at + 8..end - 4];
+        match kind {
+            b"eXIf" => return true,
+            b"tEXt" | b"zTXt" | b"iTXt" => {
+                let keyword = data.split(|byte| *byte == 0).next().unwrap_or_default();
+                if keyword == b"XML:com.adobe.xmp" || keyword.starts_with(b"Raw profile type") {
+                    return true;
+                }
+            }
+            b"IEND" => return false,
+            _ => {}
+        }
+        at = end;
     }
-    false
 }
 
-/// Whether a photo still carries EXIF metadata.
+/// Whether a photo may still carry EXIF/XMP metadata.
 pub fn photo_has_exif(media: DocumentMedia, bytes: &[u8]) -> bool {
     match media {
         DocumentMedia::Jpeg => jpeg_has_exif(bytes),
@@ -198,22 +214,31 @@ mod tests {
     }
 
     #[test]
-    fn a_jpeg_with_an_exif_app1_segment_is_found_and_one_without_is_not() {
+    fn a_jpeg_with_exif_xmp_or_iptc_or_a_broken_walk_is_refused() {
         let start = vec![0xFF, 0xD8];
         let jfif = segment(0xE0, b"JFIF\0\x01\x01");
-        let exif = segment(0xE1, b"Exif\0\0MM\0*");
-        let xmp = segment(0xE1, b"http://ns.adobe.com/xap/1.0/\0");
         let scan = [vec![0xFF, 0xDA, 0, 2], b"Exif\0\0 inside the scan".to_vec()].concat();
-        let with = [start.clone(), jfif.clone(), exif, scan.clone()].concat();
-        let without = [start.clone(), jfif, xmp, scan].concat();
-        assert!(jpeg_has_exif(&with));
-        assert!(!jpeg_has_exif(&without));
-        assert!(!jpeg_has_exif(b"%PDF-1.7"));
-        assert!(!jpeg_has_exif(&[0xFF, 0xD8, 0xFF, 0xE1, 0x00]));
+        let clean = [start.clone(), jfif.clone(), scan.clone()].concat();
+        assert!(!jpeg_has_exif(&clean));
+        for extra in [
+            segment(0xE1, b"Exif\0\0MM\0*"),
+            segment(0xE1, b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>"),
+            segment(0xED, b"Photoshop 3.0\0"),
+        ] {
+            assert!(jpeg_has_exif(
+                &[start.clone(), jfif.clone(), extra, scan.clone()].concat()
+            ));
+        }
+        assert!(jpeg_has_exif(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00]));
+        assert!(
+            jpeg_has_exif(&[start, jfif].concat()),
+            "no scan: cannot be followed"
+        );
+        assert!(jpeg_has_exif(b"%PDF-1.7"));
     }
 
     #[test]
-    fn a_png_with_an_exif_chunk_is_found() {
+    fn a_png_with_exif_or_xmp_text_or_a_broken_chunk_is_refused() {
         let chunk = |kind: &[u8], data: &[u8]| {
             [
                 u32::try_from(data.len()).unwrap().to_be_bytes().to_vec(),
@@ -225,18 +250,33 @@ mod tests {
         };
         let signature = b"\x89PNG\r\n\x1a\n".to_vec();
         let header = chunk(b"IHDR", &[0; 13]);
-        let with = [
+        let end = chunk(b"IEND", b"");
+        let clean = [
             signature.clone(),
             header.clone(),
-            chunk(b"eXIf", b"MM\0*"),
-            chunk(b"IEND", b""),
+            chunk(b"tEXt", b"Software\0canvas"),
+            chunk(b"IDAT", b"x"),
+            end.clone(),
         ]
         .concat();
-        let without = [signature, header, chunk(b"IDAT", b"x"), chunk(b"IEND", b"")].concat();
-        assert!(png_has_exif(&with));
-        assert!(!png_has_exif(&without));
-        assert!(photo_has_exif(DocumentMedia::Png, &with));
-        assert!(!photo_has_exif(DocumentMedia::Pdf, &with));
+        assert!(!png_has_exif(&clean));
+        for extra in [
+            chunk(b"eXIf", b"MM\0*"),
+            chunk(b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0<x:xmpmeta/>"),
+            chunk(b"zTXt", b"Raw profile type exif\0\0x"),
+        ] {
+            let with = [signature.clone(), header.clone(), extra, end.clone()].concat();
+            assert!(png_has_exif(&with));
+            assert!(photo_has_exif(DocumentMedia::Png, &with));
+        }
+        assert!(
+            png_has_exif(&[signature.clone(), header.clone()].concat()),
+            "no IEND"
+        );
+        let mut truncated = [signature, header].concat();
+        truncated.extend_from_slice(&[0, 0, 1, 0, b'I', b'D', b'A', b'T']);
+        assert!(png_has_exif(&truncated));
+        assert!(!photo_has_exif(DocumentMedia::Pdf, b"anything"));
     }
 
     fn message(error: DomainError) -> String {

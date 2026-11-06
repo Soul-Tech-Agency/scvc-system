@@ -2,6 +2,7 @@
 use chrono::{DateTime, Utc};
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::nfe::{ContentDigest, same_content};
 use shared_kernel::storage::ByteStream;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -11,15 +12,16 @@ use super::upload::{Content, Unsaved, incoming, store, xml_only_as_invoice};
 use super::{
     DocumentAnswer, Documents, DuplicateAnswer, acting_user, answers, audited, document_json,
     duplicate_report, idempotency_key_reused, link_action, link_json, partners_of,
-    read_invoice_xml, request_hash, require_attach, require_payroll, visibility,
+    read_invoice_xml, request_hash, require_attach, require_manage, require_payroll, seen_view,
+    visibility,
 };
 use crate::application::repositories::traits::document_repository::{
     DuplicateQuery, Idempotency, KeyHolder, NewDocument, Saved, StoredIdempotency, TargetInfo,
 };
 use crate::application::usecases::{conflict, rule};
 use crate::enterprise::entities::document::{
-    Document, DocumentLink, FieldInput, LIMIT_PER_TARGET, LinkTarget, Satellite, VersionUpload,
-    check_targets, description, file_name, limit_reached, offset_has_no_payment,
+    Document, DocumentLink, FieldInput, InvoiceFields, LIMIT_PER_TARGET, LinkTarget, Satellite,
+    VersionUpload, check_targets, description, file_name, limit_reached, offset_has_no_payment,
     settlement_reversed,
 };
 use crate::enterprise::value_objects::calendar::today;
@@ -190,6 +192,11 @@ impl CreateDocumentUseCase {
             .documents
             .views(actor.company_id(), &[document_id])
             .await?;
+        // S-1: never answer a Folha-restricted document to a caller without Folha (the same
+        // bytes, a replay, or a key held elsewhere).
+        if views.iter().any(|view| view.restricted) && !visibility(actor).payroll {
+            return Err(restricted_note());
+        }
         let answer = answers(&self.documents, actor, views, true)
             .await?
             .into_iter()
@@ -242,9 +249,7 @@ impl CreateDocumentUseCase {
             return Ok(Ok(KeyPath::New));
         };
         let company_id = actor.company_id();
-        let new_digest = satellite
-            .invoice()
-            .and_then(|fields| fields.signed_digest.clone());
+        let new_digest = satellite.invoice().and_then(InvoiceFields::digest);
         let new_verified = satellite
             .invoice()
             .and_then(|fields| fields.signature)
@@ -265,15 +270,16 @@ impl CreateDocumentUseCase {
             document_id,
             restricted,
             signature,
-            signed_digest,
+            content_digest,
             ..
         }) = holder
         {
             if restricted && !visibility(actor).payroll {
                 return Err(restricted_note());
             }
-            if let (Some(new), Some(old)) = (&new_digest, &signed_digest)
-                && new != old
+            // Different content only when both digests are known and not the same one.
+            if let (Some(new), Some(old)) = (&new_digest, &content_digest)
+                && !same_content(Some(new), Some(old))
             {
                 if form.link_existing {
                     return Ok(Ok(KeyPath::Link(document_id)));
@@ -286,29 +292,24 @@ impl CreateDocumentUseCase {
                 }));
             }
             let existing_verified = signature.is_some_and(|signature| signature.is_verified());
-            if !existing_verified && new_verified && !form.link_existing {
+            // Upgrade only to a verified XML whose content digest the verifier recomputed.
+            if !existing_verified && new_verified && new_digest.is_some() && !form.link_existing {
                 let name = self.holder_name(actor, document_id).await?;
                 if !form.upgrade_existing {
                     return Ok(Err(CreateOutcome::VerifiedXmlAvailable {
                         existing: (document_id, name),
                     }));
                 }
-                let view = self
-                    .documents
-                    .repositories
-                    .documents
-                    .views(company_id, &[document_id])
-                    .await?
-                    .into_iter()
-                    .next()
-                    .ok_or(UseCaseError::NotFound("document"))?;
+                // S-2: the upgrade is a replace, under the replace permission (Decision 8).
+                require_manage(actor)?;
+                let view = seen_view(&self.documents, actor, document_id).await?;
                 return Ok(Ok(KeyPath::Upgrade(Box::new(view))));
             }
             return Ok(Ok(KeyPath::Link(document_id)));
         }
         if let Some(fiscal) = fiscal {
-            if let (Some(new), Some(old)) = (&new_digest, &fiscal.signed_digest)
-                && new != old
+            if let (Some(new), Some(old)) = (&new_digest, &fiscal.content_digest)
+                && !same_content(Some(new), Some(old))
                 && !form.link_existing
             {
                 self.conflict_detected(actor, &key, new, old, None, Some(fiscal.invoice_id))
@@ -335,8 +336,8 @@ impl CreateDocumentUseCase {
         &self,
         actor: &Actor,
         key: &str,
-        new_digest: &str,
-        existing_digest: &str,
+        new_digest: &ContentDigest,
+        existing_digest: &ContentDigest,
         document_id: Option<Uuid>,
         invoice_id: Option<Uuid>,
     ) -> Result<(), UseCaseError> {
@@ -348,8 +349,8 @@ impl CreateDocumentUseCase {
         )
         .after(json!({
             "access_key": key,
-            "new_signed_digest": new_digest,
-            "existing_signed_digest": existing_digest,
+            "new_content_digest": new_digest.as_str(),
+            "existing_content_digest": existing_digest.as_str(),
             "document_id": document_id,
             "fiscal_invoice_id": invoice_id,
         }));
@@ -426,7 +427,8 @@ impl CreateDocumentUseCase {
                 &self.documents,
                 &bytes,
                 permit.form.confirm_unverified_signature,
-            )?;
+            )
+            .await?;
             (Content::Whole(media, bytes), Some(satellite))
         } else {
             (Content::Stream(incoming), permit.satellite.clone())
@@ -501,7 +503,12 @@ impl CreateDocumentUseCase {
             .documents
             .repositories
             .documents
-            .same_bytes(company_id, &stored.sha256, &form.links)
+            .same_bytes(
+                company_id,
+                &stored.sha256,
+                &form.links,
+                visibility(actor).payroll,
+            )
             .await?
         {
             return Ok((self.answer(actor, existing, false, false).await?, false));
@@ -626,6 +633,7 @@ impl CreateDocumentUseCase {
                 version,
                 satellite: satellite.clone(),
                 links,
+                see_restricted: visibility(actor).payroll,
             };
             match self
                 .documents

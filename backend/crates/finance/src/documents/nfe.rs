@@ -2,33 +2,53 @@
 //! `shared_kernel::nfe::read_verified` (ADR 0016 Amendment 5: "one verifier, one code path").
 //! Finance only maps the kernel's verdict to what it stores; it has no XML reading of its own.
 use shared_kernel::DomainError;
-use shared_kernel::nfe::{self, NfeData, SIGNATURE_UNAVAILABLE, SignatureVerdict, TrustAnchors};
+use shared_kernel::nfe::{self, NfeData, SignatureVerdict, TrustAnchors};
 
-/// What the shared reader hands back. `verdict` is `None` while the verifier is not available
-/// (S0b not landed: the kernel answers `signature_verification_unavailable`), which takes the
-/// not-verified path (confirm-to-keep) like any verdict but `Valid` with a checked chain.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What the shared reader hands back. `data.content_digest` is the digest the verifier recomputed
+/// and found equal to the signed one (S0b SEC-M2); compare it only with `nfe::same_content`
+/// (SEC-L6). The file's claimed `DigestValue` is never used.
+#[derive(Debug, Clone)]
 pub struct VerifiedNfe {
     pub data: NfeData,
-    pub verdict: Option<SignatureVerdict>,
-    /// The `DigestValue` of the signed `infNFe` (Amendment 5, M8); the kernel does not expose it
-    /// yet, so it is `None` until S0b does.
-    pub signed_digest: Option<String>,
+    pub verdict: SignatureVerdict,
 }
 
 impl VerifiedNfe {
+    /// Only a checked chain is verified (`valid`, or `valid_legacy_chain` when enabled).
     pub fn is_verified(&self) -> bool {
-        self.verdict
-            .as_ref()
-            .is_some_and(SignatureVerdict::is_valid)
+        self.verdict.is_valid()
     }
 
-    /// The value stored in `document_invoices.signature`: the kernel's `stored()`, or
-    /// `invalid` (not verified) while the verifier is unavailable.
+    /// The value stored in `document_invoices.signature`.
     pub fn stored_signature(&self) -> &'static str {
-        self.verdict
-            .as_ref()
-            .map_or("invalid", SignatureVerdict::stored)
+        self.verdict.stored()
+    }
+
+    /// What the member reads about a signature that is not verified; `None` when verified.
+    pub fn signature_text(&self) -> Option<&'static str> {
+        (!self.is_verified()).then(|| signature_text(self.verdict.code()))
+    }
+}
+
+/// One text per verdict (invoice-import AC-35, the same policy for attachments, ADR 0018
+/// Decision 2): says what was found, without suggesting fraud or safety that is not known.
+pub fn signature_text(code: &str) -> &'static str {
+    match code {
+        "digest_mismatch" | "bad_signature" | "reference_mismatch" | "malformed" => {
+            "A assinatura digital desta nota não confere. O arquivo pode ter sido alterado depois de assinado."
+        }
+        "signer_not_issuer" => "Esta nota foi assinada por um certificado que não é do emitente.",
+        "certificate_not_valid_at_issue" => {
+            "O certificado que assinou esta nota não era válido na data de emissão."
+        }
+        "absent" => "Este XML não tem assinatura digital.",
+        "untrusted_chain" | "valid_unchained" => {
+            "Não reconhecemos o certificado que assinou esta nota."
+        }
+        "unsupported_algorithm" => {
+            "Esta nota usa um tipo de assinatura que o sistema não consegue conferir."
+        }
+        _ => "Não foi possível verificar a assinatura digital desta nota.",
     }
 }
 
@@ -47,7 +67,8 @@ fn on_file(error: DomainError) -> DomainError {
     }
 }
 
-/// The adapter over `nfe::read_verified` with the trust anchors `app` builds once (S3).
+/// The adapter over `nfe::read_verified` with the trust anchors `app` builds once at startup
+/// (an empty or unparsable bundle fails the startup, Amendment 5 H1; never a stored verdict).
 pub struct KernelNfeReader {
     anchors: TrustAnchors,
 }
@@ -60,20 +81,60 @@ impl KernelNfeReader {
 
 impl NfeReader for KernelNfeReader {
     fn read_verified(&self, bytes: &[u8]) -> Result<VerifiedNfe, DomainError> {
-        match nfe::read_verified(bytes, &self.anchors) {
-            Ok((data, verdict)) => Ok(VerifiedNfe {
-                data,
-                verdict: Some(verdict),
-                signed_digest: None,
-            }),
-            Err(DomainError::Rule { code, .. }) if code == SIGNATURE_UNAVAILABLE => {
-                Ok(VerifiedNfe {
-                    data: nfe::read(bytes).map_err(on_file)?,
-                    verdict: None,
-                    signed_digest: None,
-                })
-            }
-            Err(error) => Err(on_file(error)),
+        let (data, verdict) = nfe::read_verified(bytes, &self.anchors).map_err(on_file)?;
+        Ok(VerifiedNfe { data, verdict })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::nfe::SignatureProblem;
+
+    use super::*;
+
+    #[test]
+    fn every_signature_problem_has_its_ac_35_text() {
+        let altered = "A assinatura digital desta nota não confere. O arquivo pode ter sido alterado depois de assinado.";
+        for (problem, text) in [
+            (SignatureProblem::DigestMismatch, altered),
+            (SignatureProblem::BadSignature, altered),
+            (SignatureProblem::ReferenceMismatch, altered),
+            (SignatureProblem::Malformed, altered),
+            (
+                SignatureProblem::SignerNotIssuer,
+                "Esta nota foi assinada por um certificado que não é do emitente.",
+            ),
+            (
+                SignatureProblem::CertificateNotValidAtIssue,
+                "O certificado que assinou esta nota não era válido na data de emissão.",
+            ),
+            (
+                SignatureProblem::UntrustedChain,
+                "Não reconhecemos o certificado que assinou esta nota.",
+            ),
+            (
+                SignatureProblem::UnsupportedAlgorithm,
+                "Esta nota usa um tipo de assinatura que o sistema não consegue conferir.",
+            ),
+        ] {
+            assert_eq!(signature_text(problem.code()), text, "{problem:?}");
         }
+        assert_eq!(SignatureProblem::ALL.len(), 8);
+    }
+
+    #[test]
+    fn the_other_verdicts_have_their_ac_35_text() {
+        assert_eq!(
+            signature_text("absent"),
+            "Este XML não tem assinatura digital."
+        );
+        assert_eq!(
+            signature_text("valid_unchained"),
+            "Não reconhecemos o certificado que assinou esta nota."
+        );
+        assert_eq!(
+            signature_text("a_code_from_a_later_kernel"),
+            "Não foi possível verificar a assinatura digital desta nota."
+        );
     }
 }

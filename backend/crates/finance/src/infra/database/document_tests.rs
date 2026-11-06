@@ -31,6 +31,7 @@ use crate::application::usecases::document::fiscal_note::ProjectFiscalNoteUseCas
 use crate::application::usecases::document::link::{
     LinkDocumentUseCase, UnlinkDocumentUseCase, UnlinkOutcome,
 };
+use crate::application::usecases::document::preview::XmlPreviewUseCase;
 use crate::application::usecases::document::purge::PurgeExpiredDocumentsUseCase;
 use crate::application::usecases::document::read::{
     DocumentFileUseCase, DuplicatesRequest, DuplicatesUseCase, GetDocumentUseCase,
@@ -48,9 +49,11 @@ use crate::application::usecases::settlement::remove::{
 };
 use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
 use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
+use shared_kernel::RepositoryError;
 use shared_kernel::events::FiscalNoteChanged;
 use shared_kernel::nfe::{
-    AccessKey, Duplicatas, Environment, NfeData, NfeKind, NoteDirection, Party, SignatureVerdict,
+    AccessKey, ChainTrust, ContentDigest, Duplicatas, Environment, NfeData, NfeKind, NoteDirection,
+    Party, SignatureProblem, SignatureVerdict,
 };
 use shared_kernel::storage::OriginalName;
 use shared_kernel::value_objects::Document as PersonDocument;
@@ -83,11 +86,19 @@ pub fn xml(marker: &str) -> Vec<u8> {
     bytes
 }
 
+/// A well-formed digest for a marker: tests only need equal markers to give equal digests.
+pub fn content_digest(marker: &str) -> ContentDigest {
+    use sha2::{Digest, Sha256};
+    let hash = hex::encode(Sha256::digest(marker.as_bytes()));
+    ContentDigest::parse(&format!("sha256:{}A=", &hash[..42])).unwrap()
+}
+
 /// The shared reader's verdict, as a test sets it.
 #[derive(Debug, Clone, Copy)]
 pub enum Check {
     Verified,
     Unchained,
+    Legacy,
 }
 
 /// Stands in for the kernel verifier: answers what the test sets and counts its calls.
@@ -95,10 +106,23 @@ pub enum Check {
 pub struct FakeNfe {
     pub answer: Mutex<Option<VerifiedNfe>>,
     pub calls: AtomicUsize,
+    pub thread: Mutex<Option<std::thread::ThreadId>>,
 }
 
 impl FakeNfe {
     pub fn set(&self, check: Check, digest: &str) {
+        let verdict = SignatureVerdict::Valid {
+            signer: PersonDocument::new("11222333000181").unwrap(),
+            chain: match check {
+                Check::Verified => ChainTrust::Checked,
+                Check::Legacy => ChainTrust::Legacy,
+                Check::Unchained => ChainTrust::Unchecked,
+            },
+        };
+        self.set_verdict(verdict, Some(content_digest(digest)));
+    }
+
+    pub fn set_verdict(&self, verdict: SignatureVerdict, digest: Option<ContentDigest>) {
         let issuer = PersonDocument::new("11222333000181").unwrap();
         *self.answer.lock().unwrap() = Some(VerifiedNfe {
             data: NfeData {
@@ -112,7 +136,7 @@ impl FakeNfe {
                 issued_on: date("2026-10-02"),
                 issued_at: None,
                 issuer: Party {
-                    document: issuer.clone(),
+                    document: issuer,
                     name: "Fornecedor de Insumos".to_string(),
                     trade_name: None,
                     state_registration: None,
@@ -123,12 +147,9 @@ impl FakeNfe {
                 total: 10_000,
                 duplicatas: Duplicatas::None,
                 protocol: None,
+                content_digest: digest,
             },
-            verdict: Some(SignatureVerdict::Valid {
-                signer: issuer,
-                chain_checked: matches!(check, Check::Verified),
-            }),
-            signed_digest: Some(digest.to_string()),
+            verdict,
         });
     }
 }
@@ -136,6 +157,7 @@ impl FakeNfe {
 impl NfeReader for FakeNfe {
     fn read_verified(&self, _bytes: &[u8]) -> Result<VerifiedNfe, DomainError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        *self.thread.lock().unwrap() = Some(std::thread::current().id());
         self.answer
             .lock()
             .unwrap()
@@ -1660,7 +1682,10 @@ async fn attachments_and_import_share_read_verified(pool: PgPool) {
         invoice.issuer_name.as_deref(),
         Some("Fornecedor de Insumos")
     );
-    assert_eq!(invoice.signed_digest.as_deref(), Some("digest"));
+    assert_eq!(
+        invoice.content_digest.as_deref(),
+        Some(content_digest("digest").as_str())
+    );
     docs.attach(
         form(DocType::Boleto, &[LinkTarget::Title(title.id())]),
         pdf("pdf"),
@@ -1688,7 +1713,7 @@ async fn attachments_and_import_share_read_verified(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_different_signed_digest_for_the_same_key_is_flagged_as_conflicting_content(
+async fn a_different_content_digest_for_the_same_key_is_flagged_as_conflicting_content(
     pool: PgPool,
 ) {
     let docs = Docs::new(&pool).await;
@@ -1741,7 +1766,7 @@ async fn a_different_signed_digest_for_the_same_key_is_flagged_as_conflicting_co
             invoice_id: Uuid::now_v7(),
             direction: "received".to_string(),
             active: true,
-            signed_digest: Some("digest-fiscal".to_string()),
+            content_digest: Some(content_digest("digest-fiscal")),
         },
     );
     let third = docs.title().await;
@@ -2219,7 +2244,7 @@ async fn a_jpeg_that_still_carries_exif_answers_photo_has_metadata(pool: PgPool)
 }
 
 /// A minimal NF-e the kernel reader accepts (the kernel's own fixture shape).
-fn real_nfe(number: u32) -> Vec<u8> {
+pub fn real_nfe(number: u32) -> Vec<u8> {
     let body = format!(
         "41261011222333000181550010{number:08}1{:08}",
         number % 100_000_000
@@ -2232,7 +2257,7 @@ fn real_nfe(number: u32) -> Vec<u8> {
 }
 
 #[sqlx::test(migrations = false)]
-async fn an_xml_while_the_verifier_is_unavailable_takes_the_confirm_to_keep_path(pool: PgPool) {
+async fn an_xml_the_shared_verifier_cannot_verify_takes_the_confirm_to_keep_path(pool: PgPool) {
     let docs = Docs::new(&pool).await;
     let title = docs.title().await;
     let documents = Documents {
@@ -2282,10 +2307,8 @@ async fn an_xml_while_the_verifier_is_unavailable_takes_the_confirm_to_keep_path
         Some("Cerealista Boa Safra Ltda")
     );
     assert_eq!(invoice.total, Some(2_196_050));
-    assert_eq!(
-        invoice.signature,
-        Some(crate::enterprise::entities::document::SignatureStatus::Invalid)
-    );
+    let signature = invoice.signature.unwrap();
+    assert!(!signature.is_verified(), "{signature:?}");
     assert_eq!(kept.view.current.media.as_str(), "xml");
     let hostile = b"<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY a \"b\">]><NFe/>".to_vec();
     let usecase = CreateDocumentUseCase::new(documents.clone());
@@ -2306,4 +2329,768 @@ async fn an_xml_while_the_verifier_is_unavailable_takes_the_confirm_to_keep_path
             ..
         }))
     ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_legacy_chain_note_is_kept_without_confirmation_and_shown_as_verified(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    docs.nfe.set(Check::Legacy, "digest");
+
+    let kept = docs
+        .attach(
+            form(DocType::NotaFiscal, &[LinkTarget::Title(title.id())]),
+            xml("legacy"),
+        )
+        .await;
+
+    let signature = kept
+        .view
+        .satellite
+        .as_ref()
+        .unwrap()
+        .invoice()
+        .unwrap()
+        .signature;
+    assert_eq!(
+        signature,
+        Some(crate::enterprise::entities::document::SignatureStatus::ValidLegacyChain)
+    );
+    assert!(signature.unwrap().is_verified());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_xml_preview_answers_the_real_verdict_and_stores_nothing(pool: PgPool) {
+    use crate::application::usecases::document::preview::XmlPreviewUseCase;
+
+    let docs = Docs::new(&pool).await;
+    let payroll = docs.payroll_title().await;
+    docs.nfe.set(Check::Unchained, "digest");
+    let preview = XmlPreviewUseCase::new(docs.documents())
+        .handle(&docs.clerk(), body(xml("first")))
+        .await
+        .unwrap();
+    assert_eq!(preview.signature, "valid_unchained");
+    assert!(preview.existing_document.is_none());
+    assert!(docs.kit.storage.keys().is_empty());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.documents")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+
+    docs.nfe.set(Check::Verified, "digest");
+    let held = docs
+        .attach(
+            form(DocType::NotaFiscal, &[LinkTarget::Title(payroll.id())]),
+            xml("held"),
+        )
+        .await;
+    let for_member = XmlPreviewUseCase::new(docs.documents())
+        .handle(&docs.clerk(), body(xml("held")))
+        .await
+        .unwrap();
+    assert_eq!(for_member.signature, "valid");
+    assert!(
+        for_member.existing_document.is_none(),
+        "restricted: hidden without Folha"
+    );
+    assert!(for_member.duplicates.is_empty());
+    assert_eq!(for_member.restricted_count, 0);
+    let for_owner = XmlPreviewUseCase::new(docs.documents())
+        .handle(&docs.owner(), body(xml("held")))
+        .await
+        .unwrap();
+    assert_eq!(
+        for_owner.existing_document.map(|(id, _)| id),
+        Some(held.view.document.id())
+    );
+    assert_eq!(for_owner.duplicates.len(), 1);
+    assert!(matches!(
+        XmlPreviewUseCase::new(docs.documents())
+            .handle(&docs.owner(), body(pdf("not-xml")))
+            .await,
+        Err(UseCaseError::Domain(DomainError::Invalid {
+            field: "file",
+            ..
+        }))
+    ));
+    assert!(matches!(
+        XmlPreviewUseCase::authorize(&docs.kit.member(&["title:read"])),
+        Err(UseCaseError::Forbidden(_))
+    ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_member_without_folha_reuploading_a_restricted_document_to_a_normal_account_gets_no_restricted_data(
+    pool: PgPool,
+) {
+    let docs = Docs::new(&pool).await;
+    let payroll = docs.payroll_title().await;
+    let normal = docs.title().await;
+    let shared = docs
+        .attach(
+            CreateForm {
+                description: Some("holerite março".to_string()),
+                original_name: OriginalName::new("holerite.pdf"),
+                ..form(
+                    DocType::Outro,
+                    &[
+                        LinkTarget::Title(payroll.id()),
+                        LinkTarget::Title(normal.id()),
+                    ],
+                )
+            },
+            pdf("shared-bytes"),
+        )
+        .await;
+
+    let outcome = docs
+        .create(
+            &docs.clerk(),
+            form(DocType::Outro, &[LinkTarget::Title(normal.id())]),
+            pdf("shared-bytes"),
+        )
+        .await
+        .unwrap();
+
+    let (answer, created, _) = saved(outcome);
+    assert!(created, "a new document, never the restricted one");
+    assert_ne!(answer.view.document.id(), shared.view.document.id());
+    assert!(!answer.view.restricted);
+    assert!(answer.view.document.description().is_none());
+    assert!(answer.view.current.original_name.is_none());
+    assert!(answer.duplicates.is_empty());
+    assert!(
+        answer
+            .view
+            .links
+            .iter()
+            .all(|link| link.link.target != LinkTarget::Title(payroll.id()))
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_verified_upgrade_needs_the_replace_permission(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let first = docs.title().await;
+    let second = docs.title().await;
+    docs.attach(
+        CreateForm {
+            fields: fields(&[("access_key", NF_KEY)]),
+            ..form(DocType::NotaFiscal, &[LinkTarget::Title(first.id())])
+        },
+        pdf("typed"),
+    )
+    .await;
+    docs.nfe.set(Check::Verified, "digest");
+    let editor = docs.kit.member(&["title:read", "title:update"]);
+
+    let refused = docs
+        .create(
+            &editor,
+            CreateForm {
+                upgrade_existing: true,
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(second.id())])
+            },
+            xml("upgrade"),
+        )
+        .await;
+
+    assert!(
+        matches!(refused, Err(UseCaseError::Forbidden(_))),
+        "{:?}",
+        refused.is_ok()
+    );
+    assert_eq!(docs.audits("finance.document.replace").await, 0);
+}
+
+async fn purge_manual_title(docs: &Docs, title: &Title) {
+    PurgeTitleUseCase::new(docs.repositories.clone())
+        .handle(&docs.owner(), PurgeTitleRequest { id: title.id() })
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_hard_purge_of_a_payroll_title_keeps_its_retained_note_restricted(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let payroll = docs.payroll_title().await;
+    let held = docs
+        .attach(
+            CreateForm {
+                fields: fields(&[("access_key", NF_KEY)]),
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(payroll.id())])
+            },
+            pdf("payroll-note"),
+        )
+        .await;
+
+    purge_manual_title(&docs, &payroll).await;
+
+    let sticky: (bool, bool) = sqlx::query_as(
+        "SELECT restricted_sticky, detached_at IS NOT NULL FROM finance.documents WHERE id = $1",
+    )
+    .bind(held.view.document.id())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(sticky, (true, true));
+    let normal = docs.title().await;
+    let refused = docs
+        .create(
+            &docs.clerk(),
+            CreateForm {
+                fields: fields(&[("access_key", NF_KEY)]),
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(normal.id())])
+            },
+            pdf("member-note"),
+        )
+        .await;
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::Conflict {
+            code: "restricted_note",
+            ..
+        })
+    ));
+    let (found, restricted_count) = DuplicatesUseCase::new(docs.documents())
+        .handle(
+            &docs.clerk(),
+            DuplicatesRequest {
+                sha256: Some(held.view.current.sha256.clone()),
+                access_key: None,
+                transaction_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(found.is_empty());
+    assert_eq!(restricted_count, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_old_receipt_of_a_hard_purged_title_keeps_the_30_day_floor(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let old = docs
+        .attach(
+            CreateForm {
+                fields: fields(&[("due_on", "2019-01-10")]),
+                ..form(DocType::Boleto, &[LinkTarget::Title(title.id())])
+            },
+            pdf("old-boleto"),
+        )
+        .await;
+    purge_manual_title(&docs, &title).await;
+
+    let tonight = chrono::Utc::now()
+        .with_timezone(&chrono_tz::America::Sao_Paulo)
+        .date_naive();
+    let report = docs.purger().handle(&docs.system(), tonight).await.unwrap();
+
+    assert_eq!(report.purged, 0, "detached tonight: kept for 30 days");
+    assert!(docs.kit.storage.object(&old.view.current.key()).is_some());
+    let later = docs
+        .purger()
+        .handle(&docs.system(), tonight + chrono::Duration::days(31))
+        .await
+        .unwrap();
+    assert_eq!(later.purged, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_duplicate_filter_ignores_restricted_twins_for_a_member_without_folha(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let payroll = docs.payroll_title().await;
+    let normal = docs.title().await;
+    docs.attach(
+        form(DocType::Outro, &[LinkTarget::Title(payroll.id())]),
+        pdf("twin"),
+    )
+    .await;
+    docs.attach(
+        CreateForm {
+            confirm_duplicate: true,
+            ..form(DocType::Outro, &[LinkTarget::Title(normal.id())])
+        },
+        pdf("twin"),
+    )
+    .await;
+    let duplicates = |actor: Actor| {
+        let documents = docs.documents();
+        async move {
+            ListDocumentsUseCase::new(documents)
+                .handle(
+                    &actor,
+                    ListDocumentsRequest {
+                        duplicate: Some(true),
+                        ..ListDocumentsRequest::default()
+                    },
+                )
+                .await
+                .unwrap()
+                .data
+                .len()
+        }
+    };
+
+    assert_eq!(duplicates(docs.clerk()).await, 0);
+    assert_eq!(duplicates(docs.owner()).await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_member_cannot_unlink_a_settlement_link_it_may_not_see(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let settlement = docs.settle(&title, 10_000, 0, 0).await;
+    let shared = docs
+        .attach(
+            form(
+                DocType::Outro,
+                &[
+                    LinkTarget::Title(title.id()),
+                    LinkTarget::Settlement(settlement.id()),
+                ],
+            ),
+            pdf("both"),
+        )
+        .await;
+    let settlement_link = shared
+        .view
+        .links
+        .iter()
+        .find(|link| link.link.target == LinkTarget::Settlement(settlement.id()))
+        .unwrap()
+        .link
+        .id;
+    let member = docs.kit.member(&["title:read", "settlement:create"]);
+
+    let refused = UnlinkDocumentUseCase::new(docs.documents())
+        .handle(&member, shared.view.document.id(), settlement_link)
+        .await;
+
+    assert!(matches!(refused, Err(UseCaseError::NotFound(_))));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_receipt_attaches_to_a_payable_without_a_payee(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let settlement = docs.settle(&title, 10_000, 0, 0).await;
+    // build/be-payables-payee makes titles.partner_id nullable (DBA N-M2).
+    sqlx::raw_sql(
+        "ALTER TABLE finance.titles ALTER COLUMN partner_id DROP NOT NULL;
+         UPDATE finance.titles SET partner_id = NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let answer = docs.receipt(&[&settlement], 10_000, "no-payee").await;
+
+    assert_eq!(answer.view.visible_links().count(), 1);
+    assert_eq!(docs.audits("finance.document.create").await, 1);
+}
+
+fn message_of(result: &Result<impl Sized, UseCaseError>) -> &str {
+    match result {
+        Err(UseCaseError::Domain(DomainError::Rule { message, .. })) => message,
+        _ => panic!("expected a rule refusal"),
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_replayed_upload_of_a_document_restricted_meanwhile_answers_restricted_note(
+    pool: PgPool,
+) {
+    let docs = Docs::new(&pool).await;
+    let normal = docs.title().await;
+    let payroll = docs.payroll_title().await;
+    let clerk = docs.clerk();
+    let keyed = CreateForm {
+        idempotency_key: Uuid::now_v7(),
+        ..form(DocType::Pedido, &[LinkTarget::Title(normal.id())])
+    };
+    let (first, _, _) = saved(
+        docs.create(&clerk, keyed.clone(), pdf("replayed"))
+            .await
+            .unwrap(),
+    );
+    LinkDocumentUseCase::new(docs.documents())
+        .handle(
+            &docs.owner(),
+            first.view.document.id(),
+            vec![LinkTarget::Title(payroll.id())],
+        )
+        .await
+        .unwrap();
+
+    let replay = docs.create(&clerk, keyed, pdf("replayed")).await;
+
+    assert!(matches!(
+        replay,
+        Err(UseCaseError::Conflict {
+            code: "restricted_note",
+            ..
+        })
+    ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_signature_that_does_not_verify_says_what_was_found(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let links = [LinkTarget::Title(title.id())];
+    for (verdict, text) in [
+        (
+            SignatureVerdict::Invalid(SignatureProblem::DigestMismatch),
+            "A assinatura digital desta nota não confere. O arquivo pode ter sido alterado depois de assinado.",
+        ),
+        (
+            SignatureVerdict::Invalid(SignatureProblem::UntrustedChain),
+            "Não reconhecemos o certificado que assinou esta nota.",
+        ),
+        (
+            SignatureVerdict::Absent,
+            "Este XML não tem assinatura digital.",
+        ),
+    ] {
+        docs.nfe.set_verdict(verdict.clone(), None);
+
+        let refused = docs
+            .create(&docs.owner(), form(DocType::NotaFiscal, &links), xml("a"))
+            .await;
+        assert!(is_rule(&refused, "signature_not_verified"));
+        assert_eq!(message_of(&refused), text, "{verdict:?}");
+
+        let preview = XmlPreviewUseCase::new(docs.documents())
+            .handle(&docs.owner(), body(xml("a")))
+            .await
+            .unwrap();
+        assert_eq!(preview.signature_text, Some(text), "{verdict:?}");
+    }
+
+    docs.nfe.set(Check::Unchained, "digest");
+    let preview = XmlPreviewUseCase::new(docs.documents())
+        .handle(&docs.owner(), body(xml("a")))
+        .await
+        .unwrap();
+    assert_eq!(preview.signature, "valid_unchained");
+    assert_eq!(
+        preview.signature_text,
+        Some("Não reconhecemos o certificado que assinou esta nota.")
+    );
+
+    for check in [Check::Verified, Check::Legacy] {
+        docs.nfe.set(check, "digest");
+        let preview = XmlPreviewUseCase::new(docs.documents())
+            .handle(&docs.owner(), body(xml("a")))
+            .await
+            .unwrap();
+        assert_eq!(preview.signature_text, None, "{check:?}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_verified_xml_without_a_content_digest_neither_conflicts_nor_upgrades(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let first = docs.title().await;
+    let second = docs.title().await;
+    let held = docs
+        .attach(
+            CreateForm {
+                fields: fields(&[("access_key", NF_KEY)]),
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(first.id())])
+            },
+            pdf("typed"),
+        )
+        .await;
+    docs.nfe.set_verdict(
+        SignatureVerdict::Valid {
+            signer: PersonDocument::new("11222333000181").unwrap(),
+            chain: ChainTrust::Checked,
+        },
+        None,
+    );
+
+    let (answer, created, linked_existing) = saved(
+        docs.create(
+            &docs.owner(),
+            form(DocType::NotaFiscal, &[LinkTarget::Title(second.id())]),
+            xml("no-digest"),
+        )
+        .await
+        .unwrap(),
+    );
+
+    assert!(!created);
+    assert!(linked_existing);
+    assert_eq!(answer.view.document.id(), held.view.document.id());
+    assert_eq!(docs.audits("finance.document.conflict_detected").await, 0);
+    assert_eq!(docs.audits("finance.document.replace").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_database_refuses_a_content_digest_the_kernel_did_not_compute(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    docs.nfe.set(Check::Verified, "digest");
+    let kept = docs
+        .attach(
+            form(DocType::NotaFiscal, &[LinkTarget::Title(title.id())]),
+            xml("kept"),
+        )
+        .await;
+    let invoice = kept.view.satellite.as_ref().unwrap().invoice().unwrap();
+    assert!(invoice.digest().is_some());
+
+    let refused = sqlx::query(
+        "UPDATE finance.document_invoices SET content_digest = 'claimed-digest-value='
+         WHERE document_id = $1",
+    )
+    .bind(kept.view.document.id())
+    .execute(&pool)
+    .await;
+
+    assert!(refused.is_err());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_verifier_runs_off_the_async_worker(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    docs.nfe.set(Check::Verified, "digest");
+
+    XmlPreviewUseCase::new(docs.documents())
+        .handle(&docs.owner(), body(xml("a")))
+        .await
+        .unwrap();
+
+    let thread = docs.nfe.thread.lock().unwrap().unwrap();
+    assert_ne!(thread, std::thread::current().id());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_settlement_only_reader_lists_only_the_documents_it_may_open(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let settlement = docs.settle(&title, 10_000, 0, 0).await;
+    let on_settlement = docs.receipt(&[&settlement], 10_000, "on-settlement").await;
+    docs.attach(
+        form(DocType::Pedido, &[LinkTarget::Title(title.id())]),
+        pdf("on-title"),
+    )
+    .await;
+    let reader = docs.kit.member(&["settlement:read"]);
+
+    let listed = ListDocumentsUseCase::new(docs.documents())
+        .handle(&reader, ListDocumentsRequest::default())
+        .await
+        .unwrap();
+
+    let ids: Vec<Uuid> = listed
+        .data
+        .iter()
+        .map(|answer| answer.view.document.id())
+        .collect();
+    assert_eq!(ids, [on_settlement.view.document.id()]);
+    assert!(matches!(
+        ListDocumentsUseCase::new(docs.documents())
+            .handle(
+                &docs.kit.member(&["settlement:create"]),
+                ListDocumentsRequest::default()
+            )
+            .await,
+        Err(UseCaseError::Forbidden(_))
+    ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_unlink_audits_of_a_purged_title_carry_its_read_permission(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    for (title, permission) in [
+        (docs.payroll_title().await, "payroll:read"),
+        (docs.title().await, "title:read"),
+    ] {
+        let attached = docs
+            .attach(
+                form(DocType::Pedido, &[LinkTarget::Title(title.id())]),
+                pdf(permission),
+            )
+            .await;
+        let link = attached.view.links[0].link.id;
+
+        purge_manual_title(&docs, &title).await;
+
+        let read_permission: Option<String> = sqlx::query_scalar(
+            "SELECT payload->'payload'->>'read_permission' FROM outbox.events
+             WHERE payload->'payload'->>'action' = 'finance.document.unlink'
+               AND payload->'payload'->>'entity_id' = $1",
+        )
+        .bind(link.to_string())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(read_permission.as_deref(), Some(permission));
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_restricted_title_lists_its_fiscal_notes_without_their_keys(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let payroll = docs.payroll_title().await;
+    docs.attach(
+        form(DocType::Pedido, &[LinkTarget::Title(payroll.id())]),
+        pdf("restricted"),
+    )
+    .await;
+    let invoice_id = Uuid::now_v7();
+    ProjectFiscalNoteUseCase::new(docs.repositories.documents.clone())
+        .handle(
+            &docs.system(),
+            &FiscalNoteChanged {
+                company_id: docs.company_id(),
+                invoice_id,
+                access_key: Some(NF_KEY.to_string()),
+                direction: "received".to_string(),
+                status: "active".to_string(),
+                operation: Some("title".to_string()),
+                operation_id: Some(payroll.id()),
+                version: 1,
+            },
+        )
+        .await
+        .unwrap();
+    let notes = |actor: Actor| {
+        let documents = docs.documents();
+        let title_id = payroll.id();
+        async move {
+            TitleDocumentsUseCase::new(documents)
+                .handle(&actor, title_id)
+                .await
+                .unwrap()
+                .fiscal_notes
+        }
+    };
+
+    assert_eq!(notes(docs.clerk()).await, [(invoice_id, None)]);
+    assert_eq!(
+        notes(docs.owner()).await,
+        [(invoice_id, Some(NF_KEY.to_string()))]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purged_fiscal_note_is_a_tombstone_a_late_event_cannot_bring_back(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let invoice_id = Uuid::now_v7();
+    let project = ProjectFiscalNoteUseCase::new(docs.repositories.documents.clone());
+    let event = |status: &str, version: i64| FiscalNoteChanged {
+        company_id: docs.company_id(),
+        invoice_id,
+        access_key: Some(NF_KEY.to_string()),
+        direction: "received".to_string(),
+        status: status.to_string(),
+        operation: Some("title".to_string()),
+        operation_id: Some(title.id()),
+        version,
+    };
+    let attached = docs
+        .attach(
+            CreateForm {
+                fields: fields(&[("access_key", NF_KEY)]),
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(title.id())])
+            },
+            pdf("note"),
+        )
+        .await;
+    project
+        .handle(&docs.system(), &event("active", 1))
+        .await
+        .unwrap();
+    let pointer = || {
+        sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT fiscal_invoice_id FROM finance.document_invoices WHERE document_id = $1",
+        )
+        .bind(attached.view.document.id())
+        .fetch_one(&pool)
+    };
+    assert_eq!(pointer().await.unwrap(), Some(invoice_id));
+
+    assert!(
+        project
+            .handle(&docs.system(), &event("purged", 3))
+            .await
+            .unwrap()
+    );
+    assert_eq!(pointer().await.unwrap(), None);
+    assert!(
+        !project
+            .handle(&docs.system(), &event("active", 2))
+            .await
+            .unwrap(),
+        "a redelivered older event changes nothing"
+    );
+
+    let row: (String, Option<String>, Option<Uuid>, i64) = sqlx::query_as(
+        "SELECT status, access_key, title_id, source_version FROM finance.fiscal_notes
+         WHERE invoice_id = $1",
+    )
+    .bind(invoice_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(row, ("inactive".to_string(), None, None, 3));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_link_added_after_the_purge_audit_makes_the_purge_a_conflict(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let attached = docs
+        .attach(
+            form(DocType::Pedido, &[LinkTarget::Title(title.id())]),
+            pdf("late-link"),
+        )
+        .await;
+
+    let refused = docs
+        .repositories
+        .unit_of_work
+        .commit(Changes {
+            purged_titles: vec![title.clone()],
+            purged_title_links: Vec::new(),
+            ..Changes::default()
+        })
+        .await;
+
+    assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+    let links: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM finance.document_links WHERE document_id = $1")
+            .bind(attached.view.document.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(links, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_version_cannot_be_superseded_by_a_version_of_another_document(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let links = [LinkTarget::Title(title.id())];
+    let one = docs.attach(form(DocType::Pedido, &links), pdf("one")).await;
+    let other = docs
+        .attach(form(DocType::Pedido, &links), pdf("other"))
+        .await;
+
+    let refused =
+        sqlx::query("UPDATE finance.document_versions SET superseded_by = $2 WHERE id = $1")
+            .bind(one.view.current.id)
+            .bind(other.view.current.id)
+            .execute(&pool)
+            .await;
+
+    assert!(refused.is_err());
 }

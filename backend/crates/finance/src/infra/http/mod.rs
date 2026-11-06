@@ -293,6 +293,10 @@ pub fn documents_router(
         )
         .route("/documents/duplicates", get(document::duplicates))
         .route(
+            "/documents/xml-preview",
+            post(document::xml_preview).layer(DefaultBodyLimit::max(document::BODY_LIMIT)),
+        )
+        .route(
             "/documents/{id}",
             get(document::get).patch(document::update),
         )
@@ -323,6 +327,7 @@ pub fn documents_router(
         document::create,
         document::replace,
         document::duplicates,
+        document::xml_preview,
         document::list,
         document::get,
         document::update,
@@ -368,6 +373,10 @@ pub fn documents_router(
         document::TitleDocumentsBody,
         document::SettlementOnlyDocumentsData,
         document::SettlementDocumentsBody,
+        document::XmlPreviewFiscalNoteData,
+        document::XmlPreviewData,
+        document::XmlPreviewBody,
+        document::XmlPreviewForm,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "finance", description = "Document attachments on payables, receivables and settlements"))

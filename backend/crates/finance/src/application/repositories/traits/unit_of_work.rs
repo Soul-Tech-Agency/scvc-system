@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
+use uuid::Uuid;
 
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
@@ -69,6 +70,9 @@ pub struct Changes {
     pub categories: Vec<Stored<Category>>,
     pub titles: Vec<Stored<Title>>,
     pub purged_titles: Vec<Title>,
+    /// The document links of `purged_titles` the use case audited (DBA L-4): only these are
+    /// deleted; any other link committed meanwhile makes the purge a conflict.
+    pub purged_title_links: Vec<Uuid>,
     pub settlements: Vec<Stored<Settlement>>,
     pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,

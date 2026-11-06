@@ -42,6 +42,12 @@ impl ProjectFiscalNoteUseCase {
         };
         let operation_id = operation.as_ref().and(operation_id);
         let operation = operation.filter(|_| operation_id.is_some());
+        let purged = event.status == "purged";
+        let (operation, operation_id, title_id) = if purged {
+            (None, None, None)
+        } else {
+            (operation, operation_id, title_id)
+        };
         if !FiscalNoteChanged::STATUSES.contains(&event.status.as_str()) {
             return Err(invalid("status", "Situação da nota inválida."));
         }
@@ -50,14 +56,14 @@ impl ProjectFiscalNoteUseCase {
             .project_fiscal_note(&FiscalNote {
                 invoice_id: event.invoice_id,
                 company_id: event.company_id,
-                access_key: event.access_key.clone(),
+                access_key: event.access_key.clone().filter(|_| !purged),
                 direction: event.direction.clone(),
                 active: event.status == "active",
                 operation,
                 operation_id,
                 title_id,
                 version: event.version,
-                purged: event.status == "purged",
+                purged,
             })
             .await?)
     }

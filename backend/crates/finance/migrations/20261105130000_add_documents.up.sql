@@ -37,6 +37,10 @@ CREATE TABLE finance.documents (
   -- AC-53: searchable like original_name, normalized by the app (L1).
   description_search TEXT,
   version     BIGINT NOT NULL DEFAULT 0,
+  -- DBA N-M1 / review S-3: set by the hard title purge before it deletes the link rows, so
+  -- the sticky restriction (M7) and the retention floor (L5) survive them. Never cleared.
+  restricted_sticky BOOLEAN NOT NULL DEFAULT false,
+  detached_at TIMESTAMPTZ,
   created_by  UUID NOT NULL,
   created_at  TIMESTAMPTZ NOT NULL,
   updated_at  TIMESTAMPTZ NOT NULL,
@@ -67,13 +71,17 @@ CREATE TABLE finance.document_versions (
   original_name        TEXT CHECK (original_name IS NULL OR char_length(original_name) BETWEEN 1 AND 255),
   original_name_search TEXT,
   captured_at          TIMESTAMPTZ,
-  superseded_by        UUID REFERENCES finance.document_versions (id) DEFERRABLE INITIALLY DEFERRED,
+  superseded_by        UUID,
   superseded_at        TIMESTAMPTZ,
   purged_at            TIMESTAMPTZ,
   objects_deleted_at   TIMESTAMPTZ,
   CONSTRAINT document_versions_document_fkey
     FOREIGN KEY (document_id, company_id) REFERENCES finance.documents (id, company_id),
   CONSTRAINT document_versions_document_number_key UNIQUE (document_id, number),
+  -- DBA L-7: a version is superseded only by a version of the same document.
+  CONSTRAINT document_versions_id_document_key UNIQUE (id, document_id),
+  CONSTRAINT document_versions_superseded_fkey FOREIGN KEY (superseded_by, document_id)
+    REFERENCES finance.document_versions (id, document_id) DEFERRABLE INITIALLY DEFERRED,
   CONSTRAINT document_versions_type_check CHECK (
     (media = 'photo' AND content_type IN ('image/jpeg', 'image/png'))
     OR (media = 'pdf' AND content_type = 'application/pdf')
@@ -172,12 +180,14 @@ CREATE TABLE finance.document_invoices (
   fiscal_invoice_id  UUID,
   -- ADR 0018 Erratum 3: valid_legacy_chain (old Raiz v1 notes, opt-in) counts as verified.
   signature          TEXT CHECK (signature IN ('valid', 'valid_legacy_chain', 'valid_unchained', 'invalid', 'absent')),
-  signed_digest      TEXT CHECK (char_length(signed_digest) BETWEEN 1 AND 88),
+  -- The stored form of the kernel's ContentDigest (S0b delta 5): the algorithm, then the
+  -- canonical base64 of a digest of that algorithm's length.
+  content_digest     TEXT CHECK (content_digest ~ '^(sha1:[A-Za-z0-9+/]{27}=|sha256:[A-Za-z0-9+/]{43}=)$'),
   CONSTRAINT document_invoices_document_fkey FOREIGN KEY (document_id, company_id, doc_type)
     REFERENCES finance.documents (id, company_id, doc_type),
   CONSTRAINT document_invoices_confirmed_check CHECK ((confirmed_by IS NULL) = (confirmed_at IS NULL)),
   CONSTRAINT document_invoices_signature_source_check CHECK ((signature IS NULL) = (source <> 'xml')),
-  CONSTRAINT document_invoices_digest_check CHECK (signed_digest IS NULL OR source = 'xml')
+  CONSTRAINT document_invoices_digest_check CHECK (content_digest IS NULL OR source = 'xml')
 );
 
 -- Decision 6: finance keeps one nota fiscal document per key (the satellite goes at purge).
@@ -317,7 +327,11 @@ SELECT DISTINCT l.company_id, l.document_id
 FROM finance.document_links l
 LEFT JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = l.company_id
 JOIN finance.payroll_titles p
-  ON p.title_id = COALESCE(l.title_id, s.title_id) AND p.company_id = l.company_id;
+  ON p.title_id = COALESCE(l.title_id, s.title_id) AND p.company_id = l.company_id
+UNION
+SELECT d.company_id, d.id AS document_id
+FROM finance.documents d
+WHERE d.restricted_sticky;
 
 -- M4: set-shaped. A receipt's effective total over its counting links to active payments.
 CREATE VIEW finance.payment_proof_balances AS
@@ -332,6 +346,9 @@ GROUP BY l.company_id, l.document_id;
 
 -- "sem comprovante": an active payment of the title has no counting comprovante/recibo.
 -- Consumers already restrict to titles not removed (a title with active payments cannot be).
+-- DISTINCT is deliberate here and in titles_receipt_mismatch: it stops the planner flattening a
+-- consumer's `IN` into a nested-loop semi join, which under a generic plan probes the view once
+-- per title of the company (2 to 3x slower, see the M4 EXPLAIN test).
 CREATE VIEW finance.titles_missing_receipt AS
 SELECT DISTINCT s.company_id, s.title_id
 FROM finance.settlements s
@@ -379,7 +396,7 @@ JOIN finance.document_payment_proofs p
   ON p.document_id = l.document_id AND p.company_id = l.company_id AND p.amount IS NOT NULL
 WHERE s.deleted_at IS NULL AND s.kind = 'payment'
   AND p.amount <> (
-    SELECT SUM(s2.amount + s2.interest - s2.discount)
+    SELECT SUM(s2.amount + s2.interest - s2.discount)::bigint
     FROM finance.document_links l2
     JOIN finance.settlements s2 ON s2.id = l2.settlement_id AND s2.company_id = l2.company_id
     WHERE l2.document_id = l.document_id AND l2.unlinked_at IS NULL
@@ -388,13 +405,17 @@ WHERE s.deleted_at IS NULL AND s.kind = 'payment'
 
 -- Decision 4 retention / L5: the document date (fallback the upload day in Brasília) and the
 -- last unlink day. The purge job compares document_date with the kernel's
--- retention::purgeable_through(today) and keeps a floor of last_unlinked_on + 30 days.
+-- retention::purgeable_through(today) and keeps a floor of last_unlinked_on + 30 days
+-- (last_unlinked_on includes detached_at).
 CREATE VIEW finance.document_retention AS
 SELECT d.company_id, d.id AS document_id, d.doc_type,
        COALESCE(i.issued_on, b.due_on, p.paid_on, r.issued_on,
                 (d.created_at AT TIME ZONE 'America/Sao_Paulo')::date) AS document_date,
-       (SELECT (max(l.unlinked_at) AT TIME ZONE 'America/Sao_Paulo')::date
-          FROM finance.document_links l WHERE l.document_id = d.id) AS last_unlinked_on
+       -- The last unlink, or the hard title purge that removed the link rows (DBA N-M1);
+       -- GREATEST ignores a NULL.
+       (GREATEST(
+          (SELECT max(l.unlinked_at) FROM finance.document_links l WHERE l.document_id = d.id),
+          d.detached_at) AT TIME ZONE 'America/Sao_Paulo')::date AS last_unlinked_on
 FROM finance.documents d
 LEFT JOIN finance.document_invoices i ON i.document_id = d.id
 LEFT JOIN finance.document_boletos b ON b.document_id = d.id
