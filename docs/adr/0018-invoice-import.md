@@ -1696,3 +1696,28 @@ New error codes: none beyond `invoice_import_in_progress` (Amendment 2, M2) on t
 ### Feasibility
 
 The brief asked for a feasibility check with the fiscal backend dev before commit. `maestri ask "Forja @ Dev6"` answered "Terminal not found", so **no check was made**. The questions sent (A1 routes and the partial unique index, A4 read-time enrichment, A6 status/result split, A5 key-only PATCH, A7 `duplicatas` column, A8 XML re-read) go to him through the Maestro. Fiscal's S2 branch (`build/be-invoice-import` @ e18edd01) holds only the `invoice_files` expand migration so far, so A6's `CHECK` lists can still be written once, as stated here.
+
+### Amendment 3, addition 1 (2026-11-06): the partner of a PDF row (design Q-A11), and reading zip PDFs automatically
+
+**Q-A11. A PDF row answers `partner` or `partner_draft` from its key** (adds to A4 and A5).
+
+The key carries the issuer's document (`AccessKey::parts()`), and A5's key-only `PATCH` stores it in `analysis`. On `GET`, the row gets the same read-time enrichment as an XML row (A4), with the counterpart worked out from the key:
+
+| PDF row | Counterpart document | `partner` / `partner_draft` |
+|---|---|---|
+| `pdf_pending` with a key, or `pdf_ready` with a key; the key's issuer is **not** one of the company's documents | the key's issuer (the company is taken as the recipient) | `partner { id, name, removed }` when `PartnerDirectory::by_documents` finds it; otherwise `partner_draft { name: null, document, types, state_registration: null, address: null, phone: null }` (`types` by Decision 6: `supplier` for a CNPJ, `producer` for a CPF) |
+| same, but the key's issuer **is** one of the company's documents (own note issued elsewhere) | the typed `recipient_document`, when saved | matched or drafted as above; both null while no recipient document is saved |
+| `pdf_ready` (full fields saved) | as above | as above, and the draft's `name` is `business_name::suggest(issuer_name, kind)` (Erratum 1) from the typed name |
+| no key (`pdf_pending`, `pdf_ready` without a key) | the typed `issuer_document`, once saved | as above; both null before |
+| `pdf_with_xml`, `duplicate_in_batch`, `already_imported`, `removed` | — | both null: the XML row or the existing note carries the partner |
+
+- A draft from a key alone has **no name**: the PDF's text is never sent to the server (Decision 5), so there is nothing to suggest one from. The party form opens with the document and types pre-filled, and the member types the name. When `partner` is found, the PDF form pre-fills `issuer_name` from `partner.name`, as the design (d83540e6) does.
+- Enrichment stays outside `analysis_sha256` (A4). The key and the saved fields are inside it already.
+- Decision 6's "nothing is created unconfirmed" is unchanged: the draft only pre-fills party's own form.
+
+**Design choice 2 (d83540e6, section 5.3): keys of zip PDFs read automatically. Checked against Decision 5: it fits**, under these conditions, which the design already meets or S6 keeps:
+- **Same route, same reader.** The bytes come from `GET /invoice-imports/{id}/files/{file_id}/content` (session only, Amendment 1, M2 headers, closed to the assistant), and the read is Decision 5's pdf.js text-only read with Amendment 1, L3's options (eval off, first two pages, 10 s worker limit). Reading on arrival instead of on opening the dialog changes when it runs, not what runs.
+- **Load.** At most 2 downloads and reads at a time, only while the tab is visible. A batch holds at most 200 MB (Amendment 1, M5), so the worst case is bounded. No server change is needed: the byte route has no streaming-upload count.
+- **The automatic step only reports a key.** The browser sends A5's key-only `PATCH`, and the server validates it again. None of A5's outcomes creates anything without the member: `pdf_with_xml` takes its fields from the verified XML, `already_imported` creates nothing, `removed` needs the restore checkbox, and `pdf_pending` still needs the form. Confirm stays the only write.
+- **"Importar" waits, and must not wait forever.** Waiting is required, because a saved key changes `analysis_sha256`. Every read must end in one of two states: a key saved, or the "no key" path (failure or the 10 s limit). A hidden tab pauses the queue; the button's line says why. S6 tests: a stuck worker gives "no key" after 10 s; a reload resumes only the rows with no key saved.
+- **Accepted risk.** A PDF whose text holds another note's key, for example a DANFE of a different note dropped into the zip, is paired with that key's XML (`pdf_with_xml`). It then joins that note as `received_pdf` at confirm. The row shows "Vai com o XML" with the file name, and the member can leave it out ("Não importar" or discard). The PDF is never treated as evidence (`source` stays the XML's). This is the same trust Decision 5 gives a key read in the browser.
