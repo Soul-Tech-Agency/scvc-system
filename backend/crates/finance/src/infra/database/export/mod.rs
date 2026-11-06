@@ -1173,6 +1173,8 @@ struct EmployeePaymentRow {
     category_id: Uuid,
     notes: Option<String>,
     status: String,
+    automatic: bool,
+    origin_id: Option<Uuid>,
     created_at: DateTime<Utc>,
 }
 
@@ -1192,11 +1194,13 @@ async fn employee_payments(
         "Observações",
         "Situação",
         "Criado em",
+        "Lançado automaticamente",
+        "Id do lançamento",
     ]);
     each_row(
         conn,
         "SELECT id, employee_id, kind, reference_month, amount, half_days, due_on, category_id,
-                notes, status, created_at
+                notes, status, (origin = 'scheduled_salary') AS automatic, origin_id, created_at
          FROM finance.employee_payments
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -1221,6 +1225,8 @@ async fn employee_payments(
                 row.notes.map(CsvField::text).unwrap_or_default(),
                 CsvField::text(labels::employee_payment_status(status)),
                 CsvField::date_time(row.created_at),
+                CsvField::boolean(row.automatic),
+                row.origin_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },

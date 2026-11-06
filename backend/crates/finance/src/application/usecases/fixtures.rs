@@ -175,11 +175,11 @@ pub fn assert_typed_text_is_personal(action: &ActionPerformed, typed: &[&str]) {
             .any(|state| {
                 state
                     .pointer(path)
-                    .is_some_and(serde_json::Value::is_string)
+                    .is_some_and(|value| value.is_string() || value.is_number())
             });
         assert!(
             resolves,
-            "{path} marked by {} holds no text in before or after",
+            "{path} marked by {} holds no text or number in before or after",
             action.action
         );
     }

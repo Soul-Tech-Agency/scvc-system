@@ -1390,8 +1390,8 @@ async fn write_employee_payment(
             sqlx::query(
                 "INSERT INTO finance.employee_payments
                    (id, company_id, employee_id, kind, reference_month, amount, half_days, due_on,
-                    category_id, notes, status, version, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                    category_id, notes, status, version, created_at, origin, origin_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
             )
             .bind(payment.id())
             .bind(payment.company_id())
@@ -1406,6 +1406,8 @@ async fn write_employee_payment(
             .bind(payment.status().as_str())
             .bind(payment.version())
             .bind(payment.created_at())
+            .bind(payment.origin().kind().as_str())
+            .bind(payment.origin().id())
             .execute(&mut *conn)
             .await?;
         }

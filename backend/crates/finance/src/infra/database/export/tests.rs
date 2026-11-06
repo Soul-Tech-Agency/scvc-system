@@ -1079,7 +1079,7 @@ async fn withdrawals(pool: &PgPool, s: &Ids) {
 }
 
 async fn employee_payments(pool: &PgPool, s: &Ids) {
-    for (id, kind, half_days, amount, notes, status) in [
+    for (id, kind, half_days, amount, notes, status, automatic) in [
         (
             s.daily_wage,
             "daily_wage",
@@ -1087,16 +1087,25 @@ async fn employee_payments(pool: &PgPool, s: &Ids) {
             45_000_i64,
             Some("Colheita"),
             "registered",
+            false,
         ),
-        (s.canceled_salary, "salary", None, 250_000, None, "canceled"),
+        (
+            s.canceled_salary,
+            "salary",
+            None,
+            250_000,
+            None,
+            "canceled",
+            true,
+        ),
     ] {
         exec(
             pool,
             sqlx::query(
                 "INSERT INTO finance.employee_payments
                    (id, company_id, employee_id, kind, reference_month, amount, half_days, due_on,
-                    category_id, notes, status, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                    category_id, notes, status, created_at, origin, origin_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
             )
             .bind(id)
             .bind(s.company)
@@ -1109,7 +1118,13 @@ async fn employee_payments(pool: &PgPool, s: &Ids) {
             .bind(s.energy)
             .bind(notes)
             .bind(status)
-            .bind(at("2026-10-01T12:00:00Z")),
+            .bind(at("2026-10-01T12:00:00Z"))
+            .bind(if automatic {
+                "scheduled_salary"
+            } else {
+                "manual"
+            })
+            .bind(automatic.then_some(id)),
         )
         .await;
     }
@@ -1674,7 +1689,8 @@ const QUALITY_STANDARDS_HEADER: &str =
 const CONTRACT_QUALITY_ITEMS_HEADER: &str =
     "Id do contrato;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
 const EMPLOYEE_PAYMENTS_HEADER: &str = "Id;Id do funcionário;Tipo;Mês de referência;Valor;Dias;\
-                                        Vencimento;Id da categoria;Observações;Situação;Criado em";
+                                        Vencimento;Id da categoria;Observações;Situação;Criado em;\
+                                        Lançado automaticamente;Id do lançamento";
 const HARVEST_CLOSINGS_HEADER: &str = "Id do fechamento;Id da safra;Id do produto;Comprado (kg);\
                                        Comprado sem preço (kg);Preço médio de compra por saca;\
                                        Vendido (kg);Vendido sem preço (kg);\
@@ -2066,12 +2082,12 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!(
                 "{};{};Diária;09/2026;450,00;4,5;05/10/2026;{};Colheita;Registrado;\
-                 01/10/2026 09:00",
+                 01/10/2026 09:00;Não;",
                 s.daily_wage, s.employee, s.energy
             ),
             format!(
-                "{};{};Salário;09/2026;2500,00;;05/10/2026;{};;Cancelado;01/10/2026 09:00",
-                s.canceled_salary, s.employee, s.energy
+                "{};{};Salário;09/2026;2500,00;;05/10/2026;{};;Cancelado;01/10/2026 09:00;Sim;{}",
+                s.canceled_salary, s.employee, s.energy, s.canceled_salary
             ),
         ],
         vec![s.producer.to_string()],
