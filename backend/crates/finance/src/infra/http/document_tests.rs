@@ -15,10 +15,9 @@ use super::documents_router;
 use crate::application::usecases::contract_attachment::preview::tests::photo;
 use crate::application::usecases::document::read::{Bytes as Which, DocumentFileUseCase};
 use crate::application::usecases::document::replace::{ReplaceDocumentUseCase, ReplaceForm};
-use crate::documents::s0a_stub::SignatureVerdict;
 use crate::enterprise::entities::document::LinkTarget;
 use crate::enterprise::value_objects::doc_type::DocType;
-use crate::infra::database::document_tests::{Docs, body, form, pdf, xml};
+use crate::infra::database::document_tests::{Check, Docs, body, form, pdf, xml};
 
 const BOUNDARY: &str = "scvc-boundary";
 
@@ -35,6 +34,7 @@ fn router(docs: &Docs) -> axum::Router {
         ports.plantings,
         docs.kit.storage.clone(),
         docs.fiscal.clone(),
+        shared_kernel::nfe::TrustAnchors::empty(),
     )
 }
 
@@ -269,7 +269,7 @@ async fn every_document_byte_route_sends_attachment_nosniff_sandbox_csp_and_the_
     let picture = docs
         .attach(
             crate::application::usecases::document::create::CreateForm {
-                original_name: crate::documents::s0a_stub::OriginalName::new("recibo \"João\".png"),
+                original_name: shared_kernel::storage::OriginalName::new("recibo \"João\".png"),
                 ..form(DocType::Outro, &on_title)
             },
             photo(40, 30, ImageFormat::Png),
@@ -278,12 +278,7 @@ async fn every_document_byte_route_sends_attachment_nosniff_sandbox_csp_and_the_
     let paper = docs
         .attach(form(DocType::Pedido, &on_title), pdf("p"))
         .await;
-    docs.nfe.set(
-        SignatureVerdict::Valid {
-            chain_checked: true,
-        },
-        "digest",
-    );
+    docs.nfe.set(Check::Verified, "digest");
     let note = docs
         .attach(form(DocType::NotaFiscal, &on_title), xml("n"))
         .await;

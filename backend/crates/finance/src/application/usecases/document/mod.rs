@@ -23,7 +23,9 @@ use crate::application::repositories::traits::document_repository::{
     DocumentView, DuplicateMatch, DuplicateQuery, TargetInfo, Visibility,
 };
 use crate::application::usecases::{Ports, Repositories};
-use crate::documents::s0a_stub::{NfeReader, PAYROLL_READ};
+use shared_kernel::value_objects::PAYROLL_READ;
+
+use crate::documents::nfe::NfeReader;
 use crate::enterprise::entities::document::{
     DocumentLink, DocumentVersion, Fields, LinkTarget, Satellite, file_name,
 };
@@ -346,7 +348,7 @@ pub fn link_action(
     payroll: bool,
     unlink: bool,
 ) -> ActionPerformed {
-    let action = ActionPerformed::new(
+    ActionPerformed::new(
         actor,
         if unlink {
             "finance.document.unlink"
@@ -358,8 +360,7 @@ pub fn link_action(
     )
     .after(link_json(link))
     .subject_ids(partners.iter().copied())
-    .read_permission(if payroll { PAYROLL_READ } else { "title:read" });
-    action
+    .read_permission(if payroll { PAYROLL_READ } else { "title:read" })
 }
 
 /// Deletes a version's objects (file and preview); a missing object counts as deleted. Returns
@@ -455,55 +456,42 @@ pub fn read_invoice_xml(
     bytes: &[u8],
     confirm_unverified: bool,
 ) -> Result<Satellite, UseCaseError> {
-    use crate::documents::s0a_stub::{NfeEnvironment, NfeParty, SignatureVerdict};
+    use shared_kernel::nfe::{Environment, NfeKind};
+
     use crate::enterprise::entities::document::{SignatureStatus, satellite_from_xml};
-    use shared_kernel::value_objects::Document as PersonDocument;
 
     let verified = documents.document_ports.nfe.read_verified(bytes)?;
-    let data = verified.data;
-    if data.environment == NfeEnvironment::Homologation {
+    let not_nfe = || crate::application::usecases::invalid("file", "Este XML não é de uma NF-e.");
+    if verified.data.kind != NfeKind::Nfe {
+        return Err(not_nfe());
+    }
+    if verified.data.environment == Environment::Homologation {
         return Err(crate::application::usecases::invalid(
             "file",
             "Nota de homologação, sem valor fiscal.",
         ));
     }
-    if data.model != "55" || data.access_key.model() != "55" {
-        return Err(crate::application::usecases::invalid(
-            "file",
-            "Este XML não é de uma NF-e.",
-        ));
+    if verified.data.model != 55 || verified.data.access_key.model() != 55 {
+        return Err(not_nfe());
     }
-    let signature = match verified.verdict {
-        SignatureVerdict::Valid {
-            chain_checked: true,
-        } => SignatureStatus::Valid,
-        SignatureVerdict::Valid {
-            chain_checked: false,
-        } => SignatureStatus::ValidUnchained,
-        SignatureVerdict::Invalid => SignatureStatus::Invalid,
-        SignatureVerdict::Absent => SignatureStatus::Absent,
-    };
-    if !verified.verdict.is_valid() && !confirm_unverified {
+    if !verified.is_verified() && !confirm_unverified {
         return Err(crate::application::usecases::rule(
             "signature_not_verified",
             "Não foi possível verificar a assinatura digital deste XML.",
         ));
     }
-    let document_of = |party: &NfeParty| {
-        party
-            .document
-            .as_deref()
-            .and_then(|document| PersonDocument::new(document).ok())
-    };
+    let signature =
+        SignatureStatus::from_text(verified.stored_signature()).unwrap_or(SignatureStatus::Invalid);
+    let data = verified.data;
     Ok(satellite_from_xml(
         data.access_key,
-        data.number,
+        Some(data.number),
         data.series,
-        document_of(&data.issuer),
-        data.issuer.name.clone(),
-        data.recipient.as_ref().and_then(document_of),
-        data.issued_on,
-        data.total,
+        Some(data.issuer.document),
+        Some(data.issuer.name),
+        data.recipient.map(|recipient| recipient.document),
+        Some(data.issued_on),
+        Some(data.total),
         signature,
         verified.signed_digest,
     ))

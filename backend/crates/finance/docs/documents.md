@@ -29,7 +29,7 @@ Set-shaped views, never stored: `titles_missing_receipt`, `titles_missing_invoic
 - `missing_receipt` ("sem comprovante"): an active payment without a counting comprovante/recibo.
 - `missing_invoice` ("sem nota fiscal"): no counting nota fiscal on the title, no active fiscal note for its operation (`fiscal_notes.operation = titles.origin`, `operation_id = origin_id`), none linked to the title (`fiscal_notes.title_id`). ADR 0018's migration adds `titles.fiscal_invoice_id IS NULL`.
 - `receipt_mismatch` ("divergência"): a receipt's amount ≠ the sum of `amount + interest − discount` of its active payments ("juros e multa" is `interest`).
-- `GET /titles` takes `receipt=with|without`, `invoice=with|without`, `mismatch=true`, appended only when set. `receipt=with` needs at least one active payment, every one with a receipt.
+- `GET /titles` takes `receipt=with|without`, `invoice=with|without`, `mismatch=true`, appended only when set, and for the target picker `q` (description, case-insensitive) and `payroll=false` (payroll accounts left out). `receipt=with` needs at least one active payment, every one with a receipt.
 - Every title in the list and the get carries `payroll`, `documents_restricted`, `indicators { missing_receipt, missing_invoice, receipt_mismatch }` and `documents_count`; each settlement of `GET /titles/{id}` carries `documents_count` and `receipt_missing`.
 - The indicators are computed over every document, Folha-restricted ones included.
 
@@ -58,7 +58,7 @@ Set-shaped views, never stored: `titles_missing_receipt`, `titles_missing_invoic
 - `POST /documents` — multipart: `type`, typed fields by name, `links` (JSON `[{target, id}]`, 1–50), optional `description`, `captured_at`, `confirm_duplicate`, `confirm_unverified_signature`, `link_existing`, `upgrade_existing`, then `file` last; header `Idempotency-Key` (UUID). 201 created; 200 for a replay, the same bytes already on every target, or a nota fiscal already attached that was linked (`linked_existing: true`).
 - `POST /documents/{id}/replace` — multipart `captured_at`, `confirm_unverified_signature`, `file`; `Idempotency-Key`.
 - `GET /documents/duplicates?sha256=&access_key=&transaction_id=` — `{ duplicates, restricted_count }`.
-- `GET /documents?type=&from=&to=&title_id=&settlement_id=&q=&duplicate=` (paged ≤ 100), `GET /documents/{id}`, `PATCH /documents/{id}` (flat fields, `description`, `version`).
+- `GET /documents?type=&from=&to=&title_id=&settlement_id=&q=&duplicate=` (paged ≤ 100; `q` searches the original name and the description, case- and accent-insensitive), `GET /documents/{id}`, `PATCH /documents/{id}` (flat fields, `description`, `version`).
 - `POST /documents/{id}/links` `{ links }`, `DELETE /documents/{id}/links/{link_id}` → `{ data: { last_link, outcome: kept|retained|purged } }`.
 - `GET /documents/{id}/file`, `/preview`, `/versions`, `/versions/{number}/file` — every byte route sends `Content-Disposition: attachment` with the system name, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, the stored content type, `Cache-Control: private, no-cache` and `ETag`.
 - `GET /titles/{id}/documents` — `{ own, settlements: [{ settlement_id, reversed, kind, net, settled_on, offset, documents }], by_type, documents_restricted }`.
@@ -71,11 +71,12 @@ The file's standardized name is `<tipo>-<ref>-<n>.<ext>` (`ref`: the note number
 Checked before the body: permissions, targets alive, a settlement not reversed (`settlement_reversed`), the limit of 10 visible links (`attachment_limit`). The file streams to the bucket counting its size and SHA-256 (an XML is read whole and parsed first, a photo gets a preview); then, in one transaction, the targets' titles are locked in ascending id order, the idempotency row is inserted first, the targets and the limit are checked again, and the document, version, satellite, links and audit records are saved. Stored objects of a request that is not saved are deleted (the `Unsaved` guard).
 
 - Same bytes on every target: 200 with the existing document. Same bytes elsewhere or the same transaction id: 409 `possible_duplicate` (resend with `confirm_duplicate=true`). Same access key: the existing nota fiscal is linked (Decision 6, Amendment 5 M8: a different signed digest answers 409 `conflicting_content`; an unverified note and a verified XML answer 409 `verified_xml_available`, `upgrade_existing=true` replaces it).
-- An NF-e XML goes through the one shared reader (`nfe::read_verified`); anything but a verified chain answers 422 `signature_not_verified` unless `confirm_unverified_signature=true`, and is kept with its verdict.
+- An NF-e XML goes through the one shared reader (`shared_kernel::nfe::read_verified`, adapter `documents::nfe::KernelNfeReader` with the `TrustAnchors` `app` hands to `documents_router`); anything but a verified chain answers 422 `signature_not_verified` unless `confirm_unverified_signature=true`, and is kept with its verdict. Until the verifier (S0b) lands the kernel answers `signature_verification_unavailable`: the note is read with `nfe::read`, takes the same confirm-to-keep path and is stored with `signature = 'invalid'`.
+- A JPEG with an APP1 `Exif` segment or a PNG with an `eXIf` chunk answers 422 `photo_has_metadata` (the device strips EXIF; this catches a bypass). `captured_at` is untrusted: kept only for a photo, between 2000-01-01 and now, and never used for retention.
 
 ## Retention and purge
 
-- Every type but `outro` is retained `FISCAL_DOCUMENT_YEARS` (5) from the document date (issue, due or payment date; else the upload day in Brasília), with a floor of 30 days after its last unlink. `outro` is purged when its last visible link goes (in the unlink transaction) or by the job.
+- Every type but `outro` is retained `shared_kernel::retention::FISCAL_DOCUMENT_YEARS` (5) from the document date (the job compares it with `retention::purgeable_through(today)`) (issue, due or payment date; else the upload day in Brasília), with a floor of 30 days after its last unlink. `outro` is purged when its last visible link goes (in the unlink transaction) or by the job.
 - The daily job (`purge_expired_documents`, run by `app` at 03:00 Brasília) selects in keyset batches of 500, then per document locks with `SKIP LOCKED`, re-checks, marks the document and versions purged, clears the names and description, deletes the satellite and audits, commits, and only then deletes the objects and stamps `objects_deleted_at`; a second pass retries the deletes that failed. It also deletes idempotency rows older than 24 h.
 - The hard title purge deletes the links of the title and of its reversed settlements first, audited.
 - The company purge deletes `document_idempotency`, `document_links`, the satellites, `document_versions`, `documents`, `fiscal_notes` before settlements and titles; the `finance/<company_id>/` folder goes first.
@@ -90,7 +91,7 @@ Checked before the body: permissions, targets alive, a settlement not reversed (
 
 ## Fiscal notes projection
 
-`finance.fiscal_notes`, fed by `FiscalNoteChanged` (upsert by `source_version`), with no unique key; an `operation = 'title'` note maps to `title_id`. The attach and the subscriber serialize per access key (`pg_advisory_xact_lock('finance-nfe:<company>:<key>')`), so `document_invoices.fiscal_invoice_id` is always filled.
+`finance.fiscal_notes`, fed by the kernel's `FiscalNoteChanged` (subscriber `finance.FiscalNoteChanged`, `fiscal_note_subscriber`; upsert by `source_version`; `status = 'purged'` deletes the row and clears `fiscal_invoice_id`), with no unique key; an `operation = 'title'` note maps to `title_id`. The attach and the subscriber serialize per access key (`pg_advisory_xact_lock('finance-nfe:<company>:<key>')`), so `document_invoices.fiscal_invoice_id` is always filled.
 
 ## Errors
 
@@ -103,6 +104,7 @@ Checked before the body: permissions, targets alive, a settlement not reversed (
 | `field_read_from_file` | 422 | editing a field read from the XML or the boleto line |
 | `signature_not_verified` | 422 | an XML without a verified signature chain |
 | `idempotency_key_reused` | 422 | the same key with another request |
+| `photo_has_metadata` | 422 | a photo still carrying EXIF |
 | `possible_duplicate` | 409 | same bytes elsewhere or same transaction id |
 | `conflicting_content`, `verified_xml_available` | 409 | the same access key with another content, or a verified XML for an unverified note |
 | `restricted_note` | 409 | the key is held by a Folha-restricted document |

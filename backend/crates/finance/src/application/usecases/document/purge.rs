@@ -13,8 +13,8 @@ use shared_kernel::storage::FileStorage;
 use super::{audited, delete_version_objects};
 use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::usecases::require_system;
-use crate::documents::s0a_stub::FISCAL_DOCUMENT_YEARS;
 use crate::enterprise::entities::document::{Document, DocumentVersion};
+use shared_kernel::retention::purgeable_through;
 
 pub const BATCH: i64 = 500;
 
@@ -50,9 +50,11 @@ impl PurgeExpiredDocumentsUseCase {
         let repository = &self.documents;
         let mut report = PurgeReport::default();
         let mut after: Option<Uuid> = None;
+        // The retention ended for a document dated on or before this day (kernel retention).
+        let cutoff = purgeable_through(today);
         loop {
             let batch = repository
-                .purge_candidates(today, FISCAL_DOCUMENT_YEARS, after, BATCH)
+                .purge_candidates(today, cutoff, after, BATCH)
                 .await?;
             for (company_id, document_id) in &batch {
                 let system = Actor::system(actor.caller().request_id(), *company_id);
@@ -66,13 +68,7 @@ impl PurgeExpiredDocumentsUseCase {
                         )
                     };
                 match repository
-                    .purge(
-                        *company_id,
-                        *document_id,
-                        today,
-                        FISCAL_DOCUMENT_YEARS,
-                        &action,
-                    )
+                    .purge(*company_id, *document_id, today, cutoff, &action)
                     .await
                 {
                     Ok(Some(versions)) => {

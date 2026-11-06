@@ -123,7 +123,7 @@ pub fn purge_action(
             })).collect::<Vec<_>>(),
         }))
         .read_permission(if payroll {
-            crate::documents::s0a_stub::PAYROLL_READ
+            shared_kernel::value_objects::PAYROLL_READ
         } else {
             "title:read"
         })

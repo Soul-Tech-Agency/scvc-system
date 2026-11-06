@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-shared_kernel = { workspace = true, features = ["export", "http", "postgres", "storage"] }
+shared_kernel = { workspace = true, features = ["export", "http", "nfe", "postgres", "storage"] }
 
 async-trait.workspace = true
 axum = { workspace = true, features = ["multipart"] }
@@ -23,11 +23,11 @@ sha2.workspace = true
 sqlx = { workspace = true, features = ["rust_decimal"] }
 tokio.workspace = true
 tracing.workspace = true
-unicode-normalization.workspace = true
 utoipa.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+shared_kernel = { workspace = true, features = ["nfe-testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
 

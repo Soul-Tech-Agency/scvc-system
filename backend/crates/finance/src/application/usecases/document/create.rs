@@ -17,7 +17,6 @@ use crate::application::repositories::traits::document_repository::{
     DuplicateQuery, Idempotency, KeyHolder, NewDocument, Saved, StoredIdempotency, TargetInfo,
 };
 use crate::application::usecases::{conflict, rule};
-use crate::documents::s0a_stub::OriginalName;
 use crate::enterprise::entities::document::{
     Document, DocumentLink, FieldInput, LIMIT_PER_TARGET, LinkTarget, Satellite, VersionUpload,
     check_targets, description, file_name, limit_reached, offset_has_no_payment,
@@ -26,6 +25,7 @@ use crate::enterprise::entities::document::{
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::doc_type::DocType;
 use crate::enterprise::value_objects::document_media::DocumentMedia;
+use shared_kernel::storage::OriginalName;
 
 /// The parts before `file` (API sketch).
 #[derive(Debug, Clone)]

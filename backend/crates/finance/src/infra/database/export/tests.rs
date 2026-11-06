@@ -1693,9 +1693,12 @@ const HARVEST_CLOSING_TICKETS_HEADER: &str = "Id do fechamento;Id do ticket;Id d
                                               Quantidade (kg);Data da 2ª pesagem;Id do comprador";
 const BARTER_PURCHASES_HEADER: &str = "Id do contrato;Id da compra de insumos;Criada em";
 const OFFSETS_HEADER: &str = "Id;Id do contrato;Id da venda;Valor;Data;Criada em;Estornada em";
-const CONTRACT_ATTACHMENTS_HEADER: &str = "Id;Id do contrato;Tipo do contrato;Número do contrato;Caminho no arquivo;Tipo;Formato;Tamanho em bytes;SHA-256;Enviado por;Enviado em;Removido por;Removido em";
+const CONTRACT_ATTACHMENTS_HEADER: &str = "Id;Id do contrato;Tipo do contrato;Número do contrato;Caminho no arquivo;Tipo;Formato;Tamanho em bytes;SHA-256;Enviado por;Enviado em;Removido por;Removido em;Nome original";
+const DOCUMENTS_HEADER: &str = "Id;Tipo;Nome do arquivo;Nome original;Foto tirada em;Descrição;Situação;Possível duplicidade;Chave de acesso;Número;Série;CPF/CNPJ do emitente;Emitente;CPF/CNPJ do destinatário;Data de emissão;Total;Assinatura;Linha digitável;Vencimento;Valor;Beneficiário;CPF/CNPJ do beneficiário ou estabelecimento;Data do pagamento;Banco;Identificador da transação;Estabelecimento;Chave da NFC-e;Origem dos campos;Nota fiscal no sistema;Criado por;Criado em;Eliminado em;Caminho no arquivo";
+const DOCUMENT_LINKS_HEADER: &str = "Id;Id do documento;Destino;Id da conta;Id da baixa;Baixa estornada;Vinculado por;Vinculado em;Desvinculado por;Desvinculado em";
+const DOCUMENT_VERSIONS_HEADER: &str = "Id;Id do documento;Número;Atual;Tipo de arquivo;Formato;Tamanho em bytes;SHA-256;Nome original;Foto tirada em;Enviado por;Enviado em;Substituído em;Eliminado em;Caminho no arquivo";
 
-fn headers() -> [(&'static str, &'static str); 35] {
+fn headers() -> [(&'static str, &'static str); 38] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1765,6 +1768,12 @@ fn headers() -> [(&'static str, &'static str); 35] {
             "financeiro/anexos_dos_contratos.csv",
             CONTRACT_ATTACHMENTS_HEADER,
         ),
+        ("financeiro/documentos.csv", DOCUMENTS_HEADER),
+        ("financeiro/documentos_vinculos.csv", DOCUMENT_LINKS_HEADER),
+        (
+            "financeiro/documentos_versoes.csv",
+            DOCUMENT_VERSIONS_HEADER,
+        ),
     ]
 }
 
@@ -1775,7 +1784,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 35] = [
+    let rows: [Vec<String>; 38] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2116,6 +2125,9 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.first_closing, s.other_sobra_ticket, s.soy
             ),
         ],
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),

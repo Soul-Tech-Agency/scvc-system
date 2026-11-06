@@ -193,7 +193,7 @@ impl DocumentRepository for NoDocuments {
     async fn purge_candidates(
         &self,
         _: NaiveDate,
-        _: i32,
+        _: NaiveDate,
         _: Option<Uuid>,
         _: i64,
     ) -> Result<Vec<(Uuid, Uuid)>, RepositoryError> {
@@ -205,7 +205,7 @@ impl DocumentRepository for NoDocuments {
         _: Uuid,
         _: Uuid,
         _: NaiveDate,
-        _: i32,
+        _: NaiveDate,
         _: &PurgeAction<'_>,
     ) -> Result<Option<Vec<DocumentVersion>>, RepositoryError> {
         Ok(None)
@@ -233,6 +233,14 @@ impl DocumentRepository for NoDocuments {
 
     async fn fiscal_note_by_key(&self, _: Uuid, _: &str) -> Result<Option<Uuid>, RepositoryError> {
         Ok(None)
+    }
+
+    async fn title_fiscal_notes(
+        &self,
+        _: Uuid,
+        _: Uuid,
+    ) -> Result<Vec<(Uuid, Option<String>)>, RepositoryError> {
+        Ok(Vec::new())
     }
 
     async fn sale_notes(

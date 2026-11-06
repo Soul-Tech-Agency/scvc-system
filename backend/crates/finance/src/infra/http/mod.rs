@@ -45,9 +45,10 @@ use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::usecases::Ports;
 use crate::application::usecases::document::{DocumentPorts, Documents};
-use crate::documents::s0a_stub::UnavailableNfeReader;
+use crate::documents::nfe::KernelNfeReader;
 use crate::infra::database::repositories;
 use common::Finance;
+use shared_kernel::nfe::TrustAnchors;
 
 #[allow(clippy::too_many_arguments)]
 pub fn router(
@@ -262,6 +263,7 @@ pub fn documents_router(
     plantings: Arc<dyn PlantingDirectory>,
     file_storage: Arc<dyn FileStorage>,
     fiscal_notes: Arc<dyn FiscalNoteDirectory>,
+    trust_anchors: TrustAnchors,
 ) -> Router {
     let state = document::DocumentsHttp {
         documents: Documents {
@@ -278,9 +280,7 @@ pub fn documents_router(
             file_storage,
             document_ports: DocumentPorts {
                 fiscal_notes,
-                // S0a STUB: S3 hands in the adapter over `shared_kernel::nfe::read_verified`
-                // with app's `TrustAnchors`.
-                nfe: Arc::new(UnavailableNfeReader),
+                nfe: Arc::new(KernelNfeReader::new(trust_anchors)),
             },
         },
     };

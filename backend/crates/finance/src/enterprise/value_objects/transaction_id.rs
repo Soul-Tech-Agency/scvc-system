@@ -32,6 +32,7 @@ impl TransactionId {
 
     /// The PIX end-to-end shape: 32 characters, `E`, 20 digits (ISPB and timestamp), 11
     /// letters or digits.
+    #[cfg(test)]
     pub fn is_pix_end_to_end(&self) -> bool {
         let bytes = self.0.as_bytes();
         bytes.len() == 32

@@ -82,6 +82,12 @@ mod tests {
 
     text_enum_tests!(DocType);
 
+    mod target_kind {
+        use super::super::*;
+
+        text_enum_tests!(TargetKind);
+    }
+
     #[test]
     fn receipts_go_on_settlements_and_account_documents_on_titles() {
         for doc_type in DocType::ALL {

@@ -5,12 +5,13 @@ use shared_kernel::DomainError;
 use shared_kernel::value_objects::{Document as PersonDocument, capped_money};
 use uuid::Uuid;
 
-use crate::documents::s0a_stub::{AccessKey, OriginalName};
 use crate::enterprise::value_objects::boleto_line::BoletoLine;
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
 use crate::enterprise::value_objects::document_media::DocumentMedia;
 use crate::enterprise::value_objects::text::TextRules;
 use crate::enterprise::value_objects::transaction_id::TransactionId;
+use shared_kernel::nfe::AccessKey;
+use shared_kernel::storage::OriginalName;
 
 const MODULE_FOLDER: &str = "finance";
 const PREVIEW_SUFFIX: &str = ".preview";
@@ -167,6 +168,8 @@ impl FieldSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignatureStatus {
     Valid,
+    /// ADR 0018 Erratum 3: an old Raiz v1 chain the user accepted; verified like `Valid`.
+    ValidLegacyChain,
     ValidUnchained,
     Invalid,
     Absent,
@@ -176,6 +179,7 @@ impl SignatureStatus {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Valid => "valid",
+            Self::ValidLegacyChain => "valid_legacy_chain",
             Self::ValidUnchained => "valid_unchained",
             Self::Invalid => "invalid",
             Self::Absent => "absent",
@@ -185,6 +189,7 @@ impl SignatureStatus {
     pub fn from_text(text: &str) -> Option<Self> {
         match text {
             "valid" => Some(Self::Valid),
+            "valid_legacy_chain" => Some(Self::ValidLegacyChain),
             "valid_unchained" => Some(Self::ValidUnchained),
             "invalid" => Some(Self::Invalid),
             "absent" => Some(Self::Absent),
@@ -192,9 +197,9 @@ impl SignatureStatus {
         }
     }
 
-    /// Amendment 5, H1: only `valid` (a checked chain) is verified.
+    /// Amendment 5, H1: only a checked chain is verified (`valid`, or `valid_legacy_chain`).
     pub fn is_verified(self) -> bool {
-        self == Self::Valid
+        matches!(self, Self::Valid | Self::ValidLegacyChain)
     }
 }
 
@@ -359,7 +364,7 @@ fn person(field: &'static str, value: Option<&str>) -> Result<Option<PersonDocum
 fn access_key(
     field: &'static str,
     value: Option<&str>,
-    model: &str,
+    model: u8,
 ) -> Result<Option<AccessKey>, DomainError> {
     let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(None);
@@ -575,11 +580,7 @@ impl Satellite {
         let satellite = match doc_type {
             DocType::NotaFiscal => Self {
                 fields: Fields::Invoice(InvoiceFields {
-                    access_key: access_key(
-                        "access_key",
-                        merged.get("access_key").as_deref(),
-                        "55",
-                    )?,
+                    access_key: access_key("access_key", merged.get("access_key").as_deref(), 55)?,
                     number: text("number", merged.get("number").as_deref())?,
                     series: text("series", merged.get("series").as_deref())?,
                     issuer_document: person(
@@ -671,7 +672,7 @@ impl Satellite {
                     nfce_access_key: access_key(
                         "nfce_access_key",
                         merged.get("nfce_access_key").as_deref(),
-                        "65",
+                        65,
                     )?,
                 }),
                 source: FieldSource::Manual,
@@ -980,10 +981,6 @@ impl DocumentLink {
             unlinked_at: None,
         }
     }
-
-    pub fn is_unlinked(&self) -> bool {
-        self.unlinked_at.is_some()
-    }
 }
 
 /// Replaces every character outside `[A-Za-z0-9]` by `-`, collapses and trims them.
@@ -1027,6 +1024,7 @@ pub fn file_name(
 }
 
 /// The NF satellite read from an XML (Decision 6): every field from the note, locked.
+#[allow(clippy::too_many_arguments)]
 pub fn satellite_from_xml(
     access_key: AccessKey,
     number: Option<String>,
@@ -1288,6 +1286,21 @@ mod tests {
         assert_eq!(capture_time(DocumentMedia::Pdf, Some(past), now), None);
         assert_eq!(capture_time(DocumentMedia::Png, Some(ancient), now), None);
         assert_eq!(capture_time(DocumentMedia::Png, Some(future), now), None);
+    }
+
+    #[test]
+    fn a_legacy_chain_counts_as_verified_and_round_trips() {
+        for status in [
+            SignatureStatus::Valid,
+            SignatureStatus::ValidLegacyChain,
+            SignatureStatus::ValidUnchained,
+            SignatureStatus::Invalid,
+            SignatureStatus::Absent,
+        ] {
+            assert_eq!(SignatureStatus::from_text(status.as_str()), Some(status));
+        }
+        assert!(SignatureStatus::ValidLegacyChain.is_verified());
+        assert!(!SignatureStatus::ValidUnchained.is_verified());
     }
 
     #[test]

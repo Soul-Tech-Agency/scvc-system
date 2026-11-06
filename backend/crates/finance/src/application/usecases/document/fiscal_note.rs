@@ -1,18 +1,21 @@
 //! Finance's projection of fiscal's notes (Decision 6, Amendment 3 M5), fed by
-//! `FiscalNoteChanged`. The subscriber is registered when S0a adds the kernel event.
+//! `FiscalNoteChanged` (subscriber `finance.FiscalNoteChanged`).
 use shared_kernel::{Actor, UseCaseError};
 
-use super::Documents;
-use crate::application::repositories::traits::document_repository::FiscalNote;
+use std::sync::Arc;
+
+use crate::application::repositories::traits::document_repository::{
+    DocumentRepository, FiscalNote,
+};
 use crate::application::usecases::{invalid, require_system};
-use crate::documents::s0a_stub::FiscalNoteChanged;
+use shared_kernel::events::FiscalNoteChanged;
 
 pub struct ProjectFiscalNoteUseCase {
-    documents: Documents,
+    documents: Arc<dyn DocumentRepository>,
 }
 
 impl ProjectFiscalNoteUseCase {
-    pub fn new(documents: Documents) -> Self {
+    pub fn new(documents: Arc<dyn DocumentRepository>) -> Self {
         Self { documents }
     }
 
@@ -39,9 +42,10 @@ impl ProjectFiscalNoteUseCase {
         };
         let operation_id = operation.as_ref().and(operation_id);
         let operation = operation.filter(|_| operation_id.is_some());
+        if !FiscalNoteChanged::STATUSES.contains(&event.status.as_str()) {
+            return Err(invalid("status", "Situação da nota inválida."));
+        }
         Ok(self
-            .documents
-            .repositories
             .documents
             .project_fiscal_note(&FiscalNote {
                 invoice_id: event.invoice_id,
@@ -53,6 +57,7 @@ impl ProjectFiscalNoteUseCase {
                 operation_id,
                 title_id,
                 version: event.version,
+                purged: event.status == "purged",
             })
             .await?)
     }

@@ -37,11 +37,11 @@ use crate::application::usecases::document::read::{
 };
 use crate::application::usecases::document::replace::{ReplaceDocumentUseCase, ReplaceForm};
 use crate::application::usecases::document::{DocumentAnswer, Documents, DuplicateAnswer};
-use crate::documents::s0a_stub::OriginalName;
 use crate::enterprise::entities::document::{
     DocumentVersion, FieldInput, Fields, LinkTarget, Satellite, all_field_keys,
 };
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
+use shared_kernel::storage::OriginalName;
 
 pub const BODY_LIMIT: usize = 21 * 1024 * 1024;
 const FILE_PART: &str = "file";
@@ -664,6 +664,7 @@ fn link_targets(value: &str) -> Result<Vec<LinkTarget>, UseCaseError> {
         .collect()
 }
 
+#[allow(clippy::result_large_err)]
 fn create_form(head: &Head, key: Uuid) -> Result<CreateForm, Response> {
     const KNOWN: &[&str] = &[
         "type",
@@ -1576,6 +1577,9 @@ pub struct TitleDocumentsData {
     #[schema(value_type = Object)]
     by_type: BTreeMap<String, usize>,
     documents_restricted: bool,
+    /// Fiscal's notes counting for the account (issued for its sale or imported and linked),
+    /// for "Nota fiscal: registrada em Notas fiscais" linking to `/invoices/{invoice_id}`
+    fiscal_notes: Vec<OffsetNoteData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -1619,6 +1623,14 @@ pub async fn title_documents(
                 .map(|(doc_type, count)| (doc_type.as_str().to_string(), count))
                 .collect(),
             documents_restricted: response.documents_restricted,
+            fiscal_notes: response
+                .fiscal_notes
+                .into_iter()
+                .map(|(invoice_id, access_key)| OffsetNoteData {
+                    invoice_id,
+                    access_key,
+                })
+                .collect(),
         },
     }))
 }

@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
 use serde::Serialize;
 use shared_kernel::http::{ApiPath, ErrorBody, error_response};
-use shared_kernel::storage::{ByteStream, DOCUMENT_LIMIT, MediaType};
+use shared_kernel::storage::{ByteStream, DOCUMENT_LIMIT, MediaType, OriginalName};
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -32,7 +32,6 @@ use crate::application::usecases::contract_attachment::remove::{
 use crate::application::usecases::contract_attachment::send::{
     FileNameCell, SendContractAttachmentRequest, SendContractAttachmentUseCase,
 };
-use crate::documents::s0a_stub::OriginalName;
 use crate::enterprise::entities::contract_attachment::{
     ContractAttachment, ContractFileType, position_of,
 };

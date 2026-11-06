@@ -196,7 +196,7 @@ async fn a_member_with_contract_update_attaches_a_pdf_streamed_without_a_preview
     assert_eq!(after["contract_id"], contract.id().to_string());
     assert_eq!(after["file_name"], response.data.file_name.as_str());
     assert!(!after.to_string().contains(&attachment.key()));
-    assert!(action.personal_fields.is_empty());
+    assert_eq!(action.personal_fields, ["/original_name"]);
     assert_eq!(action.subject_ids, [contract.partner_id()]);
 }
 

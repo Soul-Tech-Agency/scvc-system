@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::{Bytes, BytesMut};
 use futures_util::StreamExt;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::storage::{ByteStream, FileStorage, MediaType};
+use shared_kernel::storage::{ByteStream, FileStorage, MediaType, OriginalName};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -14,7 +14,6 @@ use crate::application::repositories::traits::contract_attachment_repository::{
     AttachmentAdded, ContractAttachmentRepository,
 };
 use crate::application::usecases::{Ports, Repositories};
-use crate::documents::s0a_stub::OriginalName;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::{
     ContractAttachmentUpload, LIMIT, POLICY, limit_reached,

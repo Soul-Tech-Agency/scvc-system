@@ -170,7 +170,8 @@ CREATE TABLE finance.document_invoices (
   issued_on          DATE,
   total              BIGINT CHECK (total >= 0),
   fiscal_invoice_id  UUID,
-  signature          TEXT CHECK (signature IN ('valid', 'valid_unchained', 'invalid', 'absent')),
+  -- ADR 0018 Erratum 3: valid_legacy_chain (old Raiz v1 notes, opt-in) counts as verified.
+  signature          TEXT CHECK (signature IN ('valid', 'valid_legacy_chain', 'valid_unchained', 'invalid', 'absent')),
   signed_digest      TEXT CHECK (char_length(signed_digest) BETWEEN 1 AND 88),
   CONSTRAINT document_invoices_document_fkey FOREIGN KEY (document_id, company_id, doc_type)
     REFERENCES finance.documents (id, company_id, doc_type),
@@ -386,8 +387,8 @@ WHERE s.deleted_at IS NULL AND s.kind = 'payment'
   );
 
 -- Decision 4 retention / L5: the document date (fallback the upload day in Brasília) and the
--- last unlink day. retain_until = GREATEST(document_date + FISCAL_DOCUMENT_YEARS years,
--- last_unlinked_on + 30), computed by the purge job with the constant bound as a parameter.
+-- last unlink day. The purge job compares document_date with the kernel's
+-- retention::purgeable_through(today) and keeps a floor of last_unlinked_on + 30 days.
 CREATE VIEW finance.document_retention AS
 SELECT d.company_id, d.id AS document_id, d.doc_type,
        COALESCE(i.issued_on, b.due_on, p.paid_on, r.issued_on,

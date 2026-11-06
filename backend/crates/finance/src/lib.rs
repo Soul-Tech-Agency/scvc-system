@@ -33,7 +33,7 @@ pub use infra::database::queries::{
     find_employee_payment_partner_ids, find_operation_ids, find_payroll_title_ids,
     find_planting_expenses, find_sales, find_settings, find_title_partner_id,
 };
-pub use infra::events::subscribers;
+pub use infra::events::{fiscal_note_subscriber, subscribers};
 pub use infra::http::{ApiDoc, DocumentsApiDoc, documents_router, router};
 
 /// The daily "Expired documents" job (ADR 0016 Decision 4, H2), run by `app` as `System`

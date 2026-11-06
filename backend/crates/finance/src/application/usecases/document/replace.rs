@@ -16,10 +16,10 @@ use super::{
 use crate::application::repositories::traits::document_repository::{
     DocumentView, Idempotency, Saved,
 };
-use crate::documents::s0a_stub::OriginalName;
 use crate::enterprise::entities::document::{DocumentVersion, Satellite, VersionUpload};
 use crate::enterprise::value_objects::doc_type::DocType;
 use crate::enterprise::value_objects::document_media::DocumentMedia;
+use shared_kernel::storage::OriginalName;
 
 pub struct ReplaceInput {
     pub view: DocumentView,

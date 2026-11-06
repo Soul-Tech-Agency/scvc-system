@@ -15,10 +15,11 @@ use crate::application::repositories::traits::document_repository::{
     DocumentFilter, DocumentView, DuplicateQuery, SettlementBrief,
 };
 use crate::application::usecases::{invalid, page, parse};
-use crate::documents::s0a_stub::{AccessKey, normalize_for_search};
 use crate::enterprise::entities::document::{DocumentVersion, LinkTarget, file_name, is_sha256};
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
 use crate::enterprise::value_objects::transaction_id::TransactionId;
+use shared_kernel::nfe::AccessKey;
+use shared_kernel::text::normalize_for_search;
 
 fn require_reader(actor: &Actor) -> Result<(), UseCaseError> {
     if actor.has("title:read") || actor.has("settlement:read") {
@@ -164,6 +165,9 @@ pub struct TitleDocumentsResponse {
     pub settlements: Vec<SettlementDocumentsAnswer>,
     pub by_type: BTreeMap<DocType, usize>,
     pub documents_restricted: bool,
+    /// Fiscal's notes that count for this account ("Nota fiscal: registrada em Notas
+    /// fiscais"): `(invoice_id, access_key)`.
+    pub fiscal_notes: Vec<(Uuid, Option<String>)>,
 }
 
 pub struct TitleDocumentsUseCase {
@@ -296,7 +300,14 @@ impl TitleDocumentsUseCase {
                 *by_type.entry(answer.view.document.doc_type()).or_insert(0) += 1;
             }
         }
+        let fiscal_notes = self
+            .documents
+            .repositories
+            .documents
+            .title_fiscal_notes(company_id, title_id)
+            .await?;
         Ok(TitleDocumentsResponse {
+            fiscal_notes,
             own,
             settlements,
             by_type,

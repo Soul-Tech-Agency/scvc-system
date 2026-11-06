@@ -1,9 +1,8 @@
 use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
-use shared_kernel::storage::{MediaKind, MediaPolicy, MediaType};
+use shared_kernel::storage::{MediaKind, MediaPolicy, MediaType, OriginalName};
 use uuid::Uuid;
 
-use crate::documents::s0a_stub::OriginalName;
 use crate::enterprise::value_objects::contract_attachment_kind::ContractAttachmentKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 
@@ -267,7 +266,7 @@ impl ContractAttachment {
             uploaded_by: record.uploaded_by,
             uploaded_at: record.uploaded_at,
             removal: record.removal,
-            original_name: record.original_name.and_then(OriginalName::restore),
+            original_name: record.original_name.as_deref().and_then(OriginalName::new),
         })
     }
 

@@ -137,6 +137,7 @@ impl BoletoLine {
         &self.value
     }
 
+    #[cfg(test)]
     pub fn kind(&self) -> BoletoKind {
         self.kind
     }

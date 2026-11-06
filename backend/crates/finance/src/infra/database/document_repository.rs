@@ -16,7 +16,6 @@ use crate::application::repositories::traits::document_repository::{
     PurgeAction, Saved, SettlementBrief, SettlementDocuments, StoredIdempotency, TargetInfo,
     TitleDocuments, Unlinked, Visibility,
 };
-use crate::documents::s0a_stub::{AccessKey, OriginalName, normalize_for_search};
 use crate::enterprise::entities::document::{
     BoletoFields, Document, DocumentLink, DocumentRecord, DocumentVersion, FieldSource, Fields,
     InvoiceFields, LIMIT_PER_TARGET, LinkTarget, PaymentProofFields, ReceiptFields, Satellite,
@@ -26,6 +25,9 @@ use crate::enterprise::value_objects::boleto_line::BoletoLine;
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
 use crate::enterprise::value_objects::document_media::DocumentMedia;
 use crate::enterprise::value_objects::transaction_id::TransactionId;
+use shared_kernel::nfe::AccessKey;
+use shared_kernel::storage::OriginalName;
+use shared_kernel::text::normalize_for_search;
 
 const UNIQUE_VIOLATION: &str = "23505";
 const ACCESS_KEY_INDEX: &str = "document_invoices_access_key";
@@ -48,9 +50,11 @@ fn bad(message: &str) -> RepositoryError {
 const NO_VISIBLE_LINK: &str = "NOT EXISTS (
     SELECT 1 FROM finance.document_visible_links v WHERE v.document_id = d.id)";
 
-/// Retention ended (L5): the floor keeps a document edited back and then unlinked for 30 days.
-const RETENTION_ENDED: &str = "(d.doc_type = 'outro' OR GREATEST(
-    (r.document_date + make_interval(years => $YEARS))::date, r.last_unlinked_on + 30) < $TODAY)";
+/// Retention ended (L5): the document date is on or before the kernel's
+/// `purgeable_through(today)`, and the floor keeps a document edited back and then unlinked
+/// for 30 days.
+const RETENTION_ENDED: &str = "(d.doc_type = 'outro' OR (r.document_date <= $CUTOFF
+    AND (r.last_unlinked_on IS NULL OR r.last_unlinked_on + 30 < $TODAY)))";
 
 #[derive(sqlx::FromRow)]
 struct DocumentRow {
@@ -123,7 +127,7 @@ impl VersionRow {
             sha256: self.sha256,
             uploaded_by: self.uploaded_by,
             uploaded_at: self.uploaded_at,
-            original_name: self.original_name.and_then(OriginalName::restore),
+            original_name: self.original_name.as_deref().and_then(OriginalName::new),
             captured_at: self.captured_at,
             superseded: self.superseded_by.zip(self.superseded_at).map(
                 |(superseded_by, superseded_at)| Supersession {
@@ -552,7 +556,7 @@ async fn insert_version(
     .bind(version.uploaded_by)
     .bind(version.uploaded_at)
     .bind(original_name.map(OriginalName::as_str))
-    .bind(original_name.map(OriginalName::search_form))
+    .bind(original_name.map(OriginalName::search_text))
     .bind(version.captured_at)
     .execute(&mut *conn)
     .await?;
@@ -1785,7 +1789,7 @@ impl DocumentRepository for PgDocumentRepository {
     async fn purge_candidates(
         &self,
         today: NaiveDate,
-        years: i32,
+        cutoff: NaiveDate,
         after: Option<Uuid>,
         limit: i64,
     ) -> Result<Vec<(Uuid, Uuid)>, RepositoryError> {
@@ -1796,12 +1800,12 @@ impl DocumentRepository for PgDocumentRepository {
                AND {NO_VISIBLE_LINK} AND {}
              ORDER BY d.id LIMIT $4",
             RETENTION_ENDED
-                .replace("$YEARS", "$2")
+                .replace("$CUTOFF", "$2")
                 .replace("$TODAY", "$1")
         );
         Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(today)
-            .bind(years)
+            .bind(cutoff)
             .bind(after)
             .bind(limit)
             .fetch_all(&self.pool)
@@ -1813,7 +1817,7 @@ impl DocumentRepository for PgDocumentRepository {
         company_id: Uuid,
         document_id: Uuid,
         today: NaiveDate,
-        years: i32,
+        cutoff: NaiveDate,
         purge_action: &PurgeAction<'_>,
     ) -> Result<Option<Vec<DocumentVersion>>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
@@ -1825,12 +1829,12 @@ impl DocumentRepository for PgDocumentRepository {
              JOIN finance.document_retention r ON r.document_id = d.id
              WHERE d.company_id = $3 AND d.id = $4 AND {NO_VISIBLE_LINK} AND {})",
             RETENTION_ENDED
-                .replace("$YEARS", "$2")
+                .replace("$CUTOFF", "$2")
                 .replace("$TODAY", "$1")
         );
         let due: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .bind(today)
-            .bind(years)
+            .bind(cutoff)
             .bind(company_id)
             .bind(document_id)
             .fetch_one(&mut *tx)
@@ -1898,6 +1902,27 @@ impl DocumentRepository for PgDocumentRepository {
         if let Some(key) = &note.access_key {
             lock_access_key(&mut tx, note.company_id, key).await?;
         }
+        if note.purged {
+            let deleted = sqlx::query(
+                "DELETE FROM finance.fiscal_notes
+                 WHERE company_id = $1 AND invoice_id = $2 AND source_version < $3",
+            )
+            .bind(note.company_id)
+            .bind(note.invoice_id)
+            .bind(note.version)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "UPDATE finance.document_invoices SET fiscal_invoice_id = NULL
+                 WHERE company_id = $1 AND fiscal_invoice_id = $2",
+            )
+            .bind(note.company_id)
+            .bind(note.invoice_id)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            return Ok(deleted.rows_affected() > 0);
+        }
         let changed: Option<Uuid> = sqlx::query_scalar(
             "INSERT INTO finance.fiscal_notes
                (invoice_id, company_id, access_key, direction, status, operation, operation_id,
@@ -1954,6 +1979,24 @@ impl DocumentRepository for PgDocumentRepository {
         .bind(company_id)
         .bind(access_key)
         .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    async fn title_fiscal_notes(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<(Uuid, Option<String>)>, RepositoryError> {
+        Ok(sqlx::query_as(
+            "SELECT fn.invoice_id, fn.access_key FROM finance.titles t
+             JOIN finance.fiscal_notes fn ON fn.company_id = t.company_id AND fn.status = 'active'
+              AND ((fn.operation = t.origin AND fn.operation_id = t.origin_id) OR fn.title_id = t.id)
+             WHERE t.company_id = $1 AND t.id = $2
+             ORDER BY fn.updated_at, fn.invoice_id",
+        )
+        .bind(company_id)
+        .bind(title_id)
+        .fetch_all(&self.pool)
         .await?)
     }
 

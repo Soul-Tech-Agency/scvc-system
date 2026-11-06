@@ -48,10 +48,14 @@ use crate::application::usecases::settlement::remove::{
 };
 use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
 use crate::application::usecases::title::remove::{RemoveTitleRequest, RemoveTitleUseCase};
-use crate::documents::s0a_stub::{
-    AccessKey, FiscalNoteChanged, NfeData, NfeEnvironment, NfeParty, NfeReader, OriginalName,
-    SignatureVerdict, VerifiedNfe,
+use shared_kernel::events::FiscalNoteChanged;
+use shared_kernel::nfe::{
+    AccessKey, Duplicatas, Environment, NfeData, NfeKind, NoteDirection, Party, SignatureVerdict,
 };
+use shared_kernel::storage::OriginalName;
+use shared_kernel::value_objects::Document as PersonDocument;
+
+use crate::documents::nfe::{NfeReader, VerifiedNfe};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::document::{FieldInput, LinkTarget};
@@ -79,7 +83,14 @@ pub fn xml(marker: &str) -> Vec<u8> {
     bytes
 }
 
-/// The S0a reader stand-in: answers what the test sets and counts its calls.
+/// The shared reader's verdict, as a test sets it.
+#[derive(Debug, Clone, Copy)]
+pub enum Check {
+    Verified,
+    Unchained,
+}
+
+/// Stands in for the kernel verifier: answers what the test sets and counts its calls.
 #[derive(Default)]
 pub struct FakeNfe {
     pub answer: Mutex<Option<VerifiedNfe>>,
@@ -87,23 +98,36 @@ pub struct FakeNfe {
 }
 
 impl FakeNfe {
-    pub fn set(&self, verdict: SignatureVerdict, digest: &str) {
+    pub fn set(&self, check: Check, digest: &str) {
+        let issuer = PersonDocument::new("11222333000181").unwrap();
         *self.answer.lock().unwrap() = Some(VerifiedNfe {
             data: NfeData {
-                model: "55".to_string(),
-                environment: NfeEnvironment::Production,
+                kind: NfeKind::Nfe,
+                model: 55,
+                environment: Environment::Production,
+                direction: NoteDirection::Outbound,
                 access_key: AccessKey::new(NF_KEY).unwrap(),
-                number: Some("780".to_string()),
+                number: "780".to_string(),
                 series: Some("12".to_string()),
-                issued_on: Some(date("2026-10-02")),
-                issuer: NfeParty {
-                    document: Some("33009911002506".to_string()),
-                    name: Some("Fornecedor de Insumos".to_string()),
+                issued_on: date("2026-10-02"),
+                issued_at: None,
+                issuer: Party {
+                    document: issuer.clone(),
+                    name: "Fornecedor de Insumos".to_string(),
+                    trade_name: None,
+                    state_registration: None,
+                    address: None,
+                    phone: None,
                 },
                 recipient: None,
-                total: Some(10_000),
+                total: 10_000,
+                duplicatas: Duplicatas::None,
+                protocol: None,
             },
-            verdict,
+            verdict: Some(SignatureVerdict::Valid {
+                signer: issuer,
+                chain_checked: matches!(check, Check::Verified),
+            }),
             signed_digest: Some(digest.to_string()),
         });
     }
@@ -670,7 +694,7 @@ async fn sem_nota_fiscal_counts_an_issued_note_for_the_sale_and_an_imported_note
         .await;
     let manual = docs.title().await;
     assert!(docs.indicators(&sale, &docs.owner()).await.1);
-    let project = ProjectFiscalNoteUseCase::new(docs.documents());
+    let project = ProjectFiscalNoteUseCase::new(docs.repositories.documents.clone());
     let sale_note = Uuid::now_v7();
     let note =
         |invoice_id: Uuid, operation: &str, operation_id: Uuid, version: i64, status: &str| {
@@ -707,6 +731,11 @@ async fn sem_nota_fiscal_counts_an_issued_note_for_the_sale_and_an_imported_note
 
     assert!(!docs.indicators(&sale, &docs.owner()).await.1);
     assert!(!docs.indicators(&manual, &docs.owner()).await.1);
+    let listed = TitleDocumentsUseCase::new(docs.documents())
+        .handle(&docs.owner(), sale.id())
+        .await
+        .unwrap();
+    assert_eq!(listed.fiscal_notes, [(sale_note, None)]);
     assert!(
         !project
             .handle(
@@ -1369,7 +1398,7 @@ async fn a_relink_committed_during_the_purge_keeps_the_files(pool: PgPool) {
     let id = note.view.document.id();
     let repository = PgDocumentRepository::new(pool.clone());
     let candidates = repository
-        .purge_candidates(date("2026-11-06"), 5, None, 500)
+        .purge_candidates(date("2026-11-06"), date("2021-11-05"), None, 500)
         .await
         .unwrap();
     assert_eq!(candidates, [(docs.company_id(), id)]);
@@ -1392,7 +1421,13 @@ async fn a_relink_committed_during_the_purge_keeps_the_files(pool: PgPool) {
         )
     };
     let locked = repository
-        .purge(docs.company_id(), id, date("2026-11-06"), 5, &action)
+        .purge(
+            docs.company_id(),
+            id,
+            date("2026-11-06"),
+            date("2021-11-05"),
+            &action,
+        )
         .await
         .unwrap();
     assert!(
@@ -1416,7 +1451,13 @@ async fn a_relink_committed_during_the_purge_keeps_the_files(pool: PgPool) {
     relink.commit().await.unwrap();
 
     let rechecked = repository
-        .purge(docs.company_id(), id, date("2026-11-06"), 5, &action)
+        .purge(
+            docs.company_id(),
+            id,
+            date("2026-11-06"),
+            date("2021-11-05"),
+            &action,
+        )
         .await
         .unwrap();
 
@@ -1553,12 +1594,7 @@ async fn an_attached_xml_verified_without_the_chain_needs_confirmation_and_is_ma
 ) {
     let docs = Docs::new(&pool).await;
     let title = docs.title().await;
-    docs.nfe.set(
-        SignatureVerdict::Valid {
-            chain_checked: false,
-        },
-        "digest-a",
-    );
+    docs.nfe.set(Check::Unchained, "digest-a");
     let links = [LinkTarget::Title(title.id())];
 
     let refused = docs
@@ -1601,12 +1637,7 @@ async fn an_attached_xml_verified_without_the_chain_needs_confirmation_and_is_ma
 async fn attachments_and_import_share_read_verified(pool: PgPool) {
     let docs = Docs::new(&pool).await;
     let title = docs.title().await;
-    docs.nfe.set(
-        SignatureVerdict::Valid {
-            chain_checked: true,
-        },
-        "digest",
-    );
+    docs.nfe.set(Check::Verified, "digest");
 
     let answer = docs
         .attach(
@@ -1663,9 +1694,7 @@ async fn a_different_signed_digest_for_the_same_key_is_flagged_as_conflicting_co
     let docs = Docs::new(&pool).await;
     let first = docs.title().await;
     let second = docs.title().await;
-    let verified = SignatureVerdict::Valid {
-        chain_checked: true,
-    };
+    let verified = Check::Verified;
     docs.nfe.set(verified, "digest-one");
     let original = docs
         .attach(
@@ -1750,12 +1779,7 @@ async fn a_verified_xml_upgrades_an_unverified_note_document_with_an_audited_rep
             pdf("typed"),
         )
         .await;
-    docs.nfe.set(
-        SignatureVerdict::Valid {
-            chain_checked: true,
-        },
-        "digest",
-    );
+    docs.nfe.set(Check::Verified, "digest");
     let links = [LinkTarget::Title(second.id())];
 
     let offered = docs
@@ -1822,7 +1846,7 @@ async fn an_attach_racing_an_import_of_the_same_key_ends_linked(pool: PgPool) {
                 "5206043300991100250655012000000{:03}0026730161",
                 round + 100
             );
-            let digit = crate::documents::s0a_stub::access_key_check_digit(&base.as_bytes()[..43]);
+            let digit = shared_kernel::nfe::check_digit(&base.as_bytes()[..43]);
             format!("{}{digit}", &base[..43])
         };
         let invoice_id = Uuid::now_v7();
@@ -1844,7 +1868,7 @@ async fn an_attach_racing_an_import_of_the_same_key_ends_linked(pool: PgPool) {
             let docs = docs.clone();
             let key = key.clone();
             tokio::spawn(async move {
-                ProjectFiscalNoteUseCase::new(docs.documents())
+                ProjectFiscalNoteUseCase::new(docs.repositories.documents.clone())
                     .handle(
                         &docs.system(),
                         &FiscalNoteChanged {
@@ -1916,12 +1940,7 @@ async fn attaching_or_linking_a_document_never_moves_stock(pool: PgPool) {
         .unwrap()
     };
     let before = snapshot().await;
-    docs.nfe.set(
-        SignatureVerdict::Valid {
-            chain_checked: true,
-        },
-        "digest",
-    );
+    docs.nfe.set(Check::Verified, "digest");
 
     let note = docs
         .attach(
@@ -2197,4 +2216,94 @@ async fn a_jpeg_that_still_carries_exif_answers_photo_has_metadata(pool: PgPool)
 
     assert!(is_rule(&refused, "photo_has_metadata"));
     assert!(docs.kit.storage.keys().is_empty());
+}
+
+/// A minimal NF-e the kernel reader accepts (the kernel's own fixture shape).
+fn real_nfe(number: u32) -> Vec<u8> {
+    let body = format!(
+        "41261011222333000181550010{number:08}1{:08}",
+        number % 100_000_000
+    );
+    let key = format!("{body}{}", shared_kernel::nfe::check_digit(body.as_bytes()));
+    format!(
+        r##"<?xml version="1.0" encoding="UTF-8"?><NFe xmlns="http://www.portalfiscal.inf.br/nfe"><infNFe Id="NFe{key}" versao="4.00"><ide><cUF>41</cUF><mod>55</mod><serie>1</serie><nNF>{number}</nNF><dhEmi>2026-10-01T22:30:00-03:00</dhEmi><tpNF>1</tpNF><tpAmb>1</tpAmb></ide><emit><CNPJ>11222333000181</CNPJ><xNome>Cerealista Boa Safra Ltda</xNome></emit><dest><CNPJ>45723174000110</CNPJ><xNome>Fazenda Dois Irmãos</xNome></dest><total><ICMSTot><vNF>21960.50</vNF></ICMSTot></total></infNFe><Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><Reference URI="#NFe{key}"><DigestValue>c2lnbmVk</DigestValue></Reference></SignedInfo><SignatureValue>AAAA</SignatureValue></Signature></NFe>"##
+    )
+    .into_bytes()
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_xml_while_the_verifier_is_unavailable_takes_the_confirm_to_keep_path(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let documents = Documents {
+        document_ports: DocumentPorts {
+            nfe: Arc::new(crate::documents::nfe::KernelNfeReader::new(
+                shared_kernel::nfe::TrustAnchors::empty(),
+            )),
+            ..docs.documents().document_ports
+        },
+        ..docs.documents()
+    };
+    let create = |confirm: bool| {
+        let documents = documents.clone();
+        let owner = docs.owner();
+        let title_id = title.id();
+        async move {
+            let usecase = CreateDocumentUseCase::new(documents);
+            let permit = usecase
+                .authorize(
+                    &owner,
+                    CreateForm {
+                        confirm_unverified_signature: confirm,
+                        ..form(DocType::NotaFiscal, &[LinkTarget::Title(title_id)])
+                    },
+                )
+                .await?;
+            usecase.handle(&owner, permit, body(real_nfe(1234))).await
+        }
+    };
+
+    assert!(is_rule(&create(false).await, "signature_not_verified"));
+    assert!(docs.kit.storage.keys().is_empty());
+    let (kept, created, _) = saved(create(true).await.unwrap());
+
+    assert!(created);
+    let invoice = kept
+        .view
+        .satellite
+        .as_ref()
+        .unwrap()
+        .invoice()
+        .unwrap()
+        .clone();
+    assert_eq!(invoice.number.as_deref(), Some("1234"));
+    assert_eq!(
+        invoice.issuer_name.as_deref(),
+        Some("Cerealista Boa Safra Ltda")
+    );
+    assert_eq!(invoice.total, Some(2_196_050));
+    assert_eq!(
+        invoice.signature,
+        Some(crate::enterprise::entities::document::SignatureStatus::Invalid)
+    );
+    assert_eq!(kept.view.current.media.as_str(), "xml");
+    let hostile = b"<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY a \"b\">]><NFe/>".to_vec();
+    let usecase = CreateDocumentUseCase::new(documents.clone());
+    let permit = usecase
+        .authorize(
+            &docs.owner(),
+            CreateForm {
+                confirm_unverified_signature: true,
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(title.id())])
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        usecase.handle(&docs.owner(), permit, body(hostile)).await,
+        Err(UseCaseError::Domain(DomainError::Invalid {
+            field: "file",
+            ..
+        }))
+    ));
 }

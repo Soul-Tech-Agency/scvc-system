@@ -71,6 +71,7 @@ impl DocumentView {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::enum_variant_names)]
 pub enum DuplicateReason {
     SameFile,
     SameAccessKey,
@@ -234,6 +235,8 @@ pub struct FiscalNote {
     pub operation_id: Option<Uuid>,
     pub title_id: Option<Uuid>,
     pub version: i64,
+    /// Fiscal purged the note: the projection row goes.
+    pub purged: bool,
 }
 
 #[async_trait]
@@ -402,10 +405,12 @@ pub trait DocumentRepository: Send + Sync {
     ) -> Result<Vec<DocumentLink>, RepositoryError>;
 
     /// The purge job's selection (Decision 4, H2): keyset batches by id.
+    /// `cutoff` is `retention::purgeable_through(today)`: documents dated on or before it are
+    /// past their retention.
     async fn purge_candidates(
         &self,
         today: NaiveDate,
-        years: i32,
+        cutoff: NaiveDate,
         after: Option<Uuid>,
         limit: i64,
     ) -> Result<Vec<(Uuid, Uuid)>, RepositoryError>;
@@ -416,7 +421,7 @@ pub trait DocumentRepository: Send + Sync {
         company_id: Uuid,
         document_id: Uuid,
         today: NaiveDate,
-        years: i32,
+        cutoff: NaiveDate,
         purge_action: &PurgeAction<'_>,
     ) -> Result<Option<Vec<DocumentVersion>>, RepositoryError>;
 
@@ -441,6 +446,14 @@ pub trait DocumentRepository: Send + Sync {
         company_id: Uuid,
         access_key: &str,
     ) -> Result<Option<Uuid>, RepositoryError>;
+
+    /// The active fiscal notes that count for the title's "sem nota fiscal" (issued for its
+    /// operation, or imported and linked to it): `(invoice_id, access_key)`.
+    async fn title_fiscal_notes(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<(Uuid, Option<String>)>, RepositoryError>;
 
     /// The sale notes for barter offsets (Decision 3): sale id → [(invoice id, key)].
     async fn sale_notes(

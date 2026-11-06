@@ -1,14 +1,12 @@
 use shared_kernel::DomainError;
-use shared_kernel::storage::{MediaKind, MediaPolicy, MediaType};
-
-use crate::documents::s0a_stub::{MAX_XML_BYTES, looks_like_xml};
+use shared_kernel::storage::{MediaKind, MediaPolicy, MediaType, XML_LIMIT};
 
 const MEGABYTE: u64 = 1024 * 1024;
 pub const REFUSED_TYPE: &str = "Envie o documento em PDF, foto (JPG ou PNG) ou XML de NF-e.";
 
-/// The kernel policy for the photo and PDF part of `DOCUMENTS_POLICY`; the XML part is the S0a
-/// stub's sniffing until `MediaType::Xml` lands.
-const KERNEL_POLICY: MediaPolicy = MediaPolicy {
+/// `DOCUMENTS_POLICY` (Decision 4): photos and documents (PDF, NF-e XML); `.zip` and WebP are
+/// refused below.
+pub const DOCUMENTS_POLICY: MediaPolicy = MediaPolicy {
     kinds: &[MediaKind::Photo, MediaKind::Document],
     refused_message: REFUSED_TYPE,
     max_bytes: None,
@@ -35,13 +33,11 @@ impl DocumentMedia {
         if first_bytes.is_empty() {
             return Err(invalid("O arquivo está vazio."));
         }
-        if looks_like_xml(first_bytes) {
-            return Ok(Self::Xml);
-        }
-        match MediaType::sniff_for(first_bytes, &KERNEL_POLICY)? {
+        match MediaType::sniff_for(first_bytes, &DOCUMENTS_POLICY)? {
             MediaType::Jpeg => Ok(Self::Jpeg),
             MediaType::Png => Ok(Self::Png),
             MediaType::Pdf => Ok(Self::Pdf),
+            MediaType::Xml => Ok(Self::Xml),
             _ => Err(invalid(REFUSED_TYPE)),
         }
     }
@@ -93,7 +89,7 @@ impl DocumentMedia {
         match self {
             Self::Jpeg | Self::Png => 10 * MEGABYTE,
             Self::Pdf => 20 * MEGABYTE,
-            Self::Xml => MAX_XML_BYTES,
+            Self::Xml => XML_LIMIT,
         }
     }
 
