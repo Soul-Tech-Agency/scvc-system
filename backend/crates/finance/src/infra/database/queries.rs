@@ -338,7 +338,8 @@ pub async fn find_employee_payment_partner_ids(
     Ok(sqlx::query_scalar(
         "SELECT employee_id FROM finance.employee_payments WHERE company_id = $1
          UNION
-         SELECT partner_id FROM finance.titles WHERE company_id = $1 AND origin = 'employee_payment'
+         SELECT partner_id FROM finance.titles
+         WHERE company_id = $1 AND origin = 'employee_payment' AND partner_id IS NOT NULL
          ORDER BY 1",
     )
     .bind(company_id)
@@ -350,7 +351,7 @@ pub async fn find_title_partner_id(
     pool: &PgPool,
     company_id: Uuid,
     title_id: Uuid,
-) -> Result<Option<(Uuid, String)>, RepositoryError> {
+) -> Result<Option<(Option<Uuid>, String)>, RepositoryError> {
     Ok(sqlx::query_as(
         "SELECT partner_id, origin FROM finance.titles WHERE company_id = $1 AND id = $2",
     )
@@ -851,7 +852,7 @@ mod tests {
             find_title_partner_id(&pool, company_id, title_id)
                 .await
                 .unwrap(),
-            Some((partner_id, "manual".to_string()))
+            Some((Some(partner_id), "manual".to_string()))
         );
         assert_eq!(
             find_title_partner_id(&pool, other_company_id, title_id)

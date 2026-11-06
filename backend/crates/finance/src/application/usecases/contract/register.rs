@@ -1380,7 +1380,7 @@ mod tests {
             let brokerage = response.data.brokerage.unwrap();
             let payable = kit.broker_payable(brokerage.id()).unwrap();
             assert_eq!(payable.amount(), 50_000);
-            assert_eq!(payable.partner_id(), kit.broker);
+            assert_eq!(payable.partner_id(), Some(kit.broker));
             assert_eq!(payable.installments()[0].due_on(), date("2026-06-30"));
             assert_eq!(response.data.owed.unwrap().commissions_total, 50_000);
         }

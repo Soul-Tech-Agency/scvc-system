@@ -397,8 +397,13 @@ fn cents(value: &Value) -> i64 {
 
 impl Assistant {
     async fn record(&self, identity: &Identity, path: &str) -> Result<Value, ToolFailure> {
+        let operation = if path.starts_with("/titles/") {
+            "finance_title_get"
+        } else {
+            ""
+        };
         let mut body = self.state.api.get_json(identity, path).await?;
-        privacy::apply_full(&mut body).map_err(ToolFailure::new)?;
+        privacy::apply_full(operation, &mut body).map_err(ToolFailure::new)?;
         Ok(body["data"].take())
     }
 
@@ -570,7 +575,7 @@ impl Assistant {
         let net = amount
             .saturating_add(cents(&body["interest"]))
             .saturating_sub(cents(&body["discount"]));
-        let partner = title["partner_name"].as_str().unwrap_or("sem parceiro");
+        let partner = title["partner_name"].as_str().unwrap_or("Sem favorecido");
         Ok(Enriched {
             lines: vec![format!(
                 "Dá baixa de {} na parcela {number} de {partner} (em {})",
@@ -609,7 +614,7 @@ impl Assistant {
         let number = settlement["installment_number"]
             .as_i64()
             .unwrap_or_default();
-        let partner = title["partner_name"].as_str().unwrap_or("sem parceiro");
+        let partner = title["partner_name"].as_str().unwrap_or("Sem favorecido");
         let installment = title["installments"]
             .as_array()
             .into_iter()

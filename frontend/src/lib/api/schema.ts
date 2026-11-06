@@ -8200,7 +8200,7 @@ export interface components {
             /** @example payable */
             kind: string;
             /** Format: uuid */
-            partner_id: string;
+            partner_id?: string | null;
             /** Format: uuid */
             planting_id?: string | null;
         };
@@ -9276,7 +9276,7 @@ export interface components {
             origin_status: string | null;
             overdue: boolean;
             /** Format: uuid */
-            partner_id: string;
+            partner_id: string | null;
             /** @example Posto Estrada */
             partner_name: string | null;
             /** Format: uuid */
@@ -9964,6 +9964,8 @@ export interface components {
             category_id?: string | null;
             description?: string | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
+            /** Format: uuid */
+            partner_id?: string | null;
             /** Format: uuid */
             planting_id?: string | null;
             /**
@@ -39138,7 +39140,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The partner, the category, or the plantio (`planting_id`, removed or of another company) doesn't exist in the company (`not_found`) */
+            /** @description The partner (when sent), the category, or the plantio (`planting_id`, removed or of another company) doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -39156,7 +39158,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as a plantio on a receivable (`planting_id`) */
+            /** @description An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as a plantio on a receivable (`planting_id`) or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -39352,7 +39354,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one */
+        /** @description Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it), a manual payable's payee (`partner_id`; `null` clears it, and a change replaces it, only while the title has no settlements; any other title keeps its partner), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTitleBody"];
@@ -39395,7 +39397,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such title, category, or plantio (removed or of another company) in the company (`not_found`) */
+            /** @description No such title, category, plantio (removed or of another company), or partner (when sent) in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -39413,7 +39415,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`) */
+            /** @description Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;

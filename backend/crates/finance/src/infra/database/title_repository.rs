@@ -58,7 +58,7 @@ pub(super) struct TitleRow {
     id: Uuid,
     company_id: Uuid,
     kind: String,
-    partner_id: Uuid,
+    partner_id: Option<Uuid>,
     description: String,
     category_id: Uuid,
     origin: String,

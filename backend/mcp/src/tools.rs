@@ -415,7 +415,7 @@ impl Assistant {
             .map_err(ToolFailure::new)?;
         if full {
             let mut body = self.state.api.get(identity, &path, &query).await?.json()?;
-            privacy::apply_full(&mut body).map_err(ToolFailure::new)?;
+            privacy::apply_full(operation_id, &mut body).map_err(ToolFailure::new)?;
             return Ok(body);
         }
         let employees = self.employees(identity).await?;

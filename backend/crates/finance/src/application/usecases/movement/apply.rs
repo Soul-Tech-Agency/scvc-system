@@ -767,7 +767,7 @@ mod tests {
         let mut payable = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.producer,
+            partner_id: Some(kit.producer),
             description: "Compra",
             category_id: kit.category("Compra de grão").id(),
             origin: TitleOrigin::Purchase(purchase.id()),
@@ -1851,7 +1851,7 @@ mod tests {
         let payable = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.buyer,
+            partner_id: Some(kit.buyer),
             description: "Compra de insumos",
             category_id: category.id(),
             origin: TitleOrigin::InputPurchase(purchase.id()),
@@ -1940,7 +1940,7 @@ mod tests {
         let payable = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.buyer,
+            partner_id: Some(kit.buyer),
             description: "Compra de insumos",
             category_id: category.id(),
             origin: TitleOrigin::InputPurchase(purchase.id()),

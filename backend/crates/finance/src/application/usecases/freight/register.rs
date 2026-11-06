@@ -177,7 +177,7 @@ mod tests {
         assert_eq!(payment.value(), 146_025);
         let title = &kit.store.titles()[0];
         assert_eq!(title.origin(), TitleOrigin::Freight(freight.id()));
-        assert_eq!(title.partner_id(), kit.carrier);
+        assert_eq!(title.partner_id(), Some(kit.carrier));
         assert_eq!(title.installments()[0].due_on(), date("2026-04-10"));
     }
 

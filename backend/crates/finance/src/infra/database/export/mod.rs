@@ -425,7 +425,7 @@ async fn categories(
 struct TitleRow {
     id: Uuid,
     kind: String,
-    partner_id: Uuid,
+    partner_id: Option<Uuid>,
     description: String,
     category_id: Uuid,
     origin: String,
@@ -465,7 +465,7 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::text(labels::title_kind(kind)),
-                CsvField::uuid(row.partner_id),
+                row.partner_id.map(CsvField::uuid).unwrap_or_default(),
                 CsvField::text(row.description),
                 CsvField::uuid(row.category_id),
                 CsvField::text(labels::title_origin(origin)),
