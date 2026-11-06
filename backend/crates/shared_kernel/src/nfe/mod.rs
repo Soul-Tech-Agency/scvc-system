@@ -15,7 +15,7 @@ use crate::value_objects::Document;
 pub use access_key::{AccessKey, KeyIssuer, KeyParts, check_digit};
 pub use anchors::{LEGACY_SHA1_HARD_CAP, TrustAnchors};
 pub use read::{cents, read};
-pub use verdict::{SignatureProblem, SignatureVerdict};
+pub use verdict::{ChainTrust, SignatureProblem, SignatureVerdict};
 
 pub const MAX_XML_BYTES: usize = 1024 * 1024;
 pub const MAX_DUPLICATAS: usize = 120;
@@ -106,6 +106,14 @@ pub struct NfeData {
     pub total: i64,
     pub duplicatas: Duplicatas,
     pub protocol: Option<Protocol>,
+    /// The `DigestValue` of the located signature's single `Reference` (the one bound to this
+    /// `infNFe`), re-encoded as canonical base64 so spacing never matters. `None` without a
+    /// well-placed signature, for a CT-e, or when the value is not base64. It is what the file
+    /// *claims*: it is the hash of the signed `infNFe` only when `read_verified` checked the
+    /// digest, i.e. the verdict is `Valid` (any kind) or a problem found after step 5
+    /// (`BadSignature`, `SignerNotIssuer`, `CertificateNotValidAtIssue`, `UntrustedChain`).
+    /// Finance uses it for the conflicting-content and upgrade checks (ADR 0016 Am. 5, M8).
+    pub signed_digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

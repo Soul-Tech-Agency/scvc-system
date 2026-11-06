@@ -22,12 +22,14 @@ pub struct Duplicata { position: u16 /* 1.. */, number: Option<String>, due_on: 
 pub enum Duplicatas { None, Read(Vec<Duplicata>), Unreadable }
 pub struct Protocol { status: u16, number, received_at, digest_matches: bool, key_matches: bool }   // is_shown()
 pub struct NfeData { kind, model, environment, direction, access_key, number, series, issued_on, issued_at,
-                     issuer: Party, recipient: Option<Party>, total, duplicatas, protocol: Option<Protocol> }
+                     issuer: Party, recipient: Option<Party>, total, duplicatas, protocol: Option<Protocol>,
+                     signed_digest: Option<String> }   // DigestValue of the located Reference, canonical base64 (M8)
 pub fn read(bytes: &[u8]) -> Result<NfeData, DomainError>;
 pub fn read_verified(bytes: &[u8], anchors: &TrustAnchors) -> Result<(NfeData, SignatureVerdict), DomainError>;
 pub fn cents(value: &str) -> Option<i64>;
-pub enum SignatureVerdict { Valid { signer: Document, chain_checked: bool, legacy_sha1_chain: bool }, Invalid(SignatureProblem), Absent }
-                                          // is_valid() only with chain_checked; code(); stored(): valid | valid_legacy_chain | valid_unchained | invalid | absent
+pub enum ChainTrust { Checked /* valid */, Legacy /* valid_legacy_chain */, Unchecked /* valid_unchained, tests only */ }
+pub enum SignatureVerdict { Valid { signer: Document, chain: ChainTrust }, Invalid(SignatureProblem), Absent }
+                                          // is_valid() for Checked and Legacy; code(); stored(): valid | valid_legacy_chain | valid_unchained | invalid | absent
 pub enum SignatureProblem { Malformed, UnsupportedAlgorithm, ReferenceMismatch, DigestMismatch, BadSignature,
                             SignerNotIssuer, CertificateNotValidAtIssue, UntrustedChain }   // code()
 pub struct TrustAnchors;                  // from_der / from_pem(roots, intermediates) -> Result<_, String> (both lists required, parsed eagerly); empty() in tests only
@@ -82,7 +84,9 @@ Every other refusal is "Não foi possível ler o XML da nota. Envie o XML de uma
 8. `dhEmi` outside the leaf's validity → `CertificateNotValidAtIssue`;
 9. the leaf is a CA, lacks `digitalSignature`/`nonRepudiation`, is an SSL or equipment certificate (EKU with `serverAuth`, or an EKU without `clientAuth`/`emailProtection`, or a `dNSName`/`iPAddress` in its SAN), carries an unknown critical extension, or no path of at most 6 CAs (each `cA`, `pathLen`, `keyCertSign`, valid at `dhEmi`, signed with `sha256`/`sha512WithRSAEncryption`, names compared per RFC 5280 7.1) reaches a root through the bundled intermediates → `UntrustedChain`. With `TrustAnchors::empty()` (tests only) the path is skipped and the best verdict is `valid_unchained`, which `is_valid()` never accepts (H1).
 
-**Legacy SHA-1 chain (ADR 0018 Erratum 3).** `TrustAnchors::with_legacy_sha1_root(sha256_hex, allow)` pins one root (in production the Raiz v1, `fiscal::RAIZ_V1_SHA256`). When the strict path fails, a second path may also use `sha1WithRSAEncryption` certificate signatures, ends only at that root, and applies only when `dhEmi` is earlier than the root's `notAfter` and `LEGACY_SHA1_HARD_CAP` (`2021-12-31T23:59:59-03:00`). RSA keys stay ≥ 2048 bits and every M7 check holds. The verdict is `Valid { chain_checked: true, legacy_sha1_chain: true }`, code and stored value `valid_legacy_chain`, `is_valid()` true. MD5 and every other algorithm stay refused. `fiscal::ALLOW_LEGACY_SHA1_CHAIN` is the kill switch, **false** until the user accepts the residual risk; with `allow` true a pin that names no root is an error.
+**Signed digest (ADR 0016 Amendment 5, M8).** `NfeData.signed_digest` is the `DigestValue` of the located signature's single `Reference`, re-encoded as canonical base64 (`None` without a well-placed signature, for a CT-e, or when not base64). It is what the file claims; it is the hash of the signed `infNFe` only when `read_verified` got past step 5 (a `Valid` verdict, or `BadSignature`, `SignerNotIssuer`, `CertificateNotValidAtIssue`, `UntrustedChain`). Finance compares it for its conflicting-content and upgrade checks.
+
+**Legacy SHA-1 chain (ADR 0018 Erratum 3).** `TrustAnchors::with_legacy_sha1_root(sha256_hex, allow)` pins one root (in production the Raiz v1, `fiscal::RAIZ_V1_SHA256`). When the strict path fails, a second path may also use `sha1WithRSAEncryption` certificate signatures, ends only at that root, and applies only when `dhEmi` is earlier than the root's `notAfter` and `LEGACY_SHA1_HARD_CAP` (`2021-12-31T23:59:59-03:00`). RSA keys stay ≥ 2048 bits and every M7 check holds. The verdict is `Valid { chain: ChainTrust::Legacy }`, code and stored value `valid_legacy_chain`, `is_valid()` true. MD5 and every other algorithm stay refused. `fiscal::ALLOW_LEGACY_SHA1_CHAIN` is the kill switch, **false** until the user accepts the residual risk; with `allow` true a pin is an error when it names no root, or a root not itself signed with sha1WithRSA, or one expiring after the hard cap (review SEC-L5).
 
 No revocation is checked (no CRL, no OCSP; ADR 0018 Risk 2). The certificate in the note is only ever the leaf.
 

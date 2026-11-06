@@ -28,6 +28,9 @@ pub(crate) struct LegacyRoot {
     pub cutoff: i64,
 }
 
+const SHA1_WITH_RSA: x509_cert::der::asn1::ObjectIdentifier =
+    x509_cert::der::asn1::ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.5");
+
 /// Hard cap on the legacy SHA-1 chain: `2021-12-31T23:59:59-03:00` (Erratum 3, condition 3).
 pub const LEGACY_SHA1_HARD_CAP: &str = "2021-12-31T23:59:59-03:00";
 
@@ -145,8 +148,10 @@ impl TrustAnchors {
     /// Lets the tree of one root, named by the SHA-256 of its DER (hex, any case), use
     /// sha1WithRSA certificate signatures for notes issued before the earlier of that root's
     /// `notAfter` and `LEGACY_SHA1_HARD_CAP` (ADR 0018 Erratum 3). With `allow` false the anchors
-    /// are returned unchanged (the kill switch). With `allow` true, a fingerprint that names no
-    /// bundled root is an error, so a wrong pin refuses to start instead of silently disabling.
+    /// are returned unchanged (the kill switch). With `allow` true it is an error when the
+    /// fingerprint names no bundled root, or names a root that is not itself signed with
+    /// sha1WithRSA or that expires after `LEGACY_SHA1_HARD_CAP` (review SEC-L5), so a wrong pin
+    /// refuses to start instead of silently disabling or widening.
     pub fn with_legacy_sha1_root(mut self, fingerprint: &str, allow: bool) -> Result<Self, String> {
         if !allow {
             self.legacy = None;
@@ -171,6 +176,16 @@ impl TrustAnchors {
                 .as_secs(),
         )
         .unwrap_or(i64::MAX);
+        // Review SEC-L5: only a genuine SHA-1-era root may be pinned. It must itself be signed
+        // with sha1WithRSA and expire no later than the hard cap, so pinning a current root
+        // (v2's successors, v5, ...) by mistake fails instead of opening SHA-1 for its tree.
+        let root = &self.roots[index].certificate;
+        if root.signature_algorithm.oid != SHA1_WITH_RSA {
+            return Err("the legacy SHA-1 root is not signed with sha1WithRSA".to_string());
+        }
+        if not_after > cap {
+            return Err("the legacy SHA-1 root expires after the hard cap".to_string());
+        }
         self.legacy = Some(LegacyRoot {
             index,
             cutoff: not_after.min(cap),

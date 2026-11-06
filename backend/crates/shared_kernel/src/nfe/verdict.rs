@@ -38,27 +38,43 @@ impl SignatureProblem {
     }
 }
 
+/// How far the certificate chain of a valid signature was established (review CR-L4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChainTrust {
+    /// A strict path (sha256/sha512WithRSA) to a bundled root: `valid`.
+    Checked,
+    /// A path to the pinned Raiz v1 root that needed sha1WithRSA certificate signatures, for a
+    /// note issued before the cutoff (ADR 0018 Erratum 3): `valid_legacy_chain`, still verified.
+    Legacy,
+    /// No path was built because the anchors are empty (tests only): `valid_unchained`, never
+    /// verified (H1).
+    Unchecked,
+}
+
+impl ChainTrust {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Checked => "valid",
+            Self::Legacy => "valid_legacy_chain",
+            Self::Unchecked => "valid_unchained",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignatureVerdict {
-    /// A verified signature. `chain_checked` is false only with empty anchors (tests); then the
-    /// verdict is `valid_unchained`, never verified (H1). `legacy_sha1_chain` is true when the
-    /// path to the pinned Raiz v1 root needed sha1WithRSA certificate signatures (ADR 0018
-    /// Erratum 3): still verified, shown and stored as `valid_legacy_chain`.
-    Valid {
-        signer: Document,
-        chain_checked: bool,
-        legacy_sha1_chain: bool,
-    },
+    Valid { signer: Document, chain: ChainTrust },
     Invalid(SignatureProblem),
     Absent,
 }
 
 impl SignatureVerdict {
+    /// Verified: a valid signature whose chain was checked (strictly or on the legacy path).
     pub fn is_valid(&self) -> bool {
         matches!(
             self,
             Self::Valid {
-                chain_checked: true,
+                chain: ChainTrust::Checked | ChainTrust::Legacy,
                 ..
             }
         )
@@ -66,15 +82,7 @@ impl SignatureVerdict {
 
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Valid {
-                chain_checked: false,
-                ..
-            } => "valid_unchained",
-            Self::Valid {
-                legacy_sha1_chain: true,
-                ..
-            } => "valid_legacy_chain",
-            Self::Valid { .. } => "valid",
+            Self::Valid { chain, .. } => chain.code(),
             Self::Invalid(problem) => problem.code(),
             Self::Absent => "absent",
         }
@@ -83,7 +91,7 @@ impl SignatureVerdict {
     /// The stored and audited value: valid | valid_legacy_chain | valid_unchained | invalid | absent.
     pub fn stored(&self) -> &'static str {
         match self {
-            Self::Valid { .. } => self.code(),
+            Self::Valid { chain, .. } => chain.code(),
             Self::Invalid(_) => "invalid",
             Self::Absent => "absent",
         }
@@ -105,32 +113,18 @@ mod tests {
         Document::new("11222333000181").unwrap()
     }
 
+    fn valid(chain: ChainTrust) -> SignatureVerdict {
+        SignatureVerdict::Valid {
+            signer: signer(),
+            chain,
+        }
+    }
+
     #[test]
     fn only_a_signature_whose_chain_was_checked_is_valid() {
-        let chained = SignatureVerdict::Valid {
-            signer: signer(),
-            chain_checked: true,
-            legacy_sha1_chain: false,
-        };
-        let unchained = SignatureVerdict::Valid {
-            signer: signer(),
-            chain_checked: false,
-            legacy_sha1_chain: false,
-        };
-
-        let legacy = SignatureVerdict::Valid {
-            signer: signer(),
-            chain_checked: true,
-            legacy_sha1_chain: true,
-        };
-
-        assert!(chained.is_valid());
-        assert!(legacy.is_valid());
-        assert_eq!(
-            (legacy.code(), legacy.stored()),
-            ("valid_legacy_chain", "valid_legacy_chain")
-        );
-        assert!(!unchained.is_valid());
+        assert!(valid(ChainTrust::Checked).is_valid());
+        assert!(valid(ChainTrust::Legacy).is_valid());
+        assert!(!valid(ChainTrust::Unchecked).is_valid());
         assert!(!SignatureVerdict::Absent.is_valid());
         for problem in SignatureProblem::ALL {
             assert!(!SignatureVerdict::Invalid(*problem).is_valid());
@@ -139,22 +133,13 @@ mod tests {
 
     #[test]
     fn every_verdict_has_its_code_and_its_stored_value() {
-        let unchained = SignatureVerdict::Valid {
-            signer: signer(),
-            chain_checked: false,
-            legacy_sha1_chain: false,
-        };
-        let chained = SignatureVerdict::Valid {
-            signer: signer(),
-            chain_checked: true,
-            legacy_sha1_chain: false,
-        };
-
-        assert_eq!((chained.code(), chained.stored()), ("valid", "valid"));
-        assert_eq!(
-            (unchained.code(), unchained.stored()),
-            ("valid_unchained", "valid_unchained")
-        );
+        for (chain, code) in [
+            (ChainTrust::Checked, "valid"),
+            (ChainTrust::Legacy, "valid_legacy_chain"),
+            (ChainTrust::Unchecked, "valid_unchained"),
+        ] {
+            assert_eq!((valid(chain).code(), valid(chain).stored()), (code, code));
+        }
         assert_eq!(
             (
                 SignatureVerdict::Absent.code(),

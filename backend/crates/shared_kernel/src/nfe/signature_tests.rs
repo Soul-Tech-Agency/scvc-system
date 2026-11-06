@@ -521,16 +521,14 @@ fn verdict(xml: &str, anchors: &TrustAnchors) -> SignatureVerdict {
 fn valid_for(signer: &str) -> SignatureVerdict {
     SignatureVerdict::Valid {
         signer: Document::new(signer).unwrap(),
-        chain_checked: true,
-        legacy_sha1_chain: false,
+        chain: ChainTrust::Checked,
     }
 }
 
 fn valid_legacy_for(signer: &str) -> SignatureVerdict {
     SignatureVerdict::Valid {
         signer: Document::new(signer).unwrap(),
-        chain_checked: true,
-        legacy_sha1_chain: true,
+        chain: ChainTrust::Legacy,
     }
 }
 
@@ -1864,8 +1862,7 @@ fn without_a_checked_chain_a_valid_signature_is_only_valid_unchained() {
         verdict,
         SignatureVerdict::Valid {
             signer: Document::new(ISSUER_CNPJ).unwrap(),
-            chain_checked: false,
-            legacy_sha1_chain: false,
+            chain: ChainTrust::Unchecked,
         }
     );
     assert!(
@@ -2487,19 +2484,20 @@ fn the_same_sha1_chain_after_the_cutoff_is_untrusted() {
         ),
         invalid(SignatureProblem::UntrustedChain)
     );
-    // A root valid until 2025: the hard cap 2021-12-31T23:59:59-03:00 decides.
-    let late_root = legacy_tree("2025-01-01T00:00:00Z", SHA1_WITH_RSA, &keys().ca, false);
-    let anchors = legacy_anchors(&late_root, true);
+    // A root expiring exactly at the hard cap: a note an hour before is legacy-valid, one a
+    // second after the cap is not.
+    let at_cap = legacy_tree("2022-01-01T02:59:59Z", SHA1_WITH_RSA, &keys().ca, false);
+    let anchors = legacy_anchors(&at_cap, true);
     assert_eq!(
         verdict(
-            &legacy_note(&late_root, "2112", "2021-12-31T23:00:00-03:00"),
+            &legacy_note(&at_cap, "2112", "2021-12-31T23:00:00-03:00"),
             &anchors
         ),
         valid_legacy_for(ISSUER_CNPJ)
     );
     assert_eq!(
         verdict(
-            &legacy_note(&late_root, "2201", "2022-01-01T00:00:00-03:00"),
+            &legacy_note(&at_cap, "2201", "2022-01-01T00:00:00-03:00"),
             &anchors
         ),
         invalid(SignatureProblem::UntrustedChain)
@@ -2580,4 +2578,127 @@ fn a_legacy_pin_that_names_no_root_refuses_to_build() {
             .allows_legacy_sha1_chain()
     );
     assert!(legacy_anchors(&tree, true).allows_legacy_sha1_chain());
+}
+
+// ---------------------------------------------------------------------------------------------
+// The signed digest handed to finance (ADR 0016 Amendment 5, M8)
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn read_verified_returns_the_signed_digest_of_the_located_infnfe() {
+    let key = the_key();
+    let signed = sign(&processed_unsigned(&info(&key)));
+    let xml = with_protocol(&signed, &key);
+    let (data, verdict) = read_verified(xml.as_bytes(), &anchors()).unwrap();
+
+    assert!(verdict.is_valid());
+    // Equal to the digest of the canonical infNFe that the signer computed.
+    assert_eq!(data.signed_digest.as_deref(), Some(signed.digest.as_str()));
+    assert_eq!(
+        read(xml.as_bytes()).unwrap().signed_digest,
+        data.signed_digest
+    );
+
+    // Spacing inside DigestValue does not change it.
+    let spaced = once(
+        &xml,
+        &format!("<DigestValue>{}</DigestValue>", signed.digest),
+        &format!("<DigestValue>\n  {} \n</DigestValue>", signed.digest),
+    );
+    let (spaced_data, _) = read_verified(spaced.as_bytes(), &anchors()).unwrap();
+    assert_eq!(spaced_data.signed_digest, data.signed_digest);
+
+    // Another note's digest differs.
+    let other_key = nfe_key(ISSUER_CNPJ, 4321);
+    let other = with_protocol(&sign(&processed_unsigned(&info(&other_key))), &other_key);
+    let (other_data, _) = read_verified(other.as_bytes(), &anchors()).unwrap();
+    assert_ne!(other_data.signed_digest, data.signed_digest);
+
+    // A tampered note still reports the digest it claims, with the DigestMismatch verdict.
+    let tampered = once(&xml, "<vNF>21960.5</vNF>", "<vNF>21960.6</vNF>");
+    let (tampered_data, tampered_verdict) = read_verified(tampered.as_bytes(), &anchors()).unwrap();
+    assert_eq!(tampered_verdict, invalid(SignatureProblem::DigestMismatch));
+    assert_eq!(tampered_data.signed_digest, data.signed_digest);
+}
+
+#[test]
+fn there_is_no_signed_digest_without_a_well_placed_signature_or_with_bad_base64() {
+    let key = the_key();
+    let unsigned = processed_unsigned(&info(&key))
+        .replace(SIGNATURE_SLOT, "")
+        .replace(PROTOCOL_SLOT, "");
+    let xml = signed_processed();
+    let parsed = Xml::parse(&xml).unwrap();
+    let signature = &xml[find(&parsed, "Signature").range()];
+    let doubled = once(&xml, "</NFe>", &format!("{signature}</NFe>"));
+    let not_base64 = once(&xml, "<DigestValue>", "<DigestValue>*");
+
+    for (case, note) in [
+        ("unsigned", unsigned),
+        ("two signatures", doubled),
+        ("not base64", not_base64),
+    ] {
+        let (data, verdict) = read_verified(note.as_bytes(), &anchors()).unwrap();
+        assert_eq!(data.signed_digest, None, "{case}");
+        assert!(!verdict.is_valid(), "{case}");
+    }
+}
+
+#[test]
+fn only_a_sha1_era_root_expiring_by_the_hard_cap_can_be_pinned() {
+    // A test root valid past the hard cap, and a SHA-256 root: both refused (review SEC-L5).
+    let late = legacy_tree("2025-01-01T00:00:00Z", SHA1_WITH_RSA, &keys().ca, false);
+    let late_anchors = TrustAnchors::from_der(
+        &[&der(&pki().root), &der(&late.root)],
+        &[&der(&pki().ca), &der(&late.ca)],
+    )
+    .unwrap();
+    assert_eq!(
+        late_anchors
+            .with_legacy_sha1_root(&sha256_hex(&der(&late.root)), true)
+            .unwrap_err(),
+        "the legacy SHA-1 root expires after the hard cap"
+    );
+    let strict = TrustAnchors::from_der(&[&der(&pki().root)], &[&der(&pki().ca)]).unwrap();
+    assert_eq!(
+        strict
+            .with_legacy_sha1_root(&sha256_hex(&der(&pki().root)), true)
+            .unwrap_err(),
+        "the legacy SHA-1 root is not signed with sha1WithRSA"
+    );
+}
+
+#[test]
+fn pinning_the_real_raiz_v2_or_v5_fails_and_raiz_v1_succeeds() {
+    const RAIZ_V2_SHA256: &str = "FB47D92A9909FD4FA9BEC02737543E1F3514CED747407A8D9CFA397B0915067C";
+    const RAIZ_V5_SHA256: &str = "CAA53FC6091C6951887C976E378F6EF89AA6377C55D97B6475422B71ED7E9B17";
+    let signature = bundle_dir().join("../icp-brasil-signature");
+    let roots: Vec<String> = pem_files(&bundle_dir())
+        .into_iter()
+        .chain(pem_files(&signature.join("roots")))
+        .collect();
+    let intermediates = pem_files(&bundle_dir().join("acs"));
+    let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
+    let intermediates: Vec<&str> = intermediates.iter().map(String::as_str).collect();
+    let anchors = TrustAnchors::from_pem(&roots, &intermediates).unwrap();
+
+    // v2 is sha512WithRSA (expired 2023); v5 is sha512WithRSA (valid until 2029).
+    assert!(
+        anchors
+            .clone()
+            .with_legacy_sha1_root(RAIZ_V2_SHA256, true)
+            .is_err()
+    );
+    assert!(
+        anchors
+            .clone()
+            .with_legacy_sha1_root(RAIZ_V5_SHA256, true)
+            .is_err()
+    );
+    assert!(
+        anchors
+            .with_legacy_sha1_root(RAIZ_V1_SHA256, true)
+            .unwrap()
+            .allows_legacy_sha1_chain()
+    );
 }

@@ -206,6 +206,17 @@ fn signed_digest<'a>(signature: SignatureSlot<'a, '_>) -> Option<&'a str> {
     text(reference, "DigestValue").ok()?
 }
 
+fn canonical_base64(value: &str) -> Option<String> {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+    let compact: String = value
+        .chars()
+        .filter(|character| !matches!(character, ' ' | '\t' | '\r' | '\n'))
+        .collect();
+    let bytes = STANDARD.decode(compact.as_bytes()).ok()?;
+    (!bytes.is_empty()).then(|| STANDARD.encode(bytes))
+}
+
 fn protocol(located: &Located<'_, '_>, key: &AccessKey) -> Result<Option<Protocol>, DomainError> {
     let Some(envelope) = located.protocol else {
         return Ok(None);
@@ -299,6 +310,10 @@ fn extract(located: &Located<'_, '_>) -> Result<NfeData, DomainError> {
         },
         protocol: match located.kind {
             NfeKind::Nfe => protocol(located, &access_key)?,
+            NfeKind::Cte => None,
+        },
+        signed_digest: match located.kind {
+            NfeKind::Nfe => signed_digest(located.signature).and_then(canonical_base64),
             NfeKind::Cte => None,
         },
         access_key,
