@@ -2581,48 +2581,81 @@ fn a_legacy_pin_that_names_no_root_refuses_to_build() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The signed digest handed to finance (ADR 0016 Amendment 5, M8)
+// The computed content digest handed to finance (ADR 0016 Amendment 5, M8; review SEC-M2)
 // ---------------------------------------------------------------------------------------------
 
+/// What finance does: "same content" only when both digests are `Some` and equal.
+fn same_content(left: Option<&str>, right: Option<&str>) -> bool {
+    matches!((left, right), (Some(left), Some(right)) if left == right)
+}
+
 #[test]
-fn read_verified_returns_the_signed_digest_of_the_located_infnfe() {
+fn read_verified_computes_the_content_digest_only_when_the_digest_matched() {
     let key = the_key();
     let signed = sign(&processed_unsigned(&info(&key)));
     let xml = with_protocol(&signed, &key);
     let (data, verdict) = read_verified(xml.as_bytes(), &anchors()).unwrap();
 
     assert!(verdict.is_valid());
-    // Equal to the digest of the canonical infNFe that the signer computed.
-    assert_eq!(data.signed_digest.as_deref(), Some(signed.digest.as_str()));
+    assert_eq!(data.content_digest.as_deref(), Some(signed.digest.as_str()));
     assert_eq!(
-        read(xml.as_bytes()).unwrap().signed_digest,
-        data.signed_digest
+        read(xml.as_bytes()).unwrap().content_digest,
+        None,
+        "read never computes it"
     );
 
-    // Spacing inside DigestValue does not change it.
+    // Spacing inside DigestValue does not change the computed digest.
     let spaced = once(
         &xml,
         &format!("<DigestValue>{}</DigestValue>", signed.digest),
         &format!("<DigestValue>\n  {} \n</DigestValue>", signed.digest),
     );
     let (spaced_data, _) = read_verified(spaced.as_bytes(), &anchors()).unwrap();
-    assert_eq!(spaced_data.signed_digest, data.signed_digest);
+    assert_eq!(spaced_data.content_digest, data.content_digest);
 
-    // Another note's digest differs.
+    // Another note's content differs.
     let other_key = nfe_key(ISSUER_CNPJ, 4321);
     let other = with_protocol(&sign(&processed_unsigned(&info(&other_key))), &other_key);
     let (other_data, _) = read_verified(other.as_bytes(), &anchors()).unwrap();
-    assert_ne!(other_data.signed_digest, data.signed_digest);
+    assert!(!same_content(
+        other_data.content_digest.as_deref(),
+        data.content_digest.as_deref()
+    ));
 
-    // A tampered note still reports the digest it claims, with the DigestMismatch verdict.
-    let tampered = once(&xml, "<vNF>21960.5</vNF>", "<vNF>21960.6</vNF>");
-    let (tampered_data, tampered_verdict) = read_verified(tampered.as_bytes(), &anchors()).unwrap();
-    assert_eq!(tampered_verdict, invalid(SignatureProblem::DigestMismatch));
-    assert_eq!(tampered_data.signed_digest, data.signed_digest);
+    // A problem after the digest step keeps it: the content is known, the signer is not.
+    let untrusted = TrustAnchors::from_der(&[&der(&pki().root)], &[&der(&pki().root)]).unwrap();
+    let (late_data, late_verdict) = read_verified(xml.as_bytes(), &untrusted).unwrap();
+    assert_eq!(late_verdict, invalid(SignatureProblem::UntrustedChain));
+    assert_eq!(late_data.content_digest, data.content_digest);
+    assert!(!late_verdict.is_valid(), "an upgrade also needs is_valid()");
 }
 
 #[test]
-fn there_is_no_signed_digest_without_a_well_placed_signature_or_with_bad_base64() {
+fn a_tampered_infnfe_carrying_a_genuine_digest_value_never_matches_the_genuine_note() {
+    let key = the_key();
+    let signed = sign(&processed_unsigned(&info(&key)));
+    let genuine = with_protocol(&signed, &key);
+    let (genuine_data, _) = read_verified(genuine.as_bytes(), &anchors()).unwrap();
+
+    // Same Signature (so the same DigestValue), different infNFe content.
+    let tampered = once(&genuine, "<vNF>21960.5</vNF>", "<vNF>99960.5</vNF>");
+    assert!(tampered.contains(&format!("<DigestValue>{}</DigestValue>", signed.digest)));
+    let (tampered_data, verdict) = read_verified(tampered.as_bytes(), &anchors()).unwrap();
+
+    assert_eq!(verdict, invalid(SignatureProblem::DigestMismatch));
+    assert_eq!(tampered_data.content_digest, None);
+    assert!(!same_content(
+        tampered_data.content_digest.as_deref(),
+        genuine_data.content_digest.as_deref()
+    ));
+    assert!(!same_content(
+        tampered_data.content_digest.as_deref(),
+        tampered_data.content_digest.as_deref()
+    ));
+}
+
+#[test]
+fn there_is_no_content_digest_before_the_digest_step() {
     let key = the_key();
     let unsigned = processed_unsigned(&info(&key))
         .replace(SIGNATURE_SLOT, "")
@@ -2630,16 +2663,26 @@ fn there_is_no_signed_digest_without_a_well_placed_signature_or_with_bad_base64(
     let xml = signed_processed();
     let parsed = Xml::parse(&xml).unwrap();
     let signature = &xml[find(&parsed, "Signature").range()];
-    let doubled = once(&xml, "</NFe>", &format!("{signature}</NFe>"));
-    let not_base64 = once(&xml, "<DigestValue>", "<DigestValue>*");
-
+    let reference_uri = format!("URI=\"#NFe{key}\"");
     for (case, note) in [
         ("unsigned", unsigned),
-        ("two signatures", doubled),
-        ("not base64", not_base64),
+        (
+            "two signatures",
+            once(&xml, "</NFe>", &format!("{signature}</NFe>")),
+        ),
+        ("not base64", once(&xml, "<DigestValue>", "<DigestValue>*")),
+        (
+            "unsupported algorithm",
+            xml.replacen(SHA1, "http://www.w3.org/2001/04/xmldsig-more#md5", 1),
+        ),
+        ("reference mismatch", once(&xml, &reference_uri, "URI=\"\"")),
+        (
+            "key month",
+            xml.replacen("2026-10-01T22:30:00-03:00", "2026-11-01T22:30:00-03:00", 1),
+        ),
     ] {
         let (data, verdict) = read_verified(note.as_bytes(), &anchors()).unwrap();
-        assert_eq!(data.signed_digest, None, "{case}");
+        assert_eq!(data.content_digest, None, "{case}");
         assert!(!verdict.is_valid(), "{case}");
     }
 }
