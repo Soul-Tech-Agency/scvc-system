@@ -77,7 +77,7 @@ describe("InputPurchasesPage", () => {
     server.use(
       http.post("/movements/{id}/reverse", ({ params, response }) => {
         reversed.push(String(params.id));
-        return response(200).json({ data: entry });
+        return response(200).json({ negative_balances: [], data: entry });
       }),
     );
     renderPage(<InputPurchasesPage />);

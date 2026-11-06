@@ -107,7 +107,7 @@ Sales and withdrawals are never created through the API: they follow the stock. 
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `insufficient_stock` | 422 | O produtor não tem essa quantidade desse grão e dessa safra no armazém. | purchase `register` above the producer's balance (`StockDirectory`) |
+| `negative_balance_unconfirmed` | 422 | O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo. | purchase `register` above the producer's balance (`StockDirectory`) without `confirm_negative_balance: true` in the body; with it the purchase registers, the producer's balance may go negative (ADR 0013), and the answer's `negative_balances` (`product_id`, `owner_id`, `harvest_id`, `quantity` < 0 in grams, `null` in the answer unless the caller has `stock_balance:read`; empty when none) and the audit carry the expected balance |
 | `installments_total_mismatch` | 422 | O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos). / O total das parcelas deve ser igual ao total dos itens. | purchase `register` or `update`, or input purchase `register`, whose installments don't add up (a purchase's, to its net value) |
 | `purchase_not_pending` | 422 | Esta compra já tem preço ou foi cancelada. | purchase `update` of a purchase not `Pending` |
 | `sale_not_pending` | 422 | Esta venda já tem preço ou foi cancelada. | sale `update` or `cancel` of a sale not `Pending` |

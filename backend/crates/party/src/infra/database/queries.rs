@@ -10,7 +10,9 @@ use super::payment_account_repository::AccountRow;
 use super::{corrupt, stored_email};
 use crate::application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
 use crate::application::queries::member::{MemberContact, MembershipSummary};
-use crate::application::queries::partner::{EmployeePartner, PartnerDetails, PartnerSummary};
+use crate::application::queries::partner::{
+    EmployeePartner, PartnerDetails, PartnerDocument, PartnerSummary,
+};
 use crate::application::queries::payment_account::PaymentAccountSummary;
 use crate::application::queries::user::{UserContact, UserSummary};
 use crate::enterprise::value_objects::contact::Contact;
@@ -124,6 +126,32 @@ pub async fn find_primary_payment_accounts(
             })
         })
         .collect()
+}
+
+pub async fn find_partner_documents(
+    pool: &PgPool,
+    company_id: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<PartnerDocument>, RepositoryError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT id, name, document FROM party.partners
+         WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, document)| PartnerDocument {
+            id,
+            name,
+            document: Document::new(&document).ok(),
+        })
+        .collect())
 }
 
 pub async fn find_partner_details(

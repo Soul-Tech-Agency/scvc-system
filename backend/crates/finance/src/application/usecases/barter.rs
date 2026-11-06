@@ -482,6 +482,7 @@ mod tests {
             quality_items: None,
             brokerage: None,
             barter_purchase_ids: Some(ids),
+            additional_buyer_ids: None,
         }
     }
 
@@ -634,6 +635,7 @@ mod tests {
                 UpdateContractRequest {
                     quantity: Some(sacks(999)),
                     barter_purchase_ids: None,
+                    additional_buyer_ids: None,
                     ..barter(contract.id(), Vec::new())
                 },
             )
@@ -833,6 +835,7 @@ mod tests {
             quality_items: None,
             brokerage: None,
             barter_purchase_ids: Some(ids),
+            additional_buyer_ids: None,
         }
     }
 

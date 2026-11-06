@@ -72,6 +72,7 @@ const HARVEST_CLOSING_OWNERS: &str = "financeiro/saldos_dos_fechamentos.csv";
 const HARVEST_CLOSING_TICKETS: &str = "financeiro/tickets_das_sobras.csv";
 const BARTER_PURCHASES: &str = "financeiro/trocas.csv";
 const OFFSETS: &str = "financeiro/compensacoes.csv";
+const CONTRACT_BUYERS: &str = "financeiro/compradores_dos_contratos.csv";
 
 const PAGE_ROWS: i64 = 1_000;
 const TABLES_PAGE: u32 = 1;
@@ -127,6 +128,7 @@ async fn tables(
         harvest_closing_tickets(&mut tx, company_id).await?,
         barter_purchases(&mut tx, company_id).await?,
         offsets(&mut tx, company_id).await?,
+        contract_buyers(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let mut files = files;
@@ -2169,6 +2171,41 @@ async fn barter_purchases(
     )
     .await?;
     csv.finish(BARTER_PURCHASES).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct ContractBuyerRow {
+    contract_id: Uuid,
+    partner_id: Uuid,
+    added_at: DateTime<Utc>,
+}
+
+async fn contract_buyers(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new(["Id do contrato", "Id do comprador", "Adicionado em"]);
+    each_row(
+        conn,
+        "SELECT contract_id, partner_id, added_at
+         FROM finance.contract_buyers
+         WHERE company_id = $1 AND (contract_id, partner_id) > ($2, $3)
+         ORDER BY contract_id, partner_id
+         LIMIT $4",
+        company_id,
+        (Uuid::nil(), Uuid::nil()),
+        |row: &ContractBuyerRow| (row.contract_id, row.partner_id),
+        |row: ContractBuyerRow| {
+            csv.row([
+                CsvField::uuid(row.contract_id),
+                CsvField::uuid(row.partner_id),
+                CsvField::date_time(row.added_at),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(CONTRACT_BUYERS).map_err(corrupt)
 }
 
 #[derive(FromRow)]

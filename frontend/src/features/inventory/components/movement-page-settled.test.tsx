@@ -152,7 +152,7 @@ describe("MovementPage estorno, the warning about a baixa", () => {
     const finance = serve();
     server.use(
       http.post("/movements/{id}/reverse", ({ response }) =>
-        response(200).json({ data: { ...purchase, reversed_by_id: "m9" } }),
+        response(200).json({ negative_balances: [], data: { ...purchase, reversed_by_id: "m9" } }),
       ),
     );
     renderPage(<MovementPage id="m1" />, {
@@ -190,7 +190,7 @@ describe("MovementPage estorno, the warning about a baixa", () => {
         response(500).json(errorBody("internal", "Erro inesperado.")),
       ),
       http.post("/movements/{id}/reverse", ({ response }) =>
-        response(200).json({ data: { ...purchase, reversed_by_id: "m9" } }),
+        response(200).json({ negative_balances: [], data: { ...purchase, reversed_by_id: "m9" } }),
       ),
     );
     renderPage(<MovementPage id="m1" />);

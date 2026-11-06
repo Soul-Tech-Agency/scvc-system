@@ -119,7 +119,7 @@ describe("PartnerNewPage, the document and the phone", { timeout: 20_000 }, () =
     await userEvent.click(registerButton());
 
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({ document: "12ABC34501DE35", phone: "+551433332222" });
+    expect(bodies[0]).toMatchObject({ document: "12ABC34501DE35", phones: [{ phone: "+551433332222", label: null, is_main: true }] });
   });
 
   it("masks a landline with ten digits", async () => {
@@ -483,7 +483,7 @@ describe("PartnerNewPage, saving another and failing", { timeout: 20_000 }, () =
 describe("PartnerEditPage, changes", { timeout: 20_000 }, () => {
   beforeEach(() => resetNavigation());
 
-  it("sends only the phone when it changed to a landline", async () => {
+  it("sends only the phones when the number changed to a landline", async () => {
     const bodies = servePatch();
     renderEdit();
 
@@ -491,7 +491,7 @@ describe("PartnerEditPage, changes", { timeout: 20_000 }, () => {
     await userEvent.type(field("Telefone"), "1433332222");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
-    await waitFor(() => expect(bodies).toEqual([{ phone: "+551433332222" }]));
+    await waitFor(() => expect(bodies).toEqual([{ phones: [{ phone: "+551433332222", label: null, is_main: true }] }]));
   });
 
   it("sends the changed document and the types when they change", async () => {

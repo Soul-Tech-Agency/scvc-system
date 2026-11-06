@@ -16,6 +16,9 @@ use uuid::Uuid;
 use super::NO_STORE;
 use crate::application::repositories::traits::assistant_repository::RETRY_CONFLICT;
 use crate::application::usecases::assistant::AssistantPolicy;
+use crate::application::usecases::assistant::approval::{
+    DecideConfirmationUseCase, GetConfirmationUseCase,
+};
 use crate::application::usecases::assistant::decide::{
     DecideAuthorizationRequest, DecideAuthorizationUseCase, Decision,
 };
@@ -57,6 +60,8 @@ pub struct AssistantUseCases {
     pub remove_connection: RemoveConnectionUseCase,
     pub remove_company: RemoveCompanyUseCase,
     pub issue_confirmation: IssueConfirmationUseCase,
+    pub get_confirmation: GetConfirmationUseCase,
+    pub decide_confirmation: DecideConfirmationUseCase,
 }
 
 type AssistantState = State<Arc<AssistantUseCases>>;

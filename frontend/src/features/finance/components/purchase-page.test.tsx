@@ -254,7 +254,7 @@ describe("PurchasePage", () => {
       http.post("/movements/{id}/reverse", ({ params, response }) => {
         reversed.push(String(params.id));
         current = aPurchase({ ...fixation, status: "canceled" });
-        return response(200).json({ data: aMovement({ kind: "reversal" }) });
+        return response(200).json({ negative_balances: [], data: aMovement({ kind: "reversal" }) });
       }),
     );
     renderPage(<PurchasePage id={PURCHASE_ID} />);

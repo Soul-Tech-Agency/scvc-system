@@ -8,6 +8,7 @@ mod notes_in_processing;
 mod salary_launch;
 mod scheduled_company_purges;
 mod ticket_alerts;
+mod ticket_reposts;
 mod ticket_stock;
 mod unconfirmed_users;
 
@@ -93,6 +94,7 @@ pub fn all(gateways: &Gateways, awaiting_alert_mode: weighing::AwaitingAlertMode
         unconfirmed_users::job(),
         auth_clean_up::job(),
         ticket_stock::job(),
+        ticket_reposts::job(),
         match awaiting_alert_mode {
             weighing::AwaitingAlertMode::Hourly => ticket_alerts::job(),
             weighing::AwaitingAlertMode::Immediate => awaiting_alerts::job(),
@@ -261,6 +263,7 @@ mod tests {
                 ("unconfirmed_users", DAY),
                 ("auth_clean_up", DAY),
                 ("ticket_stock", MINUTE),
+                ("ticket_reposts", MINUTE),
                 ("ticket_alerts", HOUR),
                 ("certificate_expiry", DAY),
                 ("scheduled_company_purges", MINUTE),
@@ -285,12 +288,15 @@ mod tests {
     }
 
     #[test]
-    fn the_audit_partitions_run_at_startup_and_the_others_one_minute_after_except_the_certificates()
-    {
+    fn the_audit_partitions_run_at_startup_the_rollout_reposts_after_five_minutes_and_the_others_after_one()
+     {
         for job in all(&gateways(), HOURLY) {
             match job.name {
                 "audit_partitions" => assert_eq!(job.first_run_after, Duration::ZERO),
                 "certificate_expiry" | "salary_launch" => assert!(job.first_run_after <= DAY),
+                "ticket_reposts" => {
+                    assert_eq!(job.first_run_after, Duration::from_secs(5 * 60))
+                }
                 name => assert_eq!(job.first_run_after, Duration::from_secs(60), "{name}"),
             }
         }

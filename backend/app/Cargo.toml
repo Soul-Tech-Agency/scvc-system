@@ -52,5 +52,8 @@ utoipa.workspace = true
 utoipa-scalar.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+fiscal = { workspace = true, features = ["testing"] }
+
 [lints]
 workspace = true

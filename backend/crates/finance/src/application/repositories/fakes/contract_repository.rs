@@ -297,6 +297,23 @@ impl ContractRepository for FakeFinance {
             .any(|fixation| fixation.company_id() == company_id && fixation.contract_id() == id))
     }
 
+    async fn sale_buyers(&self, company_id: Uuid, id: Uuid) -> Result<Vec<Uuid>, RepositoryError> {
+        let mut buyers: Vec<Uuid> = self
+            .state()
+            .sales
+            .iter()
+            .filter(|sale| {
+                sale.company_id() == company_id
+                    && sale.contract_id() == Some(id)
+                    && sale.status() != CommercialStatus::Canceled
+            })
+            .filter_map(|sale| sale.buyer_id())
+            .collect();
+        buyers.sort();
+        buyers.dedup();
+        Ok(buyers)
+    }
+
     async fn highest_sequence(
         &self,
         company_id: Uuid,
@@ -332,9 +349,7 @@ impl ContractRepository for FakeFinance {
 
 fn passes(state: &State, contract: &Contract, filter: &ContractFilter) -> bool {
     filter.kind.is_none_or(|kind| contract.kind() == kind)
-        && filter
-            .partner_id
-            .is_none_or(|id| contract.partner_id() == id)
+        && filter.partner_id.is_none_or(|id| contract.is_buyer(id))
         && filter
             .product_id
             .is_none_or(|id| contract.product_id() == id)

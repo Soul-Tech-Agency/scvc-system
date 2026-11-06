@@ -54,7 +54,12 @@ impl UpdatePartnerUseCase {
         if let Some(name) = &request.name {
             partner.rename(name)?;
         }
-        match phones(request.phone.as_deref(), request.phones.as_deref())? {
+        let stored = partner.phones().clone();
+        match phones(
+            request.phone.as_deref(),
+            request.phones.as_deref(),
+            Some(&stored),
+        )? {
             Some(phones) => partner.change_phones(phones),
             None => {
                 if let Some(phone) = &request.phone {
@@ -455,6 +460,107 @@ mod tests {
         let fewer = update(&repository, &company, moved).await.unwrap();
         assert_eq!(numbers(&fewer), ["+551432222222"]);
         assert_eq!(repository.stored(existing.id()), Some(fewer));
+    }
+
+    fn labeled(phone: &str, label: Option<Option<&str>>, is_main: bool) -> PartnerPhoneInput {
+        PartnerPhoneInput {
+            phone: phone.to_string(),
+            label: label.map(|label| label.map(str::to_string)),
+            is_main,
+        }
+    }
+
+    fn labels(partner: &Partner) -> Vec<(&str, Option<&str>)> {
+        partner
+            .phones()
+            .as_slice()
+            .iter()
+            .map(|phone| {
+                (
+                    phone.phone().as_str(),
+                    phone.label().map(|label| label.as_str()),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn an_omitted_label_keeps_the_stored_label_of_the_same_number() {
+        let (company, existing, repository) = setup();
+        let mut first = empty(existing.id());
+        first.phones = Some(vec![
+            labeled("(14) 98888-7777", Some(Some("Celular")), true),
+            labeled("(14) 3222-1111", Some(Some("Fazenda")), false),
+            labeled("(14) 3222-2222", Some(Some("Casa")), false),
+            labeled("(14) 3222-3333", Some(Some("Galpão")), false),
+        ]);
+        update(&repository, &company, first).await.unwrap();
+
+        let mut second = empty(existing.id());
+        second.phones = Some(vec![
+            labeled("+55 14 98888 7777", None, true),
+            labeled("14 3222-1111", Some(None), false),
+            labeled("(14) 3222-2222", Some(Some("  ")), false),
+            labeled("(14) 3222-4444", None, false),
+            labeled("(14) 3222-5555", Some(Some("Novo")), false),
+        ]);
+        let changed = update(&repository, &company, second).await.unwrap();
+
+        assert_eq!(
+            labels(&changed),
+            [
+                ("+5514988887777", Some("Celular")),
+                ("+551432221111", None),
+                ("+551432222222", None),
+                ("+551432224444", None),
+                ("+551432225555", Some("Novo")),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_changed_number_loses_the_old_label_and_another_partner_is_untouched() {
+        let company = company_owned_by(Uuid::now_v7());
+        let mut joao = partner(company.id(), "João", "52998224725");
+        let mut maria = partner(company.id(), "Maria", "11144477735");
+        for stored in [&mut joao, &mut maria] {
+            stored.change_phones(
+                super::super::phone_list(
+                    &[labeled("(14) 98888-7777", Some(Some("Celular")), true)],
+                    None,
+                )
+                .unwrap(),
+            );
+        }
+        let repository = Arc::new(FakePartnerRepository::with(vec![
+            joao.clone(),
+            maria.clone(),
+        ]));
+
+        let mut request = empty(joao.id());
+        request.phones = Some(vec![labeled("(14) 98888-7778", None, true)]);
+        let changed = update(&repository, &company, request).await.unwrap();
+
+        assert_eq!(labels(&changed), [("+5514988887778", None)]);
+        assert_eq!(repository.stored(maria.id()), Some(maria));
+    }
+
+    #[tokio::test]
+    async fn omitted_labels_that_change_nothing_write_nothing() {
+        let (company, existing, repository) = setup();
+        let mut first = empty(existing.id());
+        first.phones = Some(vec![labeled(
+            "(14) 98888-7777",
+            Some(Some("Celular")),
+            true,
+        )]);
+        update(&repository, &company, first).await.unwrap();
+
+        let mut again = empty(existing.id());
+        again.phones = Some(vec![labeled("(14) 98888-7777", None, true)]);
+        update(&repository, &company, again).await.unwrap();
+
+        assert_eq!(repository.actions().len(), 1);
     }
 
     #[tokio::test]

@@ -19,6 +19,9 @@ const GRANT_MESSAGE: &str =
     "O assistente não torna ninguém dono nem dá permissão para gerenciar membros.";
 const SALARY_MESSAGE: &str = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
 const BODY_MESSAGE: &str = "Esta operação não recebe corpo.";
+const PREVIEW_MESSAGE: &str = "Gere a prévia da nota antes de emitir.";
+const PRODUCTION_MESSAGE: &str =
+    "O ambiente de produção só pode ser ativado na tela Perfil fiscal, pelo próprio usuário.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -61,6 +64,8 @@ pub enum Refusal {
     GrantsOwnerOrMembers,
     BodyNotTaken,
     EmployeeSalary,
+    PreviewRequired,
+    SwitchesToProduction,
     NotAllowed,
     TooManyItems,
 }
@@ -75,6 +80,8 @@ impl IntoResponse for Refusal {
             Self::EnablesTheAssistant => forbidden(ENABLE_MESSAGE),
             Self::GrantsOwnerOrMembers => forbidden(GRANT_MESSAGE),
             Self::EmployeeSalary => forbidden(SALARY_MESSAGE),
+            Self::PreviewRequired => forbidden(PREVIEW_MESSAGE),
+            Self::SwitchesToProduction => forbidden(PRODUCTION_MESSAGE),
             Self::TooManyItems => error_response(
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_requests",
@@ -152,6 +159,14 @@ pub fn check_write(
         "staff_employee_register" | "staff_employee_update" if carries_salary(body) => {
             return Err(Refusal::EmployeeSalary);
         }
+        "fiscal_invoice_issue" | "fiscal_invoice_retry" if !previewed(body) => {
+            return Err(Refusal::PreviewRequired);
+        }
+        "fiscal_profile_set_environment"
+            if body.get("environment").and_then(Value::as_str) != Some("homologation") =>
+        {
+            return Err(Refusal::SwitchesToProduction);
+        }
         _ => {}
     }
     Ok(())
@@ -182,6 +197,17 @@ pub fn employee_of_salary_target(
         .and_then(|id| Uuid::parse_str(id).ok())
         .map(Some)
         .ok_or(Refusal::EmployeeSalary)
+}
+
+fn previewed(body: &Value) -> bool {
+    body.get("document_sha256")
+        .and_then(Value::as_str)
+        .is_some_and(|hash| {
+            hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
 }
 
 fn grants_owner(body: &Value) -> bool {
@@ -413,6 +439,59 @@ mod tests {
             assert_eq!(
                 write(update, &body),
                 Err(Refusal::EnablesTheAssistant),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_assistant_issues_or_retries_a_note_only_with_its_preview_s_hash() {
+        let hash = "0123456789abcdef".repeat(4);
+        for id in ["fiscal_invoice_issue", "fiscal_invoice_retry"] {
+            assert!(
+                write(
+                    id,
+                    &json!({ "sale_id": Uuid::now_v7(), "document_sha256": hash })
+                )
+                .is_ok(),
+                "{id}"
+            );
+            for body in [
+                Value::Null,
+                json!({}),
+                json!({ "sale_id": Uuid::now_v7() }),
+                json!({ "document_sha256": null }),
+                json!({ "document_sha256": 7 }),
+                json!({ "document_sha256": hash.to_uppercase() }),
+                json!({ "document_sha256": &hash[1..] }),
+                json!({ "document_sha256": format!("{hash}0") }),
+                json!({ "document_sha256": hash.replace('a', "g") }),
+            ] {
+                assert_eq!(
+                    write(id, &body),
+                    Err(Refusal::PreviewRequired),
+                    "{id} {body}"
+                );
+            }
+        }
+        assert!(write("fiscal_invoice_cancel", &json!({ "reason": "x" })).is_ok());
+    }
+
+    #[test]
+    fn the_assistant_never_switches_the_fiscal_environment_to_production() {
+        let id = "fiscal_profile_set_environment";
+        assert!(write(id, &json!({ "environment": "homologation" })).is_ok());
+        for body in [
+            json!({ "environment": "production" }),
+            json!({ "environment": "Homologation" }),
+            json!({ "environment": " homologation" }),
+            json!({ "environment": null }),
+            json!({}),
+            Value::Null,
+        ] {
+            assert_eq!(
+                write(id, &body),
+                Err(Refusal::SwitchesToProduction),
                 "{body}"
             );
         }

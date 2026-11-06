@@ -9,6 +9,7 @@ import { BareShell } from "@/components/shared/bare-shell";
 import { CertificateExpiryBanner } from "@/components/shared/certificate-expiry-banner";
 import { COMPANIES_ERROR, CompanyPickerDialog } from "@/components/shared/company-picker-dialog";
 import { CompanySwitcher } from "@/components/shared/company-switcher";
+import { DefaultHarvestMenu } from "@/components/shared/default-harvest-menu";
 import { ErrorAlert, ErrorState } from "@/components/shared/error-state";
 import { LoadingState } from "@/components/shared/loading-state";
 import {
@@ -93,11 +94,13 @@ export function ShellLoading() {
 function ActiveFrame({
   active,
   companies,
+  userId,
   userMenu,
   children,
 }: {
   active: Company;
   companies: readonly Company[];
+  userId: string;
   userMenu: ReactNode;
   children: ReactNode;
 }) {
@@ -123,8 +126,8 @@ function ActiveFrame({
   );
 
   const value = useMemo<ActiveCompany>(
-    () => ({ company, membership: company.membership ?? NO_MEMBERSHIP }),
-    [company],
+    () => ({ company, membership: company.membership ?? NO_MEMBERSHIP, userId }),
+    [company, userId],
   );
   const isOwner = value.membership.role === "owner";
 
@@ -134,15 +137,18 @@ function ActiveFrame({
         kind={company.kind}
         membership={value.membership}
         companySwitcher={
-          <CompanySwitcher
-            companies={companies}
-            active={company}
-            showRemoved={showRemoved}
-            onChoose={(chosen) => {
-              switchCompany(chosen.id);
-              router.push(HOME_PATH);
-            }}
-          />
+          <div className="flex min-w-0 items-center gap-1">
+            <CompanySwitcher
+              companies={companies}
+              active={company}
+              showRemoved={showRemoved}
+              onChoose={(chosen) => {
+                switchCompany(chosen.id);
+                router.push(HOME_PATH);
+              }}
+            />
+            <DefaultHarvestMenu />
+          </div>
         }
         userMenu={userMenu}
         banner={
@@ -298,7 +304,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
 
   if (active) {
     return (
-      <ActiveFrame active={active} companies={list} userMenu={userMenu}>
+      <ActiveFrame active={active} companies={list} userId={me.data.id} userMenu={userMenu}>
         {children}
         {pickerDialog}
       </ActiveFrame>

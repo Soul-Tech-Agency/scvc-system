@@ -2093,7 +2093,7 @@ mod tests {
         let world = World::new().linked();
         let ticket = send(&world, event(&world, "e-1")).await.unwrap().data;
         world.store.update_ticket(ticket.id(), |ticket| {
-            ticket.record_posted(Uuid::now_v7());
+            ticket.record_posted(Uuid::now_v7(), None);
         });
         let mut other = event(&world, "e-2");
         other.gross_weight_kg = 33_100;

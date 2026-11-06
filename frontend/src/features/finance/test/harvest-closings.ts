@@ -54,7 +54,7 @@ export function aClosingProduct(overrides: Partial<ClosingProductData> = {}): Cl
     owners: null,
     house_total: null,
     third_party_total: null,
-    silo_total: null,
+    owing_total: null, silo_total: null,
     carried_surplus_quantity: 0,
     carried_surplus_value: 0,
     surplus_quantity: 21_399_000,
@@ -90,7 +90,7 @@ export function aPreview(overrides: Partial<HarvestClosingPreviewData> = {}): Ha
     harvest_ends_on: "2026-04-30",
     partial: false,
     total_result: 6_179_800,
-    totals: { bought: 240_000_000, sold: 240_000_000, silo_total: null, total_result: 6_179_800 },
+    totals: { bought: 240_000_000, sold: 240_000_000, owing_total: null, silo_total: null, total_result: 6_179_800 },
     products: [aPreviewProduct()],
     ...overrides,
   };
@@ -113,7 +113,7 @@ export function aClosing(overrides: Partial<HarvestClosingData> = {}): HarvestCl
     reopen_reason: null,
     partial: false,
     total_result: 6_179_800,
-    totals: { bought: 240_000_000, sold: 240_000_000, silo_total: null, total_result: 6_179_800 },
+    totals: { bought: 240_000_000, sold: 240_000_000, owing_total: null, silo_total: null, total_result: 6_179_800 },
     products: [aClosingProduct()],
     ...overrides,
   };

@@ -68,12 +68,32 @@ async fn refused(
 pub struct ConfirmationGate {
     pool: PgPool,
     operations: Arc<Operations>,
+    app_url: Arc<str>,
 }
 
 impl ConfirmationGate {
-    pub fn new(pool: PgPool, operations: Arc<Operations>) -> Self {
-        Self { pool, operations }
+    pub fn new(pool: PgPool, operations: Arc<Operations>, app_url: &str) -> Self {
+        Self {
+            pool,
+            operations,
+            app_url: app_url.into(),
+        }
     }
+}
+
+async fn needs_approval(
+    pool: &PgPool,
+    company_id: Uuid,
+    operation_id: &str,
+    parameters: &crate::assistant_operations::Parameters,
+) -> Result<bool, RepositoryError> {
+    if !fiscal::sends_to_sefaz(operation_id) {
+        return Ok(false);
+    }
+    let invoice_id = parameters.get("id").and_then(|id| Uuid::parse_str(id).ok());
+    let environment =
+        fiscal::assistant_write_environment(pool, company_id, operation_id, invoice_id).await?;
+    Ok(environment != Some(fiscal::NfeEnvironment::Homologation))
 }
 
 fn too_large() -> Response {
@@ -128,17 +148,20 @@ async fn salary_terms_refused(
     )
 }
 
+type Checked = Vec<(Arc<Operation>, Parameters)>;
+
 fn check_items(
     operations: &Operations,
     actor: &Actor,
     scope: Scope,
     connection_id: Uuid,
     body: &Value,
-) -> Result<(), Refusal> {
+) -> Result<Checked, Refusal> {
     let items = body["items"].as_array().ok_or(Refusal::Closed)?;
     if items.len() > auth::ASSISTANT_CONFIRMATION_MAX_ITEMS {
         return Err(Refusal::TooManyItems);
     }
+    let mut checked = Vec::with_capacity(items.len());
     for item in items {
         let (Some(method), Some(path)) = (item["method"].as_str(), item["path"].as_str()) else {
             return Err(Refusal::Closed);
@@ -148,8 +171,9 @@ fn check_items(
         let body = item.get("body").unwrap_or(&Value::Null);
         assistant_gate::check_write(scope, connection_id, &operation, &parameters, body)?;
         assistant_gate::check_member(actor, &operation)?;
+        checked.push((operation, parameters));
     }
-    Ok(())
+    Ok(checked)
 }
 
 async fn register(
@@ -166,25 +190,32 @@ async fn register(
     let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
         return Refusal::Closed.into_response();
     };
-    if let Err(refusal) = check_items(&gate.operations, actor, call.scope, connection_id, &body) {
-        return refusal.into_response();
-    }
-    for item in body["items"].as_array().into_iter().flatten() {
-        let (Some(method), Some(path)) = (item["method"].as_str(), item["path"].as_str()) else {
-            return Refusal::Closed.into_response();
-        };
-        let route = path.split_once('?').map_or(path, |(route, _)| route);
-        let Some((operation, parameters)) = gate.operations.of_path(method, route) else {
-            return Refusal::Closed.into_response();
-        };
-        match salary_terms_refused(&gate.pool, actor, &operation, &parameters).await {
+    let checked = match check_items(&gate.operations, actor, call.scope, connection_id, &body) {
+        Ok(checked) => checked,
+        Err(refusal) => return refusal.into_response(),
+    };
+    // Salary terms first (ADR 0015, ruling (a) on M-1): an item that writes a salaried
+    // employee is refused before any approval is considered, so ApprovalRequired never
+    // reaches a salary write. The execution path checks it again (`gate`).
+    for (operation, parameters) in &checked {
+        match salary_terms_refused(&gate.pool, actor, operation, parameters).await {
             Ok(false) => {}
             Ok(true) => return Refusal::EmployeeSalary.into_response(),
             Err(error) => return UseCaseError::Repository(error).into_response(),
         }
     }
-    next.run(Request::from_parts(parts, Body::from(bytes)))
-        .await
+    let mut approval = false;
+    for (operation, parameters) in &checked {
+        match needs_approval(&gate.pool, actor.company_id(), &operation.id, parameters).await {
+            Ok(needed) => approval |= needed,
+            Err(error) => return UseCaseError::Repository(error).into_response(),
+        }
+    }
+    let mut request = Request::from_parts(parts, Body::from(bytes));
+    if approval {
+        request.extensions_mut().insert(auth::ApprovalRequired);
+    }
+    next.run(request).await
 }
 
 pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: Next) -> Response {
@@ -246,13 +277,32 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
         .uri
         .path_and_query()
         .map_or(parts.uri.path(), |path| path.as_str());
-    let claimed =
-        auth::claim_confirmed_item(pool, &actor, header, parts.method.as_str(), path, &bytes).await;
+    let claimed = auth::claim_confirmed_item(
+        pool,
+        &gate.app_url,
+        &actor,
+        header,
+        parts.method.as_str(),
+        path,
+        &bytes,
+    )
+    .await;
     let run = match claimed {
         Err(error) => return error.into_response(),
         Ok(auth::ConfirmedItem::Replay { status, response }) => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
             return (status, Json(response)).into_response();
+        }
+        Ok(auth::ConfirmedItem::AwaitingApproval { message, url }) => {
+            return (
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({ "error": {
+                    "code": "confirmation_awaiting_approval",
+                    "message": message,
+                    "url": url,
+                } })),
+            )
+                .into_response();
         }
         Ok(auth::ConfirmedItem::Run(run)) => run,
     };

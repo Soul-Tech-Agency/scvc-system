@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { FreshPage } from "@/components/shared/fresh-page";
 import { TaxRuleCreatePage } from "@/features/fiscal/components/tax-rule-form";
 
 export const metadata: Metadata = { title: "Nova regra fiscal" };
@@ -11,10 +12,12 @@ function single(value: string | string[] | undefined): string | null {
 export default async function TaxRuleCreateRoute({ searchParams }: PageProps<"/fiscal/regras/nova">) {
   const query = await searchParams;
   return (
-    <TaxRuleCreatePage
-      operation={single(query.operacao)}
-      profile={single(query.perfil)}
-      destination={single(query.destino)}
-    />
+    <FreshPage>
+      <TaxRuleCreatePage
+        operation={single(query.operacao)}
+        profile={single(query.perfil)}
+        destination={single(query.destino)}
+      />
+    </FreshPage>
   );
 }

@@ -5,7 +5,7 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::figures::{BrokerageOwed, ContractFigures, ContractView};
-use super::{contract_json, ensure_number_free, label_ids};
+use super::{contract_json, detail_label_ids, ensure_number_free};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::{barter_views, check_barter};
 use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
@@ -16,7 +16,7 @@ use crate::application::usecases::quality_standard::{
     QualityItemInput, items_json, personal_paths, quality_items,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, find_product, invalid, load_labels, require_partner, rule,
+    Labels, Ports, Repositories, find_product, invalid, load_labels, require_partners, rule,
 };
 use crate::enterprise::entities::contract::{Contract, ContractTerms};
 use crate::enterprise::entities::quality_standard::{
@@ -48,6 +48,7 @@ pub struct RegisterContractRequest {
     pub quality_items: Option<Vec<QualityItemInput>>,
     pub brokerage: Option<BrokerageInput>,
     pub barter_purchase_ids: Option<Vec<Uuid>>,
+    pub additional_buyer_ids: Option<Vec<Uuid>>,
 }
 
 pub struct RegisterContractResponse {
@@ -105,7 +106,12 @@ fn registration(
     )
     .after(after)
     .personal_fields(personal)
-    .subject_ids(std::iter::once(contract.partner_id()).chain(book.map(Book::broker_id)));
+    .subject_ids(
+        contract
+            .buyer_ids()
+            .into_iter()
+            .chain(book.map(Book::broker_id)),
+    );
     let mut changes = Changes::audited(action);
     changes.contracts.push(Stored::New(contract.clone()));
     if let Some(quality) = quality.filter(|quality| !quality.items().is_empty()) {
@@ -218,7 +224,10 @@ impl RegisterContractUseCase {
         if let Some(ids) = request.barter_purchase_ids {
             contract.set_barter(ids)?;
         }
-        require_partner(&self.ports, actor.company_id(), contract.partner_id()).await?;
+        if let Some(ids) = request.additional_buyer_ids {
+            contract.set_additional_buyers(ids)?;
+        }
+        require_partners(&self.ports, actor.company_id(), &contract.buyer_ids()).await?;
         check_barter(&self.repositories, &contract).await?;
         let product = find_product(&self.ports, actor.company_id(), contract.product_id()).await?;
         if !product.is_grain() {
@@ -310,7 +319,7 @@ impl RegisterContractUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&data)),
+            detail_label_ids(actor, &data),
         )
         .await?;
         Ok(RegisterContractResponse { data, labels })
@@ -351,6 +360,7 @@ mod tests {
             quality_items: None,
             brokerage: None,
             barter_purchase_ids: None,
+            additional_buyer_ids: None,
         }
     }
 

@@ -59,11 +59,14 @@ fn partner_json(partner: &Partner) -> serde_json::Value {
 
 pub struct PartnerPhoneInput {
     pub phone: String,
-    pub label: Option<String>,
+    pub label: Option<Option<String>>,
     pub is_main: bool,
 }
 
-fn phone_list(input: &[PartnerPhoneInput]) -> Result<PartnerPhones, DomainError> {
+fn phone_list(
+    input: &[PartnerPhoneInput],
+    stored: Option<&PartnerPhones>,
+) -> Result<PartnerPhones, DomainError> {
     if input.len() > MAX_PHONES {
         return Err(DomainError::Invalid {
             field: "phones",
@@ -80,12 +83,14 @@ fn phone_list(input: &[PartnerPhoneInput]) -> Result<PartnerPhones, DomainError>
                 },
                 other => other,
             })?;
-            let label = item
-                .label
-                .as_deref()
-                .map(PhoneLabel::new)
-                .transpose()?
-                .flatten();
+            let label = match &item.label {
+                Some(label) => label.as_deref().map(PhoneLabel::new).transpose()?.flatten(),
+                None => stored
+                    .into_iter()
+                    .flat_map(PartnerPhones::as_slice)
+                    .find(|kept| kept.phone() == &phone)
+                    .and_then(|kept| kept.label().cloned()),
+            };
             Ok(PartnerPhone::new(phone, label, item.is_main))
         })
         .collect::<Result<Vec<_>, DomainError>>()?;
@@ -95,11 +100,12 @@ fn phone_list(input: &[PartnerPhoneInput]) -> Result<PartnerPhones, DomainError>
 fn phones(
     phone: Option<&str>,
     list: Option<&[PartnerPhoneInput]>,
+    stored: Option<&PartnerPhones>,
 ) -> Result<Option<PartnerPhones>, DomainError> {
     let Some(list) = list else {
         return Ok(None);
     };
-    let phones = phone_list(list)?;
+    let phones = phone_list(list, stored)?;
     if let Some(phone) = phone
         && &Phone::new(phone)? != phones.main().phone()
     {
@@ -280,18 +286,21 @@ mod tests {
     fn anonymizing_hides_every_phone_and_its_label() {
         let mut partner = full_partner();
         partner.change_phones(
-            phone_list(&[
-                PartnerPhoneInput {
-                    phone: "(14) 3222-1111".to_string(),
-                    label: Some("Fazenda do João".to_string()),
-                    is_main: false,
-                },
-                PartnerPhoneInput {
-                    phone: "(14) 98888-7777".to_string(),
-                    label: None,
-                    is_main: true,
-                },
-            ])
+            phone_list(
+                &[
+                    PartnerPhoneInput {
+                        phone: "(14) 3222-1111".to_string(),
+                        label: Some(Some("Fazenda do João".to_string())),
+                        is_main: false,
+                    },
+                    PartnerPhoneInput {
+                        phone: "(14) 98888-7777".to_string(),
+                        label: None,
+                        is_main: true,
+                    },
+                ],
+                None,
+            )
             .unwrap(),
         );
         let mut json = partner_json(&partner);
@@ -317,13 +326,13 @@ mod tests {
     fn a_phone_list_reports_its_errors_on_phones() {
         let item = |phone: &str, label: Option<&str>, is_main: bool| PartnerPhoneInput {
             phone: phone.to_string(),
-            label: label.map(str::to_string),
+            label: label.map(|label| Some(label.to_string())),
             is_main,
         };
 
         let mut six_invalid: Vec<PartnerPhoneInput> =
             (0..6).map(|_| item("abc", None, true)).collect();
-        match phone_list(&six_invalid) {
+        match phone_list(&six_invalid, None) {
             Err(DomainError::Invalid { message, .. }) => {
                 assert_eq!(message, "Um parceiro pode ter até 5 telefones.")
             }
@@ -337,14 +346,14 @@ mod tests {
             vec![item("14988887777", None, false)],
         ] {
             assert!(matches!(
-                phone_list(&list),
+                phone_list(&list, None),
                 Err(DomainError::Invalid {
                     field: "phones",
                     ..
                 })
             ));
         }
-        let listed = phone_list(&[item("14988887777", Some("  "), true)]).unwrap();
+        let listed = phone_list(&[item("14988887777", Some("  "), true)], None).unwrap();
         assert_eq!(listed.main().label(), None);
     }
 
@@ -363,14 +372,14 @@ mod tests {
             },
         ];
 
-        assert_eq!(phones(Some("x"), None).unwrap(), None);
+        assert_eq!(phones(Some("x"), None, None).unwrap(), None);
         assert!(
-            phones(Some("(14) 98888-7777"), Some(&list))
+            phones(Some("(14) 98888-7777"), Some(&list), None)
                 .unwrap()
                 .is_some()
         );
         assert!(matches!(
-            phones(Some("(14) 3222-1111"), Some(&list)),
+            phones(Some("(14) 3222-1111"), Some(&list), None),
             Err(DomainError::Invalid { field: "phone", .. })
         ));
     }
