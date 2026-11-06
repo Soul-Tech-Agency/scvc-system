@@ -2,7 +2,7 @@
 
 **Routes:** `/fiscal/importar` (start, and the open batches) and `/fiscal/importar/{id}` (one batch; also the page the assistant links to) · **Layout:** App · **Users:** the financial clerk (loads the accountant's month), the owner · **Permission to open:** owner or `invoice:create`; without it the screen is not offered and the page shows `ForbiddenState` · **Company kinds:** farm and grain merchant · Desktop first, works at 320 px, dark
 
-Rules: `docs/product/features/invoice-import.md` (AC-1 to AC-40; `build/po-invoice-import` @ 01157daa), `docs/adr/0018-invoice-import.md` (Decisions 2 policy, 3, 5, 6, 7, 9, 11, 12, "API sketch", Amendment 1 M1 M3 M8 L5 L6, Amendment 2 M2 M3 M9, Errata 1 and 3, **Amendment 3 @ `build/arch-invoice-import` d61611cf, proposed**). Where the spec and a later ADR amendment disagree, this spec follows the amendment and says so. **The contract is Amendment 3's API sketch delta,** which wins over any name here; the frontend mocks it with MSW. Its feasibility with the fiscal backend is pending (section 13). Patterns: `design-system.md` 6.4, 6.5, 6.6, 6.8, 6.9, 6.13, 6.17, 6.18, 6.20, 7.1, 7.5, 7.6, 7.11, 9; `screens/finance/document-attachments.md` (`build/design-attachments`: signature wording, upload states, retry, short windows); `screens/fiscal/invoice-attach-form.md` (typed fields); `screens/party/partner-form.md` (the partner form).
+Rules: `docs/product/features/invoice-import.md` (AC-1 to AC-40; `build/po-invoice-import` @ 01157daa), `docs/adr/0018-invoice-import.md` (Decisions 2 policy, 3, 5, 6, 7, 9, 11, 12, "API sketch", Amendment 1 M1 M3 M8 L5 L6, Amendment 2 M2 M3 M9, Errata 1 and 3, **Amendment 3 and additions 1 to 4 @ `build/arch-invoice-import` b7fbff71**). Where the spec and a later ADR amendment disagree, this spec follows the amendment and says so. **The contract is Amendment 3's API sketch delta,** which wins over any name here; the frontend mocks it with MSW. See section 13. Patterns: `design-system.md` 6.4, 6.5, 6.6, 6.8, 6.9, 6.13, 6.17, 6.18, 6.20, 7.1, 7.5, 7.6, 7.11, 9; `screens/finance/document-attachments.md` (`build/design-attachments`: signature wording, upload states, retry, short windows); `screens/fiscal/invoice-attach-form.md` (typed fields); `screens/party/partner-form.md` (the partner form).
 
 **Part B of this document (sections 10 to 12) is the note-detail delta** on `invoices.md` and `invoice.md` (slice S7).
 
@@ -134,7 +134,7 @@ Below 1024 px each row is a **card** (section 9). `FormActions` is the sticky bo
 |---|---|---|
 | Arquivo | the original name (truncated, one line, full name in `title` **and** in the row's accessible name) and the size. An entry of a zip is indented with "de {zip}" as hidden text | `original_name`, `size_bytes`, `parent_file_id` |
 | Nota | "{número} · série {s}"; "—" until read | `note.number`, `note.series` |
-| Parceiro | the partner's name (a link with `partner:read`); "Parceiro removido" (`removed`); or the draft's name with the badge "Novo" and "Cadastrar parceiro" (5.6). Below, the mark "Emitida por esta empresa" when `company_role = issuer` (AC-23), and the signature and protocol lines (5.5) | `partner`, `partner_draft`, `note.company_role`, `signature`, `protocol` |
+| Parceiro | the partner's name (a link with `partner:read`); "Parceiro removido" (`removed`); or the draft's name with the badge "Novo" and "Cadastrar parceiro" (5.6); a draft from a PDF's key alone has no name, so the cell shows the masked document in its place. Below, the mark "Emitida por esta empresa" when `company_role = issuer` (AC-23), and the signature and protocol lines (5.5) | `partner`, `partner_draft`, `note.company_role`, `signature`, `protocol` |
 | Data | `dd/MM/yyyy` | `note.issued_on` |
 | Total | `Money`, right aligned, `tabular-nums` | `note.total` |
 | Resultado | the badge of 4.2, a line of explanation, and the link suggestion (5.7) | `status`, `result_code`, `message`, `existing`, `attached_to`, `link_suggestion` |
@@ -158,7 +158,7 @@ The API column is `result_code`, with `status` where it says more (Amendment 3, 
 | New note | `new` | `success` "Nova" | — | "Não importar" · "Tirar do lote" | `import` |
 | Own note issued elsewhere | `new`, `company_role = issuer` | `success` "Nova" + mark "Emitida por esta empresa" | — | "Não importar" · "Tirar do lote" | `import` |
 | Key only on a finance attachment | `new_attached`, `attached_to[]` | `success` "Nova" | "Já é anexo da conta {descrição}" (link); several: "Já é anexo de {n} contas" and the list, each a link; a member who may not see them: "Já é anexo de uma conta", with no description, count or link (AC-33, Amendment 1 M3). It stays one record (AC-19) | "Não importar" · "Tirar do lote" | `import` |
-| Same key earlier in the batch | `duplicate_in_batch` | `secondary` "Repetida no lote" | "Mesma nota de {arquivo}." | "Tirar do lote" | `skip` |
+| Same key earlier in the batch | `duplicate_in_batch` | `secondary` "Repetida no lote" | "Mesma nota de {arquivo}." (`duplicate_of`) | "Tirar do lote" | `skip` |
 | Live note with this key | `already_imported` | `secondary` "Já importada" | "Ver a nota" (AC-4); the API's `message` when it adds something ("Esta nota já foi atualizada por um XML e não aceita outra troca.") | "Tirar do lote" | `skip` |
 | A note the system issued | `already_imported`, `existing.issued_by_system` | `secondary` "Já cadastrada" | "Esta nota foi emitida pelo sistema." "Ver a nota" (AC-37: it was never imported) | "Tirar do lote" | `skip` |
 | Removed note | `removed` | `warning` "Precisa de você" | "Esta nota foi removida." | checkbox "Restaurar a nota removida" (5.4) · "Não importar" · "Tirar do lote" | `import` + `restore: true` when checked |
@@ -209,7 +209,12 @@ The API column is `result_code`, with `status` where it says more (Amendment 3, 
 | A zip still being opened (`expanding`) | "Nada dele será importado." |
 | A PDF with saved data (`pdf_ready`). A PDF with only its key saved does not ask: nothing was typed | "Os dados digitados neste PDF também saem." |
 
-**An XML with a PDF paired to it** (`pdf_with_xml` pointing at it): no question, the status adds "{pdf} volta a pedir os dados.", and on the refetch the PDF row shows "PDF: confira os dados.", with the key kept. A failure is a toast with the API's message and the row stays; `invoice_import_in_progress` and `invoice_import_closed` follow 8.7.
+**What else can change** (no question; the status is written after the refetch, from what it shows):
+
+- **A first row that others repeat** (Amendment 3, addition 2): the first remaining repeat takes its place and is **analysed again**, so it gets its own result, which may be a different XML of the same key and may need a decision. It is not always "Nova". The other repeats now point at it. The status adds "{arquivo} passa a valer no lugar dele." Any choice made on that row in this page is cleared, because the result it answered has changed.
+- **An XML with a PDF paired to it:** the PDF moves to the promoted XML when there is one that was not refused, and nothing is said. Otherwise the status adds "{pdf} volta a pedir os dados.", and the PDF row shows "PDF: confira os dados.", with the key kept.
+
+A failure is a toast with the API's message and the row stays. `invoice_import_changed` (the rows changed at the same moment) is the `Alert` and reload of section 7; `invoice_import_in_progress` and `invoice_import_closed` follow 8.7.
 
 ### 5.2 The primary button
 
@@ -219,12 +224,12 @@ The API column is `result_code`, with `status` where it says more (Amendment 3, 
 
 **Reading happens in the browser, and the server says what the key means** (Decision 5, `pdfjs-dist`, first two pages, text only; Amendment 3, A5). It starts by itself, because a PDF paired with its XML should need no action from the member:
 
-- **A loose PDF** is read on choosing the file, **a zip entry, or a row with no key after a reload,** from `/files/{file_id}/content`, at most 2 at a time and only while the tab is visible. The row shows "Procurando a chave…" (never a percent). The read has a 10-second limit; any failure goes to the "no key" path with no error tone, because a PDF that could not be read is a normal case.
+- **A loose PDF** is read on choosing the file, **a zip entry, or a row with no key after a reload,** from `/files/{file_id}/content`, at most 2 at a time and only while the tab is visible. The row shows "Procurando a chave…" (never a percent). The read has a 10-second limit; any failure goes to the "no key" path with no error tone, because a PDF that could not be read is a normal case. **Every read ends with a key saved or on that path,** so "Importar" never waits forever (S6 tests: a stuck worker gives "no key" after 10 seconds; a hidden tab pauses and resumes the queue; a reload resumes only the rows with no key saved).
 - **Key found:** `PATCH .../files/{file_id}` `{ fields: { access_key } }`, and the row takes the answer:
 
 | The answer | The row | Form? |
 |---|---|---|
-| `pdf_with_xml` | "Vai com o XML" | no |
+| `pdf_with_xml` | "Vai com o XML" with the file name, so a DANFE of another note can be seen and left out (accepted risk, addition 1) | no |
 | `duplicate_in_batch` | "Repetida no lote" | no |
 | `already_imported` | "Já importada" | no |
 | `removed` | "Precisa de você", restore checkbox; restoring also adds the PDF if the note has none | no |
@@ -264,8 +269,8 @@ The API column is `result_code`, with `status` where it says more (Amendment 3, 
 
 | Result of the read | Top line (`Alert`, `info`) | Fields |
 |---|---|---|
-| Key saved, partner known (the row's `partner`, Q-A11) | "Achamos a chave de acesso neste PDF. Os dados que vêm dela estão preenchidos. Confira e complete o resto." | key, number, series, issuer document from the key; name from the partner match; date and total empty |
-| Key saved, partner unknown | same | name empty, and after saving the row offers "Cadastrar parceiro" only if the API returns a draft |
+| Key saved, partner known (the row's `partner`) | "Achamos a chave de acesso neste PDF. Os dados que vêm dela estão preenchidos. Confira e complete o resto." | key, number, series, issuer document from the key; name from the partner match; date and total empty |
+| Key saved, partner unknown | same | name empty: the PDF's text never goes to the server, so there is no name to suggest. The row offers "Cadastrar parceiro" from its `partner_draft`, with the document and types filled and the name typed there. A note the company issued has no draft until the recipient's document is saved |
 | No key (scanned, image only, read failed) | "Não achamos a chave de acesso neste PDF. Digite os dados. O PDF fica guardado como está." | everything empty; the key is optional. The note's kind is derived: with a key, read or typed, it is `nfe`; with none, `other`. `fields` never carries a kind (A9) |
 
 | Label | Type | Required | Validation message | API field |
@@ -326,8 +331,8 @@ The behaviour is the same in every case.
 |---|---|---|
 | `partner` | the name (link with `partner:read`) | |
 | `partner.removed` | "Parceiro removido": nothing is created (Decision 6) | |
-| `partner_draft`, may create | name, badge "Novo", `outline` `sm` "Cadastrar parceiro" | `partner:create` or owner |
-| `partner_draft`, may not | name, badge "Novo", and "Quem pode cadastrar parceiros fará isso depois." | |
+| `partner_draft`, may create | name, or the masked document when the draft has none; badge "Novo", `outline` `sm` "Cadastrar parceiro" | `partner:create` or owner |
+| `partner_draft`, may not | name or masked document; badge "Novo", and "Quem pode cadastrar parceiros fará isso depois." | |
 
 The partner **never blocks the import** (Decision 3, "enrichment never blocks"), and confirming a batch never creates a partner.
 
@@ -587,7 +592,7 @@ The plain line of a received note stays first. New `LabeledValue`s in "A nota", 
 | Label | Text | API (A7) |
 |---|---|---|
 | Origem dos dados | "Lidos do XML" · "Digitados: sem XML". With the badge "Sem XML" in the header for the second. Never "lidos" for typed data (AC-9). No line when `source` is null (an older note) | `source` |
-| Assinatura digital | "Verificada" · "Verificada (cadeia ICP-Brasil antiga)" · "Não verificada: mantida por {nome} em {data}" (`warning`), with the verdict's text of 5.5 under it · "Não conferida" for an older note (`not_checked`, no badge). A note with only a PDF (`source = pdf_typed`) has no such line: "Sem XML" says it | `signature`, `signature_problem`, `signature_kept_by_name`, `signature_kept_at` |
+| Assinatura digital | "Verificada" · "Verificada (cadeia ICP-Brasil antiga)" · "Não verificada: mantida por {nome} em {data}" (`warning`; with `signature_kept_by_name` null, a member no longer in the company, {nome} is "um membro"), with the verdict's text of 5.5 under it · "Não conferida" for an older note (`not_checked`, no badge). A note with only a PDF (`source = pdf_typed`) has no such line: "Sem XML" says it | `signature`, `signature_problem`, `signature_kept_by_name`, `signature_kept_at` |
 | Protocolo no arquivo | "Protocolo informado no arquivo (não consultado na SEFAZ): {número}" · with `protocol` null, "Sem protocolo no arquivo". Only when `source = xml` | `protocol` |
 | Quem é a empresa | shown only for an own note issued elsewhere: "Emitida por esta empresa" | `company_role` |
 
@@ -706,7 +711,7 @@ A restored note comes back with no link. There is no purge action on these scree
 
 ## 13. API
 
-Amendment 3's "API sketch delta" over the ADR's "API sketch": mock it as written. **It is proposed:** the check with the fiscal backend (S2) has not happened, and changes would come as deltas to this spec. Behaviour that depends only on it is marked with A1 to A10 in the text.
+Amendment 3's "API sketch delta" and its additions 1 to 4, over the ADR's "API sketch": mock them as written. **Accepted** by the Architect at `build/arch-invoice-import` b7fbff71, after the fiscal backend's feasibility check. Behaviour that depends only on it is marked with A1 to A10 in the text.
 
 ## 14. Open questions
 
@@ -717,9 +722,7 @@ Amendment 3's "API sketch delta" over the ADR's "API sketch": mock it as written
 
 **For the Architect or Forja:**
 
-- **Q-A1 to Q-A10 are answered** by Amendment 3 (proposed) and are in the sections above.
-- **Q-A12. The verdict in a hand attach.** AC-38 asks for the AC-35 text when a signature does not verify. The 422 `signature_not_verified` on `xml` must carry it, as its `message` or through `signature_problem`, or the attach form can only show one generic sentence.
-- **Q-A11. The partner of a PDF row.** A4 matches the partner from `analysis`, which holds what came from the file. A PDF row with only a key saved has the issuer's document inside the key: does `GET` answer `partner` or `partner_draft` for it? Designed: `partner` pre-fills the name, and with neither the name is typed.
+- **Q-A1 to Q-A12 are answered** by Amendment 3 and its additions 1 to 4, and are in the sections above.
 
 **For the frontend:** `AccessKeyInput` must accept letters in `features/fiscal` as it does in the attachments (Amendment 2 M9, AC-39).
 
