@@ -7,7 +7,6 @@ The one NF-e/CT-e XML reader of the project (ADR 0016 Decision 6, ADR 0018 Decis
 ```rust
 pub const MAX_XML_BYTES: usize = 1024 * 1024;
 pub const MAX_DUPLICATAS: usize = 120;
-pub const SIGNATURE_UNAVAILABLE: &str = "signature_verification_unavailable";
 
 pub struct AccessKey;                     // new(&str) (a paste: cleaned), parse_strict(&str) (as written), as_str, parts() -> KeyParts, model() -> u8
 pub fn check_digit(characters: &[u8]) -> u8;
@@ -81,13 +80,12 @@ Every other refusal is "Não foi possível ler o XML da nota. Envie o XML de uma
 6. leaf key not RSA ≥ 2048 bits, `SignatureValue` length ≠ modulus length, or PKCS#1 v1.5 over the canonical `SignedInfo` fails → `BadSignature`;
 7. the leaf's SubjectAltName holds not exactly one ICP-Brasil e-CNPJ (`2.16.76.1.3.3`, root compared with `emit`'s) or e-CPF (`2.16.76.1.3.1`, positions 9–19, equal to `emit`'s), or the access key does not name `emit`'s document → `SignerNotIssuer`;
 8. `dhEmi` outside the leaf's validity → `CertificateNotValidAtIssue`;
-9. the leaf is a CA, lacks `digitalSignature`/`nonRepudiation`, carries an unknown critical extension, or no path of at most 6 CAs (each `cA`, `pathLen`, `keyCertSign`, valid at `dhEmi`, signed with `sha256`/`sha512WithRSAEncryption`, names compared per RFC 5280 7.1) reaches a root through the bundled intermediates → `UntrustedChain`. With `TrustAnchors::empty()` (tests only) the path is skipped and the best verdict is `valid_unchained`, which `is_valid()` never accepts (H1).
+9. the leaf is a CA, lacks `digitalSignature`/`nonRepudiation`, is an SSL or equipment certificate (EKU with `serverAuth`, or an EKU without `clientAuth`/`emailProtection`, or a `dNSName`/`iPAddress` in its SAN), carries an unknown critical extension, or no path of at most 6 CAs (each `cA`, `pathLen`, `keyCertSign`, valid at `dhEmi`, signed with `sha256`/`sha512WithRSAEncryption`, names compared per RFC 5280 7.1) reaches a root through the bundled intermediates → `UntrustedChain`. With `TrustAnchors::empty()` (tests only) the path is skipped and the best verdict is `valid_unchained`, which `is_valid()` never accepts (H1).
 
 No revocation is checked (no CRL, no OCSP; ADR 0018 Risk 2). The certificate in the note is only ever the leaf.
 
 `TrustAnchors::from_pem` / `from_der` parse every certificate eagerly (strict DER) and fail when the roots or the intermediates are empty or one does not parse, so `app` can refuse to start (H1). The production bundle is `crates/fiscal/certs/icp-brasil/*.pem` (roots) plus `crates/fiscal/certs/icp-brasil/acs/*.pem` (intermediates, provenance in its README); wiring it into `app` is `app`'s. `empty()` exists only under `cfg(test)` or the `nfe-testing` feature.
 
-`SIGNATURE_UNAVAILABLE` is no longer returned; it stays for callers written against S0a.
 
 ## Company role
 

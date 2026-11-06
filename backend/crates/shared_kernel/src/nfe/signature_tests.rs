@@ -2086,3 +2086,239 @@ fn the_hostile_xml_set_is_refused_by_read_verified_with_real_anchors_before_any_
         assert!(started.elapsed() < Duration::from_secs(1), "{case}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// An expired root anchors only notes issued while it was valid (ADR 0018 Erratum 2)
+// ---------------------------------------------------------------------------------------------
+
+fn key_issued(year_month: &str, number: u32) -> String {
+    let body = format!("41{year_month}{ISSUER_CNPJ}55001{number:09}1{number:08}");
+    format!("{body}{}", check_digit(body.as_bytes()))
+}
+
+#[test]
+fn an_old_root_anchors_a_note_issued_while_it_was_valid_and_not_after() {
+    const OLD_ROOT: &str = "CN=AC Raiz Teste Antiga,OU=Testes,O=ICP-Brasil,C=BR";
+    const OLD_CA: &str = "CN=AC Teste Antiga,OU=Testes,O=ICP-Brasil,C=BR";
+    let old_root = Spec {
+        serial: 30,
+        subject: OLD_ROOT.to_string(),
+        issuer: OLD_ROOT.to_string(),
+        public: keys().other.to_public_key(),
+        signer: keys().other.clone(),
+        from: "2015-01-01T00:00:00Z",
+        until: "2021-01-01T00:00:00Z",
+        ..root_spec()
+    };
+    // The CA and the leaf stay valid in 2022, so only the root's expiry decides.
+    let old_ca = Spec {
+        serial: 31,
+        subject: OLD_CA.to_string(),
+        issuer: OLD_ROOT.to_string(),
+        public: keys().ca.to_public_key(),
+        signer: keys().other.clone(),
+        from: "2016-01-01T00:00:00Z",
+        until: "2024-01-01T00:00:00Z",
+        ..ca_spec()
+    };
+    let leaf = Spec {
+        issuer: OLD_CA.to_string(),
+        signer: keys().ca.clone(),
+        from: "2018-01-01T00:00:00Z",
+        until: "2023-12-31T00:00:00Z",
+        ..leaf_spec()
+    };
+    let leaf = issue(&leaf);
+    let anchors = TrustAnchors::from_der(
+        &[&der(&pki().root), &der(&issue(&old_root))],
+        &[&der(&pki().ca), &der(&issue(&old_ca))],
+    )
+    .unwrap();
+    let note = |year_month: &str, issued_at: &str| {
+        let key = key_issued(year_month, 501);
+        let body = info(&key).replace("2026-10-01T22:30:00-03:00", issued_at);
+        with_protocol(
+            &sign_with(
+                &processed_unsigned(&body),
+                &keys().leaf,
+                &leaf,
+                &Template::nfe(),
+            ),
+            &key,
+        )
+    };
+
+    assert_eq!(
+        verdict(&note("1906", "2019-06-10T10:00:00-03:00"), &anchors),
+        valid_for(ISSUER_CNPJ)
+    );
+    assert_eq!(
+        verdict(&note("2203", "2022-03-10T10:00:00-03:00"), &anchors),
+        invalid(SignatureProblem::UntrustedChain)
+    );
+    // Near the root's expiry (2021-01-01T00:00:00Z): one hour before is valid, one hour after
+    // is not, both written in December 2020 at -03:00 (review CR-L1).
+    assert_eq!(
+        verdict(&note("2012", "2020-12-31T20:00:00-03:00"), &anchors),
+        valid_for(ISSUER_CNPJ)
+    );
+    assert_eq!(
+        verdict(&note("2012", "2020-12-31T22:00:00-03:00"), &anchors),
+        invalid(SignatureProblem::UntrustedChain)
+    );
+}
+
+#[test]
+fn of_the_signature_only_acs_exactly_the_raiz_v2_tree_is_reachable() {
+    let signature = bundle_dir().join("../icp-brasil-signature");
+    let roots: Vec<String> = pem_files(&bundle_dir())
+        .into_iter()
+        .chain(pem_files(&signature.join("roots")))
+        .collect();
+    let old_acs = pem_files(&signature.join("acs"));
+    let intermediates: Vec<String> = pem_files(&bundle_dir().join("acs"))
+        .into_iter()
+        .chain(old_acs.iter().cloned())
+        .collect();
+    let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
+    let intermediates: Vec<&str> = intermediates.iter().map(String::as_str).collect();
+    let anchors = TrustAnchors::from_pem(&roots, &intermediates).unwrap();
+
+    let mut reached = 0;
+    for pem in &old_acs {
+        let certificate = <Certificate as x509_cert::der::DecodePem>::from_pem(pem.trim()).unwrap();
+        let validity = &certificate.tbs_certificate.validity;
+        let start = validity.not_before.to_unix_duration().as_secs();
+        let end = validity.not_after.to_unix_duration().as_secs();
+        let at = chrono::DateTime::from_timestamp(i64::try_from(start / 2 + end / 2).unwrap(), 0)
+            .unwrap()
+            .fixed_offset();
+        if reaches_root(&certificate, 1, &at, &anchors, &mut 0) {
+            reached += 1;
+            assert!(
+                certificate
+                    .tbs_certificate
+                    .issuer
+                    .to_string()
+                    .contains("Raiz Brasileira v2")
+                    || !certificate
+                        .tbs_certificate
+                        .issuer
+                        .to_string()
+                        .contains("Raiz"),
+                "{}",
+                certificate.tbs_certificate.subject
+            );
+        }
+    }
+    // Raiz v2's 79 ACs (sha512WithRSA); v1's 39 (SHA-1) and v6's 3 (Ed448) are not accepted.
+    assert_eq!(reached, 79);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Review conditions: SSL/equipment leaves (SEC-M1) and roots that are not self-signed (SEC-L1 b)
+// ---------------------------------------------------------------------------------------------
+
+const SERVER_AUTH: &str = "1.3.6.1.5.5.7.3.1";
+const CLIENT_AUTH: &str = "1.3.6.1.5.5.7.3.2";
+const EMAIL_PROTECTION: &str = "1.3.6.1.5.5.7.3.4";
+const CODE_SIGNING: &str = "1.3.6.1.5.5.7.3.3";
+
+fn eku(purposes: &[&str]) -> Extension {
+    let usage = x509_cert::ext::pkix::ExtendedKeyUsage(
+        purposes
+            .iter()
+            .map(|oid| ObjectIdentifier::new_unwrap(oid))
+            .collect(),
+    );
+    extension(
+        ObjectIdentifier::new_unwrap("2.5.29.37"),
+        false,
+        usage.to_der().unwrap(),
+    )
+}
+
+fn dns(name: &str) -> GeneralName {
+    GeneralName::DnsName(x509_cert::der::asn1::Ia5String::new(name).unwrap())
+}
+
+#[test]
+fn an_ssl_or_equipment_leaf_carrying_the_e_cnpj_is_never_valid() {
+    let ssl_ev = Spec {
+        names: vec![e_cnpj(ISSUER_CNPJ), dns("www.boasafra.com.br")],
+        extra: vec![eku(&[SERVER_AUTH, CLIENT_AUTH])],
+        ..leaf_spec()
+    };
+    let server_auth_only = Spec {
+        extra: vec![eku(&[SERVER_AUTH])],
+        ..leaf_spec()
+    };
+    let server_and_client = Spec {
+        extra: vec![eku(&[CLIENT_AUTH, SERVER_AUTH])],
+        ..leaf_spec()
+    };
+    let host_name_without_eku = Spec {
+        names: vec![e_cnpj(ISSUER_CNPJ), dns("nfe.boasafra.com.br")],
+        ..leaf_spec()
+    };
+    let ip_address = Spec {
+        names: vec![
+            e_cnpj(ISSUER_CNPJ),
+            GeneralName::IpAddress(OctetString::new([10u8, 0, 0, 1]).unwrap()),
+        ],
+        ..leaf_spec()
+    };
+    let code_signing = Spec {
+        extra: vec![eku(&[CODE_SIGNING])],
+        ..leaf_spec()
+    };
+
+    for (case, spec) in [
+        ("SSL-EV shaped", ssl_ev),
+        ("serverAuth", server_auth_only),
+        ("clientAuth and serverAuth", server_and_client),
+        ("dNSName", host_name_without_eku),
+        ("iPAddress", ip_address),
+        ("codeSigning only", code_signing),
+    ] {
+        let xml = note_with_certificate(&spec, &keys().leaf);
+        assert_eq!(
+            verdict(&xml, &anchors()),
+            invalid(SignatureProblem::UntrustedChain),
+            "{case}"
+        );
+        assert!(!verdict(&xml, &TrustAnchors::empty()).is_valid(), "{case}");
+    }
+
+    for (case, purposes) in [
+        ("clientAuth", &[CLIENT_AUTH][..]),
+        ("emailProtection", &[EMAIL_PROTECTION][..]),
+        (
+            "clientAuth and emailProtection (e-CNPJ A1/A3)",
+            &[CLIENT_AUTH, EMAIL_PROTECTION][..],
+        ),
+    ] {
+        let spec = Spec {
+            extra: vec![eku(purposes)],
+            ..leaf_spec()
+        };
+        assert_eq!(
+            verdict(&note_with_certificate(&spec, &keys().leaf), &anchors()),
+            valid_for(ISSUER_CNPJ),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn a_root_that_is_not_self_signed_is_refused() {
+    let pki = pki();
+    let ca_pem = pki.ca.to_pem(LineEnding::LF).unwrap();
+
+    assert_eq!(
+        TrustAnchors::from_der(&[&der(&pki.root), &der(&pki.ca)], &[&der(&pki.ca)]).unwrap_err(),
+        "root certificate 1 is not self-signed"
+    );
+    assert!(TrustAnchors::from_pem(&[&ca_pem], &[&ca_pem]).is_err());
+    assert!(TrustAnchors::from_der(&[&der(&pki.leaf)], &[&der(&pki.ca)]).is_err());
+}

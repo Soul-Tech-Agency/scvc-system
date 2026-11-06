@@ -19,7 +19,6 @@ pub use verdict::{SignatureProblem, SignatureVerdict};
 
 pub const MAX_XML_BYTES: usize = 1024 * 1024;
 pub const MAX_DUPLICATAS: usize = 120;
-pub const SIGNATURE_UNAVAILABLE: &str = "signature_verification_unavailable";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NfeKind {

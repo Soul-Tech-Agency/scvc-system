@@ -19,7 +19,9 @@
 //! 7. the ICP-Brasil `otherName` is not exactly one e-CNPJ or e-CPF matching the `emit`
 //!    document, or the access key does not name that same `emit` document → `SignerNotIssuer`;
 //! 8. `dhEmi` is outside the leaf's validity → `CertificateNotValidAtIssue`;
-//! 9. the leaf is a CA, may not sign, carries an unknown critical extension, or no path reaches a
+//! 9. the leaf is a CA, may not sign, is an SSL/equipment certificate (EKU `serverAuth`, an EKU
+//!    without `clientAuth`/`emailProtection`, or a `dNSName`/`iPAddress` SAN), carries an unknown
+//!    critical extension, or no path reaches a
 //!    bundled root through bundled intermediates → `UntrustedChain`. With empty anchors (tests
 //!    only) the path is not built and the verdict is `Valid { chain_checked: false }`.
 //!
@@ -38,7 +40,7 @@ use x509_cert::Certificate;
 use x509_cert::der::asn1::ObjectIdentifier;
 use x509_cert::der::{Decode, Encode, Tag, Tagged};
 use x509_cert::ext::pkix::name::GeneralName;
-use x509_cert::ext::pkix::{BasicConstraints, KeyUsage, SubjectAltName};
+use x509_cert::ext::pkix::{BasicConstraints, ExtendedKeyUsage, KeyUsage, SubjectAltName};
 
 use super::anchors::{Anchor, TrustAnchors};
 use super::c14n::canonicalize;
@@ -70,6 +72,10 @@ const SHA512_WITH_RSA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.
 const BASIC_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.19");
 const KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.15");
 const SUBJECT_ALT_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.17");
+const EXTENDED_KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.37");
+const SERVER_AUTH: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.1");
+const CLIENT_AUTH: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.2");
+const EMAIL_PROTECTION: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.4");
 /// Extensions this verifier understands; any other one marked critical refuses the certificate.
 const KNOWN_EXTENSIONS: &[ObjectIdentifier] = &[
     BASIC_CONSTRAINTS,
@@ -79,7 +85,7 @@ const KNOWN_EXTENSIONS: &[ObjectIdentifier] = &[
     ObjectIdentifier::new_unwrap("2.5.29.35"), // authorityKeyIdentifier
     ObjectIdentifier::new_unwrap("2.5.29.31"), // cRLDistributionPoints
     ObjectIdentifier::new_unwrap("2.5.29.32"), // certificatePolicies
-    ObjectIdentifier::new_unwrap("2.5.29.37"), // extKeyUsage
+    EXTENDED_KEY_USAGE,
     ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.1.1"), // authorityInfoAccess
 ];
 
@@ -349,6 +355,7 @@ struct Extensions {
     basic_constraints: Option<BasicConstraints>,
     key_usage: Option<KeyUsage>,
     subject_alt_name: Option<SubjectAltName>,
+    extended_key_usage: Option<ExtendedKeyUsage>,
 }
 
 /// The extensions this verifier reads. `None` when one is repeated, does not parse, or an
@@ -358,6 +365,7 @@ fn extensions(certificate: &Certificate) -> Option<Extensions> {
         basic_constraints: None,
         key_usage: None,
         subject_alt_name: None,
+        extended_key_usage: None,
     };
     let list = certificate
         .tbs_certificate
@@ -379,6 +387,9 @@ fn extensions(certificate: &Certificate) -> Option<Extensions> {
             KEY_USAGE => found.key_usage = Some(KeyUsage::from_der(value).ok()?),
             SUBJECT_ALT_NAME => {
                 found.subject_alt_name = Some(SubjectAltName::from_der(value).ok()?)
+            }
+            EXTENDED_KEY_USAGE => {
+                found.extended_key_usage = Some(ExtendedKeyUsage::from_der(value).ok()?)
             }
             id if extension.critical && !KNOWN_EXTENSIONS.contains(&id) => return None,
             _ => {}
@@ -451,6 +462,9 @@ fn signer_is_issuer(signer: &Document, issuer: &Document) -> bool {
     }
 }
 
+/// The leaf is an e-CNPJ / e-CPF signing certificate (A1/A3), not a CA, an SSL server or an
+/// equipment certificate (review SEC-M1): ICP-Brasil SSL leaves also carry the e-CNPJ `otherName`
+/// and `digitalSignature`, so the profile is told apart by its EKU and SAN name types.
 fn leaf_may_sign(extensions: &Extensions) -> bool {
     let is_ca = extensions
         .basic_constraints
@@ -460,7 +474,17 @@ fn leaf_may_sign(extensions: &Extensions) -> bool {
         .key_usage
         .as_ref()
         .is_some_and(|usage| usage.digital_signature() || usage.non_repudiation());
-    !is_ca && may_sign
+    let person_usage = extensions.extended_key_usage.as_ref().is_none_or(|usage| {
+        !usage.0.contains(&SERVER_AUTH)
+            && (usage.0.contains(&CLIENT_AUTH) || usage.0.contains(&EMAIL_PROTECTION))
+    });
+    let names_a_host = extensions.subject_alt_name.as_ref().is_some_and(|names| {
+        names
+            .0
+            .iter()
+            .any(|name| matches!(name, GeneralName::DnsName(_) | GeneralName::IpAddress(_)))
+    });
+    !is_ca && may_sign && person_usage && !names_a_host
 }
 
 /// A CA certificate may issue the certificate `below` levels under it (0 = the leaf's issuer).

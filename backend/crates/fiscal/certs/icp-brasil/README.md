@@ -5,11 +5,12 @@ The SEFAZ client (`infra/gateways/sefaz_client.rs`) trusts only the certificates
 ## What goes here
 
 - The ICP-Brasil roots in force (Autoridade Certificadora Raiz Brasileira v5, v10, v11, and any newer one), one PEM file each, named after the root (`ac-raiz-brasileira-v5.pem`).
-- The intermediate SSL authorities that issue the SEFAZ servers' certificates, when a SEFAZ server does not send its full chain. Each is trusted as an anchor, so add only authorities of the ICP-Brasil tree.
+- Only self-signed ICP-Brasil roots. These files are also the NF-e signature roots (`fiscal::signature_anchors`), and `TrustAnchors` refuses a root that is not self-signed, so an intermediate SSL authority can no longer go here. If a SEFAZ server ever omits its chain, that needs an Architect decision and a separate TLS-only folder.
+- The test `the_tls_roots_are_exactly_the_pinned_icp_brasil_roots` (`fiscal`, `icp_brasil_signature.rs`) pins this folder to the SHA-256 fingerprints in the table below. Adding or removing a file means updating that list in the same change.
 
 ## Intermediates for NF-e signatures (`acs/`)
 
-The sub-folder `acs/` holds the ICP-Brasil intermediate authorities the NF-e signature verifier (`shared_kernel::nfe`, ADR 0018) builds paths through, with its own provenance in `acs/README.md`. `build.rs` reads only this folder's `*.pem`, never `acs/`, so those files never become TLS anchors for the SEFAZ client.
+The sub-folder `acs/` holds the ICP-Brasil intermediate authorities the NF-e signature verifier (`shared_kernel::nfe`, ADR 0018) builds paths through, with its own provenance in `acs/README.md`. `build.rs` reads only this folder's `*.pem`, never `acs/`, so those files never become TLS anchors for the SEFAZ client. The roots not in this folder (Raiz v1–v4, v6, v7) live in `../icp-brasil-signature/`, signature only (ADR 0018 Erratum 2).
 
 ## How to update
 

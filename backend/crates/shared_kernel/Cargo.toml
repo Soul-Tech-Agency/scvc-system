@@ -40,7 +40,7 @@ x509-cert = { workspace = true, optional = true }
 
 [dev-dependencies]
 fiscal-crypto.workspace = true
-rand_core = "0.6"
+rand_core.workspace = true
 shared_kernel = { path = ".", features = ["export", "http", "nfe", "nfe-testing", "postgres", "storage"] }
 sqlx.workspace = true
 tokio.workspace = true

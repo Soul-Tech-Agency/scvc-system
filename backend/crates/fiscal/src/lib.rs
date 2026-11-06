@@ -15,6 +15,7 @@ pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo};
 pub use enterprise::value_objects::invoice::OperationKind;
 pub use infra::database::export::export_company_page;
 pub use infra::events::subscribers;
+pub use infra::gateways::icp_brasil_signature::signature_anchors;
 pub use infra::http::{ApiDoc, router};
 pub use infra::jobs::{alert_expiring_certificates, check_processing_invoices};
 pub use infra::{FiscalGateways, FiscalPorts};
