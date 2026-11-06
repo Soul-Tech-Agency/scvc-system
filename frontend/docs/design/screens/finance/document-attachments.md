@@ -2,7 +2,7 @@
 
 **Routes:** none of its own. A section **"Documentos"** on `/financeiro/contas-a-pagar/{id}` and `/financeiro/contas-a-receber/{id}` (`title.md`), a "Comprovante" part of the **Dar baixa** dialog (`settlement-dialog.md`), a column and three filters on `/financeiro/contas-a-pagar` and `/financeiro/contas-a-receber` (`titles.md`) · **Layout:** App · **Users:** the financial clerk (attaches the paperwork, the proof of each baixa), the owner (what is missing, what does not match) · **Permission:** see "Permissions" · **Company kinds:** farm and grain merchant · Desktop first, works at 360 px, dark
 
-Feature: `docs/product/features/document-attachments.md` (AC-1 to AC-60; build/po-payment-receipts @ 3f7bb304). Architecture: ADR 0016, accepted (`docs/adr/0016-document-attachments.md`, build/arch-attachments @ 50a7cbb3, through Amendment 6 and Erratum 1): its API sketch is the contract for every call below, and section 12 lists what is still missing. Patterns: `design-system.md` 6.2, 6.4, 6.5, 6.9, 6.12, 6.17 (`FileInput`, documents variant), 6.18 (viewing a file), 6.26/6.26a (filters), 7.1, 7.5, 7.6, 7.11 (`AccessKeyInput`), 9. Words: **conta** (account to pay or receive), **baixa** (settlement), **documento** (file + type + fields), **comprovante** (receipt of a baixa).
+Feature: `docs/product/features/document-attachments.md` (AC-1 to AC-60; build/po-payment-receipts @ 97d7c914). Architecture: ADR 0016, accepted (`docs/adr/0016-document-attachments.md`, build/arch-attachments @ 50a7cbb3, through Amendment 6 and Erratum 1): its API sketch is the contract for every call below, and section 12 lists what is still missing. Patterns: `design-system.md` 6.2, 6.4, 6.5, 6.9, 6.12, 6.17 (`FileInput`, documents variant), 6.18 (viewing a file), 6.26/6.26a (filters), 7.1, 7.5, 7.6, 7.11 (`AccessKeyInput`), 9. Words: **conta** (account to pay or receive), **baixa** (settlement), **documento** (file + type + fields), **comprovante** (receipt of a baixa).
 
 ## Purpose
 
@@ -82,10 +82,10 @@ Comprovante de pagamento
 | Item | Needs | Opens |
 |---|---|---|
 | Ver / Baixar | view | 2.5 |
-| Editar campos | attach permission | the dialog of section 3 in edit mode (file not changed) |
-| Substituir arquivo | attach permission | the dialog of section 3 with the file step only plus the fields, 3.6 |
+| Editar campos | the owner or `settlement:create` (AC-26) | the dialog of section 3 in edit mode (file not changed) |
+| Substituir arquivo | the owner or `settlement:create` (AC-26) | the dialog of section 3 with the file step only plus the fields, 3.6 |
 | Ver vínculos | view | the popover of the links |
-| Desvincular desta conta / desta baixa | attach permission | the confirmation of 2.4 |
+| Desvincular desta conta / desta baixa | the owner or `settlement:create` (AC-26) | the confirmation of 2.4 |
 
 The menu item "Desvincular" is named with the target ("Desvincular desta conta" on a conta document, "Desvincular da baixa de 13/11/2026" on a comprovante). There is **no "Excluir"**: the only way to take a document off the screen is to unlink the last link (AC-7, AC-45).
 
@@ -229,7 +229,7 @@ Ligado também a (2)
 - **Selected targets** are a plain list below with a `Remover` button each, named with the target ("Remover Frete do ticket 48213"); the count `h4` "Ligado também a (n)"; the polite status "Adicionada à lista." / "Removida da lista."
 - **Limit:** 10 documents per conta and per baixa (AC-8): a target at 10 is shown disabled with "Já tem 10 documentos."; **there is no limit on the number of targets** of one document.
 - **Both kinds** (a pagar and a receber) appear in the picker with the kind badge ("A pagar" / "A receber"), also on the selected list, so same-named contas can be told apart; one document may link both, each link its own record (AC-52). The search depends on section 12, item 3.
-- **Permission:** a target the member may not attach to (no `settlement:create`/`title:update`, or a payroll conta without Folha) does not appear in the search; the 403 of an unexpected one lands as an `Alert` naming it.
+- **Permission:** a target the member may not attach to (no `settlement:create`/`title:update`, or a payroll conta without Folha) does not appear in the search; the 403 of an unexpected one lands as an `Alert` naming it. A **new** document needs the attach right on each target, not the link right, because the member supplies the file (AC-52). An upload whose key the company already holds follows 3.5 for the whole upload, also when it names several targets (AC-52, AC-60).
 - **Phone:** the picker opens as the 6.12 bottom sheet; the rows are 44 px; "Remover" is full width in each list row.
 
 ### 3.5 Duplicate warning (non-blocking, AC-21, AC-37)
@@ -391,7 +391,8 @@ Three new filters, all in **"Mais filtros"** (6.26/6.26a: the bar keeps its main
 | Action | Who | What the others see |
 |---|---|---|
 | See the section, view and download | whoever can read the conta (`title:read`) or the baixa; **except** a payroll conta (section 8) | the section is there, read-only |
-| Attach to a conta; edit fields; replace; unlink on a conta document | the owner, `settlement:create`, and, for account documents, `title:update` (AC-26) | no "Anexar documento", no menu items other than "Ver"/"Baixar" and "Ver vínculos"; no dead control, no disabled-with-no-reason button |
+| Attach to a conta | the owner, `settlement:create`, and `title:update` (AC-26) | no "Anexar documento"; no dead control, no disabled-with-no-reason button |
+| Edit fields, replace, unlink on a conta document | the owner and `settlement:create`. `title:update` attaches only (AC-26) | no "Editar campos", "Substituir arquivo" or "Desvincular": the menu has only "Ver"/"Baixar" and "Ver vínculos" |
 | Attach a comprovante; edit, replace, unlink on a baixa | the owner and `settlement:create` | no "Anexar comprovante" in the baixa's line; "Sem comprovante" as plain text |
 | Link an existing document or nota (the link right, AC-60) | the owner and `settlement:create`. The same content (same signed digest or same bytes) needs only the attach right | no "Vincular o mesmo documento" and no "Vincular a nota existente"; the refusals of 3.5 |
 | Prior versions | the owner only (AC-28) | the "Versões anteriores" collapsible is not drawn |
@@ -460,16 +461,14 @@ The contract is the ADR's API sketch (Amendments 1 to 6, Erratum 1), and it wins
 
 ## 13. Acceptance criteria covered
 
-AC-1, AC-2 (3, 5), AC-3 and AC-38 (5), AC-4 (2.1), AC-5 (all kinds), AC-6 and AC-7 (3.4, 2.4), AC-8 (3.1, 2.3), AC-9 to AC-11 (3.1, 2.5), AC-12 to AC-16 (3.3, 3.1), AC-17 (3.3 note), AC-18 to AC-24 (2.1, 6), AC-25 (2.1, 4.2), AC-26 and AC-39 (7), AC-28 (2.1, 3.6), AC-31/AC-32 (2.4 wording), AC-34 to AC-37 (3.1, 3.3, 3.4, 3.5), AC-43 to AC-48 (2.1, 2.4, 3.5, 8), AC-49 and AC-50 (6), AC-51 and AC-58 (8), AC-52 (3.4, 3.5, 7), AC-53 and AC-54 (2.1, 3.3.4), AC-56 (4.1, 2), AC-59 (3.5, 8), AC-60 (3.5, 3.7, 5, 7). Backend-only: AC-27, AC-29 (no screen), AC-30, AC-33, AC-40 to AC-42, AC-55, AC-57.
+AC-1, AC-2 (3, 5), AC-3 and AC-38 (5), AC-4 (2.1), AC-5 (all kinds), AC-6 and AC-7 (3.4, 2.4), AC-8 (3.1, 2.3), AC-9 to AC-11 (3.1, 2.5), AC-12 to AC-16 (3.3, 3.1), AC-17 (3.3 note), AC-18 to AC-24 (2.1, 6), AC-25 (2.1, 4.2), AC-26 and AC-39 (2.2, 7), AC-28 (2.1, 3.6), AC-31/AC-32 (2.4 wording), AC-34 to AC-37 (3.1, 3.3, 3.4, 3.5), AC-43 to AC-48 (2.1, 2.4, 3.5, 8), AC-49 and AC-50 (6), AC-51 and AC-58 (8), AC-52 (3.4, 3.5, 7), AC-53 and AC-54 (2.1, 3.3.4), AC-56 (4.1, 2), AC-59 (3.5, 8), AC-60 (3.5, 3.7, 5, 7). Backend-only: AC-27, AC-29 (no screen), AC-30, AC-33, AC-40 to AC-42, AC-55, AC-57.
 
 ## 14. Open points
 
-The PO's questions are closed: AC-49 ("Com comprovante"), AC-50 (no row marker), AC-51 (payroll is silent), AC-52 (both kinds), AC-53 ("Descrição", 200 characters). AC-51 was flagged by the PO as touching the user's privacy decision (Q-6).
-
-**For the PO:** AC-52 now says that linking needs the link right on each target. Block 4 (3.4) sends a **new** document to several targets in `POST /documents`, which ADR 0016 Decision 8 checks as attach. This spec keeps the attach right there, as it was, until the PO says whether AC-52 reaches this case.
+The PO's questions are closed: AC-49 ("Com comprovante"), AC-50 (no row marker), AC-51 (payroll is silent), AC-52 (both kinds; a new document needs the attach right on each target), AC-26 (`title:update` attaches only), AC-53 ("Descrição", 200 characters). AC-51 was flagged by the PO as touching the user's privacy decision (Q-6).
 
 **For the backend:** the five items of section 12.
 
-**For the frontend:** the PDF "Ver" in a new tab and the CSP (2.5); no sideways scroll in the Baixas table at 1280 and 1440 (4.1).
+**For the frontend:** the menu of 2.2 follows AC-26, so `title:update` alone does not draw "Editar campos", "Substituir arquivo" or "Desvincular"; the PDF "Ver" in a new tab and the CSP (2.5); no sideways scroll in the Baixas table at 1280 and 1440 (4.1).
 
 **Responsible:** `frontend-dev` (`Owns: finance`) implements; `frontend-qa` verifies (axe on the section, the dialog, the result view of 5; keyboard; 360 px; dark; the three filters). No user validation was done.
