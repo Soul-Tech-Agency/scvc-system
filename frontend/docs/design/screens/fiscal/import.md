@@ -64,7 +64,7 @@ Breadcrumb: "Notas / Importar notas" (below 640 px the single link "Notas"). No 
 
 ### 3.1 The drop zone
 
-A **local variant of 6.17** (6.17 says "no drop zone"; this is the first use because the use case is many files from a folder; see section 14).
+The **batch variant of 6.17**; this is its first use, because the use case is many files from a folder.
 
 - **The button is the path.** A real `<input type="file" multiple accept=".xml,.pdf,.zip">`, visually hidden, in the tab order, with the `outline` `Button` "Escolher arquivos" as its label. The zone around it is plain `div`, with no role and no focus stop; dropping is only a shortcut.
 - **Drag over:** a `border-dashed` border in `primary` and a `bg-accent` fill; the text becomes "Solte para enviar". The state uses words as well as colour. Dropping elsewhere on the page does nothing (the page calls `preventDefault` on `dragover` and `drop`, so a missed drop never navigates away from the batch).
@@ -290,7 +290,7 @@ The partner **never blocks the import** (Decision 3, "enrichment never blocks"),
 
 **Hand-off.** The button goes to `/parceiros/novo?lote={id}&arquivo={file_id}&retorno=/fiscal/importar/{id}`:
 
-- **The draft is not in the URL.** Document, address and phone must not reach browser history and logs. The form reads `partner_draft` with `GET /invoice-imports/{id}` when it sees `lote` and `arquivo`. **This is a change to `partner-form.md`,** whose parameters today are `tipo`, `nome` and `retorno` (section 14, Maestro).
+- **The draft is not in the URL.** Document, address and phone must not reach browser history and logs. The form reads `partner_draft` with `GET /invoice-imports/{id}` when it sees `lote` and `arquivo`. The behaviour is in `partner-form.md`, "What the link can preset".
 - **Pre-filled and editable:** name (the suggested form of Decision 6 and Errata 1), CPF or CNPJ, types, state registration, address, phone. A line on top: "Dados da nota. O nome foi ajustado para maiúsculas e minúsculas: confira." Saved through the normal `POST /partners`; all party rules apply (AC-6, AC-28). The form's own draft in `sessionStorage` is ignored when `lote` is present.
 - **Each CNPJ is its own partner:** no suggestion of the head office for a branch. The form's 409 `partner_document_in_use` shows as today, under the field.
 - **Coming back.** Save adds `parceiro={id}` to `retorno`. The batch page refetches and clears the parameter (`replace`), and says politely "Parceiro cadastrado." Every row with the same document must now show the name (Q-A4). "Cancelar" returns with nothing created. The queue in memory is empty on return, so the button is **disabled while the queue is running**, with the title "Aguarde o fim do envio."
@@ -499,7 +499,7 @@ Measured problem from the check of `fe-attachments` at 72e703ab: a `DialogConten
 
 ## Part B: note detail (S7)
 
-Changes to `screens/fiscal/invoices.md` and `screens/fiscal/invoice.md`, described here because the slice owns them together. Rules not listed here stay as those specs say.
+Changes to `screens/fiscal/invoices.md` and `screens/fiscal/invoice.md`, which point here. Described in one place because the slice owns them together; rules not listed here stay as those specs say.
 
 ## 10. `/fiscal/notas`
 
@@ -645,6 +645,8 @@ Used: all routes of the ADR's "API sketch". The sketch wins over any name here. 
 - **Q-P4. Signature wording.** "A assinatura digital desta nota não confere." is shown also for `absent` and for `valid_unchained` / an untrusted chain, where nothing was shown to be wrong. A clerk may read it as tampering. Should those two have a softer sentence? Used: the spec's one sentence for all.
 - **Q-P5. Name of the action on an own note.** "Criar conta a receber a partir das duplicatas" is inferred; AC-25 names only the payable.
 
+- **Q-P6. "Remova a nota e anexe de novo".** `invoice.md` (Como corrigir), `invoice-attach-form.md` and the API's `invoice_read_from_xml` message all tell the member to change a file this way. Under Amendment 2 M3 and AC-22, attaching a removed key restores the note with its old files, so the advice no longer changes the XML; only a verified XML upgrades it (Amendment 1 M8). Which instruction replaces it? Those texts are unchanged until answered.
+
 **For the Architect or Forja (fiscal backend):**
 
 - **Q-A1. No way to discard a batch.** With 3 open per member and a 24-hour life, a member who abandons three batches cannot import for a day, and the sketch has no `DELETE /invoice-imports/{id}`. Also no way to remove one stored row. Designed: "Não importar" and the limit `Alert`; a "Descartar lote" action is ready to add if the route exists.
@@ -657,9 +659,7 @@ Used: all routes of the ADR's "API sketch". The sketch wins over any name here. 
 - **Q-A8. Partner draft from the note.** `title-draft` answers `partner_missing` with no draft, and the batch may be gone. Designed: "Cadastrar parceiro" opens the plain form with `retorno`, pre-filling only what the page has (`nome`, and the document must not go in the URL). Is a `partner_draft` on the note or on `title-draft` wanted?
 - **Q-A9. `fields` has no `kind`.** A typed no-key PDF is kind `other`; does a member who types a key get `nfe`? Inferred: yes, by the key.
 
-**For the Maestro (ownership, not decisions):**
-
-- **Shared files I did not change** (this task owns `import.md`): 6.17 says "no drop zone" and needs the import variant; `screen-index.md` needs the two routes; `invoices.md` and `invoice.md` need pointers to Part B; `partner-form.md` needs `lote` and `arquivo` (5.6). `AccessKeyInput` must accept letters in `features/fiscal` as it does in the attachments (Amendment 2 M9). I can do all of it on word.
+**For the frontend:** `AccessKeyInput` must accept letters in `features/fiscal` as it does in the attachments (Amendment 2 M9). `invoice-attach-form.md` still says "44 números" and "Confira os números"; that form is not part of this wave's shared files.
 
 ## 15. Acceptance criteria covered
 

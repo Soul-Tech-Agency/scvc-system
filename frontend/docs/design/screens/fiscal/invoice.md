@@ -2,7 +2,7 @@
 
 **Route:** `/fiscal/notas/{id}` · **Layout:** App · **Users:** the office clerk (checks what SEFAZ answered, sends a rejected note again, downloads the XML and the DANFE), the owner or manager (cancels a note) · **Permission to open:** owner or `invoice:read`; the actions need `invoice:create` (send again), `invoice:update` (cancel; edit a received note), and `invoice:delete` (remove a received note) · **Company kinds:** farm and grain merchant
 
-Rules: `backend/crates/fiscal/docs/invoices.md` (Invoice, IssueData, Keeping a note issued elsewhere, Usecases: invoice get / retry / cancel / download / update / remove; Routes; Errors), `backend/crates/fiscal/docs/issuing.md` (Issuing a note for a sale including retry, the 5-minute check, and cancel). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_get`, `fiscal_invoice_retry`, `fiscal_invoice_cancel`, `fiscal_invoice_remove`, `fiscal_invoice_download`, `fiscal_invoice_download_pdf`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (fiscal), 6.13, 6.15 (the status block), 6.18, 7.1, 7.4, 7.11, 8, 9.
+Rules: `backend/crates/fiscal/docs/invoices.md` (Invoice, IssueData, Keeping a note issued elsewhere, Usecases: invoice get / retry / cancel / download / update / remove; Routes; Errors), `backend/crates/fiscal/docs/issuing.md` (Issuing a note for a sale including retry, the 5-minute check, and cancel). Contract: `src/infra/http/invoice.rs` (`fiscal_invoice_get`, `fiscal_invoice_retry`, `fiscal_invoice_cancel`, `fiscal_invoice_remove`, `fiscal_invoice_download`, `fiscal_invoice_download_pdf`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (fiscal), 6.13, 6.15 (the status block), 6.18, 7.1, 7.4, 7.11, 8, 9. **Invoice import** (ADR 0018) adds marks, a link suggestion and the duplicatas action to a received note: `import.md` section 11, the source for those parts.
 
 ## Purpose
 
@@ -83,10 +83,10 @@ Desktop, an issued note, authorized, in homologation:
 |---|---|
 | Breadcrumb | "Notas / Nota {número}"; below 640 px a single link "Notas" |
 | Title | "Nota {número}" |
-| Badges | the direction (Emitida, Recebida), the situation (an issued note), and "Homologação" when it applies |
+| Badges | the direction (Emitida, Recebida), the situation (an issued note), "Homologação" when it applies, and on a received note "Sem XML" and "Assinatura não verificada" when they apply |
 | Description | "{cliente ou fornecedor} · {data}", and "Série {s}" first when there is one |
 | Primary button | by situation: **Reenviar nota** (`default`) on a Rejeitada note, owner or `invoice:create`; **Baixar DANFE (PDF)** (`default`) on an Autorizada one; **Atualizar** (`outline`) while Processando; nothing on a Denegada or Cancelada note. On a received note: **Baixar XML** or **Baixar PDF** (`outline`). "Reenviar nota" and "Atualizar" are also in the status block, next to the words that explain them, and the header shows them only on phones (as in `screens/finance/sale.md`) |
-| Menu "Mais ações" | "Baixar XML" and "Baixar DANFE (PDF)" (when the primary is something else); "Ver a venda" (or "a compra…", when the member may read it); "Ver histórico" (owner or `change_record:read`); a `Separator`; for an issued Autorizada note, "Cancelar nota" (owner or `invoice:update`, `text-destructive`); for a received note, "Editar" (owner or `invoice:update`) and "Remover nota" (owner or `invoice:delete`, `text-destructive`) |
+| Menu "Mais ações" | "Baixar XML" and "Baixar DANFE (PDF)" (when the primary is something else); "Ver a venda" (or "a compra…", when the member may read it); "Ver histórico" (owner or `change_record:read`); a `Separator`; for an issued Autorizada note, "Cancelar nota" (owner or `invoice:update`, `text-destructive`); for a received note, "Criar conta a pagar a partir das duplicatas" ("a receber" on an own note; `import.md` 11.3, before the `Separator`), "Editar" (owner or `invoice:update`) and "Remover nota" (owner or `invoice:delete`, `text-destructive`) |
 
 ## The status block (issued notes)
 
@@ -109,7 +109,7 @@ The protocol shown is the `reference` of the latest answer that authorized or ca
 
 ## The status line (received notes)
 
-A received note has no situation at SEFAZ for the company. The block is replaced by a plain line under the header: "Nota recebida: a companhia guarda os arquivos e os dados." Nothing else.
+A received note has no situation at SEFAZ for the company. The block is replaced by a plain line under the header: "Nota recebida: a companhia guarda os arquivos e os dados." The only thing that may follow it is the "Sugestão de vínculo" `Alert` (`import.md` 11.2).
 
 ## Content below the block
 
@@ -126,7 +126,12 @@ A received note has no situation at SEFAZ for the company. The block is replaced
 | Total | `Money` | `total` |
 | Ambiente | "Homologação" or "Produção" (issued only) | `issue.environment` |
 | Regra fiscal | the rule's name as a link to `/fiscal/regras/{tax_rule_id}` (with `tax_rule:read`); issued only; a rule removed since (`tax_rule_name` is `null`) reads "Regra removida" | `issue.tax_rule_id`, `issue.tax_rule_name` |
-| Vínculo | the operation as a link to its page (with the permission to read it; plain text without): "Venda", "Compra de grão", "Compra de insumos", "Frete"; "—" when none (the API gives the kind and the id, no label). The label is always "Vínculo", the same word as the column of `invoices.md` | `operation`, `operation_id` |
+| Vínculo | the operation as a link to its page (with the permission to read it; plain text without): "Venda", "Compra de grão", "Compra de insumos", "Frete", "Conta"; the `outline` badge "Sem operação" when none (the API gives the kind and the id, no label). The label is always "Vínculo", the same word as the column of `invoices.md` | `operation`, `operation_id` |
+| Origem dos dados · Assinatura digital · Protocolo no arquivo · Quem é a empresa | received notes only, texts in `import.md` 11.1 | `source`, `signature`, `signature_kept_by`, `signature_kept_at`, `protocol`, `company_role` (not in the API yet, `import.md` Q-A7) |
+
+### Duplicatas (received notes)
+
+After "A nota", when the XML has duplicatas: `import.md` 11.3 and 11.4 (the section, "Criar conta a pagar a partir das duplicatas" and its preview).
 
 ### Respostas da SEFAZ (issued notes)
 

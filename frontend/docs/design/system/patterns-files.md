@@ -12,7 +12,7 @@ XML da nota (opcional)
 Arquivo (after choosing):  [ Trocar arquivo ]  nf-4821.xml  (310 KB)  [x]
 ```
 
-- **Control:** a real `<input type="file">` (kept in the tab order, visually hidden) with an `outline` `Button` as its visible face, "Escolher arquivo" and, once there is a file, "Trocar arquivo"; to its right the name (truncated, full name in `title`), the size (`FileSize`, 7.11), and a `ghost` icon button `X` named "Remover o arquivo". Always inside a `Field` with its label, helper, and error. There is no drop zone: the button is the one way, so the keyboard, the phone, and the screen reader have the same path.
+- **Control:** a real `<input type="file">` (kept in the tab order, visually hidden) with an `outline` `Button` as its visible face, "Escolher arquivo" and, once there is a file, "Trocar arquivo"; to its right the name (truncated, full name in `title`), the size (`FileSize`, 7.11), and a `ghost` icon button `X` named "Remover o arquivo". Always inside a `Field` with its label, helper, and error. There is no drop zone in this variant: the button is the one way, so the keyboard, the phone, and the screen reader have the same path. The only drop zone is the **batch variant** below.
 - **Props:** `accept` (extensions and types), `maxBytes`, and whether it is required. The screen's spec gives the three.
 - **Checks before sending** (the API stays the authority): the extension and type, then the size, then an empty file. Messages, with the spec's own wording for the kind of file: "Use o arquivo {XML/PDF/do certificado}, com final {.xml/.pdf/.pfx}." · "O arquivo passa de {1 MB}. Escolha um menor." · "O arquivo está vazio." A refused file is not kept. Choosing a new file replaces the old one.
 - **Phones:** the button is full width at 44 px and opens the system picker; no camera is requested.
@@ -32,6 +32,14 @@ Arquivo (after choosing):  [ Trocar arquivo ]  nf-4821.xml  (310 KB)  [x]
 - **Not kept in a draft:** the files of a step form are never written to `sessionStorage` (6.20).
 
 **Documents variant** (PDF or photo of a record, up to 10 files, 20 MB each): the multiple variant with `accept` PDF and photos, no video, and the device's file name never shown ("PDF 1", "Foto 1"). First use: the signed contract, `screens/finance/contract-signed-copies.md`.
+
+**Batch variant** (many files from a folder, each with its own result; first use: `screens/fiscal/import.md`). A drop zone is allowed only here, and only as a shortcut to the button:
+
+- **The button stays the path:** a real `<input type="file" multiple>` in the tab order, with an `outline` `Button` as its label. The zone is a plain `div` with no role and no focus stop.
+- **Drag over:** the text changes ("Solte para enviar") and the border and fill use the `primary` and `accent` tokens, 3:1 against the background; no transition under `prefers-reduced-motion`. The page calls `preventDefault` on `dragover` and `drop`, so a missed drop never navigates away. A dropped folder is refused with a message.
+- **Coarse pointer:** no drop text; the zone is the button (full width at 44 px below 640 px) and the limits line.
+- **Files:** each is checked on the device, gets its own row with its own state, and goes in its own request with its own `Idempotency-Key`; one file's failure never stops the others. The file name is shown, because here it is how the member recognises the file (truncated, with the full name in the accessible name). Files are never written to a draft (6.20).
+- **Announced:** "{n} arquivos adicionados." once per choice, never per file or per percent.
 
 ### 6.18 Downloading and viewing a file
 
