@@ -92,5 +92,5 @@ export function orderLaunches(launches: readonly SalaryLaunch[]): SalaryLaunch[]
 export function paidNoteText(paidReferenceMonth: string): string {
   const [year, month] = paidReferenceMonth.split("-").map(Number);
   const next = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
-  return `${monthText(paidReferenceMonth)} já pago manualmente: os lançamentos começam em ${monthText(next)}.`;
+  return `O salário de ${monthText(paidReferenceMonth)} já foi pago manualmente. Os lançamentos começam pelo de ${monthText(next)}.`;
 }
