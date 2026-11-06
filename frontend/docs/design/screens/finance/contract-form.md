@@ -149,6 +149,10 @@ A new contract of sale a fixar, desktop:
 
 **Troca por insumos (barter, #60 slice 1):** the section "Troca por insumos" (between "Pagamento" and "Entrega"), its fields, the payment sentence's prefix, and its row in "Editing a contract" is specified in `contract-barter.md`.
 
+## Other buyers on a sale (#71)
+
+A sale contract can list up to 9 other buyers besides the principal: the `Collapsible` "Outros compradores (opcional)" after "Comprador", the editor, the cases in which it is not offered (a fixar, troca) and the errors are in `contract-buyers.md`. Editing the list after the contract is closed is the dialog "Mudar os compradores" of the contract page.
+
 ## The number on the form
 
 The number is the contract's name in the office (`004/2026`; `contract.md`, "How a contract is named"), so it sits right after the kind, before the partner. The sequence is **per kind and per year** (a company's purchase `004/2026` and sale `004/2026` are two contracts), which is why the suggestion waits for the kind.
@@ -214,6 +218,7 @@ The API lets some things change only while nothing happened to the contract. The
 
 | Part | Editable when | Locked text |
 |---|---|---|
+| Outros compradores (sale, fixed price, no troca) | always, also on a closed contract (there, in the dialog of `contract-buyers.md`) | the group shows an `Alert` with the API's reason when it is not offered |
 | Tipo, parceiro, produto | never | "Não podem mudar depois do cadastro." |
 | Número do contrato | always, **also on a closed contract** (there, in `contract-number-dialog.md`); never empty once set | the helper under the field: "Pode ser o número do comprador. Não pode ficar em branco depois de definido." |
 | Preço, adicional, modalidade | no delivery and no fixation yet (`delivered` and `fixed` are zero); the API refuses otherwise with `contract_in_use` | "Já há entregas ou fixações neste contrato." |

@@ -139,7 +139,7 @@ describe("PartnerNewPage", { timeout: 20_000 }, () => {
       {
         name: "João da Silva",
         document: "52998224725",
-        phone: "+5514999992222",
+        phones: [{ phone: "+5514999992222", label: null, is_main: true }],
         types: ["producer", "customer"],
         state_registration: "12345678",
       },

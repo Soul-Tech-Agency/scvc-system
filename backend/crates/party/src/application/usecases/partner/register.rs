@@ -43,7 +43,7 @@ impl RegisterPartnerUseCase {
         actor.require("partner:create")?;
 
         let phones =
-            match phones(request.phone.as_deref(), request.phones.as_deref())? {
+            match phones(request.phone.as_deref(), request.phones.as_deref(), None)? {
                 Some(phones) => phones,
                 None => PartnerPhones::single(Phone::new(request.phone.as_deref().ok_or_else(
                     || DomainError::Invalid {
@@ -350,7 +350,7 @@ mod tests {
     fn item(phone: &str, label: Option<&str>, is_main: bool) -> PartnerPhoneInput {
         PartnerPhoneInput {
             phone: phone.to_string(),
-            label: label.map(str::to_string),
+            label: label.map(|label| Some(label.to_string())),
             is_main,
         }
     }

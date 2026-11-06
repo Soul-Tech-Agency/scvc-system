@@ -4,6 +4,7 @@ import {
   documentSchema,
   nameSchema,
   optionalAddressSchema,
+  PHONE_MESSAGES,
   phoneSchema,
 } from "@/lib/form-schemas";
 import { onlyDigits } from "@/lib/masks";
@@ -12,10 +13,18 @@ import { PARTNER_TYPES, type PartnerType } from "@/lib/records/partners";
 export const STATE_REGISTRATION_EXEMPT = "ISENTO";
 export const STATE_REGISTRATION_MAX_DIGITS = 14;
 
+export const MAX_PARTNER_PHONES = 5;
+export const PHONE_LABEL_MAX = 30;
+
 export const PARTNER_MESSAGES = {
   name: "Informe o nome.",
   types: "Escolha pelo menos um tipo.",
   stateRegistration: "Use só números ou escreva ISENTO.",
+  phonesMax: "Um parceiro pode ter até 5 telefones.",
+  phoneDuplicate: "Este telefone já está na lista.",
+  mainRequired: "Escolha qual telefone é o principal.",
+  mainOnlyOne: "Marque só um telefone como principal.",
+  labelTooLong: "O rótulo do telefone deve ter no máximo 30 caracteres.",
 };
 
 const STATE_REGISTRATION = new RegExp(`^\\d{1,${STATE_REGISTRATION_MAX_DIGITS}}$`);
@@ -34,10 +43,41 @@ function isPartnerType(value: unknown): value is PartnerType {
   return typeof value === "string" && (PARTNER_TYPES as readonly string[]).includes(value);
 }
 
+const phoneRowSchema = z.object({
+  phone: phoneSchema(),
+  label: z.string().max(PHONE_LABEL_MAX, { error: PARTNER_MESSAGES.labelTooLong }).nullable(),
+  is_main: z.boolean(),
+});
+
+export type PhoneRow = z.input<typeof phoneRowSchema>;
+
+export function withSingleMain(rows: PhoneRow[]): PhoneRow[] {
+  const [only] = rows;
+  return rows.length === 1 && only ? [{ ...only, is_main: true }] : rows;
+}
+
+const phonesSchema = z
+  .array(phoneRowSchema)
+  .min(1, { error: PHONE_MESSAGES.required })
+  .max(MAX_PARTNER_PHONES, { error: PARTNER_MESSAGES.phonesMax })
+  .transform(withSingleMain)
+  .superRefine((rows, context) => {
+    const seen = new Set<string>();
+    rows.forEach((row, index) => {
+      if (row.phone !== "" && seen.has(row.phone)) {
+        context.addIssue({ code: "custom", message: PARTNER_MESSAGES.phoneDuplicate, path: [index, "phone"] });
+      }
+      seen.add(row.phone);
+    });
+    const mains = rows.filter((row) => row.is_main).length;
+    if (mains === 0) context.addIssue({ code: "custom", message: PARTNER_MESSAGES.mainRequired });
+    if (mains > 1) context.addIssue({ code: "custom", message: PARTNER_MESSAGES.mainOnlyOne });
+  });
+
 export const partnerSchema = z.object({
   name: nameSchema({ requiredMessage: PARTNER_MESSAGES.name }),
   document: documentSchema(),
-  phone: phoneSchema(),
+  phones: phonesSchema,
   types: z
     .array(z.custom<PartnerType>(isPartnerType))
     .min(1, { error: PARTNER_MESSAGES.types }),

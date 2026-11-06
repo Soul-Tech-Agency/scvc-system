@@ -31,6 +31,7 @@ import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-compa
 import { errorMessage } from "@/lib/api/api-error";
 import { TOO_LARGE_VALUE_TEXT, formatDate, formatTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { useDefaultHarvest } from "@/lib/harvest-filter";
 import { harvestListQueryOptions } from "@/lib/records/harvests";
 import { formatQuantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
@@ -480,6 +481,7 @@ function HarvestPosition() {
   const canCreateHarvest = useCan("harvest:create");
   const [harvestId, setHarvestId] = useQueryState("safra", parseAsString);
   const [announce, setAnnounce] = useState(false);
+  const platform = useDefaultHarvest();
   const harvests = useQuery({
     ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE }),
     enabled: canReadHarvests,
@@ -624,6 +626,7 @@ function HarvestPosition() {
             variant="filter"
             label="Safra"
             required
+            pickDefault={platform.pick}
             value={harvestId}
             onChange={(next) => {
               setAnnounce(true);

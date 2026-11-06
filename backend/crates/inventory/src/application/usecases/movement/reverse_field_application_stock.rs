@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::{INVALID, MOVEMENT_NOT_FOUND, Outcome, movement_action, movement_registered};
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, Registration,
+    MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::require_system;
@@ -102,10 +102,17 @@ impl ReverseFieldApplicationStockUseCase {
             return self.reject(actor, &request, INVALID).await;
         };
 
-        let records = |saved: &[Movement]| MovementRecords {
+        let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
             actions: saved
                 .iter()
-                .map(|reversal| movement_action(actor, "reverse_field_application_stock", reversal))
+                .map(|reversal| {
+                    movement_action(
+                        actor,
+                        "reverse_field_application_stock",
+                        reversal,
+                        negatives,
+                    )
+                })
                 .collect(),
             events: saved
                 .iter()
@@ -122,7 +129,7 @@ impl ReverseFieldApplicationStockUseCase {
             .register(&reversals, Some(&request.inbox), &records)
             .await?
         {
-            Registration::Registered(saved) => Ok(ReverseFieldApplicationStockResponse {
+            Registration::Registered(saved, _) => Ok(ReverseFieldApplicationStockResponse {
                 data: Outcome::Registered(saved),
             }),
             Registration::Unavailable(_)

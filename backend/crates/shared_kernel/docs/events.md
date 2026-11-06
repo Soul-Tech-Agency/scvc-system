@@ -118,7 +118,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `ProductPurged` | `product_id`, `company_id` | `inventory` | `weighing` |
 | `LoginCodeRequested` (sensitive) | `user_id`, `purpose: LoginCodePurpose`, `channel: Channel`, `destination`, `code`, `expires_at` | `auth` | `notification` |
 | `TicketStockRequested` | `ticket_id`, `company_id`, `kind: TicketStockKind`, `product_id`, `owner_id: Option<Uuid>`, `counterparty_id: Option<Uuid>`, `harvest_id: Option<Uuid>`, `quantity_grams: i64`, `occurred_at` | `weighing` | `inventory` |
-| `TicketStockPosted` | `ticket_id`, `company_id`, `movement_id` | `inventory` | `weighing` |
+| `TicketStockPosted` | `ticket_id`, `company_id`, `movement_id`, `negative_balance` (`{ harvest_id, quantity }` in grams, < 0, when the posting left the producer's balance below zero; `null`/absent otherwise, ADR 0013) | `inventory` | `weighing` |
 | `TicketStockRejected` | `ticket_id`, `company_id`, `code` | `inventory` | `weighing` |
 | `TicketStockReversalRequested` | `ticket_id`, `company_id`, `movement_id` | `weighing` | `inventory` |
 | `TicketStockReversed` | `ticket_id`, `company_id`, `movement_id` | `inventory` | `weighing` |

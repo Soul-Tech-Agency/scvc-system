@@ -330,12 +330,47 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
+        async fn a_producers_exit_beyond_his_balance_is_posted_with_the_negative_balance(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 1_000))
+                .await;
+            let exit = world.ticket(TicketStockKind::Exit, 1_600);
+
+            world.deliver(&exit).await;
+
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (-600, 0)
+            );
+            let posted = world.published::<TicketStockPosted>().await;
+            let answer = posted
+                .iter()
+                .find(|event| event.ticket_id == exit.ticket_id)
+                .unwrap();
+            assert_eq!(
+                answer.negative_balance,
+                Some(shared_kernel::events::TicketNegativeBalance {
+                    harvest_id: None,
+                    quantity: -600,
+                })
+            );
+            assert_eq!(posted.len(), 2);
+            assert!(world.published::<TicketStockRejected>().await.is_empty());
+        }
+
+        #[sqlx::test(migrations = false)]
         async fn a_refused_ticket_is_answered_once_and_writes_no_movement(pool: PgPool) {
             let world = world(pool).await;
             world
                 .deliver(&world.ticket(TicketStockKind::Entry, 1_000))
                 .await;
-            let too_much = world.ticket(TicketStockKind::Exit, 1_001);
+            let too_much = TicketStockRequested {
+                owner_id: None,
+                ..world.ticket(TicketStockKind::Exit, 1_001)
+            };
             let unknown = TicketStockRequested {
                 product_id: Uuid::now_v7(),
                 ..world.ticket(TicketStockKind::Entry, 10)
@@ -490,7 +525,10 @@ mod tests {
                 occurred_at: Utc::now(),
             };
             let bought = purchase(world.joao, 3_000);
-            let too_much = purchase(world.joao, 3_000);
+            let too_much = PurchaseRegistered {
+                product_id: world.diesel.id(),
+                ..purchase(world.joao, 3_000)
+            };
             let stranger = purchase(Uuid::now_v7(), 1);
 
             world.deliver(&bought).await;
@@ -522,6 +560,151 @@ mod tests {
                     .count(),
                 1
             );
+        }
+
+        fn purchase_of(world: &World, quantity: i64) -> PurchaseRegistered {
+            PurchaseRegistered {
+                purchase_id: Uuid::now_v7(),
+                company_id: world.company_id,
+                producer_id: world.joao,
+                product_id: world.soybean.id(),
+                harvest_id: None,
+                quantity,
+                occurred_at: Utc::now(),
+            }
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_grain_purchase_beyond_the_producers_balance_leaves_him_negative_and_fills_the_company_stock(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 1_000))
+                .await;
+            let bought = purchase_of(&world, 3_000);
+
+            world.deliver(&bought).await;
+
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (-2_000, 0)
+            );
+            assert_eq!(world.balance(&world.soybean, None).await, (3_000, 0));
+            assert!(world.published::<PurchaseRejected>().await.is_empty());
+            let registered: Vec<MovementRegistered> = world
+                .published::<MovementRegistered>()
+                .await
+                .into_iter()
+                .filter(|event| event.purchase_id == Some(bought.purchase_id))
+                .collect();
+            assert_eq!(registered.len(), 1);
+            let mut changes: Vec<(Option<Uuid>, i64)> = registered[0]
+                .changes
+                .iter()
+                .map(|change| {
+                    assert_eq!(change.company_id, world.company_id);
+                    assert_eq!(change.product_id, world.soybean.id());
+                    assert_eq!(change.harvest_id, None);
+                    (change.owner_id, change.delta)
+                })
+                .collect();
+            changes.sort();
+            assert_eq!(changes, [(None, 3_000), (Some(world.joao), -3_000)]);
+            let afters: Vec<serde_json::Value> = sqlx::query_scalar(
+                "SELECT payload->'payload'->'after' FROM outbox.events
+                 WHERE event_type = 'ActionPerformed'
+                   AND payload->'payload'->>'action' LIKE 'inventory.movement.%'
+                   AND jsonb_array_length(payload->'payload'->'after'->'negative_balances') > 0",
+            )
+            .fetch_all(&world.pool)
+            .await
+            .unwrap();
+            assert_eq!(afters.len(), 1);
+            assert_eq!(afters[0]["id"], registered[0].movement_id.to_string());
+            let negatives = afters[0]["negative_balances"].as_array().unwrap();
+            assert_eq!(negatives.len(), 1);
+            assert_eq!(negatives[0]["quantity"], -2_000);
+            assert_eq!(negatives[0]["owner_id"], world.joao.to_string());
+            assert_eq!(negatives[0]["company_id"], world.company_id.to_string());
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_grain_purchase_and_a_sale_that_covers_the_producer_at_the_same_time_never_deadlock(
+            pool: PgPool,
+        ) {
+            use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
+            use crate::enterprise::value_objects::movement::line_cost::LineCost;
+            use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+            use shared_kernel::value_objects::{MovementKind, TransferPurpose};
+
+            let world = world(pool).await;
+            world
+                .deliver(&TicketStockRequested {
+                    owner_id: None,
+                    ..world.ticket(TicketStockKind::Entry, 100_000)
+                })
+                .await;
+            let repository = PgMovementRepository::new(world.pool.clone());
+            let records = |saved: &[Movement], _: &[_]| {
+                crate::application::repositories::traits::movement_repository::MovementRecords {
+                    actions: saved.iter().map(|movement| action(movement.id())).collect(),
+                    events: Vec::new(),
+                }
+            };
+            let rounds = 10;
+            for _ in 0..rounds {
+                let sale = Movement::new(MovementDraft {
+                    company_id: world.company_id,
+                    kind: MovementKind::Transfer,
+                    origin: MovementOrigin::Manual,
+                    transfer_purpose: Some(TransferPurpose::Sale),
+                    reason: None,
+                    counterparty_id: None,
+                    used_in_harvest_id: None,
+                    occurred_at: shared_kernel::now(),
+                    lines: vec![
+                        MovementLine::new(
+                            world.company_id,
+                            world.soybean.id(),
+                            None,
+                            None,
+                            -1_500,
+                            LineCost::Average,
+                        ),
+                        MovementLine::new(
+                            world.company_id,
+                            world.soybean.id(),
+                            Some(world.joao),
+                            None,
+                            1_500,
+                            LineCost::FromOrigin,
+                        ),
+                    ],
+                })
+                .unwrap();
+                let bought = purchase_of(&world, 2_000);
+
+                let (_, sold) = tokio::join!(
+                    world.deliver(&bought),
+                    repository.register(std::slice::from_ref(&sale), None, &records)
+                );
+
+                assert!(
+                    matches!(sold.unwrap(), crate::application::repositories::traits::movement_repository::Registration::Registered(..)),
+                    "the sale must register"
+                );
+            }
+
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (-500 * rounds, 0)
+            );
+            assert_eq!(
+                world.balance(&world.soybean, None).await,
+                (100_000 + 500 * rounds, 0)
+            );
+            assert!(world.published::<PurchaseRejected>().await.is_empty());
         }
 
         #[sqlx::test(migrations = false)]

@@ -26,11 +26,32 @@ pub struct MovementRecords {
     pub events: Vec<EventEnvelope>,
 }
 
-pub type RecordMovements<'a> = &'a (dyn Fn(&[Movement]) -> MovementRecords + Send + Sync);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NegativeBalance {
+    pub movement_id: Uuid,
+    pub company_id: Uuid,
+    pub product_id: Uuid,
+    pub owner_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub quantity: i64,
+}
+
+impl NegativeBalance {
+    pub fn of(negatives: &[NegativeBalance], movement_id: Uuid) -> Vec<NegativeBalance> {
+        negatives
+            .iter()
+            .filter(|negative| negative.movement_id == movement_id)
+            .copied()
+            .collect()
+    }
+}
+
+pub type RecordMovements<'a> =
+    &'a (dyn Fn(&[Movement], &[NegativeBalance]) -> MovementRecords + Send + Sync);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Registration {
-    Registered(Vec<Movement>),
+    Registered(Vec<Movement>, Vec<NegativeBalance>),
     InsufficientStock,
     Overflow(usize),
     Unavailable(&'static str),

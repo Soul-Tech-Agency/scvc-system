@@ -33,6 +33,7 @@ pub struct ListTicketsRequest {
     pub partner_id: Option<Uuid>,
     pub partner_type: Option<String>,
     pub search: Option<String>,
+    pub negative_balance: Option<bool>,
 }
 
 pub struct ListTicketsResponse {
@@ -88,6 +89,7 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
         search: SEARCH
             .optional(request.search.as_deref())?
             .map(|text| TicketSearch::new(&text)),
+        negative_balance: request.negative_balance,
     })
 }
 
