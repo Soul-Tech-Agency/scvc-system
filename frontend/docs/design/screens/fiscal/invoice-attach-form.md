@@ -94,14 +94,14 @@ Phone (360 px): one column, every field full width at 44 px; the pairs stack; `F
 - **Dates and totals** of a typed note are the note's own, not today's.
 - **The link** can point to a sale too, as the module allows; the picker lists the four kinds it accepts.
 
-## A removed key (`POST /invoices`, ADR 0018 Amendment 3, proposed)
+## A removed key (`POST /invoices`, ADR 0018 Amendment 3)
 
 Attaching a key that belongs to a removed note **restores that note** (AC-38), in one transaction; there is no second record. The form looks the same until the answer.
 
 | Sent in the form | The note has | What happens |
 |---|---|---|
 | XML | an XML with the same signed digest | the note keeps its file |
-| XML | an XML with a different signed digest | 422 `conflicting_content`; nothing is restored (the error below) |
+| XML | an XML with a different signed digest | 409 `conflicting_content`; nothing is restored (the error below) |
 | XML | no XML | added; fields re-read from it and locked. A signature that does not verify needs the checkbox below, otherwise 422 `signature_not_verified` and nothing is restored |
 | PDF | a PDF | the note keeps its PDF (U-3) |
 | PDF | no PDF | added |
@@ -126,7 +126,7 @@ Attaching a key that belongs to a removed note **restores that note** (AC-38), i
 | "Os dados digitados não foram usados: os dados desta nota vêm do XML." | `fields` in `ignored`, and the note has an XML (the answer's `files`) |
 | "Ela voltou sem vínculo." | no link was chosen in the form, whether or not the note ever had one |
 
-**A signature that does not verify** (422 `signature_not_verified` on `xml`): under the XML field, the verdict's text of AC-35 (`import.md` 5.5; how it arrives is `import.md` Q-A12), then the checkbox "Manter esta nota marcada como "Assinatura não verificada"" with the help "Só anexe se você conhece quem enviou o arquivo." It goes as `keep_unverified_signature=true` on the next submit. Nothing is restored until then.
+**A signature that does not verify** (422 `signature_not_verified` on `xml`): under the XML field, the verdict's text of AC-35, which is the error's `message` (`reason` carries the verdict's code; addition 4), then the checkbox "Manter esta nota marcada como "Assinatura não verificada"" with the help "Só anexe se você conhece quem enviou o arquivo." It goes as `keep_unverified_signature=true` on the next submit. Nothing is restored until then.
 
 ## The operation picker
 
@@ -156,7 +156,7 @@ Attaching a key that belongs to a removed note **restores that note** (AC-38), i
 | 422 `invalid` | the API's message under the field in `field` (`xml`, `access_key`, `number`...); a field not in the form goes to an `Alert` at the top |
 | 409 `conflict` (the access key is already attached, or on an edit the note changed at the same time) | the module answers the kernel's generic `conflict` here, with no specific code: under "Chave de acesso" when typed, or an `Alert` at the top when it came from the XML, with the API's message and the fallback "Já existe uma nota com esta chave de acesso." and the link "Procurar na lista de notas" (`/fiscal/notas`); on an edit, the `Alert` also has "Atualizar" |
 | 404 `not_found` (the operation was removed) | the API answers with no `field`: an `Alert` at the top with the API's message, and the picker is refreshed (section 9) |
-| 422 `conflicting_content` on `xml` (a removed key whose XML differs) | under the XML field: "Conteúdo diferente da nota removida com esta chave. A nota não foi restaurada." (AC-38). The form stays |
+| 409 `conflicting_content` on `xml` (a removed key whose XML differs) | under the XML field: "Conteúdo diferente da nota removida com esta chave. A nota não foi restaurada." (AC-38). The form stays |
 | 422 `signature_not_verified` on `xml` | under the XML field: the verdict's text and the checkbox of "A removed key" above. Nothing is restored until it is checked and sent again |
 | 422 `invoice_read_from_xml` ("Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa.", AC-38) and `invoice_issued` | `Alert` destructive at the top with the API's message; not expected, since the form shows no typed field for a note with an XML and redirects an issued note |
 | 502 `gateway_error` (`finance` could not be read to check the link) | toast with the API's message; the person tries again |

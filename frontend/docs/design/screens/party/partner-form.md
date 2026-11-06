@@ -147,7 +147,7 @@ This is what lets the finance forms opened from a purchase request (`screens/pro
 
 **Pre-fill from an imported note (`lote` and `arquivo`, or `nota`).** A CPF or CNPJ, an address and a phone never go in the URL, where browser history and logs would keep them: the URL carries only ids.
 
-- **Filled, and all editable:** "Nome" (the suggested form of ADR 0018 Decision 6 and Erratum 1), "CPF ou CNPJ", the types, the inscrição estadual, the address, and the phone. A note with no XML gives only name, document and types. Nothing is saved until the member saves, through the normal `POST /partners` with all the rules of this page.
+- **Filled, and all editable:** "Nome" (the suggested form of ADR 0018 Decision 6 and Erratum 1), "CPF ou CNPJ", the types, the inscrição estadual, the address, and the phone. A note with no XML gives only name, document and types, and a batch's PDF with only its key gives no name: the member types it, and the second sentence of the line below does not show. Nothing is saved until the member saves, through the normal `POST /partners` with all the rules of this page.
 - **A line on top** (`Alert`, `info`): "Dados da nota. O nome foi ajustado para maiúsculas e minúsculas: confira." The second sentence shows only when the name differs from the note's.
 - **While loading:** `Skeleton` on the fields. The form's own draft (6.20) is neither read nor written in this mode, because the batch or the note is the source.
 - **The partner already exists** (`nota`, the answer's `partner` is set): nothing is pre-filled and the line is "Já existe o parceiro {nome} com este documento." with "Voltar" to `retorno`; for a removed one, "O parceiro {nome} com este documento foi removido."
