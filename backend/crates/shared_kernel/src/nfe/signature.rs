@@ -49,7 +49,7 @@ use x509_cert::ext::pkix::{BasicConstraints, ExtendedKeyUsage, KeyUsage, Subject
 use super::anchors::{Anchor, TrustAnchors};
 use super::c14n::canonicalize;
 use super::locate::{DSIG_NS, Located, SignatureSlot};
-use super::{ChainTrust, NfeData, SignatureProblem, SignatureVerdict};
+use super::{ChainTrust, ContentDigest, NfeData, SignatureProblem, SignatureVerdict};
 use crate::value_objects::{Document, DocumentKind};
 
 pub(crate) const C14N: &str = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
@@ -689,7 +689,7 @@ fn verify_one(
     located: &Located<'_, '_>,
     data: &NfeData,
     anchors: &TrustAnchors,
-    content_digest: &mut Option<String>,
+    content_digest: &mut Option<ContentDigest>,
 ) -> Step<SignatureVerdict> {
     let issued_at = issued_in_key_month(data).ok_or(SignatureProblem::Malformed)?;
     let parts = shape(signature)?;
@@ -703,7 +703,7 @@ fn verify_one(
     }
     // Only here, after the computed digest matched, does the caller learn the content's digest;
     // later problems (BadSignature, chain, ...) keep it, earlier ones never set it (SEC-M2).
-    *content_digest = Some(BASE64.encode(computed));
+    *content_digest = ContentDigest::computed(digest_hash, &computed);
 
     let leaf = parse_certificate(&parts.certificate).ok_or(SignatureProblem::Malformed)?;
     signature_step(&parts, signature_hash, &leaf)?;
@@ -746,7 +746,7 @@ pub(crate) fn verify(
     located: &Located<'_, '_>,
     data: &NfeData,
     anchors: &TrustAnchors,
-) -> (SignatureVerdict, Option<String>) {
+) -> (SignatureVerdict, Option<ContentDigest>) {
     let signature = match located.signature {
         SignatureSlot::Absent => return (SignatureVerdict::Absent, None),
         SignatureSlot::Malformed => {

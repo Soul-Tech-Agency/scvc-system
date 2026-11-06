@@ -2584,9 +2584,9 @@ fn a_legacy_pin_that_names_no_root_refuses_to_build() {
 // The computed content digest handed to finance (ADR 0016 Amendment 5, M8; review SEC-M2)
 // ---------------------------------------------------------------------------------------------
 
-/// What finance does: "same content" only when both digests are `Some` and equal.
-fn same_content(left: Option<&str>, right: Option<&str>) -> bool {
-    matches!((left, right), (Some(left), Some(right)) if left == right)
+/// The stored text of a digest, for assertions only.
+fn stored(digest: Option<&ContentDigest>) -> Option<&str> {
+    digest.map(ContentDigest::as_str)
 }
 
 #[test]
@@ -2597,10 +2597,12 @@ fn read_verified_computes_the_content_digest_only_when_the_digest_matched() {
     let (data, verdict) = read_verified(xml.as_bytes(), &anchors()).unwrap();
 
     assert!(verdict.is_valid());
-    assert_eq!(data.content_digest.as_deref(), Some(signed.digest.as_str()));
     assert_eq!(
-        read(xml.as_bytes()).unwrap().content_digest,
-        None,
+        stored(data.content_digest.as_ref()),
+        Some(format!("sha1:{}", signed.digest).as_str())
+    );
+    assert!(
+        read(xml.as_bytes()).unwrap().content_digest.is_none(),
         "read never computes it"
     );
 
@@ -2611,23 +2613,55 @@ fn read_verified_computes_the_content_digest_only_when_the_digest_matched() {
         &format!("<DigestValue>\n  {} \n</DigestValue>", signed.digest),
     );
     let (spaced_data, _) = read_verified(spaced.as_bytes(), &anchors()).unwrap();
-    assert_eq!(spaced_data.content_digest, data.content_digest);
+    assert!(same_content(
+        spaced_data.content_digest.as_ref(),
+        data.content_digest.as_ref()
+    ));
 
     // Another note's content differs.
     let other_key = nfe_key(ISSUER_CNPJ, 4321);
     let other = with_protocol(&sign(&processed_unsigned(&info(&other_key))), &other_key);
     let (other_data, _) = read_verified(other.as_bytes(), &anchors()).unwrap();
     assert!(!same_content(
-        other_data.content_digest.as_deref(),
-        data.content_digest.as_deref()
+        other_data.content_digest.as_ref(),
+        data.content_digest.as_ref()
     ));
 
     // A problem after the digest step keeps it: the content is known, the signer is not.
     let untrusted = TrustAnchors::from_der(&[&der(&pki().root)], &[&der(&pki().root)]).unwrap();
     let (late_data, late_verdict) = read_verified(xml.as_bytes(), &untrusted).unwrap();
     assert_eq!(late_verdict, invalid(SignatureProblem::UntrustedChain));
-    assert_eq!(late_data.content_digest, data.content_digest);
+    assert!(same_content(
+        late_data.content_digest.as_ref(),
+        data.content_digest.as_ref()
+    ));
     assert!(!late_verdict.is_valid(), "an upgrade also needs is_valid()");
+}
+
+#[test]
+fn the_content_digest_names_its_algorithm_and_round_trips_through_storage() {
+    let key = the_key();
+    let sha256 = sign_with(
+        &processed_unsigned(&info(&key)),
+        &keys().leaf,
+        &pki().leaf,
+        &Template::sha256(),
+    );
+    let (data, verdict) = read_verified(sha256.xml.as_bytes(), &anchors()).unwrap();
+    assert!(verdict.is_valid());
+    let digest = data.content_digest.unwrap();
+    assert_eq!(digest.as_str(), format!("sha256:{}", sha256.digest));
+
+    let back = ContentDigest::parse(digest.as_str()).unwrap();
+    assert!(same_content(Some(&back), Some(&digest)));
+
+    // The same content signed with SHA-1 is a different value: never "same content".
+    let sha1 = sign(&processed_unsigned(&info(&key)));
+    let (sha1_data, _) = read_verified(sha1.xml.as_bytes(), &anchors()).unwrap();
+    assert!(!same_content(
+        sha1_data.content_digest.as_ref(),
+        Some(&digest)
+    ));
 }
 
 #[test]
@@ -2643,14 +2677,14 @@ fn a_tampered_infnfe_carrying_a_genuine_digest_value_never_matches_the_genuine_n
     let (tampered_data, verdict) = read_verified(tampered.as_bytes(), &anchors()).unwrap();
 
     assert_eq!(verdict, invalid(SignatureProblem::DigestMismatch));
-    assert_eq!(tampered_data.content_digest, None);
+    assert!(tampered_data.content_digest.is_none());
     assert!(!same_content(
-        tampered_data.content_digest.as_deref(),
-        genuine_data.content_digest.as_deref()
+        tampered_data.content_digest.as_ref(),
+        genuine_data.content_digest.as_ref()
     ));
     assert!(!same_content(
-        tampered_data.content_digest.as_deref(),
-        tampered_data.content_digest.as_deref()
+        tampered_data.content_digest.as_ref(),
+        tampered_data.content_digest.as_ref()
     ));
 }
 
@@ -2682,7 +2716,7 @@ fn there_is_no_content_digest_before_the_digest_step() {
         ),
     ] {
         let (data, verdict) = read_verified(note.as_bytes(), &anchors()).unwrap();
-        assert_eq!(data.content_digest, None, "{case}");
+        assert!(data.content_digest.is_none(), "{case}");
         assert!(!verdict.is_valid(), "{case}");
     }
 }

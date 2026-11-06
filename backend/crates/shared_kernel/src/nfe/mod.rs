@@ -1,6 +1,7 @@
 mod access_key;
 mod anchors;
 mod c14n;
+mod content_digest;
 pub mod depth;
 mod locate;
 mod read;
@@ -14,6 +15,7 @@ use crate::value_objects::Document;
 
 pub use access_key::{AccessKey, KeyIssuer, KeyParts, check_digit};
 pub use anchors::{LEGACY_SHA1_HARD_CAP, TrustAnchors};
+pub use content_digest::{ContentDigest, same_content};
 pub use read::{cents, read};
 pub use verdict::{ChainTrust, SignatureProblem, SignatureVerdict};
 
@@ -90,7 +92,8 @@ impl Protocol {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Not `PartialEq`: `content_digest` must only be compared with `nfe::same_content` (SEC-L6).
+#[derive(Debug, Clone)]
 pub struct NfeData {
     pub kind: NfeKind,
     pub model: u8,
@@ -107,15 +110,15 @@ pub struct NfeData {
     pub duplicatas: Duplicatas,
     pub protocol: Option<Protocol>,
     /// The digest of the canonical signed `infNFe`, **computed** by `read_verified` and set only
-    /// when the digest step ran and matched the signature's `DigestValue` (base64, the
-    /// algorithm of the signature's `DigestMethod`). `None` on `DigestMismatch`, on every earlier
-    /// problem, without a signature, and always from `read`. The file's own `DigestValue` is
-    /// never exposed (review SEC-M2).
+    /// when the digest step ran and matched the signature's `DigestValue`. `None` on
+    /// `DigestMismatch`, on every earlier problem, without a signature, and always from `read`.
+    /// The file's own `DigestValue` is never exposed (review SEC-M2).
     ///
-    /// For callers (ADR 0016 Amendment 5, M8): "same content" may compare **only**
-    /// `content_digest` (equal `Some` values); "upgrade to verified" additionally needs
-    /// `verdict.is_valid()`. A `None` never matches anything, not even another `None`.
-    pub content_digest: Option<String>,
+    /// For callers (ADR 0016 Amendment 5, M8): "same content" uses **only**
+    /// `nfe::same_content`, which is false whenever either side is `None` (review SEC-L6);
+    /// "upgrade to verified" additionally needs `verdict.is_valid()`. Store it with `as_str()`
+    /// and read it back with `ContentDigest::parse`.
+    pub content_digest: Option<ContentDigest>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

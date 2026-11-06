@@ -23,7 +23,9 @@ pub enum Duplicatas { None, Read(Vec<Duplicata>), Unreadable }
 pub struct Protocol { status: u16, number, received_at, digest_matches: bool, key_matches: bool }   // is_shown()
 pub struct NfeData { kind, model, environment, direction, access_key, number, series, issued_on, issued_at,
                      issuer: Party, recipient: Option<Party>, total, duplicatas, protocol: Option<Protocol>,
-                     content_digest: Option<String> }   // computed digest of the signed infNFe; read_verified only, Some only when it matched (M8)
+                     content_digest: Option<ContentDigest> }   // computed digest of the signed infNFe; read_verified only, Some only when it matched (M8)
+pub struct ContentDigest;                 // as_str() "sha1:<b64>" | "sha256:<b64>"; parse(stored); no PartialEq (SEC-L6)
+pub fn same_content(a: Option<&ContentDigest>, b: Option<&ContentDigest>) -> bool;   // false if either is None
 pub fn read(bytes: &[u8]) -> Result<NfeData, DomainError>;
 pub fn read_verified(bytes: &[u8], anchors: &TrustAnchors) -> Result<(NfeData, SignatureVerdict), DomainError>;
 pub fn cents(value: &str) -> Option<i64>;
@@ -84,11 +86,14 @@ Every other refusal is "Não foi possível ler o XML da nota. Envie o XML de uma
 8. `dhEmi` outside the leaf's validity → `CertificateNotValidAtIssue`;
 9. the leaf is a CA, lacks `digitalSignature`/`nonRepudiation`, is an SSL or equipment certificate (EKU with `serverAuth`, or an EKU without `clientAuth`/`emailProtection`, or a `dNSName`/`iPAddress` in its SAN), carries an unknown critical extension, or no path of at most 6 CAs (each `cA`, `pathLen`, `keyCertSign`, valid at `dhEmi`, signed with `sha256`/`sha512WithRSAEncryption`, names compared per RFC 5280 7.1) reaches a root through the bundled intermediates → `UntrustedChain`. With `TrustAnchors::empty()` (tests only) the path is skipped and the best verdict is `valid_unchained`, which `is_valid()` never accepts (H1).
 
-**Content digest (ADR 0016 Amendment 5, M8; review SEC-M2).** `NfeData.content_digest` is the digest of the canonical signed `infNFe`, **computed** by `read_verified` (base64, the algorithm of the signature's `DigestMethod`). It is `Some` only when the digest step ran and matched the signature's `DigestValue`; it is `None` on `DigestMismatch`, on every earlier problem, without a signature, and always from `read`. A problem found after the digest step (`BadSignature`, `SignerNotIssuer`, `CertificateNotValidAtIssue`, `UntrustedChain`) keeps it. The file's own `DigestValue` is never exposed.
+**Content digest (ADR 0016 Amendment 5, M8; reviews SEC-M2, SEC-L6, SEC-I5).** `NfeData.content_digest: Option<ContentDigest>` is the digest of the canonical signed `infNFe`, **computed** by `read_verified`. It is `Some` only when the digest step ran and matched the signature's `DigestValue`; it is `None` on `DigestMismatch`, on every earlier problem, without a signature, and always from `read`. A problem found after the digest step (`BadSignature`, `SignerNotIssuer`, `CertificateNotValidAtIssue`, `UntrustedChain`) keeps it. The file's own `DigestValue` is never exposed.
+
+- `ContentDigest::as_str()` is the stored form, `"sha1:<base64>"` or `"sha256:<base64>"` (the algorithm of the signature's `DigestMethod`). `ContentDigest::parse(stored)` reads it back, and only accepts a known prefix with canonical base64 of the right length.
+- `ContentDigest` has **no `PartialEq`**, so `Option`'s equality cannot treat two `None` as equal. `NfeData` is therefore not `PartialEq` either.
 
 Rules for callers:
-- **"Same content"** may compare only `content_digest`, and only equal `Some` values match; `None` never matches anything, not even another `None`.
-- **"Upgrade to verified"** needs equal content digests **and** `verdict.is_valid()` on the new file.
+- **"Same content"** uses only `nfe::same_content(a, b)`. It is false whenever either side is `None`, and false across algorithms (the same note signed with SHA-1 and with SHA-256 counts as different).
+- **"Upgrade to verified"** needs `same_content` **and** `verdict.is_valid()` on the new file.
 
 **Legacy SHA-1 chain (ADR 0018 Erratum 3).** `TrustAnchors::with_legacy_sha1_root(sha256_hex, allow)` pins one root (in production the Raiz v1, `fiscal::RAIZ_V1_SHA256`). When the strict path fails, a second path may also use `sha1WithRSAEncryption` certificate signatures, ends only at that root, and applies only when `dhEmi` is earlier than the root's `notAfter` and `LEGACY_SHA1_HARD_CAP` (`2021-12-31T23:59:59-03:00`). RSA keys stay ≥ 2048 bits and every M7 check holds. The verdict is `Valid { chain: ChainTrust::Legacy }`, code and stored value `valid_legacy_chain`, `is_valid()` true. MD5 and every other algorithm stay refused. `fiscal::ALLOW_LEGACY_SHA1_CHAIN` is the kill switch, **false** until the user accepts the residual risk; with `allow` true a pin is an error when it names no root, or a root not itself signed with sha1WithRSA, or one expiring after the hard cap (review SEC-L5).
 
