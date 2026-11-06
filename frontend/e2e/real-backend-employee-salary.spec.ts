@@ -449,9 +449,9 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
     .toBe("settled");
   await page.goto(`/funcionarios/${employeeId}`);
   await waitForHydration(page);
-  await expect(
-    table.getByRole("row", { name: /10\/2026.*Paga/ }),
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(table.getByRole("row", { name: /10\/2026.*Paga/ })).toBeVisible({
+    timeout: 30_000,
+  });
 
   // terminate on 31/10: last due month is 11/2026 (pays October, U-2); December's (November's salary) is canceled
   const terminated = await call(
@@ -484,9 +484,9 @@ test("J1+J3: Registrado hired in the UI gets two launched months; settle, then t
   await expect(
     table.getByRole("row", { name: /11\/2026.*Cancelada/ }),
   ).toBeVisible({ timeout: 30_000 });
-  await expect(
-    table.getByRole("row", { name: /10\/2026.*Paga/ }),
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(table.getByRole("row", { name: /10\/2026.*Paga/ })).toBeVisible({
+    timeout: 30_000,
+  });
   await expect(
     page.getByText(/Desligado em 31\/10\/2026: nenhum mês novo é lançado/),
   ).toBeVisible();
@@ -932,12 +932,21 @@ async function preFeatureRegistrado(
   return { employeeId, partnerId };
 }
 
-async function setSalaryInTheUi(page: Page, employeeId: string): Promise<void> {
+async function setSalaryInTheUi(
+  page: Page,
+  employeeId: string,
+  expectedPreview?: string,
+): Promise<void> {
   await page.goto(`/funcionarios/${employeeId}/editar`);
   await waitForHydration(page);
   await page.getByRole("textbox", { name: "Salário mensal" }).fill("3000,00");
   await page.getByRole("combobox", { name: /Categoria do salário/ }).click();
   await page.getByRole("option", { name: "Salários QA" }).click();
+  // delta 5: the edit page previews the first set too, with the month already paid by hand (E4-1)
+  if (expectedPreview)
+    await expect(page.getByText(/^Vencimentos: /)).toHaveText(expectedPreview, {
+      timeout: 20_000,
+    });
   await page.getByRole("button", { name: "Salvar" }).click();
   await page.waitForURL(new RegExp(`/funcionarios/${employeeId}$`), {
     timeout: 20_000,
@@ -987,7 +996,11 @@ test.describe("1a: first salary on an employee already working", () => {
       "2027-01-07",
     ]);
 
-    await setSalaryInTheUi(page, employeeId);
+    await setSalaryInTheUi(
+      page,
+      employeeId,
+      "Vencimentos: 05/12/2026 e 07/01/2027. O salário de 10/2026 já foi pago manualmente. Os lançamentos começam pelo de 11/2026.",
+    );
     const rows = await settledLaunches(w, employeeId, ["launched", "launched"]);
     expect(rows.map((r) => [r.due_month, r.reference_month, r.due_on])).toEqual(
       [
@@ -1055,7 +1068,11 @@ test.describe("1a: first salary on an employee already working", () => {
       "2026-12-05",
     ]);
 
-    await setSalaryInTheUi(page, employeeId);
+    await setSalaryInTheUi(
+      page,
+      employeeId,
+      "Vencimentos: 07/11/2026 e 05/12/2026.",
+    );
     const rows = await settledLaunches(w, employeeId, ["launched", "launched"]);
     expect(rows.map((r) => [r.reference_month, r.due_on])).toEqual([
       ["2026-10", "2026-11-07"],
@@ -1087,15 +1104,11 @@ test.describe("1a: first salary on an employee already working", () => {
     await page.getByLabel("Salário mensal").fill("3000,00");
     await page.getByRole("combobox", { name: /Categoria do salário/ }).click();
     await page.getByRole("option", { name: "Salários QA" }).click();
-    const shown = page.getByText(/^Vencimentos: /);
-    await expect(shown).toBeVisible();
-    const previewText = await shown.textContent();
-    test
-      .info()
-      .annotations.push({
-        type: "form preview",
-        description: previewText ?? "",
-      });
+    // ADR 0015 E4-1 (delta 5): the register form passes partner_id and says the month was paid by hand
+    await expect(page.getByText(/^Vencimentos: /)).toHaveText(
+      "Vencimentos: 05/12/2026 e 07/01/2027. O salário de 10/2026 já foi pago manualmente. Os lançamentos começam pelo de 11/2026.",
+      { timeout: 20_000 },
+    );
     await page.getByRole("button", { name: "Cadastrar funcionário" }).click();
     await page.waitForURL(/\/funcionarios\/[0-9a-f-]{36}$/, {
       timeout: 20_000,
@@ -1106,10 +1119,6 @@ test.describe("1a: first salary on an employee already working", () => {
       "2026-11@2026-12-05",
       "2026-12@2027-01-07",
     ]);
-    // ADR 0015 E4-1: the register form passes partner_id to the preview and shows only 05/12
-    expect
-      .soft(previewText, "form preview must not promise 07/11 (E4-1)")
-      .toBe("Vencimentos: 05/12/2026 e 07/01/2027.");
   });
 });
 
