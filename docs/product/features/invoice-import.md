@@ -110,8 +110,24 @@ Q-1..Q-9 were **answered by the user on 2026-11-05** and are in AC-23 to AC-33 b
   - **A different XML for the same key:** refused, "Conteúdo diferente da nota já cadastrada."; the new file is not kept.
   - **A wrong or missing PDF on the same key:** no path in this feature (U-3).
 
-  Texts: the note screen, "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa."; the edit form, "Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa."; `invoice_read_from_xml`, "Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa." The "Importar notas" sentence appears only to a member who may import (AC-13). A hand attach that restores a note answers "A nota {número} estava removida e voltou para a lista com os arquivos que já tinha."
+  Texts: the note screen, "Para mudar o vínculo ou os dados digitados, use Editar. Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa."; the edit form, "Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa."; `invoice_read_from_xml`, "Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa." The "Importar notas" sentence appears only to a member who may import (AC-13).
+  **A hand attach of a removed key** (ADR 0018 Amendment 3, proposed) restores the note. The answer says what happened, with one line per case below the first sentence; while any line reports something not used, the notice stays until the member closes it:
+  - Always: "A nota {número} estava removida e voltou para a lista." Only when no file was added, it ends "…voltou para a lista com os arquivos que já tinha."
+  - A file added: "O PDF enviado foi adicionado à nota." · "O XML enviado foi adicionado à nota, e os dados agora vêm dele."
+  - An XML with the same content: "O XML enviado tem o mesmo conteúdo do que a nota já tinha."
+  - A PDF not used, since the note has one: "O PDF enviado não foi usado: a nota continua com o PDF que já tinha."
+  - Typed fields not used: on a note without XML, "Os dados digitados não foram usados. Para mudá-los, use Editar."; on a note with XML, "Os dados digitados não foram usados: os dados desta nota vêm do XML."
+  - No link chosen in the form: "Ela voltou sem o vínculo anterior."
+  - A different XML, which restores nothing: "Conteúdo diferente da nota removida com esta chave. A nota não foi restaurada."
+  - A signature that does not verify: the text of AC-35, the confirmation of AC-29, and the help "Só anexe se você conhece quem enviou o arquivo."
 - **AC-39 (access key wording).** [PO wording, 2026-11-06] The key has 44 characters and may hold letters (ADR 0018 Amendment 2 M9). Texts: "A chave de acesso tem 44 caracteres." and "Chave de acesso inválida. Confira os caracteres." (the same as the attachments design). "44 números" is no longer used.
+- **AC-40 (leaving a batch open or taking files out).** [PO wording, 2026-11-06; routes per ADR 0018 Amendment 3, proposed] Only the batch's creator acts on it (the owner included: another member's batch is not found, and it expires in 24 hours).
+  - **Discard a batch:** asks "Descartar este lote?" with "O arquivo enviado é apagado e nada é importado." or "Os {n} arquivos enviados são apagados e nada é importado.", and "Voltar", "Descartar lote". It answers "Lote descartado."; reopening it shows "Este lote foi descartado. Nada foi importado." While it is being imported: "A importação deste lote já está em andamento." A discarded batch stops counting toward the limits.
+  - **The limit of open batches:** given the member has open batches of their own, "Abra ou descarte um dos lotes em aberto."; given none (the company's limit), "Os lotes abertos por outras pessoas expiram em até 24 horas. Tente de novo mais tarde."
+  - **Take a file out ("Tirar do lote"):** the file leaves the list, the counts, the 100-file limit and the summary, and can be sent again. Without confirmation: "{arquivo} saiu do lote." The audit keeps the action (AC-14). Differs from "Não importar", which keeps the file in the summary as "Não importada".
+  - **It asks first when more than a re-send is lost:** a .zip, "Tirar {arquivo} do lote?" with "O arquivo que veio dele também sai." or "Os {n} arquivos que vieram dele também saem." (still being opened: "Nada dele será importado."); a PDF with saved data, "Tirar {arquivo} do lote?" with "Os dados digitados neste PDF também saem."; buttons "Voltar", "Tirar do lote".
+  - **An XML with a PDF paired to it:** the status adds "{pdf} volta a pedir os dados." and the PDF row shows it.
+  - **A PDF left out at the confirmation:** `pdf_not_attached`, "Este PDF não foi adicionado: o XML dele não foi importado, ou a nota já tem um PDF."; `pdf_fields_missing`, "Este PDF não foi importado porque faltaram os dados."
 
 ## For the team
 
