@@ -1432,3 +1432,56 @@ The user approved this ADR, Amendments 1 and 2 and Erratum 1, with the following
 - **Slice and tests.** This is an S0b delta. Its tests:
   - an old-root test chain: a root valid until 2021 signs a note from 2019, which gives `valid`, and a note from 2022, which gives `UntrustedChain`;
   - the TLS-separation test above.
+
+## Erratum 3 (2026-11-06): SHA-1 in the Raiz v1 chain; which old roots are expired
+
+**Correction to Erratum 2.** The S0b report delta at 9863c4d2 shows that only Raiz **v1** (expired 2021) and **v2 and v3** (expired 2023) are expired. **v4** (valid until 2035), **v6** and **v7** (until 2038) are *current* roots that are not RSA:
+
+| Root | Algorithm |
+|---|---|
+| v3, v4 | ECDSA |
+| v6 | Ed448 |
+| v7 | an OID not yet registered |
+
+The RSA-only verifier cannot use these four. They stay bundled, and they do no harm. Today only the Raiz v2 tree verifies (79 ACs). The first root, "Autoridade Certificadora Raiz Brasileira" (2001–2011), stays out: no note under it is needed for history.
+
+**Question.** The Raiz v1 tree (39 ACs, 2008–2021) signs its certificates with sha1WithRSA. Step 9 accepts only SHA-256 and SHA-512 in certificate signatures, so v1-era notes verify as `untrusted_chain`.
+
+**Ruling: allow sha1WithRSA in certificate signatures only for the Raiz v1 tree, only for notes issued before the cutoff below, and with a distinct verdict.**
+
+**Why it is safe enough.**
+- The practical attack on SHA-1 is a chosen-prefix collision. It needs the CA to *sign* a certificate the attacker prepared, at the time that certificate is issued.
+- The v1 ACs stopped issuing when v1 expired in 2021, so no new colliding certificate can be obtained now.
+- A second-preimage attack on an existing SHA-1 certificate is not feasible.
+- What remains is a colliding certificate obtained before 2021. That is accepted, in the same category as Risk 2.
+- The note signature itself may be RSA-SHA1, which NF-e 4.00 requires (Amendment 1, L1).
+
+**Conditions.** All of them must hold, or the result stays `UntrustedChain`:
+1. **Exact root.** The chain ends at the Raiz v1 root, identified by its **SHA-256 fingerprint**, pinned as a constant in `fiscal` next to `SIGNATURE_ONLY_ROOTS`. Any other root never accepts SHA-1.
+2. **Algorithm.** Only `sha1WithRSAEncryption` is added, for the CA→AC and AC→leaf signatures of that tree. MD5 and the other legacy algorithms stay refused. RSA keys of at least 2048 bits are required. A v1 certificate with a 1024-bit key is refused.
+3. **Cutoff.** `dhEmi` must be **earlier than the Raiz v1 root's `notAfter`**, read from the pinned certificate, and also earlier than the hard cap **`2021-12-31T23:59:59-03:00`**. The stricter of the two applies. The AAMM of the access key must match `dhEmi`, as Amendment 1, M7 already requires.
+4. **Every M7 check holds unchanged:** validity covers `dhEmi` at every level, `cA`/`pathLen`, `keyUsage`, the name chain, and a single SAN identity.
+
+**Verdict.**
+- `SignatureVerdict::Valid { chain_checked: true, legacy_sha1_chain: true }`, with the stored and audited code `valid_legacy_chain`.
+- `is_valid()` is **true**, so the note is kept without a confirmation.
+- The screen shows "Assinatura verificada (cadeia ICP-Brasil antiga)".
+- The protocol rules (Amendment 1, M1) are unchanged.
+- `received_invoice_details.signature` and ADR 0016's `document_invoices.signature` `CHECK`s gain `valid_legacy_chain`. This is additive. The DBA notes it at the S2 gate, and the attachments developer applies it in ADR 0016 S1.
+
+**Recommended default: enable it.**
+- The farm's history from 2008 to 2021 would otherwise show "não verificada" on every note.
+- Most of those notes are already past the 5-year retention, so this matters for history, not for the books.
+- Kill switch: a code constant, `ALLOW_LEGACY_SHA1_CHAIN: bool = true` in `fiscal`, passed into `TrustAnchors`. Setting it to false returns those notes to the soft path, with no schema change.
+
+**Rejected:** keeping the soft path for every v1-era note; accepting SHA-1 for any chain.
+
+**Slice and gate.** This is S0b delta 2. **QA [Security] reviews it** before merge.
+
+**Tests** (in the test PKI):
+- a SHA-1 chain under a pinned "v1" test root with `dhEmi` before the cutoff gives `valid_legacy_chain`;
+- the same chain after the cutoff gives `UntrustedChain`;
+- a SHA-1 chain under the v2 test root gives `UntrustedChain`;
+- an MD5 chain gives `UntrustedChain`;
+- a 1024-bit v1 key gives `UntrustedChain`;
+- the kill switch set to false gives `UntrustedChain`.
