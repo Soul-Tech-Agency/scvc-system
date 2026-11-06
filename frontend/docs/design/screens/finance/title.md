@@ -156,7 +156,7 @@ One row per baixa not removed, in the order the API sends (`settlements` of `GET
 | Saiu da conta (a receber: Entrou na conta) | `amount + interest − discount`, the money that moved in the account | right | `net` |
 | (Ações) | "Estornar" (`outline`, `sm`) with `settlement:delete`; its name carries the date ("Estornar a baixa de 13/11/2026") | right | — |
 
-**Comprovante:** not a column. Under each row, a second row with one full-width cell, "Comprovante:" plus "Ver ({n})" or "Sem comprovante" and "Anexar comprovante" (`document-attachments.md` 4.1); none for a compensation or for a payroll conta without Folha. The "Conta" cell wraps only between words. The table's scroll container is focusable (`tabIndex={0}`, `role="region"`, named "Baixas da conta").
+**Comprovante:** not a column. Under each row, a second row with one full-width cell, "Comprovante:" plus "Ver ({n})" or "Sem comprovante" and "Anexar comprovante" (`document-attachments.md` 4.1); none for a compensation or for a payroll conta without Folha, in the table or in the blocks below 1280 px (no label, no "—", no screen-reader text). The "Conta" cell wraps only between words. Cells and headers use `px-2`, so "Estornar" is not cut at 1280 and 1440 (`document-attachments.md` 4.1). The table's scroll container is focusable (`tabIndex={0}`, `role="region"`, named "Baixas da conta").
 
 Under the table: "O que sai da conta é o valor, mais juros e multa, menos o desconto." (a receber: "O que entra na conta…").
 
