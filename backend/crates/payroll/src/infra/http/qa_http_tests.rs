@@ -11,7 +11,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::middleware::{Next, from_fn};
 use axum::response::Response;
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use serde_json::{Value, json};
 use shared_kernel::events::InboxEntry;
 use shared_kernel::storage::InMemoryFileStorage;
@@ -218,7 +218,7 @@ fn import_form(uri: &str, csv: &[u8], name: &str) -> Request<Body> {
     )
 }
 
-async fn validate_csv(env: &Env, router: &Router, company: Uuid, csv: &[u8], name: &str) -> Reply {
+async fn validate_csv(_env: &Env, router: &Router, company: Uuid, csv: &[u8], name: &str) -> Reply {
     send(
         router,
         Some(full(company)),
@@ -340,7 +340,9 @@ fn rates_body() -> Value {
     })
 }
 
-fn route_table() -> Vec<(&'static str, Rule, Box<dyn Fn(u32) -> Request<Body>>)> {
+type RouteBuilder = Box<dyn Fn(u32) -> Request<Body>>;
+
+fn route_table() -> Vec<(&'static str, Rule, RouteBuilder)> {
     let id = Uuid::now_v7();
     let doc = Uuid::now_v7();
     let rates = rates_body();
@@ -353,7 +355,7 @@ fn route_table() -> Vec<(&'static str, Rule, Box<dyn Fn(u32) -> Request<Body>>)>
             "in_fgts_base": true, "in_irrf_base": true, "management_category": "other", "in_provision_average": false
         })
     };
-    let mut table: Vec<(&'static str, Rule, Box<dyn Fn(u32) -> Request<Body>>)> = Vec::new();
+    let mut table: Vec<(&'static str, Rule, RouteBuilder)> = Vec::new();
     macro_rules! route {
         ($name:expr, $rule:expr, $build:expr) => {
             table.push(($name, $rule, Box::new($build)));
@@ -930,19 +932,7 @@ async fn qa_p2_missing_column_and_encoding_and_separator_detection(pool: PgPool)
     assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.text());
     let body = reply.json();
     assert_eq!(body["detected"]["separator"], "\t");
-    assert!(
-        body["detected"]["encoding"]
-            .as_str()
-            .unwrap()
-            .to_lowercase()
-            .contains("latin")
-            || body["detected"]["encoding"]
-                .as_str()
-                .unwrap()
-                .contains("8859"),
-        "{}",
-        body["detected"]
-    );
+    assert_eq!(body["detected"]["encoding"], "windows-1252");
     // UTF-8 with BOM and commas.
     let comma = format!("\u{feff}{}", october_csv().replace(';', ","));
     let _ = comma;
@@ -1381,11 +1371,11 @@ async fn qa_p2_run_documents_attach_download_detach_and_refused_types(pool: PgPo
     let dated = send(
         &router,
         Some(full(env.a)),
-        multipart(&uri, &[("document_date", "2026-01-15")], "b.pdf", &pdf),
+        multipart(&uri, &[("document_date", "2026-10-15")], "b.pdf", &pdf),
     )
     .await;
     assert_eq!(dated.status, StatusCode::CREATED);
-    assert_eq!(dated.json()["data"]["retain_until"], "2031-01-15");
+    assert_eq!(dated.json()["data"]["retain_until"], "2031-10-15");
     let bad_date = send(
         &router,
         Some(full(env.a)),
@@ -2189,14 +2179,17 @@ async fn qa_p2_concurrent_commits_never_duplicate_and_losers_converge_on_retry(p
     );
 }
 
-/// QA-P2-F1 (Medium): the brief and the dev report promise that a concurrent commit of the same
-/// import returns the same version. Two commits racing to create the (still absent) run hit
-/// `runs_key` before `run_versions_import_key`, and the loser is answered 409 `run_changed`.
+/// QA-P2-F1 (Low, residual on 9c70456a): a concurrent commit of the same import must return the
+/// same version. The delta handles the unique-index conflict, but a loser that reads the winner's
+/// already committed run after its first `recorded()` check now meets the stricter `base_number`
+/// rule and is answered 409 `run_changed`, although the run's current version is this very import.
+/// A retry converges (see the active test above).
 #[sqlx::test(migrations = false)]
-#[ignore = "QA-P2-F1: a concurrent commit of the same import can answer 409 run_changed instead of the same version"]
+#[ignore = "QA-P2-F1: loser of a concurrent commit can still get 409 run_changed"]
 async fn qa_p2_f1_every_concurrent_commit_of_one_import_answers_the_same_version(pool: PgPool) {
     let env = Env::new(pool).await;
-    for _ in 0..1 {
+    for _ in 0..3 {
+        let env = Env::new(env.pool.clone()).await;
         let (_, _, replies) = three_concurrent_commits(&env).await;
         for reply in &replies {
             assert_eq!(reply.status, StatusCode::OK, "{}", reply.text());
@@ -2210,4 +2203,591 @@ async fn qa_p2_f1_every_concurrent_commit_of_one_import_answers_the_same_version
             replies[2].json()["data"]["id"]
         );
     }
+}
+
+// ------------------------------------------------- gate delta (9c70456a)
+
+#[sqlx::test(migrations = false)]
+async fn qa_p2_purge_is_system_only_an_owner_is_refused(pool: PgPool) {
+    let env = Env::new(pool).await;
+    let router = env.router_at(T0);
+    record_october(&env, &router, env.a).await;
+    let before = count_all(&env.pool, env.a).await;
+    let files = env.storage.keys();
+    let usecase = PurgeCompanyPayrollUseCase::new(
+        Arc::new(PgPurgeRepository::new(env.pool.clone())),
+        env.storage.clone(),
+    );
+    for actor in [
+        owner(env.a),
+        full(env.a),
+        user(env.a, &[]),
+        Actor::system(None, env.b),
+    ] {
+        // The system actor of another company can only purge that other company.
+        let result = usecase
+            .handle(&actor, PurgeCompanyPayrollRequest { inbox: None })
+            .await;
+        let is_other_system = actor.company_id() == env.b && result.is_ok();
+        assert!(result.is_err() || is_other_system);
+    }
+    assert_eq!(
+        count_all(&env.pool, env.a).await,
+        before,
+        "A is untouched by every refused or foreign attempt"
+    );
+    assert_eq!(env.storage.keys(), files);
+    let purged_b: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM payroll.cost_centers WHERE company_id = $1")
+            .bind(env.b)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        purged_b, 0,
+        "the foreign system actor purged only its own company"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_p2_base_number_is_required_when_committing_onto_an_existing_run(pool: PgPool) {
+    let env = Env::new(pool).await;
+    let router = env.router_at(T0);
+    let first_run = record_october(&env, &router, env.a).await;
+    assert!(!first_run.is_empty());
+    let second = import_october(&env, &router, env.a).await;
+
+    // Missing and wrong base numbers answer 409 run_changed and record nothing.
+    for body in [
+        json!({ "reported": reported() }),
+        json!({ "reported": reported(), "base_number": 2 }),
+        json!({ "reported": reported(), "base_number": 0 }),
+    ] {
+        let reply = commit(&router, env.a, &second, body.clone()).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::CONFLICT,
+            "{body}: {}",
+            reply.text()
+        );
+        assert_eq!(reply.json()["error"]["code"], "run_changed");
+    }
+    let versions: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM payroll.run_versions WHERE company_id = $1")
+            .bind(env.a)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(versions, 1);
+
+    // With the right base it becomes version 2, with the default or the given reason.
+    let ok = commit(
+        &router,
+        env.a,
+        &second,
+        json!({ "reported": reported(), "base_number": 1 }),
+    )
+    .await;
+    assert_eq!(ok.status, StatusCode::OK, "{}", ok.text());
+    assert_eq!(ok.json()["data"]["number"], 2);
+    assert_eq!(ok.json()["data"]["source"], "file_import");
+    assert_eq!(ok.json()["data"]["reason"], "Importado de arquivo");
+    // Idempotent afterwards, even with a stale base number in the repeat.
+    let repeat = commit(
+        &router,
+        env.a,
+        &second,
+        json!({ "reported": reported(), "base_number": 1 }),
+    )
+    .await;
+    assert_eq!(
+        (repeat.status, repeat.json()["data"]["id"].clone()),
+        (StatusCode::OK, ok.json()["data"]["id"].clone())
+    );
+
+    let third = import_october(&env, &router, env.a).await;
+    let stale = commit(
+        &router,
+        env.a,
+        &third,
+        json!({ "reported": reported(), "base_number": 1 }),
+    )
+    .await;
+    assert_eq!(stale.status, StatusCode::CONFLICT, "v2 is the base now");
+    let with_reason = commit(
+        &router,
+        env.a,
+        &third,
+        json!({ "reported": reported(), "base_number": 2, "reason": "Contador reenviou" }),
+    )
+    .await;
+    assert_eq!(with_reason.status, StatusCode::OK, "{}", with_reason.text());
+    assert_eq!(with_reason.json()["data"]["reason"], "Contador reenviou");
+    assert_eq!(with_reason.json()["data"]["number"], 3);
+    let versions: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM payroll.run_versions WHERE company_id = $1")
+            .bind(env.a)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(versions, 3, "history kept: 1, 2, 3");
+    // An empty reason falls back to the default instead of failing the CHECK.
+    let fourth = import_october(&env, &router, env.a).await;
+    let blank = commit(
+        &router,
+        env.a,
+        &fourth,
+        json!({ "reported": reported(), "base_number": 3, "reason": "   " }),
+    )
+    .await;
+    assert!(
+        blank.status == StatusCode::OK || blank.status == StatusCode::UNPROCESSABLE_ENTITY,
+        "{} {}",
+        blank.status,
+        blank.text()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_p2_a_tampered_stored_file_is_refused_with_import_file_changed(pool: PgPool) {
+    let env = Env::new(pool).await;
+    let router = env.router_at(T0);
+    let import = import_october(&env, &router, env.a).await;
+    let (document, key): (Uuid, String) = sqlx::query_as(
+        "SELECT id, storage_key FROM payroll.documents WHERE company_id = $1 AND purpose = 'import_file'",
+    )
+    .bind(env.a).fetch_one(&env.pool).await.unwrap();
+    let _ = document;
+    let original = env
+        .storage
+        .object(&key)
+        .expect("the validated file is stored");
+    // Same size, one digit changed: the content is different but still parses.
+    let mut forged = original.clone();
+    let position = forged.iter().position(|b| *b == b'8').unwrap();
+    forged[position] = b'9';
+    env.storage.insert(&key, &forged);
+    let reply = commit(&router, env.a, &import, json!({ "reported": reported() })).await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.text());
+    assert_eq!(reply.json()["error"]["code"], "import_file_changed");
+    // Truncated and emptied objects are refused the same way, never recorded.
+    for bytes in [
+        original[..original.len() / 2].to_vec(),
+        Vec::new(),
+        b"x".to_vec(),
+    ] {
+        env.storage.insert(&key, &bytes);
+        let reply = commit(&router, env.a, &import, json!({ "reported": reported() })).await;
+        assert!(reply.status.is_client_error(), "{}", reply.status);
+        assert!(!reply.status.is_success());
+    }
+    let versions: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM payroll.run_versions WHERE company_id = $1")
+            .bind(env.a)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(versions, 0);
+    // The genuine bytes put back commit normally.
+    env.storage.insert(&key, &original);
+    let reply = commit(&router, env.a, &import, json!({ "reported": reported() })).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.text());
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_p2_windows_1252_fallback_decodes_cp1252_punctuation(pool: PgPool) {
+    let env = Env::new(pool).await;
+    let router = env.router_at(T0);
+    let staff = brief::employees();
+    // Cargo with ç ã (Latin-1 range) and a cp1252 en dash 0x96 plus curly quotes 0x93/0x94.
+    let mut csv: Vec<u8> = HEADER.as_bytes().to_vec();
+    let line = row(
+        "10/2026",
+        &staff[0].cpf,
+        "NOME",
+        "CARGO",
+        "8781",
+        "1.000,00",
+    );
+    let (head, tail) = line.split_once("NOME").unwrap();
+    let (cargo_a, cargo_b) = tail.split_once("CARGO").unwrap();
+    csv.extend_from_slice(head.as_bytes());
+    csv.extend_from_slice(
+        staff[0]
+            .name
+            .chars()
+            .map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?'))
+            .collect::<Vec<u8>>()
+            .as_slice(),
+    );
+    csv.extend_from_slice(cargo_a.as_bytes());
+    csv.extend_from_slice(b"Opera\xe7\xe3o \x96 \x93turno\x94");
+    csv.extend_from_slice(cargo_b.as_bytes());
+    let reply = validate_csv(&env, &router, env.a, &csv, "cp1252.csv").await;
+    assert_eq!(reply.status, StatusCode::CREATED, "{}", reply.text());
+    assert_eq!(reply.json()["detected"]["encoding"], "windows-1252");
+    assert_eq!(
+        reply.json()["data"]["status"],
+        "validated",
+        "{}",
+        reply.text()
+    );
+    // Valid UTF-8 (even with BOM) stays UTF-8.
+    let utf8 = format!("\u{feff}{}", october_csv());
+    let reply = validate_csv(&env, &router, env.a, utf8.as_bytes(), "u.csv").await;
+    assert_eq!(reply.json()["detected"]["encoding"], "utf-8");
+    assert_eq!(
+        reply.json()["data"]["status"],
+        "validated",
+        "{}",
+        reply.text()
+    );
+    // A cargo carrying a control character is a row error (text_invalid), never stored.
+    let mut bad = HEADER.as_bytes().to_vec();
+    bad.extend_from_slice(
+        row(
+            "10/2026",
+            &staff[0].cpf,
+            staff[0].name,
+            "Carg\u{7}o",
+            "8781",
+            "1,00",
+        )
+        .as_bytes(),
+    );
+    let reply = validate_csv(&env, &router, env.a, &bad, "ctl.csv").await;
+    let problems = reply.json()["data"]["problems"].as_array().unwrap().clone();
+    assert_eq!(problem(&problems, "text_invalid")["row"], 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_p2_number_ambiguous_warns_on_comma_files_without_failing_the_import(pool: PgPool) {
+    let env = Env::new(pool).await;
+    let router = env.router_at(T0);
+    let staff = brief::employees();
+    let comma_header = HEADER.trim_end().replace(';', ",");
+    let comma_row = |reference: &str, valor: &str| {
+        format!(
+            "10/2026,mensal,{},{},Cargo,1000.00,220.00,8781,{reference},{valor},1000.00,1000.00,80.00,1000.00\n",
+            staff[0].cpf, staff[0].name
+        )
+    };
+    let file =
+        |reference: &str, valor: &str| format!("{comma_header}\n{}", comma_row(reference, valor));
+
+    // "30.000" in a comma-separated file: read as thousands (30000), warned on the referencia column.
+    let reply = validate_csv(
+        &env,
+        &router,
+        env.a,
+        file("30.000", "1000.00").as_bytes(),
+        "c.csv",
+    )
+    .await;
+    let body = reply.json();
+    assert_eq!(body["detected"]["separator"], ",");
+    assert_eq!(
+        body["data"]["status"],
+        "validated",
+        "a warning does not fail: {}",
+        reply.text()
+    );
+    let problems = body["data"]["problems"].as_array().unwrap().clone();
+    let found = problem(&problems, "number_ambiguous");
+    assert_eq!(
+        (
+            found["severity"].as_str(),
+            found["row"].as_u64(),
+            found["column"].as_str()
+        ),
+        (Some("warning"), Some(2), Some("referencia"))
+    );
+    assert!(found["message"].as_str().unwrap().contains("30.000"));
+    // Unambiguous references do not warn: 2 decimals, a comma-grouped value cannot occur, 3 digits with 2 dots.
+    for reference in ["30.00", "30.5", "30", "1.234.567", ""] {
+        let reply = validate_csv(
+            &env,
+            &router,
+            env.a,
+            file(reference, "1000.00").as_bytes(),
+            "c.csv",
+        )
+        .await;
+        let problems = reply.json()["data"]["problems"].as_array().unwrap().clone();
+        assert!(
+            problems.iter().all(|p| p["code"] != "number_ambiguous"),
+            "{reference:?}: {problems:?}"
+        );
+    }
+    // A semicolon file with the same text is a Brazilian thousands separator, not a warning.
+    let semicolon = format!(
+        "{HEADER}10/2026;mensal;{};{};Cargo;1000,00;220,00;8781;30.000;1000,00;1000,00;1000,00;80,00;1000,00\n",
+        staff[0].cpf, staff[0].name
+    );
+    let reply = validate_csv(&env, &router, env.a, semicolon.as_bytes(), "s.csv").await;
+    assert!(
+        reply.json()["data"]["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["code"] != "number_ambiguous")
+    );
+    // The warning is reported once per ambiguous cell, with a bounded echo of the value.
+    let long = format!(
+        "{comma_header}\n{}{}",
+        comma_row("1.000", "1000.00"),
+        comma_row("2.000", "1000.00")
+    );
+    let reply = validate_csv(&env, &router, env.a, long.as_bytes(), "l.csv").await;
+    let rows: Vec<u64> = reply.json()["data"]["problems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["code"] == "number_ambiguous")
+        .filter_map(|p| p["row"].as_u64())
+        .collect();
+    assert_eq!(rows, [2, 3]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_p2_parser_caps_rows_columns_and_message_echo(pool: PgPool) {
+    let env = Env::new(pool).await;
+    let router = env.router_at(T0);
+    let staff = brief::employees();
+    let one = row("10/2026", &staff[0].cpf, staff[0].name, "C", "8781", "1,00");
+    let codes = |reply: &Reply| -> Vec<String> {
+        reply.json()["data"]["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["code"].as_str().unwrap().to_string())
+            .collect()
+    };
+    // Rows: 5.000 data rows pass, 5.001 fail with a single too_many_rows and no other noise.
+    let ok = validate_csv(
+        &env,
+        &router,
+        env.a,
+        format!("{HEADER}{}", one.repeat(5000)).as_bytes(),
+        "r.csv",
+    )
+    .await;
+    assert!(!codes(&ok).contains(&"too_many_rows".to_string()));
+    let over = validate_csv(
+        &env,
+        &router,
+        env.a,
+        format!("{HEADER}{}", one.repeat(5001)).as_bytes(),
+        "r.csv",
+    )
+    .await;
+    assert_eq!(over.json()["data"]["status"], "failed");
+    assert_eq!(codes(&over), ["too_many_rows"]);
+    // Blank lines do not count toward the cap.
+    let blanks = format!("{HEADER}{}{}", "\n".repeat(20_000), one.repeat(5000));
+    let reply = validate_csv(&env, &router, env.a, blanks.as_bytes(), "r.csv").await;
+    assert!(!codes(&reply).contains(&"too_many_rows".to_string()));
+
+    // Columns: 64 fields are read, 65 fail with too_many_columns on the offending row.
+    let wide = |n: usize, line: &str| format!("{HEADER}{line}{}\n", ";x".repeat(n));
+    let ok = validate_csv(
+        &env,
+        &router,
+        env.a,
+        wide(64 - 14, one.trim_end_matches('\n')).as_bytes(),
+        "w.csv",
+    )
+    .await;
+    assert!(
+        !codes(&ok).contains(&"too_many_columns".to_string()),
+        "{:?}",
+        codes(&ok)
+    );
+    let over = validate_csv(
+        &env,
+        &router,
+        env.a,
+        wide(65 - 14, one.trim_end_matches('\n')).as_bytes(),
+        "w.csv",
+    )
+    .await;
+    assert_eq!(over.json()["data"]["status"], "failed");
+    let problems = over.json()["data"]["problems"].as_array().unwrap().clone();
+    assert_eq!(problem(&problems, "too_many_columns")["row"], 2);
+    let wide_header = format!("{}\n{one}", ["h"; 65].join(";"));
+    let reply = validate_csv(&env, &router, env.a, wide_header.as_bytes(), "w.csv").await;
+    assert_eq!(
+        problem(
+            reply.json()["data"]["problems"].as_array().unwrap(),
+            "too_many_columns"
+        )["row"],
+        1
+    );
+    // One enormous quoted field spanning lines does not blow the cap logic or the request.
+    let giant = format!("{HEADER}\"{}\";x\n", "a\n".repeat(100_000));
+    let reply = validate_csv(&env, &router, env.a, giant.as_bytes(), "g.csv").await;
+    assert!(
+        reply.status == StatusCode::CREATED || reply.status == StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    // Echo: a hostile 300-character rubric code is not reflected back in full.
+    let hostile = "<script>alert(1)</script>".repeat(12);
+    let bad = format!(
+        "{HEADER}{}",
+        row(
+            "10/2026",
+            &staff[0].cpf,
+            staff[0].name,
+            "C",
+            &hostile,
+            "1,00"
+        )
+    );
+    let reply = validate_csv(&env, &router, env.a, bad.as_bytes(), "h.csv").await;
+    let raw = reply.text();
+    assert!(!raw.contains(&hostile), "full hostile code echoed");
+    assert!(
+        !raw.contains(&hostile[..40]),
+        "more than a short prefix echoed"
+    );
+    let problems = reply.json()["data"]["problems"].as_array().unwrap().clone();
+    assert!(
+        problems
+            .iter()
+            .all(|p| p["message"].as_str().unwrap().len() < 400)
+    );
+    problem(&problems, "rubric_not_found");
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_p2_document_date_bounds(pool: PgPool) {
+    let env = Env::new(pool).await;
+    let router = env.router_at(T0);
+    let run = record_october(&env, &router, env.a).await;
+    let uri = format!("/payroll/runs/{run}/documents");
+    let pdf = minimal_pdf();
+    let today = Utc::now()
+        .with_timezone(&chrono_tz::America::Sao_Paulo)
+        .date_naive();
+    let attach = |date: String| {
+        let router = router.clone();
+        let (uri, pdf, actor) = (uri.clone(), pdf.clone(), full(env.a));
+        async move {
+            send(
+                &router,
+                Some(actor),
+                multipart(&uri, &[("document_date", &date)], "d.pdf", &pdf),
+            )
+            .await
+        }
+    };
+    // Inside the window: first day of the competence up to today inclusive.
+    for date in ["2026-10-01", "2026-10-15", "2026-10-31"] {
+        let reply = attach(date.to_string()).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::CREATED,
+            "{date}: {}",
+            reply.text()
+        );
+    }
+    let reply = attach(today.to_string()).await;
+    assert_eq!(reply.status, StatusCode::CREATED, "today: {}", reply.text());
+    let expected = format!(
+        "{}-{}",
+        today.format("%Y").to_string().parse::<i32>().unwrap() + 5,
+        today.format("%m-%d")
+    );
+    assert_eq!(
+        reply.json()["data"]["retain_until"],
+        expected.as_str(),
+        "five years from the document date"
+    );
+    // Outside: before the competence, tomorrow, far future, nonsense.
+    let tomorrow = today.succ_opt().unwrap().to_string();
+    for date in [
+        "2026-09-30",
+        "2000-01-01",
+        tomorrow.as_str(),
+        "2099-12-31",
+        "2026-02-30",
+        "31/10/2026",
+        "",
+    ] {
+        let reply = attach(date.to_string()).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{date:?}: {}",
+            reply.text()
+        );
+        assert_eq!(reply.json()["error"]["field"], "document_date", "{date:?}");
+    }
+    // Default (no date): the last day of a past competence; today for the competence in progress.
+    let default = send(
+        &router,
+        Some(full(env.a)),
+        multipart(&uri, &[], "d.pdf", &pdf),
+    )
+    .await;
+    assert_eq!(default.status, StatusCode::CREATED);
+    assert_eq!(default.json()["data"]["retain_until"], "2031-10-31");
+    let in_progress = post_run(
+        &env,
+        &router,
+        &format!("{}-01", today.format("%Y-%m")),
+        "monthly",
+        None,
+    )
+    .await;
+    assert_eq!(
+        in_progress.status,
+        StatusCode::CREATED,
+        "{}",
+        in_progress.text()
+    );
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM payroll.runs WHERE company_id = $1 AND competence = date_trunc('month', $2::date)")
+        .bind(env.a).bind(today).fetch_one(&env.pool).await.unwrap();
+    let default = send(
+        &router,
+        Some(full(env.a)),
+        multipart(&format!("/payroll/runs/{id}/documents"), &[], "d.pdf", &pdf),
+    )
+    .await;
+    assert_eq!(
+        default.status,
+        StatusCode::CREATED,
+        "default for the running month is today: {}",
+        default.text()
+    );
+    let rejected = send(
+        &router,
+        Some(full(env.a)),
+        multipart(
+            &format!("/payroll/runs/{id}/documents"),
+            &[(
+                "document_date",
+                &today
+                    .pred_opt()
+                    .unwrap()
+                    .with_day(1)
+                    .unwrap()
+                    .pred_opt()
+                    .unwrap()
+                    .to_string(),
+            )],
+            "d.pdf",
+            &pdf,
+        ),
+    )
+    .await;
+    assert_eq!(
+        rejected.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "before the running month began"
+    );
+    // Refused dates store nothing.
+    let documents: i64 = sqlx::query_scalar("SELECT count(*) FROM payroll.documents WHERE company_id = $1 AND purpose = 'accountant_report'")
+        .bind(env.a).fetch_one(&env.pool).await.unwrap();
+    assert_eq!(documents, 3 + 1 + 1 + 1);
 }
