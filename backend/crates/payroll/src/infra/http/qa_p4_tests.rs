@@ -1103,8 +1103,8 @@ async fn qa_p4_allocation_sums_to_one_hundred_percent_and_the_precedence_holds(p
             reply.text()
         );
     }
-    assert_eq!(
-        put_split(
+    assert!(
+        !put_split(
             &router,
             &env,
             e0,
@@ -1114,8 +1114,7 @@ async fn qa_p4_allocation_sums_to_one_hundred_percent_and_the_precedence_holds(p
         )
         .await
         .status
-        .is_success(),
-        false
+        .is_success()
     );
     assert_eq!(
         put_split(
@@ -1356,7 +1355,7 @@ async fn qa_p4_allocation_sums_to_one_hundred_percent_and_the_precedence_holds(p
     assert_eq!(bad, 0);
 
     // Company isolation and permissions.
-    assert_eq!(
+    assert!(
         put_split(
             &router,
             &env,
@@ -1367,8 +1366,7 @@ async fn qa_p4_allocation_sums_to_one_hundred_percent_and_the_precedence_holds(p
         )
         .await
         .status
-        .is_success(),
-        true
+        .is_success()
     );
     let other = send(&router, Some(full(env.b)), req(Method::PUT, &format!("/payroll/allocations/{e0}"),
         Some(json!({ "scope": "default", "valid_from": "2026-11-01", "lines": [{ "cost_center_id": silo_a, "share": 10_000 }] })))).await;
