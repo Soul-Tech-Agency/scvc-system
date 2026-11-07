@@ -103,7 +103,7 @@ The paper (or PDF) put in front of the sócios: **page 1 is the whole summary**,
 - **Tables:** the screen's columns at 9pt. The money columns drop "R$" (the header row says "R$" once: "Pago (R$)") to fit five number columns in 180 mm; each comparison is one line, "+2.100,00 +3,5%". The "antes R$ …" line of the screen does not print (the earlier values are in the difference).
 - **Rows** never split across pages; `thead` repeats on each page; the total row (`tfoot`) stays with at least the last two rows (6.23).
 - **The suppliers** print only when the member sees them on the screen; otherwise the heading and the line "Fornecedores: sem permissão para ver as contas a pagar." print (AC-12, AC-22) [Q-4] [Q-7].
-- **Links** print as plain text (no URLs written after them).
+- **Links** print as plain text (no URLs written after them). The drill-down menus (and their "Permutas não aparecem no extrato" line) do not print; the "permuta" line under the total does.
 - **The explanation** of "Pago" and "Venceu" prints once, under the category table.
 
 ## Print rules (6.23 applied)
@@ -123,7 +123,7 @@ The `@media print` rules live in the stylesheet of the report's own components (
 
 ## Data
 
-The same call as the screen (`GET /finance/reports/expenses?from=&to=`, proposal), plus what the page already has: the company's name and CNPJ (the company in use) and the member's name (the session). Nothing is sent to the server to print.
+The same call as the screen (`GET /finance/reports/expenses?from=&to=`, ADR 0020 @ e62c1ea8), plus what the page already has: the company's name and CNPJ (the company in use) and the member's name (the session). Nothing is sent to the server to print.
 
 ## States
 
