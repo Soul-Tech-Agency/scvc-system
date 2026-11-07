@@ -151,6 +151,8 @@ Income, result or DRE; consolidation of companies; cost centers outside payroll;
 > **Q-11. Numa empresa com 1 ou 2 funcionários, o total de pessoal mostra quanto uma pessoa recebeu.** Com o período livre, quem tem só "Custos de pessoal (totais)" pode escolher um único dia ou um único mês e ver, por exemplo, o adiantamento ou o salário de um funcionário. Você já aceitou esse risco para os totais da folha (R-3).
 > - **(a) Aceitar**, porque é o mesmo risco que você já aceitou. **Recomendo esta**: a opção (b) não resolve numa empresa com um funcionário, porque o total de um mês fechado já é o salário dele; ela só esconde a data de cada pagamento.
 > - (b) Para quem tem só a permissão de totais, a linha "Pessoal" só aparece para meses fechados inteiros; em outros períodos aparece "Pessoal: disponível só para meses fechados".
+>
+> A opção (b) só funciona junto com a Q-10 (b): com a Q-10 (a), o "Resumo por categoria" continua mostrando o total da folha de qualquer dia ou mês, para quem vê o relatório novo.
 
 ## Hand-offs (for the Maestro, after the answers)
 
