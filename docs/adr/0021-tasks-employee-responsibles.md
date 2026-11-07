@@ -1,7 +1,7 @@
 # ADR 0021: Employees without login as task responsibles (`tasks` person references)
 
-**Status:** proposed, draft (2026-11-07, Software Architect), not built. It is built on the PO's recommendation **(a)** of Q-1 to Q-4, which the user has not answered yet. Each dependent part is marked **[Q-n]**.
-**Deltas:** Delta 1 (2026-11-07), DBA E0 review: **approved with conditions C1 to C4** (`inbox/reports/alicerce-adr0021-e0.md`). The conditions are binding on E2/E4. Delta 2 (2026-11-07): QA [Security] review **changes required** (M1, M2, L1 to L4; `inbox/reports/lince-adr0021-security.md`) and the #77 design questions D-1 to D-5 (`build/design-tasks-employees` @ dc9fc592). Where Delta 2 amends a decision, the decision says so and Delta 2 holds the detail. Delta 3 (2026-11-07): QA [Security] recheck **approved** Delta 2 (0 High, 0 Medium, 2 Low, 1 Info; `inbox/reports/lince-adr0021-delta2-recheck.md`). Its Lows and D-1's conditions are E2 conditions. The ADR stays **proposed** until the user answers Q-1 to Q-5.
+**Status:** **accepted** (2026-11-07), not built. The user answered **(a)** to Q-1 to Q-5 ("todas a", 2026-11-07). Deltas 1 to 3 are part of the decision. Q-n marks show which answer a part comes from.
+**Deltas:** Delta 1 (2026-11-07), DBA E0 review: **approved with conditions C1 to C4** (`inbox/reports/alicerce-adr0021-e0.md`). The conditions are binding on E2/E4. Delta 2 (2026-11-07): QA [Security] review **changes required** (M1, M2, L1 to L4; `inbox/reports/lince-adr0021-security.md`) and the #77 design questions D-1 to D-5 (`build/design-tasks-employees` @ dc9fc592). Where Delta 2 amends a decision, the decision says so and Delta 2 holds the detail. Delta 3 (2026-11-07): QA [Security] recheck **approved** Delta 2 (0 High, 0 Medium, 2 Low, 1 Info; `inbox/reports/lince-adr0021-delta2-recheck.md`). Its Lows and D-1's conditions are E2 conditions. The user's answers (a) to Q-1 to Q-5 accepted the ADR on 2026-11-07.
 **Spec:** `docs/product/features/tasks-employees.md` on `build/po-tasks-employees` @ a142a3d9 (AC-1 to AC-15, backlog #77). AC-12 is this ADR's.
 **Changes:** #35 decision 2 and `backend/crates/tasks/CLAUDE.md` Pending 1, which the `tasks` owner updates after acceptance. `backend/crates/staff/docs/employees.md` (the `user_id` rule: linking also grants task responsible rights; Delta 2, L1), which the `staff` owner updates.
 **Topic docs (rules linked, not copied):** `backend/crates/tasks/docs/tasks.md`, `routines.md`, `areas-and-sectors.md`, `integration.md`; `backend/crates/staff/docs/employees.md`, `integration.md`.
@@ -50,7 +50,7 @@ Facts from the code (`build/first-round` @ a22c9210):
 
 ## Decision 2: storage
 
-The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.routine_responsibles`, `tasks.routine_run_responsibles` and `tasks.sector_caretakers` in slice 2 [Q-4].
+The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.routine_responsibles`, `tasks.routine_run_responsibles` and `tasks.sector_caretakers` in slice 2 [Q-4 (a)].
 
 - `user_id UUID NULL` (today `NOT NULL`), plus a new `partner_id UUID NULL`.
 - `CHECK (num_nonnulls(user_id, partner_id) = 1)`.
@@ -100,15 +100,13 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
   - A `member` reference that is not a member now, or an `employee` reference that is not a current employee, answers 422 `invalid` on `responsibles`: "Escolha um membro ou um funcionário atual da companhia." (AC-3, replacing #35 AC-2's text).
   - An `id` of another company is refused the same way and reveals nothing.
 
-## Decision 6: rules that read the reference (AC-5 to AC-9) [Q-1][Q-2]
+## Decision 6: rules that read the reference (AC-5 to AC-9) [Q-1 (a), Q-2 (a)]
 
 - **"Is the caller a responsible?"** (status changes, get, observations; #35 AC-7) is true when the task holds the caller's user as a `member` reference, **or** an `employee` reference whose **current** record is linked to the caller's user (`people(…).user_id = caller`).
   - So Luiz moves his task the day his account is linked (AC-8), and stops when it is unlinked or his termination takes effect.
   - Pedro and Luiz without login move nothing. Ana with `task:update`, or the owner, moves it [Q-1 (a)].
-  - Under Q-1 (b), the requester would be added here.
 - **Minhas tarefas** (`GET /tasks/mine`) is the tasks holding `(member, caller)`, or `(employee, P)` where P's current record is linked to the caller. That is one `partners_of_users` lookup per request.
 - **The month's summary [Q-2 (a)].** There is one line per **person**: `employee` references group by partner, and `member` references normalize through `partners_of_users`. Employees without login have their own line, by name. A task with three responsibles still counts once in each line and once in the total.
-  - Under Q-2 (b), lines for employees without access would be left out.
 - **Terminated (AC-7):** the name shows with "(desligado)" (`status`). The person keeps the tasks and the summary line, and cannot be named in a new task (AC-3).
 - **Purged partner (AC-9):** `name: null`, shown as "Funcionário removido". `tasks` does not consume `PartnerPurged`; the reference stays as history, as a purged member's does today.
 - **"Quem pediu"** stays a member (spec).
@@ -124,13 +122,12 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
 
 - The use cases are the same, so the assistant registers and reads tasks with employee responsibles under the same rules (AC-2, AC-3), with names only.
 - **Conflict with the MCP privacy filter** (fact 5, corrected). For connections whose scope is not `full`, the filter today would **silently drop** an employee responsible from the task (an empty list when he is the only one), from `GET /tasks/people`, and from the summary lines, while the totals still count him. That misleads the assistant. A `full` scope follows the member (user decision 2026-10-28) and reads them.
-- **Decision (architecture):** silent removal is rejected. Under Q-5 (a), the filter replaces each employee responsible with a placeholder that has no id and no name. The detail is in Delta 2, M1.
+- **Decision:** silent removal is rejected. Under Q-5 (a), chosen by the user, the filter replaces each employee responsible with a placeholder that has no id and no name. The detail is in Delta 2, M1.
 
-> **Q-5** (text rewritten in Delta 2; the PO keeps the spec's wording). **O Claude conectado com acesso "somente consultar" não pode ver dados de funcionários. Com funcionários como responsáveis, o que ele vê numa tarefa assim?**
+> **Q-5, answered (a) by the user on 2026-11-07** (text rewritten in Delta 2; the PO keeps the spec's wording). **O Claude conectado com acesso "somente consultar" não pode ver dados de funcionários. Com funcionários como responsáveis, o que ele vê numa tarefa assim?**
 > - **(a) Manter a regra:** a tarefa aparece, mas o funcionário aparece como "funcionário (oculto)", sem nome. No resumo do mês, a linha dele também fica sem nome. Com acesso total, aparece o nome. **Recomendo esta**: não abre exceção na proteção dos dados de funcionários.
 > - (b) Abrir uma exceção só para o **nome** do funcionário nas tarefas (sem CPF, telefone ou função).
 
-- Under (b), the MCP filter gains a named exception for `tasks` answers, with its own QA [Security] review.
 
 ## Validation expectations
 
@@ -141,29 +138,28 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
   - linking an account puts the task in that user's Minhas tarefas and lets them move its status, and unlinking takes both away (AC-8);
   - the canonicalization on `PATCH` is tested.
 - **AC-3:** a terminated, removed or other-company employee is refused with the new message; a current one is accepted.
-- **AC-5 [Q-1]:** a task whose only responsibles have no login is moved only by the owner or `task:update`.
-- **AC-6 [Q-2]:** summary lines per person.
+- **AC-5 [Q-1 (a)]:** a task whose only responsibles have no login is moved only by the owner or `task:update`.
+- **AC-6 [Q-2 (a)]:** summary lines per person.
 - **AC-7 / AC-9:** `status` values; `former_responsible`.
 - **Picker:** the exact key set; an employee with login appears once; the permissions.
 - **Compatibility:** `responsible_ids` still works; sending both fields is refused.
 - **Export:** the new columns; the purge with a second company.
 - **Assistant:** under Q-5 (a), the Delta 2 M1 tests on `privacy.rs`; a `full` scope reads the name.
-- **Slice 2 [Q-4]:** caretakers, a finding's default responsibles skipping those who left (AC-14), and routine runs in nobody's Hoje until a login (AC-15).
+- **Slice 2 [Q-4 (a)]:** caretakers, a finding's default responsibles skipping those who left (AC-14), and routine runs in nobody's Hoje until a login (AC-15).
 
 ## Slices
 
 | Slice | Content | Owner | After |
 |---|---|---|---|
 | **E0** | DBA review of Decision 2 (**done**: approved with C1 to C4, Delta 1) | Database Architect | this ADR |
-| **E1** | `staff` query `find_employee_people` (assigned: Bigorna) | `staff` owner | E0 not needed |
-| **E2** | `tasks` slice 1: storage for tasks, the port and its `app` adapter (shared file), the picker, rules, summary, export, API shape. Migration number from the DBA when E2 starts (after ADR 0019's 20261108100000+); DBA reviews the migration | `tasks` backend dev | E0, E1; Q-1 to Q-3 |
-| **E3** | frontend picker and marks | frontend (Designer for "sem acesso" / "desligado") | API sketch (MSW now) |
-| **E4** | slice 2: caretakers, findings, routines. DBA reviews its migration first (Delta 1, N3) | `tasks` backend dev + frontend | E2; Q-4 |
+| **E1** | `staff` query `find_employee_people` | Bigorna @ Dev6 (`staff`) | E0 not needed |
+| **E2** | `tasks` slice 1: storage for tasks, the port and its `app` adapter (shared file), the picker, rules, summary, export, API shape. Migration number from the DBA when E2 starts (after ADR 0019's 20261108100000+); DBA reviews the migration | Cinzel @ Dev7 (`tasks` backend) | E0 (done), E1 |
+| **E3** | frontend picker and marks (design `build/design-tasks-employees` @ dc9fc592) | Caixilho @ Dev7 (frontend) | this ADR's API (MSW until E2) |
+| **E4** | slice 2: caretakers, findings, routines. DBA reviews its migration first (Delta 1, N3) | `tasks` backend dev + frontend (to assign) | E2 |
 
 ## Open questions
 
-- **Q-1 to Q-4 (user):** built on (a).
-- **Q-5 (user, new):** the MCP privacy filter (Decision 8, text rewritten in Delta 2). Recommended (a).
+- None open for the user. Q-1 to Q-5 were answered (a) on 2026-11-07.
 - ~~**DBA (E0):** the partial uniques versus a surrogate key; the index on `partner_id`.~~ Answered in Delta 1.
 
 ## Delta 1 (2026-11-07): DBA E0 review, approved with conditions
@@ -231,7 +227,7 @@ Every row decode accepts a NULL `user_id`. No `ON CONFLICT` on the old key exist
 - QA [Security], `inbox/reports/lince-adr0021-security.md`, on this ADR @ 35059852: changes required (0 High, 2 Medium, 4 Low, 2 Info). It was checked against code at a22c9210.
 - #77 design, `frontend/docs/design/screens/tasks/employee-responsibles.md` on `build/design-tasks-employees` @ dc9fc592: questions D-1 to D-5.
 
-**Status:** proposed. QA [Security] rechecks it. Decisions 1, 3, 4, 5 and 8 and fact 5 are amended above.
+**Status:** approved by QA [Security] (Delta 3), accepted with the ADR. Decisions 1, 3, 4, 5 and 8 and fact 5 are amended above.
 
 ### M1. The MCP filter redacts; it does not block (fact 5, Decision 8, Q-5)
 
@@ -248,7 +244,6 @@ Every row decode accepts a NULL `user_id`. No `ON CONFLICT` on the old key exist
 - `GET /tasks/people`: `employee` items are removed. A read-only connection does not write, so it does not need the picker.
 - A request whose arguments carry an employee id or name (for example `responsible_kind=employee&responsible_id=<partner>`) is handled by the existing `mentioned_in` rule. Nothing is new there.
 - A `full` scope is unchanged (`apply_full`).
-- Under Q-5 (b), this section is replaced by a named exception for the name, with its own QA [Security] review.
 
 **Tests (in `backend/mcp`, testable without a database):**
 1. A task get body with responsibles `[member Ana, employee Pedro]`, under a non-`full` scope: Ana is unchanged, Pedro becomes exactly `{kind:"employee", hidden:true}`, and the serialized body does not contain his partner id or his name.
@@ -337,7 +332,7 @@ These are added to C4's write test:
 
 **Source:** QA [Security], `inbox/reports/lince-adr0021-delta2-recheck.md`, on this ADR @ 5a1735d8.
 **Verdict:** approved (design): 0 High, 0 Medium, 2 Low, 1 Info. D-1 is acceptable under conditions.
-**Status:** the ADR stays **proposed** until the user answers Q-1 to Q-5. The conditions below bind E2, and E4 for the slice 2 bodies.
+**Status:** accepted with the ADR (user answers 2026-11-07). The conditions below bind E2, and E4 for the slice 2 bodies.
 
 ### N-L1. Hidden summary lines go last
 
@@ -371,4 +366,6 @@ Accepted residual: `access` tells any member whether an employee has a login. Th
 
 ### Assignment
 
-E1 (`staff` query `find_employee_people`) is assigned to Bigorna.
+- E1 (`staff` query `find_employee_people`): Bigorna @ Dev6.
+- E2 (`tasks` slice 1): Cinzel @ Dev7.
+- E3 (frontend): Caixilho @ Dev7.
