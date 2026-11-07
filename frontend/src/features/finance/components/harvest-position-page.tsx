@@ -37,6 +37,10 @@ import { formatQuantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 import { useHarvestClosings, type ClosingProduct } from "../api/harvest-closings";
+import {
+  HarvestPositionPartnerContracts,
+  partnerContractsOf,
+} from "../partner-contracts/components/harvest-position-partner-contracts";
 import { useHarvestPosition, type OwnerBalance, type ProductPosition } from "../api/harvest-position";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, harvestClosingPath, newHarvestClosingPath } from "../lib/paths";
@@ -475,6 +479,7 @@ function PositionSkeleton() {
 }
 
 function HarvestPosition() {
+  const canReadPartnerContracts = useCan("partner_contract:read");
   const canReadHarvests = useCan("harvest:read");
   const canCreatePurchase = useCan("purchase:create");
   const canReadContracts = useCan("contract:read");
@@ -597,6 +602,11 @@ function HarvestPosition() {
           />
         ))}
         <p className="max-w-prose text-sm text-muted-foreground">{HARVEST_POSITION_TEXTS.note}</p>
+        <HarvestPositionPartnerContracts
+          products={partnerContractsOf(data)}
+          harvestName={data.harvest_name}
+          canOpen={canReadPartnerContracts}
+        />
       </div>
     );
   }

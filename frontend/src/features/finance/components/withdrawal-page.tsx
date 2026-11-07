@@ -48,6 +48,7 @@ import { RowActions, type RowAction } from "./row-actions";
 import { StatusBlock } from "./status-block";
 import { TextLink } from "@/components/shared/text-link";
 import { WithdrawalFeeDialog } from "./withdrawal-fee-dialog";
+import { PartnerContractLinkRow } from "../partner-contracts/components/partner-contract-link-row";
 
 export const WITHDRAWAL_TEXTS = {
   list: "Retiradas",
@@ -399,6 +400,7 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
           <LabeledValue label="Taxa" value={<Money value={withdrawal.charge?.fee_per_sack ?? null} per="sc" />} />
           <LabeledValue label="Valor" value={<Money value={withdrawal.charge?.value ?? null} />} />
           <LabeledValue label="Origem" value={<OriginValue withdrawal={withdrawal} />} />
+          <PartnerContractLinkRow withdrawal={withdrawal} />
         </LabeledValueList>
       </DetailSection>
       <MoneyAndStock withdrawal={withdrawal} />

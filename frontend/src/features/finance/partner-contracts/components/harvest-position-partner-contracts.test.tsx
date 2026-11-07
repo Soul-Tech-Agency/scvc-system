@@ -1,0 +1,64 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { SACK } from "../test/factories";
+import {
+  HarvestPositionPartnerContracts,
+  partnerContractsOf,
+} from "./harvest-position-partner-contracts";
+import type { HarvestPositionPartnerProduct } from "../api/types";
+
+const base = {
+  label: "Contrato de sócio",
+  seller_id: "s",
+  seller_name: "Marco",
+  buyer_id: "b",
+  buyer_name: "Trading Y",
+  price_per_sack: 12_100,
+};
+
+const products: HarvestPositionPartnerProduct[] = [
+  {
+    product_id: "p",
+    product_name: "Soja",
+    contracts: [
+      { ...base, id: "1", number: "004/2026", status: "open", quantity: 5000 * SACK, delivered: 1200 * SACK, to_deliver: 3800 * SACK },
+      { ...base, id: "2", number: "006/2026", status: "closed", quantity: 1000 * SACK, delivered: 1100 * SACK, to_deliver: 0 },
+    ],
+    totals: { quantity: 6000 * SACK, delivered: 2300 * SACK, to_deliver: 3800 * SACK },
+  },
+];
+
+describe("HarvestPositionPartnerContracts", () => {
+  it("draws nothing for null", () => {
+    const { container } = render(<HarvestPositionPartnerContracts products={null} harvestName="Soja 2025/26" canOpen />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("shows the sentence, the rows and the totals without money totals", () => {
+    render(<HarvestPositionPartnerContracts products={products} harvestName="Soja 2025/26" canOpen />);
+    expect(screen.getByRole("heading", { name: "Contratos de sócios" })).toBeVisible();
+    expect(screen.getByText("Estes contratos são dos sócios e não entram nas vendas nem no resultado da empresa.")).toBeVisible();
+    const table = screen.getByRole("table", { name: "Contratos de sócios de Soja na safra Soja 2025/26" });
+    expect(within(table).getByRole("link", { name: "004/2026" })).toHaveAttribute("href", "/comercial/contratos-de-socios/1");
+    expect(within(table).getByText("Encerrado")).toBeVisible();
+    expect(within(table).getByText("Entregue acima")).toBeVisible();
+    expect(within(table).getByText("Total de Soja")).toBeVisible();
+  });
+
+  it("does not link the numbers without partner_contract:read", () => {
+    render(<HarvestPositionPartnerContracts products={products} harvestName="Soja 2025/26" canOpen={false} />);
+    expect(screen.queryByRole("link", { name: "004/2026" })).toBeNull();
+  });
+
+  it("says when the harvest has none", () => {
+    render(<HarvestPositionPartnerContracts products={[]} harvestName="x" canOpen />);
+    expect(screen.getByText("Nenhum contrato de sócio nesta safra.")).toBeVisible();
+  });
+
+  it("reads the field defensively", () => {
+    expect(partnerContractsOf({})).toBeNull();
+    expect(partnerContractsOf({ partner_contracts: null })).toBeNull();
+    expect(partnerContractsOf({ partner_contracts: [] })).toEqual([]);
+  });
+});
