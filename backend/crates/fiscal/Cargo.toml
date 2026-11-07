@@ -40,6 +40,7 @@ utoipa.workspace = true
 uuid.workspace = true
 x509-cert.workspace = true
 zeroize.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 tower.workspace = true
