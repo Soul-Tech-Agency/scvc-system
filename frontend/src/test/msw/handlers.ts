@@ -6,6 +6,9 @@ export const handlers = [
   rawHttp.get(`${API_URL}/titles/:id/documents`, () =>
     HttpResponse.json({ data: { own: [], settlements: [], by_type: {} } }),
   ),
+  rawHttp.get(`${API_URL}/documents/duplicates`, () =>
+    HttpResponse.json({ duplicates: [], restricted_count: 0 }),
+  ),
   http.get("/health", ({ response }) =>
     response(200).json({ data: { status: "ok" } }),
   ),
