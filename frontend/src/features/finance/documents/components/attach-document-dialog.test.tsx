@@ -77,6 +77,15 @@ describe("AttachDocumentDialog", () => {
     expect(form.keys().at(-1)).toBe("file");
   });
 
+  it("links the HEIC converter's licenses from the file hint, in a new tab", async () => {
+    const root = await dialog();
+
+    const link = within(root).getByRole("link", { name: "Licenças do conversor HEIC, abre em nova aba" });
+    expect(link).toHaveAttribute("href", "/licencas");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
   it("asks for the file and the type on submit", async () => {
     serveCreate(created);
     const root = await dialog();

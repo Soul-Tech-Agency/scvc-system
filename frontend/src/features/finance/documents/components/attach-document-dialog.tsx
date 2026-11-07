@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { formatFileSize } from "@/lib/files";
+import { LICENSES_PATH } from "@/lib/routes";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import type { FileFieldValue } from "@/lib/form-schemas";
@@ -48,6 +49,7 @@ import {
   TYPE_LABELS,
 } from "../lib/labels";
 import { useKeyRing } from "../lib/idempotency";
+import { HEIC_LICENSE_LINK_LABEL } from "../lib/third-party-licenses";
 import { DocumentPhotoError, prepareUpload } from "../lib/photo";
 import { sha256Hex } from "../lib/sha256";
 import { DocumentFields } from "./document-fields";
@@ -531,6 +533,11 @@ function Form({
           </FieldBox>
           <p className="text-sm text-muted-foreground">
             {allowXml ? "PDF, JPG, PNG, HEIC ou XML da nota, até 20 MB" : "PDF, JPG, PNG ou HEIC, até 20 MB"}
+            {". "}
+            <a href={LICENSES_PATH} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+              {HEIC_LICENSE_LINK_LABEL}
+              <span className="sr-only">, abre em nova aba</span>
+            </a>
           </p>
           {preparing || previewing ? (
             <p className="flex items-center gap-2 text-sm" role="status">

@@ -23,6 +23,7 @@ describe("UserMenu", () => {
       "href",
       "/perfil/sessoes",
     );
+    expect(screen.getByRole("menuitem", { name: "Licenças de terceiros" })).toHaveAttribute("href", "/licencas");
   });
 
   it("signs out from Sair", async () => {
