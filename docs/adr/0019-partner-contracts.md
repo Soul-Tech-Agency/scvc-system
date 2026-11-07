@@ -589,3 +589,9 @@ Inputs: the QA [Security] design review of 9ca8111a, changes required (0 critica
 
 **QA [Security] info, accepted with no change:** the linkable read shows the load's own producer name; `fee_status` and quantities are shown to `:read` holders; `open_to_deliver` is shown with `stock_balance:read` + `:create`.
 
+
+## Note 1 (2026-11-08): S1a code review L1 and L2 (`build/be-partner-contracts` @ 388a94c3, report `lupa-cr-be-partner-contracts-388a94c3.md`)
+
+**L1. `seller_id` on `update`: the code stands, and this ADR changes.** `seller_id` is not a field of the `PATCH /partner-contracts/{id}` body. The body keeps `deny_unknown_fields`, as the other bodies do (ADR 0004, ADR 0012), so a body with `seller_id` answers 400 `bad_request`, like any other unknown field. The `update` row of Decision 1 now reads "The seller is never changed: `seller_id` is not in the body". The rule is the same: the seller cannot change. No special case for one unknown field. The frontend's edit form does not send `seller_id`. One test sends `seller_id` and gets 400 with the contract unchanged.
+
+**L2. Writes that record a member: members only, as built.** `register`, `close` and `remove` record the member who acted (`created_by`, `closed_by`, `removed_by`), as contract attachments and harvest closing do. So they need a user: `require_user()` after the permission check, and an integration key answers 403. This is intended, not a gap. `update` and `reopen` record no member, so a key holding `partner_contract:update` may call them (the audit names the key). Reads (`get`, `list`, `next_number`, `seller_balance`, the sellers lists) keep accepting a key that holds the permission. An assistant connection stays excluded (D2-1, D2-4). Test: an integration key holding `partner_contract:create` gets 403 on `register` and nothing is stored.
