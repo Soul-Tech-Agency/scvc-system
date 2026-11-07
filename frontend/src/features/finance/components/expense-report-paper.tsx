@@ -21,6 +21,7 @@ import {
 } from "./top-suppliers-table";
 
 export const PAPER_CLASS = "expense-report-paper";
+const FRAME_CLASS = "expense-report-frame";
 export const PAID_BASIS = "Valores pagos";
 export const IN_PROGRESS_MARK = "(em andamento)";
 
@@ -31,7 +32,8 @@ export const PRINT_CSS = `@page { size: A4 portrait; margin: 15mm; @bottom-right
   .${PAPER_CLASS} { position: absolute; inset: 0 auto auto 0; width: 100%; max-width: none; border: 0; padding: 0; font-size: 10pt; color-scheme: light; }
   .${PAPER_CLASS} tr { break-inside: avoid; }
   .${PAPER_CLASS} thead { display: table-header-group; }
-  .${PAPER_CLASS} tfoot { display: table-footer-group; }
+  .${PAPER_CLASS} .${FRAME_CLASS} > tfoot { display: table-footer-group; }
+  .${PAPER_CLASS} .${FRAME_CLASS} table tfoot { display: table-row-group; }
   .${PAPER_CLASS} [data-testid="expense-bar"] { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }`;
 
@@ -57,6 +59,7 @@ function comparisonText(current: number, base: number): string {
 }
 
 const HEAD = "border-b py-1 pr-2 text-right font-semibold align-bottom";
+const NAME_HEAD = "border-b py-1 pr-2 text-left font-semibold align-bottom";
 const CELL = "py-1 pr-2 text-right tabular-nums align-top";
 
 function CategoryPrintTable({ report, names, periodName }: { report: ExpenseReport; names: ComparisonNames; periodName: string }) {
@@ -69,7 +72,7 @@ function CategoryPrintTable({ report, names, periodName }: { report: ExpenseRepo
       <caption className="sr-only">{`${CATEGORY_TABLE_HEADING} em ${periodName}`}</caption>
       <thead>
         <tr>
-          <th scope="col" className={`${HEAD} text-left`}>
+          <th scope="col" className={NAME_HEAD}>
             Categoria
           </th>
           <th scope="col" className={HEAD}>
@@ -107,7 +110,7 @@ function CategoryPrintTable({ report, names, periodName }: { report: ExpenseRepo
           </tr>
         ))}
       </tbody>
-      <tfoot>
+      <tfoot className="break-before-avoid">
         <tr className="font-semibold">
           <th scope="row" className="py-1 pr-2 text-left">
             {totalLabel}
@@ -139,7 +142,7 @@ function SupplierPrintTable({ report, names, periodName }: { report: ExpenseRepo
       <caption className="sr-only">{`${SUPPLIERS_HEADING} em ${periodName}`}</caption>
       <thead>
         <tr>
-          <th scope="col" className={`${HEAD} text-left`}>
+          <th scope="col" className={NAME_HEAD}>
             Fornecedor
           </th>
           <th scope="col" className={HEAD}>
@@ -195,7 +198,7 @@ export function ExpenseReportPaper({
       aria-label={`Relatório de gastos de ${context.periodName}`}
       className={`${PAPER_CLASS} mx-auto w-full max-w-[180mm] border bg-background p-6 text-sm text-foreground`}
     >
-      <table role="presentation" className="w-full border-collapse">
+      <table role="presentation" className={`${FRAME_CLASS} w-full border-collapse`}>
         <thead>
           <tr>
             <td className="border-b pb-2">
