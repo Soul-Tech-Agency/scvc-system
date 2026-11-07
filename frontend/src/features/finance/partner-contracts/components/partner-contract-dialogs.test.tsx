@@ -18,8 +18,8 @@ describe("partner contract dialogs", () => {
   it("shows the API message and stays open when the contract has loads", async () => {
     server.use(
       partnerHttp.delete("/partner-contracts/{id}", ({ response }) =>
-        response(422 as never).json(
-          errorBody("partner_contract_has_loads", "Este contrato tem cargas ligadas. Encerre o contrato em vez de remover.") as never,
+        response(422).json(
+          errorBody("partner_contract_has_loads", "Este contrato tem cargas ligadas. Encerre o contrato em vez de remover."),
         ),
       ),
     );

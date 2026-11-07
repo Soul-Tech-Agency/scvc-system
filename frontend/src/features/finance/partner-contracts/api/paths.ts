@@ -16,10 +16,13 @@ type Json<T> = { content: { "application/json": T } };
 type Blobbed = { content: { "application/octet-stream": Blob } };
 type NoContent = { content?: never };
 
+type ApiErrorBody = { error: { code: string; message: string; field?: string | null } };
+type Failures = Record<400 | 401 | 403 | 404 | 409 | 422 | 500, Json<ApiErrorBody>>;
+
 type Op<Q = never, P = never, B = never, R = never> = {
   parameters: { query?: Q; header?: never; path?: P; cookie?: never };
   requestBody?: [B] extends [never] ? never : Json<B>;
-  responses: R;
+  responses: R & Failures;
 };
 
 type IdPath = { id: string };
