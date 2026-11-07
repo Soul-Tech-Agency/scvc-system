@@ -141,10 +141,7 @@ The server computes every date. The screen never does (design).
   - Payroll amounts are left out of `categories` for **every** caller. For a caller without the permission they are also out of `total`, which gives "Total sem pessoal".
 - **Permission constant.** `finance` must not depend on the `payroll` crate. `shared_kernel::value_objects::permission` gains `PAYROLL_SUMMARY_READ = "payroll_summary:read"` next to ADR 0016's `PAYROLL_READ`. This is a shared-file delta. The `payroll` crate exports it, as ADR 0017 says.
   - Until the `payroll` crate is built, neither permission can be granted, so only the owner sees "Pessoal". This is accepted.
-- **Residual, stated for the PO and QA [Security].** The hiding is a presentation rule, not a new protection:
-  - `GET /finance/reports/categories`, under the same `finance_report:read`, already shows the totals of `is_payroll` categories, and `title:read` already shows payroll titles with their amounts (ADR 0017's accepted residual);
-  - so a member with `finance_report:read` can still work out payroll totals from the category report.
-  - Closing that would change the category report, which is a separate decision (open question P-1).
+- **Residual: the hiding can be undone exactly (QA [Security] MED-1, user question [Q-10]).** By AC-15, `Σ` of the category report's expense categories (outside left out) minus this report's `total` is **exactly** "Pessoal". Anyone with `finance_report:read` can compute it, on the screen or through the assistant's `finance_category_report`. `title:read` also shows payroll titles one by one (ADR 0017's accepted residual). See Delta 1, D1-1.
 
 ## Decision 6: outside the total (AC-7) [Q-2]
 
@@ -256,9 +253,76 @@ The frontend can start on MSW with the sketch above. A change to the sketch afte
 
 ## Open questions
 
-- **P-1 (PO, then the user if wanted):** should `GET /finance/reports/categories` also leave payroll amounts out for callers without `payroll_summary:read`/`payroll:read`? Today they are visible there, which makes AC-9 presentation only.
-  - Recommended: (a) keep it, and state in the spec that the protection of individual data is `payroll:read`, as ADR 0017 accepted.
-  - (b) Hide them there too. That changes an existing report and the assistant's read.
+- **Q-10 (user; was P-1):** see Delta 1, D1-1.
+- **Q-11 (user):** see Delta 1, D1-3.
 - **P-2 (PO):** AC-11's "manual transactions show by the name typed" has no source field. Manual transactions go to "Sem favorecido".
 - **DBA (R0):** production counts per company and `EXPLAIN` for Decision 7.
 - **Q-1 to Q-9 (user):** built on (a).
+
+## Delta 1 (2026-11-07): QA [Security] review of e62c1ea8
+
+Input: QA [Security] review, changes required (0 critical, 0 high, 3 medium, 4 low). Each item is folded below. Two items become user questions, Q-10 and Q-11. The API sketch changes only in `personnel` (D1-3) and in what `total` holds (D1-4).
+
+**D1-1. Pessoal can be computed exactly; user question Q-10 (MED-1).** With AC-15, `Σ` of the category report's expense categories (outside left out) minus this report's `total` equals "Pessoal". So, for a member with `finance_report:read`, Decision 5's `null` hides nothing. The same holds through the assistant's `finance_category_report`.
+
+> **Q-10. Quem vê o "Resumo por categoria" consegue calcular o total do Pessoal subtraindo os números dos dois relatórios. O que fazemos?**
+> - **(a) Aceitar.** O "sem permissão" do relatório de gastos é só apresentação. Quem precisa de proteção real fica sem "Resumo por categoria" e sem "Contas a pagar", que já mostram as contas da folha (risco que você já aceitou na folha). **Recomendo esta**: não muda nenhum relatório existente.
+> - (b) **Esconder a folha também no "Resumo por categoria"** de quem não tem "Custos de pessoal (totais)" nem "Folha". Muda um relatório existente (tela e assistente). As contas da folha continuam visíveis em "Contas a pagar" para quem tem esse acesso.
+
+- **Under (b),** `GET /finance/reports/categories` applies **the same exclusion** as this report, for callers without the permission. Payroll titles and manual transactions in an `is_payroll` category leave its `due` and `done`, in every category. That keeps AC-15 true for every caller. It is a change to `CategoryReportUseCase` and to the assistant's read, with tests on both. Under (a), nothing changes there, and Decision 5's text says that the hiding is presentation only.
+
+**D1-2. The owner shortcut never widens an assistant connection (MED-2).**
+- **The check** is `actor.has(PAYROLL_SUMMARY_READ) || actor.has(PAYROLL_READ)` on the `Actor` that `app` built. There is no separate `is_owner()` branch and no lookup of the member's role. `has` is already true for an owner, and for an assistant `app` has already narrowed the `Actor` (`app/docs/middleware.md`, assistant token step 7):
+  - **`read` and `partners_titles` scopes:** never owner; the permissions are the member's ∩ the scope's, and an owner's are the scope's. `payroll_summary:read` **can** be in those scopes: ADR 0017 Decision 12 puts it in `READ_PERMISSIONS`, while the `payroll:` prefix goes to `NEVER_GRANTED`, so `payroll:read` never reaches the assistant. Today neither is in `assistant_scope.rs`; ADR 0017 P1 adds them. Until then, a `read`-scope connection gets `personnel: null`, an owner's included.
+  - **`full` scope:** the member's permissions and owner flag, by the user's decision of 2026-10-28 (full access, HR included; ADR 0017 R-7). A `full`-scope owner sees "Pessoal", as on the screen.
+- **Tests (app, real tokens):**
+  - an owner over a `read`-scope connection whose scope lacks `payroll_summary:read` gets `personnel: null`;
+  - the same owner with a scope that has it gets `personnel` filled;
+  - a member with `payroll:read` only, over a `read` scope, gets `null`, because `payroll:` is never granted;
+  - an owner over a `full` scope gets it filled.
+
+**D1-3. Short windows, user question Q-11 (MED-3) [Q-11].** A one-day range can isolate one salary payment. For a member who has `payroll_summary:read` but not `payroll:read`, that shows an individual amount. R-3 accepted that only for monthly and cost-center aggregates.
+
+> **Q-11. Com "Custos de pessoal (totais)", um período curto (um dia, uma semana) pode mostrar o pagamento de uma só pessoa. O que fazemos?**
+> - **(a) Aceitar**, como você já aceitou para os totais da folha (R-3).
+> - (b) **Para quem só tem "Custos de pessoal (totais)", o Pessoal só aparece em períodos de pelo menos um mês.** Em períodos menores aparece "Pessoal: escolha um período de pelo menos um mês para ver". O dono e quem tem "Folha" veem sempre.
+
+No recommendation from the Architect: this is a privacy trade-off for the user.
+- **Under (b):**
+  - for a caller whose personnel right comes **only** from `payroll_summary:read`, each personnel figure is given only when its range has **at least 28 days**: `paid` and `due` for the period, `previous_paid` for `previous`, and `year_before_paid` for `year_before`, including the ranges cut by `compared_until`. A shorter range gives `null` for that figure.
+  - `personnel` gains `limited: bool`, true when any figure was withheld this way.
+  - `total` then leaves personnel out of the matching figures, as for no permission (D1-4).
+  - (b) only protects anything together with Q-10 (b). Otherwise the subtraction of D1-1 gives the number back.
+- **Under (a):** no change.
+
+**D1-4. Without the permission, `total` leaves personnel out of every field (LOW-1).** For a caller without the personnel right (or for a figure withheld under Q-11 (b)), **every** `total` field excludes the payroll amounts: `paid`, `due`, `previous_paid`, `year_before_paid` and `offset_paid`. A barter offset on a payroll title, if one ever exists, is not left in `total.offset_paid`.
+
+**D1-5. Removed and canceled payroll rows never fall into a visible category (LOW-2).**
+- The payroll classification uses the title's `origin` **or** the category's `is_payroll`, whatever the title's status. A title from a canceled employee payment keeps `origin = 'employee_payment'`, so it stays payroll.
+- Its settlements and installments count only while not removed, as for any title.
+- A manual transaction in an `is_payroll` category that was removed counts nowhere: removed rows are filtered **before** classification.
+- The flag is read as it is now. If the owner turns `is_payroll` off on a category, its past amounts move back to that category. That is the owner's act, and it is audited in `finance`.
+
+**D1-6. One fixed order for every row (LOW-3, LOW-4).** The use case and the SQL apply the steps in this order:
+1. drop removed rows;
+2. take payroll out, to `personnel` or to nowhere when the caller lacks the right;
+3. take the outside categories out (by `system_key`), so `outside` never holds a payroll amount;
+4. only then build `categories`, `total`, and the supplier buckets `top`, `none` and `others`.
+
+So no payroll payee or amount can reach `top`, `others` or `none`.
+
+**Tests added to "Validation expectations"** (in addition to D1-2's):
+- **D1-1:**
+  - under (a), a test pins that `Σ category report − total = personnel` (documented behaviour);
+  - under (b), the category report hides payroll for a caller without the right, and AC-15 holds for both callers.
+- **D1-3 (b):** a range of 27 days gives `null` figures and `limited: true` for a `payroll_summary:read`-only caller; 28 days gives figures; the owner and `payroll:read` always get figures; a cut comparison under 28 days is withheld alone.
+- **D1-4:** without the right, `total.offset_paid` excludes an offset on a payroll title, and so do all other `total` fields.
+- **D1-5:**
+  - a canceled employee payment's title, with its settlement reversed, appears in no category;
+  - a removed manual transaction in an `is_payroll` category counts nowhere;
+  - a non-removed one counts in `personnel` only.
+- **D1-6:**
+  - a payroll title in the `grain_purchase` category counts in `personnel`, not in `outside`;
+  - a payroll payee who is also a large supplier is ranked only on its non-payroll titles;
+  - a payee with only payroll titles appears in no bucket.
+
