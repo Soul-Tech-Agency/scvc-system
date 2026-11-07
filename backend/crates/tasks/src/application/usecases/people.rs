@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 
 use shared_kernel::{Actor, UseCaseError};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 use uuid::Uuid;
 
 use crate::application::usecases::labels::Lookups;
@@ -68,12 +70,24 @@ impl ListPeopleUseCase {
             })
         }));
         if let Some(search) = search.as_deref() {
-            let needle = search.to_lowercase();
-            people.retain(|person| person.name.to_lowercase().contains(&needle));
+            let needle = folded(search);
+            people.retain(|person| folded(&person.name).contains(&needle));
         }
-        people.sort_by_key(|person| (person.name.to_lowercase(), person.person));
+        people.sort_by_key(|person| (folded(&person.name), person.person));
         Ok(ListPeopleResponse { data: people })
     }
+}
+
+/// The name as `GET /member-names` compares it: lowercase, without accents or punctuation, with
+/// single spaces, so "joao" finds "João".
+fn folded(text: &str) -> String {
+    let kept: String = text
+        .nfd()
+        .flat_map(char::to_lowercase)
+        .filter(|character| !is_combining_mark(*character))
+        .filter(|character| character.is_alphanumeric() || character.is_whitespace())
+        .collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
@@ -154,6 +168,34 @@ mod tests {
 
         let names: Vec<&str> = response.data.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["Marcos"]);
+    }
+
+    #[tokio::test]
+    async fn search_ignores_case_accents_and_punctuation_like_member_names() {
+        let world = World::new();
+        world
+            .employees
+            .hire(world.company_id, Uuid::now_v7(), "João Conceição", today(), None);
+        world
+            .employees
+            .hire(world.company_id, Uuid::now_v7(), "Marcos", today(), None);
+
+        let found = usecase(&world)
+            .handle(&world.member(world.ana, &[]), search(Some("  JOAO  conceicao ")))
+            .await
+            .unwrap();
+        let everyone = usecase(&world)
+            .handle(&world.member(world.ana, &[]), search(Some("...")))
+            .await
+            .unwrap();
+        let all = usecase(&world)
+            .handle(&world.member(world.ana, &[]), search(None))
+            .await
+            .unwrap();
+
+        let names: Vec<&str> = found.data.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["João Conceição"]);
+        assert_eq!(everyone.data, all.data);
     }
 
     #[tokio::test]
