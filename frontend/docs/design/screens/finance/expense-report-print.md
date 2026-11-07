@@ -69,7 +69,7 @@ The paper (or PDF) put in front of the sócios: **page 1 is the whole summary**,
 ```
 
 - **The running header** (every page, AC-21): line 1 the company's name and CNPJ (the company in use; never another, AC-2); line 2 "Relatório de gastos · {período} · {base}", where the base is **"Valores pagos"** [Q-1 (a)] ("Valores com vencimento no período" with Q-1 (b); with Q-1 (c), the base chosen on the screen).
-- **The running footer** (every page, AC-21): "Gerado em {dd/MM/yyyy} às {HH:mm} por {nome do membro} · Página {n} de {total}". The time is when the page loaded, Brasília time. The page numbers use `@page` margin boxes where the browser supports them; where it does not, the footer line repeats without "Página" (6.23).
+- **The running footer** (every page, AC-21): "Gerado em {dd/MM/yyyy} às {HH:mm} por {nome do membro}", repeated through the `tfoot` of a presentation table. The time is when the page loaded, Brasília time. **"Página {n} de {total}" is the `@page` `@bottom-right` margin box** (9pt; Chrome 131+), a separate element at the right edge, not part of the footer line (accepted deviation, review of R3 d2557e20). Where the browser does not support margin boxes, the footer prints without "Página" (6.23). The wireframes show both on one line only as a sketch.
 - **The figure** is 22pt semibold (the print's display figure; the screen's `text-3xl` is too big for paper); the rest follows 6.23 (10pt; rows 9pt; never below 9pt).
 - **A period not yet ended** [Q-9 (a)]: the line "Comparado até o mesmo dia: {data}." prints right under the two comparisons on page 1 (without the icon, 6.23), and again under the heading "Gastos por categoria"; the comparisons are named by their cut dates, as on the screen. The header's period stays as chosen ("novembro de 2026"), followed by "(em andamento)": "Relatório de gastos · novembro de 2026 (em andamento) · Valores pagos". With Q-9 (b): no sentence, whole earlier periods, and the header keeps "(em andamento)". It adds one line to page 1's budget (35 of about 52).
 - **The comparisons** keep their words and arrows; in "Fora dos gastos" the period is shortened to "set/26" to keep each row on one line (the header already names the period in full).
@@ -100,7 +100,7 @@ The paper (or PDF) put in front of the sócios: **page 1 is the whole summary**,
 +------------------------------------------------------------------+
 ```
 
-- **Tables:** the screen's columns at 9pt. The money columns drop "R$" (the header row says "R$" once: "Pago (R$)") to fit five number columns in 180 mm; each comparison is one line, "+2.100,00 +3,5%". The "antes R$ …" line of the screen does not print (the earlier values are in the difference).
+- **Tables:** the screen's columns at 9pt. The column headers keep the **full words** of the screen ("Comparado com setembro de 2026"), wrapping on two lines at 9pt; the short "set/2026" of the sketch above is not used (accepted deviation: no ambiguity on paper; only "Fora dos gastos" on page 1 keeps "set/26"). The money columns drop "R$" (the header row says "R$" once: "Pago (R$)") to fit five number columns in 180 mm; each comparison is one line, "+2.100,00 +3,5%". The "antes R$ …" line of the screen does not print (the earlier values are in the difference).
 - **Rows** never split across pages; `thead` repeats on each page; the total row (`tfoot`) stays with at least the last two rows (6.23).
 - **The suppliers** print only when the member sees them on the screen; otherwise the heading and the line "Fornecedores: sem permissão para ver as contas a pagar." print (AC-12, AC-22) [Q-4] [Q-7].
 - **Links** print as plain text (no URLs written after them). The drill-down menus (and their "Permutas não aparecem no extrato" line) do not print; the "permuta" line under the total does.
@@ -119,7 +119,7 @@ The paper (or PDF) put in front of the sócios: **page 1 is the whole summary**,
 | No images, no shadow, no radius | 6.23 |
 | What the page never says | that it is an accounting statement, a DRE or an audited report; it is a report of expenses as recorded |
 
-The `@media print` rules live in the stylesheet of the report's own components (`ExpenseReportPaper`, local to `features/finance`), as the time sheet does. The paper reuses the screen's `ExpenseSummary`, `CategoryBars`, `OutsideExpenses`, `ExpenseCategoryTable` and `TopSuppliersTable` with a `variant="print"`, so the screen and the paper never disagree (AC-22).
+The `@media print` rules live in the stylesheet of the report's own components (`ExpenseReportPaper`, local to `features/finance`), as the time sheet does. The paper reuses the screen's `ExpenseSummary` (with `variant="print"`), `CategoryBars` and `OutsideExpenses`. **The two tables are paper-specific components** in `ExpenseReportPaper` (accepted deviation: the screen's tables carry menus, phone list rows and the "antes" line), built from the **same row and format helpers** as the screen (`rowsOf`, `formatShare`, `formatChangePercent`, `formatAmount`), so screen and paper never disagree on a figure (AC-22). A new column or rule goes in the helper, not in one table only.
 
 ## Data
 
