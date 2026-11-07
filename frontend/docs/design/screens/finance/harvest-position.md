@@ -208,7 +208,7 @@ A section of its own **after everything of the company's**, including the price 
   - **Errors:** they are the page's.
 - **Phone:** each contract is a block with the badge and the number, the names, then "Contratado", "Entregue", "A entregar" and "Preço" as pairs. The total is the last block, in `font-medium`.
 - **Export and print** (AC-29): the page has no export today. A print or export added later follows the same visibility.
-- **Data** (ADR 0019 Decision 5, `build/arch-partner-contracts` @ 9ca8111a): `partner_contracts` inline on the same `GET /finance/reports/harvest-position`, no separate call: per product `{ product_id, product_name, contracts: [ { id, number, label, status, seller_id, seller_name, buyer_id, buyer_name, quantity, delivered, to_deliver, price_per_sack } ], totals: { quantity, delivered, to_deliver } }`, products by name and contracts by number; `[]` means the member may see the section and the harvest has none; `null` means the section is absent. The badge text is `label`.
+- **Data** (ADR 0019 Decision 5, `build/arch-partner-contracts` @ 7b30a0a8): `partner_contracts` inline on the same `GET /finance/reports/harvest-position`, no separate call: per product `{ product_id, product_name, contracts: [ { id, number, label, status, seller_id, seller_name, buyer_id, buyer_name, quantity, delivered, to_deliver, price_per_sack } ], totals: { quantity, delivered, to_deliver } }`, products by name and contracts by number; `[]` means the member may see the section and the harvest has none; `null` means the section is absent. The badge text is `label`.
 
 ## Filters
 

@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/contratos-de-socios/{id}` · **Layout:** App · **Users:** the office clerk (follows the loads, keeps the sócio's notes), the owner · **Permission to open:** owner or `partner_contract:read`; the actions need `partner_contract:update`; the loads' links to their pages need `withdrawal:read` and `ticket:read` · **Company kinds:** grain merchant only
 
-Rules: `docs/product/features/shareholder-contracts.md` AC-4, AC-5, AC-7, AC-8, AC-9, AC-11, AC-13 to AC-17, AC-33. Calls and names follow ADR 0019 (`build/arch-partner-contracts` @ 9ca8111a; see `partner-contracts.md`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9, 6.17, 6.18, 7.1, 7.2, 8, 9. The model is `contract.md` for the page and `contract-signed-copies.md` for the files.
+Rules: `docs/product/features/shareholder-contracts.md` AC-4, AC-5, AC-7, AC-8, AC-9, AC-11, AC-13 to AC-17, AC-33. Calls and names follow ADR 0019 (`build/arch-partner-contracts` @ 7b30a0a8; see `partner-contracts.md`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9, 6.17, 6.18, 7.1, 7.2, 8, 9. The model is `contract.md` for the page and `contract-signed-copies.md` for the files.
 
 ## Purpose
 
@@ -73,7 +73,7 @@ Desktop, open, with two loads and one note:
 | empresa. Envie o DANFE em PDF ou foto: até 10 arquivos de até 20 MB.         |
 | +--------------------------------------------------------------------------+ |
 | | [PDF] contrato-socio-004-2026-1.pdf                                 [ ⋯ ] | |
-| |       PDF · 210 KB · Carga: Ticket 48213 · enviado por Ana em 12/11/2026 | |
+| |       PDF · 210 KB · Carga: ticket 48213 · enviado por Ana em 12/11/2026 | |
 | +--------------------------------------------------------------------------+ |
 |                                                                              |
 | Ver o histórico deste contrato                                               |
@@ -160,7 +160,7 @@ The section of `contract-signed-copies.md` ("The section", "Open and download", 
 | Add button | "Adicionar notas", opening the `Sheet` "Adicionar notas do sócio"; on a phone, "Fotografar a nota" and "Escolher PDF ou foto" |
 | Who | to see: owner or `partner_contract:read`; to add and remove: owner or `partner_contract:update` (AC-15, in place of `contract:update`) |
 | Read-only line | "Você pode ver as notas, mas não anexar nem remover." |
-| The load a file covers (AC-15; `withdrawal_id`, ADR 0019 Decision 6) | in the queue, each file has an optional `Select` "Carga", with "Sem carga" first and then the contract's `loads` ("Ticket 48213 · 12/11/2026 · 600,00 sc"). The row then shows "Carga: Ticket 48213" in its muted line. After sending, the load changes from the row's menu, "Mudar a carga" (the same `Select` in a small `Dialog`; owner or `partner_contract:update`). A load unlinked later stays on the file as history: when its `withdrawal_id` is no longer in `loads`, the line reads "Carga: retirada desligada do contrato" (a link to `/comercial/retiradas/{withdrawal_id}` with `withdrawal:read`). The API's refusal "Esta carga não está ligada a este contrato." (422 `invalid` on `withdrawal_id`) shows on the file's row in the queue, or in the dialog |
+| The load a file covers (AC-15; `withdrawal_id`, ADR 0019 Decision 6) | in the queue, each file has an optional `Select` "Carga", with "Sem carga" first and then the contract's `loads` ("Ticket 48213 · 12/11/2026 · 600,00 sc"). After sending, the load changes from the row's menu, "Mudar a carga" (the same `Select` in a small `Dialog`; owner or `partner_contract:update`). The row's muted line names the load from `withdrawal_ticket_scale_code` and `withdrawal_linked` (ADR 0019 Delta 1, D1-2), as a link to `/comercial/retiradas/{withdrawal_id}` with `withdrawal:read`, plain text otherwise:<br>• linked (`withdrawal_linked` true) with a code: "Carga: ticket {código}";<br>• linked, no code (a manual withdrawal): "Carga: saída manual";<br>• unlinked later (false) with a code: "Carga: ticket {código} (desligada do contrato)";<br>• unlinked, no code: "Carga: retirada desligada do contrato";<br>• no `withdrawal_id`: no "Carga" part.<br>An unlinked load stays on the file as history; it may be a reversed load, and the screen does not tell the two apart. The API's refusal "Esta carga não está ligada a este contrato." (422 `invalid` on `withdrawal_id`) shows on the file's row in the queue, or in the dialog |
 | Messages | the same, with "Envie a nota em PDF ou foto (JPG, PNG ou WEBP)." for a wrong type, and the limit "Este contrato já tem 10 arquivos." |
 | Removing | title "Remover esta nota?"; text "O arquivo {file_name} é apagado de vez e não há como recuperá-lo. O contrato continua."; toast "Nota removida."; the row becomes "Nota removida por {nome} em {data}." |
 | Empty, may add | `Empty` `FileText`, title "Nenhuma nota do sócio.", text "Quando {sócio} emitir a nota da venda, guarde aqui o DANFE em PDF ou foto.", button "Adicionar notas" |

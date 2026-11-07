@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/contratos-de-socios` · **Layout:** App · **Users:** the office clerk who registers a sócio's sale and follows its loads, and the owner · **Permission to open:** owner or `partner_contract:read`; the actions need `partner_contract:create` and `partner_contract:update` · **Company kinds:** grain merchant only (sócios exist only in its finance settings; a farm gets the "not available" state, 6.7, without calling the API)
 
-Rules: `docs/product/features/shareholder-contracts.md` (AC-1 to AC-35; build/po-shareholder-contracts @ 8330394e), user decisions of 2026-11-07 (5a to 11a) in `docs/delivery/decisions.md`. Architecture: ADR 0019, `docs/adr/0019-partner-contracts.md` (`build/arch-partner-contracts` @ 9ca8111a); PO answers on `build/po-shareholder-contracts` @ f9bd475e. **Every call and field name in these four documents follows its API sketch; if they ever differ, the ADR wins.** Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.9, 6.12, 7.1, 7.2, 8, 9.
+Rules: `docs/product/features/shareholder-contracts.md` (AC-1 to AC-35; build/po-shareholder-contracts @ 8330394e), user decisions of 2026-11-07 (5a to 11a) in `docs/delivery/decisions.md`. Architecture: ADR 0019, `docs/adr/0019-partner-contracts.md` (`build/arch-partner-contracts` @ 7b30a0a8); PO answers on `build/po-shareholder-contracts` @ f9bd475e. **Every call and field name in these four documents follows its API sketch; if they ever differ, the ADR wins.** Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.9, 6.12, 7.1, 7.2, 8, 9.
 
 The feature has four design documents:
 

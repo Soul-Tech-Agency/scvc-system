@@ -2,7 +2,7 @@
 
 **Routes:** `/comercial/contratos-de-socios/novo` (optional `socio`, `produto` and `safra` in the URL) and `/comercial/contratos-de-socios/{id}/editar` · **Layout:** App · **Users:** the office clerk, the owner · **Permission to open:** owner or `partner_contract:create` (new); owner or `partner_contract:read` (edit), which is read-only without `partner_contract:update` and for a closed contract. Choosing the buyer, product and harvest needs `partner:read`, `product:read` and `harvest:read` · **Company kinds:** grain merchant only
 
-Rules: `docs/product/features/shareholder-contracts.md` AC-1 to AC-7, AC-9, AC-34. Calls and names follow ADR 0019 (`build/arch-partner-contracts` @ 9ca8111a; see `partner-contracts.md`). Patterns: `design-system.md` 6.3, 6.12, 7.1, 7.2, 7.5, 8, 9. The model is `contract-form.md`, with most of it left out.
+Rules: `docs/product/features/shareholder-contracts.md` AC-1 to AC-7, AC-9, AC-34. Calls and names follow ADR 0019 (`build/arch-partner-contracts` @ 7b30a0a8; see `partner-contracts.md`). Patterns: `design-system.md` 6.3, 6.12, 7.1, 7.2, 7.5, 8, 9. The model is `contract-form.md`, with most of it left out.
 
 ## Purpose
 
