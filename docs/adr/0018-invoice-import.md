@@ -1873,7 +1873,7 @@ The server still never parses a PDF (Decision 5). A program does what the browse
 ### K-D. Re-sending a batch and the per-file answer
 
 Everything needed is already in this ADR:
-- **Within a batch:** the same bytes answer `200` with the existing row. `Idempotency-Key` (recommended: the file's SHA-256) makes a retried upload safe.
+- **Within a batch:** the same bytes answer `200` with the existing row. `Idempotency-Key` makes a retried upload safe. It is a UUID (ADR 0016 pattern); recommended: a UUID v5 derived from the file's SHA-256, so a re-run sends the same key (K-G, G-7).
 - **Across batches:** one note per access key (Driver 1). Re-running the whole folder in a new batch gives `already_imported` (or `already_attached`) for every note already kept, and creates nothing.
 - **Per-file result:** the confirm answer and `GET /invoice-imports/{id}/summary.csv` give one row per file: `imported`, `already_imported`, `already_attached`, `restored`, `refused` (code and message), `skipped`. Under K-1 (a), `refused` includes the two member-only cases.
 - **Confirm by a program:** `GET` the batch until no row is `expanding` (zips), then confirm with `analysis_sha256` and `import` for every row that is not refused. A `409 invoice_import_changed` means the program re-reads and confirms again. A second confirm answers the same summary.
@@ -1967,4 +1967,15 @@ Report: `inbox/reports/sec-adr0018-a4-integration-key.md`. This section rules ov
 **G-6. Info items.**
 - **I1:** the `(kind, id)` rule of K-F L3 also applies to the upload idempotency rows when they are keyed by the caller. M3's visibility test gains a key case: a key with only the import right gets the generic `already_attached` text, with no title or Folha details.
 - **I2:** `source: "integration"` is also carried on `fiscal.invoice_import.confirm` and on each note's `create` and `restore` audit records. The guide recommends one named key per PC, revoked when the PC is retired.
+
+### K-H. DBA review of K-G (approved with 2 adjustments) and where the idempotency key lives
+
+- **H-1 (DBA medium). `key_revoked` joins the `CHECK` on `fiscal.invoice_import_files.result_code`**, if that column has a `CHECK` list in M1. Without it, G-4's update fails with `23514`. A test runs G-4 against the real schema.
+- **H-2 (DBA). One open batch per key in the database.** A partial unique index `invoice_imports_one_open_per_key ON fiscal.invoice_imports (company_id, created_by) WHERE created_by_kind = 'integration' AND status = 'open'` backs G-5. A `23505` on it maps to **422 `invoice_import_limit`**, the same answer as the use-case count, so a race between two creates gives the same error.
+- **G-7. Where `Idempotency-Key` is stored (checked in the code on 2026-11-07).**
+  - `build/be-invoice-import` (HEAD f5fdbc35 plus the uncommitted S2 work) does **not** store the key anywhere yet.
+  - The ADR 0016 pattern is a table **owned by the module**, not a shared store: `finance.document_idempotency (company_id, user_id, key UUID, request_hash, …)`, primary key `(company_id, user_id, key)`, on `build/be-attachments-s1`.
+  - **Decision:** `fiscal` gets its own `fiscal.invoice_import_idempotency` in M1, with the same shape keyed by `(company_id, caller_kind, caller_id, key)` (K-F L3's `(kind, id)` rule) and `request_hash`. It is first in the company purge and expires with the batch job. Within a batch, `UNIQUE (import_id, sha256)` already answers a repeated file with `200`, so the key only covers a retry whose bytes differ.
+  - **Forja to confirm** this is the plan for S2. The DBA reviews the table with M1.
+  - **ADR 0016 (low, separate delta):** `finance.document_idempotency.user_id` holds a key's id for an integration caller, because `remover` maps `Integration(id)`. For the same `(kind, id)` uniformity, it gains a `caller_kind` in its primary key. A UUID collision between a user and a key is negligible, so this is low. Owner: the attachments backend dev, through the Maestro.
 
