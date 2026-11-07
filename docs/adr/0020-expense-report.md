@@ -403,7 +403,8 @@ This delta rules over D3-1 where they differ.
   - So ADR 0017 Decision 12 is not built.
 - **Decision:**
   - R1 keeps `actor.has(PAYROLL_SUMMARY_READ) || actor.has(PAYROLL_READ)` with the kernel constant.
-  - Of D1-2's tests, R1 ships: 1 (an owner over a `read` scope → `null`), 3 (`payroll:read` only over `read` → `null`) and 4 (a `full`-scope owner → filled).
+  - Of D1-2's tests, R1 ships 1 (an owner over a `read` scope → `null`) and 4 (a `full`-scope owner → filled) with real tokens.
+  - Test 3 (`payroll:read` only over `read` → `null`) is covered in `finance` with built `Actor`s (unit and HTTP), because `PAYROLL_READ` is in no catalogue yet, so no real token can carry it. Its real-token version moves to ADR 0017 P1 with test 2.
   - Test 2 (a scope that has `payroll_summary:read` → filled) moves to **ADR 0017 P1**, whose writer adds `payroll_summary:read` to `READ_PERMISSIONS` and `payroll:` to `NEVER_GRANTED` together with the `payroll` crate that exports the permission. Owner: the ADR 0017 P1 backend dev (`auth` `assistant_scope.rs`, a shared file through the Maestro).
 - **Why R1 does not add it to `auth`:** a scope must not list a permission that no module exports. The catalogue and the `every_read_permission_is_in_an_assistant_scope_or_never_granted` test assume the reverse direction, and an orphan entry would be granted the day a module with that name appears, without review.
 - **Effect today:** "Pessoal" reaches the assistant only on a `full` scope (the member's own rights). On the screen, only the owner sees it until P1 makes the permissions grantable (Decision 5). This is accepted and fail-closed.
