@@ -1,9 +1,9 @@
 # ADR 0021: Employees without login as task responsibles (`tasks` person references)
 
 **Status:** proposed, draft (2026-11-07, Software Architect), not built. It is built on the PO's recommendation **(a)** of Q-1 to Q-4, which the user has not answered yet. Each dependent part is marked **[Q-n]**.
-**Deltas:** Delta 1 (2026-11-07), DBA E0 review: **approved with conditions C1 to C4** (`inbox/reports/alicerce-adr0021-e0.md`). The conditions are binding on E2/E4. The QA [Security] review comes later as another delta.
+**Deltas:** Delta 1 (2026-11-07), DBA E0 review: **approved with conditions C1 to C4** (`inbox/reports/alicerce-adr0021-e0.md`). The conditions are binding on E2/E4. Delta 2 (2026-11-07): QA [Security] review **changes required** (M1, M2, L1 to L4; `inbox/reports/lince-adr0021-security.md`) and the #77 design questions D-1 to D-5 (`build/design-tasks-employees` @ dc9fc592). Where Delta 2 amends a decision, the decision says so and Delta 2 holds the detail.
 **Spec:** `docs/product/features/tasks-employees.md` on `build/po-tasks-employees` @ a142a3d9 (AC-1 to AC-15, backlog #77). AC-12 is this ADR's.
-**Changes:** #35 decision 2 and `backend/crates/tasks/CLAUDE.md` Pending 1, which the `tasks` owner updates after acceptance.
+**Changes:** #35 decision 2 and `backend/crates/tasks/CLAUDE.md` Pending 1, which the `tasks` owner updates after acceptance. `backend/crates/staff/docs/employees.md` (the `user_id` rule: linking also grants task responsible rights; Delta 2, L1), which the `staff` owner updates.
 **Topic docs (rules linked, not copied):** `backend/crates/tasks/docs/tasks.md`, `routines.md`, `areas-and-sectors.md`, `integration.md`; `backend/crates/staff/docs/employees.md`, `integration.md`.
 
 ## Context
@@ -24,7 +24,7 @@ Facts from the code (`build/first-round` @ a22c9210):
    - the partner stays.
 3. **A member who is not an employee** (the owner, an office clerk) has a user and no employee partner.
 4. **Who exposes staff data.** `staff` exposes `find_employee_partner_ids(company_id)` to `app` for the MCP's employee filter. It has no read of current employees for another module.
-5. **The MCP privacy filter** (`backend/mcp/src/privacy.rs`) blocks, for scopes other than `full`, any answer that carries an employee's id, name or document ("A resposta foi bloqueada por conter um dado sigiloso.").
+5. **The MCP privacy filter** (`backend/mcp/src/privacy.rs`), for scopes other than `full`, **redacts** employee data. It does not block it [Delta 2, M1]. It drops array items whose `id` is an employee partner id, keys whose value is an employee id, and keys ending in `name`/`_by` whose value is an employee name (with their `<prefix>_*` siblings). It answers "Este registro não está disponível para o assistente." only when the top-level `data.id` is an employee. "A resposta foi bloqueada…" is only for secret-shaped values.
 
 ## Decision 1: how a responsible is identified (AC-12)
 
@@ -32,12 +32,12 @@ Facts from the code (`build/first-round` @ a22c9210):
 - `kind = "employee"`: `id` is the employee's **partner id**. This is stable through a login linked or removed (AC-8), a termination (AC-7) and a rehire (#34).
 - `kind = "member"`: `id` is the **user id** of a member who is **not** an employee.
 
-**Canonical form on write.** A member user id whose account is linked to an employee record of the company (not removed; the most recent one) is stored as that employee's **partner**. So:
+**Canonical form on write.** A member user id whose account is linked to the **current** employee record of the company (Decision 3's definition, the same one Decision 6 uses) is stored as that employee's **partner** [Delta 2, M2]. A member with no current employee record stays a `member` reference. So:
 - João (employee with login) is stored once, as `employee`;
 - picking "João" from the member list or the employee list gives the same reference;
 - two references to the same person in one request collapse silently, keeping the first position, as repeated ids do today.
 
-**Read normalization (no data migration).** Existing rows keep their user ids. On read, `tasks` maps each `member` reference whose user is linked to an employee to that partner, through the port in Decision 3. So:
+**Read normalization (no data migration).** Existing rows keep their user ids. On read, `tasks` maps each `member` reference whose user is linked to a **current** employee record to that partner, through the port in Decision 3. So:
 - a task, a list and the summary show one person once (AC-8);
 - a member who later becomes an employee is not counted twice;
 - the next write of the task (any `PATCH` of its responsibles) stores the canonical form.
@@ -70,17 +70,17 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
 |---|---|
 | `current(company_id, today)` | the current employees: not removed, `admitted_on ≤ today`, `terminated_on` empty or `≥ today` (`staff`'s definition). Each one has `partner_id`, `user_id: Option`, and `name` (`None` when purged) |
 | `people(company_id, partner_ids, today)` | for each partner: `name: Option`, `current: bool`, `terminated: bool` (has records, none current), and `user_id: Option` (the account linked to its **current** record) |
-| `partners_of_users(company_id, user_ids)` | for each user linked to an employee record not removed, its partner (the most recent record) |
+| `partners_of_users(company_id, user_ids, today)` | for each user linked to the **current** record of an employee of `company_id`, its partner [Delta 2, M2]. Users linked to a record of another company are not returned |
 
 - **`staff`'s side:** one exported query, `find_employee_people(company_id, partner_ids | all, today)`, returns the rows above from `staff.employees`. Owner: the `staff` owner. `party` names come from the existing `find_partners`.
 - **`access`** of an employee is "his current record's `user_id` is a member of the company now" (`MemberDirectory.members`). A terminated employee whose membership `party` removed (`EmployeeTerminated`) has no access.
 
 ## Decision 4: the picker read (AC-2)
 
-`GET /tasks/people` → `{ data: [ { kind, id, name, access } ] }`, ordered by name, searchable with `q`.
+`GET /tasks/people` → `{ data: [ { kind, id, name, access } ] }`, ordered by name, searchable with `search` [Delta 2, L3].
 - It holds the members now, minus those linked to an employee, plus every **current** employee, as `kind = "employee"` with `access` true or false.
 - An employee with login shows **once** (AC-2).
-- **Who:** the owner, `task:create` or `task:update`. In slice 2, also `routine:create`/`routine:update` and the sector permission that sets caretakers [Q-4]. No `member:read` or `employee:read` is needed.
+- **Who:** any member of the company, as `GET /member-names`. An integration key gets 403 [Delta 2, D-1]. No `member:read` or `employee:read` is needed.
 - **Only `kind`, `id`, `name` and `access`.** No CPF, phone, function or dates. A test pins the key set.
 - The screen shows "sem acesso" when `access` is false.
 - It replaces `GET /member-names` as the source of this picker. `GET /member-names` stays for the other screens.
@@ -91,7 +91,8 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
   - `responsible_ids` (user ids) is still accepted, as `member` references canonicalized by Decision 1. Sending both answers 422 `invalid` on `responsibles`.
   - This keeps the current frontend and the assistant's tools working until they move.
 - **Output.** Each responsible is `{ kind, id, user_id, name, member, access, status }`:
-  - `user_id` is the member's id, or the employee's linked account (`null` without one). The existing `user_id`/`name`/`member` fields keep their meaning for members.
+  - `user_id` is the member's id, and **always `null` for an `employee` reference** [Delta 2, L2]. The existing `user_id`/`name`/`member` fields keep their meaning for members.
+  - The task gains `caller_is_responsible: bool` for the screen's "is me" need.
   - `status` is `"active"`, `"terminated"` ("desligado", AC-7) or `"removed"` (a member who left; "Funcionário removido" when the partner is purged, AC-9).
 - **Filters.** `GET /tasks` takes `responsible_kind` + `responsible_id`. `responsible_id` alone stays a user id, and then also matches the employee that user is linked to.
   - `former_responsible=true` also lists tasks with an employee responsible who is no longer current (AC-7).
@@ -119,14 +120,15 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
 - **Company purge:** unchanged. The rows go with their tasks, and `CompanyPurged` is already consumed.
 - **Audit:** `tasks.task.*` records hold the references `{ kind, id }`. There are no new personal fields: names are not stored.
 
-## Decision 8: the assistant (AC-11), user question Q-5
+## Decision 8: the assistant (AC-11), user question Q-5 [amended by Delta 2, M1]
 
 - The use cases are the same, so the assistant registers and reads tasks with employee responsibles under the same rules (AC-2, AC-3), with names only.
-- **Conflict with the MCP privacy filter** (fact 5). For connections whose scope is not `full`, any answer that names an employee (id or name) is **blocked**. With this ADR, a task with an employee responsible becomes unreadable for those scopes, and `GET /tasks/people` too. A `full` scope follows the member (user decision 2026-10-28) and reads them.
+- **Conflict with the MCP privacy filter** (fact 5, corrected). For connections whose scope is not `full`, the filter today would **silently drop** an employee responsible from the task (an empty list when he is the only one), from `GET /tasks/people`, and from the summary lines, while the totals still count him. That misleads the assistant. A `full` scope follows the member (user decision 2026-10-28) and reads them.
+- **Decision (architecture):** silent removal is rejected. Under Q-5 (a), the filter replaces each employee responsible with a placeholder that has no id and no name. The detail is in Delta 2, M1.
 
-> **Q-5. O Claude conectado com acesso "somente consultar" esconde tudo o que cita funcionário (é a regra de privacidade dos funcionários). Com funcionários como responsáveis, as tarefas deles ficam invisíveis para esse acesso. O que fazemos?**
-> - **(a) Manter a regra:** nessas conexões, as tarefas que têm um funcionário como responsável não aparecem; com acesso total aparecem. **Recomendo esta**: não abre exceção na proteção dos dados de funcionários.
-> - (b) Abrir uma exceção só para o **nome** do funcionário nas tarefas (sem CPF, telefone ou função), para essas conexões também verem as tarefas.
+> **Q-5** (text rewritten in Delta 2; the PO keeps the spec's wording). **O Claude conectado com acesso "somente consultar" não pode ver dados de funcionários. Com funcionários como responsáveis, o que ele vê numa tarefa assim?**
+> - **(a) Manter a regra:** a tarefa aparece, mas o funcionário aparece como "funcionário (oculto)", sem nome. No resumo do mês, a linha dele também fica sem nome. Com acesso total, aparece o nome. **Recomendo esta**: não abre exceção na proteção dos dados de funcionários.
+> - (b) Abrir uma exceção só para o **nome** do funcionário nas tarefas (sem CPF, telefone ou função).
 
 - Under (b), the MCP filter gains a named exception for `tasks` answers, with its own QA [Security] review.
 
@@ -145,7 +147,7 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
 - **Picker:** the exact key set; an employee with login appears once; the permissions.
 - **Compatibility:** `responsible_ids` still works; sending both fields is refused.
 - **Export:** the new columns; the purge with a second company.
-- **Assistant:** under Q-5 (a), a non-`full` scope gets the privacy block on a task with an employee, and a `full` scope reads it.
+- **Assistant:** under Q-5 (a), the Delta 2 M1 tests on `privacy.rs`; a `full` scope reads the name.
 - **Slice 2 [Q-4]:** caretakers, a finding's default responsibles skipping those who left (AC-14), and routine runs in nobody's Hoje until a login (AC-15).
 
 ## Slices
@@ -161,7 +163,7 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
 ## Open questions
 
 - **Q-1 to Q-4 (user):** built on (a).
-- **Q-5 (user, new):** the MCP privacy filter (Decision 8). Recommended (a).
+- **Q-5 (user, new):** the MCP privacy filter (Decision 8, text rewritten in Delta 2). Recommended (a).
 - ~~**DBA (E0):** the partial uniques versus a surrogate key; the index on `partner_id`.~~ Answered in Delta 1.
 
 ## Delta 1 (2026-11-07): DBA E0 review, approved with conditions
@@ -222,3 +224,111 @@ Every row decode accepts a NULL `user_id`. No `ON CONFLICT` on the old key exist
 - The down migration refuses to run, or deletes, as C3 says, and this is tested.
 - The C4 test with another company.
 - Repository decode with an employee-only task, which has no `user_id`.
+
+## Delta 2 (2026-11-07): QA [Security] review and #77 design questions
+
+**Sources:**
+- QA [Security], `inbox/reports/lince-adr0021-security.md`, on this ADR @ 35059852: changes required (0 High, 2 Medium, 4 Low, 2 Info). It was checked against code at a22c9210.
+- #77 design, `frontend/docs/design/screens/tasks/employee-responsibles.md` on `build/design-tasks-employees` @ dc9fc592: questions D-1 to D-5.
+
+**Status:** proposed. QA [Security] rechecks it. Decisions 1, 3, 4, 5 and 8 and fact 5 are amended above.
+
+### M1. The MCP filter redacts; it does not block (fact 5, Decision 8, Q-5)
+
+**Fact (checked in `privacy.rs` at a22c9210).** `apply` redacts, as fact 5 now says. With Decision 5's shape, an `employee` responsible has `id` = partner id. So a non-`full` scope would silently lose him from `responsibles`, from `GET /tasks/people` and from summary lines keyed by partner, while the totals still count him.
+
+**Options:**
+- Silent redaction (today's behavior, no code). **Rejected:** the assistant gets a false set of responsibles and summary lines that do not add up. It could say "task 12 has no responsible".
+- **(a') A placeholder without id or name. Chosen for Q-5 (a).** It shows no employee data, and the answer stays true.
+- Omitting the whole task. **Rejected:** that hides members' work and information that is not personal.
+
+**Behavior under Q-5 (a).** It applies to connections whose scope is not `full`, in `privacy.rs` before the generic `redact`, for the `tasks` operations whose bodies carry responsibles. These are the task get, list and mine operations, the summary, and an observation's `opened_task`. The E2 dev lists the exact operation ids from the generated OpenAPI.
+- Each responsible with `kind = "employee"` becomes `{ "kind": "employee", "hidden": true }`. `id`, `user_id`, `name`, `member`, `access` and `status` are removed. Its position in the list stays.
+- Each summary line with `kind = "employee"` becomes `{ "kind": "employee", "hidden": true }` plus its counts. Lines are not merged, so the totals still add up.
+- `GET /tasks/people`: `employee` items are removed. A read-only connection does not write, so it does not need the picker.
+- A request whose arguments carry an employee id or name (for example `responsible_kind=employee&responsible_id=<partner>`) is handled by the existing `mentioned_in` rule. Nothing is new there.
+- A `full` scope is unchanged (`apply_full`).
+- Under Q-5 (b), this section is replaced by a named exception for the name, with its own QA [Security] review.
+
+**Tests (in `backend/mcp`, testable without a database):**
+1. A task get body with responsibles `[member Ana, employee Pedro]`, under a non-`full` scope: Ana is unchanged, Pedro becomes exactly `{kind:"employee", hidden:true}`, and the serialized body does not contain his partner id or his name.
+2. A task list body where the only responsible is an employee: the list has one placeholder, not an empty list.
+3. A summary body: the employee line keeps its counts without id or name, and the sum of the lines equals what it was before filtering.
+4. `GET /tasks/people`: employee items are removed and members stay.
+5. The same bodies under `full`: unchanged.
+
+**Q-5 for the user.** The text above replaces the old one. The Product Owner rewrites the spec's Q-5 from the corrected fact. Under (a), the screen of a read-only connection is the assistant's answer: the task is visible, and the employee shows as "funcionário (oculto)".
+
+### M2. Canonicalize only through the current record
+
+Decision 1, Decision 3 (`partners_of_users`) and Decision 6 now use one definition: **the account linked to the partner's current record**.
+- A member whose most recent employee record is terminated, removed or not yet admitted stays a `member` reference, both on write and on read. Examples: the owner with a terminated record, an ex-employee added again as an office clerk, a hire with `admitted_on` in the future.
+- When that hire's admission date arrives, read normalization maps his legacy `member` rows to the partner. Nothing is rewritten.
+- **Accepted consequence:** a reference written as `employee P` while P was current stays `P` after his termination. It shows "(desligado)" and no longer gives responsible rights (Decision 6), even if the same person is still a member. That is the record of what was assigned. A new pick of that person as a member creates a `member` reference.
+- **Tests:** the owner with a terminated record stays `member` and keeps get, status and Minhas tarefas; an ex-employee added again as a clerk is `member`; a future admission is `member` until `admitted_on`, then it normalizes.
+
+### L1. Linking an account grants task responsible rights
+
+Linking an employee's account (which needs `employee:update` + `time_punch:update` and is audited) now also lets that user see and move the employee's tasks, and puts them in Minhas tarefas (Decision 6). Unlinking takes that away. The `staff` owner adds this to the `user_id` rule in `staff/docs/employees.md` (see Changes).
+
+### L2. No linked `user_id` for an employee reference
+
+- In every `tasks` output (task, list, mine, summary, `opened_task`), `user_id` is `null` for `kind = "employee"`. `access` covers the screen's need.
+- The task gains `caller_is_responsible: bool` (Decision 6's rule for the caller). The screen uses it instead of comparing user ids.
+- A test pins the key set of a responsible: `{ kind, id, user_id, name, member, access, status }`.
+
+### L3. Picker search parameter
+
+`GET /tasks/people` takes `search`, normalized as in `GET /member-names` (`list_names`). The audit records `search` as `"[anonymized]"`, as in every route. An integration key gets 403. A test checks the audit value.
+
+### L4. Read-side isolation tests (E2)
+
+These are added to C4's write test:
+1. A user who is a member of company A and linked to an employee of company B stays `member` in A (`partners_of_users` filters by `company_id`).
+2. `GET /tasks/people` on A lists no employee of B.
+3. `GET /tasks?responsible_kind=employee&responsible_id=<partner of B>` on A returns an empty list, the same answer as for an unknown id.
+
+### Info
+
+- **I1:** the picker shows current employees' names and `access`. This is spec AC-2, and it is accepted with the pinned key set `{ kind, id, name, access }`. D-1 widens who reads it.
+- **I2:** the export's `partner id` adds no new exposure. No change.
+
+### D-1. Who reads `GET /tasks/people`
+
+- **Answer:** any member of the company, as `GET /member-names`. An integration key gets 403. Decision 4 is amended.
+- **Why:** the responsible of a task or a run can register a finding with an action (`observation:create`, or a responsible). `task:read` filters by responsible. In slice 2, routines and sectors use the picker too. So in practice anyone can need it, and a list of permissions would follow every caller of the picker. The data is the same as `/member-names` plus the current employees' names and `access`. There is no CPF, phone, function, date or account id.
+- **QA [Security] point for the recheck:** this widens I1 from task writers to every member. The design's fallback to `MemberCombobox` on 403 is no longer needed after E2. Until E2, it stays in the MSW phase.
+
+### D-2. Summary rows
+
+- **Answer:** yes. Each line of the summary's per-responsible part carries the person as `{ kind, id, name, status, access }` plus its counts.
+- During compatibility, `user_id` and `member` stay for `member` lines. `user_id` is `null` for `employee` lines (L2). There is one line per person (Decision 6, Q-2).
+
+### D-3. A `PATCH` that keeps a terminated employee
+
+- **Answer: accepted.** This is today's rule for a member who left (`update.rs`, "keeps a responsible who left but never adds one"). AC-3 checks only **added** references.
+- "Added" is computed against the stored references **after read normalization**. So a legacy `member` U that is now shown as `employee P` and sent back as `{employee, P}` counts as kept, not added. A test covers that case.
+- A purged partner kept as `{employee, P}` is accepted the same way. The rule "at least one responsible" is unchanged. The screen's rule that a current person must remain is the screen's own.
+
+### D-4. An employee whose only record was removed
+
+- **Answer:** `status = "terminated"`, the same mark "(desligado)". No new label is needed.
+- **Rule:** for an `employee` reference, `status` is `"active"` when the partner has a current record. It is `"removed"` when the partner is purged (`name: null`, "Funcionário removido", AC-9). In every other case it is `"terminated"`: terminated, records removed, or no current record.
+- Decision 3's `people().terminated` means "not current and not purged". The `staff` query E1 returns the rows needed for that, removed records included.
+
+### D-5. A finding's action in `POST /observations` (and `PATCH`)
+
+- **Answer:** the same shape. `action.responsibles: [ { kind, id } ]`, 1 to 10. `action.responsible_ids` is still accepted as `member` references. Sending both answers 422 `invalid` on `action.responsibles`.
+- The validation is the same as `POST /tasks`: every reference is added, so AC-3 applies, with C4's check through `EmployeeDirectory.current`.
+- The default when it is not sent (the sector's caretakers, skipping those who left) is slice 2 (AC-14, [Q-4]).
+
+### Validation added
+
+- The M1 tests 1 to 5 in `backend/mcp`.
+- The M2 tests.
+- The L2 key set and `caller_is_responsible`.
+- The L3 audit value.
+- The L4 tests 1 to 3.
+- D-3: a kept terminated employee is accepted, a kept normalized legacy member is accepted, and an added terminated employee is refused.
+- D-4: a removed-only record gives `terminated`.
+- D-5: `action.responsibles`, `action.responsible_ids`, and both sent.
