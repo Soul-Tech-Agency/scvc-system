@@ -74,6 +74,7 @@ Wording on screen is pt-BR. Amounts in R$ with two decimals; percentages with on
 - **AC-15. The numbers agree.** For the same company, period and basis, each category's amount equals "Resumo por categoria" (`due` or `done`), except the lines that AC-7 and AC-8 move. Sum of categories + "Pessoal" = the total; QA checks this on fixtures.
 - **AC-16. Drill down.** Each category and supplier line links to the titles or transactions behind it (the existing lists, filtered by period and category or payee), for whoever may read them.
 - **AC-17. Empty.** A period with no expense shows "Nenhum gasto neste período." and still shows the comparisons.
+- **AC-26. The sócios as readers (Q-7 [confirmed]).** A sócio sees the report by logging in with their own login, as a member of each company whose report they see, with the same permissions as anyone else (AC-1, AC-9, AC-12): "Relatórios financeiros" to see it, "Contas a pagar: ver" for the suppliers, and "Custos de pessoal (totais)" or "Folha" for the "Pessoal" line. The owner adds them and chooses those permissions with the existing members and permissions screens; this feature adds no "sócio" role and no new permission. Like any holder of "Relatórios financeiros", a sócio also sees "Resumo por categoria" and, through it, the payroll categories' totals (Q-10 (a)).
 - **AC-18. Assistant [proposal].** The assistant reads the same report under the same permissions (the report's read is classified `read`, like `finance_category_report`), one company per read, and gets the "Pessoal" line only under `payroll_summary:read`. It never gets payroll payees.
 - **AC-19. Audit.** Reading the report is not audited (as the category report). [assumption: the architect confirms reads are not audited in `finance`.]
 
@@ -95,7 +96,7 @@ Income, result or DRE; consolidation of companies; cost centers outside payroll;
 
 ## Answered questions (user, 2026-11-07: all (a)) [confirmed]
 
-Kept as asked, for the record. One sub-part had no option letter: Q-7 (i) or (ii), whether the sócios log in themselves. It does not block: under (ii) the owner adds them as members with "Relatórios financeiros", which already exists.
+Kept as asked, for the record. **Q-7 sub-part [confirmed] (user, 2026-11-07, relayed by the Maestro):** the sócios **log in with their own login** (option (ii) as written below; the question the user saw put it inside (a)). See AC-26.
 
 > **Q-1. Os gastos do relatório são o que foi pago ou o que venceu no período?**
 > - **(a) O que foi pago no período** (o dinheiro que saiu), com uma coluna ao lado do que venceu no período. **Recomendo esta**: é o que os sócios entendem por "quanto gastamos".
