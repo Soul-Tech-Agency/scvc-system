@@ -339,7 +339,7 @@ Input: the DBA's measurement R0 on a disposable cluster with a synthetic company
   - `finance.titles` gains `UNIQUE (id, company_id)`;
   - `finance.installments` gains `company_id UUID`, `NOT NULL` after the backfill, with a composite foreign key `(title_id, company_id)` → `finance.titles (id, company_id)`, so an installment can never name another company than its title;
   - index `installments_company_due_idx (company_id, due_on)`.
-- **Writes:** every production `INSERT` into `finance.installments` fills `company_id` from its title. There are three, listed in Delta 4, D4-1, one of them outside `finance`. The foreign key rejects a mismatch.
+- **Writes:** the one production `INSERT` into `finance.installments` (Delta 4, D4-1, as corrected) fills `company_id` from its title. The foreign key rejects a mismatch.
 - **Owner:** the `finance` backend dev of slice **R1**, in R1's migration, reviewed by the DBA. `installments` is a `finance` table, so no other module is touched.
 - **Order (expand, backfill, contract), across deploys:**
   1. **Expand** (migration, no table rewrite):
@@ -375,14 +375,9 @@ The DBA re-runs R0's measurement on the final R1 statements before merge.
 
 This delta rules over D3-1 where they differ.
 
-**D4-1. The three production writers (DBA M1).** Checked in the code (`build/first-round` @ a22c9210). Each one writes `company_id` taken from the title it inserts or updates, in the same statement:
-1. `backend/crates/finance/src/infra/database/queries.rs:425`;
-2. `backend/crates/finance/src/infra/database/unit_of_work.rs:354`;
-3. `backend/app/src/adapters/finance_operation_directory.rs:300`. This one is **outside `finance`**: an `app` adapter that writes finance tables. It is changed in the same slice R1, by its writer through the Maestro, because `app` is a shared file.
-
-- Test fixtures that insert installments (`finance` `tests.rs`, `export/tests/*`) are updated too.
-- **Tests:** one per writer, asserting `company_id` equals the title's.
-- **Gate test:** a test greps the workspace sources (tests included) for `INSERT INTO finance.installments` and fails when the column list lacks `company_id`. After the contract step, `NOT NULL` is the database backstop.
+**D4-1. The writers (DBA M1; corrected in Delta 5, D5-2).** There is **one** production `INSERT` into `finance.installments`: `backend/crates/finance/src/infra/database/unit_of_work.rs:357`. It writes `company_id` from the title in the same statement. The other two places first listed (`queries.rs`, `app/src/adapters/finance_operation_directory.rs`) are inside `#[cfg(test)]` / `mod tests`, so they are fixtures, as are `finance` `tests.rs` and `export/tests/*`. All of them are updated.
+- **Tests:** the production writer stores `company_id` equal to the title's.
+- **Gate test:** a test greps the workspace sources, tests included, for `INSERT INTO finance.installments` and fails when the column list lacks `company_id`. After the contract step, `NOT NULL` is the database backstop.
 
 **D4-2. The backfill is a job, not a migration (DBA M2).**
 - It runs as a separate one-off job (`app` jobs, or a DevOps script reviewed by the DBA), **outside** any migration transaction.
@@ -398,4 +393,33 @@ This delta rules over D3-1 where they differ.
 - **L3.** The composite foreign key states `ON DELETE NO ACTION` explicitly.
 - **The contract step** (`SET NOT NULL`, `VALIDATE`) runs only when **no old instance** (code that inserts without `company_id`) is still running. DevOps confirms this at deploy.
 - **`installments_due_idx` is dropped only after** the other `due_on` queries also filter by `company_id`, with a new measurement and the DBA's approval. Those queries are `category_repository.rs:273` (the category report), `queries.rs:248` and `title_repository.rs:30-34`. Until then it stays.
+
+## Delta 5 (2026-11-07): R1 findings (backend dev)
+
+**D5-1. D2-5 stop: the assistant scope has no payroll permissions yet. Decision: R1 goes on without them.**
+- **Found in the code:**
+  - `auth`'s `assistant_scope.rs` has neither `payroll_summary:read` in `READ_PERMISSIONS` nor `payroll:` in `NEVER_GRANTED`;
+  - there is no `payroll` crate, and the permission does not exist in the backend.
+  - So ADR 0017 Decision 12 is not built.
+- **Decision:**
+  - R1 keeps `actor.has(PAYROLL_SUMMARY_READ) || actor.has(PAYROLL_READ)` with the kernel constant.
+  - Of D1-2's tests, R1 ships: 1 (an owner over a `read` scope → `null`), 3 (`payroll:read` only over `read` → `null`) and 4 (a `full`-scope owner → filled).
+  - Test 2 (a scope that has `payroll_summary:read` → filled) moves to **ADR 0017 P1**, whose writer adds `payroll_summary:read` to `READ_PERMISSIONS` and `payroll:` to `NEVER_GRANTED` together with the `payroll` crate that exports the permission. Owner: the ADR 0017 P1 backend dev (`auth` `assistant_scope.rs`, a shared file through the Maestro).
+- **Why R1 does not add it to `auth`:** a scope must not list a permission that no module exports. The catalogue and the `every_read_permission_is_in_an_assistant_scope_or_never_granted` test assume the reverse direction, and an orphan entry would be granted the day a module with that name appears, without review.
+- **Effect today:** "Pessoal" reaches the assistant only on a `full` scope (the member's own rights). On the screen, only the owner sees it until P1 makes the permissions grantable (Decision 5). This is accepted and fail-closed.
+
+**D5-2. D4-1 corrected.** The only production writer is `unit_of_work.rs:357`. The rest are test fixtures, which the gate test also covers. `app`'s adapter is not touched by R1, so the shared-file owner entry for `finance_operation_directory.rs` is no longer needed for #76.
+
+**D5-3. Release decoupled from the backfill. Decision: filter installments through `titles.company_id` in R1.**
+- With `i.company_id = $1`, old installments are invisible until the backfill and the contract run (D3-1 steps 3 and 4). The backfill needs the user's authorization for the production count (D4-2). So the route could not ship with R1 without a feature gate.
+- **Decision:**
+  - R1's due statement filters by the **join**, `t.company_id = $1`, with the title filters of D2-4 (iii).
+  - R1 still ships the expand step and the writer, so new rows get `company_id`.
+  - After the contract (D3-1 step 4), a small follow-up switches the statement to `i.company_id = $1` and uses `installments_company_due_idx`. The DBA re-measures and approves it.
+  - No feature gate and no route switched off.
+- **Why:**
+  - The report's worst case is dominated by settlements (1.1 to 1.6 s with custom plans, D3-2). Installments through the join cost tenths of a second at most in R0, inside the 30 s budget.
+  - The report ships with R1, and the backfill runs on its own schedule.
+- **Rejected:** keeping `i.company_id` with a gate or a dark route. It ties a user-facing release to a production operation that waits on an authorization.
+- **Test:** the due figures are equal with the join filter and, after the backfill, with `i.company_id`, on one fixture.
 
