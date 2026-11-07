@@ -1,7 +1,7 @@
 # ADR 0020: Expense report per company (`GET /finance/reports/expenses`)
 
-**Status:** proposed, draft (2026-11-07, Software Architect), not built. It is built on the PO's recommendation **(a)** of each user question Q-1 to Q-9, which the user has not answered yet. Every part that depends on an answer is marked **[Q-n]**, and "If an answer changes" says what moves.
-**Spec:** `docs/product/features/partner-expense-report.md` on `build/po-partner-expense-report` @ 00655aeb (AC-1 to AC-25, backlog #76).
+**Status:** **Accepted** (2026-11-07). The user answered **(a)** to every question, Q-1 to Q-11 (`docs/delivery/decisions.md`, 2026-11-07). The text below is built on those answers; the alternatives were removed. History: proposed 2026-11-07 by the Software Architect; QA [Security] approved (Deltas 1 and 2); the DBA approved with adjustments (Deltas 3 and 4). Deltas 1 to 4 apply and rule over the decisions they name.
+**Spec:** `docs/product/features/partner-expense-report.md` on `build/po-partner-expense-report` @ e7b0955d (AC-1 to AC-25, backlog #76; drafted on 00655aeb).
 **Design:** `frontend/docs/design/screens/finance/expense-report.md` and `expense-report-print.md` on `build/design-partner-expense-report` @ 0d8310a5.
 **Related:** ADR 0003 (barter offset), ADR 0004 (assistant operations), ADR 0016 Decision 9 (`categories.is_payroll`, `finance.payroll_titles`, `PAYROLL_READ`), ADR 0017 (`payroll_summary:read`, payroll titles).
 **Topic docs (rules linked, not copied):** `backend/crates/finance/docs/categories-and-report.md`, `titles-and-settlements.md`, `accounts-and-transactions.md`.
@@ -231,19 +231,9 @@ QA [Security]: Decision 5 (residual P-1) and Decision 8.
 
 The frontend can start on MSW with the sketch above. A change to the sketch after R2 starts is recorded as a versioned delta.
 
-## If an answer changes
+## User answers (2026-11-07)
 
-| Q | (a) built here | Change if not (a) |
-|---|---|---|
-| Q-1 basis | headline `paid`, column `due` | (b): add `previous_due`/`year_before_due` and compare on `due`; (c): both comparisons. Additive fields |
-| Q-2 outside | grain purchase and withheld taxes outside | (b): `outside` removed, both become categories; (c): only `grain_purchase` stays outside |
-| Q-3 personnel | one line, by permission | (b): `personnel` never `null`; (c): no `personnel`, payroll stays in categories (then hiding is impossible; P-1 is moot) |
-| Q-4 suppliers | top 10 | (b): `suppliers` removed; (c): add `plantings` (farm, `planting_id` on titles and manual transactions), a delta |
-| Q-5 period | month, quarter, year, dates; two comparisons | (b): safra needs a harvest date range; a delta; (c): only months, with no API change |
-| Q-6 print | browser print, no API | (b): a PDF endpoint is a new ADR; (c): XLSX, a delta |
-| Q-7 who | `finance_report:read`, suppliers with `title:read` | (b): a new permission `expense_report:read` replaces `finance_report:read` on the route; (c): `require_owner` |
-| Q-8 group | one company | (b): a cross-company read, as ADR 0017's comparison; a new decision |
-| Q-9 partial | the same days (`compared_until`) | (b): `compared_until` always `null`, whole comparison periods |
+All (a): Q-1 paid as the headline, with due as a column; Q-2 grain purchase and withheld taxes outside the total; Q-3 one "Pessoal" line by permission; Q-4 top 10 suppliers; Q-5 month, quarter, year or dates, with two comparisons; Q-6 browser print; Q-7 `finance_report:read`, with suppliers needing `title:read`; Q-8 one company, no group total; Q-9 the same days for a period in progress (`compared_until`); Q-10 accept the residual (D1-1); Q-11 accept short windows (D1-3). The `[Q-n]` marks in the text show where each answer applies.
 
 ## Consequences
 
@@ -253,8 +243,7 @@ The frontend can start on MSW with the sketch above. A change to the sketch afte
 
 ## Open questions
 
-- **Q-10 (user; was P-1):** see Delta 1, D1-1.
-- **Q-11 (user):** see Delta 1, D1-3.
+- **Q-10, Q-11:** answered (a) on 2026-11-07 (Delta 1).
 - **P-2 (PO):** AC-11's "manual transactions show by the name typed" has no source field. Manual transactions go to "Sem favorecido".
 - **DBA (R0):** production counts per company and `EXPLAIN` for Decision 7.
 - **Q-1 to Q-9 (user):** built on (a).
@@ -267,9 +256,9 @@ Input: QA [Security] review, changes required (0 critical, 0 high, 3 medium, 4 l
 
 > **Q-10. Quem vê o "Resumo por categoria" consegue calcular o total do Pessoal subtraindo os números dos dois relatórios. O que fazemos?**
 > - **(a) Aceitar.** O "sem permissão" do relatório de gastos é só apresentação. Quem precisa de proteção real fica sem "Resumo por categoria" e sem "Contas a pagar", que já mostram as contas da folha (risco que você já aceitou na folha). **Recomendo esta**: não muda nenhum relatório existente.
-> - (b) **Esconder a folha também no "Resumo por categoria"** de quem não tem "Custos de pessoal (totais)" nem "Folha". Muda um relatório existente (tela e assistente). As contas da folha continuam visíveis em "Contas a pagar" para quem tem esse acesso.
 
-- **Under (b),** `GET /finance/reports/categories` applies **the same exclusion** as this report, for callers without the permission. Payroll titles and manual transactions in an `is_payroll` category leave its `due` and `done`, in every category. That keeps AC-15 true for every caller. It is a change to `CategoryReportUseCase` and to the assistant's read, with tests on both. Under (a), nothing changes there, and Decision 5's text says that the hiding is presentation only.
+- **Answered (a)** (user, 2026-11-07). The category report is unchanged, and the hiding in this report is presentation only.
+- **Permissions screen text (PO, AC-9, spec @ e7b0955d)** for "Relatórios financeiros" (`finance_report`): "Inclui o Resumo por categoria e o Relatório de gastos, com os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha." It belongs to the frontend's permission catalogue.
 
 **D1-2. The owner shortcut never widens an assistant connection (MED-2).**
 - **The check** is `actor.has(PAYROLL_SUMMARY_READ) || actor.has(PAYROLL_READ)` on the `Actor` that `app` built. There is no separate `is_owner()` branch and no lookup of the member's role. `has` is already true for an owner, and for an assistant `app` has already narrowed the `Actor` (`app/docs/middleware.md`, assistant token step 7):
@@ -281,21 +270,9 @@ Input: QA [Security] review, changes required (0 critical, 0 high, 3 medium, 4 l
   - a member with `payroll:read` only, over a `read` scope, gets `null`, because `payroll:` is never granted;
   - an owner over a `full` scope gets it filled.
 
-**D1-3. Short windows, user question Q-11 (MED-3) [Q-11].** A one-day range can isolate one salary payment. For a member who has `payroll_summary:read` but not `payroll:read`, that shows an individual amount. R-3 accepted that only for monthly and cost-center aggregates.
+**D1-3. Short windows, user question Q-11 (MED-3): answered (a), accepted.** A short range can isolate one salary payment for a `payroll_summary:read` holder. The user accepted it, as R-3 for the payroll totals. No minimum window and no `limited` field.
 
-> **Q-11. Com "Custos de pessoal (totais)", um período curto (um dia, uma semana) pode mostrar o pagamento de uma só pessoa. O que fazemos?**
-> - **(a) Aceitar**, como você já aceitou para os totais da folha (R-3).
-> - (b) **Para quem só tem "Custos de pessoal (totais)", o Pessoal só aparece em períodos de pelo menos um mês.** Em períodos menores aparece "Pessoal: escolha um período de pelo menos um mês para ver". O dono e quem tem "Folha" veem sempre.
-
-No recommendation from the Architect: this is a privacy trade-off for the user.
-- **Under (b):**
-  - for a caller whose personnel right comes **only** from `payroll_summary:read`, each personnel figure is given only when its range has **at least 28 days**: `paid` and `due` for the period, `previous_paid` for `previous`, and `year_before_paid` for `year_before`, including the ranges cut by `compared_until`. A shorter range gives `null` for that figure.
-  - `personnel` gains `limited: bool`, true when any figure was withheld this way.
-  - `total` then leaves personnel out of the matching figures, as for no permission (D1-4).
-  - (b) only protects anything together with Q-10 (b). Otherwise the subtraction of D1-1 gives the number back.
-- **Under (a):** no change.
-
-**D1-4. Without the permission, `total` leaves personnel out of every field (LOW-1).** For a caller without the personnel right (or for a figure withheld under Q-11 (b)), **every** `total` field excludes the payroll amounts: `paid`, `due`, `previous_paid`, `year_before_paid` and `offset_paid`. A barter offset on a payroll title, if one ever exists, is not left in `total.offset_paid`.
+**D1-4. Without the permission, `total` leaves personnel out of every field (LOW-1).** For a caller without the personnel right, **every** `total` field excludes the payroll amounts: `paid`, `due`, `previous_paid`, `year_before_paid` and `offset_paid`. A barter offset on a payroll title, if one ever exists, is not left in `total.offset_paid`.
 
 **D1-5. Removed and canceled payroll rows never fall into a visible category (LOW-2).**
 - The payroll classification uses the title's `origin` **or** the category's `is_payroll`, whatever the title's status. A title from a canceled employee payment keeps `origin = 'employee_payment'`, so it stays payroll.
@@ -313,9 +290,7 @@ So no payroll payee or amount can reach `top`, `others` or `none`.
 
 **Tests added to "Validation expectations"** (in addition to D1-2's):
 - **D1-1:**
-  - under (a), a test pins that `Σ category report − total = personnel` (documented behaviour);
-  - under (b), the category report hides payroll for a caller without the right, and AC-15 holds for both callers.
-- **D1-3 (b):** a range of 27 days gives `null` figures and `limited: true` for a `payroll_summary:read`-only caller; 28 days gives figures; the owner and `payroll:read` always get figures; a cut comparison under 28 days is withheld alone.
+  - a test pins that `Σ category report − total = personnel` (documented behaviour);
 - **D1-4:** without the right, `total.offset_paid` excludes an offset on a payroll title, and so do all other `total` fields.
 - **D1-5:**
   - a canceled employee payment's title, with its settlement reversed, appears in no category;
@@ -336,8 +311,7 @@ Inputs: QA [Security] approved Delta 1 @ 071eabee (0 medium, 3 low); the DBA's t
 **D2-2. Without the right, no payroll amount is in any field (T2).** For a caller without the personnel right, no payroll title and no payroll transaction contributes to **any** field of the answer: `categories`, `total` (all fields), `outside`, or `suppliers` (`top`, `none`, `others`). The only way to recover "Pessoal" is the subtraction across two reports that Q-10 (a) accepts (D1-1).
 - Test: one fixture with payroll titles, payroll manual transactions and an offset on a payroll title. For a caller without the right, every field of the answer equals the same fixture with those payroll rows deleted.
 
-**D2-3. Overlapping 28-day windows (T3, only under Q-11 (b)).** Each range is judged on its own length. Two requests whose ranges overlap, each of at least 28 days, are both served, even though their difference isolates fewer days. This is accepted: closing it would need memory of past requests per member. It is stated so that Q-11 (b) is not read as a guarantee.
-- Test (only under Q-11 (b)): two overlapping 28-day ranges are each served with figures.
+**D2-3. (T3) Withdrawn:** it applied only under Q-11 (b), and the user chose (a).
 
 **D2-4. Index statements: candidates, not facts (DBA (i) to (iii)).**
 - **(i)** Decision 7 now calls the index plans **candidates**. Whether the existing indexes serve the three statements is known only after the DBA's measurement (R0) on a production-sized copy. The "no new index in v1" recommendation stands only if that measurement confirms it.
