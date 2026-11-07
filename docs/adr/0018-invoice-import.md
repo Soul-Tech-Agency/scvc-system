@@ -1831,7 +1831,7 @@ When a discarded row is the one that other rows point at as `duplicate_in_batch`
 
 ## Amendment 4 (2026-11-07, proposed): import by an integration key
 
-**Status of this amendment:** proposed by the Software Architect. It waits for the user's answer to K-1 and for QA [Security]'s review. The rest of the ADR stays accepted.
+**Status of this amendment:** proposed by the Software Architect. The DBA approved it with 3 lows and 1 info, folded in as K-F. It waits for the user's answer to K-1 (provisional: (a)) and for QA [Security]'s review. The rest of the ADR stays accepted.
 
 **Requirement.** User decision 2026-11-07 (`decisions.md`, "invoice import from the member's own computer"): the user runs Claude Code on their own PC. It reads local XML, PDF and zip files and sends them to the import endpoint in batches, authenticated with an integration key that was created on the screen with invoice permission. The MCP connector is not used for this. The key stays on the PC.
 
@@ -1890,3 +1890,18 @@ Everything needed is already in this ADR:
 **Not changed:** the routes, the shapes, the limits' values, the assistant flow (Decision 11), and the stock invariant (Decision 10). Partner and title creation keep their own routes and permissions, so a key without `partner:create` or `title:create` cannot create them.
 
 **QA [Security] to review:** K-A ownership by `(kind, id)`, K-B, and that a key's batch is invisible to members and other keys.
+
+### K-F. DBA review of a93a9a4b (approved with 3 lows, 1 info)
+
+This section replaces K-A's schema bullet where the two differ.
+
+- **L1. Constraints.**
+  - `created_by_kind TEXT NOT NULL CHECK (created_by_kind IN ('user','integration'))`, with **no `DEFAULT`**, so every insert states it.
+  - `confirmed_by_kind TEXT NULL CHECK (confirmed_by_kind IN ('user','integration'))`.
+  - `CHECK ((confirmed_by IS NULL) = (confirmed_by_kind IS NULL))`, next to the existing `confirmed_at`/`confirmed_by` pair.
+- **L2. Index.** A partial index `(company_id, created_by_kind, created_by) WHERE status = 'open'` serves the open-batch limits. A full `(company_id, created_by_kind, created_by, status)` index is added only if the list query needs it.
+- **L3. Always `(kind, id)`.** The open-batch count, the ownership check (404 for anyone else) and `GET /invoice-imports` all filter by `(created_by_kind, created_by)`, never by `created_by` alone. The count runs under the existing per-company advisory lock.
+- **Info.**
+  - Every path that writes `confirmed_by` copies `confirmed_by_kind` with it. That includes the expiry job's resume path, which sets `confirmed_by_kind = created_by_kind`.
+  - `CHECK (assistant_connection_id IS NULL OR created_by_kind = 'user')`: an assistant batch is always a member's.
+- No impact on E1.
