@@ -1,5 +1,5 @@
 import { fileExtension } from "@/lib/files";
-import { MEDIA_MESSAGES, PHOTO_QUALITY, REDUCED_PHOTO_NAME, reducePhoto, reducedPhotoProblem, reducedSize } from "@/lib/media";
+import { PHOTO_QUALITY, REDUCED_PHOTO_NAME, reducePhoto, reducedPhotoProblem, reducedSize } from "@/lib/media";
 
 import { readCaptureDate } from "./exif";
 import { decodeHeic } from "./heic";
@@ -14,10 +14,11 @@ const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 export const PHOTO_MESSAGES = {
   notWhatItSeems: "O arquivo não é do tipo que parece. Envie um PDF, JPG, PNG, HEIC ou XML.",
+  unreadable: "Não foi possível ler esta foto. Envie um PDF, JPG, PNG, HEIC ou XML.",
 } as const;
 
 export class DocumentPhotoError extends Error {
-  constructor(message: string = MEDIA_MESSAGES.unreadablePhoto) {
+  constructor(message: string = PHOTO_MESSAGES.unreadable) {
     super(message);
     this.name = "DocumentPhotoError";
   }

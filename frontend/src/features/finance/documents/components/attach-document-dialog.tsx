@@ -534,9 +534,14 @@ function Form({
           <p className="text-sm text-muted-foreground">
             {allowXml ? "PDF, JPG, PNG, HEIC ou XML da nota, até 20 MB" : "PDF, JPG, PNG ou HEIC, até 20 MB"}
             {". "}
-            <a href={LICENSES_PATH} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+            <a
+              href={LICENSES_PATH}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${HEIC_LICENSE_LINK_LABEL}, abre em nova aba`}
+              className="underline underline-offset-4"
+            >
               {HEIC_LICENSE_LINK_LABEL}
-              <span className="sr-only">, abre em nova aba</span>
             </a>
           </p>
           {preparing || previewing ? (

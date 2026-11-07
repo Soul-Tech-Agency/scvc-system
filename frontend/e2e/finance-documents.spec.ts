@@ -232,6 +232,8 @@ test.describe("Documentos da conta", () => {
     await page.getByRole("option", { name: "Nota fiscal" }).click();
     const attach = dialog.getByRole("button", { name: "Anexar", exact: true });
     await expect(attach).toBeInViewport();
+    const licenses = dialog.getByRole("link", { name: "Licenças do conversor HEIC, abre em nova aba", exact: true });
+    await expect(licenses).toHaveAccessibleName("Licenças do conversor HEIC, abre em nova aba");
     await attach.click();
     await expect(dialog.getByText("Escolha o arquivo.")).toBeInViewport();
     await expect(dialog.locator("input[type=file]")).toBeFocused();

@@ -9,7 +9,7 @@ import { documentInfoOf, missingReceiptCount } from "./info";
 import { documentFilterParams } from "./filters";
 import { HeicDecodeError, decodeHeic } from "./heic";
 import { createKeyRing } from "./idempotency";
-import { jpegNameOf, namedLikeAPhoto, prepareUpload, sniffPhoto } from "./photo";
+import { DocumentPhotoError, jpegNameOf, namedLikeAPhoto, prepareUpload, sniffPhoto } from "./photo";
 import { classifyAttachError } from "./attach-errors";
 import { ApiError } from "@/lib/api/api-error";
 
@@ -158,6 +158,14 @@ describe("photo detection by magic bytes", () => {
     expect(namedLikeAPhoto({ name: "x.JPG", type: "application/octet-stream" })).toBe(true);
     const pdf = new File(["%PDF-1.4"], "a.pdf", { type: "application/pdf" });
     expect((await prepareUpload(pdf)).file).toBe(pdf);
+  });
+});
+
+describe("unreadable photo", () => {
+  it("names the formats the documents dialog takes, never WEBP", () => {
+    const error = new DocumentPhotoError();
+    expect(error.message).toBe("Não foi possível ler esta foto. Envie um PDF, JPG, PNG, HEIC ou XML.");
+    expect(error.message).not.toContain("WEBP");
   });
 });
 
