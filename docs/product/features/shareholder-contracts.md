@@ -1,6 +1,6 @@
 # Partner (sócio) sale contracts: a sale contract in a sócio's own name
 
-**Status:** user answers of 2026-11-07 recorded (5a to 11a); ACs written. Slice 1 is **ready on the default in Q-A** (AC-20 to AC-25). Production use **waits for the deploy of `build/first-round` @ a22c9210** (negative producer balance, ADR 0013). · **Backlog:** #75 (proposed number; #72 to #74 are taken or reserved elsewhere; the Maestro confirms) · **Modules:** `finance` (the new contract, the link to withdrawals, harvest position), `file storage` (the sócio's note), frontend; reads from `inventory` (balances, unchanged) and `weighing` (tickets, unchanged) · **Company kinds:** grain merchant (sócios exist only in its finance settings) · **Discovery:** [shareholder-contracts-2026-11](../discovery/shareholder-contracts-2026-11.md) · **Decisions:** `docs/delivery/decisions.md`, 2026-11-06 (variant a) and 2026-11-07 (items 5 to 11) · **Rules linked, not copied:** [contracts](../../../backend/crates/finance/docs/contracts.md), [purchases, sales and withdrawals](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md), [contract attachments](../../../backend/crates/finance/docs/contract-attachments.md), [harvest position](../../../backend/crates/finance/docs/harvest-position.md), [receiving capacity](../../../backend/crates/finance/docs/receiving-capacity.md), [ADR 0013](../../adr/0013-negative-producer-balance.md), invoice-import AC-3 and AC-23 (`docs/product/features/invoice-import.md` on `build/po-invoice-import` @ 1a887e73)
+**Status:** user answers of 2026-11-07 recorded (5a to 11a); ACs written. Q-A answered by the user on 2026-11-07: **(a)** [confirmed]. Slice 1 is **ready** (AC-20 to AC-25). Production use **waits for the deploy of `build/first-round` @ a22c9210** (negative producer balance, ADR 0013). · **Backlog:** #75 (proposed number; #72 to #74 are taken or reserved elsewhere; the Maestro confirms) · **Modules:** `finance` (the new contract, the link to withdrawals, harvest position), `file storage` (the sócio's note), frontend; reads from `inventory` (balances, unchanged) and `weighing` (tickets, unchanged) · **Company kinds:** grain merchant (sócios exist only in its finance settings) · **Discovery:** [shareholder-contracts-2026-11](../discovery/shareholder-contracts-2026-11.md) · **Decisions:** `docs/delivery/decisions.md`, 2026-11-06 (variant a) and 2026-11-07 (items 5 to 11) · **Rules linked, not copied:** [contracts](../../../backend/crates/finance/docs/contracts.md), [purchases, sales and withdrawals](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md), [contract attachments](../../../backend/crates/finance/docs/contract-attachments.md), [harvest position](../../../backend/crates/finance/docs/harvest-position.md), [receiving capacity](../../../backend/crates/finance/docs/receiving-capacity.md), [ADR 0013](../../adr/0013-negative-producer-balance.md), invoice-import AC-3 and AC-23 (`docs/product/features/invoice-import.md` on `build/po-invoice-import` @ 1a887e73)
 
 Labels: **[confirmed]** the user said it · **[proposal]** my recommendation, stands unless the user or the architect changes it · **[assumption]** unchecked · **[blocker]** stops a slice or production use.
 
@@ -36,7 +36,7 @@ The user also said: **"the grain still leaves the warehouse in the partner's nam
 
 ## Loads and the sócio's balance (the must-decide before build)
 
-**Rule (decided here, as the PO, by reusing the user's 2026-11-04 decisions):** a load under a partner contract is a **sócio withdrawal**, exactly as today. The stock does not know contracts. The ticket exits Marco's balance under ADR 0013 D1, so it may take the balance **below zero, with the warning, never a refusal**. The link to the contract is made in `finance`, on the withdrawal (AC-10), after the stock has posted. Nothing in `inventory` or `weighing` changes.
+**Rule [confirmed] (user, 2026-11-07, Q-A = (a); it reuses the user's 2026-11-04 decisions):** a load under a partner contract is a **sócio withdrawal**, exactly as today. The stock does not know contracts. The ticket exits Marco's balance under ADR 0013 D1, so it may take the balance **below zero, with the warning, never a refusal**. The link to the contract is made in `finance`, on the withdrawal (AC-10), after the stock has posted. Nothing in `inventory` or `weighing` changes.
 
 Why this is the right default:
 - The truck has already left when the ticket arrives, so a refusal does not stop the grain. It only hides the load from the stock, which is what the user called "blocked".
@@ -49,7 +49,9 @@ Why this is the right default:
 
 To confirm it, someone with production access runs ADR 0013 D3 checks 5 and 6 (refused tickets and canceled purchases with `insufficient_stock`) for the sócio. I have no production access.
 
-### Q-A for the user (the only business choice left; slice 1 is built on the recommendation unless you say otherwise)
+### Q-A — answered by the user on 2026-11-07: (a) [confirmed]
+
+A load larger than the sócio's balance posts and leaves the balance negative, with the "Saldo negativo" warning (ADR 0013). Option (b) is rejected. The question as it was asked, for the record:
 
 > **Q-A. Se a carga de um contrato de sócio for maior que o saldo dele, o que o sistema faz?** Exemplo: Marco tem 300 sc e sai um caminhão de 600 sc para a Trading Y.
 > - **(a) A carga entra e o saldo de Marco fica −300 sc**, com o aviso de "Saldo negativo" (o mesmo de qualquer produtor, decidido em 04/11). Para resolver, faz-se uma transferência: a empresa vende os 300 sc a Marco, ou outro produtor transfere. **Recomendo esta**: o caminhão já saiu, recusar não segura o grão, só esconde a carga, que é o "bloqueio" de ontem.
@@ -81,7 +83,7 @@ The architect decides whether this is a new `ContractKind` with these exclusions
 - **AC-9.** **(7a)** Registering, updating, closing a partner contract or linking a load **never** creates a receivable, payable, commission, settlement or cash movement for the sale. The only title a load has is the fee in AC-8, which is the company's charge to the sócio, not part of his sale.
 - **AC-10.** **Link.** A withdrawal is linked to a partner contract (one contract per withdrawal) when its producer is the contract's seller, its product is the contract's product and the contract is open. Otherwise: "Esta carga não é do vendedor deste contrato." / "Produto diferente do contrato." / "O contrato está fechado." The link is set and cleared on the withdrawal by whoever has `partner_contract:update`, or `withdrawal:update` (AC-32).
 - **AC-11.** **Harvest:** the withdrawal keeps the harvest the stock picked (ADR 0013 D2). If it differs from the contract's harvest, the link is allowed, and the load shows "Carga lançada na safra {safra}." Delivered quantities count under the contract's harvest.
-- **AC-12.** **Balance (Q-A, default a):** a load larger than the sócio's balance posts and leaves the balance negative with the ADR 0013 warnings. Linking it to a partner contract changes nothing in the stock. If the user chooses (b), this AC becomes "refused with `insufficient_stock`" for tickets **linked** to a partner contract, and the architect re-plans, because a ticket is linked only after it posts.
+- **AC-12.** **Balance [confirmed] (user, 2026-11-07, Q-A = (a)):** a load larger than the sócio's balance posts and leaves the balance negative with the ADR 0013 warnings ("Saldo negativo"). It is never refused for that reason. Linking it to a partner contract changes nothing in the stock.
 - **AC-13.** **Delivered.** The contract shows contracted, delivered (the sum of the final weight of its linked withdrawals that are not `Reverted`; a withdrawal whose fee was canceled still counts, because the grain left), to deliver, and its loads (date, ticket, sacas, harvest). Delivering more than the contracted quantity is allowed with "Entregue acima do contrato: {n} sc." (sale contracts "must be precise" and may pass only with the buyer's knowledge, user 2026-11-03). Reverting a load's movement removes it from the delivered total, and a repost does not re-link it by itself.
 
 ### The sócio's invoice (5a) and invoice import
@@ -123,7 +125,7 @@ The architect decides whether this is a new `ContractKind` with these exclusions
 | Slice | Content | Owner(s) | Blocked by |
 |---|---|---|---|
 | 0 | **Deploy `build/first-round` @ a22c9210 to production** (ADR 0013 live). After it: confirm the re-sent tickets (D6), re-register the purchases canceled on 2026-11-06 | user (backup + publish, decision 2026-11-07 item 14), DevOps | user |
-| 1 | Backend: partner contract (AC-1 to AC-7), permissions (AC-30 to AC-33), link on the withdrawal (AC-10 to AC-13), exclusions (AC-20 to AC-24) | Software Architect (ADR) → Database Architect → backend | ADR; Q-A only if the user picks (b) |
+| 1 | Backend: partner contract (AC-1 to AC-7), permissions (AC-30 to AC-33), link on the withdrawal (AC-10 to AC-13), exclusions (AC-20 to AC-24) | Software Architect (ADR) → Database Architect → backend | ADR |
 | 2 | Frontend: list and form, link from the withdrawal or ticket, harvest position section (AC-25 to AC-29), attachments (AC-15, AC-16) | Product Designer → frontend | slice 1 API; design |
 | 3 | XML of the sócio's note stored without parsing (AC-17) | backend | architect's ruling |
 
@@ -137,6 +139,5 @@ Production use of slice 1 and 2 waits for slice 0. Building them does not.
 
 ## Open questions
 
-- **Q-A (user):** see above. Recommendation: (a).
 - **Accountant (user, not blocking):** which note, if any, the company issues when a sócio's grain leaves its warehouse for his buyer (AC-18).
 - **Confirm "blocked yesterday" (Maestro or DevOps with production access, not blocking):** run ADR 0013 D3 checks 5 and 6 for the sócio on 2026-11-06, so the user knows which tickets will be re-sent and which purchases to register again.
