@@ -365,7 +365,7 @@ Input: the DBA's measurement R0 on a disposable cluster with a synthetic company
   - `finance.titles` gains `UNIQUE (id, company_id)`;
   - `finance.installments` gains `company_id UUID`, `NOT NULL` after the backfill, with a composite foreign key `(title_id, company_id)` → `finance.titles (id, company_id)`, so an installment can never name another company than its title;
   - index `installments_company_due_idx (company_id, due_on)`.
-- **Writes:** `finance`'s title repository fills `company_id` from the title on **every** installment insert (register, installment edit, every generated title). No use case passes it, and the foreign key rejects a mismatch.
+- **Writes:** every production `INSERT` into `finance.installments` fills `company_id` from its title. There are three, listed in Delta 4, D4-1, one of them outside `finance`. The foreign key rejects a mismatch.
 - **Owner:** the `finance` backend dev of slice **R1**, in R1's migration, reviewed by the DBA. `installments` is a `finance` table, so no other module is touched.
 - **Order (expand, backfill, contract), across deploys:**
   1. **Expand** (migration, no table rewrite):
@@ -396,4 +396,32 @@ Input: the DBA's measurement R0 on a disposable cluster with a synthetic company
 - the report's figures are equal before and after D3-3, using one scan per range against the previous single scan on one fixture.
 
 The DBA re-runs R0's measurement on the final R1 statements before merge.
+
+## Delta 4 (2026-11-07): DBA review of Delta 3 (approved with adjustments)
+
+This delta rules over D3-1 where they differ.
+
+**D4-1. The three production writers (DBA M1).** Checked in the code (`build/first-round` @ a22c9210). Each one writes `company_id` taken from the title it inserts or updates, in the same statement:
+1. `backend/crates/finance/src/infra/database/queries.rs:425`;
+2. `backend/crates/finance/src/infra/database/unit_of_work.rs:354`;
+3. `backend/app/src/adapters/finance_operation_directory.rs:300`. This one is **outside `finance`**: an `app` adapter that writes finance tables. It is changed in the same slice R1, by its writer through the Maestro, because `app` is a shared file.
+
+- Test fixtures that insert installments (`finance` `tests.rs`, `export/tests/*`) are updated too.
+- **Tests:** one per writer, asserting `company_id` equals the title's.
+- **Gate test:** a test greps the workspace sources (tests included) for `INSERT INTO finance.installments` and fails when the column list lacks `company_id`. After the contract step, `NOT NULL` is the database backstop.
+
+**D4-2. The backfill is a job, not a migration (DBA M2).**
+- It runs as a separate one-off job (`app` jobs, or a DevOps script reviewed by the DBA), **outside** any migration transaction.
+- **Keyset by `title_id`**, in batches of 5,000 to 10,000 rows, **one transaction per batch**, with a pause between batches.
+- It stops while WAL or replica lag is above the DBA's threshold, and resumes afterwards.
+- Idempotent: `… WHERE i.company_id IS NULL`, so it can be stopped and re-run.
+- **Gate before the contract:** `SELECT count(*) FROM finance.installments WHERE company_id IS NULL` is `0`.
+- **Production row count before planning the run:** counting production needs the **user's authorization** (production is not read without it). DevOps asks through the Maestro.
+
+**D4-3. Migration safety (DBA L1 to L3).**
+- **L1.** Every DDL step sets `lock_timeout = '5s'`. The `CONCURRENTLY` steps are their own `-- no-transaction` migration files, and they are retried on a lock timeout.
+- **L2.** Before each `CREATE … CONCURRENTLY`, a `DROP INDEX CONCURRENTLY IF EXISTS` of the same name removes an invalid leftover from an interrupted run. After the create, a gate checks `pg_index.indisvalid` for that index, and the next step does not run otherwise.
+- **L3.** The composite foreign key states `ON DELETE NO ACTION` explicitly.
+- **The contract step** (`SET NOT NULL`, `VALIDATE`) runs only when **no old instance** (code that inserts without `company_id`) is still running. DevOps confirms this at deploy.
+- **`installments_due_idx` is dropped only after** the other `due_on` queries also filter by `company_id`, with a new measurement and the DBA's approval. Those queries are `category_repository.rs:273` (the category report), `queries.rs:248` and `title_repository.rs:30-34`. Until then it stays.
 
