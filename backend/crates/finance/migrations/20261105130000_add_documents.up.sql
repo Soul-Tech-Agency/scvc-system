@@ -284,15 +284,17 @@ CREATE INDEX fiscal_notes_access_key_idx ON finance.fiscal_notes (company_id, ac
   WHERE status = 'active' AND access_key IS NOT NULL;
 
 -- API sketch "Idempotency-Key" / L10: no FK to documents; first in the company purge.
+-- ADR 0018 G-7: an integration key also calls POST /documents; its id may equal a user's.
 CREATE TABLE finance.document_idempotency (
   company_id   UUID NOT NULL,
-  user_id      UUID NOT NULL,
+  caller_kind  TEXT NOT NULL CHECK (caller_kind IN ('user', 'integration')),
+  caller_id    UUID NOT NULL,
   key          UUID NOT NULL,
   request_hash TEXT NOT NULL CHECK (request_hash ~ '^[0-9a-f]{64}$'),
   document_id  UUID NOT NULL,
   version_id   UUID NOT NULL,
   created_at   TIMESTAMPTZ NOT NULL,
-  PRIMARY KEY (company_id, user_id, key)
+  PRIMARY KEY (company_id, caller_kind, caller_id, key)
 );
 
 CREATE INDEX document_idempotency_created_idx ON finance.document_idempotency (created_at);

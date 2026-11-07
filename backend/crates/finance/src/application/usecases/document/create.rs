@@ -11,12 +11,13 @@ use super::replace::{ReplaceInput, replace_with};
 use super::upload::{Content, Unsaved, incoming, store, xml_only_as_invoice};
 use super::{
     DocumentAnswer, Documents, DuplicateAnswer, acting_user, answers, audited, document_json,
-    duplicate_report, idempotency_key_reused, link_action, link_json, partners_of,
-    read_invoice_xml, request_hash, require_attach, require_manage, require_payroll, seen_view,
-    visibility,
+    duplicate_report, idempotency_caller, idempotency_key_reused, link_action, link_json,
+    partners_of, read_invoice_xml, request_hash, require_attach, require_manage, require_payroll,
+    seen_view, visibility,
 };
 use crate::application::repositories::traits::document_repository::{
-    DuplicateQuery, Idempotency, KeyHolder, NewDocument, Saved, StoredIdempotency, TargetInfo,
+    DuplicateQuery, Idempotency, IdempotencyCaller, KeyHolder, NewDocument, Saved,
+    StoredIdempotency, TargetInfo,
 };
 use crate::application::usecases::{conflict, rule};
 use crate::enterprise::entities::document::{
@@ -52,6 +53,7 @@ pub struct CreatePermit {
     satellite: Option<Satellite>,
     description: Option<String>,
     user_id: Uuid,
+    caller: IdempotencyCaller,
 }
 
 pub enum CreateOutcome {
@@ -184,6 +186,7 @@ impl CreateDocumentUseCase {
         form: CreateForm,
     ) -> Result<CreatePermit, UseCaseError> {
         let user_id = acting_user(actor)?;
+        let caller = idempotency_caller(actor)?;
         let targets = checked_targets(&self.documents, actor, form.doc_type, &form.links).await?;
         let description = description(form.doc_type, form.description.as_deref())?;
         let satellite = Satellite::typed(form.doc_type, &form.fields, None, today())?;
@@ -193,6 +196,7 @@ impl CreateDocumentUseCase {
             satellite,
             description,
             user_id,
+            caller,
         })
     }
 
@@ -535,7 +539,7 @@ impl CreateDocumentUseCase {
             .documents
             .repositories
             .documents
-            .idempotency(company_id, permit.user_id, form.idempotency_key)
+            .idempotency(company_id, permit.caller, form.idempotency_key)
             .await?
         {
             return Ok((self.replayed(actor, found, &hash).await?, false));
@@ -666,7 +670,7 @@ impl CreateDocumentUseCase {
             );
             let idempotency = Idempotency {
                 company_id,
-                user_id: permit.user_id,
+                caller: permit.caller,
                 key: form.idempotency_key,
                 request_hash: hash.clone(),
                 document_id: document.id(),

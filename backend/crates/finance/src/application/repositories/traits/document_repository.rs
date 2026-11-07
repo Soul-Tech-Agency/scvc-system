@@ -148,10 +148,34 @@ pub struct NewDocument {
     pub see_restricted: bool,
 }
 
+/// Who owns an `Idempotency-Key`: a session's user or an integration key, whose ids may
+/// coincide (ADR 0018 G-7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdempotencyCaller {
+    User(Uuid),
+    Integration(Uuid),
+}
+
+impl IdempotencyCaller {
+    /// The `caller_kind` column value.
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::User(_) => "user",
+            Self::Integration(_) => "integration",
+        }
+    }
+
+    pub fn id(self) -> Uuid {
+        match self {
+            Self::User(id) | Self::Integration(id) => id,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Idempotency {
     pub company_id: Uuid,
-    pub user_id: Uuid,
+    pub caller: IdempotencyCaller,
     pub key: Uuid,
     pub request_hash: String,
     pub document_id: Uuid,
@@ -330,7 +354,7 @@ pub trait DocumentRepository: Send + Sync {
     async fn idempotency(
         &self,
         company_id: Uuid,
-        user_id: Uuid,
+        caller: IdempotencyCaller,
         key: Uuid,
     ) -> Result<Option<StoredIdempotency>, RepositoryError>;
 

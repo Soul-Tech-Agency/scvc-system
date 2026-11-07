@@ -14,7 +14,7 @@ use super::{
     read_invoice_xml, request_hash, require_manage, require_payroll, seen_view,
 };
 use crate::application::repositories::traits::document_repository::{
-    DocumentView, Idempotency, Saved,
+    DocumentView, Idempotency, IdempotencyCaller, Saved,
 };
 use crate::enterprise::entities::document::{DocumentVersion, Satellite, VersionUpload};
 use crate::enterprise::value_objects::doc_type::DocType;
@@ -103,6 +103,7 @@ pub struct ReplaceForm {
 pub struct ReplacePermit {
     view: DocumentView,
     user_id: Uuid,
+    caller: IdempotencyCaller,
 }
 
 pub struct ReplaceDocumentUseCase {
@@ -120,6 +121,7 @@ impl ReplaceDocumentUseCase {
         document_id: Uuid,
     ) -> Result<ReplacePermit, UseCaseError> {
         let user_id = super::acting_user(actor)?;
+        let caller = super::idempotency_caller(actor)?;
         require_manage(actor)?;
         let view = seen_view(&self.documents, actor, document_id).await?;
         let targets: Vec<_> = view.visible_links().map(|link| link.link.target).collect();
@@ -135,7 +137,11 @@ impl ReplaceDocumentUseCase {
         if payroll {
             require_payroll(actor)?;
         }
-        Ok(ReplacePermit { view, user_id })
+        Ok(ReplacePermit {
+            view,
+            user_id,
+            caller,
+        })
     }
 
     pub async fn handle(
@@ -193,7 +199,7 @@ impl ReplaceDocumentUseCase {
                 .documents
                 .repositories
                 .documents
-                .idempotency(company_id, permit.user_id, form.idempotency_key)
+                .idempotency(company_id, permit.caller, form.idempotency_key)
                 .await?
             {
                 if found.request_hash != hash {
@@ -212,7 +218,7 @@ impl ReplaceDocumentUseCase {
             )?;
             let idempotency = Idempotency {
                 company_id,
-                user_id: permit.user_id,
+                caller: permit.caller,
                 key: form.idempotency_key,
                 request_hash: hash.clone(),
                 document_id: view.document.id(),

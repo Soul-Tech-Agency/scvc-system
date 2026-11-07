@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use crate::application::repositories::traits::document_repository::{
     DocumentFilter, DocumentRepository, DocumentView, DuplicateMatch, DuplicateQuery, FiscalNote,
-    Idempotency, KeyHolder, NewDocument, PurgeAction, Saved, SettlementBrief, SettlementDocuments,
-    StoredIdempotency, TargetInfo, TitleDocuments, Unlinked, Visibility,
+    Idempotency, IdempotencyCaller, KeyHolder, NewDocument, PurgeAction, Saved, SettlementBrief,
+    SettlementDocuments, StoredIdempotency, TargetInfo, TitleDocuments, Unlinked, Visibility,
 };
 use crate::enterprise::entities::document::{
     Document, DocumentLink, DocumentVersion, LinkTarget, Satellite,
@@ -97,7 +97,7 @@ impl DocumentRepository for NoDocuments {
     async fn idempotency(
         &self,
         _: Uuid,
-        _: Uuid,
+        _: IdempotencyCaller,
         _: Uuid,
     ) -> Result<Option<StoredIdempotency>, RepositoryError> {
         Ok(None)

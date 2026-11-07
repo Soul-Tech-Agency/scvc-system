@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::document_repository::{
-    DocumentView, DuplicateMatch, DuplicateQuery, TargetInfo, Visibility,
+    DocumentView, DuplicateMatch, DuplicateQuery, IdempotencyCaller, TargetInfo, Visibility,
 };
 use crate::application::usecases::{Ports, Repositories};
 use shared_kernel::value_objects::PAYROLL_READ;
@@ -343,6 +343,17 @@ pub fn partners_of(targets: &[TargetInfo]) -> Vec<Uuid> {
 /// The caller's user id for `created_by`, `linked_by`, `unlinked_by` (sessions and keys).
 pub fn acting_user(actor: &Actor) -> Result<Uuid, UseCaseError> {
     crate::application::usecases::contract_attachment::remover(actor)
+}
+
+/// The owner of an `Idempotency-Key`, kind included: a key and a member may share an id
+/// (ADR 0018 G-7).
+pub fn idempotency_caller(actor: &Actor) -> Result<IdempotencyCaller, UseCaseError> {
+    match actor.caller().kind() {
+        shared_kernel::CallerKind::User(id) => Ok(IdempotencyCaller::User(*id)),
+        shared_kernel::CallerKind::Integration(id) => Ok(IdempotencyCaller::Integration(*id)),
+        shared_kernel::CallerKind::Anonymous => Err(UseCaseError::Unauthenticated),
+        shared_kernel::CallerKind::System => Err(UseCaseError::Forbidden("user")),
+    }
 }
 
 pub fn link_action(

@@ -994,6 +994,69 @@ async fn an_idempotency_key_replays_the_saved_document_and_refuses_another_file(
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_key_and_a_member_with_the_same_id_and_idempotency_key_do_not_collide(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let id = Uuid::now_v7();
+    let key = Uuid::now_v7();
+    let granted: BTreeSet<String> = ["title:read", "title:update"]
+        .iter()
+        .map(|value| value.to_string())
+        .collect();
+    let member = Actor::user(None, id, docs.company_id(), false, granted.clone());
+    let integration = Actor::integration(None, id, docs.company_id(), granted);
+    let keyed = |marker: &str| {
+        (
+            CreateForm {
+                idempotency_key: key,
+                ..form(DocType::Pedido, &[LinkTarget::Title(title.id())])
+            },
+            pdf(marker),
+        )
+    };
+
+    let (form_one, bytes_one) = keyed("member");
+    let (by_member, created, _) = saved(docs.create(&member, form_one, bytes_one).await.unwrap());
+    assert!(created);
+
+    // ADR 0018 G-7: the same id and key under the other caller kind is another attempt.
+    let (form_two, bytes_two) = keyed("integration");
+    let (by_key, created, _) = saved(
+        docs.create(&integration, form_two, bytes_two)
+            .await
+            .unwrap(),
+    );
+    assert!(created, "neither a replay nor idempotency_key_reused");
+    assert_ne!(by_key.view.document.id(), by_member.view.document.id());
+
+    // Each caller still replays its own attempt.
+    let (form_again, bytes_again) = keyed("integration");
+    let (again, created, _) = saved(
+        docs.create(&integration, form_again, bytes_again)
+            .await
+            .unwrap(),
+    );
+    assert!(!created);
+    assert_eq!(again.view.document.id(), by_key.view.document.id());
+    let (form_again, bytes_again) = keyed("member");
+    let (again, created, _) = saved(docs.create(&member, form_again, bytes_again).await.unwrap());
+    assert!(!created);
+    assert_eq!(again.view.document.id(), by_member.view.document.id());
+
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "SELECT caller_kind FROM finance.document_idempotency
+         WHERE company_id = $1 AND caller_id = $2 AND key = $3 ORDER BY caller_kind",
+    )
+    .bind(docs.company_id())
+    .bind(id)
+    .bind(key)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kinds, ["integration", "user"]);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_member_without_folha_sees_correct_indicators_on_a_payroll_account_with_a_restricted_receipt_and_an_empty_documents_list(
     pool: PgPool,
 ) {

@@ -12,9 +12,9 @@ use uuid::Uuid;
 use super::corrupt;
 use crate::application::repositories::traits::document_repository::{
     DocumentFilter, DocumentRepository, DocumentView, DuplicateMatch, DuplicateQuery,
-    DuplicateReason, FiscalNote, Idempotency, KeyHolder, LinkView, LinkedNet, NewDocument,
-    PurgeAction, Saved, SettlementBrief, SettlementDocuments, StoredIdempotency, TargetInfo,
-    TitleDocuments, Unlinked, Visibility,
+    DuplicateReason, FiscalNote, Idempotency, IdempotencyCaller, KeyHolder, LinkView, LinkedNet,
+    NewDocument, PurgeAction, Saved, SettlementBrief, SettlementDocuments, StoredIdempotency,
+    TargetInfo, TitleDocuments, Unlinked, Visibility,
 };
 use crate::enterprise::entities::document::{
     BoletoFields, Document, DocumentLink, DocumentRecord, DocumentVersion, FieldSource, Fields,
@@ -808,13 +808,15 @@ async fn claim_idempotency(
 ) -> Result<Option<StoredIdempotency>, RepositoryError> {
     let claimed: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO finance.document_idempotency
-           (company_id, user_id, key, request_hash, document_id, version_id, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, now())
-         ON CONFLICT (company_id, user_id, key) DO NOTHING
+           (company_id, caller_kind, caller_id, key, request_hash, document_id, version_id,
+            created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+         ON CONFLICT (company_id, caller_kind, caller_id, key) DO NOTHING
          RETURNING key",
     )
     .bind(idempotency.company_id)
-    .bind(idempotency.user_id)
+    .bind(idempotency.caller.kind())
+    .bind(idempotency.caller.id())
     .bind(idempotency.key)
     .bind(&idempotency.request_hash)
     .bind(idempotency.document_id)
@@ -827,7 +829,7 @@ async fn claim_idempotency(
     stored_idempotency(
         conn,
         idempotency.company_id,
-        idempotency.user_id,
+        idempotency.caller,
         idempotency.key,
     )
     .await
@@ -836,15 +838,16 @@ async fn claim_idempotency(
 async fn stored_idempotency(
     conn: &mut PgConnection,
     company_id: Uuid,
-    user_id: Uuid,
+    caller: IdempotencyCaller,
     key: Uuid,
 ) -> Result<Option<StoredIdempotency>, RepositoryError> {
     Ok(sqlx::query_as::<_, (String, Uuid, Uuid)>(
         "SELECT request_hash, document_id, version_id FROM finance.document_idempotency
-         WHERE company_id = $1 AND user_id = $2 AND key = $3",
+         WHERE company_id = $1 AND caller_kind = $2 AND caller_id = $3 AND key = $4",
     )
     .bind(company_id)
-    .bind(user_id)
+    .bind(caller.kind())
+    .bind(caller.id())
     .bind(key)
     .fetch_optional(&mut *conn)
     .await?
@@ -1373,11 +1376,11 @@ impl DocumentRepository for PgDocumentRepository {
     async fn idempotency(
         &self,
         company_id: Uuid,
-        user_id: Uuid,
+        caller: IdempotencyCaller,
         key: Uuid,
     ) -> Result<Option<StoredIdempotency>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
-        stored_idempotency(&mut conn, company_id, user_id, key).await
+        stored_idempotency(&mut conn, company_id, caller, key).await
     }
 
     async fn create(
