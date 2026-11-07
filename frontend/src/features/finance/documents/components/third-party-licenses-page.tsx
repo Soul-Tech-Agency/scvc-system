@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 
 import {
   GPL_FILE,
+  HEIC_CONVERTER_FILE,
+  HEIC_CONVERTER_SOURCE_PATH,
   HEIC_COMPONENTS,
   HEIC_NOTICE_FILE,
   LGPL_FILE,
@@ -73,9 +75,20 @@ export function ThirdPartyLicensesPage({ lgplText, gplText }: { lgplText: string
               escrito a quem opera este serviço.
             </p>
             <p>
-              O conversor não faz parte do pacote principal do sistema: ele é um arquivo JavaScript separado, carregado
-              só quando uma foto HEIC é anexada, e o sistema usa apenas a função <code className="font-mono">heicTo</code>{" "}
-              dele. Você pode trocar esse arquivo por uma versão modificada da biblioteca que ofereça a mesma função.
+              O conversor não faz parte do pacote principal do sistema. Ele é servido sem modificações como um arquivo
+              separado, sempre no mesmo endereço,{" "}
+              <a href={HEIC_CONVERTER_FILE} className={EXTERNAL_LINK_CLASS}>
+                {HEIC_CONVERTER_FILE}
+              </a>
+              , e o navegador só o carrega quando uma foto HEIC é anexada. O sistema usa apenas a função{" "}
+              <code className="font-mono">heicTo</code> desse arquivo.
+            </p>
+            <p>
+              Para usar uma versão modificada da biblioteca, basta trocar esse arquivo por outro módulo JavaScript que
+              exporte a mesma função <code className="font-mono">heicTo</code>. Quem opera o serviço faz isso
+              substituindo <code className="font-mono wrap-anywhere">{HEIC_CONVERTER_SOURCE_PATH}</code> no código do
+              sistema ou o arquivo publicado no servidor; quem usa o sistema pode fazer a troca no próprio navegador,
+              com a substituição local de arquivos das ferramentas de desenvolvedor.
             </p>
             <p>
               Essas bibliotecas são distribuídas sem nenhuma garantia, nem mesmo a garantia implícita de

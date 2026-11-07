@@ -1,5 +1,7 @@
 export const LICENSES_PAGE_TITLE = "Licenças de terceiros";
 export const HEIC_LICENSE_LINK_LABEL = "Licenças do conversor HEIC";
+export const HEIC_CONVERTER_FILE = "/vendor/heic-to/1.6.7/heic-to.js";
+export const HEIC_CONVERTER_SOURCE_PATH = "public/vendor/heic-to/1.6.7/heic-to.js";
 export const HEIC_NOTICE_FILE = "/licenses/heic-to.txt";
 export const LGPL_FILE = "/licenses/lgpl-3.0.txt";
 export const GPL_FILE = "/licenses/gpl-3.0.txt";

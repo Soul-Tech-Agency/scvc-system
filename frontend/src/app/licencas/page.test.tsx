@@ -47,7 +47,13 @@ describe("third-party licenses page", () => {
     renderRoute();
 
     expect(screen.getByText(/pode ser pedido por escrito a quem opera este serviço/)).toBeInTheDocument();
-    expect(screen.getByText(/arquivo JavaScript separado, carregado só quando uma foto HEIC é anexada/)).toBeInTheDocument();
+    expect(screen.getByText(/servido sem modificações como um arquivo separado, sempre no mesmo endereço/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "/vendor/heic-to/1.6.7/heic-to.js" })).toHaveAttribute(
+      "href",
+      "/vendor/heic-to/1.6.7/heic-to.js",
+    );
+    expect(screen.getByText("public/vendor/heic-to/1.6.7/heic-to.js")).toBeInTheDocument();
+    expect(screen.getByText(/substituição local de arquivos das ferramentas de desenvolvedor/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Aviso completo em inglês/ })).toHaveAttribute("href", "/licenses/heic-to.txt");
   });
 
@@ -75,6 +81,13 @@ describe("license files", () => {
     expect(installed.version).toBe("1.6.7");
   });
 
+  it("serve the converter as the unmodified heic-to file", () => {
+    const served = readFileSync(join(ROOT, "public", "vendor", "heic-to", "1.6.7", "heic-to.js"));
+    const packaged = readFileSync(join(ROOT, "node_modules", "heic-to", "dist", "csp", "heic-to.js"));
+
+    expect(served.equals(packaged)).toBe(true);
+  });
+
   it("ship the notice with both full license texts", () => {
     const notice = read("public", "licenses", "heic-to.txt");
     const lgpl = read("public", "licenses", "lgpl-3.0.txt");
@@ -85,6 +98,9 @@ describe("license files", () => {
     expect(notice).toContain("heic-to 1.6.7");
     expect(notice).toContain("libheif 1.23.7");
     expect(notice).toContain("libde265 1.0.16");
+    expect(notice).toContain("/vendor/heic-to/1.6.7/heic-to.js");
+    expect(notice).toContain("public/vendor/heic-to/1.6.7/heic-to.js");
+    expect(notice).not.toContain("chunk");
     expect(notice).toContain(lgpl.trim());
     expect(notice).toContain(gpl.trim());
   });

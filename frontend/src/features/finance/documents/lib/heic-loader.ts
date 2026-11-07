@@ -1,6 +1,18 @@
-import { heicTo } from "heic-to/csp";
+import type { heicTo } from "heic-to/csp";
 
-export const HEIC_LICENSE_NOTICE =
-  "heic-to 1.6.7 (Hopper Gee) with libheif 1.23.7 and libde265 1.0.16, LGPL-3.0-or-later. Corresponding Source: https://github.com/hoppergee/heic-to/tree/v1.6.7, https://github.com/strukturag/libheif/tree/v1.23.7, https://github.com/strukturag/libde265/tree/v1.0.16. Licenses: /licencas and /licenses/heic-to.txt";
+import { HEIC_CONVERTER_FILE } from "./third-party-licenses";
 
-export const heicDecoder = { heicTo, license: HEIC_LICENSE_NOTICE };
+type HeicTo = typeof heicTo;
+
+function isHeicTo(value: unknown): value is HeicTo {
+  return typeof value === "function";
+}
+
+// The converter is LGPL: it stays out of the app bundles and is fetched from a stable public file
+// so anyone can replace it with a modified build that exports the same heicTo function.
+export async function loadHeicTo(): Promise<HeicTo> {
+  const converter: unknown = await import(/* turbopackIgnore: true */ /* webpackIgnore: true */ HEIC_CONVERTER_FILE);
+  const exported: unknown = typeof converter === "object" && converter !== null ? Reflect.get(converter, "heicTo") : undefined;
+  if (!isHeicTo(exported)) throw new Error("heic converter does not export heicTo");
+  return exported;
+}

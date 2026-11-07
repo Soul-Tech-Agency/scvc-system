@@ -18,8 +18,9 @@ function timeoutAfter(ms: number): { promise: Promise<never>; cancel: () => void
 export async function decodeHeic(file: Blob, timeoutMs: number = HEIC_DECODE_TIMEOUT_MS): Promise<ImageBitmap> {
   const limit = timeoutAfter(timeoutMs);
   try {
-    const { heicDecoder } = await import("./heic-loader");
-    return await Promise.race([heicDecoder.heicTo({ blob: file, type: "bitmap" }), limit.promise]);
+    const { loadHeicTo } = await import("./heic-loader");
+    const heicTo = await Promise.race([loadHeicTo(), limit.promise]);
+    return await Promise.race([heicTo({ blob: file, type: "bitmap" }), limit.promise]);
   } catch {
     throw new HeicDecodeError();
   } finally {

@@ -1,4 +1,4 @@
-Third-party software shipped in a separate, replaceable chunk of this application
+Third-party software shipped as a separate, replaceable file of this application
 
 heic-to 1.6.7
   Author: Hopper Gee
@@ -20,7 +20,9 @@ libde265 1.0.16 (bundled in heic-to, compiled to JavaScript with Emscripten)
 
 Corresponding Source of these libraries is available at the addresses above, and on written request to the operator of this service.
 
-The converter is not merged into the main bundle: the application loads it at run time, as its own JavaScript chunk, only when a HEIC photo is attached, and calls only its heicTo function. You may replace that chunk with a modified version of the library that exports the same function.
+The converter is not merged into the application bundles. It is served unmodified (the dist/csp/heic-to.js file of the heic-to 1.6.7 npm package) as its own file at the fixed address /vendor/heic-to/1.6.7/heic-to.js. The application loads it from that address at run time, only when a HEIC photo is attached, and calls only its heicTo function.
+
+To use a modified version of the library, replace that file with a JavaScript module that exports the same heicTo function. The operator of this service does so by replacing public/vendor/heic-to/1.6.7/heic-to.js in the application source, or the published file on the server; a user can do so in their own browser with the local file overrides of the developer tools.
 
 These libraries are distributed WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the licenses below.
 

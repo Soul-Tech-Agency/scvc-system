@@ -163,7 +163,7 @@ describe("photo detection by magic bytes", () => {
 
 describe("HEIC decoding", () => {
   it("gives up with an error when the decoder never answers", async () => {
-    vi.doMock("./heic-loader", () => ({ heicDecoder: { heicTo: () => new Promise(() => undefined), license: "" } }));
+    vi.doMock("./heic-loader", () => ({ loadHeicTo: () => Promise.resolve(() => new Promise(() => undefined)) }));
     await expect(decodeHeic(new Blob(["x"]), 20)).rejects.toBeInstanceOf(HeicDecodeError);
     vi.doUnmock("./heic-loader");
   });
