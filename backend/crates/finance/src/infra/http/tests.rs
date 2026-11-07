@@ -1585,6 +1585,162 @@ async fn the_category_report_sums_what_is_due_and_done(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_expense_report_answers_amounts_by_permission(pool: PgPool) {
+    let api = api(&pool).await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let energy = api.category("Energia").await;
+    let salaries = api.category("Salários").await;
+    let (status, body) = api
+        .owner(
+            Method::PATCH,
+            &format!("/categories/{salaries}"),
+            Some(json!({ "is_payroll": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let title = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "payable", "partner_id": api.supplier, "description": "Energia",
+                "category_id": energy, "installments": [{ "due_on": "2026-03-10", "amount": 30_000 }]
+            }),
+        )
+        .await;
+    api.created(
+        "/settlements",
+        json!({
+            "title_id": title["id"], "version": 0, "installment_number": 1,
+            "account_id": cash["id"], "amount": 20_000, "interest": 100, "settled_on": "2026-03-12"
+        }),
+    )
+    .await;
+    for (category, amount, on) in [
+        (&energy, 1_000, "2026-02-15"),
+        (&salaries, 5_000, "2026-03-05"),
+    ] {
+        api.created(
+            "/transactions",
+            json!({ "account_id": cash["id"], "direction": "out", "amount": amount, "occurred_on": on, "description": "Saída", "category_id": category }),
+        )
+        .await;
+    }
+    let uri = "/finance/reports/expenses?from=2026-03-01&to=2026-03-31";
+
+    let owner = api.ok(Method::GET, uri, None).await["data"].clone();
+    assert_eq!(
+        owner["period"],
+        json!({ "from": "2026-03-01", "to": "2026-03-31" })
+    );
+    assert_eq!(
+        owner["previous"],
+        json!({ "from": "2026-02-01", "to": "2026-02-28" })
+    );
+    assert_eq!(
+        owner["year_before"],
+        json!({ "from": "2025-03-01", "to": "2025-03-31" })
+    );
+    assert_eq!(owner["compared_until"], Value::Null);
+    assert_eq!(
+        owner["total"],
+        json!({ "paid": 25_100, "due": 30_000, "previous_paid": 1_000, "year_before_paid": 0, "offset_paid": 0 })
+    );
+    assert_eq!(
+        owner["categories"],
+        json!([{
+            "category_id": energy, "category_name": "Energia", "removed": false,
+            "paid": 20_100, "due": 30_000, "previous_paid": 1_000, "year_before_paid": 0, "offset_paid": 0
+        }])
+    );
+    assert_eq!(
+        owner["personnel"],
+        json!({ "paid": 5_000, "due": 0, "previous_paid": 0, "year_before_paid": 0, "offset_paid": 0 })
+    );
+    assert_eq!(
+        owner["outside"],
+        json!({ "grain_purchase": null, "withheld_taxes": null })
+    );
+    assert_eq!(
+        owner["suppliers"]["top"][0]["payee_id"],
+        json!(api.supplier)
+    );
+    assert_eq!(owner["suppliers"]["top"][0]["paid"], 20_100);
+    assert_eq!(
+        owner["suppliers"]["none"],
+        json!({ "paid": 0, "previous_paid": 1_000 })
+    );
+    assert_eq!(owner["suppliers"]["others"], Value::Null);
+
+    let (status, body) = api
+        .call(Some(&["finance_report:read"]), Method::GET, uri, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["personnel"], Value::Null);
+    assert_eq!(body["data"]["suppliers"], Value::Null);
+    assert_eq!(body["data"]["total"]["paid"], 20_100);
+
+    let (status, body) = api
+        .call(
+            Some(&["finance_report:read", "payroll_summary:read", "title:read"]),
+            Method::GET,
+            uri,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["personnel"]["paid"], 5_000);
+    assert_eq!(body["data"]["suppliers"]["top"][0]["paid"], 20_100);
+
+    let (status, _) = api
+        .call(
+            Some(&["title:read", "payroll:read"]),
+            Method::GET,
+            uri,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    for (query, message) in [
+        (
+            "from=2026-03-31&to=2026-03-01",
+            "A data final não pode ser antes da inicial.",
+        ),
+        (
+            "from=2026-01-01&to=2027-01-02",
+            "Escolha um período de até um ano.",
+        ),
+    ] {
+        let (status, body) = api
+            .owner(
+                Method::GET,
+                &format!("/finance/reports/expenses?{query}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+        assert_eq!(body["error"]["code"], "invalid");
+        assert_eq!(body["error"]["field"], "to");
+        assert_eq!(body["error"]["message"], message);
+    }
+    for query in ["from=2026-03-01", "from=2026-13-01&to=2026-03-31", ""] {
+        let (status, body) = api
+            .owner(
+                Method::GET,
+                &format!("/finance/reports/expenses?{query}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+        assert_eq!(body["error"]["code"], "bad_request");
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_member_without_the_permission_is_forbidden_and_another_company_sees_nothing(
     pool: PgPool,
 ) {
@@ -1878,6 +2034,12 @@ fn routes() -> Vec<Route> {
         route(
             Method::GET,
             "/finance/reports/categories?from=2026-03-01&to=2026-03-31",
+            None,
+            Some("finance_report:read"),
+        ),
+        route(
+            Method::GET,
+            "/finance/reports/expenses?from=2026-03-01&to=2026-03-31",
             None,
             Some("finance_report:read"),
         ),

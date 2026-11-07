@@ -448,13 +448,14 @@ mod tests {
         .unwrap();
         for (number, (due_on, amount)) in installments.iter().enumerate() {
             sqlx::query(
-                "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
-                 VALUES ($1, $2, $3, $4, 0)",
+                "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+                 VALUES ($1, $5, $2, $3, $4, 0)",
             )
             .bind(id)
             .bind(number as i16 + 1)
             .bind(date(due_on))
             .bind(amount)
+            .bind(company_id)
             .execute(pool)
             .await
             .unwrap();

@@ -354,8 +354,8 @@ async fn insert_installments(
         .map(|installment| installment.settled())
         .collect();
     sqlx::query(
-        "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
-         SELECT $1, number, due_on, amount, settled
+        "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+         SELECT $1, $6, number, due_on, amount, settled
          FROM unnest($2::smallint[], $3::date[], $4::bigint[], $5::bigint[])
            AS installment (number, due_on, amount, settled)",
     )
@@ -364,6 +364,7 @@ async fn insert_installments(
     .bind(&due)
     .bind(&amounts)
     .bind(&settled)
+    .bind(title.company_id())
     .execute(&mut *conn)
     .await?;
     Ok(())

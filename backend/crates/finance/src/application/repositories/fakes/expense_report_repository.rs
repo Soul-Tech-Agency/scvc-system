@@ -1,0 +1,103 @@
+use std::collections::BTreeMap;
+
+use async_trait::async_trait;
+use shared_kernel::RepositoryError;
+use uuid::Uuid;
+
+use super::FakeFinance;
+use crate::application::repositories::traits::expense_report_repository::{
+    ExpenseLine, ExpenseRange, ExpenseReportRepository,
+};
+use crate::enterprise::entities::settlement::SettlementKind;
+use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+type Key = (Uuid, bool, Option<Uuid>);
+
+#[async_trait]
+impl ExpenseReportRepository for FakeFinance {
+    async fn sums(
+        &self,
+        company_id: Uuid,
+        range: ExpenseRange,
+        with_due: bool,
+    ) -> Result<Vec<ExpenseLine>, RepositoryError> {
+        let state = self.state();
+        let within = |date| date >= range.from && date <= range.to;
+        let category = |id: Uuid| state.categories.iter().find(|category| category.id() == id);
+        let mut lines: BTreeMap<Key, (i64, i64, i64)> = BTreeMap::new();
+        for title in state.titles.iter().filter(|title| {
+            title.company_id() == company_id
+                && !title.is_removed()
+                && title.kind() == TitleKind::Payable
+        }) {
+            let Some(category) = category(title.category_id()) else {
+                continue;
+            };
+            if category.kind() != CategoryKind::Expense {
+                continue;
+            }
+            let payroll =
+                matches!(title.origin(), TitleOrigin::EmployeePayment(_)) || category.is_payroll();
+            let key = (category.id(), payroll, Some(title.partner_id()));
+            if with_due {
+                let due: i64 = title
+                    .installments()
+                    .iter()
+                    .filter(|installment| within(installment.due_on()))
+                    .map(|installment| installment.amount())
+                    .sum();
+                if due != 0 {
+                    lines.entry(key).or_default().2 += due;
+                }
+            }
+            for settlement in state.settlements.iter().filter(|settlement| {
+                settlement.title_id() == title.id()
+                    && !settlement.is_removed()
+                    && within(settlement.settled_on())
+            }) {
+                let entry = lines.entry(key).or_default();
+                entry.0 += settlement.net();
+                if matches!(settlement.kind(), SettlementKind::Offset { .. }) {
+                    entry.1 += settlement.net();
+                }
+            }
+        }
+        for transaction in state.transactions.iter().filter(|transaction| {
+            transaction.company_id() == company_id
+                && !transaction.is_removed()
+                && transaction.direction() == CashDirection::Out
+                && within(transaction.occurred_on())
+        }) {
+            let TransactionOrigin::Manual(category_id) = transaction.origin() else {
+                continue;
+            };
+            let Some(category) = category(category_id) else {
+                continue;
+            };
+            if category.kind() != CategoryKind::Expense {
+                continue;
+            }
+            lines
+                .entry((category_id, category.is_payroll(), None))
+                .or_default()
+                .0 += transaction.amount();
+        }
+        Ok(lines
+            .into_iter()
+            .map(
+                |((category_id, payroll, payee_id), (paid, offset_paid, due))| ExpenseLine {
+                    category_id,
+                    payroll,
+                    payee_id,
+                    paid,
+                    offset_paid,
+                    due,
+                },
+            )
+            .collect())
+    }
+}

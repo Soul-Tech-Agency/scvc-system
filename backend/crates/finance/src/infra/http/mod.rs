@@ -9,6 +9,7 @@ mod contract_link;
 mod contracts_totals;
 mod document;
 mod employee_payment;
+mod expense_report;
 mod fixation;
 mod freight;
 mod harvest_closing;
@@ -102,6 +103,7 @@ pub fn router(
                 .delete(category::remove),
         )
         .route("/finance/reports/categories", get(category::report))
+        .route("/finance/reports/expenses", get(expense_report::report))
         .route(
             "/finance/reports/contracts-totals",
             get(contracts_totals::totals),
@@ -403,6 +405,7 @@ pub struct DocumentsApiDoc;
         category::update,
         category::remove,
         category::report,
+        expense_report::report,
         title::register,
         title::list,
         title::get,
@@ -514,6 +517,17 @@ pub struct DocumentsApiDoc;
         category::CategoryListBody,
         category::CategoryReportLineData,
         category::CategoryReportBody,
+        expense_report::ExpenseRangeData,
+        expense_report::ExpenseAmountsData,
+        expense_report::ExpenseCategoryData,
+        expense_report::ExpenseOutsideLineData,
+        expense_report::ExpenseOutsideData,
+        expense_report::TopSupplierData,
+        expense_report::NoPayeeData,
+        expense_report::OtherSuppliersData,
+        expense_report::ExpenseSuppliersData,
+        expense_report::ExpenseReportData,
+        expense_report::ExpenseReportBody,
         title::InstallmentBody,
         title::RegisterTitleBody,
         title::UpdateTitleBody,

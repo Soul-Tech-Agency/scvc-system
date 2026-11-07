@@ -7611,6 +7611,129 @@ mod tests {
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
+    async fn payroll_expense_in_march(api: &Running, session: &str, company: &str) {
+        let (status, _, account) = api
+            .call(
+                "POST",
+                "/accounts",
+                Some(session),
+                Some(company),
+                Some(json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{account}");
+        let (status, _, categories) = api
+            .call(
+                "GET",
+                "/categories?per_page=100",
+                Some(session),
+                Some(company),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{categories}");
+        let salaries = categories["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|category| category["name"] == "Salários")
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (status, _, body) = api
+            .call(
+                "PATCH",
+                &format!("/categories/{salaries}"),
+                Some(session),
+                Some(company),
+                Some(json!({ "is_payroll": true })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/transactions",
+                Some(session),
+                Some(company),
+                Some(json!({
+                    "account_id": account["id"], "direction": "out", "amount": 5_000,
+                    "occurred_on": "2026-03-05", "description": "Salário", "category_id": salaries
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    const MARCH_EXPENSES: &str = "/finance/reports/expenses?from=2026-03-01&to=2026-03-31";
+
+    #[sqlx::test]
+    async fn an_owner_over_a_read_scope_without_payroll_summary_gets_no_personnel(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "read").await;
+        payroll_expense_in_march(&api, &session, &company).await;
+        assert!(
+            !auth::assistant_scope_permissions()
+                .iter()
+                .any(|(scope, permissions)| *scope == "read"
+                    && permissions.contains(&shared_kernel::value_objects::PAYROLL_SUMMARY_READ)),
+            "ADR 0017 P1 adds it; then this test moves to ADR 0020 D1-2 case 2"
+        );
+
+        let (status, report) =
+            mcp_get(&api.router, MARCH_EXPENSES, &access, Some(MCP_SECRET)).await;
+
+        assert_eq!(status, StatusCode::OK, "{report}");
+        assert_eq!(report["data"]["personnel"], Value::Null);
+        assert_eq!(report["data"]["total"]["paid"], 0);
+        assert_eq!(report["data"]["categories"], json!([]));
+
+        let (status, _, on_screen) = api
+            .call("GET", MARCH_EXPENSES, Some(&session), Some(&company), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{on_screen}");
+        assert_eq!(
+            on_screen["data"]["personnel"]["paid"], 5_000,
+            "the same owner on the screen"
+        );
+    }
+
+    #[sqlx::test]
+    async fn an_owner_over_a_full_scope_gets_personnel(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "full").await;
+        payroll_expense_in_march(&api, &session, &company).await;
+
+        let (status, report) =
+            mcp_get(&api.router, MARCH_EXPENSES, &access, Some(MCP_SECRET)).await;
+
+        assert_eq!(status, StatusCode::OK, "{report}");
+        assert_eq!(report["data"]["personnel"]["paid"], 5_000);
+        assert_eq!(report["data"]["total"]["paid"], 5_000);
+    }
+
+    #[test]
+    fn no_scope_narrowed_from_the_member_carries_the_payroll_permission() {
+        for (scope, permissions) in auth::assistant_scope_permissions() {
+            if auth::assistant_scope_follows_the_member(scope) {
+                continue;
+            }
+            assert!(
+                !permissions.contains(&shared_kernel::value_objects::PAYROLL_READ),
+                "{scope}: a member's payroll:read must never survive the intersection (ADR 0020 D1-2 case 3)"
+            );
+        }
+    }
+
     #[sqlx::test]
     async fn an_assistant_token_needs_the_mcp_secret_and_the_mcp_audience(pool: PgPool) {
         let Connected { api, access, .. } = connect_assistant(pool).await;
