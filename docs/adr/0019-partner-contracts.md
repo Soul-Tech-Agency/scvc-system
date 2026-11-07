@@ -79,7 +79,7 @@ Facts from the code that shape the design:
 | delivery_from, delivery_until | `NaiveDate` | `delivery_until ≥ delivery_from`; the same names as `Contract` |
 | notes | `Option<String>` | the contract notes' rule; personal field in the audit |
 | closed_at, closed_by | `Option<…>` | open while `None` |
-| removed_at, removed_by | `Option<…>` | soft removal; the number is never reused |
+| removed_at, removed_by | `Option<…>` | soft removal; the suggestion never gives its number again, but a typed number may repeat it (Delta 1, M2) |
 | version | `i64` | optimistic concurrency, as `Contract` |
 | created_at, created_by | | |
 
@@ -90,7 +90,7 @@ Facts from the code that shape the design:
 | `register` | owner or `partner_contract:create` | AC-1 and AC-2. The seller is checked against `settings_shareholders` inside the transaction. Errors: `partner_contract_seller_not_shareholder`, `invalid` on `buyer_id` ("O comprador não pode ser o próprio vendedor.") |
 | `update` | owner or `partner_contract:update` | While open: buyer, quantity, price, period, notes. Number: at any time, as contracts. The seller is never changed (`invalid` on `seller_id`). The quantity may go below delivered, which AC-13 allows as over-delivery. The seller no longer being a sócio does not block an update (AC-5) |
 | `close` / `reopen` | owner or `partner_contract:update` | A closed contract takes no new link, but keeps its links and attachments (AC-4) |
-| `remove` | owner or `partner_contract:update` | Only with **no linked withdrawal**, else 422 `partner_contract_has_loads` ("Este contrato tem cargas vinculadas. Feche o contrato em vez de remover."). It removes its attachments as contract `remove` does (AC-7) |
+| `remove` | owner or `partner_contract:update` | Only with **no linked withdrawal**, else 422 `partner_contract_has_loads` ("Este contrato tem cargas ligadas. Encerre o contrato em vez de remover."). It removes its attachments as contract `remove` does (AC-7) |
 | `get` / `list` | owner or `partner_contract:read` | Filters: `status`, `seller_id`, `buyer_id`, `product_id`, `harvest_id`, `number`. `contract:read` does not grant it (AC-31) |
 | `next_number` | owner or `partner_contract:create` | `GET /partner-contracts/next-number` |
 | `seller_balance` | owner, `partner_contract:create` or `partner_contract:update` | AC-6, advisory. See Decision 5 |
@@ -107,14 +107,14 @@ A test pins it: `partner_contract_writes_never_create_a_title`. It runs every wr
 
 - **Sequence.** The sequence is per company and year of registration (Brasília), in the same `NNN/AAAA` format and with the same suggestion and typed-number rules as company contracts (`contracts.md`, "Contract number"). It is independent of purchase and sale contracts (AC-3).
 - **Lock.** `register` without a number takes a transaction-level advisory lock on `(company_id, 'partner_contract', year)`. This namespace is distinct from contracts' `(company, kind, year)` key. It retries 5 times, then answers 409 `conflict`, as contracts do.
-- **Uniqueness.** `UNIQUE (company_id, lower(number)) WHERE removed_at IS NULL`. A repeated number answers 409 `partner_contract_number_in_use`, "Já existe um contrato de sócio com o número {número}.". Removed contracts count for the suggestion.
+- **Uniqueness.** `UNIQUE (company_id, lower(number)) WHERE removed_at IS NULL`. A repeated number answers 409 `partner_contract_number_in_use`, "Já existe um contrato de sócio com o número {número}.". Removed contracts count for the suggestion, so it never repeats their numbers. A **typed** number may repeat a removed contract's number, as for company contracts (Delta 1, M2).
 - **The label.** Every response carries `label: "Contrato de sócio"`. Screens never show the number without it (AC-3). Download names start with `contrato-socio-` (Decision 6).
 
 ## Decision 3: the withdrawal ↔ partner contract link
 
 **Storage.** A nullable column on `finance.withdrawals`:
 
-- `partner_contract_id UUID NULL`, a foreign key → `finance.partner_contracts(id)`, `ON DELETE NO ACTION`;
+- `partner_contract_id UUID NULL`, a composite foreign key `(partner_contract_id, company_id)` → `finance.partner_contracts(id, company_id)`, `ON DELETE NO ACTION` (Delta 1);
 - `partner_contract_linked_at TIMESTAMPTZ NULL` and `partner_contract_linked_by UUID NULL`, set together with the id (a `CHECK`);
 - a partial index `(partner_contract_id) WHERE partner_contract_id IS NOT NULL`.
 
@@ -133,15 +133,15 @@ The spec's rule is one contract per withdrawal. A column states that rule direct
 - **Who:** the owner, `partner_contract:update`, **or** `withdrawal:update` (AC-10, AC-32).
 - These are separate routes and not a field of `PATCH /withdrawals/{id}`. A member with `partner_contract:update` alone can link, but must not be able to change the fee.
 
-**Checks at link**, in one transaction. Both rows are locked in id order: the withdrawal `FOR UPDATE`, and the contract **version bump**, following the pattern for contract-dependent writes in `integration.md`:
+**Checks at link**, in one transaction, under the single lock order of Delta 1 (M1): the withdrawal `FOR UPDATE` first, then the contract(s) by **version bump** in ascending id; the checks read the contract **after** its lock:
 
 | Check | Error (422) |
 |---|---|
 | the contract exists in the company and is not removed | 404 `not_found` |
 | `withdrawal.producer_id = contract.seller_id` | `partner_contract_seller_mismatch`, "Esta carga não é do vendedor deste contrato." |
 | `withdrawal.product_id = contract.product_id` | `partner_contract_product_mismatch`, "Produto diferente do contrato." |
-| the contract is open | `partner_contract_closed`, "O contrato está fechado." |
-| the withdrawal's movement is not reversed (see below) | `withdrawal_reversed`, "Esta carga foi estornada e não pode ser vinculada." |
+| the contract is open | `partner_contract_closed`, "O contrato está encerrado." |
+| the withdrawal's movement is not reversed (see below) | `withdrawal_reversed`, "Esta carga foi estornada e não pode ser ligada." |
 
 - **Harvest (AC-11).** The withdrawal's `harvest_id` may differ from the contract's, or be `None`. The link is allowed. The answer and the contract's loads carry `harvest_differs: true` and the withdrawal's harvest name. The screen shows "Carga lançada na safra {safra}.". Delivered quantities count under the contract.
 - **Fee (AC-8).** Linking does not touch the charge, the receivable or `status`. A withdrawal whose fee was canceled (`Canceled` by a member) **can** be linked and counts as delivered.
@@ -161,7 +161,7 @@ The spec's rule is one contract per withdrawal. A column states that rule direct
 
 **The answer.** A withdrawal (get, list, and the link routes) carries `partner_contract: { id, number, label } | null`.
 
-- It is filled only for the owner, `partner_contract:read`, or `withdrawal:update` (AC-25). The PO fixed where it shows (@ f9bd475e): the withdrawal page, the withdrawals list and the ticket page. The ticket page reads it through `GET /withdrawals?ticket_id=`.
+- It is filled only for the owner, `partner_contract:read`, `partner_contract:update`, or `withdrawal:update` (AC-25; `partner_contract:update` added by Delta 1). The PO fixed where it shows (@ f9bd475e): the withdrawal page, the withdrawals list and the ticket page. The ticket page reads it through `GET /withdrawals?ticket_id=`.
 - For anyone else it is `null`. They cannot tell "not linked" from "not allowed", and they see the withdrawal as today.
 - `withdrawal:update` is added to AC-25's list. That member already sees the same number in the linking read (AC-32), so this discloses nothing new. **PO to confirm the wording of AC-25.**
 - **`partner_contract_linkable: bool | null`** is also on the withdrawal, for the screens' action (design). It is true when the withdrawal's producer is the seller of at least one open, not removed partner contract of the same product, and the withdrawal is not `Reverted`. It comes from one grouped query over `finance` tables for the whole page; the list does **not** call `is_reversed`. So a `Canceled` withdrawal whose movement was reversed before this ADR may show the action, and the dialog then answers `reversed: true`. It is `null` for a caller without a link permission.
@@ -225,7 +225,7 @@ The screen compares `available` with the typed quantity and shows the AC-6 text.
 **Decision.** A separate table, `finance.partner_contract_attachments`, with the **same columns, `CHECK`s, limits and rules** as `finance.contract_attachments`. That includes ADR 0016 Decision 14's `original_name` when S1 lands; whichever lands second carries it. It adds one column:
 
 - `withdrawal_id UUID NULL` → `finance.withdrawals`. It names the load the file covers (AC-15, proposal). The design's `load_id` is renamed to `withdrawal_id`.
-  - When set, at upload or later, that withdrawal must be linked to **this** contract, else 422 `invalid` on `withdrawal_id`, "Esta carga não está vinculada a este contrato.".
+  - When set, at upload or later, that withdrawal must be linked to **this** contract, else 422 `invalid` on `withdrawal_id`, "Esta carga não está ligada a este contrato.".
   - A later unlink keeps it, as history. The screen shows the ticket either way.
   - It is set or cleared by `PATCH /partner-contracts/{id}/attachments/{attachment_id}` with `{ withdrawal_id }`.
 
@@ -287,7 +287,7 @@ The screen compares `available` with the typed quantity and shows the AC-6 text.
   |---|---|
   | `partner_contract:read` | get, list, `sellers`, attachments view, the harvest position section, the `partner_contract` field on withdrawals |
   | `partner_contract:create` | register, `next_number`, `seller_balance` |
-  | `partner_contract:update` | update, close, reopen, remove, attachments write, link and unlink, the linkable read, `seller_balance` |
+  | `partner_contract:update` | update, close, reopen, remove, attachments write, link and unlink, the linkable read, `seller_balance`, the `partner_contract` field on withdrawals (Delta 1) |
   | `withdrawal:update` (existing) | additionally: link and unlink, the linkable read, the `partner_contract` field on withdrawals |
 
 - `contract:*` grants nothing here, and `partner_contract:*` grants nothing on `finance.contracts` (AC-31).
@@ -357,7 +357,7 @@ PartnerContract = {
   quantity, price_per_sack, delivery_from, delivery_until, notes,
   delivered, to_deliver, over_delivered,
   loads: [{ withdrawal_id, withdrawn_on, ticket_id, ticket_scale_code, quantity, harvest_id, harvest_name, harvest_differs, fee_status }],
-  attachments: [{ id, kind, content_type, size_bytes, file_name, withdrawal_id, uploaded_by, uploaded_at, removed_by, removed_at }],
+  attachments: [{ id, kind, content_type, size_bytes, file_name, withdrawal_id, withdrawal_ticket_scale_code, withdrawal_linked, uploaded_by, uploaded_at, removed_by, removed_at }],
   closed_at, closed_by, created_at, version
 }
 ```
@@ -374,11 +374,11 @@ PartnerContract = {
 |---|---|---|
 | `partner_contract_seller_not_shareholder` | 422 on `seller_id` | Só um sócio cadastrado nas configurações pode ser o vendedor. |
 | `partner_contract_number_in_use` | 409 | Já existe um contrato de sócio com o número {número}. |
-| `partner_contract_has_loads` | 422 | Este contrato tem cargas vinculadas. Feche o contrato em vez de remover. |
+| `partner_contract_has_loads` | 422 | Este contrato tem cargas ligadas. Encerre o contrato em vez de remover. |
 | `partner_contract_seller_mismatch` | 422 | Esta carga não é do vendedor deste contrato. |
 | `partner_contract_product_mismatch` | 422 | Produto diferente do contrato. |
-| `partner_contract_closed` | 422 | O contrato está fechado. |
-| `withdrawal_reversed` | 422 | Esta carga foi estornada e não pode ser vinculada. |
+| `partner_contract_closed` | 422 | O contrato está encerrado. |
+| `withdrawal_reversed` | 422 | Esta carga foi estornada e não pode ser ligada. |
 
 The texts are the spec's where the spec has one. The PO owns the wording.
 
@@ -403,7 +403,7 @@ Migration **P1**, additive, in `finance`:
 3. **`finance.partner_contract_attachments`:** the `contract_attachments` shape, with a foreign key to `partner_contracts`, plus `withdrawal_id UUID NULL REFERENCES finance.withdrawals(id)`, the same `CHECK`s, the same partial unique `(partner_contract_id, sha256) WHERE removed_at IS NULL`, and an index on `partner_contract_id`.
 4. **Slice 3 (P2):** widen the attachments' `kind`/`content_type` `CHECK` with `xml` ↔ `application/xml`.
 
-**Questions for the DBA:**
+**Questions for the DBA** (answered: see Delta 1):
 - (a) Whether the composite `(company_id, id)` foreign-key pattern is wanted for the new foreign keys, to stop a cross-company link at the database level.
 - (b) The purge order above.
 - (c) Lock order for link writes: the withdrawal `FOR UPDATE`, then the contract version bump, versus the reversal path (withdrawal first). Both take the withdrawal first, so there should be no deadlock. Please confirm.
@@ -458,7 +458,7 @@ QA [Security] reviews Decisions 4, 5 and 7.
 
 - **Q-A (user): answered (a)** on 2026-11-07; the PO records it in `shareholder-contracts.md`.
 - **AC-25 wording (PO):** this ADR also shows the number to `withdrawal:update` (Decision 3). The "sócio's statement" is settled by the PO (@ f9bd475e): the withdrawal page, the withdrawals list and the ticket page, all served by `GET /withdrawals`.
-- **DBA questions (a) to (c)** in Data needs.
+- **DBA questions (a) to (c):** answered by the DBA review; folded into Delta 1.
 - **Accountant (AC-18):** not blocking; no note flow changes.
 
 ## Design alignment (2026-11-07, `build/design-partner-contracts` @ e4e007e4) and PO answers (`build/po-shareholder-contracts` @ f9bd475e)
@@ -486,3 +486,57 @@ QA [Security] reviews Decisions 4, 5 and 7.
 - (4) A closed contract takes and loses notes: Decision 6.
 - (5) AC-25 means the withdrawal page, the withdrawals list and the ticket page: Decision 3.
 - (6) No harvest-position export is added. AC-29 applies when one exists.
+
+## Delta 1 (2026-11-07): design ab6b5e42, DBA review, PO wording
+
+Inputs: the Designer's alignment `build/design-partner-contracts` @ ab6b5e42 (two questions, both accepted); the DBA review of 9ca8111a, approved with adjustments (0 high, 2 medium, 4 low; `inbox/reports/dba-adr0019-9ca8111a.md`); the PO wording rule, spec @ 639f16fc. The API sketch only gains fields; no route or field is removed or renamed.
+
+**D1-1. `partner_contract:update` sees the link on the withdrawal.** The `partner_contract` field (Decision 3) is filled for the owner, `partner_contract:read`, `partner_contract:update` or `withdrawal:update`.
+- Why: a `partner_contract:update` member can already link, unlink and use the linkable read, which shows the current link. Hiding it on the withdrawal would only break the screen's link action.
+- The Decision 8 table follows: `partner_contract:update` also grants the `partner_contract` field on withdrawals.
+- The `GET /withdrawals?partner_contract_id=` filter stays owner or `partner_contract:read` only. `:update` alone does not list a contract's loads.
+
+**D1-2. The attachment keeps its ticket code after an unlink.** Each attachment in `PartnerContract.attachments` gains two **read-time** fields. There is no new column and no migration change:
+- `withdrawal_ticket_scale_code: string | null`. It is resolved from the named withdrawal's `ticket_id` through `TicketDirectory`, whether or not the withdrawal is still linked. A withdrawal row is never deleted outside the company purge, and its `ticket_id` never changes, so the code stays available. It is `null` when `withdrawal_id` is `null`, or when the withdrawal has no ticket (a manual withdrawal).
+- `withdrawal_linked: bool | null`. It is true while that withdrawal is still linked to **this** contract, and `null` when `withdrawal_id` is `null`.
+- Screen texts (the Designer's; the PO owns the wording):
+  - linked: "Carga: ticket {código}";
+  - not linked, with a code: "Carga: ticket {código} (desligada do contrato)";
+  - not linked, without a code: the Designer's fallback, "Carga: retirada desligada do contrato".
+- Visibility: the same as the attachment, owner or `partner_contract:read`. The ticket code is already on the contract's `loads`. A reversal unlinks (Decision 3), so an unlinked withdrawal named here may be a reversed load. The screen does not need to tell the two apart.
+- Cost: one batched `TicketDirectory` call per contract read, which `loads` already makes. The withdrawals named by attachments are added to the same batch.
+- Rejected: storing the code on the attachment. It would duplicate the ticket's data and need a backfill rule.
+
+**D1-3. Wording (PO @ 639f16fc).** User-visible text, API messages included, says **ligar / desligar / ligada** for a load (never "vincular") and **encerrar / encerrado** for a contract (never "fechar" / "fechado"). The decisions and the error table above already use the new texts:
+- `partner_contract_has_loads`: "Este contrato tem cargas ligadas. Encerre o contrato em vez de remover." (AC-7);
+- `partner_contract_closed`: "O contrato está encerrado." (AC-10);
+- `withdrawal_reversed`: "Esta carga foi estornada e não pode ser ligada." (AC-13);
+- `invalid` on an attachment's `withdrawal_id`: "Esta carga não está ligada a este contrato." (AC-15).
+- Codes, routes and fields keep `close`/`closed`/`link`; only the texts change. The status value stays `"closed"`.
+
+**D1-4. One lock order (DBA M1).** Every write that touches both a withdrawal and a partner contract takes **the withdrawal first** (`FOR UPDATE`), **then the contract(s) in ascending id**, each by its version bump (`UPDATE … SET version = version + 1 … RETURNING`).
+- **Link, unlink, replace.** A replace A→B bumps both A and B, in ascending id, whatever the direction. After the locks, the use case **re-reads** the contract(s) and runs the checks (open, not removed, seller, product) on the locked rows.
+- **Reversal (`ApplyMovementUseCase`, step 5).** Today it reads the withdrawal with `by_movement` and no row lock. S1b changes that read to `FOR UPDATE` and reads `partner_contract_id` from the locked row, then bumps that contract. It is the same order as a link, so the two cannot deadlock.
+- **Contract-only writes** (update, close, reopen, remove, attachment writes) lock only the contract. `remove` locks the contract **then** counts its links, so a link that committed first is seen (422), and a link that waits for the lock sees `removed_at` on its re-read (404).
+- **Deadlock fallback.** A `40P01` answers 409 `conflict`, the same retry the screens already handle.
+- **Tests (S1b):** link × close, link × remove, link × reversal, and two replaces A→B and B→A running at once. Each ends in a consistent state or in a 409, never in a hang or a 500.
+
+**D1-5. Number reuse (DBA M2): option (i).** Company contracts behave this way (`contracts.md`, "Contract number"; index `contracts_number_key … WHERE deleted_at IS NULL`). A removed contract keeps its number, and the suggestion counts removed ones, so the **system never suggests it again**. A **typed** number may repeat a removed contract's number. The partial `UNIQUE … WHERE removed_at IS NULL` stays, and the entity table and Decision 2 now say this. Rejected (ii), a total `UNIQUE`: it would make the two aggregates behave differently.
+
+**D1-6. Composite foreign keys (DBA a).** Adopted:
+- `UNIQUE (id, company_id)` on `finance.partner_contracts`, and on `finance.withdrawals` if it is not there yet;
+- `finance.withdrawals (partner_contract_id, company_id)` → `finance.partner_contracts (id, company_id)`;
+- `finance.partner_contract_attachments (partner_contract_id, company_id)` → `finance.partner_contracts (id, company_id)`, and `(withdrawal_id, company_id)` → `finance.withdrawals (id, company_id)`.
+- "Producer = seller" and "linked to this contract" stay checks in the use case. The database guards only the company.
+
+**D1-7. Purge (DBA b): confirmed.** In `company_data_repository.rs`, `partner_contract_attachments` go before `withdrawals`, and `partner_contracts` right after `withdrawals`. Both tables are counted in `CompanyFinanceCounts` and in the second-company test.
+
+**D1-8. Lows, accepted as the DBA wrote them:**
+- **L1.** The version bump on every link and unlink serializes link writes per contract. Accepted: it is a few loads a day per contract, and it is what keeps `delivered` consistent with close and remove.
+- **L2.** Setting an attachment's `withdrawal_id` checks the link without locking the withdrawal. A racing unlink can leave the attachment naming a load that is no longer linked. That is the same end state as a later unlink, which Decision 6 keeps as history. Documented, no lock.
+- **L3. Migration P1** runs in one transaction, with no `CONCURRENTLY` (the new tables are empty, and `finance.withdrawals` gets only nullable columns). The foreign key and the all-or-none `CHECK` on `withdrawals` are added `NOT VALID`, then `VALIDATE`d; on an all-`NULL` column that proof is vacuous. The down migration is guarded: it refuses while any partner contract or link exists. **DevOps/DBA to measure the production `finance.withdrawals` row count** before deploy, to size the `VALIDATE` scan.
+- **L4. Migration P2 (slice 3)** drops and re-adds the attachments' `kind`/`content_type` `CHECK` under a new name, `NOT VALID` then `VALIDATE`. It also adds `CHECK (kind <> 'xml' OR size_bytes <= 1048576)`, so the 1 MB XML ceiling holds in the database too.
+- The indexes stay as proposed. A partial index on `partner_contract_attachments.withdrawal_id` is added only if a query needs it.
+
+**Pending in this delta:** the QA [Security] findings, folded in when the Maestro forwards them.
+
