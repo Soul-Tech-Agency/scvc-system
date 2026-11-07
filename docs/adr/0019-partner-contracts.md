@@ -76,7 +76,7 @@ Facts from the code that shape the design:
 | harvest_id | `Uuid` | a harvest of the product's crop; the same checks as contract `register` |
 | quantity | `i64` | grams, `> 0` |
 | price_per_sack | `i64` | cents, `≥ 0`, fixed (AC-34: no "a fixar") |
-| delivery_starts_on, delivery_ends_on | `NaiveDate` | `ends_on ≥ starts_on` |
+| delivery_from, delivery_until | `NaiveDate` | `delivery_until ≥ delivery_from`; the same names as `Contract` |
 | notes | `Option<String>` | the contract notes' rule; personal field in the audit |
 | closed_at, closed_by | `Option<…>` | open while `None` |
 | removed_at, removed_by | `Option<…>` | soft removal; the number is never reused |
@@ -127,7 +127,9 @@ The spec's rule is one contract per withdrawal. A column states that rule direct
 **Routes** (`finance`):
 
 - `PUT /withdrawals/{id}/partner-contract` takes `{ "partner_contract_id": "…" }` and answers 200 with the withdrawal. It sets or replaces the link.
-- `DELETE /withdrawals/{id}/partner-contract` answers 200 with the withdrawal. It clears the link. It is idempotent: clearing an empty link is 200 and audits nothing.
+- `PUT` takes the withdrawal's `version`; a stale one answers 409 `conflict`.
+- `DELETE /withdrawals/{id}/partner-contract?version=` answers 200 with the withdrawal. It clears the link. It is idempotent: clearing an empty link is 200 and audits nothing.
+- **Unlinking needs an open contract** (PO, @ f9bd475e): a member's unlink from a closed contract answers 422 `partner_contract_closed`. The member reopens, unlinks and closes again. The reversal unlink (below) is `System` and works on a closed contract too.
 - **Who:** the owner, `partner_contract:update`, **or** `withdrawal:update` (AC-10, AC-32).
 - These are separate routes and not a field of `PATCH /withdrawals/{id}`. A member with `partner_contract:update` alone can link, but must not be able to change the fee.
 
@@ -159,9 +161,10 @@ The spec's rule is one contract per withdrawal. A column states that rule direct
 
 **The answer.** A withdrawal (get, list, and the link routes) carries `partner_contract: { id, number, label } | null`.
 
-- It is filled only for the owner, `partner_contract:read`, or `withdrawal:update` (AC-25).
+- It is filled only for the owner, `partner_contract:read`, or `withdrawal:update` (AC-25). The PO fixed where it shows (@ f9bd475e): the withdrawal page, the withdrawals list and the ticket page. The ticket page reads it through `GET /withdrawals?ticket_id=`.
 - For anyone else it is `null`. They cannot tell "not linked" from "not allowed", and they see the withdrawal as today.
 - `withdrawal:update` is added to AC-25's list. That member already sees the same number in the linking read (AC-32), so this discloses nothing new. **PO to confirm the wording of AC-25.**
+- **`partner_contract_linkable: bool | null`** is also on the withdrawal, for the screens' action (design). It is true when the withdrawal's producer is the seller of at least one open, not removed partner contract of the same product, and the withdrawal is not `Reverted`. It comes from one grouped query over `finance` tables for the whole page; the list does **not** call `is_reversed`. So a `Canceled` withdrawal whose movement was reversed before this ADR may show the action, and the dialog then answers `reversed: true`. It is `null` for a caller without a link permission.
 - `GET /withdrawals` takes `partner_contract_id`, for owner or `partner_contract:read` only. For anyone else the filter answers 403.
 - **The assistant never carries it** (AC-34). The MCP's `finance_withdrawal_get` and `finance_withdrawal_list` serializers leave the field out. A test pins it.
 
@@ -192,7 +195,7 @@ The spec's rule is one contract per withdrawal. A column states that rule direct
 
 These figures come from one grouped query: `PartnerContractRepository::delivered(company_id, ids)`.
 
-**The advisory balance (AC-6).** `GET /partner-contracts/seller-balance?seller_id=&product_id=&harvest_id=[&exclude_id=]` answers:
+**The advisory balance (AC-6).** `GET /partner-contracts/seller-balance?seller_id=&product_id=&harvest_id=[&exclude_id=]` answers `{ data: { balance, open_to_deliver, available } | null }`:
 
 - `balance`: `StockDirectory.quantity` with `owner = seller`, product and harvest. It may be negative (ADR 0013).
 - `open_to_deliver`: the `to_deliver` of the seller's other **open** partner contracts of that product and harvest, leaving out `exclude_id` when editing.
@@ -200,16 +203,19 @@ These figures come from one grouped query: `PartnerContractRepository::delivered
 
 The screen compares `available` with the typed quantity and shows the AC-6 text. **Nothing is refused**, and register and update never call this read.
 
-- **Who:** the owner, `partner_contract:create` or `partner_contract:update`. This shows one sócio's balance to a member who may lack `stock_balance:read`. This is accepted: the owner grants `partner_contract:*` on purpose, and the spec asks for the balance. Noted for QA [Security].
+- **Who calls it:** the owner, `partner_contract:create` or `partner_contract:update`.
+- **Who sees the figures (design Q2, PO @ f9bd475e): confirmed, the PO's rule.** `data` is filled only for the owner or a member who **also** has `stock_balance:read`. For anyone else it is `null`, and the form hides the block. This is the harvest position's `owners` pattern. `partner_contract:create` alone reveals no balance. The whole block is `null`, not only `balance`, because `available` and `open_to_deliver` would give the balance away by subtraction.
+  - Superseded: this ADR's first draft, which showed it to every `partner_contract:create` holder.
 
 **The harvest position (AC-20 to AC-29).** `GET /finance/reports/harvest-position` gains one field, `partner_contracts`.
 
 - **Visibility.** The field is `null` unless the caller is the owner or has `partner_contract:read`, in addition to the route's `finance_report:read` (AC-27).
   - When it is `null`, the frontend renders no title and no count.
   - Exports built from this answer inherit the same visibility (AC-29).
-- **Shape:** `{ contracts: [...], products: [...] }`.
-  - `contracts` holds every partner contract **of the harvest**, not removed, open or closed, each with `id`, `number`, `label`, `status`, `seller_id`, `seller_name`, `buyer_id`, `buyer_name`, `product_id`, `product_name`, `quantity`, `delivered`, `to_deliver`, `price_per_sack`. They are ordered by product name, then number.
-  - `products`: per product, `contracted`, `delivered`, `to_deliver`. `to_deliver` sums **open** contracts only, as the company's figure does.
+- **Shape** (the design's, adopted): `partner_contracts: [ { product_id, product_name, contracts: [ { id, number, label, status, seller_id, seller_name, buyer_id, buyer_name, quantity, delivered, to_deliver, price_per_sack } ], totals: { quantity, delivered, to_deliver } } ] | null`.
+  - It holds every partner contract **of the harvest**, not removed, open or closed. Products are ordered by name, contracts by number.
+  - `totals.to_deliver` sums **open** contracts only, as the company's figure does. `totals.quantity` and `totals.delivered` sum all of them.
+  - An empty array means the caller may see the section and there are no partner contracts in the harvest.
   - No result, no R$ total, no money at all apart from each row's price (AC-26).
 - **Isolation.** The company figures come from the existing queries, which never read `finance.partner_contracts`. A test pins it: `partner_contracts_change_no_company_figure`. It runs the position with and without partner contracts and their linked loads. Every company figure is equal, except the stock-driven `owners`, which change because of the withdrawals themselves, as today (AC-21).
 - **Not changed:** the harvest closing (it neither stores nor shows the section), receiving capacity (AC-22), contract totals and coverage (AC-20), "Saldo na cerealista" (AC-19).
@@ -218,7 +224,7 @@ The screen compares `available` with the typed quantity and shows the AC-6 text.
 
 **Decision.** A separate table, `finance.partner_contract_attachments`, with the **same columns, `CHECK`s, limits and rules** as `finance.contract_attachments`. That includes ADR 0016 Decision 14's `original_name` when S1 lands; whichever lands second carries it. It adds one column:
 
-- `withdrawal_id UUID NULL` → `finance.withdrawals`. It names the load the file covers (AC-15, proposal).
+- `withdrawal_id UUID NULL` → `finance.withdrawals`. It names the load the file covers (AC-15, proposal). The design's `load_id` is renamed to `withdrawal_id`.
   - When set, at upload or later, that withdrawal must be linked to **this** contract, else 422 `invalid` on `withdrawal_id`, "Esta carga não está vinculada a este contrato.".
   - A later unlink keeps it, as history. The screen shows the ticket either way.
   - It is set or cleared by `PATCH /partner-contracts/{id}/attachments/{attachment_id}` with `{ withdrawal_id }`.
@@ -230,7 +236,7 @@ The screen compares `available` with the typed quantity and shows the AC-6 text.
 | upload, remove, set `withdrawal_id` | owner or `partner_contract:update` |
 | view, preview | owner or `partner_contract:read` |
 
-- Up to 10 files not removed; a closed contract takes files.
+- Up to 10 files not removed. A closed contract still takes and loses files (PO @ f9bd475e).
 - The same bytes twice answer 200.
 - Same streaming, body limits, timeouts, `ETag` and 304 behaviour, `Content-Disposition` and upload-concurrency counts as `contract-attachments.md`.
 - Keys are `finance/<company_id>/<attachment_id>[.preview]`. That is the same prefix, so the company purge's `delete_prefix` already covers them.
@@ -279,7 +285,7 @@ The screen compares `available` with the typed quantity and shows the AC-6 text.
 
   | Permission | Grants |
   |---|---|
-  | `partner_contract:read` | get, list, attachments view, the harvest position section, the `partner_contract` field on withdrawals |
+  | `partner_contract:read` | get, list, `sellers`, attachments view, the harvest position section, the `partner_contract` field on withdrawals |
   | `partner_contract:create` | register, `next_number`, `seller_balance` |
   | `partner_contract:update` | update, close, reopen, remove, attachments write, link and unlink, the linkable read, `seller_balance` |
   | `withdrawal:update` (existing) | additionally: link and unlink, the linkable read, the `partner_contract` field on withdrawals |
@@ -328,11 +334,12 @@ Only stored data; delivered is not exported.
 POST   /partner-contracts                       201 PartnerContract
 GET    /partner-contracts?status&seller_id&buyer_id&product_id&harvest_id&number&page&per_page
 GET    /partner-contracts/next-number           { data: { number: "001/2026" } }
+GET    /partner-contracts/sellers               { data: [{ partner_id, name|null, is_shareholder }] }
 GET    /partner-contracts/seller-balance?seller_id&product_id&harvest_id[&exclude_id]
-                                                { data: { balance, open_to_deliver, available } }   (grams)
+                                                { data: { balance, open_to_deliver, available } | null }   (grams; null without stock_balance:read)
 GET    /partner-contracts/linkable?withdrawal_id | ticket_id
 GET    /partner-contracts/{id}                  PartnerContract
-PATCH  /partner-contracts/{id}                  { version, buyer_id?, quantity?, price_per_sack?, delivery_starts_on?, delivery_ends_on?, notes?, number? }
+PATCH  /partner-contracts/{id}                  { version, buyer_id?, quantity?, price_per_sack?, delivery_from?, delivery_until?, notes?, number? }
 POST   /partner-contracts/{id}/close            { version }
 POST   /partner-contracts/{id}/reopen           { version }
 DELETE /partner-contracts/{id}?version=         204
@@ -340,14 +347,14 @@ POST   /partner-contracts/{id}/attachments      multipart file [+ withdrawal_id]
 GET    /partner-contracts/{id}/attachments/{aid}[/preview]
 PATCH  /partner-contracts/{id}/attachments/{aid}  { withdrawal_id: uuid | null }
 DELETE /partner-contracts/{id}/attachments/{aid}  204
-PUT    /withdrawals/{id}/partner-contract       { partner_contract_id }   200 Withdrawal
-DELETE /withdrawals/{id}/partner-contract                                 200 Withdrawal
+PUT    /withdrawals/{id}/partner-contract       { partner_contract_id, version }   200 Withdrawal
+DELETE /withdrawals/{id}/partner-contract?version=                         200 Withdrawal
 
 PartnerContract = {
   id, label: "Contrato de sócio", number, status: "open"|"closed",
-  seller: { partner_id, name|null, is_shareholder }, buyer: { partner_id, name|null },
+  seller_id, seller_name|null, seller_is_shareholder, buyer_id, buyer_name|null,
   product_id, product_name, harvest_id, harvest_name,
-  quantity, price_per_sack, delivery_starts_on, delivery_ends_on, notes,
+  quantity, price_per_sack, delivery_from, delivery_until, notes,
   delivered, to_deliver, over_delivered,
   loads: [{ withdrawal_id, withdrawn_on, ticket_id, ticket_scale_code, quantity, harvest_id, harvest_name, harvest_differs, fee_status }],
   attachments: [{ id, kind, content_type, size_bytes, file_name, withdrawal_id, uploaded_by, uploaded_at, removed_by, removed_at }],
@@ -355,7 +362,9 @@ PartnerContract = {
 }
 ```
 
-- `is_shareholder` is whether the seller is still in the settings. The screen uses it for AC-5 ("não é mais sócio").
+- `seller_is_shareholder` is whether the seller is still in the settings. The screen uses it for AC-5 ("não é mais sócio").
+- `GET /partner-contracts/sellers` is the list filter's source for former sócios (AC-5): every seller of a contract not removed. Owner or `partner_contract:read`.
+- Withdrawal additions: `partner_contract: { id, number, label } | null` and `partner_contract_linkable: bool | null` (Decision 3).
 - The list's items have no `loads` or `attachments`. They have `delivered` and `to_deliver` from the grouped query.
 - Quantities are in grams, money in cents.
 
@@ -381,7 +390,7 @@ Migration **P1**, additive, in `finance`:
    - `CHECK`s:
      - `quantity > 0`;
      - `price_per_sack >= 0`;
-     - `delivery_ends_on >= delivery_starts_on`;
+     - `delivery_until >= delivery_from`;
      - `seller_id <> buyer_id`;
      - `closed_at`/`closed_by` set together;
      - `removed_at`/`removed_by` set together.
@@ -448,7 +457,32 @@ QA [Security] reviews Decisions 4, 5 and 7.
 ## Open questions
 
 - **Q-A (user):** see the spec. Built on (a).
-- **AC-25 wording (PO):** this ADR also shows the number to `withdrawal:update` (Decision 3).
-- **"The sócio's statement" in AC-25 (PO):** which screen this is. If it is built from `GET /withdrawals`, it gets the field for free. If it is `inventory`'s producer statement, then showing the number there needs a read from `finance` and is not in slice 1.
+- **AC-25 wording (PO):** this ADR also shows the number to `withdrawal:update` (Decision 3). The "sócio's statement" is settled by the PO (@ f9bd475e): the withdrawal page, the withdrawals list and the ticket page, all served by `GET /withdrawals`.
 - **DBA questions (a) to (c)** in Data needs.
 - **Accountant (AC-18):** not blocking; no note flow changes.
+
+## Design alignment (2026-11-07, `build/design-partner-contracts` @ e4e007e4) and PO answers (`build/po-shareholder-contracts` @ f9bd475e)
+
+**Names the Designer proposed.** Each one is adopted or renamed. The decisions above and the API sketch already use the final names. The Designer aligns in one delta.
+
+| Proposed | Ruling |
+|---|---|
+| `GET /partner-contracts` with its filters (`status`, `seller_id`, `buyer_id`, `harvest_id`, `product_id`, `number`, `page`, `per_page`) | adopted |
+| list facets for former sócios | **renamed:** a separate read, `GET /partner-contracts/sellers` (`partner_id`, `name`, `is_shareholder`) |
+| `next-number`, `seller-balance`, `linkable?withdrawal_id=` | adopted; `linkable` also takes `ticket_id` |
+| link `PUT /withdrawals/{id}/partner-contract` with `{ partner_contract_id, version }`, and `DELETE` | adopted; `DELETE` takes `?version=` |
+| `partner_contract`, `partner_contract_linkable` on the withdrawal | adopted (Decision 3 defines `partner_contract_linkable`) |
+| `seller_id`, `seller_name`, `buyer_id`, `buyer_name`, `seller_is_shareholder`, flat | adopted, replacing this ADR's first nested `seller`/`buyer` |
+| `delivery_from`, `delivery_until` | adopted, the same names as `Contract` |
+| `delivered`, `to_deliver`, `loads[]`, `version`, `number`, `quantity`, `price_per_sack`, `notes` | adopted; `over_delivered` and `label` are added |
+| attachments' `load_id` | **renamed `withdrawal_id`** |
+| attachment path `…/attachments/{file_id}` | adopted; the id is the attachment's id |
+| harvest position `partner_contracts` per product with `contracts[]` and `totals` | adopted, inline on `GET /finance/reports/harvest-position`, not a separate call |
+
+**Design Q2 (the balance for `partner_contract:create` alone): no.** The PO's rule is confirmed in Decision 5: the figures need `stock_balance:read`, or the owner, and are `null` otherwise.
+
+**PO answers folded in:**
+- (3) No unlink on a closed contract: Decision 3.
+- (4) A closed contract takes and loses notes: Decision 6.
+- (5) AC-25 means the withdrawal page, the withdrawals list and the ticket page: Decision 3.
+- (6) No harvest-position export is added. AC-29 applies when one exists.
