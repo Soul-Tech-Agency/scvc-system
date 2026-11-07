@@ -1,6 +1,6 @@
 # ADR 0019: Partner (sócio) sale contracts (`finance::partner_contract`)
 
-**Status:** proposed (2026-11-07, Software Architect), not built · **Spec:** `docs/product/features/shareholder-contracts.md` on `build/po-shareholder-contracts` @ 8330394e (AC-1 to AC-35, backlog #75) · **User decisions:** `docs/delivery/decisions.md`, 2026-11-06 (variant a) and 2026-11-07 (5a to 11a) · **Open user question:** Q-A (a load bigger than the sócio's balance); this ADR is built on the default (a) · **Related:** [ADR 0011](0011-contracts-totals.md) (contracts aggregate), [ADR 0013](0013-negative-producer-balance.md) (negative producer balance), ADR 0016 (document attachments, `build/be-attachments-s1`; Decision 14 and the kernel `MediaType::Xml`), ADR 0018 (invoice import; unchanged by this ADR) · **Topic docs (rules linked, not copied):** `backend/crates/finance/docs/contracts.md`, `contract-attachments.md`, `purchases-sales-withdrawals.md`, `harvest-position.md`, `receiving-capacity.md`, `board-price-and-settings.md`, `integration.md`
+**Status:** proposed (2026-11-07, Software Architect), not built · **Spec:** `docs/product/features/shareholder-contracts.md` on `build/po-shareholder-contracts` @ 8330394e (AC-1 to AC-35, backlog #75) · **User decisions:** `docs/delivery/decisions.md`, 2026-11-06 (variant a) and 2026-11-07 (5a to 11a) · **User answer Q-A (2026-11-07):** (a), a load bigger than the sócio's balance posts negative with the "Saldo negativo" warning (ADR 0013); this ADR is built on it · **Related:** [ADR 0011](0011-contracts-totals.md) (contracts aggregate), [ADR 0013](0013-negative-producer-balance.md) (negative producer balance), ADR 0016 (document attachments, `build/be-attachments-s1`; Decision 14 and the kernel `MediaType::Xml`), ADR 0018 (invoice import; unchanged by this ADR) · **Topic docs (rules linked, not copied):** `backend/crates/finance/docs/contracts.md`, `contract-attachments.md`, `purchases-sales-withdrawals.md`, `harvest-position.md`, `receiving-capacity.md`, `board-price-and-settings.md`, `integration.md`
 
 ## Context
 
@@ -434,7 +434,7 @@ Migration **P1**, additive, in `finance`:
 
 ## Risks
 
-1. **Q-A answered (b).** "Refuse tickets linked to a partner contract" cannot work: the link is made after the ticket posts. It would need a pre-link on the ticket in `weighing` and a contract-aware rule in `inventory`. That re-opens this ADR and ADR 0013 Q-B. Mitigation: the default (a) is built; (b) means a new decision.
+1. **Q-A: closed, the user chose (a)** (2026-11-07). Option (b), refusing tickets linked to a partner contract, could not have worked here: the link is made after the ticket posts. If it is ever asked again, it needs a pre-link on the ticket in `weighing` and a contract-aware rule in `inventory`, which re-opens this ADR and ADR 0013 Q-B.
 2. **A clerk links to the wrong contract.** The seller and product checks limit the choice to the right sócio and product. Unlinking is open to the same people, and every change is audited.
 3. **The producer's name is shown to linkers** (Decision 4). This is accepted and listed for QA [Security]. The sócio's balance is not exposed: it needs `stock_balance:read` (Decision 5).
 4. **An old reversed withdrawal** depends on `StockDirectory::is_reversed` to be refused. If the adapter is wrong, a reversed load could be linked. The adapter has an integration test against a real reversal.
@@ -456,7 +456,7 @@ QA [Security] reviews Decisions 4, 5 and 7.
 
 ## Open questions
 
-- **Q-A (user):** see the spec. Built on (a).
+- **Q-A (user): answered (a)** on 2026-11-07; the PO records it in `shareholder-contracts.md`.
 - **AC-25 wording (PO):** this ADR also shows the number to `withdrawal:update` (Decision 3). The "sócio's statement" is settled by the PO (@ f9bd475e): the withdrawal page, the withdrawals list and the ticket page, all served by `GET /withdrawals`.
 - **DBA questions (a) to (c)** in Data needs.
 - **Accountant (AC-18):** not blocking; no note flow changes.
