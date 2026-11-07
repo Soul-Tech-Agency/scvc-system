@@ -45,7 +45,7 @@ Desktop, step 1 (a CPF that matches nobody):
 |                                                                  |
 | CPF                                                              |
 | [ 123.456.789-09 ]                                               |
-| Nome                                  Celular                    |
+| Nome                                  Celular (opcional)         |
 | [ José da Silva           ]           [ (14) 99999-9999 ]        |
 | O número do WhatsApp dele.                                       |
 |                                                                  |
@@ -58,7 +58,8 @@ Step 1 when the CPF already belongs to a parceiro:
 ```
 | CPF                                                              |
 | [ 123.456.789-09 ]                                               |
-| (i) Já existe um cadastro com este CPF: João da Silva (Produtor).|
+| (i) Já existe um cadastro com este documento: João da Silva      |
+|     (Produtor).                                                  |
 |     Ele será marcado também como Funcionário. Para mudar o nome  |
 |     ou o celular, edite o parceiro.   Ver o cadastro             |
 |   Nome      João da Silva                                        |
@@ -124,18 +125,18 @@ flowchart TD
 |---|---|---|---|---|---|---|
 | CPF | `DocumentInput` (7.6); the label says CPF because it is a person; the field still takes a CNPJ as the API does | CPF `000.000.000-00` | yes | empty; focus per 6.20 | "Informe o CPF." · "CPF inválido. Confira os números." · "CNPJ inválido. Confira os caracteres." · "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14." | `document` of `POST /partners` (no punctuation, uppercase) |
 | Nome | text, `autocomplete="off"`; read-only text when the CPF found a cadastro | none | yes | empty | "Informe o nome." · "O nome deve ter no máximo 200 caracteres." | `name` of `POST /partners` |
-| Celular | `PhoneInput` (7.7); helper "O número do WhatsApp dele."; read-only text when the CPF found a cadastro | `(00) 00000-0000` | yes | empty | "Informe o celular com DDD." · "Confira o telefone. Exemplo: (14) 99999-9999." | `phone` of `POST /partners` (`+55…`) |
+| Celular (opcional) | `PhoneInput` (7.7); helper "O número do WhatsApp dele. Sem ele, não dá para dar acesso por mensagem."; read-only text when the CPF found a cadastro (an empty phone shows "—") | `(00) 00000-0000` | no (user decision 2026-11-04: the phone is optional for every partner kind; `screens/party/partner-optional-phone.md`) | empty | only when something incomplete was typed: "Confira o telefone. Exemplo: (14) 99999-9999." | `phone` of `POST /partners` (`+55…`; omitted when empty) |
 | Tipo | `RadioGroup` of two cards: "Registrado" (description "CLT.") and "Diarista" (description "Paga por dia trabalhado."); under it "O tipo não muda depois de salvo. Se um diarista for registrado, desligue-o e cadastre-o de novo como Registrado." | none | yes | Registrado | none (one is always selected) | `kind` (`registered`, `day_laborer`) |
 | Função | text, max 200 | none | yes | empty; placeholder "Operador de secador" (a diarista: "Colheita") | "Informe a função." · "A função deve ter no máximo 200 caracteres." | `job_title` |
 | Admissão (a diarista: **Início**) | `DateInput` (7.5) | `dd/mm/aaaa` | yes | today | "Informe a data de admissão." (a diarista: "Informe a data de início.") · "Data inválida. Use dd/mm/aaaa." · from the API on a rehire: "A admissão deve ser depois do último desligamento desta pessoa." | `admitted_on` (`yyyy-MM-dd`) |
 | Observações (opcional) | `Textarea`, 3 rows, counter "0/200" | none | no | empty | "Use no máximo 200 caracteres." | `notes` (`null` when empty) |
 
-**The search by CPF (step 1).** When the CPF is complete and valid (on the 11th or 14th character, and on blur), the screen asks `GET /partners?search={cpf}&per_page=5` (needs `partner:read`) and takes the item whose `document` is exactly the CPF. A polite status says "Procurando cadastro com este CPF…" and then the result. While it runs, `Continuar` waits. If the member has no `partner:read`, the search is skipped without a word and the API's `partner_document_in_use` is the net below.
+**The search by CPF (step 1).** When the CPF is complete and valid (on the 11th or 14th character, and on blur), the screen asks `GET /partners?search={cpf}&per_page=5` (needs `partner:read`) and takes the item whose `document` is exactly the CPF. A polite status says "Procurando cadastro com este documento…" and then the result. While it runs, `Continuar` waits. If the member has no `partner:read`, the search is skipped without a word and the API's `partner_document_in_use` is the net below.
 
 | Found | What the step shows | What the save does |
 |---|---|---|
 | nobody | "Nome" and "Celular" as inputs | `POST /partners` with `types: ["employee"]`, then `POST /employees` |
-| a parceiro without the type Funcionário | the `Alert` (`info`, `role="status"`): "Já existe um cadastro com este CPF: {nome} ({tipos}). Ele será marcado também como Funcionário. Para mudar o nome ou o celular, edite o parceiro." with the link "Ver o cadastro"; the name and the celular as read-only `LabeledValue`s | `PATCH /partners/{id}` with `types` plus `employee`, then `POST /employees` |
+| a parceiro without the type Funcionário | the `Alert` (`info`, `role="status"`): "Já existe um cadastro com este documento: {nome} ({tipos}). Ele será marcado também como Funcionário. Para mudar o nome ou o celular, edite o parceiro." with the link "Ver o cadastro"; the name and the celular as read-only `LabeledValue`s | `PATCH /partners/{id}` with `types` plus `employee`, then `POST /employees` |
 | a parceiro that already has the type | `Alert` (`info`): "Este cadastro já é Funcionário: {nome}. Falta só registrar o trabalho." | `POST /employees` only |
 | a removed parceiro | not found (the API does not list it): the CPF is treated as free | `POST /partners`; if the document is still held, 409 `partner_document_in_use` under the CPF |
 
