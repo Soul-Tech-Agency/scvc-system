@@ -535,7 +535,7 @@ This is one definition, agreed with the payroll Architect (`build/arch-payroll`)
 
 | Piece | Module | Kind |
 |---|---|---|
-| `finance.document_idempotency (company_id, user_id, key UUID, request_hash TEXT, document_id UUID, version_id UUID, created_at)`, PK `(company_id, user_id, key)`, rows deleted after 24 h | finance | new table |
+| `finance.document_idempotency (company_id, caller_kind TEXT CHECK IN ('user','integration'), caller_id UUID, key UUID, request_hash TEXT CHECK hex 64, document_id UUID, version_id UUID, created_at)`, PK `(company_id, caller_kind, caller_id, key)` (erratum, ADR 0018 K-H G-7), rows deleted after 24 h | finance | new table |
 | `data_export.export_reminders (export_id, milestone SMALLINT CHECK IN (7,30,60,90), sent_at)`, PK `(export_id, milestone)` | data_export | new table |
 | `data_export.export_downloads (id, export_id, company_id, user_id, downloaded_at, bytes_sent)`, append-only (from Amendment 1, listed again) | data_export | new table |
 | `party.company_purge_requests`: status `CHECK` widened with `awaiting_download`; new nullable `export_ready_at`, `downloaded_by`, `downloaded_at`, and for the operator decision `forced_by_operator_at`, `forced_reason` | party | additive columns and a widened CHECK |
@@ -861,7 +861,7 @@ The same per-settlement block (`documents_count`, `receipt_missing`) is also emb
 ### Idempotency-Key (uploads)
 
 - The header is required on `POST /documents` and `POST /documents/{id}/replace`. It is a UUID made by the browser per attempt and kept for "Tentar enviar de novo". A missing or malformed key answers 400.
-- **Table** `finance.document_idempotency (company_id, user_id, key UUID, request_hash TEXT, document_id UUID, version_id UUID, created_at)`, `PRIMARY KEY (company_id, user_id, key)`.
+- **Table** `finance.document_idempotency (company_id, caller_kind, caller_id, key UUID, request_hash TEXT, document_id UUID, version_id UUID, created_at)`, `PRIMARY KEY (company_id, caller_kind, caller_id, key)`, with `CHECK (caller_kind IN ('user','integration'))` and `CHECK (request_hash ~ '^[0-9a-f]{64}$')`. The caller is a user or an integration key (`CallerKind`), so a key's id and a user's id never share a row. Erratum (2026-11-07): the first text keyed it by `user_id`; changed by ADR 0018 Amendment 4, K-H G-7, as built at 1a43f14a.
   - `request_hash` is the SHA-256 of `type`, links, fields and the file's SHA-256.
   - The row is inserted in the save transaction.
 - **Replay:**
