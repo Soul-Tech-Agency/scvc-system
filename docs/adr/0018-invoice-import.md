@@ -1831,7 +1831,7 @@ When a discarded row is the one that other rows point at as `duplicate_in_batch`
 
 ## Amendment 4 (2026-11-07, proposed): import by an integration key
 
-**Status of this amendment:** proposed by the Software Architect. The DBA approved it with 3 lows and 1 info, folded in as K-F. It waits for the user's answer to K-1 (provisional: (a)) and for QA [Security]'s review. The rest of the ADR stays accepted.
+**Status of this amendment:** **Accepted** (2026-11-07). The user answered **K-1 (a)**: a key cannot confirm an unverified signature or a restore. The user answered **K-2 (a)**: the new permission `invoice_import:create`, which imports and attaches only and never issues (`docs/delivery/decisions.md`, 2026-11-07). K-A to K-I apply, and the later sections rule where they differ. History: proposed by the Software Architect; the DBA approved (K-F, K-H, K-I); QA [Security] approved (K-G).
 
 **Requirement.** User decision 2026-11-07 (`decisions.md`, "invoice import from the member's own computer"): the user runs Claude Code on their own PC. It reads local XML, PDF and zip files and sends them to the import endpoint in batches, authenticated with an integration key that was created on the screen with invoice permission. The MCP connector is not used for this. The key stays on the PC.
 
@@ -1856,7 +1856,7 @@ So only the import batch flow blocks a key. The fix is to make the batch's **cre
 - **Names:** wherever the batch shows its creator's name, a key shows the key's `name` through the existing `audit::ActorDirectory` adapter (`auth::find_integration_keys`). A member never sees a key's batch anyway (A3).
 - **Audit:** actor `Integration`, as today. `fiscal.invoice_import.create` records `source: "integration"`, next to `screen` and `assistant`.
 
-### K-B. What a key may confirm (K-1, user decision pending; recommended (a))
+### K-B. What a key may confirm (K-1: the user chose (a))
 
 Decision 2's rule says nothing beyond the note is created without a member's confirmation. Two per-row confirmations accept a risk instead of only keeping the note: `keep_unverified_signature: true` and `restore: true`.
 
