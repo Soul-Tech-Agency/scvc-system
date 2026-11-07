@@ -1291,6 +1291,41 @@ mod tests {
         assert_eq!(records[1]["params"]["query"]["search"], "[anonymized]");
     }
 
+    async fn audited_search(api: &Running, route: &str) -> Vec<Value> {
+        sqlx::query_scalar(
+            "SELECT payload->'payload'->'params'->'query' FROM outbox.events
+             WHERE event_type = 'RequestHandled' AND payload->'payload'->>'route' = $1
+             ORDER BY created_at, id",
+        )
+        .bind(route)
+        .fetch_all(&api.pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test]
+    async fn the_tasks_people_picker_records_its_search_anonymized(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+
+        let (status, _, people) = api
+            .call(
+                "GET",
+                "/tasks/people?search=Jo%C3%A3o",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{people}");
+        assert_eq!(
+            audited_search(&api, "/tasks/people").await,
+            [json!({ "search": "[anonymized]" })]
+        );
+    }
+
     #[sqlx::test]
     async fn a_sign_up_and_a_partner_registration_end_up_in_the_audit(pool: PgPool) {
         let api = Running::start(pool).await;
