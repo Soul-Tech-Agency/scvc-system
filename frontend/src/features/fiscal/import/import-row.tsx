@@ -1,7 +1,7 @@
 "use client";
 
 import { FileQuestion, ShieldAlert, ShieldCheck, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { Document, Money } from "@/components/shared/formatted-values";
 import { TextLink } from "@/components/shared/text-link";
@@ -235,7 +235,7 @@ export function Decisions({ props }: { props: RowViewProps }) {
         checked={decision?.restore === true}
         disabled={busy}
         label={IMPORT_TEXTS.restoreLabel}
-        accessible={`${IMPORT_TEXTS.restoreLabel} ${name}`}
+        accessible={`${IMPORT_TEXTS.restoreLabel} (${name})`}
         help={IMPORT_TEXTS.restoreHelp}
         onChange={(checked) => handlers.onDecision(row.id, { restore: checked })}
       />,
@@ -248,7 +248,7 @@ export function Decisions({ props }: { props: RowViewProps }) {
         checked={decision?.upgrade === true}
         disabled={busy}
         label={IMPORT_TEXTS.upgradeLabel}
-        accessible={`${IMPORT_TEXTS.upgradeLabel} ${name}`}
+        accessible={`${IMPORT_TEXTS.upgradeLabel} (${name})`}
         help={IMPORT_TEXTS.upgradeHelp}
         onChange={(checked) => handlers.onDecision(row.id, { upgrade: checked })}
       />,
@@ -261,7 +261,7 @@ export function Decisions({ props }: { props: RowViewProps }) {
         checked={decision?.keepSignature === true}
         disabled={busy}
         label={IMPORT_TEXTS.keepSignatureLabel}
-        accessible={`Manter ${name} marcada como Assinatura não verificada`}
+        accessible={`${IMPORT_TEXTS.keepSignatureLabel} (${name})`}
         help={IMPORT_TEXTS.signatureHelp}
         onChange={(checked) => handlers.onDecision(row.id, { keepSignature: checked })}
       />,
@@ -286,7 +286,7 @@ function DecisionBox({
   help: string;
   onChange: (checked: boolean) => void;
 }) {
-  const id = `decision-${accessible.replace(/\W+/g, "-")}`;
+  const id = `decision-${useId()}`;
   return (
     <div className="flex items-start gap-2">
       <Checkbox
@@ -299,7 +299,7 @@ function DecisionBox({
         className="mt-0.5 max-md:size-6"
       />
       <div className="flex min-w-0 flex-col">
-        <label htmlFor={id} className="text-sm wrap-anywhere" aria-hidden="true">
+        <label htmlFor={id} className="text-sm wrap-anywhere">
           {label}
         </label>
         <span id={`${id}-help`} className="text-xs text-muted-foreground">
@@ -311,17 +311,13 @@ function DecisionBox({
 }
 
 export function RowActions({ props }: { props: RowViewProps }) {
-  const { row, phase, decision, handlers, busy, permissions } = props;
+  const { row, phase, decision, handlers, busy } = props;
   if (phase === "result") return null;
   const name = row.original_name;
   const code = row.result_code ?? "";
   const importable = row.status === "analysed" && row.media !== "zip";
-  const canSkip =
-    importable &&
-    !["duplicate_in_batch", "already_imported"].includes(code) &&
-    !(row.status === "analysed" && row.media === "pdf" && code === "pdf_pending" && false);
+  const canSkip = importable && !["duplicate_in_batch", "already_imported"].includes(code);
   const skipped = decision?.skip === true;
-  void permissions;
   return (
     <div className="flex flex-wrap items-center gap-2">
       {importable && code === "pdf_pending" ? (

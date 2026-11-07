@@ -2,7 +2,9 @@ import { draftKey, readDraft, removeDraft, writeDraft } from "@/lib/drafts";
 
 const VERSION = 1;
 
-export type StoredDecision = { sig: string; skip?: boolean; restore?: boolean; upgrade?: boolean; keepSignature?: boolean };
+export type StoredDecision = { skip?: boolean };
+
+const FRESH_MS = 15 * 60 * 1000;
 
 function keyOf(userId: string, companyId: string, batchId: string): string {
   return draftKey(userId, companyId, `importar-${batchId}`);
@@ -24,7 +26,17 @@ export function eraseHandoff(userId: string, companyId: string, batchId: string)
 }
 
 export function peekHandoff(userId: string, companyId: string, batchId: string): Record<string, StoredDecision> | null {
-  const draft = readDraft(keyOf(userId, companyId, batchId), VERSION);
+  const key = keyOf(userId, companyId, batchId);
+  const draft = readDraft(key, VERSION);
   if (!draft || typeof draft.values !== "object" || draft.values === null) return null;
-  return draft.values as Record<string, StoredDecision>;
+  const savedAt = Date.parse(String(draft.savedAt));
+  if (!Number.isFinite(savedAt) || Date.now() - savedAt > FRESH_MS) {
+    removeDraft(key);
+    return null;
+  }
+  const kept: Record<string, StoredDecision> = {};
+  for (const [id, value] of Object.entries(draft.values as Record<string, StoredDecision>)) {
+    if (value?.skip === true) kept[id] = { skip: true };
+  }
+  return kept;
 }

@@ -115,7 +115,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
   const [decisions, setDecisions] = useState<Decisions>(() => {
     const next: Record<string, Decision> = {};
     for (const [id, value] of Object.entries(stored ?? {})) {
-      next[id] = { skip: value.skip, restore: value.restore, upgrade: value.upgrade, keepSignature: value.keepSignature };
+      next[id] = { skip: value.skip };
     }
     return next;
   });
@@ -138,7 +138,10 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
   const finalRows = summary ?? (confirmed ? rows : null);
 
   const onPatched = useCallback(
-    (row: ImportRowData) => replaceRow(queryClient, batchId, row),
+    (row: ImportRowData) => {
+      replaceRow(queryClient, batchId, row);
+      void queryClient.invalidateQueries({ queryKey: importKeys.batch(batchId) });
+    },
     [queryClient, batchId],
   );
   const search = useKeySearch({ batchId, rows, enabled: open === true, onPatched });
@@ -151,6 +154,8 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
         replaceRow(queryClient, batchId, result.row);
         if (result.row.media === "pdf") remember(result.row.id, file);
       },
+      onSessionEnded: () => void queryClient.invalidateQueries({ queryKey: importKeys.batch(batchId) }),
+      onBatchClosed: () => void queryClient.invalidateQueries({ queryKey: importKeys.batch(batchId) }),
     });
     return () => queue.setEvents({});
   }, [queue, queryClient, batchId, remember, announce]);
@@ -160,6 +165,14 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
     eraseHandoff(active.userId, active.company.id, batchId);
     announce("Parceiro cadastrado.");
   }, [active, batchId, returned, announce]);
+
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (wasRunning.current && !snapshot.running) {
+      void queryClient.invalidateQueries({ queryKey: importKeys.batch(batchId) });
+    }
+    wasRunning.current = snapshot.running;
+  }, [snapshot.running, queryClient, batchId]);
 
   useEffect(() => {
     if (!snapshot.running) return;
@@ -280,8 +293,8 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
 
   const handleRegisterPartner = (row: ImportRowData) => {
     if (active?.userId) {
-      const stored: Record<string, Decision & { sig: string }> = {};
-      for (const [id, value] of Object.entries(decisions)) stored[id] = { sig: id, ...value };
+      const stored: Record<string, { skip?: boolean }> = {};
+      for (const [id, value] of Object.entries(decisions)) if (value.skip) stored[id] = { skip: true };
       saveHandoff(active.userId, active.company.id, batchId, stored);
     }
     const back = encodeURIComponent(`/fiscal/importar/${batchId}`);
@@ -430,7 +443,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
         ? "found"
         : "none"
     : "none";
-  const disabledImport = busy || snapshot.running || reading || count === 0 || expired;
+  const disabledImport = busy || snapshot.running || batchQuery.isFetching || reading || count === 0 || expired;
   const disabledHint = snapshot.running || reading ? IMPORT_TEXTS.waitReading : count === 0 && !reading ? IMPORT_TEXTS.nothingReady : null;
   const anyDecision = Object.values(decisions).some((value) => value.skip || value.restore || value.upgrade || value.keepSignature);
   const filterOptions = ROW_FILTERS.map((value) => ({ value, label: FILTER_LABELS[value], count: counts[value] }));

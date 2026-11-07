@@ -149,3 +149,49 @@ describe("upload queue", () => {
     expect(queue.getSnapshot().leftOut).toEqual(["x.xml"]);
   });
 });
+
+describe("upload errors", () => {
+  const failWith = async (error: unknown) => {
+    const queue = createUploadQueue("b1", (async () => {
+      throw error;
+    }) as unknown as Send);
+    const events = { onSessionEnded: vi.fn(), onBatchClosed: vi.fn() };
+    queue.setEvents(events);
+    queue.add([file("a.xml")]);
+    await vi.waitFor(() => expect(queue.getSnapshot().running).toBe(false));
+    return { item: queue.getSnapshot().items[0], snapshot: queue.getSnapshot(), events };
+  };
+
+  it("401 ends the session: no retry, the shell is told, the queue stops", async () => {
+    const { item, snapshot, events } = await failWith(new ApiError({ status: 401, code: "unauthenticated", message: "Sua sessão terminou.", field: null }));
+    expect(item?.retryable).toBe(false);
+    expect(item?.message).toBe("Sua sessão terminou.");
+    expect(snapshot.blocked).toBe("Sua sessão terminou.");
+    expect(events.onSessionEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it("403 is refused with the server's message and cannot be retried", async () => {
+    const { item, events } = await failWith(new ApiError({ status: 403, code: "forbidden", message: "Você não tem permissão.", field: null }));
+    expect(item).toMatchObject({ status: "refused", retryable: false, message: "Você não tem permissão." });
+    expect(events.onSessionEnded).not.toHaveBeenCalled();
+  });
+
+  it("409 closed or in progress stops the queue and tells the page to read the batch again", async () => {
+    const { item, snapshot, events } = await failWith(new ApiError({ status: 409, code: "invoice_import_closed", message: "Este lote já foi fechado.", field: null }));
+    expect(item).toMatchObject({ status: "refused", retryable: false });
+    expect(snapshot.blocked).toBe("Este lote já foi fechado.");
+    expect(events.onBatchClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it("other 409 (key reused) is terminal", async () => {
+    const { item } = await failWith(new ApiError({ status: 409, code: "idempotency_key_reused", message: "Esta chave já foi usada.", field: null }));
+    expect(item).toMatchObject({ status: "refused", retryable: false, message: "Esta chave já foi usada." });
+  });
+
+  it("network and 5xx can be retried", async () => {
+    for (const status of [0, 502]) {
+      const { item } = await failWith(new ApiError({ status, code: status === 0 ? "network_error" : "internal", message: "x", field: null }));
+      expect(item).toMatchObject({ status: "failed", retryable: true, message: QUEUE_TEXTS.failed });
+    }
+  });
+});

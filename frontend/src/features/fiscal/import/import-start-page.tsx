@@ -16,7 +16,8 @@ import { notify } from "@/lib/notify";
 
 import { ImportDropZone } from "./import-drop-zone";
 import { useCreateBatch, useDiscardBatch, useOpenBatches } from "./import-queries";
-import { IMPORT_TEXTS } from "./import-texts";
+import { IMPORT_TEXTS, discardBatchText } from "./import-texts";
+import { SimpleConfirm } from "./simple-confirm";
 import { MAX_BATCH_FILES, queueFor, splitByCapacity } from "./upload-queue";
 
 const TRAIL = [{ label: "Notas", href: "/fiscal/notas" }] as const;
@@ -29,6 +30,7 @@ export function ImportStartPage() {
   const discard = useDiscardBatch();
   const [limit, setLimit] = useState<string | null>(null);
   const [inProgress, setInProgress] = useState(false);
+  const [discardTarget, setDiscardTarget] = useState<{ id: string; total: number } | null>(null);
   const heading = useRef<HTMLDivElement>(null);
 
   if (!canCreate) return <ForbiddenState />;
@@ -54,8 +56,12 @@ export function ImportStartPage() {
 
   const handleDiscard = (id: string) => {
     discard.mutate(id, {
-      onSuccess: () => notify.success("Lote descartado."),
+      onSuccess: () => {
+        setDiscardTarget(null);
+        notify.success("Lote descartado.");
+      },
       onError: (error) => {
+        setDiscardTarget(null);
         if (isApiError(error) && error.code === "invoice_import_in_progress") {
           setInProgress(true);
           void open.refetch();
@@ -114,7 +120,7 @@ export function ImportStartPage() {
                       className="text-destructive max-md:h-11"
                       disabled={discard.isPending || batch.status === "confirming"}
                       aria-label={`Descartar o lote criado em ${formatDateTime(batch.created_at)}`}
-                      onClick={() => handleDiscard(batch.id)}
+                      onClick={() => setDiscardTarget({ id: batch.id, total: batch.counts.total })}
                     >
                       Descartar
                     </Button>
@@ -125,6 +131,17 @@ export function ImportStartPage() {
           </section>
         ) : null}
       </div>
+      <SimpleConfirm
+        open={discardTarget !== null}
+        title="Descartar este lote?"
+        description={discardTarget ? discardBatchText(discardTarget.total) : ""}
+        confirmLabel="Descartar lote"
+        pendingLabel="Descartando…"
+        destructive
+        pending={discard.isPending}
+        onConfirm={() => discardTarget && handleDiscard(discardTarget.id)}
+        onCancel={() => setDiscardTarget(null)}
+      />
     </div>
   );
 }

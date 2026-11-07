@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import type { ImportBatch, ImportBatchSummary, ImportPdfFields, ImportRowData } from "./api-types";
+import type { ImportBatch, ImportPdfFields, ImportRowData } from "./api-types";
 import {
   confirmBatch,
   createBatch,
@@ -101,8 +101,4 @@ export function useConfirmBatch(id: string) {
     mutationFn: ({ sha, items }: { sha: string; items: ImportConfirmItem[] }) => confirmBatch(id, sha, items),
     onSettled: () => queryClient.invalidateQueries({ queryKey: importKeys.batch(id) }),
   });
-}
-
-export function batchLabel(batch: ImportBatchSummary): number {
-  return batch.counts.total;
 }

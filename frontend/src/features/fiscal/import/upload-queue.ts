@@ -1,7 +1,6 @@
 import { isApiError } from "@/lib/api/api-error";
 import { fileExtension } from "@/lib/files";
 
-import type { ImportRowData } from "./api-types";
 import { uploadFile, type UploadResult } from "./import-api";
 
 export const MAX_BATCH_FILES = 100;
@@ -44,6 +43,8 @@ export type UploadedEvent = { file: File; result: UploadResult };
 
 export type QueueEvents = {
   onUploaded?: (event: UploadedEvent) => void;
+  onSessionEnded?: () => void;
+  onBatchClosed?: () => void;
 };
 
 export type Overflow = { kept: File[]; left: File[] };
@@ -142,7 +143,15 @@ export function createUploadQueue(batchId: string, send: Sender = uploadFile): U
       } else if (isApiError(error) && error.status === 422 && error.code === "invoice_import_limit") {
         blocked = error.message;
         patch(item.localId, { status: "failed", message: error.message, retryable: true });
-      } else if (isApiError(error) && error.status === 422) {
+      } else if (isApiError(error) && error.status === 401) {
+        blocked = error.message;
+        patch(item.localId, { status: "failed", message: error.message, retryable: false });
+        events.onSessionEnded?.();
+      } else if (isApiError(error) && (error.code === "invoice_import_closed" || error.code === "invoice_import_in_progress")) {
+        blocked = error.message;
+        patch(item.localId, { status: "refused", message: error.message, retryable: false });
+        events.onBatchClosed?.();
+      } else if (isApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) {
         patch(item.localId, { status: "refused", message: error.message, retryable: false });
       } else {
         patch(item.localId, { status: "failed", message: QUEUE_TEXTS.failed, retryable: true });
@@ -211,13 +220,4 @@ export function queueFor(batchId: string): UploadQueue {
     registry.set(batchId, queue);
   }
   return queue;
-}
-
-export function forgetQueue(batchId: string): void {
-  registry.get(batchId)?.abort();
-  registry.delete(batchId);
-}
-
-export function rowFromUpload(event: UploadedEvent): ImportRowData {
-  return event.result.row;
 }

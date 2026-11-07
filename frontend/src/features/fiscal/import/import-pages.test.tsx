@@ -54,6 +54,27 @@ describe("ImportStartPage", () => {
     expect(screen.getByRole("button", { name: /Descartar o lote/ })).toBeInTheDocument();
   });
 
+  it("asks before discarding an open batch and discards only after confirming", async () => {
+    let deleted = 0;
+    server.use(
+      http.get(base, () => page([aBatch({ files: [] })])),
+      http.delete(`${base}/${BATCH_ID}`, () => {
+        deleted += 1;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderPage(<ImportStartPage />);
+    await userEvent.click(await screen.findByRole("button", { name: /Descartar o lote/ }));
+    expect(await screen.findByRole("heading", { name: "Descartar este lote?" })).toBeInTheDocument();
+    expect(deleted).toBe(0);
+    await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    expect(screen.queryByRole("heading", { name: "Descartar este lote?" })).not.toBeInTheDocument();
+    expect(deleted).toBe(0);
+    await userEvent.click(screen.getByRole("button", { name: /Descartar o lote/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Descartar lote" }));
+    await waitFor(() => expect(deleted).toBe(1));
+  });
+
   it("explains the own-batch limit", async () => {
     server.use(
       http.get(base, () => page([aBatch({ files: [] })])),
@@ -129,5 +150,39 @@ describe("ImportBatchPage", () => {
     renderPage(<ImportBatchPage batchId={BATCH_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Importar 1 nota" }));
     expect(await screen.findByText("O lote mudou desde a última leitura. Confira as linhas e importe de novo.")).toBeInTheDocument();
+  });
+
+  it("reads the batch again after an upload so the first confirmation carries the new analysis", async () => {
+    let uploaded = false;
+    const cors = {
+      "Access-Control-Allow-Origin": window.location.origin,
+      "Access-Control-Allow-Credentials": "true",
+      "Access-Control-Allow-Headers": "*",
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+    };
+    let body: { analysis_sha256?: string } = {};
+    const second = aRow({ id: "f-2", original_name: "nf-2.xml" });
+    server.use(
+      http.get(`${base}/${BATCH_ID}`, () =>
+        page(uploaded ? aBatch({ files: [aRow(), second], analysis_sha256: "b".repeat(64) }) : aBatch()),
+      ),
+      http.options(`${base}/${BATCH_ID}/files`, () => new HttpResponse(null, { status: 204, headers: cors })),
+      http.post(`${base}/${BATCH_ID}/files`, () => {
+        uploaded = true;
+        return HttpResponse.json({ data: second }, { status: 201, headers: cors });
+      }),
+      http.post(`${base}/${BATCH_ID}/confirm`, async ({ request }) => {
+        body = (await request.json()) as { analysis_sha256?: string };
+        return HttpResponse.json({ data: { summary: [aRow({ status: "imported", result_code: "imported", invoice_id: "inv-1" })] } });
+      }),
+    );
+    renderPage(<ImportBatchPage batchId={BATCH_ID} />);
+    await screen.findByRole("button", { name: "Importar 1 nota" });
+    const field = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!field) throw new Error("file input not found");
+    await userEvent.upload(field, new File(["<nfe/>"], "nf-2.xml", { type: "text/xml" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Importar 2 notas" }));
+    await screen.findByRole("heading", { name: /Importação concluída/ });
+    expect(body.analysis_sha256).toBe("b".repeat(64));
   });
 });
