@@ -1995,3 +1995,14 @@ This section rules over G-7's table shape.
 - **H-1** is unconditional (above).
 - **Audit field name:** a note's audit records carry `batch_source` (G-6, I2), as built.
 
+
+## Erratum 4 (2026-11-07): `fiscal_invoice_import_confirm` stays `closed` until S5 (changes Decision 11 and A1)
+
+**Question.** The fiscal backend dev raised it at S2 (`build/be-invoice-import` @ 584b349f). Decision 11 classes `fiscal_invoice_import_confirm` as `write_s`, but its enricher is built in S5 (`mcp`). `backend/assistant-operations.txt` (header rule: "A sensitive write whose enricher does not exist yet stays closed, with its label and delete kind, until its slice makes it write_s") and `backend/mcp/src/tests/generic.rs` (every `write_s` has an enricher or is listed as pending) refuse a `write_s` line without one.
+
+**Ruling: approved.** It follows the existing rule and fails closed.
+- **S2** writes `fiscal_invoice_import_confirm  closed  -  Importar notas do lote`: class `closed`, label kept, so S5 changes only the class.
+- **S5** makes it `write_s` in the same change that adds its enricher. The generic test then guards the pair. Adding it to the test's `PENDING` list instead is not used: the operation would be `write_s` with no preview.
+- **Discards.** `fiscal_invoice_import_discard` and `fiscal_invoice_import_file_discard` (A1) are `closed` with delete kind `soft`: the route sets `status = 'discarded'` and keeps the row (the 7-day deletion of Amendment 2, M8 is separate).
+- The other S2 lines match Decision 11 and A8 as written: `register` write; `get` and `list` read; `file_upload`, `file_content`, `file_update`, `summary` and `partner_draft` closed. `finance_title_from_fiscal_note` and `finance_fiscal_note_title_draft` belong to finance's slice and are unchanged.
+- **Effect until S5.** The assistant can create a batch and read it; it cannot confirm. The member confirms on the page (A2). No contract change for the frontend.
