@@ -2502,10 +2502,51 @@ async fn a_verified_upgrade_needs_the_replace_permission(pool: PgPool) {
         )
         .await;
 
+    // L-1: without the link right `upgrade_existing` is ignored; with no proof of the same
+    // content the answer is the one a plain attach gets.
+    assert_note_already_attached(refused);
+    assert_eq!(docs.audits("finance.document.replace").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_upgrade_request_without_the_link_right_links_on_the_proof(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let first = docs.title().await;
+    let second = docs.title().await;
+    docs.nfe.set(Check::Unchained, "digest");
+    let held = docs
+        .attach(
+            CreateForm {
+                confirm_unverified_signature: true,
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(first.id())])
+            },
+            xml("unchained"),
+        )
+        .await;
+    docs.nfe.set(Check::Verified, "digest");
+
+    let (linked, created, linked_existing) = saved(
+        docs.create(
+            &attach_only(&docs),
+            CreateForm {
+                upgrade_existing: true,
+                ..form(DocType::NotaFiscal, &[LinkTarget::Title(second.id())])
+            },
+            xml("verified"),
+        )
+        .await
+        .unwrap(),
+    );
+
+    assert!(!created);
     assert!(
-        matches!(refused, Err(UseCaseError::Forbidden(_))),
-        "{:?}",
-        refused.is_ok()
+        linked_existing,
+        "the same content links on the attach right"
+    );
+    assert_eq!(linked.view.document.id(), held.view.document.id());
+    assert_eq!(
+        linked.view.current.number, 1,
+        "no upgrade without the link right"
     );
     assert_eq!(docs.audits("finance.document.replace").await, 0);
 }

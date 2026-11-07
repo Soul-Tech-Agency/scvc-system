@@ -322,21 +322,20 @@ impl CreateDocumentUseCase {
             }
             let existing_verified = signature.is_some_and(|signature| signature.is_verified());
             // Upgrade only to a verified XML whose content digest the verifier recomputed.
-            // The offer goes only to who can accept it (a replace needs the link right too).
+            // The offer and the upgrade (a replace, S-2 / Decision 8) need the link right;
+            // without it `upgrade_existing` is ignored and the proof decides below (L-1).
             if !existing_verified
                 && new_verified
                 && new_digest.is_some()
                 && !form.link_existing
-                && (may_link || form.upgrade_existing)
+                && may_link
             {
-                let name = self.holder_name(actor, document_id).await?;
                 if !form.upgrade_existing {
+                    let name = self.holder_name(actor, document_id).await?;
                     return Ok(Err(CreateOutcome::VerifiedXmlAvailable {
                         existing: (document_id, name),
                     }));
                 }
-                // S-2: the upgrade is a replace, under the replace permission (Decision 8).
-                require_manage(actor)?;
                 let view = seen_view(&self.documents, actor, document_id).await?;
                 return Ok(Ok(KeyPath::Upgrade(Box::new(view))));
             }
