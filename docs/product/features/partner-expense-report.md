@@ -1,6 +1,6 @@
 # Expense report for the partners (sócios), per company
 
-**Status:** discovery done, ACs written; **every slice waits on the user's answers to Q-1 to Q-8** (the user is away; the Maestro relays). Design may start on the recommendations; build may not. · **Backlog:** #76 (confirmed by the Maestro, 2026-11-07) · **Modules:** `finance` (a read over titles, settlements and transactions), frontend; reads payroll totals under ADR 0017 · **Company kinds:** farm and grain merchant, one report per company · **Rules linked, not copied:** [titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [categories and the report](../../../backend/crates/finance/docs/categories-and-report.md), [accounts and transactions](../../../backend/crates/finance/docs/accounts-and-transactions.md), [withholdings](../../../backend/crates/finance/docs/withholdings.md), [company kinds](../../../backend/crates/finance/docs/company-kinds.md), ADR 0017 payroll (`build/arch-payroll`), ADR 0016 attachments (`build/arch-attachments`), [mcp-assistant](mcp-assistant.md)
+**Status:** discovery done, ACs written; **every slice waits on the user's answers to Q-1 to Q-9** (the user is away; the Maestro relays). Design may start on the recommendations; build may not. · **Backlog:** #76 (confirmed by the Maestro, 2026-11-07) · **Modules:** `finance` (a read over titles, settlements and transactions), frontend; reads payroll totals under ADR 0017 · **Company kinds:** farm and grain merchant, one report per company · **Rules linked, not copied:** [titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [categories and the report](../../../backend/crates/finance/docs/categories-and-report.md), [accounts and transactions](../../../backend/crates/finance/docs/accounts-and-transactions.md), [withholdings](../../../backend/crates/finance/docs/withholdings.md), [company kinds](../../../backend/crates/finance/docs/company-kinds.md), ADR 0017 payroll (`build/arch-payroll`), ADR 0016 attachments (`build/arch-attachments`), [mcp-assistant](mcp-assistant.md)
 
 Labels: **[confirmed]** the user said it · **[proposal]** my recommendation, stands only after the user's answer · **[assumption]** unchecked · **[blocker]** stops a slice.
 
@@ -44,7 +44,7 @@ Labels: **[confirmed]** the user said it · **[proposal]** my recommendation, st
 
 | Slice | Content | ACs | Owner(s) | Blocked by |
 |---|---|---|---|---|
-| 1 | The report on screen: summary, categories, comparison, the apart lines, personnel line, suppliers; permissions; isolation; the assistant | AC-1 to AC-19 | Software Architect (the read's shape; Offset settlements) → backend; Product Designer → frontend | Q-1 to Q-5, Q-7, Q-8 |
+| 1 | The report on screen: summary, categories, comparison, the apart lines, personnel line, suppliers; permissions; isolation; the assistant | AC-1 to AC-19 | Software Architect (the read's shape; Offset settlements) → backend; Product Designer → frontend | Q-1 to Q-5, Q-7 to Q-9 |
 | 2 | Print layout for the meeting (one-page summary + detail), saved as PDF from the browser | AC-20 to AC-23 | Product Designer → frontend | slice 1; Q-6 |
 | 3 | Document indicators: what was paid "Sem comprovante" / "Sem nota fiscal" in the period | AC-24, AC-25 | backend, frontend | ADR 0016 built; slice 1 |
 | 4 | XLSX export (only if Q-6 says so) | to write | — | Q-6 |
@@ -70,7 +70,7 @@ Wording on screen is pt-BR. Amounts in R$ with two decimals; percentages with on
 - **AC-11. Suppliers (Q-4, recommendation).** The report lists the **top 10 payees** by amount on the headline basis, each with amount and share; the rest as "Outros". Manual payables with no payee (#73) show as "Sem favorecido"; manual transactions show by the name typed, when there is one, otherwise in "Sem favorecido". Payroll payees are never listed (they are inside "Pessoal").
 - **AC-12. Suppliers for whom.** The supplier list shows only to a member who also may read payables (`title:read`) or the owner [proposal, Q-7]; the category totals do not need it.
 - **AC-13. Period (Q-5).** The member chooses month, quarter, year (calendar) or a date range; dates are inclusive. The default is the last closed month. The chosen period stays in the address, so a link reopens the same report.
-- **AC-14. Comparisons (Q-5).** The previous period has the same length and ends the day before the period starts (for a month, the previous month); the year-before period is the same dates one year earlier. A 29 February with no match a year before uses 28 February.
+- **AC-14. Comparisons (Q-5).** The previous period has the same length and ends the day before the period starts (for a month, the previous month); the year-before period is the same dates one year earlier. A 29 February with no match a year before uses 28 February. **A period not yet ended (Q-9, recommendation (a)):** when the period includes today, each comparison period is cut to the same number of days (1 to 7 November against 1 to 7 October and 1 to 7 November of the year before), and the summary says "Comparado até o mesmo dia: {data}". A period that has ended compares with whole periods.
 - **AC-15. The numbers agree.** For the same company, period and basis, each category's amount equals "Resumo por categoria" (`due` or `done`), except the lines that AC-7 and AC-8 move. Sum of categories + "Pessoal" = the total; QA checks this on fixtures.
 - **AC-16. Drill down.** Each category and supplier line links to the titles or transactions behind it (the existing lists, filtered by period and category or payee), for whoever may read them.
 - **AC-17. Empty.** A period with no expense shows "Nenhum gasto neste período." and still shows the comparisons.
@@ -80,7 +80,7 @@ Wording on screen is pt-BR. Amounts in R$ with two decimals; percentages with on
 ### Slice 2: presenting (Q-6, recommendation: browser print)
 
 - **AC-20.** An "Imprimir / salvar PDF" action opens the print layout: page 1 is the summary (company name, period, comparisons, total, top 5, chart, the apart lines, "Pessoal" as AC-9 says), then the categories and the suppliers.
-- **AC-21.** Page 1 fits one A4 page in portrait. Every page carries the company name, the period, the basis ("Valores pagos" or "Valores com vencimento no período") and "Gerado em {data e hora}" with the member's name.
+- **AC-21.** Page 1 fits one A4 page in portrait. Every page carries the company name, the period, the basis ("Valores pagos" or "Valores com vencimento no período") and "Gerado em {data e hora} por {nome do membro}". **The member's name stays [proposal] (PO, 2026-11-07, design fd4ba464 point 6):** it is the name of whoever printed it, shown to the sócios they present to, and it tells which access (AC-9, AC-12) shaped the numbers when a printed copy circulates. The user may ask to remove it; it is not a question for now.
 - **AC-22.** The print shows only what the member sees on screen (AC-9, AC-12 apply). Menus, filters and buttons are not printed. The chart prints legibly in black and white.
 - **AC-23.** No file is generated or kept by the system; the browser saves the PDF.
 
@@ -137,6 +137,12 @@ Income, result or DRE; consolidation of companies; cost centers outside payroll;
 > **Q-8. Cada companhia tem seu relatório. Você quer também um total do grupo (Fazenda + Cerealista)?**
 > - **(a) Não, cada companhia separada.** **Recomendo esta**: foi o que você decidiu na comparação da folha.
 > - (b) Sim, um total do grupo para quem é membro das duas.
+
+> **Q-9. Se o período escolhido ainda não terminou (por exemplo, novembro no dia 7), com o que ele é comparado?**
+> - **(a) Com os mesmos dias do período anterior:** 1 a 7 de novembro contra 1 a 7 de outubro (e 1 a 7 de novembro do ano passado), com o aviso "Comparado até o mesmo dia". **Recomendo esta**: comparar uma semana com um mês inteiro mostra sempre uma queda que não existe.
+> - (b) Com o período anterior inteiro (1 a 7 de novembro contra outubro todo), com um aviso de que o período está em andamento.
+>
+> Isso só aparece quando se escolhe um período que inclui hoje; o relatório abre no último mês fechado (Q-5).
 
 ## Hand-offs (for the Maestro, after the answers)
 
