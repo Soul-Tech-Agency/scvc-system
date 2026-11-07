@@ -724,6 +724,7 @@ mod tests {
             BTreeSet::from(
                 [
                     "auth_assistant_connection_remove",
+                    "fiscal_invoice_import_register",
                     "party_company_link_register",
                     "party_user_update",
                     "tasks_attachment_remove",

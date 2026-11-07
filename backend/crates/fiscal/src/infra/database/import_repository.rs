@@ -731,7 +731,7 @@ impl ImportRepository for PgImportRepository {
     async fn expanding(&self, limit: i64) -> Result<Vec<ImportRow>, RepositoryError> {
         sqlx::query_as::<_, FileRow>(concat!(
             select_row!(),
-            " WHERE status = 'expanding' ORDER BY created_at, id LIMIT $1"
+            " WHERE status = 'expanding' ORDER BY expand_attempts, created_at, id LIMIT $1"
         ))
         .bind(limit)
         .fetch_all(&self.pool)
@@ -739,6 +739,20 @@ impl ImportRepository for PgImportRepository {
         .into_iter()
         .map(FileRow::into_row)
         .collect()
+    }
+
+    async fn expand_failed(&self, company_id: Uuid, file_id: Uuid) -> Result<i16, RepositoryError> {
+        let attempts: Option<i16> = sqlx::query_scalar(
+            "UPDATE fiscal.invoice_import_files
+                SET expand_attempts = LEAST(expand_attempts + 1, 100)
+              WHERE company_id = $1 AND id = $2 AND status = 'expanding'
+              RETURNING expand_attempts",
+        )
+        .bind(company_id)
+        .bind(file_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(attempts.unwrap_or(0))
     }
 
     async fn idempotency(
@@ -769,12 +783,18 @@ impl ImportRepository for PgImportRepository {
             .collect())
     }
 
-    async fn key_batches(&self, limit: i64) -> Result<Vec<ImportBatch>, RepositoryError> {
+    async fn key_batches(
+        &self,
+        after: Option<Uuid>,
+        limit: i64,
+    ) -> Result<Vec<ImportBatch>, RepositoryError> {
         sqlx::query_as::<_, BatchRow>(concat!(
             select_batch!(),
             " WHERE b.created_by_kind = 'integration' AND b.status IN ('open', 'confirming')
-             ORDER BY b.created_at, b.id LIMIT $1"
+               AND ($1::uuid IS NULL OR b.id > $1)
+             ORDER BY b.id LIMIT $2"
         ))
+        .bind(after)
         .bind(limit)
         .fetch_all(&self.pool)
         .await?

@@ -98,6 +98,7 @@ CREATE TABLE fiscal.invoice_import_files (
   paired_with       UUID NULL,
   invoice_id        UUID NULL,
   object_deleted_at TIMESTAMPTZ NULL,
+  expand_attempts   SMALLINT NOT NULL DEFAULT 0 CHECK (expand_attempts BETWEEN 0 AND 100),
   created_at        TIMESTAMPTZ NOT NULL,
   CONSTRAINT invoice_import_files_id_import_key UNIQUE (id, import_id),
   CONSTRAINT invoice_import_files_import_fk FOREIGN KEY (import_id, company_id)
@@ -140,7 +141,7 @@ CREATE INDEX invoice_import_files_key_idx ON fiscal.invoice_import_files (import
 CREATE INDEX invoice_import_files_parent_idx
   ON fiscal.invoice_import_files (parent_file_id) WHERE parent_file_id IS NOT NULL;
 CREATE INDEX invoice_import_files_expanding_idx
-  ON fiscal.invoice_import_files (created_at) WHERE status = 'expanding';
+  ON fiscal.invoice_import_files (expand_attempts, created_at, id) WHERE status = 'expanding';
 
 CREATE TABLE fiscal.received_invoice_details (
   invoice_id        UUID PRIMARY KEY,

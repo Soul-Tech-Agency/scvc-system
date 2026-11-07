@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -114,13 +113,28 @@ async fn refuse_zip(
     Ok(())
 }
 
+/// Zips tried per run: when one fails, the next one (of any company) is tried.
+const ZIP_CANDIDATES: i64 = 3;
+/// After this many failed expansions the zip is refused (`zip_invalid`).
+pub const MAX_EXPAND_ATTEMPTS: i16 = 5;
+
+/// Expands at most one zip per run. A failing zip never blocks the others: what it
+/// stored is released, its attempt is counted (it then waits behind the zips with
+/// fewer attempts), and the next candidate is tried.
 pub async fn expand_zips(deps: &ImportDeps) -> Result<usize, UseCaseError> {
-    let mut done = 0;
-    for zip in deps.imports.expanding(1).await? {
-        expand_one(deps, zip, &mut || false).await?;
-        done += 1;
+    for zip in deps.imports.expanding(ZIP_CANDIDATES).await? {
+        let (company_id, file_id) = (zip.company_id, zip.id);
+        if expand_one(deps, zip, &mut || false).await.is_ok() {
+            return Ok(1);
+        }
+        tracing::warn!(
+            company_id = %company_id,
+            import_file_id = %file_id,
+            code = "fiscal_zip_expand_failed",
+            "zip expansion failed; retried later"
+        );
     }
-    Ok(done)
+    Ok(0)
 }
 
 pub async fn expand_one(
@@ -128,6 +142,54 @@ pub async fn expand_one(
     zip: ImportRow,
     slow: &mut (dyn FnMut() -> bool + Send),
 ) -> Result<(), UseCaseError> {
+    let mut written = Vec::new();
+    let expanded = expand_staged(deps, &zip, slow, &mut written).await;
+    if expanded.is_err() {
+        expansion_failed(deps, &zip, written).await;
+    }
+    expanded
+}
+
+async fn expansion_failed(deps: &ImportDeps, zip: &ImportRow, written: Vec<String>) {
+    if !written.is_empty() {
+        let tombstones = written.clone();
+        let recorded = deps
+            .imports
+            .change(
+                zip.company_id,
+                zip.import_id,
+                Box::new(move |_, _| {
+                    Ok(BatchChanges {
+                        tombstones,
+                        ..BatchChanges::default()
+                    })
+                }),
+            )
+            .await;
+        match recorded {
+            Ok(changes) => release(deps, &changes.tombstones).await,
+            Err(_) => {
+                for key in &written {
+                    let _ = deps.storage.delete(key).await;
+                }
+            }
+        }
+    }
+    if let Ok(attempts) = deps.imports.expand_failed(zip.company_id, zip.id).await
+        && attempts >= MAX_EXPAND_ATTEMPTS
+    {
+        tracing::info!(import_file_id = %zip.id, code = "zip_invalid", "zip refused after repeated failures");
+        let _ = refuse_zip(deps, zip, ResultCode::ZipInvalid, Vec::new()).await;
+    }
+}
+
+async fn expand_staged(
+    deps: &ImportDeps,
+    zip: &ImportRow,
+    slow: &mut (dyn FnMut() -> bool + Send),
+    written: &mut Vec<String>,
+) -> Result<(), UseCaseError> {
+    let zip = zip.clone();
     let Some(bytes) = staged_bytes(deps.storage.as_ref(), &zip).await? else {
         return refuse_zip(deps, &zip, ResultCode::ZipInvalid, Vec::new()).await;
     };
@@ -191,6 +253,7 @@ pub async fn expand_one(
                     stream::once(async move { Ok::<Bytes, UseCaseError>(Bytes::from(bytes)) })
                         .boxed();
                 deps.storage.put(&key, body).await?;
+                written.push(key.clone());
                 keys.push(key);
                 let media = match media {
                     EntryMedia::Xml => ImportMedia::Xml,
@@ -373,34 +436,57 @@ async fn stop_key_batch(deps: &ImportDeps, batch: &ImportBatch) -> Result<(), Us
     Ok(())
 }
 
-pub async fn stop_revoked_keys(deps: &ImportDeps) -> Result<HashSet<Uuid>, UseCaseError> {
-    let mut unchecked = HashSet::new();
-    for batch in deps.imports.key_batches(BATCH).await? {
-        match deps
-            .keys
-            .is_active(batch.company_id, batch.created_by.id)
-            .await
-        {
-            Ok(true) => {}
-            Ok(false) => stop_key_batch(deps, &batch).await?,
-            Err(error) => {
-                tracing::warn!(import_id = %batch.id, error = %error, "the integration key of a batch could not be checked");
-                unchecked.insert(batch.id);
+/// G-4: every open or confirming key batch (all pages) whose key is revoked or lost
+/// the import right is stopped. A key whose state can't be read is left as is.
+pub async fn stop_revoked_keys(deps: &ImportDeps) -> Result<(), UseCaseError> {
+    let mut after = None;
+    loop {
+        let page = deps.imports.key_batches(after, BATCH).await?;
+        for batch in &page {
+            key_still_active(deps, batch).await?;
+        }
+        match page.last() {
+            Some(last) if i64::try_from(page.len()).unwrap_or(i64::MAX) >= BATCH => {
+                after = Some(last.id);
             }
+            _ => return Ok(()),
         }
     }
-    Ok(unchecked)
+}
+
+/// `Some(true)` active, `Some(false)` stopped now (revoked), `None` unknown.
+async fn key_still_active(
+    deps: &ImportDeps,
+    batch: &ImportBatch,
+) -> Result<Option<bool>, UseCaseError> {
+    match deps
+        .keys
+        .is_active(batch.company_id, batch.created_by.id)
+        .await
+    {
+        Ok(true) => Ok(Some(true)),
+        Ok(false) => {
+            stop_key_batch(deps, batch).await?;
+            Ok(Some(false))
+        }
+        Err(error) => {
+            tracing::warn!(import_id = %batch.id, error = %error, "the integration key of a batch could not be checked");
+            Ok(None)
+        }
+    }
 }
 
 pub async fn expire_imports(deps: &ImportDeps, now: DateTime<Utc>) -> Result<(), UseCaseError> {
     release_pending(deps).await?;
-    let unchecked = stop_revoked_keys(deps).await?;
+    stop_revoked_keys(deps).await?;
     for batch in deps
         .imports
         .stalled_confirms(now - stalled_after(), BATCH)
         .await?
     {
-        if batch.created_by.is_integration() && unchecked.contains(&batch.id) {
+        // SEC-L1: a key batch resumes only after its own key check, wherever it sits.
+        if batch.created_by.is_integration() && key_still_active(deps, &batch).await? != Some(true)
+        {
             continue;
         }
         resume(deps, &batch).await?;

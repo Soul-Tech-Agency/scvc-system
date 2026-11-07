@@ -8,11 +8,18 @@ use crate::application::ports::document_directory::{AttachedDocument, DocumentDi
 #[derive(Default)]
 pub struct FakeDocumentDirectory {
     documents: Vec<(Uuid, AttachedDocument)>,
+    failing_for: Vec<Uuid>,
 }
 
 impl FakeDocumentDirectory {
     pub fn with(mut self, company_id: Uuid, document: AttachedDocument) -> Self {
         self.documents.push((company_id, document));
+        self
+    }
+
+    /// Answers a gateway error for this company, as the S5 adapter does until wired.
+    pub fn failing_for(mut self, company_id: Uuid) -> Self {
+        self.failing_for.push(company_id);
         self
     }
 }
@@ -24,6 +31,9 @@ impl DocumentDirectory for FakeDocumentDirectory {
         company_id: Uuid,
         keys: &[AccessKey],
     ) -> Result<Vec<AttachedDocument>, UseCaseError> {
+        if self.failing_for.contains(&company_id) {
+            return Err(UseCaseError::NotFound("document_directory"));
+        }
         Ok(self
             .documents
             .iter()

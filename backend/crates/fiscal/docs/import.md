@@ -29,7 +29,7 @@ Members and integration keys import received NF-e by XML, PDF (DANFE) or `.zip` 
 
 - Each XML is analysed again on confirm. New verified notes are kept; an unverified signature is kept only with `keep_unverified_signature` (the member's word, stored as `signature_kept_by`); a removed key comes back only with `restore`; `upgrade` replaces a typed or unverified note's XML with a verified one (once).
 - **Integration keys (K-B, user decision K-1 (a)):** a key's stored decisions never hold `keep_unverified_signature` or `restore`; they are stripped when the confirm writes them and again on resume (G-3). A key batch's row that needs one ends `refused` with `signature_not_verified` or `removed_note_needs_member`; the member re-sends those files in a batch of their own.
-- The same rule on the hand attach (G-1): from a key, `keep_unverified_signature` is ignored and a removed key answers 409 `removed_note_needs_member`, restoring nothing.
+- The same rule on the hand attach (G-1): from a key, `keep_unverified_signature` is ignored, a **new** note whose XML signature is not valid answers 422 `signature_not_verified` on `xml` with `reason` (nothing stored), and a removed key answers 409 `removed_note_needs_member`, restoring nothing. A member's hand attach of a new note does not check the signature (unchanged).
 - Audit: `fiscal.invoice_import.create` and `.confirm` carry `source`; each note's `fiscal.invoice.import` / `.restore` carries `batch_source` (its `source` field is the note's: `xml` or `pdf_typed`).
 
 ## Hand attach restore (A10, members only)
@@ -45,8 +45,8 @@ Members and integration keys import received NF-e by XML, PDF (DANFE) or `.zip` 
 
 ## Jobs (bodies here, scheduled by `app`)
 
-- `expand_invoice_import_zips`: opens staged zips under the Amendment 1 M4 caps.
-- `expire_invoice_imports` (hourly): releases tombstoned objects; **stops revoked keys' batches first** (G-4): `IntegrationKeyDirectory::is_active` false → the batch is discarded and a `confirming` batch's remaining rows end `refused` / `key_revoked`; a key that cannot be checked leaves its batch untouched and unresumed. Then resumes stalled confirms and expires open batches past their day.
+- `expand_invoice_import_zips`: opens staged zips under the Amendment 1 M4 caps, one per run, fewest failed attempts first (`expand_attempts`), so a failing zip never blocks other zips of any company. A failed expansion releases every object it stored, counts an attempt and tries the next candidate (up to 3 per run); after 5 attempts the zip is refused `zip_invalid` and its object released (SEC-M2).
+- `expire_invoice_imports` (hourly): releases tombstoned objects; **stops revoked keys' batches first** (G-4): `IntegrationKeyDirectory::is_active` false → the batch is discarded and a `confirming` batch's remaining rows end `refused` / `key_revoked`; a key that cannot be checked leaves its batch untouched and unresumed. Every open/confirming key batch is checked (keyset pages of 50 by id), and a stalled key confirm is checked again right before its resume (SEC-L1). Then resumes stalled confirms and expires open batches past their day.
 - `move_invoice_files`, `publish_fiscal_note_snapshots`: the E2/B move and the `FiscalNoteChanged` snapshots.
 - `purge_expired_fiscal_notes`: retention purge, **off** (`RETENTION_PURGE_DEFAULT = false`) until the accountant confirms U-1 in writing; `app` does not register it while off.
 

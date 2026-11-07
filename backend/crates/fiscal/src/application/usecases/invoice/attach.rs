@@ -6,17 +6,20 @@ use shared_kernel::value_objects::{Document, capped_money};
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::hand_restore::{AttachRefusal, RestoreInput, RestoreSources, Restored, restore_removed};
+use super::hand_restore::{
+    AttachRefusal, NOT_AN_NFE, RestoreInput, RestoreSources, Restored, restore_removed,
+};
 use super::{PERSONAL_FIELDS, invoice_json, received_xml};
 use crate::application::gateways::note_reader::NoteReader;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::invoice_repository::{InvoiceRepository, NewFile};
 use crate::application::usecases::import::analysis::target;
-use crate::application::usecases::import::{may_import, may_link_on_attach};
+use crate::application::usecases::import::{may_import, may_link_on_attach, read_note};
 use crate::application::usecases::invalid;
 use crate::enterprise::entities::invoice::{Invoice, ReceivedData};
 use crate::enterprise::value_objects::access_key::AccessKey;
+use crate::enterprise::value_objects::import::signature_message;
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceKind, InvoiceOperation, OperationKind,
 };
@@ -217,6 +220,23 @@ fn from_xml(bytes: &[u8], fields: TypedFields) -> Result<ReceivedData, DomainErr
     Ok(read)
 }
 
+/// K-B / G-1: an integration key never keeps a new note whose signature is
+/// not valid; `keep_unverified_signature` from a key is ignored.
+async fn key_signature_refusal(
+    reader: Arc<dyn NoteReader>,
+    xml: Vec<u8>,
+) -> Result<Option<AttachRefusal>, UseCaseError> {
+    let reason = match read_note(reader, xml).await? {
+        Ok((_, verdict)) if verdict.is_valid() => return Ok(None),
+        Ok((_, verdict)) => verdict.code().to_string(),
+        Err(_) => return Err(invalid("xml", NOT_AN_NFE)),
+    };
+    Ok(Some(AttachRefusal::SignatureNotVerified {
+        message: signature_message(&reason).to_string(),
+        reason,
+    }))
+}
+
 async fn read_off_runtime(xml: Vec<u8>, fields: TypedFields) -> Result<ReceivedData, UseCaseError> {
     let read = tokio::task::spawn_blocking(move || from_xml(&xml, fields))
         .await
@@ -400,6 +420,12 @@ impl AttachInvoiceUseCase {
                     Restored::Refused(refusal) => AttachOutcome::Refused(refusal),
                 });
             }
+        }
+        if actor.user_id().is_none()
+            && let Some(xml) = xml_sent
+            && let Some(refusal) = key_signature_refusal(self.reader.clone(), xml).await?
+        {
+            return Ok(AttachOutcome::Refused(refusal));
         }
         let invoice = Invoice::received(actor.company_id(), data, operation)?;
 
