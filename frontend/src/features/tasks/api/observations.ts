@@ -3,37 +3,31 @@ import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient }
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
-import { typed, type PersonRef, type Responsible } from "./people";
 import { observationKeys, tasksKeys, type ObservationListParams } from "./keys";
+import { toObservation, toObservationPage, type Observation, type ObservationPage } from "./wire";
+import { writeApi, type ActionWriteBody, type ObservationPatchBody, type ObservationWriteBody } from "./write-client";
 
-type ObservationData = components["schemas"]["ObservationData"];
-type SchemaOpenedTask = components["schemas"]["OpenedTaskData"];
-export type OpenedTask = Omit<SchemaOpenedTask, "responsibles"> & { responsibles: Responsible[]; caller_is_responsible?: boolean };
-export type Observation = Omit<ObservationData, "opened_task"> & { opened_task: OpenedTask | null };
-export type ObservationPage = Omit<components["schemas"]["ObservationListBody"], "data"> & { data: Observation[] };
+export type { Observation, ObservationPage, OpenedTask } from "./wire";
 export type ObservationSituation = components["schemas"]["ObservationSituationData"];
 export type RecordKind = components["schemas"]["RecordKindData"];
-type SchemaRegisterBody = components["schemas"]["RegisterObservationBody"];
-type SchemaUpdateBody = components["schemas"]["UpdateObservationBody"];
-type SchemaActionBody = components["schemas"]["ActionBody"];
-export type ActionBody = Omit<SchemaActionBody, "responsible_ids"> & { responsibles: PersonRef[] };
-export type RegisterObservationBody = Omit<SchemaRegisterBody, "action"> & { action?: ActionBody };
-export type UpdateObservationBody = Omit<SchemaUpdateBody, "action"> & { action?: ActionBody };
+export type ActionBody = ActionWriteBody;
+export type RegisterObservationBody = ObservationWriteBody;
+export type UpdateObservationBody = ObservationPatchBody;
 
 export async function fetchObservations(params: ObservationListParams, signal?: AbortSignal): Promise<ObservationPage> {
-  return typed<ObservationPage>(dataOf(await api.GET("/observations", { params: { query: params }, signal })));
+  return toObservationPage(dataOf(await api.GET("/observations", { params: { query: params }, signal })));
 }
 
 export async function fetchObservation(id: string, signal?: AbortSignal): Promise<Observation> {
-  return typed<Observation>(dataOf(await api.GET("/observations/{id}", { params: { path: { id } }, signal })).data);
+  return toObservation(dataOf(await api.GET("/observations/{id}", { params: { path: { id } }, signal })).data);
 }
 
 export async function registerObservation(body: RegisterObservationBody): Promise<Observation> {
-  return typed<Observation>(dataOf(await api.POST("/observations", { body: typed<SchemaRegisterBody>(body) })).data);
+  return toObservation(dataOf(await writeApi.POST("/observations", { body })).data);
 }
 
 export async function updateObservation(id: string, body: UpdateObservationBody): Promise<Observation> {
-  return typed<Observation>(dataOf(await api.PATCH("/observations/{id}", { params: { path: { id } }, body: typed<SchemaUpdateBody>(body) })).data);
+  return toObservation(dataOf(await writeApi.PATCH("/observations/{id}", { params: { path: { id } }, body })).data);
 }
 
 export function observationListQueryOptions(params: ObservationListParams) {

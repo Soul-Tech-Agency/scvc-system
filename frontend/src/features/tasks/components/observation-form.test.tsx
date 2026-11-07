@@ -16,7 +16,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
 
-import { JOAO_ID, ME_ID, OBSERVATION_ID, SECTOR_ID, TASK_ID, aPerson, aSector, aTask, anObservation, asObservation } from "../test/factories";
+import { JOAO_ID, ME_ID, OBSERVATION_ID, SECTOR_ID, TASK_ID, aPerson, aSector, aTask, anObservation, asObservation, anOpenedTask } from "../test/factories";
 import { errorJson, serveMe, serveMemberNames, servePeople, serveSectors, wire } from "../test/helpers";
 import { EditObservationPage, NewObservationPage, changesOf, consequenceText, savedToast } from "./observation-form";
 
@@ -48,7 +48,7 @@ function serveRegister(answer: (body: RegisterObservationBody) => Response | und
       return response(201).json({
         data: anObservation({
           situation: body.situation ?? "ok",
-          opened_task: body.action ? { id: TASK_ID, number: 13, title: body.action.title ?? "", status: "to_do", situation: null, deadline: null, responsibles: [] } : null,
+          opened_task: body.action ? anOpenedTask({ title: body.action.title ?? "" }) : null,
         }),
       });
     }),
@@ -72,7 +72,7 @@ describe("observation form texts", () => {
   it("joins the responsibles and tells the opened task in the toast", () => {
     expect(consequenceText(["João", "Pedro", "Ana"])).toBe("Ao registrar, abrimos uma tarefa para João, Pedro e Ana e ela aparece em Minhas tarefas deles.");
     expect(savedToast(asObservation(anObservation()))).toBe("Observação registrada.");
-    expect(savedToast(asObservation(anObservation({ opened_task: { id: TASK_ID, number: 13, title: "x", status: "to_do", situation: null, deadline: null, responsibles: [] } })))).toBe(
+    expect(savedToast(asObservation(anObservation({ opened_task: anOpenedTask({ id: TASK_ID, number: 13, title: "x", status: "to_do", situation: null, deadline: null, responsibles: [] }) })))).toBe(
       "Observação registrada. Tarefa nº 13 aberta.",
     );
   });
@@ -325,7 +325,7 @@ describe("EditObservationPage", () => {
         response(200).json({
           data: anObservation({
             situation: "severe",
-            opened_task: { id: TASK_ID, number: 13, title: "Fixar a escada", status: "to_do", situation: "on_schedule", deadline: "2026-10-18", responsibles: [] },
+            opened_task: anOpenedTask({ id: TASK_ID, number: 13, title: "Fixar a escada", status: "to_do", situation: "on_schedule", deadline: "2026-10-18", responsibles: [] }),
           }),
         }),
       ),

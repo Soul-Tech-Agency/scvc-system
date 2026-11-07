@@ -7,7 +7,7 @@ import { AsyncCombobox, type ComboboxOption } from "@/components/shared/async-co
 import { meQueryOptions } from "@/lib/account/queries";
 
 import { PEOPLE_PICKER_LIMIT, useTaskPeople, type PickerPerson } from "../api/people";
-import { NO_ACCESS_MARK } from "../lib/person-label";
+import { NON_CURRENT_EMPLOYEE, NO_ACCESS_MARK } from "../lib/person-label";
 import { peopleCountText, RESPONSIBLE_EMPTY_TEXT, RESPONSIBLE_SEARCH_LABEL } from "./responsible-combobox";
 
 export const FORMER_FILTER_VALUE = "ex";
@@ -41,7 +41,9 @@ export function useResponsibleFilterName(value: string | null): string | null {
   if (!wanted) return null;
   if (me.data?.id === value) return ME_LABEL;
   const found = people.data?.data.find((person) => filterValueOf(person) === value);
-  return found?.name ?? null;
+  if (found) return found.name;
+  // The picker lists current people only: a settled list without this employee means he is not current.
+  return people.isSuccess && value.startsWith(EMPLOYEE_FILTER_PREFIX) ? NON_CURRENT_EMPLOYEE : null;
 }
 
 type Props = {
@@ -57,7 +59,8 @@ export function ResponsibleFilter({ value, onChange, label = "Responsável", all
   const list = useTaskPeople(search, opened);
   const me = useQuery(meQueryOptions());
   const people = list.data?.data ?? [];
-  const known = useTaskPeople("", value !== null && value !== FORMER_FILTER_VALUE).data?.data ?? [];
+  const knownQuery = useTaskPeople("", value !== null && value !== FORMER_FILTER_VALUE);
+  const known = knownQuery.data?.data ?? [];
 
   const special: ComboboxOption[] = [
     { value: ALL_VALUE, label: allLabel },
@@ -80,7 +83,7 @@ export function ResponsibleFilter({ value, onChange, label = "Responsável", all
       ? null
       : (special.find((option) => option.value === value)?.label ??
         [...people, ...known].find((person) => filterValueOf(person) === value)?.name ??
-        null);
+        (knownQuery.isSuccess && value.startsWith(EMPLOYEE_FILTER_PREFIX) ? NON_CURRENT_EMPLOYEE : null));
   const text = (shown: string) => `${label}: ${shown}`;
   const triggerLabel = value === null ? text(allLabel) : name && text(name);
 

@@ -138,3 +138,19 @@ export function aSummary(overrides: Partial<TaskSummaryData> = {}): TaskSummaryD
 export function asObservation(value: ObservationData): Observation {
   return value as unknown as Observation;
 }
+
+type OpenedTaskData = components["schemas"]["OpenedTaskData"];
+
+export function anOpenedTask(overrides: Partial<OpenedTaskData> & { caller_is_responsible?: boolean } = {}) {
+  return {
+    id: TASK_ID,
+    number: 13,
+    title: "Fixar a escada",
+    status: "to_do",
+    situation: null,
+    deadline: null,
+    responsibles: [],
+    caller_is_responsible: false,
+    ...overrides,
+  } as OpenedTaskData & { caller_is_responsible: boolean };
+}

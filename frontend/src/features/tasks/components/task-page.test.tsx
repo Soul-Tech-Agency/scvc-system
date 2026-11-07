@@ -8,7 +8,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { ANA, JOAO, PEDRO, TASK_ID, aTask, anObservation } from "../test/factories";
+import { ANA, JOAO, PEDRO, TASK_ID, aTask, anObservation, anOpenedTask } from "../test/factories";
 import { errorJson, serveMe, wire } from "../test/helpers";
 import { renderPage, serveTask, serveTaskObservations } from "../test/render-page";
 import { TaskPage } from "./task-page";
@@ -99,7 +99,7 @@ describe("TaskPage", () => {
     serveTaskObservations(
       [
         anObservation({
-          opened_task: { id: "t9", number: 9, title: "Fixar", status: "to_do", situation: null, deadline: null, responsibles: [] },
+          opened_task: anOpenedTask({ id: "t9", number: 9, title: "Fixar", status: "to_do", situation: null, deadline: null, responsibles: [] }),
         }),
       ],
       25,

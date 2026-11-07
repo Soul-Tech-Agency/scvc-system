@@ -32,6 +32,7 @@ import {
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ObservationSituationBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { responsiblesText } from "../lib/person-label";
+import { canOpenTask } from "../lib/task-access";
 import { TextLink } from "@/components/shared/text-link";
 
 export function observationTitle(observation: Pick<Observation, "date">): string {
@@ -58,7 +59,7 @@ function OpenedTask({ observation }: { observation: Observation }) {
   const canUpdate = useCan("observation:update");
   const task = observation.opened_task;
   if (!task) return null;
-  const canSee = canReadTasks || task.caller_is_responsible;
+  const canSee = canOpenTask(canReadTasks, task);
   return (
     <section aria-labelledby="tarefa-aberta" className="flex flex-col gap-3">
       <h2 id="tarefa-aberta" className="text-lg font-semibold">

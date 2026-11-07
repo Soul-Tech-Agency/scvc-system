@@ -125,6 +125,18 @@ describe("TasksPage", () => {
     expect(screen.queryByText("3 tarefas atrasadas")).not.toBeInTheDocument();
   });
 
+  it("sends an employee filter as responsible_kind and names a non-current one in the chip", async () => {
+    const served = serveTasks(() => [late]);
+    renderPage(<TasksPage />, { searchParams: "responsavel=f.01960000-0000-7000-8000-0000000000aa" });
+    await screen.findByRole("table", { name: "Lista de tarefas" });
+
+    const query = lastQuery(served);
+    expect(query.get("responsible_kind")).toBe("employee");
+    expect(query.get("responsible_id")).toBe("01960000-0000-7000-8000-0000000000aa");
+    expect(query.get("former_responsible")).toBeNull();
+    expect(await screen.findByText("Funcionário (desligado)")).toBeInTheDocument();
+  });
+
   it("sends the URL's filters to the API", async () => {
     const served = serveTasks(() => [late]);
     renderPage(<TasksPage />, {

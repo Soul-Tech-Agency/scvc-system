@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import createClient from "openapi-fetch";
+import { z } from "zod";
 
 import { API_BASE_URL, COMPANY_HEADER, apiMiddleware, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
@@ -11,16 +12,30 @@ export type PersonKind = "member" | "employee";
 export type PersonStatus = "active" | "terminated" | "removed";
 export type PersonRef = { kind: PersonKind; id: string };
 
-export type Responsible = {
-  kind: PersonKind;
-  id: string;
-  user_id: string | null;
-  name: string | null;
-  member: boolean;
-  access: boolean;
-  status: PersonStatus;
-  hidden?: boolean;
-};
+export const responsibleSchema = z.object({
+  kind: z.enum(["member", "employee"]),
+  id: z.string(),
+  user_id: z.string().nullable(),
+  name: z.string().nullable(),
+  member: z.boolean(),
+  access: z.boolean(),
+  status: z.enum(["active", "terminated", "removed"]),
+  hidden: z.boolean().optional(),
+});
+
+export type Responsible = z.infer<typeof responsibleSchema>;
+
+/** A summary line: the person (D-2) plus the counts. `user_id` and `member` come only on member lines. */
+export const summaryRowSchema = z.object({
+  kind: z.enum(["member", "employee"]),
+  id: z.string(),
+  name: z.string().nullable(),
+  status: z.enum(["active", "terminated", "removed"]),
+  access: z.boolean(),
+  hidden: z.boolean().optional(),
+  user_id: z.string().nullable().optional(),
+  member: z.boolean().optional(),
+});
 
 export type PickerPerson = { kind: PersonKind; id: string; name: string; access: boolean };
 export type PickerPeopleBody = { data: PickerPerson[] };
@@ -90,10 +105,6 @@ export const refKey = (ref: PersonRef) => `${ref.kind}:${ref.id}`;
 
 export function isCurrent(person: Pick<Responsible, "status" | "hidden">): boolean {
   return person.status === "active" && person.hidden !== true;
-}
-
-export function typed<T>(value: unknown): T {
-  return value as T;
 }
 
 export function memberResponsible(userId: string, name: string): Responsible {

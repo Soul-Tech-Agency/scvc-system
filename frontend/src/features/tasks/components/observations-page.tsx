@@ -16,7 +16,6 @@ import { MemberCombobox } from "@/components/shared/member-combobox";
 import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { useCan } from "@/lib/account/active-company-context";
-import { useMe } from "@/lib/account/queries";
 import { isApiError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatCalendarDate, formatCount } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
@@ -29,6 +28,7 @@ import { AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE, areaListQueryOptions, sectorListQue
 import { AreaSelect, SectorSelect } from "./area-select";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 import { ObservationSituationBadge } from "./task-badges";
+import { canOpenTask } from "../lib/task-access";
 import { TextLink } from "@/components/shared/text-link";
 
 export const FILTERED_EMPTY_TEXT =
@@ -148,7 +148,6 @@ function useObservationChips(
 function ObservationsList() {
   const canCreate = useCan("observation:create");
   const canReadTasks = useCan("task:read");
-  const meId = useMe().data?.id;
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys } = useListFilters(observationFilters);
   const [, setPeriodKeys] = useQueryStates(periodKeys);
@@ -171,7 +170,7 @@ function ObservationsList() {
   if (isApiError(observations.error) && observations.error.status === 403) return <ForbiddenState />;
 
   const canSeeTask = (observation: Observation) =>
-    canReadTasks || ((observation.opened_task?.caller_is_responsible ?? observation.opened_task?.responsibles.some((person) => person.user_id === meId)) ?? false);
+    observation.opened_task !== null && canOpenTask(canReadTasks, observation.opened_task);
   const periodChanged = period.value.preset !== (filters.tarefa ? "todos" : DEFAULT_PERIOD);
   const isFiltered = activeKeys.length > 0 || periodChanged;
   const sheetActive = activeKeys.filter((key) => (SHEET_KEYS as readonly string[]).includes(String(key))).length;

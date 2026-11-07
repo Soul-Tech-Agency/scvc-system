@@ -92,6 +92,17 @@ test("a task registered in steps, then another: the second starts empty at the f
     }),
     "GET /tasks": () => ({ status: 200, body: pageOf([created], 20) }),
     "POST /tasks": () => ({ status: 201, body: { data: created } }),
+    "GET /tasks/people": () => ({
+      status: 200,
+      body: {
+        data: [
+          { kind: "member", id: ANA.user_id, name: "Ana Souza", access: true },
+          { kind: "member", id: JOAO.user_id, name: "João Silva", access: true },
+          { kind: "employee", id: "01960000-0000-7000-8000-0000000000f1", name: "Luiz Rocha", access: false },
+          { kind: "member", id: PEDRO.user_id, name: "Pedro Lima", access: true },
+        ],
+      },
+    }),
     "GET /tasks/*": () => ({ status: 200, body: { data: created } }),
   });
   await page.goto("/tarefas/nova");
