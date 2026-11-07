@@ -9,6 +9,9 @@ use sqlx::{Acquire, Postgres};
 pub use application::ports::fiscal_note_directory::{
     FiscalNoteDirectory, FiscalNoteRef, NoFiscalNotes,
 };
+pub use application::ports::fiscal_note_reader::{
+    FiscalNoteReader, NoteForTitle, NoteMark, NoteOperationKind,
+};
 pub use application::ports::harvest_catalog::{HarvestCatalog, HarvestInfo};
 pub use application::ports::member_directory::MemberDirectory;
 pub use application::ports::partner_directory::{
@@ -19,6 +22,9 @@ pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
 pub use application::ports::stock_directory::{GrainBalance, StockDirectory};
 pub use application::ports::ticket_directory::{RefusedExit, TicketDirectory, TicketInfo};
 pub use application::queries::category::{CategoryExpense, CategorySummary};
+pub use application::queries::fiscal_note::{
+    FiscalNoteTitle, MAX_MATCHES, MatchQuery, MatchVisibility, OperationMatch,
+};
 pub use application::queries::operation::OperationKind;
 pub use application::queries::planting::PlantingExpense;
 pub use application::queries::sale::{
@@ -28,12 +34,16 @@ pub use application::queries::settings::SettingsSummary;
 pub use application::usecases::document::purge::PurgeReport as DocumentsPurgeReport;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::export::{export_company, export_company_page};
+pub use infra::database::fiscal_note_titles::{
+    find_matching_operations, find_title_by_fiscal_invoice,
+};
 pub use infra::database::queries::{
     DocumentNoteRef, find_categories, find_category_expenses, find_document_by_access_key,
     find_employee_payment_partner_ids, find_operation_ids, find_payroll_title_ids,
     find_planting_expenses, find_sales, find_settings, find_title_partner_id,
 };
 pub use infra::events::{fiscal_note_subscriber, subscribers};
+pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_note_titles_router};
 pub use infra::http::{ApiDoc, DocumentsApiDoc, documents_router, router};
 
 /// The daily "Expired documents" job (ADR 0016 Decision 4, H2), run by `app` as `System`

@@ -10,6 +10,7 @@ pub mod contract_repository;
 pub mod document_repository;
 pub mod employee_payment_repository;
 pub mod export;
+pub mod fiscal_note_titles;
 pub mod fixation_repository;
 pub mod freight_repository;
 pub mod harvest_closing_repository;
@@ -122,6 +123,8 @@ mod contract_attachment_tests;
 mod document_explain_tests;
 #[cfg(test)]
 pub(crate) mod document_tests;
+#[cfg(test)]
+mod fiscal_note_title_tests;
 #[cfg(test)]
 mod tests;
 

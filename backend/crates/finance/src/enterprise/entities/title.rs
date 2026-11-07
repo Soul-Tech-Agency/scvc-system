@@ -92,6 +92,7 @@ pub struct Title {
     category_id: Uuid,
     origin: TitleOrigin,
     planting_id: Option<Uuid>,
+    fiscal_invoice_id: Option<Uuid>,
     installments: Vec<Installment>,
     version: i64,
     created_at: DateTime<Utc>,
@@ -117,6 +118,7 @@ pub struct TitleRecord {
     pub category_id: Uuid,
     pub origin: TitleOrigin,
     pub planting_id: Option<Uuid>,
+    pub fiscal_invoice_id: Option<Uuid>,
     pub installments: Vec<Installment>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
@@ -163,6 +165,13 @@ pub fn title_has_settlements() -> DomainError {
     }
 }
 
+pub fn fiscal_invoice_not_allowed() -> DomainError {
+    DomainError::Invalid {
+        field: "fiscal_invoice_id",
+        message: "Só uma conta lançada à mão pode ser criada a partir de uma nota.".to_string(),
+    }
+}
+
 pub fn planting_not_allowed() -> DomainError {
     DomainError::Invalid {
         field: "planting_id",
@@ -181,6 +190,7 @@ impl Title {
             category_id: draft.category_id,
             origin: draft.origin,
             planting_id: None,
+            fiscal_invoice_id: None,
             installments: number(draft.installments)?,
             version: 0,
             created_at: Utc::now(),
@@ -201,6 +211,7 @@ impl Title {
             category_id: record.category_id,
             origin: record.origin,
             planting_id: record.planting_id,
+            fiscal_invoice_id: record.fiscal_invoice_id,
             installments: record.installments,
             version: record.version,
             created_at: record.created_at,
@@ -245,6 +256,20 @@ impl Title {
             return Err(planting_not_allowed());
         }
         self.planting_id = planting_id;
+        Ok(())
+    }
+
+    /// The received note whose duplicatas made this manual title (ADR 0018 Decision 9).
+    pub fn fiscal_invoice_id(&self) -> Option<Uuid> {
+        self.fiscal_invoice_id
+    }
+
+    /// Names the note the title was made from; only a manual title, and only once.
+    pub fn from_fiscal_note(&mut self, invoice_id: Uuid) -> Result<(), DomainError> {
+        if self.is_generated() || self.fiscal_invoice_id.is_some_and(|id| id != invoice_id) {
+            return Err(fiscal_invoice_not_allowed());
+        }
+        self.fiscal_invoice_id = Some(invoice_id);
         Ok(())
     }
 
@@ -492,6 +517,36 @@ mod tests {
             installments,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn only_a_manual_title_is_made_from_a_fiscal_note_and_keeps_it() {
+        let note = Uuid::now_v7();
+        let mut manual = title(TitleOrigin::Manual, vec![installment("2026-04-10", 200)]);
+        manual.from_fiscal_note(note).unwrap();
+        manual.from_fiscal_note(note).unwrap();
+        assert_eq!(manual.fiscal_invoice_id(), Some(note));
+        assert!(matches!(
+            manual.from_fiscal_note(Uuid::now_v7()),
+            Err(DomainError::Invalid {
+                field: "fiscal_invoice_id",
+                ..
+            })
+        ));
+        assert_eq!(manual.fiscal_invoice_id(), Some(note));
+
+        let mut generated = title(
+            TitleOrigin::Purchase(Uuid::now_v7()),
+            vec![installment("2026-04-10", 200)],
+        );
+        assert!(matches!(
+            generated.from_fiscal_note(note),
+            Err(DomainError::Invalid {
+                field: "fiscal_invoice_id",
+                ..
+            })
+        ));
+        assert_eq!(generated.fiscal_invoice_id(), None);
     }
 
     #[test]

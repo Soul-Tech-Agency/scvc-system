@@ -43,6 +43,16 @@ async fn seed(pool: &PgPool, company_id: Uuid, titles: i64, documents: i64) {
         "INSERT INTO finance.document_payment_proofs (document_id, company_id, doc_type, source, amount)
          SELECT d.id, $1, 'comprovante', 'manual', 10000 + (row_number() OVER () % 2)
          FROM finance.documents d WHERE d.company_id = $1",
+        // ADR 0018 M2 / L5: a tenth of the titles made from a note, half of those notes active
+        // in the projection, so the view's third NOT EXISTS reads real rows.
+        "UPDATE finance.titles SET fiscal_invoice_id = gen_random_uuid()
+         WHERE company_id = $1 AND abs(hashtext(id::text)) % 10 = 0",
+        "INSERT INTO finance.fiscal_notes
+           (invoice_id, company_id, direction, status, source_version, updated_at)
+         SELECT fiscal_invoice_id, $1, 'received',
+                CASE WHEN abs(hashtext(id::text)) % 20 = 0 THEN 'active' ELSE 'inactive' END,
+                1, now()
+         FROM finance.titles WHERE company_id = $1 AND fiscal_invoice_id IS NOT NULL",
         "ANALYZE finance.documents, finance.settlements",
         "WITH d AS MATERIALIZED (
            SELECT id, created_by, row_number() OVER (ORDER BY id) AS n
@@ -83,7 +93,11 @@ const STRICT: [&str; 4] = [
 ];
 /// A cost-based hash of the satellite is acceptable (DBA Info 13), but the company qual must
 /// reach the scan.
-const SCOPED: [&str; 2] = ["document_payment_proofs", "document_invoices"];
+const SCOPED: [&str; 3] = [
+    "document_payment_proofs",
+    "document_invoices",
+    "fiscal_notes",
+];
 const SMALL_COMPANIES: usize = 20;
 
 async fn plan(

@@ -172,6 +172,11 @@ pub async fn find_operation_ids(
             "SELECT id FROM finance.freights
              WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL ORDER BY id"
         }
+        OperationKind::Title => {
+            "SELECT id FROM finance.titles
+             WHERE company_id = $1 AND id = ANY($2) AND origin = 'manual' AND deleted_at IS NULL
+             ORDER BY id"
+        }
     };
     Ok(sqlx::query_scalar(query)
         .bind(company_id)

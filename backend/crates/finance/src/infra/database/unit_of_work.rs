@@ -369,7 +369,7 @@ async fn insert_installments(
     Ok(())
 }
 
-async fn write_title(
+pub(super) async fn write_title(
     conn: &mut PgConnection,
     change: &Stored<Title>,
 ) -> Result<(), RepositoryError> {
@@ -379,8 +379,8 @@ async fn write_title(
             sqlx::query(
                 "INSERT INTO finance.titles
                    (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
-                    version, created_at, deleted_at, planting_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                    version, created_at, deleted_at, planting_id, fiscal_invoice_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
             )
             .bind(title.id())
             .bind(title.company_id())
@@ -394,6 +394,7 @@ async fn write_title(
             .bind(title.created_at())
             .bind(title.deleted_at())
             .bind(title.planting_id())
+            .bind(title.fiscal_invoice_id())
             .execute(&mut *conn)
             .await?;
             insert_installments(conn, title).await
@@ -1119,7 +1120,8 @@ async fn apply_months(
         let delta: i64 = of_month.iter().map(|change| change.delta).sum();
         let rows = sqlx::query_as::<_, TitleRow>(
             "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                    t.origin, t.origin_id, t.planting_id, t.version, t.created_at, t.deleted_at
+                    t.origin, t.origin_id, t.planting_id, t.fiscal_invoice_id, t.version, t.created_at,
+                    t.deleted_at
              FROM finance.titles t
              WHERE t.company_id = $1 AND t.origin = 'monthly_withholding' AND t.origin_id = $2
                AND t.deleted_at IS NULL

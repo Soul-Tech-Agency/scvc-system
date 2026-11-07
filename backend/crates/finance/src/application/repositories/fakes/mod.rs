@@ -9,6 +9,7 @@ pub mod contract_link_repository;
 pub mod contract_repository;
 pub mod document_repository;
 pub mod employee_payment_repository;
+pub mod fiscal_note_title_repository;
 pub mod fixation_repository;
 pub mod freight_repository;
 pub mod harvest_closing_repository;

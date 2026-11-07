@@ -1,0 +1,1005 @@
+//! "Criar conta a pagar/receber a partir das duplicatas" (ADR 0018 Decision 9, Amendment 1
+//! L6, Amendment 2 L5/L6; spec AC-25): the preview and the create of a manual title from a
+//! fiscal note's duplicatas.
+use std::sync::Arc;
+
+use chrono::NaiveDate;
+use sha2::{Digest, Sha256};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::nfe::CompanyRole;
+use shared_kernel::value_objects::PAYROLL_READ;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{InstallmentInput, TitleView, capped_installments, drafts, label_ids, title_json};
+use crate::application::ports::fiscal_note_reader::{
+    FiscalNoteReader, NoteForTitle, NoteMark, NoteOperationKind,
+};
+use crate::application::repositories::traits::fiscal_note_title_repository::{
+    FiscalNoteTitleRepository, TitleFromNote,
+};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, conflict, load_labels, require_partner, rule,
+};
+use crate::enterprise::entities::title::{Title, TitleDraft};
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+/// The note's permission finance checks besides `title:create` (user decision 3a).
+pub const INVOICE_READ: &str = "invoice:read";
+
+/// Owner, or both `title:create` and `invoice:read`.
+fn authorize(actor: &Actor) -> Result<(), UseCaseError> {
+    actor.require("title:create")?;
+    actor.require(INVOICE_READ)
+}
+
+/// What the dependencies of both usecases are.
+#[derive(Clone)]
+pub struct FromNoteDeps {
+    pub repositories: Repositories,
+    pub ports: Ports,
+    pub notes: Arc<dyn FiscalNoteReader>,
+    pub titles: Arc<dyn FiscalNoteTitleRepository>,
+}
+
+/// One installment of the draft, numbered by due date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DraftInstallment {
+    pub number: i16,
+    pub due_on: NaiveDate,
+    pub amount: i64,
+}
+
+/// The title the duplicatas would make, as the preview shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteTitleDraft {
+    pub invoice_id: Uuid,
+    pub kind: TitleKind,
+    pub partner_id: Option<Uuid>,
+    pub installments: Vec<DraftInstallment>,
+    pub total: i64,
+    pub note_total: i64,
+    pub note_number: String,
+    pub mark: NoteMark,
+}
+
+impl NoteTitleDraft {
+    /// The draft of a live note, or the refusal that stops any title from it.
+    fn of(note: &NoteForTitle) -> Result<Self, UseCaseError> {
+        match note.operation {
+            Some((NoteOperationKind::Title, _)) => {
+                return Err(rule(
+                    "invoice_linked_to_title",
+                    "Esta nota já está ligada a uma conta.",
+                ));
+            }
+            Some(_) => {
+                return Err(rule(
+                    "invoice_operation_has_title",
+                    "Esta nota está ligada a uma compra/venda/frete que já gera a conta.",
+                ));
+            }
+            None => {}
+        }
+        if note.duplicatas.is_empty() {
+            return Err(rule(
+                "fiscal_note_without_duplicatas",
+                "A nota não tem duplicatas para criar a conta.",
+            ));
+        }
+        let mut duplicatas: Vec<(NaiveDate, u16, i64)> = note
+            .duplicatas
+            .iter()
+            .map(|duplicata| (duplicata.due_on, duplicata.position, duplicata.amount))
+            .collect();
+        duplicatas.sort();
+        let installments: Vec<DraftInstallment> = duplicatas
+            .into_iter()
+            .zip(1_i16..)
+            .map(|((due_on, _, amount), number)| DraftInstallment {
+                number,
+                due_on,
+                amount,
+            })
+            .collect();
+        Ok(Self {
+            invoice_id: note.invoice_id,
+            kind: match note.company_role {
+                CompanyRole::Recipient => TitleKind::Payable,
+                CompanyRole::Issuer => TitleKind::Receivable,
+            },
+            partner_id: note.partner_id,
+            total: installments
+                .iter()
+                .map(|installment| installment.amount)
+                .sum(),
+            installments,
+            note_total: note.total,
+            note_number: note.number.clone(),
+            mark: note.mark,
+        })
+    }
+
+    pub fn total_differs(&self) -> bool {
+        self.total != self.note_total
+    }
+
+    pub fn past_due(&self, today: NaiveDate) -> usize {
+        self.installments
+            .iter()
+            .filter(|installment| installment.due_on < today)
+            .count()
+    }
+
+    /// "NF-e {número} – {parceiro}", or without the partner when its name is unknown.
+    pub fn description(&self, partner_name: Option<&str>) -> String {
+        match partner_name {
+            Some(name) => format!("NF-e {} – {name}", self.note_number),
+            None => format!("NF-e {}", self.note_number),
+        }
+    }
+
+    /// The hash the confirm must send back: what the title would be made of. The existing
+    /// title, the warnings, and the description are left out.
+    pub fn sha256(&self) -> String {
+        let mut canonical = format!(
+            "v1|{}|{}|{}|{}|{}",
+            self.invoice_id,
+            self.kind.as_str(),
+            self.partner_id.map(|id| id.to_string()).unwrap_or_default(),
+            self.note_total,
+            self.mark.as_str(),
+        );
+        for installment in &self.installments {
+            canonical.push_str(&format!(
+                "|{}:{}:{}",
+                installment.number, installment.due_on, installment.amount
+            ));
+        }
+        hex::encode(Sha256::digest(canonical.as_bytes()))
+    }
+
+    fn inputs(&self) -> Vec<InstallmentInput> {
+        self.installments
+            .iter()
+            .map(|installment| InstallmentInput {
+                due_on: installment.due_on,
+                amount: installment.amount,
+            })
+            .collect()
+    }
+}
+
+/// The title already made from the note, as the caller may see it (ADR 0018 Amendment 1 M3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExistingTitle {
+    Visible {
+        id: Uuid,
+        kind: TitleKind,
+        description: String,
+    },
+    /// Without `title:read`, or a payroll title without `payroll:read`.
+    Hidden,
+}
+
+async fn note(
+    deps: &FromNoteDeps,
+    actor: &Actor,
+    invoice_id: Uuid,
+) -> Result<NoteForTitle, UseCaseError> {
+    deps.notes
+        .note_for_title(actor.company_id(), invoice_id)
+        .await?
+        .filter(|note| note.active && note.invoice_id == invoice_id)
+        .ok_or(UseCaseError::NotFound("fiscal_note"))
+}
+
+async fn visible(deps: &FromNoteDeps, actor: &Actor, title: &Title) -> Result<bool, UseCaseError> {
+    if !actor.has("title:read") {
+        return Ok(false);
+    }
+    if actor.has(PAYROLL_READ) {
+        return Ok(true);
+    }
+    let payroll = deps
+        .repositories
+        .categories
+        .find(actor.company_id(), title.category_id())
+        .await?
+        .is_some_and(|category| category.is_payroll());
+    Ok(!payroll)
+}
+
+async fn partner_name(
+    deps: &FromNoteDeps,
+    company_id: Uuid,
+    partner_id: Option<Uuid>,
+) -> Result<Option<String>, UseCaseError> {
+    let Some(partner_id) = partner_id else {
+        return Ok(None);
+    };
+    Ok(deps
+        .ports
+        .partners
+        .names(company_id, &[partner_id])
+        .await?
+        .remove(&partner_id))
+}
+
+pub struct TitleDraftRequest {
+    pub invoice_id: Uuid,
+    pub today: NaiveDate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleDraftResponse {
+    pub draft: NoteTitleDraft,
+    pub partner_name: Option<String>,
+    pub description: String,
+    pub past_due: usize,
+    pub existing_title: Option<ExistingTitle>,
+    pub draft_sha256: String,
+}
+
+/// `GET /fiscal-notes/{invoice_id}/title-draft`: a pure read.
+pub struct TitleDraftFromFiscalNoteUseCase {
+    deps: FromNoteDeps,
+}
+
+impl TitleDraftFromFiscalNoteUseCase {
+    pub fn new(deps: FromNoteDeps) -> Self {
+        Self { deps }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: TitleDraftRequest,
+    ) -> Result<TitleDraftResponse, UseCaseError> {
+        authorize(actor)?;
+        let note = note(&self.deps, actor, request.invoice_id).await?;
+        let draft = NoteTitleDraft::of(&note)?;
+        let partner_name = partner_name(&self.deps, actor.company_id(), draft.partner_id).await?;
+        let existing_title = match self
+            .deps
+            .titles
+            .by_fiscal_invoice(actor.company_id(), request.invoice_id)
+            .await?
+        {
+            None => None,
+            Some(title) if visible(&self.deps, actor, &title).await? => {
+                Some(ExistingTitle::Visible {
+                    id: title.id(),
+                    kind: title.kind(),
+                    description: title.description().to_string(),
+                })
+            }
+            Some(_) => Some(ExistingTitle::Hidden),
+        };
+        Ok(TitleDraftResponse {
+            description: draft.description(partner_name.as_deref()),
+            past_due: draft.past_due(request.today),
+            draft_sha256: draft.sha256(),
+            partner_name,
+            existing_title,
+            draft,
+        })
+    }
+}
+
+pub struct CreateTitleFromFiscalNoteRequest {
+    pub invoice_id: Uuid,
+    pub category_id: Uuid,
+    pub description: Option<String>,
+    pub draft_sha256: String,
+}
+
+#[derive(Debug)]
+pub struct CreateTitleFromFiscalNoteResponse {
+    pub created: bool,
+    /// `None` when the existing title is hidden from the caller.
+    pub data: Option<TitleView>,
+    pub labels: Labels,
+}
+
+/// `POST /titles/from-fiscal-note`.
+pub struct CreateTitleFromFiscalNoteUseCase {
+    deps: FromNoteDeps,
+}
+
+impl CreateTitleFromFiscalNoteUseCase {
+    pub fn new(deps: FromNoteDeps) -> Self {
+        Self { deps }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: CreateTitleFromFiscalNoteRequest,
+    ) -> Result<CreateTitleFromFiscalNoteResponse, UseCaseError> {
+        authorize(actor)?;
+        let company_id = actor.company_id();
+        // Fiscal's link reads finance under the same lock: neither side reads the other until
+        // the first one commits (Amendment 2 L6).
+        let mut lock = self
+            .deps
+            .titles
+            .lock(company_id, request.invoice_id)
+            .await?;
+        let note = note(&self.deps, actor, request.invoice_id).await?;
+        if let Some(existing) = lock.live_title().await? {
+            drop(lock);
+            return self.existing(actor, existing).await;
+        }
+        let draft = NoteTitleDraft::of(&note)?;
+        let Some(partner_id) = draft.partner_id else {
+            return Err(rule(
+                "partner_missing",
+                "Cadastre o parceiro da nota antes de criar a conta.",
+            ));
+        };
+        if draft.sha256() != request.draft_sha256 {
+            return Err(conflict(
+                "fiscal_note_draft_changed",
+                "A nota mudou desde a prévia. Confira as parcelas e confirme de novo.",
+            ));
+        }
+        let category = self
+            .deps
+            .repositories
+            .categories
+            .find(company_id, request.category_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("category"))?;
+        draft.kind.check_category(category.kind())?;
+        require_partner(&self.deps.ports, company_id, partner_id).await?;
+        let inputs = draft.inputs();
+        capped_installments(&inputs)?;
+        let description = match request.description {
+            Some(description) => description,
+            None => draft.description(
+                partner_name(&self.deps, company_id, Some(partner_id))
+                    .await?
+                    .as_deref(),
+            ),
+        };
+        let mut title = Title::new(TitleDraft {
+            company_id,
+            kind: draft.kind,
+            partner_id,
+            description: &description,
+            category_id: category.id(),
+            origin: TitleOrigin::Manual,
+            installments: drafts(&inputs),
+        })?;
+        title.from_fiscal_note(request.invoice_id)?;
+
+        let mut after = title_json(&title);
+        after["fiscal_invoice_id"] = serde_json::json!(request.invoice_id);
+        let action = ActionPerformed::new(
+            actor,
+            "finance.title.register_from_fiscal_note",
+            "title",
+            title.id(),
+        )
+        .after(after)
+        .personal_fields(["/description"])
+        .subject_ids([partner_id]);
+        match lock.create(&title, &action).await? {
+            TitleFromNote::Created => {}
+            TitleFromNote::Existing(existing) => return self.existing(actor, existing).await,
+        }
+
+        let labels = load_labels(
+            &self.deps.repositories,
+            &self.deps.ports,
+            company_id,
+            label_ids(std::iter::once(&title), &[]),
+        )
+        .await?;
+        Ok(CreateTitleFromFiscalNoteResponse {
+            created: true,
+            data: Some(TitleView {
+                title,
+                settlements: Vec::new(),
+            }),
+            labels,
+        })
+    }
+
+    /// The second confirm: 200 with the title already made, never a second one.
+    async fn existing(
+        &self,
+        actor: &Actor,
+        title_id: Uuid,
+    ) -> Result<CreateTitleFromFiscalNoteResponse, UseCaseError> {
+        let company_id = actor.company_id();
+        let title = self
+            .deps
+            .repositories
+            .titles
+            .find(company_id, title_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("title"))?;
+        if !visible(&self.deps, actor, &title).await? {
+            return Ok(CreateTitleFromFiscalNoteResponse {
+                created: false,
+                data: None,
+                labels: Labels::default(),
+            });
+        }
+        let settlements = self
+            .deps
+            .repositories
+            .settlements
+            .of_title(company_id, title_id)
+            .await?;
+        let labels = load_labels(
+            &self.deps.repositories,
+            &self.deps.ports,
+            company_id,
+            label_ids(std::iter::once(&title), &settlements),
+        )
+        .await?;
+        Ok(CreateTitleFromFiscalNoteResponse {
+            created: false,
+            data: Some(TitleView { title, settlements }),
+            labels,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::DomainError;
+    use shared_kernel::nfe::Duplicata;
+
+    use super::*;
+    use crate::application::ports::fakes::fiscal_note_reader::FakeFiscalNoteReader;
+    use crate::application::repositories::fakes::fiscal_note_title_repository::FakeFiscalNoteTitles;
+    use crate::application::usecases::fixtures::{Kit, date, personal_values};
+    use crate::enterprise::entities::category::Category;
+    use crate::enterprise::value_objects::category_kind::CategoryKind;
+
+    const CREATOR: [&str; 2] = ["title:create", "invoice:read"];
+
+    struct Case {
+        kit: Kit,
+        notes: Arc<FakeFiscalNoteReader>,
+        deps: FromNoteDeps,
+    }
+
+    fn duplicata(position: u16, due_on: &str, amount: i64) -> Duplicata {
+        Duplicata {
+            position,
+            number: Some(format!("{position:03}")),
+            due_on: date(due_on),
+            amount,
+        }
+    }
+
+    impl Case {
+        fn new() -> Self {
+            let kit = Kit::new();
+            let notes = Arc::new(FakeFiscalNoteReader::default());
+            let deps = FromNoteDeps {
+                repositories: kit.repositories.clone(),
+                ports: kit.ports.clone(),
+                notes: notes.clone(),
+                titles: Arc::new(FakeFiscalNoteTitles {
+                    store: kit.store.clone(),
+                }),
+            };
+            Self { kit, notes, deps }
+        }
+
+        /// A received note of the supplier: R$ 3.000,00 in two duplicatas, out of order.
+        fn note(&self) -> NoteForTitle {
+            let note = NoteForTitle {
+                invoice_id: Uuid::now_v7(),
+                number: "1234".to_string(),
+                issued_on: date("2026-11-01"),
+                total: 300_000,
+                company_role: CompanyRole::Recipient,
+                partner_id: Some(self.kit.supplier),
+                duplicatas: vec![
+                    duplicata(1, "2026-12-30", 150_000),
+                    duplicata(2, "2026-11-30", 150_000),
+                ],
+                operation: None,
+                mark: NoteMark::Verified,
+                active: true,
+            };
+            self.notes.insert(self.kit.company_id, note.clone());
+            note
+        }
+
+        async fn draft(
+            &self,
+            actor: &Actor,
+            invoice_id: Uuid,
+        ) -> Result<TitleDraftResponse, UseCaseError> {
+            TitleDraftFromFiscalNoteUseCase::new(self.deps.clone())
+                .handle(
+                    actor,
+                    TitleDraftRequest {
+                        invoice_id,
+                        today: date("2026-12-01"),
+                    },
+                )
+                .await
+        }
+
+        async fn create(
+            &self,
+            actor: &Actor,
+            invoice_id: Uuid,
+            category_id: Uuid,
+            draft_sha256: String,
+        ) -> Result<CreateTitleFromFiscalNoteResponse, UseCaseError> {
+            CreateTitleFromFiscalNoteUseCase::new(self.deps.clone())
+                .handle(
+                    actor,
+                    CreateTitleFromFiscalNoteRequest {
+                        invoice_id,
+                        category_id,
+                        description: None,
+                        draft_sha256,
+                    },
+                )
+                .await
+        }
+
+        async fn confirm(
+            &self,
+            actor: &Actor,
+            invoice_id: Uuid,
+        ) -> CreateTitleFromFiscalNoteResponse {
+            let hash = self
+                .draft(&self.kit.owner(), invoice_id)
+                .await
+                .unwrap()
+                .draft_sha256;
+            self.create(actor, invoice_id, self.kit.expense().id(), hash)
+                .await
+                .unwrap()
+        }
+    }
+
+    fn rule_code(error: UseCaseError) -> &'static str {
+        match error {
+            UseCaseError::Domain(DomainError::Rule { code, .. }) => code,
+            UseCaseError::Conflict { code, .. } => code,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_draft_of_a_received_note_is_a_payable_of_its_duplicatas_by_due_date() {
+        let case = Case::new();
+        let note = case.note();
+
+        let response = case
+            .draft(&case.kit.member(&CREATOR), note.invoice_id)
+            .await
+            .unwrap();
+
+        let draft = &response.draft;
+        assert_eq!(draft.kind, TitleKind::Payable);
+        assert_eq!(draft.partner_id, Some(case.kit.supplier));
+        assert_eq!(response.partner_name.as_deref(), Some("Posto Estrada"));
+        assert_eq!(
+            draft.installments,
+            [
+                DraftInstallment {
+                    number: 1,
+                    due_on: date("2026-11-30"),
+                    amount: 150_000
+                },
+                DraftInstallment {
+                    number: 2,
+                    due_on: date("2026-12-30"),
+                    amount: 150_000
+                },
+            ]
+        );
+        assert_eq!((draft.total, draft.note_total), (300_000, 300_000));
+        assert!(!draft.total_differs());
+        assert_eq!(response.past_due, 1);
+        assert_eq!(response.description, "NF-e 1234 – Posto Estrada");
+        assert_eq!(response.existing_title, None);
+        assert_eq!(response.draft_sha256, draft.sha256());
+        assert_eq!(response.draft_sha256.len(), 64);
+        assert!(case.kit.store.live_titles().is_empty());
+        assert!(case.kit.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_note_the_company_issued_elsewhere_drafts_a_receivable() {
+        let case = Case::new();
+        let mut note = case.note();
+        note.company_role = CompanyRole::Issuer;
+        note.partner_id = Some(case.kit.buyer);
+        case.notes.insert(case.kit.company_id, note.clone());
+
+        let response = case
+            .draft(&case.kit.owner(), note.invoice_id)
+            .await
+            .unwrap();
+        assert_eq!(response.draft.kind, TitleKind::Receivable);
+
+        let created = CreateTitleFromFiscalNoteUseCase::new(case.deps.clone())
+            .handle(
+                &case.kit.owner(),
+                CreateTitleFromFiscalNoteRequest {
+                    invoice_id: note.invoice_id,
+                    category_id: case.kit.income().id(),
+                    description: Some("Venda de soja".to_string()),
+                    draft_sha256: response.draft_sha256,
+                },
+            )
+            .await
+            .unwrap();
+        let title = created.data.unwrap().title;
+        assert_eq!(title.kind(), TitleKind::Receivable);
+        assert_eq!(title.partner_id(), case.kit.buyer);
+        assert_eq!(title.description(), "Venda de soja");
+    }
+
+    #[tokio::test]
+    async fn the_draft_warns_when_the_installments_differ_from_the_note_total() {
+        let case = Case::new();
+        let mut note = case.note();
+        note.total = 310_000;
+        case.notes.insert(case.kit.company_id, note.clone());
+
+        let response = case
+            .draft(&case.kit.owner(), note.invoice_id)
+            .await
+            .unwrap();
+        assert!(response.draft.total_differs());
+        assert_eq!(response.draft.total, 300_000);
+    }
+
+    #[tokio::test]
+    async fn the_confirm_creates_one_manual_title_naming_the_note() {
+        let case = Case::new();
+        let note = case.note();
+
+        let response = case
+            .confirm(&case.kit.member(&CREATOR), note.invoice_id)
+            .await;
+
+        assert!(response.created);
+        let title = response.data.unwrap().title;
+        assert_eq!(title.origin(), TitleOrigin::Manual);
+        assert_eq!(title.fiscal_invoice_id(), Some(note.invoice_id));
+        assert_eq!(title.kind(), TitleKind::Payable);
+        assert_eq!(title.amount(), 300_000);
+        assert_eq!(title.description(), "NF-e 1234 – Posto Estrada");
+        assert_eq!(title.installments()[0].due_on(), date("2026-11-30"));
+        assert_eq!(case.kit.store.live_titles(), [title.clone()]);
+        assert_eq!(
+            case.kit.store.action_names(),
+            ["finance.title.register_from_fiscal_note"]
+        );
+        let action = &case.kit.store.actions()[0];
+        assert_eq!(action.personal_fields, ["/description"]);
+        assert_eq!(personal_values(action), ["NF-e 1234 – Posto Estrada"]);
+        assert_eq!(action.subject_ids, [case.kit.supplier]);
+        assert_eq!(
+            action.after.as_ref().unwrap()["fiscal_invoice_id"],
+            serde_json::json!(note.invoice_id)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_second_confirm_answers_the_existing_title_and_creates_none() {
+        let case = Case::new();
+        let note = case.note();
+        let first = case.confirm(&case.kit.owner(), note.invoice_id).await;
+        let first = first.data.unwrap().title;
+
+        let second = case
+            .confirm(
+                &case
+                    .kit
+                    .member(&["title:create", "invoice:read", "title:read"]),
+                note.invoice_id,
+            )
+            .await;
+
+        assert!(!second.created);
+        assert_eq!(second.data.unwrap().title.id(), first.id());
+        assert_eq!(case.kit.store.live_titles().len(), 1);
+        assert_eq!(case.kit.store.actions().len(), 1);
+
+        let draft = case
+            .draft(&case.kit.owner(), note.invoice_id)
+            .await
+            .unwrap();
+        assert_eq!(
+            draft.existing_title,
+            Some(ExistingTitle::Visible {
+                id: first.id(),
+                kind: TitleKind::Payable,
+                description: "NF-e 1234 – Posto Estrada".to_string(),
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn the_existing_title_is_hidden_without_title_read_or_payroll_read() {
+        let case = Case::new();
+        let note = case.note();
+        let mut payroll =
+            Category::new(case.kit.company_id, "Folha", CategoryKind::Expense).unwrap();
+        payroll.mark_payroll(true).unwrap();
+        case.kit
+            .store
+            .seed(|state| state.categories.push(payroll.clone()));
+        let hash = case
+            .draft(&case.kit.owner(), note.invoice_id)
+            .await
+            .unwrap()
+            .draft_sha256;
+        case.create(&case.kit.owner(), note.invoice_id, payroll.id(), hash)
+            .await
+            .unwrap();
+
+        for actor in [
+            case.kit.member(&CREATOR),
+            case.kit
+                .member(&["title:create", "invoice:read", "title:read"]),
+        ] {
+            let draft = case.draft(&actor, note.invoice_id).await.unwrap();
+            assert_eq!(draft.existing_title, Some(ExistingTitle::Hidden));
+            let again = case
+                .create(&actor, note.invoice_id, payroll.id(), draft.draft_sha256)
+                .await
+                .unwrap();
+            assert!(!again.created);
+            assert!(again.data.is_none());
+        }
+        let folha = case
+            .kit
+            .member(&["title:create", "invoice:read", "title:read", PAYROLL_READ]);
+        assert!(matches!(
+            case.draft(&folha, note.invoice_id)
+                .await
+                .unwrap()
+                .existing_title,
+            Some(ExistingTitle::Visible { .. })
+        ));
+        assert_eq!(case.kit.store.live_titles().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_changed_draft_is_refused() {
+        let case = Case::new();
+        let note = case.note();
+        let hash = case
+            .draft(&case.kit.owner(), note.invoice_id)
+            .await
+            .unwrap()
+            .draft_sha256;
+        case.notes
+            .change(case.kit.company_id, note.invoice_id, |note| {
+                note.duplicatas[0].amount = 160_000;
+            });
+
+        let error = case
+            .create(
+                &case.kit.owner(),
+                note.invoice_id,
+                case.kit.expense().id(),
+                hash,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(rule_code(error), "fiscal_note_draft_changed");
+        assert!(case.kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_note_without_partner_is_previewed_but_not_created() {
+        let case = Case::new();
+        let mut note = case.note();
+        note.partner_id = None;
+        case.notes.insert(case.kit.company_id, note.clone());
+
+        let draft = case
+            .draft(&case.kit.owner(), note.invoice_id)
+            .await
+            .unwrap();
+        assert_eq!(draft.draft.partner_id, None);
+        assert_eq!(draft.description, "NF-e 1234");
+
+        let error = case
+            .create(
+                &case.kit.owner(),
+                note.invoice_id,
+                case.kit.expense().id(),
+                draft.draft_sha256,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(rule_code(error), "partner_missing");
+    }
+
+    #[tokio::test]
+    async fn a_note_without_duplicatas_or_with_an_operation_makes_no_title() {
+        let case = Case::new();
+        let cases: [(fn(&mut NoteForTitle), &str); 3] = [
+            (
+                |note| note.duplicatas.clear(),
+                "fiscal_note_without_duplicatas",
+            ),
+            (
+                |note| note.operation = Some((NoteOperationKind::Purchase, Uuid::now_v7())),
+                "invoice_operation_has_title",
+            ),
+            (
+                |note| note.operation = Some((NoteOperationKind::Title, Uuid::now_v7())),
+                "invoice_linked_to_title",
+            ),
+        ];
+        for (change, code) in cases {
+            let mut note = case.note();
+            change(&mut note);
+            case.notes.insert(case.kit.company_id, note.clone());
+
+            let error = case
+                .draft(&case.kit.owner(), note.invoice_id)
+                .await
+                .unwrap_err();
+            assert_eq!(rule_code(error), code);
+            let error = case
+                .create(
+                    &case.kit.owner(),
+                    note.invoice_id,
+                    case.kit.expense().id(),
+                    String::new(),
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(rule_code(error), code);
+        }
+        assert!(case.kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_removed_unknown_or_foreign_note_is_not_found() {
+        let case = Case::new();
+        let mut removed = case.note();
+        removed.active = false;
+        case.notes.insert(case.kit.company_id, removed.clone());
+        let other = Case::new();
+        let foreign = other.note();
+
+        for invoice_id in [removed.invoice_id, Uuid::now_v7(), foreign.invoice_id] {
+            assert!(matches!(
+                case.draft(&case.kit.owner(), invoice_id).await,
+                Err(UseCaseError::NotFound("fiscal_note"))
+            ));
+            assert!(matches!(
+                case.create(
+                    &case.kit.owner(),
+                    invoice_id,
+                    case.kit.expense().id(),
+                    String::new()
+                )
+                .await,
+                Err(UseCaseError::NotFound("fiscal_note"))
+            ));
+        }
+        assert!(other.kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn needs_the_owner_or_title_create_and_invoice_read() {
+        let case = Case::new();
+        let note = case.note();
+
+        for (granted, missing) in [
+            (&["title:create"][..], "invoice:read"),
+            (&["invoice:read"][..], "title:create"),
+            (&["title:read", "invoice:create"][..], "title:create"),
+        ] {
+            let actor = case.kit.member(granted);
+            assert!(matches!(
+                case.draft(&actor, note.invoice_id).await,
+                Err(UseCaseError::Forbidden(permission)) if permission == missing
+            ));
+            assert!(matches!(
+                case.create(&actor, note.invoice_id, case.kit.expense().id(), String::new()).await,
+                Err(UseCaseError::Forbidden(permission)) if permission == missing
+            ));
+        }
+        assert!(case.kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_category_kind_and_the_partner_are_checked_as_for_any_title() {
+        let case = Case::new();
+        let note = case.note();
+        let hash = case
+            .draft(&case.kit.owner(), note.invoice_id)
+            .await
+            .unwrap()
+            .draft_sha256;
+
+        let error = case
+            .create(
+                &case.kit.owner(),
+                note.invoice_id,
+                case.kit.income().id(),
+                hash.clone(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(rule_code(error), "category_kind_mismatch");
+        assert!(matches!(
+            case.create(
+                &case.kit.owner(),
+                note.invoice_id,
+                Kit::new().expense().id(),
+                hash.clone()
+            )
+            .await,
+            Err(UseCaseError::NotFound("category"))
+        ));
+
+        let stranger = Uuid::now_v7();
+        case.notes
+            .change(case.kit.company_id, note.invoice_id, |note| {
+                note.partner_id = Some(stranger);
+            });
+        let hash = case
+            .draft(&case.kit.owner(), note.invoice_id)
+            .await
+            .unwrap()
+            .draft_sha256;
+        assert!(matches!(
+            case.create(
+                &case.kit.owner(),
+                note.invoice_id,
+                case.kit.expense().id(),
+                hash
+            )
+            .await,
+            Err(UseCaseError::NotFound("partner"))
+        ));
+        assert!(case.kit.store.live_titles().is_empty());
+    }
+
+    #[test]
+    fn the_hash_follows_what_the_title_is_made_of() {
+        let case = Case::new();
+        let note = case.note();
+        let draft = NoteTitleDraft::of(&note).unwrap();
+        let mut reordered = note.clone();
+        reordered.duplicatas.reverse();
+        assert_eq!(
+            NoteTitleDraft::of(&reordered).unwrap().sha256(),
+            draft.sha256()
+        );
+
+        let changes: [fn(&mut NoteForTitle); 5] = [
+            |note| note.duplicatas[0].due_on = date("2026-12-31"),
+            |note| note.total += 1,
+            |note| note.partner_id = None,
+            |note| note.company_role = CompanyRole::Issuer,
+            |note| note.mark = NoteMark::SignatureNotVerified,
+        ];
+        for change in changes {
+            let mut changed = note.clone();
+            change(&mut changed);
+            assert_ne!(
+                NoteTitleDraft::of(&changed).unwrap().sha256(),
+                draft.sha256()
+            );
+        }
+    }
+}
