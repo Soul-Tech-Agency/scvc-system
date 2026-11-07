@@ -1,6 +1,6 @@
 # Tasks: employees without login as responsibles
 
-**Status:** discovery done, ACs written; **slice 1 waits on the user's Q-1 to Q-4** (the Maestro relays) and on the Software Architect's ruling on how a person is identified (AC-12). The observation bugs are not in this spec: QA [Frontend] (Retícula) reports them, and they go to the frontend as defects. · **Backlog:** #77 (proposed; the Maestro confirms) · **Changes:** [tasks-and-routines](tasks-and-routines.md) decision 2 and Out of scope "Employees without access as responsibles" ([tasks, Pending 1](../../../backend/crates/tasks/CLAUDE.md#pending-do-not-implement-until-defined)); AC-2, AC-8, AC-12, AC-13, AC-17, AC-25, AC-30 of #35 · **Modules:** `tasks`; `staff` (current employees, through a port); `party` (names); `data_export`; frontend · **Company kinds:** `Farm`, `GrainMerchant`
+**Status:** discovery done, ACs written; **slice 1 waits on the user's Q-1 to Q-3 and Q-5** (the Maestro relays; slice 2 also on Q-4); the Software Architect's ruling on identity (AC-12) is [ADR 0021](../../adr/0021-tasks-employee-responsibles.md) (build/arch-tasks-employees e537cf1f), under DBA and QA [Security] review. The observation bugs are not in this spec: QA [Frontend] (Retícula) reports them, and they go to the frontend as defects. · **Backlog:** #77 (proposed; the Maestro confirms) · **Changes:** [tasks-and-routines](tasks-and-routines.md) decision 2 and Out of scope "Employees without access as responsibles" ([tasks, Pending 1](../../../backend/crates/tasks/CLAUDE.md#pending-do-not-implement-until-defined)); AC-2, AC-8, AC-12, AC-13, AC-17, AC-25, AC-30 of #35 · **Modules:** `tasks`; `staff` (current employees, through a port); `party` (names); `data_export`; frontend · **Company kinds:** `Farm`, `GrainMerchant`
 
 Labels: **[confirmed]** the user said it · **[proposal]** my recommendation, stands only after the user's answer, or a PO default where marked · **[assumption]** unchecked · **[blocker]** stops a slice.
 
@@ -29,6 +29,7 @@ Clarified with the user (relayed by the Maestro, 2026-11-07):
 | Who moves the status of an employee's task | as today: the owner, `task:update` (`routine:update` for a run), or a member responsible of the same task | Q-1 |
 | The month's summary | per responsible as today, employees without login included, by name | Q-2 |
 | Telling the employee | not now (#35 Pending 2 stands) | Q-3 |
+| Assistant connections with read-only access | keep the employee privacy rule: tasks with an employee responsible stay hidden from them; full access reads them | Q-5 |
 | What the picker shows of an employee | the name only, marked "sem acesso", to whoever may pick responsibles; no CPF, phone or function | PO default [proposal], like `GET /member-names` (T1) |
 | An employee who later gets a login | the same person: his tasks and runs follow him into Minhas tarefas and Hoje, without duplicates | PO default [proposal] |
 | "Quem pediu" | stays a member (whoever registers, by default) | PO default [proposal] |
@@ -38,7 +39,7 @@ Clarified with the user (relayed by the Maestro, 2026-11-07):
 | Slice | Delivers | ACs | Owner(s) | Blocked by |
 |---|---|---|---|---|
 | 0 | Defect check: several responsibles in the task form and the finding's action (#35 AC-1) | AC-1 | QA [Frontend] → frontend | none; runs now |
-| 1 | Employees without login as task responsibles: picker, rules, summary, terminated employees, later login, export, assistant | AC-2 to AC-12 | Software Architect (AC-12) → backend → frontend (Product Designer for the picker's "sem acesso" mark) | Q-1, Q-2, Q-3; the Architect |
+| 1 | Employees without login as task responsibles: picker, rules, summary, terminated employees, later login, export, assistant | AC-2 to AC-12 | Software Architect (AC-12) → backend → frontend (Product Designer for the picker's "sem acesso" mark) | Q-1, Q-2, Q-3, Q-5; the Architect |
 | 2 | The same for sector caretakers, a finding's default responsibles, and routine responsibles | AC-13 to AC-15 | backend, frontend | slice 1; Q-4 |
 
 ## Acceptance criteria
@@ -60,7 +61,7 @@ Today is 07/11/2026 in the examples. The cerealista has the members Ana (`task:c
 - **AC-8. Gets a login later.** Given Luiz, responsible of task 12, when a manager links an account to Luiz (#34), then task 12 shows in Luiz's Minhas tarefas and he moves it as a responsible (#35 AC-7), with no second "Luiz" in the task or in the summary. Removing the link later makes him "sem acesso" again, with the same tasks.
 - **AC-9. A purged employee.** After his partner is purged, his tasks keep a responsible with no name ("Funcionário removido"), as a purged member shows today.
 - **AC-10. Export.** `tarefas/responsaveis.csv` names each responsible by kind (member or employee) and id, joined with `companhia/membros.csv` or `funcionarios/`. After `CompanyPurged`, nothing of it is left (#35 AC-12).
-- **AC-11. Assistant.** The assistant reads and, where it already may, registers tasks with employees as responsibles under the same rules (AC-2, AC-3); it gets names only, as the screen.
+- **AC-11. Assistant (Q-5, recommendation (a)).** The assistant reads and, where it already may, registers tasks with employees as responsibles under the same rules (AC-2, AC-3); it gets names only, as the screen. A connection whose access is not full ("somente consultar") does not see a task that has an employee among its responsibles, nor employees in the picker's list; a full-access connection sees them as the member does (the employee privacy rule of the MCP connections stands, [ADR 0021](../../adr/0021-tasks-employee-responsibles.md) Decision 8).
 - **AC-12. The same person [blocker, for the Architect].** The Architect decides how a responsible is identified (the employee, the partner, or the account) so that AC-7 to AC-9 hold, and how existing tasks (user ids) migrate, if at all. The outcome required: one person shows once, before and after a login is linked or removed, and a rehired employee (#34) is the same person.
 
 ### Slice 2: caretakers and routines (Q-4, recommendation (a))
@@ -93,6 +94,12 @@ Today is 07/11/2026 in the examples. The cerealista has the members Ana (`task:c
 > **Q-4. Além das tarefas, os funcionários sem login também podem ser escolhidos como responsáveis por um setor da vistoria e por uma rotina (ex.: "Tratar as galinhas")?**
 > - **(a) Sim, nos três lugares.** Uma ocorrência grave num setor já sugere os responsáveis do setor, então eles entram na tarefa. **Recomendo esta.**
 > - (b) Só nas tarefas, por enquanto.
+
+> **Q-5. O Claude conectado com acesso "somente consultar" esconde tudo o que cita funcionário (é a regra de privacidade dos funcionários). Com funcionários como responsáveis, as tarefas deles ficam invisíveis para esse acesso. O que fazemos?**
+> - **(a) Manter a regra:** nessas conexões, as tarefas que têm um funcionário como responsável não aparecem; com acesso total aparecem. **Recomendo esta**: não abre exceção na proteção dos dados de funcionários.
+> - (b) Abrir uma exceção só para o **nome** do funcionário nas tarefas (sem CPF, telefone ou função), para essas conexões também verem as tarefas.
+>
+> Raised by the Software Architect ([ADR 0021](../../adr/0021-tasks-employee-responsibles.md) Decision 8). Under (b), the MCP privacy filter gains a named exception for task answers, with its own QA [Security] review, and AC-11 changes accordingly.
 
 ## Hand-offs (for the Maestro)
 
