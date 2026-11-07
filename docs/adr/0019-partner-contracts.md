@@ -166,7 +166,7 @@ The spec's rule is one contract per withdrawal. A column states that rule direct
 - `withdrawal:update` is added to AC-25's list. That member already sees the same number in the linking read (AC-32), so this discloses nothing new. **PO to confirm the wording of AC-25.**
 - **`partner_contract_linkable: bool | null`** is also on the withdrawal, for the screens' action (design). It is true when the withdrawal's producer is the seller of at least one open, not removed partner contract of the same product, and the withdrawal is not `Reverted`. It comes from one grouped query over `finance` tables for the whole page; the list does **not** call `is_reversed`. So a `Canceled` withdrawal whose movement was reversed before this ADR may show the action, and the dialog then answers `reversed: true`. It is `null` for a caller without a link permission.
 - `GET /withdrawals` takes `partner_contract_id`, for owner or `partner_contract:read` only. For anyone else the filter answers 403.
-- **The assistant never carries it** (AC-34). The MCP's `finance_withdrawal_get` and `finance_withdrawal_list` serializers leave the field out. A test pins it.
+- **The assistant never carries it** (AC-34). The exclusion is in the API, for assistant connections (Delta 2, D2-1); the MCP is a pass-through with no serializers of its own.
 
 ## Decision 4: the limited read for linking (AC-32)
 
@@ -286,12 +286,12 @@ The screen compares `available` with the typed quantity and shows the AC-6 text.
   | Permission | Grants |
   |---|---|
   | `partner_contract:read` | get, list, `sellers`, attachments view, the harvest position section, the `partner_contract` field on withdrawals |
-  | `partner_contract:create` | register, `next_number`, `seller_balance` |
+  | `partner_contract:create` | register, `next_number`, `seller_balance`, `eligible-sellers` (Delta 2) |
   | `partner_contract:update` | update, close, reopen, remove, attachments write, link and unlink, the linkable read, `seller_balance`, the `partner_contract` field on withdrawals (Delta 1) |
   | `withdrawal:update` (existing) | additionally: link and unlink, the linkable read, the `partner_contract` field on withdrawals |
 
 - `contract:*` grants nothing here, and `partner_contract:*` grants nothing on `finance.contracts` (AC-31).
-- **The assistant (AC-34).** No MCP operation is added in slice 1. `assistant-operations.txt` and the MCP catalogue do not change, except that the withdrawal serializers leave out `partner_contract` (Decision 3).
+- **The assistant (AC-34).** No assistant operation is added in slice 1. Every new operationId is classified `closed` in `assistant-operations.txt`, and the API hides partner-contract data from assistant connections (Delta 2, D2-1 and D2-4).
 - **Company kinds.** Grain merchant only, since sócios exist only there (`company-kinds.md`). A farm has no sócios, so `register` always fails AC-2 there. Whether the routes are also hidden for a farm follows the existing per-route company-kind rule; the backend dev applies the same one contracts use.
 
 ## Decision 9: audit, export, purge, personal data
@@ -305,7 +305,7 @@ The screen compares `available` with the typed quantity and shows the AC-6 text.
 | `finance.partner_contract_attachment.create`, `.remove` | the contract attachments' fields |
 
 - **Subjects:** the seller and the buyer. On a buyer change, the old and the new buyer.
-- **Personal fields:** `notes`, and `original_name` once ADR 0016 Decision 14 applies.
+- **Personal fields:** `notes`, `price_per_sack`, `quantity`, and `original_name` once ADR 0016 Decision 14 applies. `read_permission` is `partner_contract:read` (Delta 2, D2-2).
 - `integration.md`'s audit section gains these lines.
 
 **Export (`export_company`).** It adds:
@@ -335,6 +335,7 @@ POST   /partner-contracts                       201 PartnerContract
 GET    /partner-contracts?status&seller_id&buyer_id&product_id&harvest_id&number&page&per_page
 GET    /partner-contracts/next-number           { data: { number: "001/2026" } }
 GET    /partner-contracts/sellers               { data: [{ partner_id, name|null, is_shareholder }] }
+GET    /partner-contracts/eligible-sellers      { data: [{ partner_id, name }] }   (owner or partner_contract:create; Delta 2)
 GET    /partner-contracts/seller-balance?seller_id&product_id&harvest_id[&exclude_id]
                                                 { data: { balance, open_to_deliver, available } | null }   (grams; null without stock_balance:read)
 GET    /partner-contracts/linkable?withdrawal_id | ticket_id
@@ -413,7 +414,7 @@ Migration **P1**, additive, in `finance`:
 | Slice | Content | Owner | After |
 |---|---|---|---|
 | **P0** | DBA review of P1 | Database Architect | this ADR |
-| **S1a** | Aggregate, numbering, permissions, routes, audit, export/purge, MCP field exclusion | backend `finance` | P0 |
+| **S1a** | Aggregate, numbering, permissions, routes, eligible sellers, audit, export/purge, assistant exclusion (Delta 2) | backend `finance` | P0 |
 | **S1b** | Link routes, reversal unlink in `ApplyMovementUseCase`, `StockDirectory::is_reversed` (+ adapter in `app`), linkable read, harvest position section | the same backend dev (it touches `withdrawals`, so it does not run in parallel with S1a on the same files) | S1a's migration |
 | **S1c** | Attachment pipeline refactor + partner contract attachments | backend `finance` | S1a; rebases on ADR 0016 S1 if that lands first (`original_name`) |
 | **S2** | Frontend screens | frontend, after Designer | API sketch (MSW now); real API after S1a/b |
@@ -446,7 +447,7 @@ Backend tests, in addition to the ones named above:
 - AC-1 to AC-7: register, update, close, reopen, remove, the seller rule at register only, the buyer different from the seller, and a removed sócio's contract can still be closed.
 - Numbering: a separate sequence from sale contracts (`001/2026` exists in both), the concurrent registers get consecutive numbers, and a typed duplicate gives 409.
 - Link: every row of the checks table, a harvest that differs, a `Canceled` (waived fee) withdrawal links and counts, and a reversal unlinks and is audited as `System`. A repost is not linked. An old reversed withdrawal (with no link) is refused through the port.
-- Visibility: `contract:read` cannot see partner contracts, and the reverse. A `withdrawal:update`-only member gets exactly the linkable key set. The harvest position's `partner_contracts` is `null` without `partner_contract:read`. The MCP withdrawal output has no `partner_contract`.
+- Visibility: `contract:read` cannot see partner contracts, and the reverse. A `withdrawal:update`-only member gets exactly the linkable key set. The harvest position's `partner_contracts` is `null` without `partner_contract:read`. Through an assistant connection, the withdrawal has no partner-contract data and the harvest position has no section (Delta 2, D2-1).
 - The isolation tests `partner_contract_writes_never_create_a_title` and `partner_contracts_change_no_company_figure`.
 - Attachments: the existing contract-attachment suite unchanged, plus the same suite against partner contracts; `withdrawal_id` must be linked.
 - Export and purge counts with a second company.
@@ -538,5 +539,51 @@ Inputs: the Designer's alignment `build/design-partner-contracts` @ ab6b5e42 (tw
 - **L4. Migration P2 (slice 3)** drops and re-adds the attachments' `kind`/`content_type` `CHECK` under a new name, `NOT VALID` then `VALIDATE`. It also adds `CHECK (kind <> 'xml' OR size_bytes <= 1048576)`, so the 1 MB XML ceiling holds in the database too.
 - The indexes stay as proposed. A partial index on `partner_contract_attachments.withdrawal_id` is added only if a query needs it.
 
-**Pending in this delta:** the QA [Security] findings, folded in when the Maestro forwards them.
+**QA [Security] findings:** folded into Delta 2.
+
+## Delta 2 (2026-11-07): QA [Security] review and PO AC-36, AC-37
+
+Inputs: the QA [Security] design review of 9ca8111a, changes required (0 critical, 0 high, 3 medium, 6 low, 4 info; ADR text only; `inbox/reports/qasec-adr0019-9ca8111a.md`); the PO spec @ 4b200e96 (AC-36, AC-37). The API sketch gains one route; nothing is renamed or removed. QA [Security] re-reviews D2-1, D2-2, D2-3, D2-4 and D2-5.
+
+**D2-1. The assistant exclusion is in the API (QA M1, AC-34).** The MCP passes HTTP through and has no serializers of its own, and `finance_harvest_position` is an assistant read. So `finance` decides, from `Caller::assistant_connection_id().is_some()` (`shared_kernel/docs/caller-and-actor.md`). For an assistant connection, whatever the member's permissions:
+- withdrawals (get, list, link answers): `partner_contract` and `partner_contract_linkable` are `null`;
+- `GET /withdrawals?partner_contract_id=` answers 403;
+- the harvest position: `partner_contracts` is `null`;
+- every partner-contract route is unreachable, because it is `closed` (D2-4).
+- Tests: harvest position, withdrawal get and list, and the filter, each called through an assistant connection by an owner, to show that the owner's rights do not open it.
+
+**D2-2. Audit values are protected (QA M2).** Under `crates/audit` "Protected values":
+- `finance.partner_contract.*` and `finance.partner_contract_attachment.*`: `read_permission = partner_contract:read`. `personal_fields` are `/notes`, `/price_per_sack`, `/quantity`, and `/original_name` once it applies.
+- `finance.withdrawal.partner_contract_link`: it carries the contract's id **and number** in `before` and `after`, with `read_permission = partner_contract:read` and those paths in `personal_fields`. A `withdrawal:update` member who reads the audit without `partner_contract:read` sees that the link changed, but not to which contract.
+- **The assistant.** The audit reads are `full_read` for the assistant. Through an assistant connection, the protected values of records whose `read_permission` starts with `partner_contract:` are always hidden, whatever the member's permissions. The audit's protected-values filter already receives the `Caller`. This is a small change in `audit` (shared file, S1a), with one test.
+
+**D2-3. XML is download-only in the browser (QA M3, slice 3).** The server headers of Decision 7 do not reach a same-origin `blob:` URL. So the frontend opens an XML attachment **only** through `saveBlob` (an anchor with `download`). It never uses `window.open`, the media viewer, `useBlobUrl` or an iframe for it. A frontend test pins it. This is part of slice 3's QA [Security] gate.
+- The 1 MB XML ceiling is enforced **while streaming**: the upload stops at 1 MB + 1 byte and answers the existing too-large error. It does not wait for the whole body (QA info). The database `CHECK` from Delta 1 L4 is the backstop.
+
+**D2-4. Assistant operations classified (QA L1).** Every new operationId is added to `backend/assistant-operations.txt` as `closed`, with `-` as label, and with `soft` as delete kind on the DELETEs. That covers the partner-contract routes (list, get, register, update, close, reopen, remove, next-number, sellers, eligible-sellers, seller-balance, linkable, the attachment routes) and the withdrawal link `PUT` and `DELETE`. The fail-closed gate test must pass.
+
+**D2-5. Company scoping (QA L2).** Every id from the request is looked up **in the caller's company**. An id of another company answers 404 `not_found`, the same as an id that does not exist:
+- `linkable?withdrawal_id=` and `?ticket_id=`: the ticket goes through `TicketDirectory` with the company. A ticket that has no withdrawal in the company is also 404;
+- the link's `partner_contract_id` and the withdrawal;
+- an attachment's `withdrawal_id`: 404 when it is not a withdrawal of the company, and 422 "Esta carga não está ligada a este contrato." when it is one but not linked to this contract;
+- the `seller-balance` and `eligible-sellers` parameters.
+- Tests for each, with a second company. The composite foreign keys of Delta 1 D1-6 are the database backstop.
+
+**D2-6. Eligible sellers (PO AC-36 @ 4b200e96; QA L3).** The user's L-2 rule hides the sócios' names in the settings. AC-36 widens it on purpose: a member who registers partner contracts needs to pick the seller.
+- `GET /partner-contracts/eligible-sellers` → `{ data: [{ partner_id, name }] }`, ordered by name.
+- **Who:** the owner or `partner_contract:create`. An assistant connection cannot call it (D2-4).
+- **Rows:** the **current** sócios in `finance.settings_shareholders` whose partner still exists. A purged partner, whose name is `null`, is left out. Removed sócios are never listed.
+- **Only** `partner_id` and `name`. No CPF/CNPJ, share, settings fields, or former sócios. A test pins the exact key set.
+- **`partner_contract_seller_not_shareholder` reveals nothing more.** `register` checks the seller against the **same rule** as this read (a current sócio whose partner exists), after the permission check (403 first) and after the body's shape checks. So the error only answers "is this id in the list you may already read". Its message has no name and no id. The update route never changes the seller, so it cannot be used as a probe.
+- `GET /partner-contracts/sellers` (Decision 3 sketch) is unchanged: every seller of a contract not removed, former sócios included, for the owner or `partner_contract:read`.
+
+**D2-7. `seller-balance` decides before reading (QA L4).** The route checks the route permission, then decides visibility (the owner, or `stock_balance:read`). Without visibility, it answers `{ data: null }` **before** any `StockDirectory` call or lookup of `seller_id`, `product_id`, `harvest_id` and `exclude_id`. It checks only that they are syntactically valid UUIDs. So the shape, status and error are the same whatever the ids name.
+
+**D2-8. Link error order is normative (QA L5).** The checks table of Decision 3 is the order: `not_found`, then `partner_contract_seller_mismatch`, then product, closed and reversed. A clerk who names someone else's contract learns only that it is not the load's seller's. A test pins the order with a contract that fails several checks.
+
+**D2-9. `:update` reads what it writes (QA L6).** As with `contract:update` today, the answers of `PATCH`, `close`, `reopen`, and the attachment writes return the full `PartnerContract` to a caller with `partner_contract:update` alone. That includes price, notes and attachments. So `partner_contract:update` implies reading the contracts it writes, but not the list or get routes. The permissions screen's help says so (frontend catalogue). Rejected: trimmed write answers, which would differ from `contract:*`.
+
+**D2-10. A sócio's erasure keeps the notes (PO AC-37; QA info).** Attachments are not removed when a sócio is erased (`PartnerPurged` stays unconsumed, Decision 9). They are the company's records of a sale, as signed copies are. They leave by removal or by the company purge. The contract shows the seller's name as `null`.
+
+**QA [Security] info, accepted with no change:** the linkable read shows the load's own producer name; `fee_status` and quantities are shown to `:read` holders; `open_to_deliver` is shown with `stock_balance:read` + `:create`.
 
