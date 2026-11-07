@@ -14,16 +14,20 @@ function headers(companyId?: string): Record<string, string> {
   return companyId ? { Origin: ORIGIN, "X-Company-Id": companyId } : { Origin: ORIGIN };
 }
 
+type ApiRow = { id: string; name: string; description: string; status: string; partner_id: string | null; partner_name: string | null; version: number };
+// `data` is a single record or a list depending on the endpoint; the intersection types both uses.
+type ApiBody = { data: ApiRow & ApiRow[] };
+
 async function call(
   request: APIRequestContext,
   method: "post" | "patch" | "get",
   companyId: string,
   path: string,
   data?: unknown,
-): Promise<{ status: number; body: any }> {
+): Promise<{ status: number; body: ApiBody }> {
   const response = await request[method](`${API_URL}${path}`, { headers: headers(companyId), data });
   const text = await response.text();
-  return { status: response.status(), body: text ? JSON.parse(text) : null };
+  return { status: response.status(), body: (text ? JSON.parse(text) : null) as ApiBody };
 }
 
 async function setup(page: Page) {
@@ -38,7 +42,7 @@ async function setup(page: Page) {
           headers: headers(),
           data: { name: "Cerealista Favorecido", document: randomCpf(), kind: "grain_merchant" },
         });
-        if (created.status() === 201) companyId = ((await created.json()) as any).data.id;
+        if (created.status() === 201) companyId = ((await created.json()) as { data: { id: string } }).data.id;
         return created.status();
       },
       { timeout: 20_000, intervals: [500, 1_000, 2_000] },
@@ -52,9 +56,9 @@ async function setup(page: Page) {
   const cats = await call(request, "get", companyId, "/categories?per_page=100");
   expect(cats.status).toBe(200);
   const pick = (name: string): string => {
-    const found = (cats.body.data as any[]).find((c) => c.name === name);
-    expect(found, `category ${name} among ${(cats.body.data as any[]).map((c) => c.name).join(",")}`).toBeTruthy();
-    return found.id;
+    const found = (cats.body.data as ApiRow[]).find((c) => c.name === name);
+    expect(found, `category ${name} among ${(cats.body.data as ApiRow[]).map((c) => c.name).join(",")}`).toBeTruthy();
+    return found!.id;
   };
   const expense = { body: { data: { id: pick("Energia") } } };
   const income = { body: { data: { id: pick(INCOME) } } };
@@ -138,7 +142,7 @@ test("payable without a payee: create, list, settle, clear refused, partner filt
   });
   expect(second.status, JSON.stringify(second.body)).toBe(201);
   const filtered = await call(w.request, "get", w.companyId, `/titles?kind=payable&partner_id=${w.partnerId}`);
-  expect(filtered.body.data.map((t: any) => t.description)).toEqual(["Energia 10/2026"]);
+  expect(filtered.body.data.map((t: ApiRow) => t.description)).toEqual(["Energia 10/2026"]);
   await page.goto(`/financeiro/contas-a-pagar?parceiro=${w.partnerId}`);
   await waitForHydration(page);
   await expect(page.getByText("Contas sem favorecido não aparecem quando você escolhe um parceiro.")).toBeVisible();
@@ -173,5 +177,5 @@ test("payable without a payee: create, list, settle, clear refused, partner filt
   await page.getByRole("button", { name: "Registrar conta a receber" }).click();
   await expect(page.getByText("Conta a receber registrada.")).toHaveCount(0);
   const rec = await call(w.request, "get", w.companyId, "/titles?kind=receivable");
-  expect(rec.body.data.map((t: any) => t.description)).toEqual(["Venda"]);
+  expect(rec.body.data.map((t: ApiRow) => t.description)).toEqual(["Venda"]);
 });
