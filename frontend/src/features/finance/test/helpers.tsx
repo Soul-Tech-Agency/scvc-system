@@ -528,17 +528,19 @@ export function renderPage(
     searchParams = "",
     onUrlUpdate,
     company = activeCompany,
+    userId,
   }: {
     company?: CompanyData;
     membership?: ActiveCompany["membership"];
     searchParams?: string;
     onUrlUpdate?: OnUrlUpdateFunction;
+    userId?: string;
   } = {},
 ) {
   return renderInCompany(
     <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate} hasMemory>
       {ui}
     </NuqsTestingAdapter>,
-    { company, ...(membership ? { membership } : {}) },
+    { company, userId, ...(membership ? { membership } : {}) },
   );
 }

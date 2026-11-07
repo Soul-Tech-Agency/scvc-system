@@ -13,7 +13,7 @@ use super::{
     movement_registered,
 };
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, Registration,
+    MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::require_system;
@@ -92,10 +92,10 @@ impl ReverseTicketStockUseCase {
             return self.reject(actor, &request, INVALID).await;
         };
         let category = product.category().category();
-        let records = |saved: &[Movement]| MovementRecords {
+        let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
             actions: saved
                 .iter()
-                .map(|reversal| movement_action(actor, "reverse_ticket_stock", reversal))
+                .map(|reversal| movement_action(actor, "reverse_ticket_stock", reversal, negatives))
                 .collect(),
             events: saved
                 .iter()
@@ -116,7 +116,7 @@ impl ReverseTicketStockUseCase {
             )
             .await?
         {
-            Registration::Registered(saved) => Ok(ReverseTicketStockResponse {
+            Registration::Registered(saved, _) => Ok(ReverseTicketStockResponse {
                 data: Outcome::Registered(saved),
             }),
             Registration::Unavailable(_) => self.reject(actor, &request, PRODUCT_NOT_FOUND).await,

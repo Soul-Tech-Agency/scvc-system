@@ -14,7 +14,9 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate) -> bool {
     filter.kind.is_none_or(|kind| title.kind() == kind)
-        && filter.partner_id.is_none_or(|id| title.partner_id() == id)
+        && filter
+            .partner_id
+            .is_none_or(|id| title.partner_id() == Some(id))
         && filter
             .category_id
             .is_none_or(|id| title.category_id() == id)

@@ -116,7 +116,7 @@ export function serveMovementForm({
     http.get("/companies", ({ response }) => response(200).json(pageOf(companies))),
     http.post("/movements", async ({ request, response }) => {
       harness.sent.push(await request.json());
-      return response(201).json({ data: aMovement() });
+      return response(201).json({ negative_balances: [], data: aMovement() });
     }),
   );
   servePartners(partners);

@@ -108,7 +108,7 @@ describe("MovementPage estorno", () => {
     serveMovement(sale);
     const reversed = aMovement({ ...sale, reversed_by_id: "m9" });
     server.use(
-      http.post("/movements/{id}/reverse", ({ response }) => response(200).json({ data: reversed })),
+      http.post("/movements/{id}/reverse", ({ response }) => response(200).json({ negative_balances: [], data: reversed })),
     );
     const success = vi.spyOn(notify, "success");
     renderPage(<MovementPage id="m4" />);
@@ -126,7 +126,7 @@ describe("MovementPage estorno", () => {
     serveMovement(inputEntry);
     const reversed = aMovement({ ...inputEntry, reversed_by_id: "m9" });
     server.use(
-      http.post("/movements/{id}/reverse", ({ response }) => response(200).json({ data: reversed })),
+      http.post("/movements/{id}/reverse", ({ response }) => response(200).json({ negative_balances: [], data: reversed })),
     );
     const success = vi.spyOn(notify, "success");
     renderPage(<MovementPage id="m5" />);
@@ -145,7 +145,7 @@ describe("MovementPage estorno", () => {
     server.use(
       http.post("/movements/{id}/reverse", async ({ request, response }) => {
         body = await request.text();
-        return response(200).json({ data: aMovement({ reversed_by_id: "m9" }) });
+        return response(200).json({ negative_balances: [], data: aMovement({ reversed_by_id: "m9" }) });
       }),
     );
     renderPage(<MovementPage id="m1" />);
@@ -255,7 +255,7 @@ describe("MovementPage estorno", () => {
     server.use(
       http.post("/movements/{id}/reverse", async ({ response }) => {
         await gate;
-        return response(200).json({ data: aMovement({ reversed_by_id: "m9" }) });
+        return response(200).json({ negative_balances: [], data: aMovement({ reversed_by_id: "m9" }) });
       }),
     );
     renderPage(<MovementPage id="m1" />);

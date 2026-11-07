@@ -93,7 +93,7 @@ export function aProductPosition(overrides: Partial<ProductPositionData> = {}): 
     owners: null,
     house_total: null,
     third_party_total: null,
-    silo_total: null,
+    owing_total: null, silo_total: null,
     ...overrides,
   };
 }
@@ -104,7 +104,7 @@ export function aHarvestPosition(overrides: Partial<HarvestPositionData> = {}): 
     harvest_name: "Soja 2025/26",
     closing: null,
     products: [aProductPosition()],
-    totals: { bought: 240_000_000, sold: 180_000_000, silo_total: null },
+    totals: { bought: 240_000_000, sold: 180_000_000, owing_total: null, silo_total: null },
     ...overrides,
   };
 }

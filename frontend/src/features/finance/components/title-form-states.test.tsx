@@ -46,7 +46,7 @@ async function choose(field: string, option: string) {
 }
 
 async function fillPayable() {
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a" })).toHaveTextContent("CPFL"));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
   await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Energia de setembro");
   await choose("Categoria", "Energia");
   await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "184000");
@@ -171,7 +171,7 @@ describe("TitleCreatePage: API failures", () => {
     await fillPayable();
     await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
     await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Pagar a" })).toHaveAccessibleDescription(
+      expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveAccessibleDescription(
         "O parceiro não é desta companhia.",
       ),
     );
@@ -317,13 +317,13 @@ describe("TitleEditPage: the states", () => {
 
   it("shows the partner as text, the breadcrumb with Editar, and cancels back to the conta", async () => {
     setup();
-    serveTitle(() => aTitle());
+    serveTitle(() => aTitle({ origin: "purchase", origin_id: "o1", origin_status: "priced" }));
     renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Energia de setembro" })).toBeInTheDocument();
     expect(screen.getByText("Pagar a")).toBeInTheDocument();
     expect(screen.getByText("CPFL")).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Pagar a" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Pagar a (opcional)" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Registrar e cadastrar outra" })).not.toBeInTheDocument();
     expect(screen.getAllByText("Editar").length).toBeGreaterThan(0);
 
@@ -333,10 +333,34 @@ describe("TitleEditPage: the states", () => {
 
   it("shows the partner removed in an edit form", async () => {
     setup();
-    serveTitle(() => aTitle({ partner_name: null }));
+    serveTitle(() => aTitle({ origin: "purchase", origin_id: "o1", origin_status: "priced", partner_name: null }));
     renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
 
     expect(await screen.findByText("Parceiro removido")).toBeInTheDocument();
+  });
+
+  it("keeps a generated conta's payee as text, never 'Sem favorecido'", async () => {
+    setup();
+    serveTitle(() => aTitle({ origin: "purchase", origin_id: "o1", origin_status: "priced" }));
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
+    expect(await screen.findByText("CPFL")).toBeInTheDocument();
+    expect(screen.queryByText("Sem favorecido")).not.toBeInTheDocument();
+  });
+
+  it("offers the payee field with its placeholder on a payee-less manual payable", async () => {
+    setup();
+    serveTitle(() => aTitle({ partner_id: null, partner_name: null }));
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
+    const field = await screen.findByRole("combobox", { name: "Pagar a (opcional)" });
+    expect(field).toHaveTextContent("Sem favorecido");
+  });
+
+  it("locks a payee that already has settlements, as text", async () => {
+    setup();
+    serveTitle(() => aTitle({ has_settlements: true }));
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
+    expect(await screen.findByText("CPFL")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Pagar a (opcional)" })).not.toBeInTheDocument();
   });
 
   it("puts the API's refusal for a total fixed in an Alert with the link to the conta", async () => {
@@ -358,6 +382,31 @@ describe("TitleEditPage: the states", () => {
       "href",
       `/financeiro/contas-a-pagar/${TITLE_ID}`,
     );
+  });
+
+  it("announces the cleared payee politely", async () => {
+    setup();
+    serveTitle(() => aTitle());
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
+    await userEvent.click(screen.getByRole("button", { name: "Limpar favorecido" }));
+    expect(screen.getAllByRole("status").some((node) => node.textContent === "Favorecido removido.")).toBe(true);
+  });
+
+  it("puts the refusal of a cleared payee in the Alert and restores the stored payee", async () => {
+    setup();
+    serveTitle(() => aTitle());
+    server.use(
+      http.patch("/titles/{id}", ({ response }) =>
+        response(422).json(errorBody("title_has_settlements", "A conta já tem baixa e o favorecido não pode ser removido.")),
+      ),
+    );
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
+    await userEvent.click(screen.getByRole("button", { name: "Limpar favorecido" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText("A conta já tem baixa e o favorecido não pode ser removido.")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL");
   });
 
   it("puts the API's refusal for a baixa in an Alert with the link to the conta", async () => {

@@ -5,6 +5,7 @@ import {
   documentSchema,
   moneySchema,
   nameSchema,
+  optionalPhoneSchema,
   phoneSchema,
   type NumberFieldValue,
 } from "@/lib/form-schemas";
@@ -102,7 +103,9 @@ export function employeeSchema({ dayLaborer, found }: { dayLaborer: boolean; fou
     .object({
       document: documentSchema({ requiredMessage: "Informe o CPF ou CNPJ." }),
       name: found ? z.string() : nameSchema({ requiredMessage: "Informe o nome." }),
-      phone: found ? z.string() : phoneSchema({ requiredMessage: "Informe o celular com DDD." }),
+      phone: found
+        ? z.string().nullable()
+        : optionalPhoneSchema({ requiredMessage: "Confira o telefone. Exemplo: (14) 99999-9999." }),
       kind: z.enum(["registered", "contractor", "day_laborer"]),
       job_title: limitedText("Informe a função.").pipe(z.string()),
       admitted_on: dateSchema({ requiredMessage: dayLaborer ? "Informe a data de início." : "Informe a data de admissão." }),

@@ -276,6 +276,12 @@ export const FREIGHT_METHOD_TEXTS: Readonly<
 };
 
 export const REMOVED_PARTNER_LABEL = "Parceiro removido";
+export const NO_PAYEE_LABEL = "Sem favorecido";
+
+export function payeeLabel(title: { partner_id: string | null; partner_name: string | null }): string {
+  if (title.partner_id === null) return NO_PAYEE_LABEL;
+  return title.partner_name ?? REMOVED_PARTNER_LABEL;
+}
 export const REMOVED_SUPPLIER_LABEL = "Fornecedor removido";
 export const REMOVED_CARRIER_LABEL = "Transportadora removida";
 export const REMOVED_PRODUCT_LABEL = "Produto removido";

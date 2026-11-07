@@ -359,6 +359,7 @@ mod tests {
                         }),
                         quality_items: None,
                         barter_purchase_ids: None,
+                        additional_buyer_ids: None,
                     },
                 )
                 .await

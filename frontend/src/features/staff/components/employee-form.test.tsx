@@ -68,7 +68,7 @@ async function fillPerson(user: ReturnType<typeof userEvent.setup>, { withName =
   await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
   if (withName) {
     await user.type(screen.getByLabelText("Nome"), "José da Silva");
-    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    await user.type(screen.getByLabelText(/^Celular/), "14999999999");
   }
   await user.click(screen.getByRole("button", { name: "Continuar" }));
 }
@@ -108,6 +108,25 @@ describe("EmployeeCreatePage", () => {
       salary: 250000,
       salary_category_id: SALARY_CATEGORY,
     });
+  });
+
+  it("creates the person without a celular and sends no phone", async () => {
+    const calls = servePartnerFlow();
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
+    await user.type(screen.getByLabelText("Nome"), "José da Silva");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Função"), "Operador de secador");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.click(await screen.findByRole("combobox", { name: /Categoria do salário/ }));
+    await user.click(await screen.findByRole("option", { name: "Salários" }));
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios/new-employee"));
+    expect(calls.partners[0]).toEqual({ document: "52998224725", name: "José da Silva", types: ["employee"] });
   });
 
   it("adds the type to a partner found by CPF and changes the words for a diarista", async () => {
@@ -167,7 +186,7 @@ describe("EmployeeCreatePage", () => {
     await user.click(await screen.findByRole("button", { name: "Continuar" }));
     expect(await screen.findByText("Informe o CPF ou CNPJ.")).toBeInTheDocument();
     expect(screen.getByText("Informe o nome.")).toBeInTheDocument();
-    expect(screen.getByText("Informe o celular com DDD.")).toBeInTheDocument();
+    expect(screen.queryByText("Informe o celular com DDD.")).toBeNull();
   });
 });
 

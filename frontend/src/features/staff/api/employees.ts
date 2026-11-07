@@ -115,9 +115,9 @@ export async function findPartnerByDocument(document: string, signal?: AbortSign
 export function useSavePartner() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { existing: Partner | null; document: string; name: string; phone: string }) => {
+    mutationFn: async (input: { existing: Partner | null; document: string; name: string; phone: string | null }) => {
       if (!input.existing) {
-        const body = { document: input.document, name: input.name, phone: input.phone, types: ["employee" as PartnerType] };
+        const body = { document: input.document, name: input.name, ...(input.phone ? { phone: input.phone } : {}), types: ["employee" as PartnerType] };
         return dataOf(await api.POST("/partners", { body })).data;
       }
       if (input.existing.types.includes("employee")) return input.existing;

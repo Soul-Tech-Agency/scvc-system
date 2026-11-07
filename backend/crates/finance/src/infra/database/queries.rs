@@ -102,6 +102,29 @@ pub async fn find_sales(
             .collect()
     };
 
+    let contract_ids: Vec<Uuid> = sales.iter().filter_map(|sale| sale.contract_id()).collect();
+    let contract_buyers: HashMap<Uuid, Vec<Uuid>> = if contract_ids.is_empty() {
+        HashMap::new()
+    } else {
+        let rows: Vec<(Uuid, Uuid, Vec<Uuid>)> = sqlx::query_as(
+            "SELECT c.id, c.partner_id,
+                    ARRAY(SELECT cb.partner_id FROM finance.contract_buyers cb
+                          WHERE cb.contract_id = c.id AND cb.company_id = c.company_id
+                          ORDER BY cb.partner_id)
+             FROM finance.contracts c
+             WHERE c.company_id = $1 AND c.id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(&contract_ids)
+        .fetch_all(&mut *conn)
+        .await?;
+        rows.into_iter()
+            .map(|(id, principal, additional)| {
+                (id, std::iter::once(principal).chain(additional).collect())
+            })
+            .collect()
+    };
+
     Ok(sales
         .into_iter()
         .map(|sale| {
@@ -144,6 +167,10 @@ pub async fn find_sales(
                 freight: sale
                     .ticket_id()
                     .and_then(|ticket_id| freights.get(&ticket_id).cloned()),
+                contract_buyer_ids: sale
+                    .contract_id()
+                    .and_then(|id| contract_buyers.get(&id).cloned())
+                    .unwrap_or_default(),
             }
         })
         .collect())
@@ -313,7 +340,8 @@ pub async fn find_employee_payment_partner_ids(
     Ok(sqlx::query_scalar(
         "SELECT employee_id FROM finance.employee_payments WHERE company_id = $1
          UNION
-         SELECT partner_id FROM finance.titles WHERE company_id = $1 AND origin = 'employee_payment'
+         SELECT partner_id FROM finance.titles
+         WHERE company_id = $1 AND origin = 'employee_payment' AND partner_id IS NOT NULL
          ORDER BY 1",
     )
     .bind(company_id)
@@ -350,7 +378,7 @@ pub async fn find_title_partner_id(
     pool: &PgPool,
     company_id: Uuid,
     title_id: Uuid,
-) -> Result<Option<(Uuid, String)>, RepositoryError> {
+) -> Result<Option<(Option<Uuid>, String)>, RepositoryError> {
     Ok(sqlx::query_as(
         "SELECT partner_id, origin FROM finance.titles WHERE company_id = $1 AND id = $2",
     )
@@ -1053,7 +1081,7 @@ mod tests {
             find_title_partner_id(&pool, company_id, title_id)
                 .await
                 .unwrap(),
-            Some((partner_id, "manual".to_string()))
+            Some((Some(partner_id), "manual".to_string()))
         );
         assert_eq!(
             find_title_partner_id(&pool, other_company_id, title_id)

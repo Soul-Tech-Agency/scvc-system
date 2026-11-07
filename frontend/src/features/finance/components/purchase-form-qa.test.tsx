@@ -90,7 +90,7 @@ function setup({ balances, boardPrices, contracts = [], post }: Options = {}) {
     http.post("/purchases", async (info) => {
       bodies.push(await info.request.clone().json());
       if (post) return post(info as never);
-      return info.response(201).json({ data: aPurchase({ stock_movement_id: null }) });
+      return info.response(201).json({ negative_balances: [], data: aPurchase({ stock_movement_id: null }) });
     }),
   );
   return { bodies, prices };

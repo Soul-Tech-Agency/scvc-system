@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::figures::{ContractView, owe, view};
 use super::register::check_harvest;
-use super::{IN_USE, contract_json, ensure_number_free, label_ids};
+use super::{IN_USE, contract_json, detail_label_ids, ensure_number_free};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::{barter_value, check_barter};
 use crate::application::usecases::brokerage::{
@@ -15,7 +15,9 @@ use crate::application::usecases::brokerage::{
 use crate::application::usecases::quality_standard::{
     QualityItemInput, items_json, personal_paths, quality_items,
 };
-use crate::application::usecases::{Labels, Ports, Repositories, find_product, load_labels, rule};
+use crate::application::usecases::{
+    Labels, Ports, Repositories, find_product, load_labels, require_partners, rule,
+};
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::quality_standard::{CONTRACT_FIELD, ContractQuality};
 use crate::enterprise::value_objects::contract_number::ContractNumber;
@@ -39,6 +41,7 @@ pub struct UpdateContractRequest {
     pub quality_items: Option<Vec<QualityItemInput>>,
     pub brokerage: Option<BrokeragePatch>,
     pub barter_purchase_ids: Option<Vec<Uuid>>,
+    pub additional_buyer_ids: Option<Vec<Uuid>>,
 }
 
 pub struct UpdateContractResponse {
@@ -128,6 +131,9 @@ impl UpdateContractUseCase {
         if request.barter_purchase_ids.is_some() {
             contract.set_barter(Vec::new())?;
         }
+        if request.additional_buyer_ids.is_some() {
+            contract.set_additional_buyers(Vec::new())?;
+        }
         contract.set_terms(
             pricing,
             request.premium.unwrap_or(contract.premium()),
@@ -161,6 +167,35 @@ impl UpdateContractUseCase {
         }
         if let Some(ids) = request.barter_purchase_ids {
             contract.set_barter(ids)?;
+        }
+        if let Some(ids) = request.additional_buyer_ids {
+            contract.set_additional_buyers(ids)?;
+        }
+        let added_buyers: Vec<Uuid> = contract
+            .additional_buyer_ids()
+            .iter()
+            .filter(|id| !stored.additional_buyer_ids().contains(id))
+            .copied()
+            .collect();
+        let removed_buyers: Vec<Uuid> = stored
+            .additional_buyer_ids()
+            .iter()
+            .filter(|id| !contract.additional_buyer_ids().contains(id))
+            .copied()
+            .collect();
+        require_partners(&self.ports, actor.company_id(), &added_buyers).await?;
+        if !removed_buyers.is_empty() {
+            let delivered = self
+                .repositories
+                .contracts
+                .sale_buyers(actor.company_id(), contract.id())
+                .await?;
+            if removed_buyers.iter().any(|id| delivered.contains(id)) {
+                return Err(rule(
+                    "contract_buyer_in_use",
+                    "Este comprador já tem entregas neste contrato.",
+                ));
+            }
         }
         let barter_change = contract.barter_purchase_ids() != stored.barter_purchase_ids();
         if barter_change {
@@ -256,6 +291,8 @@ impl UpdateContractUseCase {
                 after["brokerage_changes"] = books_json(&books);
             }
             let mut subjects = vec![contract.partner_id()];
+            subjects.extend(added_buyers.iter().copied());
+            subjects.extend(removed_buyers.iter().copied());
             subjects.extend(before_brokerage.map(Brokerage::broker_id));
             subjects.extend(brokers(&books));
             subjects.sort();
@@ -288,7 +325,7 @@ impl UpdateContractUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&data)),
+            detail_label_ids(actor, &data),
         )
         .await?;
         Ok(UpdateContractResponse { data, labels })
@@ -323,6 +360,7 @@ mod tests {
             quality_items: None,
             brokerage: None,
             barter_purchase_ids: None,
+            additional_buyer_ids: None,
         }
     }
 
@@ -1700,7 +1738,7 @@ mod tests {
             assert_eq!(kit.commissions()[0].brokerage_id(), brokerage.id());
             assert_eq!(
                 kit.broker_payable(brokerage.id()).unwrap().partner_id(),
-                other
+                Some(other)
             );
         }
 
@@ -1888,6 +1926,7 @@ mod tests {
                         }),
                         quality_items: None,
                         barter_purchase_ids: None,
+                        additional_buyer_ids: None,
                     },
                 )
                 .await
@@ -1990,7 +2029,10 @@ mod tests {
             assert_eq!(next.broker_id(), other);
             assert_eq!(values(&kit), [Some(50_000), Some(20_000)]);
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 50_000);
-            assert_eq!(kit.broker_payable(next.id()).unwrap().partner_id(), other);
+            assert_eq!(
+                kit.broker_payable(next.id()).unwrap().partner_id(),
+                Some(other)
+            );
         }
 
         #[tokio::test]
@@ -2107,10 +2149,10 @@ mod tests {
             assert_eq!(commissions[1].brokerage_id(), next.id());
             assert_eq!(values(&kit), [Some(5_000), Some(5_000)]);
             let paid = kit.broker_payable(brokerage.id()).unwrap();
-            assert_eq!(paid.partner_id(), kit.broker);
+            assert_eq!(paid.partner_id(), Some(kit.broker));
             assert_eq!(paid.amount(), 5_000);
             let new = kit.broker_payable(next.id()).unwrap();
-            assert_eq!(new.partner_id(), other);
+            assert_eq!(new.partner_id(), Some(other));
             assert_eq!(new.amount(), 5_000);
         }
 

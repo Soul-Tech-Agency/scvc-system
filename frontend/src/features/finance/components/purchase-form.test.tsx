@@ -75,7 +75,7 @@ function setup({ contracts = [] as ReturnType<typeof aContract>[] } = {}) {
     ),
     http.post("/purchases", async ({ request, response }) => {
       bodies.push(await request.json());
-      return response(201).json({ data: aPurchase({ stock_movement_id: null }) });
+      return response(201).json({ negative_balances: [], data: aPurchase({ stock_movement_id: null }) });
     }),
   );
   return bodies;

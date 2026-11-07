@@ -45,7 +45,7 @@ pub use inventory::{
     BalanceChange, FieldApplicationItemCost, FieldApplicationReversalRejected,
     FieldApplicationStockPosted, FieldApplicationStockRejected, FieldApplicationStockReversed,
     HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected, MovementRegistered,
-    ProductPurged, PurchaseRejected, TicketStockPosted, TicketStockRejected,
+    ProductPurged, PurchaseRejected, TicketNegativeBalance, TicketStockPosted, TicketStockRejected,
     TicketStockReversalRejected, TicketStockReversed,
 };
 pub use party::{
@@ -560,10 +560,11 @@ mod tests {
                 ticket_id: id(),
                 company_id: id(),
                 movement_id: id(),
+                negative_balance: None,
             },
             "TicketStockPosted",
             false,
-            &["ticket_id", "company_id", "movement_id"],
+            &["ticket_id", "company_id", "movement_id", "negative_balance"],
         );
         assert_event(
             &TicketStockRejected {

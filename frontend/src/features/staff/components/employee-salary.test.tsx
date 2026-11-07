@@ -32,13 +32,14 @@ function serveCategories() {
   );
 }
 
-function serveRegister(bodies: Record<string, unknown>[]) {
+function serveRegister(bodies: Record<string, unknown>[], partnerBodies: Record<string, unknown>[] = []) {
   server.use(
     http.get("/employees", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } })),
     http.get("/partners", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 5, total: 0 } })),
-    http.post("/partners", ({ response }) =>
-      response(201).json({ data: aPartner({ id: "new-partner", name: "Marcos Consultoria", types: ["employee"] }) }),
-    ),
+    http.post("/partners", async ({ request, response }) => {
+      partnerBodies.push(await jsonOf(request));
+      return response(201).json({ data: aPartner({ id: "new-partner", name: "Marcos Consultoria", phone: null, types: ["employee"] }) });
+    }),
     http.post("/employees", async ({ request, response }) => {
       bodies.push(await jsonOf(request));
       return response(201).json({ data: anEmployee({ id: "new-employee", kind: "registered" }) });
@@ -56,9 +57,10 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("EmployeeCreatePage, salary", () => {
-  it("registers a PJ with the pay day, shows the first due dates, and keeps the salary out of the draft", async () => {
+  it("registers a PJ without a phone, with the pay day, shows the first due dates, and keeps the salary out of the draft", async () => {
     const bodies: Record<string, unknown>[] = [];
-    serveRegister(bodies);
+    const partnerBodies: Record<string, unknown>[] = [];
+    serveRegister(bodies, partnerBodies);
     const queries = serveSalaryPreview([
       { reference_month: "2026-09", due_month: "2026-10", due_on: "2026-10-10", overdue: true },
       { reference_month: "2026-10", due_month: "2026-11", due_on: "2026-11-10", overdue: false },
@@ -68,7 +70,7 @@ describe("EmployeeCreatePage, salary", () => {
 
     await user.type(await screen.findByLabelText("CPF ou CNPJ"), "11.222.333/0001-81");
     await user.type(screen.getByLabelText("Nome"), "Marcos Consultoria");
-    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    expect(screen.getByLabelText("Celular (opcional)")).toHaveValue("");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     await user.click(await screen.findByRole("radio", { name: /PJ/ }));
     expect((await screen.findAllByText(/Etapa 2 de 3/)).length).toBeGreaterThan(0);
@@ -93,6 +95,8 @@ describe("EmployeeCreatePage, salary", () => {
     await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios/new-employee"));
     expect(bodies[0]).toMatchObject({ kind: "contractor", salary: 400000, pay_day: 10, salary_category_id: SALARY_CATEGORY });
+    expect(partnerBodies[0]).toMatchObject({ document: "11222333000181", name: "Marcos Consultoria" });
+    expect(partnerBodies[0]).not.toHaveProperty("phone");
   });
 
   it("sends the found partner to the preview and notes a month already paid by hand", async () => {
@@ -124,7 +128,7 @@ describe("EmployeeCreatePage, salary", () => {
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
     await user.type(screen.getByLabelText("Nome"), "José");
-    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    await user.type(screen.getByLabelText("Celular (opcional)"), "14999999999");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     await user.type(await screen.findByLabelText("Função"), "Operador");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
@@ -145,7 +149,7 @@ describe("EmployeeCreatePage, salary", () => {
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
     await user.type(screen.getByLabelText("Nome"), "José");
-    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    await user.type(screen.getByLabelText("Celular (opcional)"), "14999999999");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     await user.click(await screen.findByRole("radio", { name: "Diarista" }));
     await user.type(await screen.findByLabelText("Função"), "Colheita");
@@ -166,7 +170,7 @@ describe("EmployeeCreatePage, salary", () => {
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
     await user.type(screen.getByLabelText("Nome"), "José");
-    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    await user.type(screen.getByLabelText("Celular (opcional)"), "14999999999");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     await user.type(await screen.findByLabelText("Função"), "Operador");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
@@ -186,7 +190,7 @@ describe("EmployeeCreatePage, salary", () => {
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
     await user.type(screen.getByLabelText("Nome"), "José");
-    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    await user.type(screen.getByLabelText("Celular (opcional)"), "14999999999");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     expect(await screen.findByRole("radio", { name: "Diarista" })).toBeChecked();
     expect(screen.queryByRole("radio", { name: "Registrado" })).not.toBeInTheDocument();

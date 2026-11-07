@@ -64,12 +64,13 @@ export function aSession(overrides: Partial<SessionData> = {}): SessionData {
 }
 
 export function aPartner(overrides: Partial<PartnerData> = {}): PartnerData {
+  const phone = "phone" in overrides ? (overrides.phone ?? null) : "+5514999992222";
   return {
     id: "01960000-0000-7000-8000-0000000000b1",
     name: "João da Silva",
     document: "52998224725",
-    phone: "+5514999992222",
-    phones: [],
+    phone,
+    phones: phone ? [{ phone, label: null, is_main: true }] : [],
     types: ["producer"],
     state_registration: null,
     address: null,
@@ -167,6 +168,7 @@ export function aStockBalance(overrides: Partial<StockBalanceData> = {}): StockB
     harvest_id: "01960000-0000-7000-8000-0000000000f1",
     harvest_name: "Soja 2025/26",
     quantity: 12_500_000,
+    negative: false,
     value: 0,
     average_cost: null,
     ...overrides,

@@ -7,7 +7,7 @@ import { formatQuantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 import type { Contract } from "../api/contracts";
-import { CONTRACT_KIND_TEXTS, kindOfContract } from "../lib/contracts";
+import { kindOfContract } from "../lib/contracts";
 import { PartialMarginBadge, ToBeFixedBadge, UnpricedMarginBadge } from "./finance-badges";
 
 export const MARGIN_TEXTS = {
@@ -115,18 +115,6 @@ export function MarginCell({ contract, align = "end" }: { contract: Contract; al
       <span className="text-sm text-muted-foreground tabular-nums">
         <MarginTotal contract={contract} />
       </span>
-    </span>
-  );
-}
-
-export function coverageWord(kind: string): string {
-  return CONTRACT_KIND_TEXTS[kindOfContract(kind)].covered;
-}
-
-export function CoverageText({ contract }: { contract: Contract }) {
-  return (
-    <span className="tabular-nums" title={`${kilos(contract.covered)} de ${kilos(contract.quantity)}`}>
-      {`${coverageWord(contract.kind)} ${sacks(contract.covered)} de ${sacks(contract.quantity)}`}
     </span>
   );
 }

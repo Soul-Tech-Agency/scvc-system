@@ -15,6 +15,18 @@ pub struct TicketStockPosted {
     pub ticket_id: Uuid,
     pub company_id: Uuid,
     pub movement_id: Uuid,
+    /// The producer's balance after the posting, when the posting left it
+    /// below zero (ADR 0013). Absent in events written before the rule.
+    #[serde(default)]
+    pub negative_balance: Option<TicketNegativeBalance>,
+}
+
+/// The balance an outbound ticket left below zero: the harvest it landed on
+/// and the quantity after the posting, in grams (always negative).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketNegativeBalance {
+    pub harvest_id: Option<Uuid>,
+    pub quantity: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +162,21 @@ mod tests {
     use crate::events::assert_round_trip;
 
     #[test]
+    fn a_ticket_stock_posted_written_before_the_negative_balance_still_parses() {
+        let ticket_id = Uuid::now_v7();
+        let payload = serde_json::json!({
+            "ticket_id": ticket_id,
+            "company_id": Uuid::now_v7(),
+            "movement_id": Uuid::now_v7(),
+        });
+
+        let event: TicketStockPosted = serde_json::from_value(payload).unwrap();
+
+        assert_eq!(event.ticket_id, ticket_id);
+        assert_eq!(event.negative_balance, None);
+    }
+
+    #[test]
     fn every_inventory_event_round_trips_through_an_envelope() {
         let id = Uuid::now_v7;
         let company_id = id();
@@ -162,6 +189,16 @@ mod tests {
             ticket_id: id(),
             company_id,
             movement_id: id(),
+            negative_balance: None,
+        });
+        assert_round_trip(TicketStockPosted {
+            ticket_id: id(),
+            company_id,
+            movement_id: id(),
+            negative_balance: Some(TicketNegativeBalance {
+                harvest_id: Some(id()),
+                quantity: -1_500,
+            }),
         });
         assert_round_trip(TicketStockRejected {
             ticket_id: id(),

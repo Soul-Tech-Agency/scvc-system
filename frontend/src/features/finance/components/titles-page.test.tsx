@@ -113,6 +113,12 @@ describe("TitlesPage", () => {
     expect(within(dialog).getByText(/^Parcela 2 de 2 · vence 10\/11\/2026/)).toBeInTheDocument();
   });
 
+  it("shows 'Sem favorecido' on a payee-less conta", async () => {
+    setup([aTitle({ partner_id: null, partner_name: null, category_name: "Energia" })]);
+    renderPage(<TitlesPage kind="payable" />);
+    expect((await screen.findAllByText(/^Sem favorecido · /)).length).toBeGreaterThan(0);
+  });
+
   it("removes a manual conta and reloads the list", async () => {
     const success = vi.spyOn(notify, "success");
     let removed = false;

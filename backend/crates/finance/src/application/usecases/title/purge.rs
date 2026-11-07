@@ -42,7 +42,7 @@ impl PurgeTitleUseCase {
         let action = ActionPerformed::new(actor, "finance.title.purge", "title", title.id())
             .before(title_json(&title))
             .personal_fields(["/description"])
-            .subject_ids([title.partner_id()]);
+            .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         changes.purged_titles.push(title.clone());
         self.repositories.unit_of_work.commit(changes).await?;

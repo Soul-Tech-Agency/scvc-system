@@ -321,7 +321,7 @@ mod tests {
             .find(|title| title.origin() == TitleOrigin::Sale(waiting.id()))
             .unwrap();
         assert_eq!(title.amount(), 130_000);
-        assert_eq!(title.partner_id(), kit.producer);
+        assert_eq!(title.partner_id(), Some(kit.producer));
         assert!(
             state
                 .actions

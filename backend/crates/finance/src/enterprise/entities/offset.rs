@@ -206,7 +206,7 @@ mod tests {
         Title::new(TitleDraft {
             company_id: Uuid::nil(),
             kind,
-            partner_id: Uuid::nil(),
+            partner_id: Some(Uuid::nil()),
             description: "Conta",
             category_id: Uuid::nil(),
             origin: TitleOrigin::Manual,

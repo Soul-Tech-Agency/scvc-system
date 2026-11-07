@@ -24,7 +24,11 @@ macro_rules! select_contracts {
                 created_at, deleted_at,
                 ARRAY(SELECT b.input_purchase_id FROM finance.barter_purchases b
                       WHERE b.contract_id = finance.contracts.id
-                      ORDER BY b.input_purchase_id) AS barter_purchase_ids
+                      ORDER BY b.input_purchase_id) AS barter_purchase_ids,
+                ARRAY(SELECT cb.partner_id FROM finance.contract_buyers cb
+                      WHERE cb.contract_id = finance.contracts.id
+                        AND cb.company_id = finance.contracts.company_id
+                      ORDER BY cb.partner_id) AS additional_buyer_ids
          FROM finance.contracts"
     };
 }
@@ -33,7 +37,10 @@ macro_rules! filter_contracts {
     () => {
         " WHERE company_id = $1 AND deleted_at IS NULL
             AND ($2::text IS NULL OR kind = $2)
-            AND ($3::uuid IS NULL OR partner_id = $3)
+            AND ($3::uuid IS NULL OR partner_id = $3 OR EXISTS (
+              SELECT 1 FROM finance.contract_buyers cb
+              WHERE cb.contract_id = finance.contracts.id AND cb.company_id = $1
+                AND cb.partner_id = $3))
             AND ($4::uuid IS NULL OR product_id = $4)
             AND ($5::uuid IS NULL OR harvest_id = $5)
             AND ($6::text IS NULL OR payment_modality = $6)
@@ -202,6 +209,7 @@ struct ContractRow {
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     barter_purchase_ids: Vec<Uuid>,
+    additional_buyer_ids: Vec<Uuid>,
 }
 
 impl ContractRow {
@@ -228,6 +236,7 @@ impl ContractRow {
             notes: self.notes,
             closed_at: self.closed_at,
             barter_purchase_ids: self.barter_purchase_ids,
+            additional_buyer_ids: self.additional_buyer_ids,
             version: self.version,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
@@ -478,6 +487,19 @@ impl ContractRepository for PgContractRepository {
         .bind(company_id)
         .bind(id)
         .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn sale_buyers(&self, company_id: Uuid, id: Uuid) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT DISTINCT buyer_id FROM finance.sales
+             WHERE company_id = $1 AND contract_id = $2 AND status <> 'canceled'
+               AND buyer_id IS NOT NULL
+             ORDER BY buyer_id",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_all(&self.pool)
         .await?)
     }
 

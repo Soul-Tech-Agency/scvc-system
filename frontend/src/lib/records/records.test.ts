@@ -109,7 +109,7 @@ describe("record fetchers", () => {
     server.use(
       http.post("/movements/{id}/reverse", async ({ request, response }) => {
         body = await request.text();
-        return response(200).json({ data: reversed });
+        return response(200).json({ negative_balances: [], data: reversed });
       }),
     );
 

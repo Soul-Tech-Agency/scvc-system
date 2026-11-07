@@ -27,7 +27,7 @@ export type TitleFormInput = {
 
 export type TitleFormValues = {
   description: string;
-  partner: string;
+  partner: string | null;
   category: string;
   total: number | null;
   installments: InstallmentValue[] | null;
@@ -76,7 +76,7 @@ export function titleFormSchema({ requirePartner, withInstallments, fixedTotal }
       if (failed) return z.NEVER;
       return {
         description,
-        partner: values.partner ?? "",
+        partner: values.partner,
         category: values.category ?? "",
         total,
         installments: withInstallments ? installmentValues(values.installments) : null,
