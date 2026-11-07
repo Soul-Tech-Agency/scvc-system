@@ -68,7 +68,7 @@ Desktop, open, three chosen                     Phone 360 px, bottom Sheet
 
 **Any member of the company** (ADR 0021 Delta 2, D-1; an integration key gets 403), as `GET /member-names`: the list carries names and `access` only. So the task form, a finding's action (`observation:create`, or a responsible of the linked task or run), and the "Responsável" filter (`task:read`; `routine:read` in slice 2) all read it, and there is no "no permission" state.
 
-**Until QA Security (Lince) approves Delta 2**, the frontend keeps one safety: if `GET /tasks/people` answers 403, the control falls back to `MemberCombobox` over `GET /member-names` (members only, sent as `responsible_ids` / `responsible_id`), with the helper "Só aparecem membros com acesso ao sistema.", and the request is not repeated on that page. Once Delta 2 is accepted, the fallback, its helper, and its test are removed.
+There is no fallback to `MemberCombobox`: QA Security approved Delta 2. A 403 here gets the generic handling of section 8.
 
 ## Per screen (slice 1)
 
@@ -81,7 +81,7 @@ The screen specs carry these changes; this section is the summary for the engine
 | `tasks.md` | the "Responsáveis" column with the marks; the "Responsável" filter over the people; "Quem saiu da companhia" includes terminated employees (AC-7) |
 | `my-tasks.md` | no change of layout: Luiz's tasks show there the day his account is linked (AC-8), from the API |
 | `month-summary.md` | one row per person, with the marks; links with the person [Q-2] |
-| `observation-form.md` (the action of a finding) | "Responsáveis" is a `ResponsibleCombobox`, with the fallback of "Who reads the list" |
+| `observation-form.md` (the action of a finding) | "Responsáveis" is a `ResponsibleCombobox` (any member reads the list) |
 | `task-status-dialogs.md` | "a responsible of the task" is read from the task's `caller_is_responsible` (Delta 2 L2), never by comparing the member's `user_id` with the responsibles' (an employee's `user_id` is always `null` in the output). Who may move is the API's (AC-5); the 403 row already covers a responsible whose account was unlinked |
 | `daily-report.md` | names in the report with the marks (the API sends them) |
 
@@ -128,7 +128,6 @@ Built only after the user answers Q-4. Under (b) none of this is done and the th
 | Loading the list | 3 skeleton options (6.12) |
 | Error | the option "Não foi possível carregar. Tentar de novo." |
 | Nothing found | "Nenhuma pessoa encontrada." + "Funcionários desligados ou com admissão futura não aparecem." |
-| No permission to read the people (403) | not expected (any member reads it); until Lince approves Delta 2, the fallback to `MemberCombobox` with "Só aparecem membros com acesso ao sistema." |
 | Person no longer current on save | 422 under the field: "Escolha um membro ou um funcionário atual da companhia." |
 | Only people without access chosen | the `role="status"` note [Q-1] |
 
@@ -147,12 +146,11 @@ AC-1 (multiple, as #35), AC-2 (one list, the mark, names only), AC-3 (only curre
 
 ## Open questions
 
-- **Lince (QA Security):** the approval of Delta 2 (D-1 widens who reads the list); then the 403 fallback is removed.
 - **Q-1 to Q-5 (user):** this spec follows (a) of each; the marked parts change as written.
 
 ## Answered (ADR 0021 Delta 2 @ 5a1735d8)
 
-- **D-1:** `GET /tasks/people` is readable by any member (integration key 403); names and `access` only. Applied in "Who reads the list".
+- **D-1:** `GET /tasks/people` is readable by any member (integration key 403); names and `access` only. Approved by QA Security (Lince); the 403 fallback was removed. Applied in "Who reads the list".
 - **D-2:** each summary row is `{ kind, id, name, status, access }` plus the counts; `user_id`/`member` stay on member rows, `user_id` is `null` on employee rows. The summary links use `kind` + `id` as written.
 - **D-3:** a `PATCH` that keeps a terminated employee is accepted (only added people are checked). Applied in "The task form".
 - **D-4:** an employee with no current record who is not purged is `terminated`: "(desligado)". `active` = has a current record; `removed` = partner purged (name `null`, "Funcionário removido").
@@ -162,5 +160,5 @@ AC-1 (multiple, as #35), AC-2 (one list, the mark, names only), AC-3 (only curre
 ## Hand-off
 
 - **Frontend (Esquadro or whom the Maestro names):** E3 of ADR 0021, with MSW over the ADR's shapes until the backend (E2) lands. `ResponsibleCombobox` and `personLabel` are local to `features/tasks`; `MemberCombobox` is unchanged.
-- **QA [Frontend] (Retícula):** the marks table row by row; João once; the 403 fallback (while it exists); a responsible employee with login sees the status buttons through `caller_is_responsible`; 360 px and dark; the screen reader names of options and chips.
+- **QA [Frontend] (Retícula):** the marks table row by row; João once; a responsible employee with login sees the status buttons through `caller_is_responsible`; 360 px and dark; the screen reader names of options and chips.
 - **Product Designer (Moldura):** reviews the implemented picker with the engineer and QA.
