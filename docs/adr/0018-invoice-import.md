@@ -2006,3 +2006,19 @@ This section rules over G-7's table shape.
 - **Discards.** `fiscal_invoice_import_discard` and `fiscal_invoice_import_file_discard` (A1) are `closed` with delete kind `soft`: the route sets `status = 'discarded'` and keeps the row (the 7-day deletion of Amendment 2, M8 is separate).
 - The other S2 lines match Decision 11 and A8 as written: `register` write; `get` and `list` read; `file_upload`, `file_content`, `file_update`, `summary` and `partner_draft` closed. `finance_title_from_fiscal_note` and `finance_fiscal_note_title_draft` belong to finance's slice and are unchanged.
 - **Effect until S5.** The assistant can create a batch and read it; it cannot confirm. The member confirms on the page (A2). No contract change for the frontend.
+
+## Note 1 (2026-11-07): an `Idempotency-Key` from another batch is a new request; K-I L1 stands (QA [Security] S2, I1)
+
+**Question.** The QA [Security] review of S2 (`build/be-invoice-import` @ 584b349f, report `lince-sec-be-invoice-import-584b349f.md`, I1) found that `upload.rs` refuses a key already used in **another** batch (`idempotency_key_reused`). That is stricter than K-I L1.
+
+**Ruling: K-I L1 stands, and the code changes.** The ADR is not changed.
+- **Why.** K-D recommends a key derived from the file's SHA-256 (UUID v5), so that a re-run sends the same key. It also tells a program to re-run the folder, or to re-send refused files, **in a new batch** (G-5). With the stricter rule, every file of that re-run would answer `idempotency_key_reused`, and the flow K-D documents would fail. The stricter rule adds no safety: one note per access key (Driver 1) and the confirm's per-row results already stop duplicates across batches.
+- **Rule (unchanged).** A key is scoped to `(company_id, import_id, caller_kind, caller_id)`, which is the primary key M1 already has.
+  - The same key and the same bytes in the same batch is a replay, answered with the stored row.
+  - The same key with different bytes in the same batch gives `idempotency_key_reused` (the same-batch check inside the transaction stays).
+  - The same key in another batch is a new upload: a new row and a new idempotency row.
+- **Code (Forja, S2).**
+  - The `upload.rs` check considers only entries with `import_id = batch.id`.
+  - `idempotency()` queries by the full key, `import_id` included.
+  - Swap the test `an_idempotency_key_answers_its_own_file_and_never_one_of_another_batch` for two tests. First: the same key in two batches gives two rows and two uploads. Second: a replay in one batch answers that batch's row, never another batch's row.
+- **Index.** Once `idempotency()` queries by `import_id`, the primary key serves it, and `invoice_import_idempotency_caller_idx` has no consumer left. Forja drops it from M1 (it is not yet applied anywhere shared), unless the DBA names another consumer. This answers the review's note for the DBA's L2.
