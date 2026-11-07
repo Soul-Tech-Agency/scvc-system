@@ -145,7 +145,7 @@ Income, result or DRE; consolidation of companies; cost centers outside payroll;
 > Isso só aparece quando se escolhe um período que inclui hoje; o relatório abre no último mês fechado (Q-5).
 
 > **Q-10. O "Resumo por categoria", que já existe, mostra o total das categorias da folha (salários, encargos) para quem tem a permissão de relatórios financeiros. O relatório novo esconde a linha "Pessoal" de quem não tem permissão da folha (Q-3). O que fazer com o resumo antigo?**
-> - **(a) Deixar como está e registrar que, no relatório novo, esconder "Pessoal" é só de apresentação**: quem vê o "Resumo por categoria" já vê esses totais. É o risco que você já aceitou na folha (ADR 0017). **Recomendo esta** (é também a recomendação do Arquiteto): não muda nada que já funciona, e hoje quem tem essa permissão é quem cuida do financeiro.
+> - **(a) Deixar como está e registrar que, no relatório novo, esconder "Pessoal" é só de apresentação**: quem vê o "Resumo por categoria" já vê esses totais. É o risco que você já aceitou na folha (ADR 0017). **Recomendo esta** (é também a recomendação do Arquiteto): não muda nada que já funciona.
 > - (b) Esconder as categorias da folha também no "Resumo por categoria" e na leitura do assistente, para quem não tem "Custos de pessoal (totais)" ou "Folha". Protege de fato o total da folha, mas muda uma tela que já existe e precisa de trabalho a mais no backend e no assistente.
 
 ## Hand-offs (for the Maestro, after the answers)
