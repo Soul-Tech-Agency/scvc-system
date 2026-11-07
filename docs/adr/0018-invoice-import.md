@@ -1860,7 +1860,7 @@ So only the import batch flow blocks a key. The fix is to make the batch's **cre
 
 Decision 2's rule says nothing beyond the note is created without a member's confirmation. Two per-row confirmations accept a risk instead of only keeping the note: `keep_unverified_signature: true` and `restore: true`.
 
-- **Recommended (a): a key cannot send them.** At confirm, an item from a key with either flag is not processed. It ends as `refused`, with `result_code` `signature_not_verified` or `removed_note_needs_member` and the row's message. The member finishes those files on the import screen, where the risk text is shown. Everything else goes through: `imported`, `already_imported`, `already_attached`, the PDF pairing and `skipped`.
+- **Recommended (a): a key cannot send them.** At confirm, an item from a key with either flag is not processed. It ends as `refused`, with `result_code` `signature_not_verified` or `removed_note_needs_member` and the row's message. The member finishes those files by **re-sending them in a batch of their own** on the import screen, where the risk text is shown. The key's batch is invisible to them (A3), so the summary CSV is the list of those files (K-G, G-5). Everything else goes through: `imported`, `already_imported`, `already_attached`, the PDF pairing and `skipped`.
 - (b) A key may send them, so the script decides for the member.
 - Under (a), the same rule applies to ADR 0016's `confirm_unverified_signature=true` on `POST /documents` from a key (422 `signature_not_verified`), so both paths agree. Owner: the attachments backend dev, as a small delta.
 
@@ -1882,10 +1882,11 @@ Everything needed is already in this ADR:
 
 | Item | Owner | Slice |
 |---|---|---|
-| `import::member()` → `import::creator()` accepting `Integration`; `created_by_kind` / `confirmed_by_kind` in M1; K-B refusal at confirm; `source: "integration"`; tests (a key creates, uploads, confirms; another key and a member get 404 on its batch; a key without `invoice:create` gets 403; K-B flags refused) | Forja | **S2** (in progress; M1 not deployed) |
-| OpenAPI: the batch routes list the `integration_key` security scheme, as other key-callable routes do; nothing in `assistant-operations.txt` changes | backend integration | **S5** |
+| `import::member()` → `import::creator()` accepting `Integration`; `created_by_kind` / `confirmed_by_kind` in M1; K-B refusal at confirm; `source: "integration"`; tests (a key creates, uploads, confirms; another key and a member get 404 on its batch; a key without the import right gets 403; K-B flags refused); **plus K-G: G-1 (K-B on `POST /invoices`), G-2 (`invoice_import:create`, under K-2 (a)), G-3, G-4 (resume and revocation), G-5 (key cap), G-6** | Forja | **S2** (in progress; M1 not deployed) |
+| OpenAPI: the batch routes list the `integration_key` security scheme, as other key-callable routes do; nothing in `assistant-operations.txt` changes; **K-G: the `invoice_import:create` catalogue wiring (G-2) and the revoked-key port adapter (G-4)** | backend integration | **S5** |
 | K-B on `POST /documents` (only under (a)) | attachments backend dev | ADR 0016 delta |
-| Guide and example script for the user's PC (create key with `invoice:create`, folder → batches of ≤ 100, PDF key read, confirm, summary CSV) | after release; PO/Docs, with DevOps | after S5 |
+| Guide and example script for the user's PC (create a key with **`invoice_import:create` only** under K-2 (a); one key per PC, named, revoked when the PC is retired; folder → batches of ≤ 100; PDF key read; confirm; summary CSV; re-send the refused files from the screen) | after release; PO/Docs, with DevOps | after S5 |
+| Permission screen label and the key-form warning (G-2) | frontend | with S6 |
 
 **Not changed:** the routes, the shapes, the limits' values, the assistant flow (Decision 11), and the stock invariant (Decision 10). Partner and title creation keep their own routes and permissions, so a key without `partner:create` or `title:create` cannot create them.
 
@@ -1905,3 +1906,59 @@ This section replaces K-A's schema bullet where the two differ.
   - Every path that writes `confirmed_by` copies `confirmed_by_kind` with it. That includes the expiry job's resume path, which sets `confirmed_by_kind = created_by_kind`.
   - `CHECK (assistant_connection_id IS NULL OR created_by_kind = 'user')`: an assistant batch is always a member's.
 - No impact on E1.
+
+### K-G. QA [Security] review of ae6b9518 (changes required: 2 medium, 2 low, 2 info)
+
+Report: `inbox/reports/sec-adr0018-a4-integration-key.md`. This section rules over K-A to K-F where they differ. K-1 = (a) is assumed, as the review did.
+
+**G-1. K-B also covers the hand attach `POST /invoices` (SEC-M1).** Otherwise a script refused at the batch confirm can re-send the same file to `POST /invoices` and get what K-1 (a) reserves for a member. From a key (`CallerKind::Integration`):
+- `keep_unverified_signature=true` is ignored. A note whose signature is not `Valid` answers 422 `signature_not_verified`, as without the flag.
+- A removed access key answers **409 `removed_note_needs_member`**, "Esta nota foi removida. Restaure pela tela, com seu usuário.". Nothing is restored, which replaces the automatic restore of M3 and A10 item 5 **for keys only**. Members keep A10 unchanged.
+- Under K-1 (b) this item falls away.
+- Tests (S2): `a_key_hand_attach_with_keep_unverified_is_refused`; `a_key_hand_attach_of_a_removed_key_answers_409_and_restores_nothing`; a member's hand attach still restores (A10 unchanged).
+
+**G-2. A dedicated import permission, user question K-2 (SEC-M2).** `invoice:create` also issues and retries NF-e (`invoice/issue.rs:40`, `invoice/retry.rs:47`). A key that carries it, on a PC whose agent reads untrusted local files, can transmit a fiscal document to SEFAZ signed with the company's certificate.
+
+**Proposal under K-2 (a):**
+- **Name.** `invoice_import:create`, label "Notas fiscais: importar notas recebidas". Actions are fixed to CRUD (`shared_kernel` `permission.rs` `ACTIONS`), so this is a separate resource, as ADR 0017 did with `payroll_summary:read`.
+- **Routes:**
+  - every batch route (create, upload, `PATCH` file, `content`, discard, get, list, confirm, summary) requires the creator **and** (owner, `invoice:create` **or** `invoice_import:create`);
+  - `POST /invoices` (hand attach of a received note) accepts `invoice:create` **or** `invoice_import:create`;
+  - issue, retry, cancel and every other `invoice:create` route keep `invoice:create` only.
+  - So a key with only `invoice_import:create` imports and attaches received notes, and **cannot issue**.
+- **Catalogue:** `fiscal::PERMISSIONS` gains it, with the `app` `permission_catalog()` count test and the frontend `lib/permissions.ts` label.
+- **Key form (frontend copy, PO owns it):** choosing `invoice:create` for a key shows "Esta permissão também emite e reenvia NF-e na SEFAZ. Para só importar notas, use 'Importar notas recebidas'.". The key rules in `auth` are **not** changed. A user may still give a key `invoice:create`, knowingly.
+- **Assistant:**
+  - `invoice_import:create` is a write permission, so it is in no read scope; the `full` scope follows the member. No operation class changes.
+  - The batch routes' 403 text becomes "Missing `invoice:create` or `invoice_import:create` (`forbidden`)". That wording no longer matches the single-permission parser of the registration check (`app/docs/middleware.md`, "The member's permission, at registration"), so the use case decides. `app/src/fixtures/assistant-requirements.txt` is updated, and the parser's test pins it.
+- **Migration:** none.
+  - The batch routes are not released, so no key or member uses them yet.
+  - Members with `invoice:create` keep importing, because either permission is accepted.
+  - Existing keys keep what they have. A key with `invoice:create` still issues, as today, and gains import.
+  - No data is migrated.
+
+> **K-2. A chave de integração que o script usa no seu PC precisa importar notas. Hoje a permissão "Notas fiscais: criar" também emite e reenvia NF-e na SEFAZ. Se o arquivo lido ou a própria chave cair em mãos erradas, alguém poderia emitir nota em nome da empresa. O que fazemos?**
+> - **(a) Criar uma permissão só para importar notas recebidas ("Importar notas recebidas") e dar à chave só essa.** Ela importa e anexa notas, mas não emite nem reenvia NF-e. Nada muda para quem já tem "Notas fiscais: criar". **Recomendo esta.**
+> - (b) Usar "Notas fiscais: criar" na chave e aceitar por escrito o risco de que quem tiver a chave possa emitir NF-e.
+
+- **Under (b):** no new permission. The "Not changed" paragraph records the blast radius as accepted by the user, and the guide warns about it.
+
+**G-3. Decisions stored at confirm carry no K-B flag (SEC-L1, part 1).**
+- The K-B rule is applied **when the confirm writes each row's `decision`**, from the caller's kind. A key batch's stored decisions never hold `keep_unverified_signature` or `restore`.
+- The expiry job's resume (it runs as `System` on behalf of `confirmed_by`) **re-checks** `created_by_kind = 'integration'` and strips both flags again, so a row needing them ends `refused`.
+
+**G-4. A revoked key's batch stops (SEC-L1, part 2; SEC-L2).** A revoked key "stops working at once" (`auth`), so its batches stop too:
+- **Discard on revocation.** The expiry job (hourly) and the resume both ask `fiscal`'s new port `IntegrationKeyDirectory::is_active(company_id, key_id) -> bool`. Its adapter lives in `app` (S5), over `auth::find_integration_keys`, and it also checks the key still holds the import right. A key batch whose key is revoked or no longer holds the right is **discarded**: open rows are released, and a `confirming` batch's remaining rows end `refused` with `result_code` `key_revoked`. Nothing more is imported on its behalf.
+  - Rejected: an event from `auth` on revocation. The hourly check is enough at this scale, and no new event is needed.
+- So the company cap of 10 frees within the hour after the owner revokes a runaway key.
+- Test: a confirm interrupted, then the key revoked, then the expiry run → no note imported after the revocation, rows `key_revoked`, batch slots released.
+
+**G-5. Key cap and re-send (SEC-L2).**
+- **At most 1 open batch per key.** A script works one batch at a time, so this caps what keys can hold of the company's 10. Members keep 3.
+- K-B now states that the member re-sends the refused files in a batch of their own, and the guide repeats it.
+- The owner still cannot open a key's batch (A3). Revoking the key is the way to stop it (G-4).
+
+**G-6. Info items.**
+- **I1:** the `(kind, id)` rule of K-F L3 also applies to the upload idempotency rows when they are keyed by the caller. M3's visibility test gains a key case: a key with only the import right gets the generic `already_attached` text, with no title or Folha details.
+- **I2:** `source: "integration"` is also carried on `fiscal.invoice_import.confirm` and on each note's `create` and `restore` audit records. The guide recommends one named key per PC, revoked when the PC is retired.
+
