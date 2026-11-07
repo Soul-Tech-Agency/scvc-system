@@ -1839,7 +1839,7 @@ When a discarded row is the one that other rows point at as `duplicate_in_batch`
 
 | Path | Integration key today | Where |
 |---|---|---|
-| Authentication | accepted on every route. The key's company and permissions build `Actor::integration`, and `X-Company-Id` is ignored | `app/docs/middleware.md` item 4; `shared_kernel` `CallerKind::Integration` |
+| Authentication | accepted on every route. The key's company and permissions build `Actor::integration`, and `X-Company-Id` is ignored | `app/docs/middleware.md`, authentication step; `shared_kernel` `CallerKind::Integration` |
 | **Import batches (this ADR)** | **refused, 403.** `import::member()` requires `actor.user_id()`, which is `None` for a key | `build/be-invoice-import` @ f5fdbc35, `crates/fiscal/src/application/usecases/import/mod.rs` |
 | Single received note `POST /invoices` (`AttachInvoiceUseCase`) | accepted with `invoice:create`. One note per request, no batch, no per-file summary | `crates/fiscal/src/application/usecases/invoice/attach.rs` |
 | ADR 0016 documents `POST /documents` | accepted. `acting_user` → `contract_attachment::remover` maps `Integration(id)` to the uploader id | `build/be-attachments-s1` @ e66ccff7, not yet merged |
