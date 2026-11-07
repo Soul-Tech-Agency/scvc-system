@@ -2,7 +2,7 @@
 
 **Routes:** `/comercial/contratos-de-socios/novo` (optional `socio`, `produto` and `safra` in the URL) and `/comercial/contratos-de-socios/{id}/editar` · **Layout:** App · **Users:** the office clerk, the owner · **Permission to open:** owner or `partner_contract:create` (new); owner or `partner_contract:read` (edit), which is read-only without `partner_contract:update` and for a closed contract. Choosing the buyer, product and harvest needs `partner:read`, `product:read` and `harvest:read` · **Company kinds:** grain merchant only
 
-Rules: `docs/product/features/shareholder-contracts.md` AC-1 to AC-7, AC-9, AC-34. Calls and names are proposals for the ADR (`partner-contracts.md`). Patterns: `design-system.md` 6.3, 6.12, 7.1, 7.2, 7.5, 8, 9. The model is `contract-form.md`, with most of it left out.
+Rules: `docs/product/features/shareholder-contracts.md` AC-1 to AC-7, AC-9, AC-34. Calls and names follow ADR 0019 (`build/arch-partner-contracts` @ 9ca8111a; see `partner-contracts.md`). Patterns: `design-system.md` 6.3, 6.12, 7.1, 7.2, 7.5, 8, 9. The model is `contract-form.md`, with most of it left out.
 
 ## Purpose
 
@@ -60,11 +60,11 @@ New contract, desktop:
 
 ## Fields
 
-| Label | Type and mask | Required | Default | Validation message | API field (proposal) |
+| Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Número do contrato | `Input`, up to 30 characters, `tabular-nums`, `autocomplete="off"` | no on a new contract (empty: the system chooses on saving); **yes** on edit | the suggestion of `GET /partner-contracts/next-number` | "Informe o número do contrato." (edit) · "Use no máximo 30 caracteres." · from the API, under the field: "Já existe um contrato de sócio com o número {número}." | `number` |
-| Vendedor (sócio) | `Select` of the **current** sócios of the settings (`GET /finance/settings`, `shareholders`, by name). New only: on edit it is a `LabeledValue` with the line "O vendedor não muda depois de cadastrado." (AC-4) | yes | the URL's `socio` when that partner is a current sócio; else none | "Escolha o sócio que vende." · from the API (AC-2): "Só um sócio cadastrado nas configurações pode ser o vendedor." | `seller_id` |
-| Comprador | `PartnerCombobox` (every partner), with the seller **left out** of the options | yes | empty | "Escolha o comprador." · "O comprador não pode ser o próprio vendedor." (AC-2; also from the API) | `buyer_id` |
+| Número do contrato | `Input`, up to 30 characters, `tabular-nums`, `autocomplete="off"` | no on a new contract (empty: the system chooses on saving); **yes** on edit | the suggestion of `GET /partner-contracts/next-number` | "Informe o número do contrato." (edit) · "Use no máximo 30 caracteres." · from the API (409 `partner_contract_number_in_use`), under the field: "Já existe um contrato de sócio com o número {número}." | `number` |
+| Vendedor (sócio) | `Select` of the **current** sócios of the settings (`GET /finance/settings`, `shareholders`, by name). New only: on edit it is a `LabeledValue` with the line "O vendedor não muda depois de cadastrado." (AC-4) | yes | the URL's `socio` when that partner is a current sócio; else none | "Escolha o sócio que vende." · from the API (AC-2, 422 `partner_contract_seller_not_shareholder`): "Só um sócio cadastrado nas configurações pode ser o vendedor." | `seller_id` |
+| Comprador | `PartnerCombobox` (every partner), with the seller **left out** of the options | yes | empty | "Escolha o comprador." · "O comprador não pode ser o próprio vendedor." (AC-2; also from the API, 422 `invalid` on `buyer_id`) | `buyer_id` |
 | Produto | `ProductCombobox` of grain | yes | the URL's `produto` | "Escolha o produto." · `product_not_grain`: "Escolha um produto do tipo grão." | `product_id` |
 | Safra | `HarvestSelect` of the product's crop, no "Sem safra"; disabled until a product is chosen ("Escolha o produto primeiro.") | yes | the URL's `safra`; else the only harvest of that crop in progress today, marked "Sugerida" | "Escolha a safra do contrato." · `harvest_crop_mismatch`: its message | `harvest_id` |
 | Quantidade | `QuantityInput` (7.2), `sc` by default, `kg` in the unit `Select` | yes | empty | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 2 casas decimais." | `quantity` (grams) |
@@ -102,9 +102,10 @@ New contract, desktop:
 - **When it is announced:** the change to the warning gets one polite status. Typing never makes it announce at every key; it waits 500 ms after the last change of the quantity.
 - **Loading:** a `Skeleton` of three rows. **A failed read:** the block reads "Não foi possível ler o saldo de {sócio}. Você pode cadastrar mesmo assim." with "Tentar de novo".
 - **On edit**, the block shows only when the quantity is **raised** above the saved one (AC-6, "or raising the quantity"). Lowering it or changing other fields shows nothing.
-- **Who sees the numbers:** see open point 2 of `partner-contract-link.md`. Until it is answered, a response without the figure (`null`) hides the block and shows nothing in its place.
+- **Who sees the numbers** (ADR 0019 Decision 5, the PO's rule): the owner, or a member who **also** has `stock_balance:read`. For anyone else the API answers `data: null`, and the block is **not drawn at all**: no rows, no warning, no line in its place. The form works the same without it. The frontend does not check `stock_balance:read` itself; it follows `null`.
+- **When it is asked:** only by the owner or a member with `partner_contract:create` (new) or `partner_contract:update` (edit); the call is the only one allowed to them.
 
-Call (proposal): `GET /partner-contracts/seller-balance?seller_id=&product_id=&harvest_id=&exclude_id=` returning `{ balance, to_deliver_other, free }` in grams.
+Call: `GET /partner-contracts/seller-balance?seller_id=&product_id=&harvest_id=[&exclude_id=]` (on edit, `exclude_id` is this contract) answering `{ data: { balance, open_to_deliver, available } | null }` in grams. The rows map as: "No armazém hoje" = `balance`, "A entregar em outros contratos de sócio" = `open_to_deliver`, "Livre para este contrato" = `available`. Register and update never call it, and nothing is refused by it.
 
 ## Editing
 
@@ -115,10 +116,10 @@ Call (proposal): `GET /partner-contracts/seller-balance?seller_id=&product_id=&h
 
 ## Actions
 
-| Action | What it does | Call (proposal) |
+| Action | What it does | Call |
 |---|---|---|
 | Cadastrar contrato de sócio (pending "Cadastrando…") | 201: toast "Contrato de sócio {número} cadastrado." and goes to its page | `POST /partner-contracts` |
-| Salvar alterações (pending "Salvando…") | 200: toast "Alterações salvas." and goes to its page | `PATCH /partner-contracts/{id}` |
+| Salvar alterações (pending "Salvando…") | 200: toast "Alterações salvas." and goes to its page | `PATCH /partner-contracts/{id}` with `{ version, …changed fields }` |
 | Cancelar | back to where the person came from; the leave guard of 6.20 asks first when something was typed | none |
 
 **Submitting:**

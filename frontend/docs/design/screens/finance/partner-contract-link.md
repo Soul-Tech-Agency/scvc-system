@@ -7,7 +7,7 @@
 
 **Users:** the scale operator or the finance clerk who knows which truck went to which buyer, and the office clerk · **Permission to link and unlink:** owner, `partner_contract:update` or `withdrawal:update` (AC-10, AC-32) · **Company kinds:** grain merchant only
 
-Rules: `docs/product/features/shareholder-contracts.md` AC-8 to AC-13, AC-25, AC-32. Calls and names are proposals for the ADR (`partner-contracts.md`). Patterns: `design-system.md` 6.4, 6.9, 6.15, 7.2, 8, 9.
+Rules: `docs/product/features/shareholder-contracts.md` AC-8 to AC-13, AC-25, AC-32. Calls and names follow ADR 0019 Decisions 3 and 4 (`build/arch-partner-contracts` @ 9ca8111a; see `partner-contracts.md`). Patterns: `design-system.md` 6.4, 6.9, 6.15, 7.2, 8, 9.
 
 ## Purpose
 
@@ -21,17 +21,18 @@ Only then does someone say which of his contracts the load belongs to. That link
 
 | Member | On the withdrawal and the ticket | In the dialog | In the withdrawals list |
 |---|---|---|---|
-| Owner, or `partner_contract:read` | the linked contract's full name, as a link to its page | number, sócio, buyer, harvest and "a entregar" of each open contract | the line "Contrato de sócio {número}" under the load |
-| `withdrawal:update` or `partner_contract:update` without `partner_contract:read` | the linked contract's number and buyer, as text, with no link | the same five things, **never the price, the notes or the files** (AC-32) | nothing more than today |
-| Neither | the withdrawal as today, with no line about a contract | — | as today |
+| Owner, or `partner_contract:read` | "Contrato de sócio {número}", as a link to its page | number, sócio, buyer, product, harvest and "a entregar" of each open contract | the line "Contrato de sócio {número}" under the load, the number as a link |
+| `withdrawal:update` without `partner_contract:read` | "Contrato de sócio {número}", as text, with no link | the same, **never the price, the notes, the files, the quantity or the delivered** (AC-32) | the same line, as text |
+| `partner_contract:update` alone (neither of the above) | see open point 1 below | the same as the row above | as today |
+| None of these | the withdrawal as today, with no line about a contract | — | as today |
 
-The API sends only what the member may see (proposal). The screen never hides a field it received, and never asks for more than the member may read.
+The API decides (ADR 0019 Decision 3): the withdrawal's `partner_contract` is `{ id, number, label }` for the owner, `partner_contract:read` or `withdrawal:update`, and `null` for anyone else, who cannot tell "not linked" from "not allowed". `partner_contract_linkable` is `null` for a member without a link permission. The screen never hides a field it received, and never asks for more than the member may read. The withdrawal carries no buyer name, so the screens name the linked contract by its number only.
 
 ## Where the action is
 
 **When it shows:**
 - **Owner or link permission:** the member is the owner, or holds `partner_contract:update` or `withdrawal:update`.
-- **An eligible withdrawal:** it is not undone, not canceled by the stock, and its producer is the seller of at least one **open** partner contract of the same product. The API says so in `partner_contract_linkable` (proposal).
+- **An eligible withdrawal:** `partner_contract_linkable` is true: its producer is the seller of at least one **open**, not removed partner contract of the same product, and it is not `Reverted`. A withdrawal whose fee was not charged (`Canceled` by a member) **is** eligible and counts as delivered (AC-8). The flag does not check older reversals, so a rare withdrawal may show the action and the dialog then explains it cannot be linked (below).
 - **Or an existing link:** the withdrawal is already linked, so it can be changed or unlinked.
 
 **Where it sits:**
@@ -41,9 +42,9 @@ The API sends only what the member may see (proposal). The screen never hides a 
 | `withdrawal.md`, section "A retirada" | a new row **"Contrato de sócio"** with "Nenhum" and the `link` button **"Ligar a contrato de sócio"** | the row with the contract's name and the `link` buttons **"Trocar"** and **"Desligar"** |
 | `withdrawal.md`, menu "Mais ações" | "Ligar a contrato de sócio" | "Trocar o contrato de sócio", "Desligar do contrato de sócio" |
 | `withdrawals.md`, row menu | "Ligar a contrato de sócio" | "Trocar o contrato de sócio", "Desligar do contrato de sócio" |
-| `weighing/ticket.md`, an outbound ticket **No estoque** whose producer is a sócio | inside the status block, under its sentence, the line "Esta saída é uma retirada de {sócio}." and the `outline` button **"Ligar a contrato de sócio"** | the line "Carga do contrato de sócio {número} · {comprador}." (a link with `partner_contract:read`) and the `link` buttons "Trocar" and "Desligar" |
+| `weighing/ticket.md`, an outbound ticket **No estoque** whose producer is a sócio | inside the status block, under its sentence, the line "Esta saída é uma retirada de {sócio}." and the `outline` button **"Ligar a contrato de sócio"** | the line "Carga do contrato de sócio {número}." (the number a link with `partner_contract:read`) and the `link` buttons "Trocar" and "Desligar" |
 
-- **The ticket** finds its withdrawal with `GET /withdrawals?ticket_id={id}` (the list already takes `ticket_id`). This needs `withdrawal:read`; without it, the ticket draws nothing here. The read is made only when the ticket is outbound and **No estoque**.
+- **The ticket** finds its withdrawal, with `partner_contract` and `partner_contract_linkable`, through `GET /withdrawals?ticket_id={id}` (ADR 0019 Decision 3). This needs `withdrawal:read`; without it, the ticket draws nothing here. The read is made only when the ticket is outbound and **No estoque**. The "is a sócio" part of the condition is `partner_contract_linkable` or an existing link: the ticket does not read the settings.
 - **The ADR 0013 warning stays as it is.** A ticket that left the sócio below zero keeps that alert in the status block (`inventory/negative-balance.md`, on build/design-negative-stock). The link line goes **under** it.
 
 ## The dialog
@@ -82,7 +83,7 @@ The API sends only what the member may see (proposal). The screen never hides a 
 - **The fixed line:** "Ligar não muda o estoque, a taxa da retirada nem as contas." (AC-9, AC-12), in `text-muted-foreground`.
 - **No option:** the body is the line "{sócio} não tem contrato de sócio aberto de {produto}." With `partner_contract:create`, the button "Cadastrar contrato de sócio" goes to `/comercial/contratos-de-socios/novo?socio={id}&produto={id}&safra={id}`; without it there is only "Fechar".
 
-| Action | What it does | Call (proposal) |
+| Action | What it does | Call |
 |---|---|---|
 | Ligar (pending "Ligando…", both buttons disabled) | 200: the dialog closes with the toast "Carga ligada ao contrato de sócio {número}.", and the page reads the withdrawal (or the ticket's withdrawal) again | `PUT /withdrawals/{id}/partner-contract` with `{ partner_contract_id, version }` |
 | Cancelar, `X`, Esc | closes, with no question | none |
@@ -94,11 +95,13 @@ The API sends only what the member may see (proposal). The screen never hides a 
 | The producer is not the seller | "Esta carga não é do vendedor deste contrato." |
 | Another product | "Produto diferente do contrato." |
 | Closed meanwhile | "O contrato está fechado." |
-| The withdrawal was undone or canceled meanwhile | `withdrawal_undone`: "Esta retirada foi cancelada ou desfeita.", with "Atualizar" |
+| The load's movement was undone (also an older reversal) | `withdrawal_reversed`: "Esta carga foi estornada e não pode ser vinculada.", with "Atualizar" |
 | 409 `conflict` | "Esta carga foi alterada por outra pessoa." with "Atualizar" |
 | 403 | "Você não tem permissão para ligar esta carga." The permissions are refreshed |
 
-The options come from `GET /partner-contracts/linkable?withdrawal_id={id}` (proposal). It returns, for each option, only the fields of "Who sees what". A failed read shows "Não foi possível buscar os contratos." with "Tentar de novo".
+The options come from `GET /partner-contracts/linkable?withdrawal_id={id}` (the three screens all know the withdrawal's id; the route also takes `ticket_id`, unused here). It answers `withdrawal` (`id`, `ticket_id`, `ticket_scale_code`, `withdrawn_on`, `quantity`, `harvest_id`, `harvest_name`, the current `partner_contract`) for the description and "(atual)", and `contracts` (`id`, `number`, `label`, `seller_name`, `buyer_name`, `product_name`, `harvest_name`, `to_deliver`) for the options. It never has a price, notes, files, the contract's quantity or delivered, for anyone. The harvest notice compares the option's `harvest_name` with the withdrawal's. A failed read shows "Não foi possível buscar os contratos." with "Tentar de novo".
+
+- **A reversed load:** when the answer has `reversed: true` (and `contracts: []`), the body is the line "Esta carga foi estornada e não pode ser vinculada." and the footer has only "Fechar". This covers a withdrawal undone before ADR 0019, which can still show the action.
 
 ## Unlinking (`ConfirmDialog`, `simple`)
 
@@ -106,14 +109,14 @@ The options come from `GET /partner-contracts/linkable?withdrawal_id={id}` (prop
 - **Text:** "A carga continua como retirada de {sócio}, com a taxa. Ela só deixa de contar como entregue no contrato."
 - **Buttons:** "Cancelar" and "Desligar" (`outline`, not destructive, because nothing is lost; pending "Desligando…").
 - **Success:** toast "Carga desligada do contrato."
-- **Call:** `DELETE /withdrawals/{id}/partner-contract` (proposal).
+- **Call:** `DELETE /withdrawals/{id}/partner-contract?version={version}` (200, the withdrawal). Unlinking an empty link is a 200 with nothing to say; the page reads the withdrawal again.
 - **Errors:** as in the dialog.
 - **Who:** the same as linking.
-- **When:** while the contract is open. On a closed contract the action is not drawn (see open point 3).
+- **When:** while the contract is open (PO @ f9bd475e). On a closed contract the action is not drawn; the API refuses it with 422 `partner_contract_closed` ("O contrato está fechado."), shown in the dialog if the contract closed meanwhile. The withdrawal and the ticket do not know the contract's state, so they draw "Desligar" and let the API answer; the contract page knows it and hides it.
 
 ## The line in the withdrawals list (AC-25)
 
-In the column "Retirada", a third line under the date, for a linked load and a member with `partner_contract:read`: the badge **Contrato de sócio** and the number ("004/2026"), the number as a link to the contract. Others see the row as today. There is no new filter.
+In the column "Retirada", a third line under the date, whenever the row's `partner_contract` is not `null`: the badge **Contrato de sócio** (the API's `label`) and the number ("004/2026"), the number as a link to the contract with `partner_contract:read`, plain text otherwise. Others see the row as today. No filter is added to the screen: the API's `partner_contract_id` filter is not used in this slice.
 
 ## Accessibility
 
@@ -125,21 +128,26 @@ In the column "Retirada", a third line under the date, for a linked load and a m
 
 ## Acceptance criteria covered
 
-AC-8 (the load is the sócio's withdrawal, fee as today), AC-9 and AC-12 (the fixed line; nothing in stock or finance changes), AC-10 (who may link, the three refusals), AC-11 (the harvest notice), AC-13 (above the contract allowed, warned), AC-25 (the number in the withdrawals list and on the withdrawal, for those who may read it), AC-32 (the limited view of a clerk without `partner_contract:read`).
+AC-8 (the load is the sócio's withdrawal, fee as today), AC-9 and AC-12 (the fixed line; nothing in stock or finance changes), AC-10 (who may link, the refusals), AC-11 (the harvest notice), AC-13 (above the contract allowed, warned), AC-25 (the number in the withdrawals list and on the withdrawal, for those who may read it), AC-32 (the limited view of a clerk without `partner_contract:read`).
 
-## Open points (the whole feature)
+## Decisions and open points (the whole feature)
 
-**For the Architect (the ADR in progress):**
-1. **Every call and field name** in the four documents is a proposal: the list and its facets for former sócios, `next-number`, `seller-balance`, `linkable`, the link `PUT`/`DELETE`, `partner_contract_linkable` and `partner_contract` on the withdrawal, `seller_is_shareholder`, attachments with `load_id`, and the harvest position's `partner_contracts` (in `harvest-position.md`). The ADR wins. I will align the documents to it in one delta.
-2. **The advisory balance (AC-6).** The figure is the sócio's stock balance. Today it needs `stock_balance:read`. Should the form show it to a member with only `partner_contract:create`? I designed it as shown, with the block hidden when the API sends `null`.
+**Settled** by ADR 0019 (9ca8111a) and the PO (`build/po-shareholder-contracts` @ f9bd475e); the four documents and `harvest-position.md` follow them:
+- **Names (design Q1):** the ADR's API sketch. Changes from the first draft: former sócios come from `GET /partner-contracts/sellers`, not list facets; the file's load is `withdrawal_id` (was `load_id`) and is changed with `PATCH …/attachments/{attachment_id}`; the balance answers `{ balance, open_to_deliver, available } | null`; `DELETE` routes take `?version=`; `label` and `over_delivered` are added; the removal refusal is `partner_contract_has_loads`; the link refusal for an undone load is `withdrawal_reversed`.
+- **The advisory balance (design Q2):** no for `partner_contract:create` alone. The figures need the owner or `stock_balance:read`; otherwise `null` and the block is not drawn (`partner-contract-form.md`).
+- **Undone loads:** a reversal unlinks the load (ADR 0019 Decision 3), so no screen draws an undone load under a contract.
+- **Unlinking on a closed contract:** not allowed; reopen first (PO).
+- **Notes on a closed contract:** received and removed (PO).
+- **"The sócio's statement" (AC-25):** the withdrawal page, the withdrawals list and the ticket page (PO).
+- **Export of the harvest position (AC-29):** none is added; the rule applies when one exists (PO).
 
-**For the PO:**
-3. **Unlinking on a closed contract.** AC-4 says a closed contract takes no new links, and is silent on removing one. I do not offer "Desligar" on a closed contract (reopen first). Confirm.
-4. **Notes on a closed contract.** AC-4 says it "keeps its attachments". I let it also **receive** notes, as company contracts do with signed copies (the note often comes after the last load). Confirm.
-5. **"The sócio's statement" (AC-25).** I did not find a screen by that name. I put the number on the withdrawal, the withdrawals list and the ticket. If the statement is the stock balances or movements filtered by the sócio, which one?
-6. **"Contratos de sócios" in the harvest position export (AC-29).** The page has no export today. The rule is kept for when one exists, and the print hides nothing beyond the section's own permission.
+**Open:**
+1. **For the Architect: `partner_contract:update` alone.** It may link and unlink, but the withdrawal's `partner_contract` is `null` for it, so the withdrawal and the ticket cannot show the current link. Recommendation: add `partner_contract:update` to the field's list in Decision 3; it discloses nothing the linkable read does not already show. Until then the screens draw, for that member, only the action "Ligar a contrato de sócio" when `partner_contract_linkable` is true, with no "Contrato de sócio" row, and the dialog marks the current contract "(atual)" from the linkable read.
+2. **For the Architect: the ticket of an unlinked file's load.** A file keeps `withdrawal_id` after its load is unlinked, but `attachments[]` carries no ticket code, so the page writes "Carga: retirada desligada do contrato" (`partner-contract.md`). Recommendation: add `withdrawal_ticket_scale_code` to each attachment, so the line can keep "Ticket 48213".
+3. **For the PO: wording.** The ADR's messages use "vinculada" and "Feche o contrato", the screens "ligar" and "Encerrar". Screens show the API's message as is. Recommendation: "Este contrato tem cargas ligadas. Encerre o contrato em vez de remover." and "Esta carga foi estornada e não pode ser ligada.", and "Esta carga não está ligada a este contrato.".
+4. **For the PO: AC-25 wording** (ADR 0019 Decision 3) now also names `withdrawal:update`; the screens follow the ADR.
 
 **Not designed here:**
 - The **XML** of the sócio's note (slice 3, AC-17).
 - The **accountant's** note question (AC-18).
-- Q-A option (b) (AC-12): if the user picks it, the ticket refusal is a stock screen, and I revise the ticket part.
+- Q-A is answered (a) (load bigger than the balance posts negative with the ADR 0013 warning); the ticket part stays as designed.

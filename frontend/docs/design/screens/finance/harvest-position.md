@@ -187,19 +187,19 @@ A section of its own **after everything of the company's**, including the price 
 | | Contrato                    Contratado   Entregue    A entregar  Preço   | |
 | | [Contrato de sócio] 004/2026  5.000,00 sc  1.200,00 sc  3.800,00 sc  R$ 121,00 / sc | |
 | | Marco para Trading Y                                                     | |
-| | [Contrato de sócio] 006/2026  1.000,00 sc  0,00 sc     1.000,00 sc  R$ 119,50 / sc | |
+| | [Contrato de sócio] 006/2026  1.000,00 sc  0,00 sc     —            R$ 119,50 / sc | |
 | | Carlos para Trading Z  [Encerrado]                                       | |
 | |--------------------------------------------------------------------------| |
-| | Total de Soja               6.000,00 sc  1.200,00 sc  4.800,00 sc        | |
+| | Total de Soja               6.000,00 sc  1.200,00 sc  3.800,00 sc        | |
 | +--------------------------------------------------------------------------+ |
 ```
 
-- **Who sees it** (AC-27): the owner, or a member with `partner_contract:read` as well as the page's own permission. For anyone else the section is **absent**: no heading, no count, no line. The API sends `partner_contracts: null` then (proposal).
+- **Who sees it** (AC-27): the owner, or a member with `partner_contract:read` as well as the page's own permission. For anyone else the section is **absent**: no heading, no count, no line. The API sends `partner_contracts: null` then (ADR 0019 Decision 5).
 - **The sentence under the heading** (AC-28, exact): "Estes contratos são dos sócios e não entram nas vendas nem no resultado da empresa."
 - **One table per product,** in the API's order, captioned "Contratos de sócios de {produto} na safra {safra}" (hidden). Each product is an `h3`.
-  - **Rows:** one per partner contract of the harvest, open and closed. The first column has the badge **Contrato de sócio** and the number (a link to the contract), then "{sócio} para {comprador}". A closed contract adds **Encerrado**.
-  - **Figures:** "Contratado", "Entregue", "A entregar" in sc, and "Preço" per saca. When delivered is above the contract, "A entregar" reads "0,00 sc" with the badge **Entregue acima** (`title` "Entregue acima do contrato: {n} sc.").
-  - **The total row** "Total de {produto}" has the three quantities only.
+  - **Rows:** one per partner contract of the harvest, open and closed. The first column has the badge **Contrato de sócio** and the number (a link to the contract), then "{sócio} para {comprador}". A closed contract adds **Encerrado**, and its "A entregar" reads "—" with `title` "Encerrado: não entra no total a entregar.", because the total sums open contracts only, as the company's figure does.
+  - **Figures:** "Contratado", "Entregue", "A entregar" in sc, and "Preço" per saca. When `delivered` is above `quantity`, "A entregar" reads "0,00 sc" with the badge **Entregue acima** (`title` "Entregue acima do contrato: {n} sc.", {n} = `delivered` − `quantity`; this answer has no `over_delivered`).
+  - **The total row** "Total de {produto}" has the three quantities only, from the API's `totals` ("Contratado" and "Entregue" sum every contract; "A entregar" sums the open ones).
   - **No R$ total, no result, no margin** (AC-26). The company's figures above do not change, and nothing here is added to them (AC-20, AC-28).
 - **Delivered** counts under the contract's harvest, even for a load posted in another harvest (AC-11). The owners group above keeps showing the sócio's balance as the stock has it (AC-21), so the two can differ, and that is expected.
 - **None in the harvest** (with the permission): the heading, the sentence, and the line "Nenhum contrato de sócio nesta safra." in `text-muted-foreground`.
@@ -208,7 +208,7 @@ A section of its own **after everything of the company's**, including the price 
   - **Errors:** they are the page's.
 - **Phone:** each contract is a block with the badge and the number, the names, then "Contratado", "Entregue", "A entregar" and "Preço" as pairs. The total is the last block, in `font-medium`.
 - **Export and print** (AC-29): the page has no export today. A print or export added later follows the same visibility.
-- **Data** (proposal): `partner_contracts` on the same `GET /finance/reports/harvest-position`, per product `{ product_id, product_name, contracts: [ { id, number, seller_name, buyer_name, status, quantity, delivered, to_deliver, price_per_sack } ], totals: { quantity, delivered, to_deliver } }`, or a separate call. The ADR decides.
+- **Data** (ADR 0019 Decision 5, `build/arch-partner-contracts` @ 9ca8111a): `partner_contracts` inline on the same `GET /finance/reports/harvest-position`, no separate call: per product `{ product_id, product_name, contracts: [ { id, number, label, status, seller_id, seller_name, buyer_id, buyer_name, quantity, delivered, to_deliver, price_per_sack } ], totals: { quantity, delivered, to_deliver } }`, products by name and contracts by number; `[]` means the member may see the section and the harvest has none; `null` means the section is absent. The badge text is `label`.
 
 ## Filters
 

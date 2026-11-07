@@ -2,7 +2,7 @@
 
 **Route:** `/comercial/contratos-de-socios/{id}` · **Layout:** App · **Users:** the office clerk (follows the loads, keeps the sócio's notes), the owner · **Permission to open:** owner or `partner_contract:read`; the actions need `partner_contract:update`; the loads' links to their pages need `withdrawal:read` and `ticket:read` · **Company kinds:** grain merchant only
 
-Rules: `docs/product/features/shareholder-contracts.md` AC-4, AC-5, AC-7, AC-8, AC-9, AC-11, AC-13 to AC-17, AC-33. Calls and names are proposals for the ADR (`partner-contracts.md`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9, 6.17, 6.18, 7.1, 7.2, 8, 9. The model is `contract.md` for the page and `contract-signed-copies.md` for the files.
+Rules: `docs/product/features/shareholder-contracts.md` AC-4, AC-5, AC-7, AC-8, AC-9, AC-11, AC-13 to AC-17, AC-33. Calls and names follow ADR 0019 (`build/arch-partner-contracts` @ 9ca8111a; see `partner-contracts.md`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9, 6.17, 6.18, 7.1, 7.2, 8, 9. The model is `contract.md` for the page and `contract-signed-copies.md` for the files.
 
 ## Purpose
 
@@ -108,12 +108,12 @@ Only when they apply, below it:
 | Notice | Shown when | Text |
 |---|---|---|
 | Closed | `status` is closed | `info`: "Este contrato foi encerrado em {data}. Ele não recebe novas cargas. As notas do sócio continuam aqui e podem ser enviadas." With `partner_contract:update`, the `outline` button "Reabrir contrato" |
-| Above the contract | delivered is above the quantity | `warning`: "Entregue acima do contrato: {n} sc." (AC-13) |
-| The sócio left the settings | `seller_is_shareholder` is false (proposal) | `info`: "{nome} não é mais sócio nas configurações. Este contrato continua, com as cargas e as notas, e pode ser encerrado." (AC-5) |
+| Above the contract | `over_delivered` is above zero | `warning`: "Entregue acima do contrato: {n} sc.", where {n} is `over_delivered` (AC-13) |
+| The sócio left the settings | `seller_is_shareholder` is false | `info`: "{nome} não é mais sócio nas configurações. Este contrato continua, com as cargas e as notas, e pode ser encerrado." (AC-5) |
 
 ## O contrato
 
-| Label | Content | API field (proposal) |
+| Label | Content | API field |
 |---|---|---|
 | Número | the number, `tabular-nums` (it changes on the edit page) | `number` |
 | Vendedor (sócio) | the name as a link to `/parceiros/{seller_id}` (with `partner:read`); "Sócio removido" when `seller_name` is `null` | `seller_id`, `seller_name` |
@@ -126,26 +126,26 @@ Only when they apply, below it:
 
 ## Andamento (AC-13)
 
-| Row | Content | API field (proposal) |
+| Row | Content | API field |
 |---|---|---|
 | Contratado | `Quantity` in sc | `quantity` |
-| Entregue | `Quantity` with a `Progress` bar (`aria-hidden`); the sum of its loads that are not undone, including those whose fee was not charged | `delivered` |
+| Entregue | `Quantity` with a `Progress` bar (`aria-hidden`); the sum of its linked loads, including those whose fee was not charged (AC-8). A load whose stock movement is undone is unlinked by the system, so it never counts (ADR 0019 Decision 3) | `delivered` |
 | A entregar | `Quantity`; "0,00 sc" when delivered is at or above the quantity | `to_deliver` |
 
 ## Cargas (AC-8, AC-11, AC-13)
 
 A `Table` with the caption "Cargas do contrato de sócio {número}" (hidden), in the API's order, oldest first.
 
-| Column | Content | API field (proposal) |
+| Column | Content | API field |
 |---|---|---|
 | Data | `withdrawn_on` | `loads[].withdrawn_on` |
 | Origem | "Ticket {código}" (a link to the ticket with `ticket:read`) or "Saída manual" | `ticket_id`, `ticket_scale_code` |
 | Quantidade | `Quantity` in sc | `quantity` |
-| Safra | the harvest the stock chose. When it differs from the contract's, a second line in `text-muted-foreground`: "Carga lançada na safra {safra}." (AC-11) | `harvest_id`, `harvest_name` |
-| (Ações) | menu "Ações da carga de {data}": "Ver retirada" (`withdrawal:read`), "Ver ticket" (`ticket:read`), and, for the owner or `partner_contract:update` or `withdrawal:update` on an **open** contract, "Desligar do contrato" (`partner-contract-link.md`) | — |
+| Safra | the harvest the stock chose. When `harvest_differs` is true (the load's harvest differs from the contract's, or the load has none), a second line in `text-muted-foreground`: "Carga lançada na safra {safra}.", or "Carga lançada sem safra." when `harvest_name` is `null` (AC-11) | `harvest_id`, `harvest_name`, `harvest_differs` |
+| (Ações) | menu "Ações da carga de {data}": "Ver retirada" (`withdrawal:read`), "Ver ticket" (`ticket:read`), and, for the owner or `partner_contract:update` or `withdrawal:update` on an **open** contract, "Desligar do contrato" (`partner-contract-link.md`). On a closed contract the item is not drawn: the API refuses it (422 `partner_contract_closed`; PO @ f9bd475e), and the member reopens first | — |
 
-- **An undone load** (the movement was reversed, AC-13): the row stays, at `text-muted-foreground`, with the badge **Desfeita** (6.9, finance) and the line "Não conta como entregue. Se o ticket for relançado, ligue a carga de novo." The page does not re-link it.
-- **No fee and no conta here:** the fee belongs to the withdrawal (AC-8) and is seen on its page; this table never shows R$.
+- **An undone load** (the movement was reversed, AC-13): the system unlinks it in the same step (actor `System`, audited with `reason: "reversal"`; ADR 0019 Decision 3). It **leaves this table** and stops counting as delivered; there is no "Desfeita" row. If the ticket is relaunched, the new withdrawal is not linked: someone links it again on the withdrawal or the ticket. The change is visible in "Ver o histórico deste contrato".
+- **No fee and no conta here:** the fee belongs to the withdrawal (AC-8) and is seen on its page; this table never shows R$. The API's `loads[].fee_status` is not drawn.
 - **Empty:** "Nenhuma carga ligada ainda." with the line "Ligue cada carga na retirada ou no ticket de saída de {sócio}." and the link "Ver retiradas de {sócio}" (`/comercial/retiradas?produtor={seller_id}&produto={product_id}&periodo=todos`, with `withdrawal:read`).
 - **Under the table** (when it has rows): the same line and link.
 
@@ -160,12 +160,12 @@ The section of `contract-signed-copies.md` ("The section", "Open and download", 
 | Add button | "Adicionar notas", opening the `Sheet` "Adicionar notas do sócio"; on a phone, "Fotografar a nota" and "Escolher PDF ou foto" |
 | Who | to see: owner or `partner_contract:read`; to add and remove: owner or `partner_contract:update` (AC-15, in place of `contract:update`) |
 | Read-only line | "Você pode ver as notas, mas não anexar nem remover." |
-| The load a file covers (AC-15, proposal) | in the queue, each file has an optional `Select` "Carga", with "Sem carga" first and then the contract's loads ("Ticket 48213 · 12/11/2026 · 600,00 sc"). The row then shows "Carga: Ticket 48213" in its muted line. After sending, the load changes from the row's menu, "Mudar a carga". This needs the ADR to keep the load on the file; if it does not, the `Select` and the menu item are not drawn |
+| The load a file covers (AC-15; `withdrawal_id`, ADR 0019 Decision 6) | in the queue, each file has an optional `Select` "Carga", with "Sem carga" first and then the contract's `loads` ("Ticket 48213 · 12/11/2026 · 600,00 sc"). The row then shows "Carga: Ticket 48213" in its muted line. After sending, the load changes from the row's menu, "Mudar a carga" (the same `Select` in a small `Dialog`; owner or `partner_contract:update`). A load unlinked later stays on the file as history: when its `withdrawal_id` is no longer in `loads`, the line reads "Carga: retirada desligada do contrato" (a link to `/comercial/retiradas/{withdrawal_id}` with `withdrawal:read`). The API's refusal "Esta carga não está vinculada a este contrato." (422 `invalid` on `withdrawal_id`) shows on the file's row in the queue, or in the dialog |
 | Messages | the same, with "Envie a nota em PDF ou foto (JPG, PNG ou WEBP)." for a wrong type, and the limit "Este contrato já tem 10 arquivos." |
 | Removing | title "Remover esta nota?"; text "O arquivo {file_name} é apagado de vez e não há como recuperá-lo. O contrato continua."; toast "Nota removida."; the row becomes "Nota removida por {nome} em {data}." |
 | Empty, may add | `Empty` `FileText`, title "Nenhuma nota do sócio.", text "Quando {sócio} emitir a nota da venda, guarde aqui o DANFE em PDF ou foto.", button "Adicionar notas" |
 | No "Assinado" mark, no home counter, no list filter | these belong to company contracts only |
-| A closed contract | still receives and shows files, as for signed copies: the note often arrives after the last load (see open point 4 of `partner-contract-link.md`) |
+| A closed contract | still receives, shows and loses files, as for signed copies: the note often arrives after the last load (confirmed by the PO @ f9bd475e; ADR 0019 Decision 6) |
 | File name | the system's (`file_name` from the API); the device's name is never shown (6.17, documents variant) |
 
 **The XML of the sócio's note** (AC-17) is slice 3. The `accept` list and the type message change then. This page does not offer it before that.
@@ -189,15 +189,16 @@ The section of `contract-signed-copies.md` ("The section", "Open and download", 
 - **Text:** "Ele sai da lista de contratos de sócios, com as notas anexadas. Esta ação não pode ser desfeita."
 - **Buttons:** "Cancelar" and "Remover" (pending "Removendo…").
 - **Success:** toast "Contrato removido.", and the page goes to the list.
-- **A load linked meanwhile:** the API's message (proposal: `partner_contract_in_use`, "O contrato já tem cargas ligadas e não pode ser removido. Encerre o contrato.") shows in an `Alert` inside the dialog, and the dialog stays open.
+- **A load linked meanwhile:** the API's 422 `partner_contract_has_loads` message shows in an `Alert` inside the dialog, and the dialog stays open; the page reads the contract again so the item becomes disabled.
+- **A stale page:** a 409 `conflict` (the `version` changed) shows "Este contrato foi alterado por outra pessoa." with "Atualizar", as in the form.
 
 ## Actions
 
-| Action | Call (proposal) |
+| Action | Call |
 |---|---|
-| Open the page | `GET /partner-contracts/{id}` (the contract, `delivered`, `to_deliver`, `loads[]`, `seller_is_shareholder`, `version`) |
-| Encerrar, Reabrir, Remover | `POST /partner-contracts/{id}/close`, `POST /partner-contracts/{id}/reopen`, `DELETE /partner-contracts/{id}` |
-| Notas do sócio | `GET`/`POST /partner-contracts/{id}/attachments`, `GET …/attachments/{file_id}` (and `/preview`), `DELETE …/attachments/{file_id}`; the load on a file is `load_id` (proposal) |
+| Open the page | `GET /partner-contracts/{id}` (the contract with `label`, `delivered`, `to_deliver`, `over_delivered`, `loads[]`, `attachments[]`, `seller_is_shareholder`, `version`) |
+| Encerrar, Reabrir, Remover | `POST /partner-contracts/{id}/close` and `POST /partner-contracts/{id}/reopen` with `{ version }`; `DELETE /partner-contracts/{id}?version=` (204) |
+| Notas do sócio | the list comes with the contract (`attachments[]`); `POST /partner-contracts/{id}/attachments` (multipart `file` and optional `withdrawal_id`; 201, or 200 for the same bytes), `GET …/attachments/{attachment_id}` (and `/preview`), `PATCH …/attachments/{attachment_id}` with `{ withdrawal_id: uuid \| null }` ("Mudar a carga"), `DELETE …/attachments/{attachment_id}` (204). Download names start with `contrato-socio-` |
 | Desligar do contrato | `partner-contract-link.md` |
 
 ## States and texts
@@ -218,9 +219,9 @@ The section of `contract-signed-copies.md` ("The section", "Open and download", 
 
 - **Headings:** the `h1` is the full form of the name; "O contrato", "Andamento", "Cargas" and "Notas do sócio" are `h2`. The `<title>` is "Contrato de sócio 004/2026 · {APP_NAME}".
 - **The notice** is text with an icon (`role="status"` only at load, not re-announced).
-- **States are words:** an undone load and "Entregue acima" are words with icons, never color alone. The progress bar is hidden from screen readers.
+- **States are words:** "Entregue acima" and "Encerrado" are words with icons, never color alone. The progress bar is hidden from screen readers.
 - **Focus:** confirmations return the focus to the menu button, or to the `h1` when the item is gone. After removing a note, the focus goes to the "Notas do sócio" heading.
 
 ## Acceptance criteria covered
 
-AC-4 (close, reopen, files kept on closed), AC-5 (former sócio notice, removed names), AC-7 (remove only without loads), AC-8 and AC-9 (the always-on notice; no R$ and no conta here), AC-11 (the harvest line), AC-13 (contracted, delivered, to deliver, above the contract, undone loads), AC-14 (no NF-e action), AC-15 and AC-16 (the notes section and its exact sentence), AC-17 (XML not offered before slice 3), AC-31 (only `partner_contract:read`).
+AC-4 (close, reopen, files kept on closed), AC-5 (former sócio notice, removed names), AC-7 (remove only without loads), AC-8 and AC-9 (the always-on notice; no R$ and no conta here), AC-11 (the harvest line), AC-13 (contracted, delivered, to deliver, above the contract, undone loads unlinked by the system), AC-14 (no NF-e action), AC-15 and AC-16 (the notes section and its exact sentence), AC-17 (XML not offered before slice 3), AC-31 (only `partner_contract:read`).
