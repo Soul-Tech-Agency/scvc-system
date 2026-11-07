@@ -2,9 +2,9 @@
 
 **Route:** `/financeiro/relatorio-de-gastos` · **Layout:** App · **Users:** the owner, or the member the owner chooses, who presents to the company's sócios in a meeting (the sócios are the audience, not necessarily users) · **Permission to open:** owner or `finance_report:read` (Q-7); the "Pessoal" line needs `payroll_summary:read` or `payroll:read` (Q-3); the suppliers need `title:read` (Q-7) · **Company kinds:** farm and grain merchant, one report per company (Q-8)
 
-Rules: `docs/product/features/partner-expense-report.md` on `build/po-partner-expense-report` @ 03cc5bfd, slice 1 (AC-1 to AC-19), backlog #76. Finance rules: `backend/crates/finance/docs/categories-and-report.md`, `titles-and-settlements.md`; personnel: ADR 0017 (`build/arch-payroll`). The print layout (slice 2) is `expense-report-print.md`. Patterns: `design-system.md` 2.2 (display figure), 6.2, 6.6, 6.7, 7.1, 7.3, 7.4, 7.5, 8, 9, 10. The model is `category-report.md` ("Resumo por categoria"): the same table style, the same numbers, a summary and a comparison on top.
+Rules: `docs/product/features/partner-expense-report.md` on `build/po-partner-expense-report` @ 00655aeb, slice 1 (AC-1 to AC-19), backlog #76. Finance rules: `backend/crates/finance/docs/categories-and-report.md`, `titles-and-settlements.md`; personnel: ADR 0017 (`build/arch-payroll`). The print layout (slice 2) is `expense-report-print.md`. Patterns: `design-system.md` 2.2 (display figure), 6.2, 6.6, 6.7, 7.1, 7.3, 7.4, 7.5, 8, 9, 10. The model is `category-report.md` ("Resumo por categoria"): the same table style, the same numbers, a summary and a comparison on top.
 
-**Status of this design.** The user's answers to Q-1 to Q-8 are pending. This design follows the PO's recommendation **(a)** of each one. Every part that depends on an answer is marked **[Q-n]**, and "If the answer changes" (at the end) says what changes for each other option. **The API is not designed yet** (Software Architect, after the answers): every call and field name here is a **proposal**, and the ADR wins.
+**Status of this design.** The user's answers to Q-1 to Q-9 are pending. This design follows the PO's recommendation **(a)** of each one. Every part that depends on an answer is marked **[Q-n]**, and "If the answer changes" (at the end) says what changes for each other option. **The API is not designed yet** (Software Architect, after the answers): every call and field name here is a **proposal**, and the ADR wins.
 
 ## Purpose
 
@@ -92,7 +92,7 @@ A new control, `ReportPeriodPicker`, because the shared `PeriodFilter` (6.2) has
 
 - **Default** (no parameter): **the last closed month**: in November 2026, October 2026 (Brasília time). The parameters are written into the URL on the first load (`replace`), so a copied link reopens the same report (AC-13).
 - **Dates:** inclusive; "A data final não pode ser antes da inicial." The range is limited to 366 days: "Escolha um período de até um ano." (proposal; the Architect may set another limit).
-- **A period that has not ended** (the current month, quarter or year; dates reaching today): an `Alert` `info` under the picker, "Este período ainda não terminou: os valores vão mudar até {último dia}." The comparisons still use full earlier periods of the same length (AC-14), so the line also says "A comparação usa os mesmos dias dos períodos anteriores." only when the Architect rules that a partial period compares day for day [open point 3].
+- **A period that has not ended** (the current month, quarter or year; dates reaching today) [Q-9]: an `Alert` `info` under the picker, "Este período ainda não terminou: os valores vão mudar até {último dia}." The comparisons use **the same days** (AC-14, Q-9 (a)): see "Comparado até o mesmo dia" below.
 - **Changing** any part goes to the URL, then the query. The old numbers stay at `opacity-60` with `aria-busy` while the new ones load.
 - **Phone:** the kind and the unit stack at full width; the two step buttons sit beside the unit at 44 px.
 
@@ -106,6 +106,21 @@ A new control, `ReportPeriodPicker`, because the shared `PeriodFilter` (6.2) has
 | 10/10/2026 a 24/10/2026 | 25/09/2026 a 09/10/2026 | 10/10/2025 a 24/10/2025 |
 
 For a year, the two comparisons are the same period, so only one is drawn. 29 February with no match uses 28 February (AC-14); the screen shows the dates the API sends.
+
+**Comparado até o mesmo dia** (AC-14) [Q-9]. When the period includes today, each comparison period is cut to the same number of days, and the screen says so:
+
+| Period (today 07/11/2026) | Previous, cut | A year before, cut |
+|---|---|---|
+| novembro de 2026 | 01/10/2026 a 07/10/2026 | 01/11/2025 a 07/11/2025 |
+| 4º trimestre de 2026 | 01/07/2026 a 07/08/2026 (same number of days, 38) | 01/10/2025 a 07/11/2025 |
+| 2026 | 01/01/2025 a 07/11/2025 | (the same; one comparison) |
+| 01/11/2026 a 30/11/2026 (Datas) | 02/10/2026 a 08/10/2026 (the cut previous of the same length) | 01/11/2025 a 07/11/2025 |
+
+- **The sentence:** "Comparado até o mesmo dia: {data}." where {data} is the last day counted in the period (today, `dd/MM/yyyy`). It is one line in `text-muted-foreground` with the `CalendarClock` icon (`aria-hidden`), **right under the two `ChangeLine`s** of the summary, and repeated under the heading of "Gastos por categoria" so the detail read alone is not misleading.
+- **The comparison names** become the cut dates, so the words never claim a whole month: "↑ R$ 2.410,00 a mais que 01/10/2026 a 07/10/2026 (+7,2%)"; the table headers read "Comparado com 01/10 a 07/10/2026" and "Comparado com 01/11 a 07/11/2025".
+- **The current period itself** is still named as chosen ("Gastos pagos em novembro de 2026"), with the `info` alert above saying it has not ended.
+- The cut dates are the API's (proposal: `previous.from`, `previous.to`, `year_before.from`, `year_before.to` and `compared_until`); the screen never computes them.
+- A period that has ended shows no sentence and compares with whole periods.
 
 ## The summary (AC-3, AC-7, AC-9)
 
@@ -248,11 +263,12 @@ AC-1 (menu, permission, 403), AC-2 (one company; the page never names the other)
 | Q-6 presenting | browser print | a "Baixar PDF" button calling a generated file (new API) in place of the print layout | the print, plus a "Baixar planilha" button (slice 4) |
 | Q-7 who sees it | `finance_report:read`; suppliers with `title:read` | a new permission "Relatório de gastos" in the matrix (6.10), the menu follows it | owner only: no permission line, menu only for owners |
 | Q-8 group total | one company | a third view "Grupo" (both companies, for members of both) — a new design, against Q-PF15 | — |
+| Q-9 a period not ended | the same days: comparisons cut to the same number of days, "Comparado até o mesmo dia: {data}.", comparisons named by their dates | the whole earlier periods: no sentence, no cut; the comparisons keep their names ("setembro de 2026"); the `info` alert gains a second sentence "A comparação usa os períodos anteriores inteiros, por isso pode mostrar menos gasto do que haverá no fim." | — |
 
 ## Open points
 
 1. **The API (Software Architect):** the read's shape and names above are a proposal (one endpoint, or the category report extended). The ADR wins and I align in one delta.
 2. **Drill-down of "Pago" (AC-16, Architect):** no list filters contas by the **payment** date. The design links "Pago" to the lançamentos (extrato) by category, which works only if a baixa's lançamento carries the conta's category. If not, the Architect chooses: a `settled_from`/`settled_to` filter on `GET /titles`, or "Pago" without a link. The supplier link uses the due-date list until then.
-3. **A period not yet ended (Architect + PO):** compare a partial October with all of September, or day for day (1 to 7 November with 1 to 7 October)? Designed as the spec's AC-14 (full earlier periods) with the warning line; the day-for-day sentence is drawn only if ruled.
+3. **A period not yet ended:** now the PO's Q-9 (user), designed on (a), the same days; (b) is in "If the answer changes".
 4. **Date range limit:** 366 days, proposed.
 5. **Offsets (AC-4):** the "permuta" line follows the Architect's ruling.

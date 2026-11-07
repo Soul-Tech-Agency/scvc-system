@@ -2,9 +2,9 @@
 
 **Route:** `/financeiro/relatorio-de-gastos/imprimir` with the report's URL parameters (`periodo` and `mes` / `trimestre` / `ano` / `de` and `ate`) · **Layout:** App on the screen; **the printed page shows only the report** · **Users:** the owner or the member who presents to the sócios, printing it or saving it as PDF for the meeting · **Permission to open:** the same as `expense-report.md` (owner or `finance_report:read` [Q-7]; "Pessoal" and the suppliers follow their permissions) · **Company kinds:** both · Desktop (printing)
 
-Rules: `docs/product/features/partner-expense-report.md` @ 03cc5bfd, slice 2 (AC-20 to AC-23) [Q-6]. Patterns: `design-system.md` 6.23 (printed documents), which the rules below instantiate, and `expense-report.md` for every figure, text and permission. The model is `screens/staff/time-sheet-print.md`.
+Rules: `docs/product/features/partner-expense-report.md` @ 00655aeb, slice 2 (AC-20 to AC-23) [Q-6]. Patterns: `design-system.md` 6.23 (printed documents), which the rules below instantiate, and `expense-report.md` for every figure, text and permission. The model is `screens/staff/time-sheet-print.md`.
 
-**Status:** designed on the PO's recommendation **(a)** of Q-6 (print or save as PDF from the browser). With Q-6 (b), this page is replaced by a generated file; with (c), it stays and slice 4 adds a spreadsheet. The figures depend on Q-1 to Q-5, Q-7 and Q-8 exactly as `expense-report.md` says.
+**Status:** designed on the PO's recommendation **(a)** of Q-6 (print or save as PDF from the browser). With Q-6 (b), this page is replaced by a generated file; with (c), it stays and slice 4 adds a spreadsheet. The figures depend on Q-1 to Q-5 and Q-7 to Q-9 exactly as `expense-report.md` says.
 
 ## Purpose
 
@@ -71,6 +71,7 @@ The paper (or PDF) put in front of the sócios: **page 1 is the whole summary**,
 - **The running header** (every page, AC-21): line 1 the company's name and CNPJ (the company in use; never another, AC-2); line 2 "Relatório de gastos · {período} · {base}", where the base is **"Valores pagos"** [Q-1 (a)] ("Valores com vencimento no período" with Q-1 (b); with Q-1 (c), the base chosen on the screen).
 - **The running footer** (every page, AC-21): "Gerado em {dd/MM/yyyy} às {HH:mm} por {nome do membro} · Página {n} de {total}". The time is when the page loaded, Brasília time. The page numbers use `@page` margin boxes where the browser supports them; where it does not, the footer line repeats without "Página" (6.23).
 - **The figure** is 22pt semibold (the print's display figure; the screen's `text-3xl` is too big for paper); the rest follows 6.23 (10pt; rows 9pt; never below 9pt).
+- **A period not yet ended** [Q-9 (a)]: the line "Comparado até o mesmo dia: {data}." prints right under the two comparisons on page 1 (without the icon, 6.23), and again under the heading "Gastos por categoria"; the comparisons are named by their cut dates, as on the screen. The header's period stays as chosen ("novembro de 2026"), followed by "(em andamento)": "Relatório de gastos · novembro de 2026 (em andamento) · Valores pagos". With Q-9 (b): no sentence, whole earlier periods, and the header keeps "(em andamento)". It adds one line to page 1's budget (35 of about 52).
 - **The comparisons** keep their words and arrows; in "Fora dos gastos" the period is shortened to "set/26" to keep each row on one line (the header already names the period in full).
 - **Without "Pessoal"** (AC-9, AC-22): the label is "Gastos pagos em {período}, sem pessoal" and the line "Pessoal: sem permissão para ver. O total não inclui o pessoal." prints under the figure, with the word, not the `Lock` icon (no images on paper, 6.23). The same for an empty period: "Nenhum gasto neste período." in place of the bars (AC-17).
 - **Page 1 must fit one A4 page** (AC-21). It always does, because its content is bounded: a header, the figure and two lines, at most 6 bars, at most 2 "Fora dos gastos" rows and their sentence, and the explanation. Measured budget at 10pt with 15 mm margins: about 52 lines available, about 34 used in the worst case (both comparisons, 6 bars, 2 outside rows, the permission line, the "permuta" line). The whole summary is one block with `break-inside: avoid` and the detail starts with `break-before: page`.
@@ -147,4 +148,4 @@ AC-20 (the action, page 1 summary, then categories and suppliers), AC-21 (page 1
 
 1. **Q-6 (user).** Designed on (a). With (b), a generated PDF is a new API and this page is not built.
 2. **The CNPJ in the header** comes from the company in use; if the member's session does not carry it, the line shows the name only (the Frontend Engineer confirms the source).
-3. **The member's name** in "Gerado por": the session's display name. If the PO prefers no name on paper taken out of the system, the footer becomes "Gerado em {data e hora}". Designed with the name (AC-21 asks for it).
+3. **The member's name** in "Gerado por": settled, it stays (PO default, AC-21 @ 00655aeb); the session's display name. Only the user may ask to remove it.
