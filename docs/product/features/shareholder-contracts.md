@@ -116,6 +116,8 @@ The architect decides whether this is a new `ContractKind` with these exclusions
 - **AC-31.** `contract:read` does **not** show partner contracts, and `partner_contract:read` does not show company contracts.
 - **AC-32.** **Linking by the scale or finance clerk:** a member with `withdrawal:update` but no `partner_contract:read` may link a load. When linking, they see only the number, sócio, buyer, product and to deliver of open contracts whose seller is the load's producer, **never the price, the notes or the attachments**.
 - **AC-33.** Every write is audited (`finance.partner_contract.create`, `.update`, `.close`, `.reopen`, `.remove`, `finance.withdrawal.partner_contract_link`, and the attachment `.create`/`.remove`), with the seller as subject. The **company export** and **purge** include partner contracts and their attachments, as they do contracts.
+- **AC-36.** **Choosing the seller with `partner_contract:create` only (PO, 2026-11-07, QA Security ADR 0019 L3):** a member who may create partner contracts sees, when registering one, the **names of the company's current sócios** (those in the finance settings now), and nothing else about them: no CPF/CNPJ, no share, no other settings, no removed or purged sócio. This is the minimum the form needs; without it `:create` alone cannot register anything. It widens the settings' rule that hides sócio names (L-2) only for this list and only for `partner_contract:create` (and the owner). Since the list already shows who is a sócio, the AC-2 refusal discloses nothing more.
+- **AC-37.** **A sócio's erasure request [proposal] (PO, 2026-11-07, QA Security ADR 0019 info):** the sócio's notes attached to partner contracts follow the rule of signed copies on company contracts ([contract attachments](../../../backend/crates/finance/docs/contract-attachments.md), Personal data): they are not anonymized and are not removed by a single person's erasure request. They leave by a member removing the file (AC-15) or by the company purge (AC-33). A fiscal document is kept as company records, as a signed contract is. If the user wants erasure to remove them, it becomes a new requirement.
 
 ### Out of scope
 
@@ -127,7 +129,7 @@ The architect decides whether this is a new `ContractKind` with these exclusions
 | Slice | Content | Owner(s) | Blocked by |
 |---|---|---|---|
 | 0 | **Deploy `build/first-round` @ a22c9210 to production** (ADR 0013 live). After it: confirm the re-sent tickets (D6), re-register the purchases canceled on 2026-11-06 | user (backup + publish, decision 2026-11-07 item 14), DevOps | user |
-| 1 | Backend: partner contract (AC-1 to AC-7), permissions (AC-30 to AC-33), link on the withdrawal (AC-10 to AC-13), exclusions (AC-20 to AC-24) | Software Architect (ADR) → Database Architect → backend | ADR |
+| 1 | Backend: partner contract (AC-1 to AC-7), permissions (AC-30 to AC-33, AC-36, AC-37), link on the withdrawal (AC-10 to AC-13), exclusions (AC-20 to AC-24) | Software Architect (ADR) → Database Architect → backend | ADR |
 | 2 | Frontend: list and form, link from the withdrawal or ticket, harvest position section (AC-25 to AC-29), attachments (AC-15, AC-16) | Product Designer → frontend | slice 1 API; design |
 | 3 | XML of the sócio's note stored without parsing (AC-17) | backend | architect's ruling |
 
