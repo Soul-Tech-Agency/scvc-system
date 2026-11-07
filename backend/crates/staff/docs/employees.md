@@ -30,6 +30,7 @@ An employee is a person who works for the company: registered (CLT) or a diarist
   - On `terminated_on`, "O desligamento não pode passar da admissão do vínculo seguinte desta pessoa.". Examples: a termination moved past the next record's admission, or a termination undone (`terminated_on: null`) while a later record exists.
   - A register while the partner has a record without `terminated_on` still answers `employee_exists`.
 - A removed member keeps his link: it gives nothing, because the access is the membership. A removed or purged partner leaves the employee with `partner_name` `null`.
+- **The link also makes him a task responsible** (ADR 0021, Delta 2 L1): the account linked to a partner's **current** employee record sees and moves the tasks that have that employee as a responsible, and has them in Minhas tarefas (`tasks`, through `find_employee_people` in `docs/integration.md`). Unlinking, a termination that has passed, or a removal takes that away. A link on a terminated, removed, or not yet admitted record gives nothing.
 
 ### Diaristas
 

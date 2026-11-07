@@ -18,7 +18,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | `docs/employees.md` | `Employee`, current employees, terminating, linking an account, the usecases, routes, errors, and table | registering, changing, terminating, or removing employees, linking an account, or the employee's own record |
 | `docs/time-clock.md` | The legal frame, `TimePunch`, `TimePunchAdjustment`, pairs and hours, the monthly sheet, `TimeSheetClosing`, the usecases, routes (the answers' shapes, `meta.server_time`), the day view, errors, and tables | punches, adjustments, hours, the sheet, the manager's day view, closing or reopening a month |
 | `docs/face-check.md` | Second slice, in Pending: consent, the reference photo, the check at each punch, the review, when photos are deleted, the gateway | anything about photos or the face check |
-| `docs/integration.md` | Ports, gateways, public queries (`export_company`), events, the inbox, jobs, concurrency, audit | wiring the module, what other modules read or send, the export, the purges |
+| `docs/integration.md` | Ports, gateways, public queries (`export_company`, `find_employee_partner_ids`, `find_employee_people`), events, the inbox, jobs, concurrency, audit | wiring the module, what other modules read or send, the export, the purges |
 
 ## Glossary
 
