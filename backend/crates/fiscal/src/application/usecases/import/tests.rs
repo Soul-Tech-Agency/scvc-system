@@ -17,7 +17,7 @@ use super::confirm::{ConfirmImportUseCase, ConfirmItem, ConfirmRequest};
 use super::create::CreateImportUseCase;
 use super::discard::DiscardImportUseCase;
 use super::get::{GetImportRequest, GetImportUseCase};
-use super::jobs::{expand_zips, expire_imports};
+use super::jobs::{MAX_EXPAND_ATTEMPTS, expand_zips, expire_imports};
 use super::patch::{PatchImportFileRequest, PatchImportFileUseCase, PdfFieldsInput};
 use super::upload::{UploadAnswer, UploadImportFileUseCase, UploadRequest};
 use crate::application::gateways::fakes::note_reader::FakeNoteReader;
@@ -33,9 +33,12 @@ use crate::application::usecases::invoice::attach::{
 };
 use crate::application::usecases::invoice::hand_restore::AttachRefusal;
 use crate::enterprise::entities::invoice_import::{Decision, ImportBatch};
+use crate::enterprise::value_objects::import::signature_message;
 use crate::infra::database::import_repository::PgImportRepository;
 use crate::infra::database::invoice_repository::PgInvoiceRepository;
 use crate::infra::database::testing::{migrate, outbox_types};
+use crate::infra::gateways::icp_brasil_signature::signature_anchors;
+use crate::infra::gateways::kernel_note_reader::KernelNoteReader;
 
 pub const SUPPLIER_CNPJ: &str = "45723174000110";
 pub const OTHER_CNPJ: &str = "11444777000161";
@@ -1367,6 +1370,131 @@ async fn a_revoked_keys_interrupted_confirm_stops_and_imports_nothing_more(pool:
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_revoked_keys_stalled_confirm_behind_fifty_key_batches_still_stops(pool: PgPool) {
+    let (key, bytes) = received_xml(44);
+    let world = key_world(
+        &pool,
+        FakeNoteReader::default().verdict(key.as_str(), valid(), Some(DIGEST)),
+    )
+    .await;
+    for _ in 0..55 {
+        sqlx::query(
+            "INSERT INTO fiscal.invoice_imports
+               (id, company_id, created_by_kind, created_by, status, created_at, expires_at)
+             VALUES ($1, $2, 'integration', $3, 'open', now() - interval '1 hour', now() + interval '1 day')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let id = world.batch().await;
+    let (_, row) = world.upload(id, "n.xml", bytes).await.unwrap();
+    interrupted(&world, id, &row["id"], false).await;
+    world.keys.revoke(key_id_of(&world.actor));
+
+    expire_imports(&world.deps, Utc::now() + TimeDelta::hours(2))
+        .await
+        .unwrap();
+
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM fiscal.invoice_imports WHERE id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(status, "discarded");
+    assert_eq!(
+        world.scalar("SELECT count(*) FROM fiscal.invoices").await,
+        0
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_failing_zip_leaves_no_object_and_never_blocks_another_companys_zip(pool: PgPool) {
+    migrate(&pool).await;
+    let (stuck_company, other_company) = (Uuid::now_v7(), Uuid::now_v7());
+    let storage = Arc::new(InMemoryFileStorage::default());
+    let keys = Arc::new(FakeIntegrationKeyDirectory::default());
+    let deps = Arc::new(ImportDeps {
+        imports: Arc::new(PgImportRepository::new(pool.clone())),
+        invoices: Arc::new(PgInvoiceRepository::new(pool.clone())),
+        storage: storage.clone(),
+        reader: Arc::new(FakeNoteReader::default()),
+        companies: Arc::new(
+            FakeCompanyDirectory::default()
+                .with(stuck_company, COMPANY_CNPJ)
+                .with(other_company, COMPANY_CNPJ),
+        ),
+        partners: Arc::new(FakePartnerDirectory::default()),
+        finance: Arc::new(FakeFinanceDirectory::default()),
+        documents: Arc::new(FakeDocumentDirectory::default().failing_for(stuck_company)),
+        keys: keys.clone(),
+    });
+    let at = |company_id: Uuid| World {
+        keys: keys.clone(),
+        pool: pool.clone(),
+        company_id,
+        actor: member(company_id, &["invoice:create", "invoice:read"]),
+        storage: storage.clone(),
+        deps: deps.clone(),
+    };
+    let (stuck, other) = (at(stuck_company), at(other_company));
+    let stuck_id = stuck.batch().await;
+    let (_, stuck_zip) = stuck
+        .upload(stuck_id, "a.zip", zip_of(&[("a.xml", received_xml(71).1)]))
+        .await
+        .unwrap();
+    let other_id = other.batch().await;
+    other
+        .upload(other_id, "b.zip", zip_of(&[("b.xml", received_xml(72).1)]))
+        .await
+        .unwrap();
+    assert_eq!(storage.keys().len(), 2);
+
+    assert_eq!(expand_zips(&deps).await.unwrap(), 1);
+
+    let zip_of_batch = |batch: Value| {
+        batch["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|file| file["media"] == "zip")
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(
+        zip_of_batch(other.get(other_id).await)["status"],
+        "expanded"
+    );
+    assert_eq!(
+        zip_of_batch(stuck.get(stuck_id).await)["status"],
+        "expanding"
+    );
+    assert_eq!(
+        storage.keys().len(),
+        2,
+        "the stuck zip and the other zip's entry only: nothing of the failed run is left"
+    );
+
+    for _ in 1..MAX_EXPAND_ATTEMPTS {
+        assert_eq!(expand_zips(&deps).await.unwrap(), 0);
+    }
+    let refused = zip_of_batch(stuck.get(stuck_id).await);
+    assert_eq!(refused["id"], stuck_zip["id"]);
+    assert_eq!(refused["result_code"], "zip_invalid");
+    assert_eq!(storage.keys().len(), 1);
+    assert_eq!(
+        stuck
+            .scalar("SELECT count(*) FROM fiscal.invoice_import_files WHERE status = 'expanding'")
+            .await,
+        0
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_revoked_keys_open_batch_is_discarded_and_its_files_released(pool: PgPool) {
     let world = key_world(&pool, FakeNoteReader::default()).await;
     let id = world.batch().await;
@@ -1687,6 +1815,101 @@ async fn a_key_hand_attach_with_keep_unverified_is_refused(pool: PgPool) {
             .await,
         0
     );
+}
+
+fn with_forged_signature(bytes: Vec<u8>) -> Vec<u8> {
+    let forged = r##"<Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/><SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/><Reference URI="#NFe"><DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/><DigestValue>AAAA</DigestValue></Reference></SignedInfo><SignatureValue>AAAA</SignatureValue><KeyInfo><X509Data><X509Certificate>AAAA</X509Certificate></X509Data></KeyInfo></Signature>"##;
+    let text = String::from_utf8(bytes).unwrap();
+    assert!(text.contains("</infNFe>"));
+    text.replacen("</infNFe>", &format!("</infNFe>{forged}"), 1)
+        .into_bytes()
+}
+
+fn real_reader_attach(world: &World) -> AttachInvoiceUseCase {
+    AttachInvoiceUseCase::new(
+        world.deps.invoices.clone(),
+        world.deps.finance.clone(),
+        Arc::new(KernelNoteReader::new(signature_anchors().unwrap())),
+        world.deps.companies.clone(),
+        world.storage.clone(),
+    )
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_key_hand_attach_of_a_new_note_with_a_forged_signature_is_refused(pool: PgPool) {
+    let world = world(&pool).await;
+    let usecase = real_reader_attach(&world);
+    let key = key_actor(world.company_id, &["invoice_import:create"]);
+    let bytes = with_forged_signature(received_xml(56).1);
+
+    let answer = usecase
+        .attach(
+            &key,
+            AttachInvoiceRequest {
+                xml: Some(bytes),
+                keep_unverified_signature: true,
+                ..AttachInvoiceRequest::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let AttachOutcome::Refused(AttachRefusal::SignatureNotVerified { reason, message }) = answer
+    else {
+        panic!("a key kept a note whose signature is not valid");
+    };
+    assert_ne!(reason, "valid");
+    assert_eq!(message, signature_message(&reason));
+    assert_eq!(
+        world.scalar("SELECT count(*) FROM fiscal.invoices").await,
+        0
+    );
+    assert_eq!(
+        world
+            .scalar("SELECT count(*) FROM fiscal.received_invoice_details")
+            .await,
+        0
+    );
+    assert!(world.storage.keys().is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_member_hand_attach_of_a_new_note_still_skips_the_signature_check(pool: PgPool) {
+    let world = world(&pool).await;
+    let member_answer = real_reader_attach(&world)
+        .attach(
+            &world.actor,
+            AttachInvoiceRequest {
+                xml: Some(with_forged_signature(received_xml(57).1)),
+                ..AttachInvoiceRequest::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(member_answer, AttachOutcome::Saved(_)));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_key_hand_attach_of_a_new_note_with_a_valid_signature_is_kept(pool: PgPool) {
+    let (valid_key, valid_bytes) = received_xml(58);
+    let trusted = world_with(
+        &pool,
+        FakeNoteReader::default().verdict(valid_key.as_str(), valid(), Some(DIGEST)),
+        FakeDocumentDirectory::default(),
+    )
+    .await;
+    let key = key_actor(trusted.company_id, &["invoice_import:create"]);
+    let key_answer = attach_usecase(&trusted)
+        .attach(
+            &key,
+            AttachInvoiceRequest {
+                xml: Some(valid_bytes),
+                ..AttachInvoiceRequest::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(key_answer, AttachOutcome::Saved(_)));
 }
 
 #[sqlx::test(migrations = false)]

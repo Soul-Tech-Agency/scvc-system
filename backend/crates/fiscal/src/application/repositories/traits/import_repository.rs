@@ -239,7 +239,13 @@ pub trait ImportRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
+    /// Zips waiting to expand, fewest failed attempts first, so a zip that keeps
+    /// failing goes behind the others (of any company).
     async fn expanding(&self, limit: i64) -> Result<Vec<ImportRow>, RepositoryError>;
+
+    /// Counts a failed expansion of a zip still `expanding`; answers the attempts so far
+    /// (0 when the row is no longer expanding).
+    async fn expand_failed(&self, company_id: Uuid, file_id: Uuid) -> Result<i16, RepositoryError>;
 
     async fn idempotency(
         &self,
@@ -248,7 +254,13 @@ pub trait ImportRepository: Send + Sync {
         key: Uuid,
     ) -> Result<Vec<IdempotencyEntry>, RepositoryError>;
 
-    async fn key_batches(&self, limit: i64) -> Result<Vec<ImportBatch>, RepositoryError>;
+    /// Open or confirming key batches of every company, by id, after `after`
+    /// (keyset page), so the revocation check reaches all of them.
+    async fn key_batches(
+        &self,
+        after: Option<Uuid>,
+        limit: i64,
+    ) -> Result<Vec<ImportBatch>, RepositoryError>;
 
     async fn due_for_expiry(
         &self,
