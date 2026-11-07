@@ -15,7 +15,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -92,7 +92,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const active = useActiveCompany();
-  const canCreate = useCan("invoice:create");
+  const canCreate = useCanAny(["invoice:create", "invoice_import:create"]);
   const canReadInvoice = useCan("invoice:read");
   const canUpdateInvoice = useCan("invoice:update");
   const canReadTitle = useCan("title:read");
@@ -465,6 +465,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
                     type="button"
                     variant="outline"
                     size="sm"
+                    className="max-md:h-11"
                     onClick={() => {
                       setNotice(null);
                       void batchQuery.refetch();

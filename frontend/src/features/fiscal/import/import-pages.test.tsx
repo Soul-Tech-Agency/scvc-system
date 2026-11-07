@@ -51,7 +51,7 @@ describe("ImportStartPage", () => {
     server.use(http.get(base, () => page([aBatch({ files: [] })])));
     renderPage(<ImportStartPage />);
     expect(await screen.findByRole("heading", { name: "Lotes em aberto" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Descartar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Descartar o lote/ })).toBeInTheDocument();
   });
 
   it("explains the own-batch limit", async () => {

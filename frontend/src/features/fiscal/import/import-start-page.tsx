@@ -9,7 +9,7 @@ import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCanAny } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -23,7 +23,7 @@ const TRAIL = [{ label: "Notas", href: "/fiscal/notas" }] as const;
 
 export function ImportStartPage() {
   const router = useRouter();
-  const canCreate = useCan("invoice:create");
+  const canCreate = useCanAny(["invoice:create", "invoice_import:create"]);
   const open = useOpenBatches(canCreate);
   const create = useCreateBatch();
   const discard = useDiscardBatch();
@@ -103,7 +103,9 @@ export function ImportStartPage() {
                     {`${batch.counts.total} ${batch.counts.total === 1 ? "arquivo" : "arquivos"} · criado em ${formatDateTime(batch.created_at)} · aberto até ${formatDateTime(batch.expires_at)}`}
                   </span>
                   <span className="flex gap-2">
-                    <Button variant="outline" size="sm" className="max-md:h-11" onClick={() => router.push(`/fiscal/importar/${batch.id}`)}>
+                    <Button variant="outline" size="sm" className="max-md:h-11" aria-label={`Abrir o lote criado em ${formatDateTime(batch.created_at)}`}
+                      onClick={() => router.push(`/fiscal/importar/${batch.id}`)}
+                    >
                       Abrir
                     </Button>
                     <Button
@@ -111,6 +113,7 @@ export function ImportStartPage() {
                       size="sm"
                       className="text-destructive max-md:h-11"
                       disabled={discard.isPending || batch.status === "confirming"}
+                      aria-label={`Descartar o lote criado em ${formatDateTime(batch.created_at)}`}
                       onClick={() => handleDiscard(batch.id)}
                     >
                       Descartar

@@ -1,7 +1,7 @@
 "use client";
 
 import { Upload } from "lucide-react";
-import { useId, useRef, useState, type DragEvent } from "react";
+import { useId, useState, type DragEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -40,7 +40,6 @@ export function ImportDropZone({
   onFiles: (files: File[]) => void;
   onFolder: () => void;
 }) {
-  const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const [over, setOver] = useState(false);
   const coarse = useMediaQuery("(pointer: coarse)", false);
@@ -57,13 +56,13 @@ export function ImportDropZone({
   const choose = (
     <>
       <input
-        ref={input}
         id={inputId}
         type="file"
         multiple
         accept=".xml,.pdf,.zip"
         disabled={disabled}
-        className="sr-only"
+        aria-label={IMPORT_TEXTS.choose}
+        className="peer sr-only"
         onChange={(event) => {
           const chosen = Array.from(event.target.files ?? []);
           event.target.value = "";
@@ -71,13 +70,15 @@ export function ImportDropZone({
         }}
       />
       <Button
-        type="button"
+        asChild
         variant="outline"
-        disabled={disabled}
-        onClick={() => input.current?.click()}
-        className={cn("max-md:h-11", coarse && "w-full")}
+        className={cn(
+          "peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2 max-md:h-11",
+          disabled && "pointer-events-none opacity-50",
+          coarse && "w-full",
+        )}
       >
-        {IMPORT_TEXTS.choose}
+        <label htmlFor={inputId}>{IMPORT_TEXTS.choose}</label>
       </Button>
     </>
   );

@@ -48,6 +48,7 @@ export function ImportFilter<T extends string>({
           aria-pressed={option.value === value}
           disabled={option.count === 0 && option.value !== value}
           onClick={() => onChange(option.value)}
+          className="max-md:h-11"
         >
           {`${option.label} ${option.count}`}
         </Button>

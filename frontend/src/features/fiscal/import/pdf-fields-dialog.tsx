@@ -50,6 +50,19 @@ export const PDF_DIALOG_TEXTS = {
   issuerName: "Informe o nome de quem emitiu a nota.",
 } as const;
 
+const API_FIELDS = {
+  fields: {
+    "fields.access_key": "access_key",
+    "fields.number": "number",
+    "fields.series": "series",
+    "fields.issuer_name": "issuer_name",
+    "fields.issuer_document": "issuer_document",
+    "fields.recipient_document": "recipient_document",
+    "fields.issued_on": "issued_on",
+    "fields.total": "total",
+  },
+} as const;
+
 type Values = {
   access_key: string;
   number: string;
@@ -174,9 +187,11 @@ function PdfFieldsDialogBody({
   const keyHint = values.access_key.length === 44 && mode === "found";
   const keyMonth = values.access_key.length === 44 ? importKeyParts(values.access_key) : null;
 
+  const { isDirty } = form.formState;
+
   const close = (next: boolean) => {
     if (!next && patch.isPending) return;
-    if (!next && form.formState.isDirty) {
+    if (!next && isDirty) {
       setConfirmDiscard(true);
       return;
     }
@@ -190,12 +205,7 @@ function PdfFieldsDialogBody({
       onSaved(saved);
       onOpenChange(false);
     } catch (error) {
-      if (isApiError(error) && error.status === 422 && error.field?.startsWith("fields.")) {
-        const field = error.field.slice("fields.".length) as keyof Values;
-        form.setError(field, { message: error.message });
-        form.setFocus(field);
-        return;
-      }
+      if (isApiError(error) && error.status === 422 && error.field?.startsWith("fields.")) throw error;
       if (isApiError(error) && error.code === "invoice_import_closed") {
         onOpenChange(false);
         onEnded(error);
@@ -217,7 +227,7 @@ function PdfFieldsDialogBody({
               {`${row.original_name} · ${formatFileSize(row.size_bytes)}`}
             </DialogDescription>
           </DialogHeader>
-          <Form form={form} onSubmit={(fields) => submit(fields)} warnOnLeave={false} className="flex min-w-0 flex-col gap-4">
+          <Form form={form} onSubmit={(fields) => submit(fields)} apiErrors={API_FIELDS} warnOnLeave={false} className="flex min-w-0 flex-col gap-4">
             <Alert variant="info">
               <Info aria-hidden="true" />
               <AlertDescription>
