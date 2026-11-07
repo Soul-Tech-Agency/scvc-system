@@ -6,6 +6,7 @@ export const FINANCE_PATHS = {
   categories: "/financeiro/categorias",
   categoryReport: "/financeiro/resumo-por-categoria",
   expenseReport: "/financeiro/relatorio-de-gastos",
+  expenseReportPrint: "/financeiro/relatorio-de-gastos/imprimir",
   settings: "/financeiro/configuracoes",
   payables: "/financeiro/contas-a-pagar",
   receivables: "/financeiro/contas-a-receber",

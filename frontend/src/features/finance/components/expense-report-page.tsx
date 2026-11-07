@@ -1,8 +1,8 @@
 "use client";
 
-import { Info, Presentation } from "lucide-react";
-import { parseAsString, useQueryStates } from "nuqs";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Info, Presentation, Printer } from "lucide-react";
+import Link from "next/link";
+import { useRef, useState } from "react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -21,15 +21,15 @@ import { cn } from "@/lib/utils";
 
 import { useExpenseReport, type ExpenseReport } from "../api/expense-report";
 import {
-  defaultExpensePeriod,
   expensePeriodLabel,
-  expensePeriodParams,
+  expensePeriodQuery,
   expensePeriodRange,
-  parseExpensePeriod,
   rangeLabel,
   sameRange,
   type ExpensePeriod,
 } from "../lib/expense-report";
+import { FINANCE_PATHS } from "../lib/paths";
+import { useExpensePeriod } from "../lib/use-expense-period";
 import { isForbidden } from "../lib/page-errors";
 import { ExpenseCategoryTable } from "./expense-category-table";
 import { ComparedUntil, ExpenseSummary, NO_EXPENSE_TEXT, type ComparisonNames } from "./expense-summary";
@@ -42,14 +42,11 @@ export const EXPENSE_REPORT_TEXTS = {
   changePeriod: "Mudar o período",
 };
 
-const periodParsers = {
-  periodo: parseAsString,
-  mes: parseAsString,
-  trimestre: parseAsString,
-  ano: parseAsString,
-  de: parseAsString,
-  ate: parseAsString,
-};
+export const PRINT_ACTION = "Imprimir ou salvar PDF";
+
+export function expensePrintHref(period: ExpensePeriod): string {
+  return `${FINANCE_PATHS.expenseReportPrint}?${expensePeriodQuery(period)}`;
+}
 
 export function descriptionOf(companyName: string | undefined): string {
   return `Quanto ${companyName ?? "a empresa"} gastou, em quê, e a comparação com antes.`;
@@ -116,15 +113,8 @@ function ExpenseReportView() {
   const isPhone = !useMediaQuery("(min-width: 768px)", true);
   const kindRef = useRef<HTMLButtonElement>(null);
   const [today] = useState(() => todayInBrasilia());
-  const [params, setParams] = useQueryStates(periodParsers, { history: "replace" });
+  const { period, setPeriod } = useExpensePeriod(today);
   const [announceFor, setAnnounceFor] = useState<string | null>(null);
-
-  const parsed = useMemo(() => parseExpensePeriod(params), [params]);
-  const period: ExpensePeriod = parsed ?? defaultExpensePeriod(today);
-
-  useEffect(() => {
-    if (parsed === null) void setParams(expensePeriodParams(defaultExpensePeriod(today)));
-  }, [parsed, setParams, today]);
 
   const range = expensePeriodRange(period);
   const report = useExpenseReport(range);
@@ -133,7 +123,7 @@ function ExpenseReportView() {
 
   const periodName = expensePeriodLabel(period);
   const changePeriod = (next: ExpensePeriod) => {
-    void setParams(expensePeriodParams(next), { history: "push" });
+    setPeriod(next);
     setAnnounceFor(expensePeriodLabel(next));
   };
 
@@ -190,7 +180,18 @@ function ExpenseReportView() {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col">
-      <PageHeader title={EXPENSE_REPORT_TEXTS.title} description={descriptionOf(company)} />
+      <PageHeader
+        title={EXPENSE_REPORT_TEXTS.title}
+        description={descriptionOf(company)}
+        actions={
+          <Button asChild variant="outline" className="max-md:h-11 max-md:w-full">
+            <Link href={expensePrintHref(period)}>
+              <Printer aria-hidden="true" data-icon="inline-start" />
+              {PRINT_ACTION}
+            </Link>
+          </Button>
+        }
+      />
       <p role="status" className="sr-only">
         {status}
       </p>

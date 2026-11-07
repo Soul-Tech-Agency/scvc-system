@@ -3,10 +3,12 @@ import { useId } from "react";
 
 import { Money } from "@/components/shared/formatted-values";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { cn } from "@/lib/utils";
 
 import type { ExpenseReport } from "../api/expense-report";
 import {
   changeSentence,
+  compactRangeLabel,
   formatShare,
   shortChangeSentence,
   topLines,
@@ -19,6 +21,10 @@ export const NO_EXPENSE_TEXT = "Nenhum gasto neste período.";
 export const OUTSIDE_HEADING = "Fora dos gastos (não entram no total)";
 export const GRAIN_SENTENCE = "A compra de grão é a mercadoria que a empresa revende.";
 export const WITHHELD_SENTENCE = "Os impostos retidos são dos produtores, só repassados ao governo.";
+
+export const PAID_EXPLANATION = "Pago: o que saiu no período, com juros, multa e desconto, mais os lançamentos manuais.";
+
+export type SummaryVariant = "screen" | "print";
 
 export type ComparisonNames = {
   previous: string;
@@ -35,19 +41,19 @@ export function comparedUntilSentence(date: string): string {
   return `Comparado até o mesmo dia: ${formatCalendarDate(date)}.`;
 }
 
-export function ComparedUntil({ date }: { date: string }) {
+export function ComparedUntil({ date, variant = "screen" }: { date: string; variant?: SummaryVariant }) {
   return (
     <p className="flex items-center gap-2 text-sm text-muted-foreground">
-      <CalendarClock aria-hidden="true" className="size-4 shrink-0" />
+      {variant === "screen" ? <CalendarClock aria-hidden="true" className="size-4 shrink-0" /> : null}
       {comparedUntilSentence(date)}
     </p>
   );
 }
 
-export function NoPermissionLine({ text }: { text: string }) {
+export function NoPermissionLine({ text, variant = "screen" }: { text: string; variant?: SummaryVariant }) {
   return (
     <p className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Lock aria-hidden="true" className="size-4 shrink-0" />
+      {variant === "screen" ? <Lock aria-hidden="true" className="size-4 shrink-0" /> : null}
       {text}
     </p>
   );
@@ -144,11 +150,14 @@ export function ExpenseSummary({
   report,
   periodName,
   names,
+  variant = "screen",
 }: {
   report: ExpenseReport;
   periodName: string;
   names: ComparisonNames;
+  variant?: SummaryVariant;
 }) {
+  const isPrint = variant === "print";
   const labelId = useId();
   const barsId = useId();
   const { total } = report;
@@ -160,16 +169,16 @@ export function ExpenseSummary({
         <p id={labelId} className="text-sm font-medium text-muted-foreground">
           {summaryLabel(periodName, hasPersonnel)}
         </p>
-        <p className="text-3xl font-semibold tabular-nums wrap-anywhere">
+        <p className={cn("font-semibold tabular-nums wrap-anywhere", isPrint ? "text-[22pt]" : "text-3xl")}>
           <Money value={total.paid} />
         </p>
-        {hasPersonnel ? null : <NoPersonnelLine />}
+        {hasPersonnel ? null : <NoPersonnelLine variant={variant} />}
         <div className="mt-2 flex flex-col gap-1">
           <ChangeLine current={total.paid} base={total.previous_paid} name={names.previous} />
           {names.yearBefore ? (
             <ChangeLine current={total.paid} base={total.year_before_paid} name={names.yearBefore} />
           ) : null}
-          {report.compared_until ? <ComparedUntil date={report.compared_until} /> : null}
+          {report.compared_until ? <ComparedUntil date={report.compared_until} variant={variant} /> : null}
           {total.offset_paid > 0 ? (
             <p className="text-sm text-muted-foreground">{offsetSentence(total.offset_paid)}</p>
           ) : null}
@@ -185,11 +194,12 @@ export function ExpenseSummary({
           <p className="text-sm text-muted-foreground">{NO_EXPENSE_TEXT}</p>
         )}
       </section>
-      <OutsideExpenses report={report} previousName={names.previous} />
+      <OutsideExpenses report={report} previousName={isPrint ? compactRangeLabel(report.previous) : names.previous} />
+      {isPrint ? <p className="text-sm text-muted-foreground">{PAID_EXPLANATION}</p> : null}
     </section>
   );
 }
 
-export function NoPersonnelLine() {
-  return <NoPermissionLine text={NO_PERSONNEL_TEXT} />;
+export function NoPersonnelLine({ variant = "screen" }: { variant?: SummaryVariant }) {
+  return <NoPermissionLine text={NO_PERSONNEL_TEXT} variant={variant} />;
 }

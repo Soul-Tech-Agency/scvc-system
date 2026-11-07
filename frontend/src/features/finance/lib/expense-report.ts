@@ -264,3 +264,33 @@ export function topLines(lines: readonly BarLine[]): BarLine[] {
 export function stepTargetLabel(period: ExpensePeriod, step: -1 | 1): string {
   return expensePeriodLabel(stepExpensePeriod(period, step));
 }
+
+const SHORT_MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+export function compactRangeLabel(range: DateRange): string {
+  const month = range.from.slice(0, 7);
+  if (isMonthStart(range.from) && range.to === monthEnd(month)) {
+    const { year, month: number } = yearMonthParts(month);
+    return `${SHORT_MONTHS[number - 1]}/${String(year).slice(2)}`;
+  }
+  return rangeLabel(range, { short: true });
+}
+
+export function formatAmount(cents: number): string {
+  return formatMoney(Math.abs(cents)).replace(/^R\$\s/, "");
+}
+
+export function formatSignedAmount(cents: number): string {
+  if (cents > 0) return `+${formatAmount(cents)}`;
+  if (cents < 0) return `${MINUS_SIGN}${formatAmount(cents)}`;
+  return formatAmount(0);
+}
+
+export function expensePeriodQuery(period: ExpensePeriod): string {
+  const { periodo, ...unit } = expensePeriodParams(period);
+  const query = new URLSearchParams(periodo ? { periodo } : {});
+  for (const [key, value] of Object.entries(unit)) {
+    if (value !== null) query.set(key, value);
+  }
+  return query.toString();
+}
