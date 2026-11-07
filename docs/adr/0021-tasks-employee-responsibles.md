@@ -1,6 +1,7 @@
 # ADR 0021: Employees without login as task responsibles (`tasks` person references)
 
 **Status:** proposed, draft (2026-11-07, Software Architect), not built. It is built on the PO's recommendation **(a)** of Q-1 to Q-4, which the user has not answered yet. Each dependent part is marked **[Q-n]**.
+**Deltas:** Delta 1 (2026-11-07), DBA E0 review: **approved with conditions C1 to C4** (`inbox/reports/alicerce-adr0021-e0.md`). The conditions are binding on E2/E4. The QA [Security] review comes later as another delta.
 **Spec:** `docs/product/features/tasks-employees.md` on `build/po-tasks-employees` @ a142a3d9 (AC-1 to AC-15, backlog #77). AC-12 is this ADR's.
 **Changes:** #35 decision 2 and `backend/crates/tasks/CLAUDE.md` Pending 1, which the `tasks` owner updates after acceptance.
 **Topic docs (rules linked, not copied):** `backend/crates/tasks/docs/tasks.md`, `routines.md`, `areas-and-sectors.md`, `integration.md`; `backend/crates/staff/docs/employees.md`, `integration.md`.
@@ -56,9 +57,10 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
 - The primary key `(…, user_id)` is replaced by two partial unique indexes:
   - `(parent_id, user_id) WHERE user_id IS NOT NULL`;
   - `(parent_id, partner_id) WHERE partner_id IS NOT NULL`.
-- An index on `partner_id` sits next to the existing one on `user_id` (Minhas tarefas, the filters).
+- A partial index `(partner_id) WHERE partner_id IS NOT NULL` sits next to the existing one on `user_id`, which stays (Minhas tarefas, the filters) [Delta 1].
 - `position` is unchanged.
-- **Migration:** additive (`DROP NOT NULL`, `ADD COLUMN`, new indexes, then the primary key is swapped). Existing rows are unchanged. The DBA reviews it (spec hand-off), including whether a surrogate key is preferred to the partial uniques.
+- No surrogate key: the partial uniques stay (DBA, Delta 1). Rows are reached only through the parent and are deleted and reinserted per parent, so nothing references a row by id. A plain unique with NULLs would not work, because NULLs are distinct.
+- **Migration:** additive. Existing rows are unchanged. The order and the down migration are fixed by Delta 1 (C1, C3).
 
 ## Decision 3: the port to `staff` and names
 
@@ -150,14 +152,73 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
 
 | Slice | Content | Owner | After |
 |---|---|---|---|
-| **E0** | DBA review of Decision 2 | Database Architect | this ADR |
+| **E0** | DBA review of Decision 2 (**done**: approved with C1 to C4, Delta 1) | Database Architect | this ADR |
 | **E1** | `staff` query `find_employee_people` | `staff` owner | E0 not needed |
-| **E2** | `tasks` slice 1: storage for tasks, the port and its `app` adapter (shared file), the picker, rules, summary, export, API shape | `tasks` backend dev | E0, E1; Q-1 to Q-3 |
+| **E2** | `tasks` slice 1: storage for tasks, the port and its `app` adapter (shared file), the picker, rules, summary, export, API shape. Migration number from the DBA when E2 starts (after ADR 0019's 20261108100000+); DBA reviews the migration | `tasks` backend dev | E0, E1; Q-1 to Q-3 |
 | **E3** | frontend picker and marks | frontend (Designer for "sem acesso" / "desligado") | API sketch (MSW now) |
-| **E4** | slice 2: caretakers, findings, routines | `tasks` backend dev + frontend | E2; Q-4 |
+| **E4** | slice 2: caretakers, findings, routines. DBA reviews its migration first (Delta 1, N3) | `tasks` backend dev + frontend | E2; Q-4 |
 
 ## Open questions
 
 - **Q-1 to Q-4 (user):** built on (a).
 - **Q-5 (user, new):** the MCP privacy filter (Decision 8). Recommended (a).
-- **DBA (E0):** the partial uniques versus a surrogate key; the index on `partner_id`.
+- ~~**DBA (E0):** the partial uniques versus a surrogate key; the index on `partner_id`.~~ Answered in Delta 1.
+
+## Delta 1 (2026-11-07): DBA E0 review, approved with conditions
+
+**Source:** Database Architect, `inbox/reports/alicerce-adr0021-e0.md`, on this ADR @ e537cf1f and the DDL at a22c9210 (`20261017230000_create_tasks_tables.up.sql`).
+**Status:** accepted into the ADR. Decisions 1 and 3 to 8 are unchanged. Decision 2 is amended above.
+
+**DBA answers:**
+- Keep the two partial uniques. No surrogate key.
+- Add a partial index on `partner_id`. Keep the existing `user_id` index.
+
+### C1. Migration order (one migration, one transaction)
+
+Postgres forces `NOT NULL` on primary key columns, so the key must go before `DROP NOT NULL`. There must never be a moment without a uniqueness guarantee. For `task_responsibles`, in this order:
+
+1. `ADD COLUMN partner_id UUID NULL`.
+2. `CREATE UNIQUE INDEX … (task_id, user_id) WHERE user_id IS NOT NULL`.
+3. `CREATE UNIQUE INDEX … (task_id, partner_id) WHERE partner_id IS NOT NULL`.
+4. `CREATE INDEX … (partner_id) WHERE partner_id IS NOT NULL`.
+5. `DROP CONSTRAINT` the primary key.
+6. `ALTER COLUMN user_id DROP NOT NULL`.
+7. `ADD CONSTRAINT … CHECK (num_nonnulls(user_id, partner_id) = 1)`. Existing rows satisfy it. It is validated at once because the tables are small. `NOT VALID` + `VALIDATE` is allowed.
+
+Steps 2 and 3 come before step 5. Slice 2 tables follow the same order with their own parent column.
+
+### C2. Code that assumes `user_id NOT NULL` changes in the same wave (E2)
+
+The DBA listed these places at a22c9210:
+- `unit_of_work.rs:120`: the insert writes `partner_id`.
+- `task_repository.rs:16`: `ARRAY(SELECT r.user_id …)` would return NULL elements into `Vec<Uuid>` and break the decode. Read `(kind, id)` pairs instead.
+- `task_repository.rs:40`, `:44`, `:241`, `:251`: the filters follow Decisions 5 and 6.
+- `export/mod.rs:218`: the new columns (Decision 7).
+- `events/mod.rs:149`: the count.
+
+Every row decode accepts a NULL `user_id`. No `ON CONFLICT` on the old key exists today. The E2 dev searches again at their base, because the line numbers may have moved.
+
+### C3. The down migration is lossy: forward-fix only
+
+- The down migration deletes the rows with a `partner_id`, or refuses to run if any exist, before it restores `NOT NULL` and the key. It states this in a comment.
+- Once the first employee reference is written in production, a fault is corrected with a new forward migration. The down migration is never run in production.
+- DevOps's publish guide for E2 says this.
+
+### C4. Company isolation of `partner_id`
+
+- The responsible tables have no `company_id`. Isolation comes from the parent (task, routine, run, sector), which is company scoped.
+- `partner_id` refers to `party`/`staff` across modules, with **no foreign key**. That is correct for the bounded contexts. Note N1: there is no FK on `user_id` either, and a purged partner stays as history (Decision 6, AC-9).
+- So every write of an `employee` reference is checked through `EmployeeDirectory.current(company_id, today)` (Decision 3), which keeps Decision 5's errors. The id from the request is never trusted.
+- **Required test (E2, and E4 for each table):** a partner of company B, sent on company A, is refused with 422 `invalid` and the AC-3 message, and nothing is stored.
+
+### Notes (not conditions)
+
+- **N2.** Read normalization without a data migration is agreed (Decision 1). The summary groups in app code with one `partners_of_users` lookup per request. Revisit only if the summary is measured to be slow.
+- **N3 (slice 2).** `routine_run_responsibles` is the largest table (one set of rows per run). Before E4, count its rows. If it is large, build its `partner_id` index in a separate migration that runs outside a transaction. The DBA reviews the slice 2 migration before E4.
+
+### Validation added
+
+- The migration applies on a copy with existing rows. The constraints are checked: two `user_id` rows for one task fail, two `partner_id` rows for one task fail, a row with both or neither fails.
+- The down migration refuses to run, or deletes, as C3 says, and this is tested.
+- The C4 test with another company.
+- Repository decode with an employee-only task, which has no `user_id`.
