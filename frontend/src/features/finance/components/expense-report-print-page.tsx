@@ -2,7 +2,8 @@
 
 import { Printer } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -37,11 +38,21 @@ export function printTabTitle(companyName: string | undefined, periodName: strin
   return [EXPENSE_REPORT_TEXTS.title, companyName, periodName].filter(Boolean).join(" – ");
 }
 
+function nowText(): string {
+  return formatDateTimeText(new Date().toISOString());
+}
+
 function PrintView() {
   const active = useActiveCompany();
   const me = useMe();
   const [today] = useState(() => todayInBrasilia());
-  const [generatedAt] = useState(() => formatDateTimeText(new Date().toISOString()));
+  const [generatedAt, setGeneratedAt] = useState(nowText);
+  const stamp = useCallback(() => flushSync(() => setGeneratedAt(nowText())), []);
+
+  useEffect(() => {
+    window.addEventListener("beforeprint", stamp);
+    return () => window.removeEventListener("beforeprint", stamp);
+  }, [stamp]);
   const { period } = useExpensePeriod(today);
   const range = expensePeriodRange(period);
   const report = useExpenseReport(range);
@@ -51,7 +62,7 @@ function PrintView() {
   const periodName = expensePeriodLabel(period);
   const backHref = `${FINANCE_PATHS.expenseReport}?${expensePeriodQuery(period)}`;
   const data = report.data;
-  const ready = data !== undefined && !report.isFetching;
+  const ready = data !== undefined && !report.isFetching && !me.isPending;
   const companyName = active?.company.name ?? "";
 
   return (
@@ -66,7 +77,7 @@ function PrintView() {
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             <Button type="button" className="max-sm:h-11" disabled={!ready} onClick={() => window.print()}>
               <Printer aria-hidden="true" data-icon="inline-start" />
-              {report.isPending ? PRINT_TEXTS.loading : PRINT_TEXTS.print}
+              {report.isPending || me.isPending ? PRINT_TEXTS.loading : PRINT_TEXTS.print}
             </Button>
             <Button asChild variant="outline" className="max-sm:h-11">
               <Link href={backHref}>{PRINT_TEXTS.back}</Link>

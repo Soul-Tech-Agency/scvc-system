@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  formatAmount,
+  formatSignedAmount,
   changeSentence,
   daysInRange,
   defaultExpensePeriod,
@@ -149,5 +151,15 @@ describe("top lines", () => {
   it("draws no Outras categorias with five lines or fewer", () => {
     const top = topLines([{ key: "a", name: "A", paid: 1 }]);
     expect(top).toHaveLength(1);
+  });
+});
+
+describe("print amounts", () => {
+  it("drops R$ but keeps the sign", () => {
+    expect(formatAmount(4_188_000)).toBe("41.880,00");
+    expect(formatAmount(-120_000)).toBe("−1.200,00");
+    expect(formatSignedAmount(120_000)).toBe("+1.200,00");
+    expect(formatSignedAmount(-120_000)).toBe("−1.200,00");
+    expect(formatSignedAmount(0)).toBe("0,00");
   });
 });

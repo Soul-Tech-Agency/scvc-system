@@ -277,13 +277,11 @@ export function compactRangeLabel(range: DateRange): string {
 }
 
 export function formatAmount(cents: number): string {
-  return formatMoney(Math.abs(cents)).replace(/^R\$\s/, "");
+  return formatMoney(cents).replace(/R\$\s/, "");
 }
 
 export function formatSignedAmount(cents: number): string {
-  if (cents > 0) return `+${formatAmount(cents)}`;
-  if (cents < 0) return `${MINUS_SIGN}${formatAmount(cents)}`;
-  return formatAmount(0);
+  return cents > 0 ? `+${formatAmount(cents)}` : formatAmount(cents);
 }
 
 export function expensePeriodQuery(period: ExpensePeriod): string {

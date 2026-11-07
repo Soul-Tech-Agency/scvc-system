@@ -1,4 +1,4 @@
-import { configure, screen, within } from "@testing-library/react";
+import { act, configure, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -131,6 +131,39 @@ describe("ExpenseReportPrintPage", () => {
     release();
     await user.click(await screen.findByRole("button", { name: "Imprimir" }));
     expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the member's name before allowing print", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    serveExpenseReport();
+    server.use(
+      http.get("/me", async ({ response }) => {
+        await gate;
+        return response(200).json({ data: aUser({ name: "Ana Souza" }) });
+      }),
+    );
+    renderPage(<ExpenseReportPrintPage />, { searchParams: "?periodo=mes&mes=2026-10" });
+
+    await screen.findByRole("article");
+    expect(screen.getByRole("button", { name: "Carregando…" })).toBeDisabled();
+    release();
+    expect(await screen.findByRole("button", { name: "Imprimir" })).toBeEnabled();
+    expect(screen.getByText("Gerado em 07/11/2026 às 12:42 por Ana Souza")).toBeInTheDocument();
+  });
+
+  it("stamps the generation time when the browser prints", async () => {
+    serveExpenseReport();
+    renderPage(<ExpenseReportPrintPage />, { searchParams: "?periodo=mes&mes=2026-10" });
+    expect(await screen.findByText("Gerado em 07/11/2026 às 12:42 por Ana Souza")).toBeInTheDocument();
+
+    vi.setSystemTime(new Date("2026-11-07T17:05:00Z"));
+    act(() => {
+      window.dispatchEvent(new Event("beforeprint"));
+    });
+    expect(screen.getByText("Gerado em 07/11/2026 às 14:05 por Ana Souza")).toBeInTheDocument();
   });
 
   it("shows the API error and keeps Imprimir disabled", async () => {
