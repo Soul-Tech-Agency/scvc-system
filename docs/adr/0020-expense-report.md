@@ -158,14 +158,14 @@ The server computes every date. The screen never does (design).
 - **settlements** (paid, offset_paid), joined to titles;
 - **manual transactions** (paid).
 
-Each scans one company over `[min(from of the three ranges), max(to)]`. Each groups by `(range bucket, category_id, payroll flag, partner_id)` with `CASE` buckets for current, previous and year before. The suppliers come from the same grouped rows. The use case assembles the answer in Rust. Categories are read once, removed included, for names and `system_key`.
+Each scans one company, one range at a time (superseded by Delta 3, D3-3: no `min..max` scan). Each groups by `(range bucket, category_id, payroll flag, partner_id)` with `CASE` buckets for current, previous and year before. The suppliers come from the same grouped rows. The use case assembles the answer in Rust. Categories are read once, removed included, for names and `system_key`.
 
 **Volumes.** For one company and three years: thousands to tens of thousands of installments and settlements, and fewer manual transactions [assumption; the DBA is measuring]. **Candidate** plans, not yet verified (Delta 2, D2-4):
 - settlements: `settlements_company_idx (company_id, settled_on)`, then the title by its primary key;
 - transactions: `transactions_company_idx (company_id, occurred_on)`;
 - installments: there is no company column. The intended plan is `titles_company_idx (company_id, kind)`, then installments by the `(title_id, number)` primary key, filtered on `due_on`. The risk is in D2-4.
 
-**Recommendation: no new index in v1.** The DBA confirms with `EXPLAIN (ANALYZE, BUFFERS)` on a production-sized copy. If installments show up, the candidate is a partial index or a `company_id` on installments, which is a DBA call and an additive change.
+**Superseded by Delta 3** (the DBA measured): `installments.company_id` plus an index, custom plans, and one scan per range.
 
 **Limits.** The 366-day cap bounds the scan. No pagination: the answer has at most one row per expense category plus 10 suppliers. The request timeout is the default 30 s. No cache.
 
@@ -349,4 +349,51 @@ Inputs: QA [Security] approved Delta 1 @ 071eabee (0 medium, 3 low); the DBA's t
 - ADR 0017 Decision 12 in `assistant_scope.rs`: `payroll_summary:read` is in `READ_PERMISSIONS`, and `payroll:` is in `NEVER_GRANTED`.
 
 If either differs, R1 stops and the Architect is told.
+
+## Delta 3 (2026-11-07): the DBA's measurement (R0)
+
+Input: the DBA's measurement R0 on a disposable cluster with a synthetic company at **twice the pessimistic volume**. It supersedes Decision 7's volume and plan statements and Delta 2's D2-4 candidates. The API sketch is unchanged.
+
+**Measured (worst case):**
+- **settlements:** 1.1 to 1.6 s with a custom plan, and **up to 7.6 s with a generic plan**. The primary-key joins to `titles` and `categories` dominate, not the date scan.
+- **installments:** `installments_due_idx (due_on)` is global, and the plan **does** read every company's installments in the dates (D2-4 (ii) confirmed). It took 95 to 140 ms for a **small** company. With a company column and index it took 26 to 31 ms.
+- **The whole report:** 2 to 3 s in the worst case. That is not "milliseconds", and Decision 7's wording is withdrawn.
+- **A partial covering index on `titles` did not help.** It is not used.
+
+**D3-1. `installments.company_id`, denormalized (decided).**
+- **Schema** (`finance`):
+  - `finance.titles` gains `UNIQUE (id, company_id)`;
+  - `finance.installments` gains `company_id UUID`, `NOT NULL` after the backfill, with a composite foreign key `(title_id, company_id)` → `finance.titles (id, company_id)`, so an installment can never name another company than its title;
+  - index `installments_company_due_idx (company_id, due_on)`.
+- **Writes:** `finance`'s title repository fills `company_id` from the title on **every** installment insert (register, installment edit, every generated title). No use case passes it, and the foreign key rejects a mismatch.
+- **Owner:** the `finance` backend dev of slice **R1**, in R1's migration, reviewed by the DBA. `installments` is a `finance` table, so no other module is touched.
+- **Order (expand, backfill, contract), across deploys:**
+  1. **Expand** (migration, no table rewrite):
+     - `ADD COLUMN company_id UUID NULL`;
+     - `CREATE UNIQUE INDEX CONCURRENTLY` on `titles (id, company_id)`, then `ADD CONSTRAINT … UNIQUE USING INDEX`;
+     - the composite foreign key `NOT VALID`.
+     - `CONCURRENTLY` runs outside a transaction, so it is its own migration file.
+  2. **Deploy the code** that writes `company_id` on every insert. From then on, new rows are filled.
+  3. **Backfill** in batches by `title_id`: `UPDATE finance.installments i SET company_id = t.company_id FROM finance.titles t WHERE i.title_id = t.id AND i.company_id IS NULL`. It is idempotent and can be re-run.
+  4. **Contract:**
+     - `ADD CONSTRAINT installments_company_id_not_null CHECK (company_id IS NOT NULL) NOT VALID`, then `VALIDATE`, then `SET NOT NULL` (which uses the validated check, so there is no long lock), then drop the check;
+     - `VALIDATE` the foreign key;
+     - `CREATE INDEX CONCURRENTLY installments_company_due_idx`.
+  5. `installments_due_idx` stays until the DBA confirms no other query needs it. Dropping it is a later, separate step.
+- The report's slice R1 ships after step 4. The down path of each step is guarded, and the DBA owns the final migration text.
+- **Purge and export:** unchanged. Installments still go with their titles.
+
+**D3-2. Custom plans for the three statements.** The three report statements are run with `sqlx` `persistent(false)`, so Postgres plans each execution with its real parameters (company and dates). This avoids the generic plan that measured up to 7.6 s. They run three times per request at most, so there is no plan cache to keep.
+
+**D3-3. Each range scans only its own window.** Instead of one scan over `min(from)..max(to)` bucketed by `CASE`, each statement runs **once per range**: current, previous and year before. That is at most 3 scans of at most 366 days each, with the same filters (D2-4 (iii)). When `previous` equals `year_before` (a calendar year), it runs once. The supplier ranking uses the current range's rows, and `previous_paid` for the top payees comes from the previous range's.
+
+**D3-4. Timeout.** The default 30 s request timeout stays. The measured worst case, 2 to 3 s, is well inside it. No cache, no pagination.
+
+**Tests (R1):**
+- the repository fills `company_id` on every insert path;
+- an installment with another company's id is refused by the foreign key;
+- the backfill is idempotent;
+- the report's figures are equal before and after D3-3, using one scan per range against the previous single scan on one fixture.
+
+The DBA re-runs R0's measurement on the final R1 statements before merge.
 
