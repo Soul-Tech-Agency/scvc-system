@@ -160,10 +160,10 @@ The server computes every date. The screen never does (design).
 
 Each scans one company over `[min(from of the three ranges), max(to)]`. Each groups by `(range bucket, category_id, payroll flag, partner_id)` with `CASE` buckets for current, previous and year before. The suppliers come from the same grouped rows. The use case assembles the answer in Rust. Categories are read once, removed included, for names and `system_key`.
 
-**Volumes.** For one company and three years: thousands to tens of thousands of installments and settlements, and fewer manual transactions [assumption; DBA to measure production counts per company]. The existing company indexes serve two of the three statements:
+**Volumes.** For one company and three years: thousands to tens of thousands of installments and settlements, and fewer manual transactions [assumption; the DBA is measuring]. **Candidate** plans, not yet verified (Delta 2, D2-4):
 - settlements: `settlements_company_idx (company_id, settled_on)`, then the title by its primary key;
 - transactions: `transactions_company_idx (company_id, occurred_on)`;
-- installments: there is no company column. The plan is `titles_company_idx (company_id, kind = 'payable')`, then installments by `(title_id, …)` primary key, filtered on `due_on`. It reads every payable of the company once. At these volumes that is milliseconds.
+- installments: there is no company column. The intended plan is `titles_company_idx (company_id, kind)`, then installments by the `(title_id, number)` primary key, filtered on `due_on`. The risk is in D2-4.
 
 **Recommendation: no new index in v1.** The DBA confirms with `EXPLAIN (ANALYZE, BUFFERS)` on a production-sized copy. If installments show up, the candidate is a partial index or a `company_id` on installments, which is a DBA call and an additive change.
 
@@ -325,4 +325,28 @@ So no payroll payee or amount can reach `top`, `others` or `none`.
   - a payroll title in the `grain_purchase` category counts in `personnel`, not in `outside`;
   - a payroll payee who is also a large supplier is ranked only on its non-payroll titles;
   - a payee with only payroll titles appears in no bucket.
+
+## Delta 2 (2026-11-07): QA [Security] re-review lows and the DBA's text items
+
+Inputs: QA [Security] approved Delta 1 @ 071eabee (0 medium, 3 low); the DBA's text items, which do not depend on the measurement in progress. The API sketch is unchanged.
+
+**D2-1. A removed `is_payroll` category is still payroll (T1).** The classification of D1-5 reads `is_payroll` from the category row **whether or not the category is removed**. A manual `Out` transaction (not removed) in a removed `is_payroll` category counts in `personnel`, or nowhere for a caller without the right. It never counts in the removed category's visible row (Decision 2 lists removed categories by name). The same holds for titles in such a category.
+- Test: a manual `Out` in an `is_payroll` category that is then removed appears in no `categories` row, neither as removed nor otherwise, and in `personnel` only for a caller with the right.
+
+**D2-2. Without the right, no payroll amount is in any field (T2).** For a caller without the personnel right, no payroll title and no payroll transaction contributes to **any** field of the answer: `categories`, `total` (all fields), `outside`, or `suppliers` (`top`, `none`, `others`). The only way to recover "Pessoal" is the subtraction across two reports that Q-10 (a) accepts (D1-1).
+- Test: one fixture with payroll titles, payroll manual transactions and an offset on a payroll title. For a caller without the right, every field of the answer equals the same fixture with those payroll rows deleted.
+
+**D2-3. Overlapping 28-day windows (T3, only under Q-11 (b)).** Each range is judged on its own length. Two requests whose ranges overlap, each of at least 28 days, are both served, even though their difference isolates fewer days. This is accepted: closing it would need memory of past requests per member. It is stated so that Q-11 (b) is not read as a guarantee.
+- Test (only under Q-11 (b)): two overlapping 28-day ranges are each served with figures.
+
+**D2-4. Index statements: candidates, not facts (DBA (i) to (iii)).**
+- **(i)** Decision 7 now calls the index plans **candidates**. Whether the existing indexes serve the three statements is known only after the DBA's measurement (R0) on a production-sized copy. The "no new index in v1" recommendation stands only if that measurement confirms it.
+- **(ii) Risk: `installments_due_idx (due_on)` is global.** It has no company column. If the planner picks it for `due_on BETWEEN …`, it reads **every company's** installments in those dates before joining to titles to filter the company. The cost then grows with the whole installation, not with the company. R0 checks the plan. If it shows this path, the options are a company column on installments or a composite index through titles, which is a DBA decision and an additive change.
+- **(iii) Filters on `titles` in the installments statement:** `t.company_id = $1`, `t.deleted_at IS NULL`, `t.kind = 'payable'`, and the title's category being an **expense** category (`categories.kind = 'expense'`, joined by `t.category_id`, removed categories included). Payroll (`finance.payroll_titles`) and `system_key` are then used for the D1-6 classification, not as filters. The settlements statement uses the same title filters plus `s.deleted_at IS NULL`. The transactions statement uses `x.company_id`, `x.deleted_at IS NULL`, `x.direction = 'out'`, `x.origin = 'manual'`, and an expense category.
+
+**D2-5. For the R1 code reviewer.** Delta 1 D1-2 relies on two things in the **built** code. The reviewer confirms both before approving R1:
+- `app`'s assistant token step 7 (`app/docs/middleware.md`): `read`/`partners_titles` scopes are never owner and have the permissions ∩ the scope, and `full` has the member's permissions and owner flag;
+- ADR 0017 Decision 12 in `assistant_scope.rs`: `payroll_summary:read` is in `READ_PERMISSIONS`, and `payroll:` is in `NEVER_GRANTED`.
+
+If either differs, R1 stops and the Architect is told.
 
