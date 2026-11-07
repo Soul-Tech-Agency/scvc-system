@@ -94,14 +94,14 @@ The API decides (ADR 0019 Decision 3): the withdrawal's `partner_contract` is `{
 |---|---|
 | The producer is not the seller | "Esta carga não é do vendedor deste contrato." |
 | Another product | "Produto diferente do contrato." |
-| Closed meanwhile | "O contrato está fechado." |
-| The load's movement was undone (also an older reversal) | `withdrawal_reversed`: "Esta carga foi estornada e não pode ser vinculada.", with "Atualizar" |
+| Closed meanwhile | "O contrato está encerrado." |
+| The load's movement was undone (also an older reversal) | `withdrawal_reversed`: "Esta carga foi estornada e não pode ser ligada.", with "Atualizar" |
 | 409 `conflict` | "Esta carga foi alterada por outra pessoa." with "Atualizar" |
 | 403 | "Você não tem permissão para ligar esta carga." The permissions are refreshed |
 
 The options come from `GET /partner-contracts/linkable?withdrawal_id={id}` (the three screens all know the withdrawal's id; the route also takes `ticket_id`, unused here). It answers `withdrawal` (`id`, `ticket_id`, `ticket_scale_code`, `withdrawn_on`, `quantity`, `harvest_id`, `harvest_name`, the current `partner_contract`) for the description and "(atual)", and `contracts` (`id`, `number`, `label`, `seller_name`, `buyer_name`, `product_name`, `harvest_name`, `to_deliver`) for the options. It never has a price, notes, files, the contract's quantity or delivered, for anyone. The harvest notice compares the option's `harvest_name` with the withdrawal's. A failed read shows "Não foi possível buscar os contratos." with "Tentar de novo".
 
-- **A reversed load:** when the answer has `reversed: true` (and `contracts: []`), the body is the line "Esta carga foi estornada e não pode ser vinculada." and the footer has only "Fechar". This covers a withdrawal undone before ADR 0019, which can still show the action.
+- **A reversed load:** when the answer has `reversed: true` (and `contracts: []`), the body is the line "Esta carga foi estornada e não pode ser ligada." and the footer has only "Fechar". This covers a withdrawal undone before ADR 0019, which can still show the action.
 
 ## Unlinking (`ConfirmDialog`, `simple`)
 
@@ -112,7 +112,7 @@ The options come from `GET /partner-contracts/linkable?withdrawal_id={id}` (the 
 - **Call:** `DELETE /withdrawals/{id}/partner-contract?version={version}` (200, the withdrawal). Unlinking an empty link is a 200 with nothing to say; the page reads the withdrawal again.
 - **Errors:** as in the dialog.
 - **Who:** the same as linking.
-- **When:** while the contract is open (PO @ f9bd475e). On a closed contract the action is not drawn; the API refuses it with 422 `partner_contract_closed` ("O contrato está fechado."), shown in the dialog if the contract closed meanwhile. The withdrawal and the ticket do not know the contract's state, so they draw "Desligar" and let the API answer; the contract page knows it and hides it.
+- **When:** while the contract is open (PO @ f9bd475e). On a closed contract the action is not drawn; the API refuses it with 422 `partner_contract_closed` ("O contrato está encerrado."), shown in the dialog if the contract closed meanwhile. The withdrawal and the ticket do not know the contract's state, so they draw "Desligar" and let the API answer; the contract page knows it and hides it.
 
 ## The line in the withdrawals list (AC-25)
 
@@ -144,7 +144,7 @@ AC-8 (the load is the sócio's withdrawal, fee as today), AC-9 and AC-12 (the fi
 **Open:**
 1. **For the Architect: `partner_contract:update` alone.** It may link and unlink, but the withdrawal's `partner_contract` is `null` for it, so the withdrawal and the ticket cannot show the current link. Recommendation: add `partner_contract:update` to the field's list in Decision 3; it discloses nothing the linkable read does not already show. Until then the screens draw, for that member, only the action "Ligar a contrato de sócio" when `partner_contract_linkable` is true, with no "Contrato de sócio" row, and the dialog marks the current contract "(atual)" from the linkable read.
 2. **For the Architect: the ticket of an unlinked file's load.** A file keeps `withdrawal_id` after its load is unlinked, but `attachments[]` carries no ticket code, so the page writes "Carga: retirada desligada do contrato" (`partner-contract.md`). Recommendation: add `withdrawal_ticket_scale_code` to each attachment, so the line can keep "Ticket 48213".
-3. **For the PO: wording.** The ADR's messages use "vinculada" and "Feche o contrato", the screens "ligar" and "Encerrar". Screens show the API's message as is. Recommendation: "Este contrato tem cargas ligadas. Encerre o contrato em vez de remover." and "Esta carga foi estornada e não pode ser ligada.", and "Esta carga não está ligada a este contrato.".
+3. **Wording: settled by the PO** (`build/po-shareholder-contracts` @ 639f16fc). User-visible text, API messages included, says ligar / desligar / ligada (never "vincular") and encerrar / encerrado for the contract (never "fechar" / "fechado"). The pinned messages are AC-7, AC-10 ("O contrato está encerrado."), AC-13 and AC-15; the screens quote them. The ADR's messages follow the PO.
 4. **For the PO: AC-25 wording** (ADR 0019 Decision 3) now also names `withdrawal:update`; the screens follow the ADR.
 
 **Not designed here:**
