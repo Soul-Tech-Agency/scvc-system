@@ -369,3 +369,18 @@ Accepted residual: `access` tells any member whether an employee has a login. Th
 - E1 (`staff` query `find_employee_people`): Bigorna @ Dev6.
 - E2 (`tasks` slice 1): Cinzel @ Dev7.
 - E3 (frontend): Caixilho @ Dev7.
+
+## Erratum 1 (2026-11-07): `opened_task` carries `caller_is_responsible` (changes Decision 5 and Delta 2, L2)
+
+**Question.** E3 (frontend) raised it. Decision 5 and L2 add `caller_is_responsible` to "the task", which leaves out an observation's `opened_task`. Without the field, the screen compared `user_id`s, which is wrong for an employee with a linked account, because `user_id` is `null` for an `employee` reference (L2).
+
+**Ruling: include it.** E2 already computes it: `Labels::caller_is_responsible`, with the caller set in the observation reads.
+- **Where.** `opened_task` gains `caller_is_responsible: bool`, which is always present. That covers every body that embeds `OpenedTaskData`: the observation get and list, the observation `POST`/`PATCH` answers, and the daily report.
+- **Semantics.** It is the same as the task's field, which is Decision 6's rule for the caller (`Actor::user_id()`).
+  - **Member:** `true` when the task holds a `member` reference to the caller's user.
+  - **Employee with a linked account:** `true` when the task holds an `employee` reference whose **current** record is linked to the caller's user (`partners_of_users`, Delta 2, M2). Unlinking or a termination without a current record makes it `false`.
+  - A caller who is both is counted once. The value is still `true`.
+  - **Integration key or system** (`user_id() = None`): always `false`.
+  - **Assistant:** the caller is the connected member's user, so the value is computed for that user. The MCP filter (Delta 2, M1; Delta 3, N-L2) leaves the field alone, because it describes only the caller. Under a non-`full` scope, the employee entries become placeholders and the boolean stays.
+- **Frontend.** It reads `caller_is_responsible` only. It never compares `user_id`, and it has no fallback. The field is required in the OpenAPI schema (`required = true`).
+- **Test (E2).** An observation get with an `opened_task` whose responsible is an employee linked to the caller gives `true`. An unlinked employee gives `false`. An integration-key read gives `false`. The L2 key-set test covers the responsible only and is unchanged.
