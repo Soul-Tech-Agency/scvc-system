@@ -1,7 +1,7 @@
 # ADR 0021: Employees without login as task responsibles (`tasks` person references)
 
 **Status:** proposed, draft (2026-11-07, Software Architect), not built. It is built on the PO's recommendation **(a)** of Q-1 to Q-4, which the user has not answered yet. Each dependent part is marked **[Q-n]**.
-**Deltas:** Delta 1 (2026-11-07), DBA E0 review: **approved with conditions C1 to C4** (`inbox/reports/alicerce-adr0021-e0.md`). The conditions are binding on E2/E4. Delta 2 (2026-11-07): QA [Security] review **changes required** (M1, M2, L1 to L4; `inbox/reports/lince-adr0021-security.md`) and the #77 design questions D-1 to D-5 (`build/design-tasks-employees` @ dc9fc592). Where Delta 2 amends a decision, the decision says so and Delta 2 holds the detail.
+**Deltas:** Delta 1 (2026-11-07), DBA E0 review: **approved with conditions C1 to C4** (`inbox/reports/alicerce-adr0021-e0.md`). The conditions are binding on E2/E4. Delta 2 (2026-11-07): QA [Security] review **changes required** (M1, M2, L1 to L4; `inbox/reports/lince-adr0021-security.md`) and the #77 design questions D-1 to D-5 (`build/design-tasks-employees` @ dc9fc592). Where Delta 2 amends a decision, the decision says so and Delta 2 holds the detail. Delta 3 (2026-11-07): QA [Security] recheck **approved** Delta 2 (0 High, 0 Medium, 2 Low, 1 Info; `inbox/reports/lince-adr0021-delta2-recheck.md`). Its Lows and D-1's conditions are E2 conditions. The ADR stays **proposed** until the user answers Q-1 to Q-5.
 **Spec:** `docs/product/features/tasks-employees.md` on `build/po-tasks-employees` @ a142a3d9 (AC-1 to AC-15, backlog #77). AC-12 is this ADR's.
 **Changes:** #35 decision 2 and `backend/crates/tasks/CLAUDE.md` Pending 1, which the `tasks` owner updates after acceptance. `backend/crates/staff/docs/employees.md` (the `user_id` rule: linking also grants task responsible rights; Delta 2, L1), which the `staff` owner updates.
 **Topic docs (rules linked, not copied):** `backend/crates/tasks/docs/tasks.md`, `routines.md`, `areas-and-sectors.md`, `integration.md`; `backend/crates/staff/docs/employees.md`, `integration.md`.
@@ -155,7 +155,7 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
 | Slice | Content | Owner | After |
 |---|---|---|---|
 | **E0** | DBA review of Decision 2 (**done**: approved with C1 to C4, Delta 1) | Database Architect | this ADR |
-| **E1** | `staff` query `find_employee_people` | `staff` owner | E0 not needed |
+| **E1** | `staff` query `find_employee_people` (assigned: Bigorna) | `staff` owner | E0 not needed |
 | **E2** | `tasks` slice 1: storage for tasks, the port and its `app` adapter (shared file), the picker, rules, summary, export, API shape. Migration number from the DBA when E2 starts (after ADR 0019's 20261108100000+); DBA reviews the migration | `tasks` backend dev | E0, E1; Q-1 to Q-3 |
 | **E3** | frontend picker and marks | frontend (Designer for "sem acesso" / "desligado") | API sketch (MSW now) |
 | **E4** | slice 2: caretakers, findings, routines. DBA reviews its migration first (Delta 1, N3) | `tasks` backend dev + frontend | E2; Q-4 |
@@ -332,3 +332,43 @@ These are added to C4's write test:
 - D-3: a kept terminated employee is accepted, a kept normalized legacy member is accepted, and an added terminated employee is refused.
 - D-4: a removed-only record gives `terminated`.
 - D-5: `action.responsibles`, `action.responsible_ids`, and both sent.
+
+## Delta 3 (2026-11-07): QA [Security] recheck, conditions for E2
+
+**Source:** QA [Security], `inbox/reports/lince-adr0021-delta2-recheck.md`, on this ADR @ 5a1735d8.
+**Verdict:** approved (design): 0 High, 0 Medium, 2 Low, 1 Info. D-1 is acceptable under conditions.
+**Status:** the ADR stays **proposed** until the user answers Q-1 to Q-5. The conditions below bind E2, and E4 for the slice 2 bodies.
+
+### N-L1. Hidden summary lines go last
+
+- **Problem:** summary lines are ordered by name. A placeholder line between "Ana" and "Carlos" would reveal the range of the hidden employee's initial.
+- **E2 condition:** after the M1 transform, `privacy.rs` moves every `{kind:"employee", hidden:true}` summary line to the **end**. Their relative order is stable and is taken from the counts (open, then total, descending), never from the name.
+- **Test:** M1 test 3 also asserts that the hidden lines come after every visible line. Its fixture has the employee's name between two members' names, and the test checks that the order of the hidden lines does not follow their names.
+
+### N-L2. The transform is not driven by an allowlist of operations
+
+- **Problem:** if the placeholder transform ran only for listed operation ids, a missed or future operation would fall back to silent removal. Examples: the observations list with `opened_task`, and slice 2 routines, runs and caretakers.
+- **E2 condition:** this replaces the "exact operation ids" sentence of Delta 2, M1. In any body of a `tasks_*` or `observation*` operation, under a non-`full` scope, `privacy.rs` replaces **every object with `kind == "employee"`**, at any depth, with the placeholder. A summary line keeps its counts. This happens before the generic `redact`.
+- **One exception, by operation:** `GET /tasks/people` removes employee items instead (Delta 2, M1).
+- **Test:** a body of a `tasks_*` operation that is not one of the task get, list, mine or summary operations is covered. The fixture is an observation list item with `opened_task.responsibles` that contains an employee, and the employee comes out as the placeholder.
+
+### I-1 (expected in tests, no change)
+
+- A member with a former, non-current employee record stays `member` (M2).
+- But the MCP's employee set holds everyone who was ever an employee. So, under a non-`full` scope, the generic `redact` drops that member's `name` and keeps his `user_id`.
+- This existing behavior is conservative. E2 tests expect it and do not "fix" it.
+
+### D-1 conditions (they stay tested in E2)
+
+`GET /tasks/people`, readable by any member, is accepted only with all of these:
+1. The key set is pinned to exactly `{ kind, id, name, access }`.
+2. Only **current** employees are listed. Terminated, removed and other-company employees are excluded.
+3. An integration key gets 403.
+4. The audit records `search` as `"[anonymized]"`.
+5. Under a non-`full` MCP scope, employee items are removed.
+
+Accepted residual: `access` tells any member whether an employee has a login. That is low sensitivity.
+
+### Assignment
+
+E1 (`staff` query `find_employee_people`) is assigned to Bigorna.
