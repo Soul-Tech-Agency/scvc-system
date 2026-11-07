@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::paginate;
 use crate::application::repositories::traits::member_repository::{
-    MemberDetails, MemberRepository,
+    MemberDetails, MemberName, MemberRepository,
 };
 
 #[derive(Default)]
@@ -57,5 +57,18 @@ impl MemberRepository for FakeMemberRepository {
             std::cmp::Reverse((details.member.created_at(), details.member.id()))
         });
         Ok(paginate(members, page))
+    }
+
+    async fn names(&self, company_id: Uuid) -> Result<Vec<MemberName>, RepositoryError> {
+        let mut names: Vec<MemberName> = self
+            .active(company_id)
+            .into_iter()
+            .map(|details| MemberName {
+                user_id: details.member.user_id(),
+                name: details.name,
+            })
+            .collect();
+        names.sort_by(|a, b| (&a.name, a.user_id).cmp(&(&b.name, b.user_id)));
+        Ok(names)
     }
 }

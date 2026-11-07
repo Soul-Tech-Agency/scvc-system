@@ -1327,6 +1327,38 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn member_names_answers_through_the_app_and_records_its_search_anonymized(
+        pool: PgPool,
+    ) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+
+        let (status, _, names) = api
+            .call(
+                "GET",
+                "/member-names?search=Jo%C3%A3o",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        let (all_status, _, all) = api
+            .call("GET", "/member-names", Some(&token), Some(&company), None)
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{names}");
+        assert_eq!(all_status, StatusCode::OK, "{all}");
+        assert_eq!(all["meta"]["total"], 1);
+        let keys: Vec<&String> = all["data"][0].as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["name", "user_id"]);
+        assert_eq!(
+            audited_search(&api, "/member-names").await,
+            [json!({ "search": "[anonymized]" }), json!({})]
+        );
+    }
+
+    #[sqlx::test]
     async fn a_sign_up_and_a_partner_registration_end_up_in_the_audit(pool: PgPool) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
