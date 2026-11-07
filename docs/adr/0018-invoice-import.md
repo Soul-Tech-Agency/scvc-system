@@ -1925,7 +1925,12 @@ Report: `inbox/reports/sec-adr0018-a4-integration-key.md`. This section rules ov
   - every batch route (create, upload, `PATCH` file, `content`, discard, get, list, confirm, summary) requires the creator **and** (owner, `invoice:create` **or** `invoice_import:create`);
   - `POST /invoices` (hand attach of a received note) accepts `invoice:create` **or** `invoice_import:create`, in **both** places that check it today: the HTTP handler's `actor.require("invoice:create")` (`infra/http/invoice.rs`) and the use case's (`AttachInvoiceUseCase`, `application/usecases/invoice/attach.rs`). The QA [Security] re-review cites them at `invoice.rs:356` and `attach.rs:255`; line numbers move between revisions. A test pins that a key with only `invoice_import:create` passes both;
   - issue and retry, and every other `invoice:create` route, keep `invoice:create` only. Cancel is unaffected: it requires `invoice:update` (`invoice/cancel.rs:45`).
-  - **Open for the PO (J2):** a key with only `invoice_import:create` can also link a note to an operation through `operation_id` on the hand attach, as a member with `invoice:create` can today. Whether import-only should drop that is the PO's call.
+  - **Import-only callers attach without an operation (J2; PO AC-41 @ daa56513; only under K-2 (a)).** A caller whose only right on this route is `invoice_import:create` (a key or a member; not the owner, and without `invoice:create`) may not send `operation_id` on `POST /invoices`.
+    - Answer: **403 `invoice_link_not_allowed`**, with `field: "operation_id"`: "Com a permissão de importar notas, a nota é guardada sem operação. Para ligar a uma operação, é preciso a permissão de criar notas." The PO owns the wording.
+    - It is checked when the form field is read, **before** any file is stored, so nothing is kept.
+    - The owner and `invoice:create` link as today. Linking afterwards stays `PATCH /invoices/{id}` under `invoice:update`, which is unchanged.
+    - The frontend hides the operation field for such a member.
+    - Tests: an import-only key, and an import-only member, each with `operation_id` → 403 and nothing stored, and without it → 201; `invoice:create` with `operation_id` → linked.
   - So a key with only `invoice_import:create` imports and attaches received notes, and **cannot issue**.
 - **Catalogue:** `fiscal::PERMISSIONS` gains it, with the `app` `permission_catalog()` count test and the frontend `lib/permissions.ts` label.
 - **Key form (frontend copy, PO owns it):** choosing `invoice:create` for a key shows "Esta permissão também emite e reenvia NF-e na SEFAZ. Para só importar notas, use 'Importar notas recebidas'.". The key rules in `auth` are **not** changed. A user may still give a key `invoice:create`, knowingly.
