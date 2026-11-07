@@ -62,7 +62,7 @@ The default is **Status: Abertas**, no period. A change goes back to page 1.
 
 Chosen "Quem saiu da companhia" the "Responsável" select reads "Responsável: Quem saiu da companhia", and the checkbox is that same state; it is shown only in "Mais filtros" because it is rare.
 
-`MemberCombobox` is the picker of 6.12: it reads `GET /member-names`, which any member can read (Q124, 14.1), so "Quem pediu" always lists the people, after "Todos" and "Eu". "Responsável" is the filter form of `ResponsibleCombobox` (#77, `employee-responsibles.md`); a reader whom `GET /tasks/people` refuses (403) gets the members of `GET /member-names` instead, with the helper "Só aparecem membros com acesso ao sistema." (PROVISIONAL, open question D-1).
+`MemberCombobox` is the picker of 6.12: it reads `GET /member-names`, which any member can read (Q124, 14.1), so "Quem pediu" always lists the people, after "Todos" and "Eu". "Responsável" is the filter form of `ResponsibleCombobox` (#77, `employee-responsibles.md`); a reader whom `GET /tasks/people` refuses (403) gets the members of `GET /member-names` instead, with the helper "Só aparecem membros com acesso ao sistema." (a safety kept only until QA Security approves ADR 0021 Delta 2, which opens the list to any member).
 
 ### The attention strip
 
