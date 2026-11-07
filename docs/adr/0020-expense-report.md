@@ -418,7 +418,7 @@ This delta rules over D3-1 where they differ.
   - After the contract (D3-1 step 4), a small follow-up switches the statement to `i.company_id = $1` and uses `installments_company_due_idx`. The DBA re-measures and approves it.
   - No feature gate and no route switched off.
 - **Why:**
-  - The report's worst case is dominated by settlements (1.1 to 1.6 s with custom plans, D3-2). Installments through the join cost tenths of a second at most in R0, inside the 30 s budget.
+  - The report's worst case is dominated by settlements (1.1 to 1.6 s with custom plans, D3-2). R0 measured the installments statement at 95 to 140 ms before the company index (small company). The DBA confirms the join path for the large synthetic company in the R1 re-measurement; it is expected well inside the 30 s budget.
   - The report ships with R1, and the backfill runs on its own schedule.
 - **Rejected:** keeping `i.company_id` with a gate or a dark route. It ties a user-facing release to a production operation that waits on an authorization.
 - **Test:** the due figures are equal with the join filter and, after the backfill, with `i.company_id`, on one fixture.
