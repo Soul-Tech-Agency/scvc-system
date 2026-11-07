@@ -704,3 +704,63 @@ async fn received_details_and_duplicatas_follow_the_note_and_enforce_the_kept_ru
     assert_eq!(count(&pool, "received_invoice_details").await, 0);
     assert_eq!(count(&pool, "invoice_duplicatas").await, 0);
 }
+
+#[sqlx::test(migrations = false)]
+async fn zip_expansion_attempts_start_at_zero_and_stay_between_0_and_100(pool: PgPool) {
+    up(&pool).await;
+    let company = Uuid::now_v7();
+    let import = batch(&pool, company, "user", Uuid::now_v7(), "open")
+        .await
+        .unwrap();
+    let zip = |sha: String, attempts: Option<i16>| {
+        let pool = pool.clone();
+        async move {
+            let id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO fiscal.invoice_import_files
+                   (id, company_id, import_id, media, size_bytes, sha256, status, created_at,
+                    expand_attempts)
+                 VALUES ($1, $2, $3, 'zip', 10, $4, 'expanding', now(), COALESCE($5, 0))",
+            )
+            .bind(id)
+            .bind(company)
+            .bind(import)
+            .bind(sha)
+            .bind(attempts)
+            .execute(&pool)
+            .await
+            .map(|_| id)
+        }
+    };
+
+    let fresh = zip("1".repeat(64), None).await.unwrap();
+    zip("2".repeat(64), Some(100)).await.unwrap();
+    for (sha, bad) in [("3", -1_i16), ("4", 101)] {
+        let err = zip(sha.repeat(64), Some(bad)).await.unwrap_err();
+        assert_eq!(sqlstate(&err), "23514", "{bad}");
+    }
+    let default: i16 =
+        sqlx::query_scalar("SELECT expand_attempts FROM fiscal.invoice_import_files WHERE id = $1")
+            .bind(fresh)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(default, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn up_down_up_keeps_the_expanding_queue_index_and_column(pool: PgPool) {
+    up(&pool).await;
+    down(&pool).await.unwrap();
+    up(&pool).await;
+
+    let def: String = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes
+          WHERE schemaname = 'fiscal' AND indexname = 'invoice_import_files_expanding_idx'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(def.contains("(expand_attempts, created_at, id)"), "{def}");
+    assert!(def.contains("expanding"), "{def}");
+}
