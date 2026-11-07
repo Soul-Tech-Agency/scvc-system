@@ -436,7 +436,7 @@ Migration **P1**, additive, in `finance`:
 
 1. **Q-A answered (b).** "Refuse tickets linked to a partner contract" cannot work: the link is made after the ticket posts. It would need a pre-link on the ticket in `weighing` and a contract-aware rule in `inventory`. That re-opens this ADR and ADR 0013 Q-B. Mitigation: the default (a) is built; (b) means a new decision.
 2. **A clerk links to the wrong contract.** The seller and product checks limit the choice to the right sócio and product. Unlinking is open to the same people, and every change is audited.
-3. **The sócio's balance is shown to `partner_contract:create` holders** (Decision 5), and **the producer's name to linkers** (Decision 4). Both are accepted here and listed for QA [Security].
+3. **The producer's name is shown to linkers** (Decision 4). This is accepted and listed for QA [Security]. The sócio's balance is not exposed: it needs `stock_balance:read` (Decision 5).
 4. **An old reversed withdrawal** depends on `StockDirectory::is_reversed` to be refused. If the adapter is wrong, a reversed load could be linked. The adapter has an integration test against a real reversal.
 
 ## Validation expectations
