@@ -11,6 +11,7 @@ use super::{
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
+use crate::application::usecases::responsibles;
 use crate::enterprise::entities::observation::{NewObservation, Observation};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
@@ -51,6 +52,7 @@ impl RegisterObservationUseCase {
     ) -> Result<RegisterObservationResponse, UseCaseError> {
         let author_id = actor.caller().require_user()?;
         let company_id = actor.company_id();
+        let me = responsibles::me(&self.lookups, actor, today()).await?;
         let record_task = match request.task_id {
             None => {
                 actor.require("observation:create")?;
@@ -60,7 +62,8 @@ impl RegisterObservationUseCase {
                 let task = self.lookups.tasks.find(company_id, task_id).await?;
                 match task {
                     Some(task)
-                        if actor.has("observation:create") || task.is_responsible(author_id) =>
+                        if actor.has("observation:create")
+                            || me.is_some_and(|me| task.is_responsible(&me)) =>
                     {
                         Some(task)
                     }
@@ -137,12 +140,7 @@ impl RegisterObservationUseCase {
         }
         self.unit_of_work.commit(changes).await?;
 
-        let labels = labels_of(
-            &self.lookups,
-            company_id,
-            std::slice::from_ref(&observation),
-        )
-        .await?;
+        let labels = labels_of(&self.lookups, actor, std::slice::from_ref(&observation)).await?;
         Ok(RegisterObservationResponse {
             data: observation,
             labels,
@@ -180,6 +178,7 @@ mod tests {
     fn action(responsibles: Option<Vec<Uuid>>) -> ActionRequest {
         ActionRequest {
             title: "Fixar a escada".to_string(),
+            responsibles: None,
             responsible_ids: responsibles,
             deadline: Some(days_from_today(1)),
             priority: None,

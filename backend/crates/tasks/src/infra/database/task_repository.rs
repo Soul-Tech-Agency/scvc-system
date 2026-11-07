@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::{corrupt, like_pattern};
 use crate::application::repositories::traits::task_repository::{TaskFilter, TaskRepository};
 use crate::enterprise::entities::task::{Task, TaskRecord};
+use crate::enterprise::value_objects::person_ref::{Me, PersonRef};
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
 
 macro_rules! task_select {
@@ -14,7 +15,9 @@ macro_rules! task_select {
         "SELECT t.id, t.company_id, t.number, t.title, t.description, t.notes, t.area_id,
                 t.sector_id, t.requester_id,
                 ARRAY(SELECT r.user_id FROM tasks.task_responsibles r
-                      WHERE r.task_id = t.id ORDER BY r.position) AS responsible_ids,
+                      WHERE r.task_id = t.id ORDER BY r.position) AS responsible_user_ids,
+                ARRAY(SELECT r.partner_id FROM tasks.task_responsibles r
+                      WHERE r.task_id = t.id ORDER BY r.position) AS responsible_partner_ids,
                 t.priority, t.deadline, t.status, t.concluded_on, t.cancel_reason, t.origin,
                 t.origin_id, t.version, t.created_at
          FROM tasks.tasks t "
@@ -36,13 +39,16 @@ macro_rules! task_filter {
                END) = $3)
            AND ($4::uuid IS NULL OR t.area_id = $4)
            AND ($5::uuid IS NULL OR t.sector_id = $5)
-           AND ($6::uuid IS NULL OR EXISTS (
-                 SELECT 1 FROM tasks.task_responsibles r WHERE r.task_id = t.id AND r.user_id = $6))
+           AND ($6::uuid[] IS NULL OR EXISTS (
+                 SELECT 1 FROM tasks.task_responsibles r
+                 WHERE r.task_id = t.id
+                   AND (r.user_id = ANY($6) OR r.partner_id = ANY($15))))
            AND ($7::uuid IS NULL OR t.requester_id = $7)
            AND ($8::text IS NULL OR t.priority = $8)
            AND ($9::uuid[] IS NULL OR EXISTS (
                  SELECT 1 FROM tasks.task_responsibles r
-                 WHERE r.task_id = t.id AND r.user_id = ANY($9)))
+                 WHERE r.task_id = t.id
+                   AND (r.user_id = ANY($9) OR r.partner_id = ANY($16))))
            AND ($10::date IS NULL OR (t.created_at AT TIME ZONE 'America/Sao_Paulo')::date >= $10)
            AND ($11::date IS NULL OR (t.created_at AT TIME ZONE 'America/Sao_Paulo')::date <= $11)
            AND ($12::text IS NULL OR t.title ILIKE $12 OR t.number = $13::bigint) "
@@ -60,7 +66,8 @@ struct TaskRow {
     area_id: Uuid,
     sector_id: Option<Uuid>,
     requester_id: Uuid,
-    responsible_ids: Vec<Uuid>,
+    responsible_user_ids: Vec<Option<Uuid>>,
+    responsible_partner_ids: Vec<Option<Uuid>>,
     priority: String,
     deadline: Option<NaiveDate>,
     status: String,
@@ -84,7 +91,13 @@ impl TaskRow {
             area_id: self.area_id,
             sector_id: self.sector_id,
             requester_id: self.requester_id,
-            responsible_ids: self.responsible_ids,
+            responsibles: self
+                .responsible_user_ids
+                .into_iter()
+                .zip(self.responsible_partner_ids)
+                .map(|(user_id, partner_id)| PersonRef::restore(user_id, partner_id))
+                .collect::<Result<_, _>>()
+                .map_err(corrupt)?,
             priority: self.priority.parse().map_err(corrupt)?,
             deadline: self.deadline,
             status: self.status.parse().map_err(corrupt)?,
@@ -118,7 +131,22 @@ struct Binds<'a> {
     priority: Option<&'static str>,
     search: Option<String>,
     number: Option<i64>,
+    responsible_of: Option<(Vec<Uuid>, Vec<Uuid>)>,
+    any_responsible_of: Option<(Vec<Uuid>, Vec<Uuid>)>,
     filter: &'a TaskFilter,
+}
+
+fn split(people: &[PersonRef]) -> (Vec<Uuid>, Vec<Uuid>) {
+    (
+        people
+            .iter()
+            .filter_map(|person| person.user_id())
+            .collect(),
+        people
+            .iter()
+            .filter_map(|person| person.partner_id())
+            .collect(),
+    )
 }
 
 impl<'a> Binds<'a> {
@@ -136,6 +164,8 @@ impl<'a> Binds<'a> {
                 .search
                 .as_deref()
                 .and_then(|search| search.parse::<i64>().ok()),
+            responsible_of: filter.responsible_of.as_deref().map(split),
+            any_responsible_of: filter.any_responsible_of.as_deref().map(split),
             filter,
         }
     }
@@ -151,15 +181,33 @@ impl<'a> Binds<'a> {
             .bind(self.situation)
             .bind(self.filter.area_id)
             .bind(self.filter.sector_id)
-            .bind(self.filter.responsible_id)
+            .bind(
+                self.responsible_of
+                    .as_ref()
+                    .map(|(users, _)| users.as_slice()),
+            )
             .bind(self.filter.requester_id)
             .bind(self.priority)
-            .bind(self.filter.any_responsible_of.as_deref())
+            .bind(
+                self.any_responsible_of
+                    .as_ref()
+                    .map(|(users, _)| users.as_slice()),
+            )
             .bind(self.filter.created_from)
             .bind(self.filter.created_to)
             .bind(self.search.as_deref())
             .bind(self.number)
             .bind(self.filter.today)
+            .bind(
+                self.responsible_of
+                    .as_ref()
+                    .map(|(_, partners)| partners.as_slice()),
+            )
+            .bind(
+                self.any_responsible_of
+                    .as_ref()
+                    .map(|(_, partners)| partners.as_slice()),
+            )
     }
 }
 
@@ -215,7 +263,7 @@ impl TaskRepository for PgTaskRepository {
                 sqlx::query_as(concat!(
                     task_select!(),
                     task_filter!(),
-                    "ORDER BY t.number DESC LIMIT $15 OFFSET $16"
+                    "ORDER BY t.number DESC LIMIT $17 OFFSET $18"
                 )),
                 company_id,
             )
@@ -232,31 +280,35 @@ impl TaskRepository for PgTaskRepository {
     async fn list_mine(
         &self,
         company_id: Uuid,
-        user_id: Uuid,
+        me: &Me,
         page: &PageRequest,
     ) -> Result<Page<Task>, RepositoryError> {
         let total: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM tasks.tasks t
              WHERE t.company_id = $1 AND t.status IN ('to_do', 'in_progress')
                AND EXISTS (SELECT 1 FROM tasks.task_responsibles r
-                           WHERE r.task_id = t.id AND r.user_id = $2)",
+                           WHERE r.task_id = t.id
+                             AND (r.user_id = $2 OR r.partner_id = $3))",
         )
         .bind(company_id)
-        .bind(user_id)
+        .bind(me.user_id)
+        .bind(me.partner_id)
         .fetch_one(&self.pool)
         .await?;
         let rows: Vec<TaskRow> = sqlx::query_as(concat!(
             task_select!(),
             "WHERE t.company_id = $1 AND t.status IN ('to_do', 'in_progress')
                AND EXISTS (SELECT 1 FROM tasks.task_responsibles r
-                           WHERE r.task_id = t.id AND r.user_id = $2)
+                           WHERE r.task_id = t.id
+                             AND (r.user_id = $2 OR r.partner_id = $3))
              ORDER BY t.deadline ASC NULLS LAST,
                       CASE t.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
                       t.number
-             LIMIT $3 OFFSET $4"
+             LIMIT $4 OFFSET $5"
         ))
         .bind(company_id)
-        .bind(user_id)
+        .bind(me.user_id)
+        .bind(me.partner_id)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -267,18 +319,20 @@ impl TaskRepository for PgTaskRepository {
         })
     }
 
-    async fn responsible_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, RepositoryError> {
-        let ids = sqlx::query_scalar(
-            "SELECT DISTINCT r.user_id
+    async fn responsibles(&self, company_id: Uuid) -> Result<Vec<PersonRef>, RepositoryError> {
+        let rows: Vec<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT DISTINCT r.user_id, r.partner_id
              FROM tasks.task_responsibles r
              JOIN tasks.tasks t ON t.id = r.task_id
              WHERE t.company_id = $1
-             ORDER BY r.user_id",
+             ORDER BY r.user_id, r.partner_id",
         )
         .bind(company_id)
         .fetch_all(&self.pool)
         .await?;
-        Ok(ids)
+        rows.into_iter()
+            .map(|(user_id, partner_id)| PersonRef::restore(user_id, partner_id).map_err(corrupt))
+            .collect()
     }
 
     async fn for_month(

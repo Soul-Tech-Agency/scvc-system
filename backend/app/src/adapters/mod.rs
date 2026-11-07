@@ -24,6 +24,7 @@ mod party_recipient_directory;
 mod party_user_directory;
 mod procurement_company_data;
 mod staff_company_data;
+mod staff_employee_directory;
 mod tasks_company_data;
 #[cfg(test)]
 mod testing;
@@ -60,6 +61,7 @@ pub use party_recipient_directory::PartyRecipientDirectory;
 pub use party_user_directory::PartyUserDirectory;
 pub use procurement_company_data::ProcurementCompanyData;
 pub use staff_company_data::StaffCompanyData;
+pub use staff_employee_directory::StaffEmployeeDirectory;
 pub use tasks_company_data::TasksCompanyData;
 pub use weighing_company_data::WeighingCompanyData;
 pub use weighing_ticket_directory::WeighingTicketDirectory;

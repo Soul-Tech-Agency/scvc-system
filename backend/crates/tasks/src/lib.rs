@@ -5,6 +5,9 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+pub use application::ports::employee_directory::{
+    CurrentEmployee, EmployeeDirectory, EmployeePerson,
+};
 pub use application::ports::member_directory::{MemberDirectory, Person};
 pub use infra::database::export::export_company_page;
 pub use infra::events::subscribers;

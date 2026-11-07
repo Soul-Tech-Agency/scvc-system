@@ -17,7 +17,7 @@ use crate::adapters::{
     InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
     PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
     PartyMemberDirectory, PartyMembershipDirectory, PartyPartnerDirectory, PartyUserDirectory,
-    WeighingTicketDirectory, fiscal_ports,
+    StaffEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment};
 use crate::gateways::Gateways;
@@ -298,6 +298,7 @@ fn api_routes(
                 pool.clone(),
                 gateways.file_storage.clone(),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(StaffEmployeeDirectory::new(pool.clone())),
             ),
             tasks::COMPANY_KINDS,
         ))

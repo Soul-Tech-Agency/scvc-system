@@ -170,6 +170,14 @@ pub fn apply(
     if employees.is_one(&body["data"]) {
         return Err(UNAVAILABLE);
     }
+    if operation_id == "tasks_task_people" {
+        drop_employee_items(body);
+    } else if operation_id.starts_with("tasks_") {
+        hide_employee_objects(body);
+        if operation_id == "tasks_task_summary" {
+            hidden_lines_last(body);
+        }
+    }
     employees.redact(body);
     drop_fields(body, is_payment_account);
     if let Some(data) = body.get_mut("data") {
@@ -193,6 +201,67 @@ pub fn apply(
         return Err(BLOCKED);
     }
     Ok(())
+}
+
+fn is_hidden_employee(object: &Map<String, Value>) -> bool {
+    object.get("kind").and_then(Value::as_str) == Some("employee")
+}
+
+fn drop_employee_items(body: &mut Value) {
+    if let Some(items) = body.get_mut("data").and_then(Value::as_array_mut) {
+        items.retain(|item| item.as_object().is_none_or(|item| !is_hidden_employee(item)));
+    }
+}
+
+/// Every object with `kind == "employee"`, at any depth, becomes a placeholder with no id and no
+/// name. A summary line keeps its counts.
+fn hide_employee_objects(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            if is_hidden_employee(fields) {
+                let figures = fields.remove("figures");
+                fields.clear();
+                fields.insert("kind".to_string(), Value::from("employee"));
+                fields.insert("hidden".to_string(), Value::Bool(true));
+                if let Some(figures) = figures {
+                    fields.insert("figures".to_string(), figures);
+                }
+            } else {
+                fields.values_mut().for_each(hide_employee_objects);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(hide_employee_objects),
+        _ => {}
+    }
+}
+
+fn is_hidden_line(line: &Value) -> bool {
+    line["hidden"] == Value::Bool(true)
+}
+
+fn count_of(line: &Value, key: &str) -> i64 {
+    line["figures"][key].as_i64().unwrap_or(0)
+}
+
+/// Hidden lines go after every visible one, ordered by their counts (never by name).
+fn hidden_lines_last(body: &mut Value) {
+    let Some(lines) = body["data"]["responsibles"].as_array_mut() else {
+        return;
+    };
+    let (mut hidden, visible): (Vec<Value>, Vec<Value>) =
+        std::mem::take(lines).into_iter().partition(is_hidden_line);
+    hidden.sort_by_key(|line| {
+        std::cmp::Reverse([
+            "open",
+            "overdue",
+            "due_today",
+            "created_in_month",
+            "concluded_in_month",
+        ]
+        .map(|key| count_of(line, key)))
+    });
+    *lines = visible;
+    lines.extend(hidden);
 }
 
 pub fn apply_full(body: &mut Value) -> Result<(), &'static str> {
@@ -285,6 +354,93 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    fn partner_id() -> &'static str {
+        "0192f0aa-0000-7000-8000-00000000aaaa"
+    }
+
+    fn with_the_employee() -> Employees {
+        let mut employees = Employees::default();
+        employees.add(&[json!({ "id": partner_id(), "name": "Luiz Funcionário" })]);
+        employees
+    }
+
+    fn employee_responsible() -> Value {
+        json!({ "kind": "employee", "id": partner_id(), "user_id": null,
+                "name": "Luiz Funcionário", "member": true, "access": false, "status": "active" })
+    }
+
+    #[test]
+    fn a_task_shows_an_employee_responsible_as_a_placeholder_never_dropped() {
+        let mut body = json!({ "data": { "number": 12, "responsibles": [
+            { "kind": "member", "id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Ana" },
+            employee_responsible(),
+        ] } });
+        apply("tasks_task_get", &mut body, &with_the_employee()).unwrap();
+        assert_eq!(
+            body["data"]["responsibles"],
+            json!([
+                { "kind": "member", "id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Ana" },
+                { "kind": "employee", "hidden": true },
+            ])
+        );
+    }
+
+    #[test]
+    fn only_an_employee_is_left_as_one_placeholder_not_an_empty_list() {
+        let mut body = json!({ "data": [ { "responsibles": [employee_responsible()] } ] });
+        apply("tasks_task_list", &mut body, &with_the_employee()).unwrap();
+        assert_eq!(
+            body["data"][0]["responsibles"],
+            json!([{ "kind": "employee", "hidden": true }])
+        );
+    }
+
+    #[test]
+    fn summary_lines_keep_counts_and_hidden_ones_go_last_ordered_by_counts() {
+        let line = |name: &str, open: i64| {
+            json!({ "kind": "member", "id": name, "name": name, "figures": { "open": open } })
+        };
+        let hidden = |name: &str, open: i64| {
+            json!({ "kind": "employee", "id": partner_id(), "name": name,
+                    "figures": { "open": open } })
+        };
+        let mut body = json!({ "data": { "responsibles": [
+            line("Ana", 1), hidden("Beto", 5), line("Carlos", 4), hidden("Alex", 2),
+        ] } });
+        apply("tasks_task_summary", &mut body, &with_the_employee()).unwrap();
+        assert_eq!(
+            body["data"]["responsibles"],
+            json!([
+                { "kind": "member", "id": "Ana", "name": "Ana", "figures": { "open": 1 } },
+                { "kind": "member", "id": "Carlos", "name": "Carlos", "figures": { "open": 4 } },
+                { "kind": "employee", "hidden": true, "figures": { "open": 5 } },
+                { "kind": "employee", "hidden": true, "figures": { "open": 2 } },
+            ])
+        );
+    }
+
+    #[test]
+    fn any_tasks_operation_is_covered_even_nested_in_an_observation() {
+        let mut body = json!({ "data": [ { "opened_task": {
+            "responsibles": [employee_responsible()] } } ] });
+        apply("tasks_observation_list", &mut body, &with_the_employee()).unwrap();
+        assert_eq!(
+            body["data"][0]["opened_task"]["responsibles"],
+            json!([{ "kind": "employee", "hidden": true }])
+        );
+    }
+
+    #[test]
+    fn the_people_picker_drops_employees_and_keeps_members() {
+        let mut body = json!({ "data": [
+            { "kind": "member", "id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Ana", "access": true },
+            { "kind": "employee", "id": partner_id(), "name": "Luiz Funcionário", "access": false },
+        ] });
+        apply("tasks_task_people", &mut body, &with_the_employee()).unwrap();
+        assert_eq!(body["data"].as_array().unwrap().len(), 1);
+        assert_eq!(body["data"][0]["kind"], "member");
+    }
 
     #[test]
     fn drops_employees_from_partner_lists() {

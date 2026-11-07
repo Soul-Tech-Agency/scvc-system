@@ -11,8 +11,9 @@ use uuid::Uuid;
 
 use super::attachment::AttachmentData;
 use super::{
-    ObservationSituationData, OpenedTaskData, PersonData, PriorityData, RecordKindData, RefData,
-    TasksState, area_ref, bad_query, parsed, parsed_enum, present,
+    ObservationSituationData, OpenedTaskData, PersonData, PersonRefBody, PriorityData,
+    RecordKindData, RefData, TasksState, area_ref, bad_query, parsed, parsed_enum, present,
+    references,
 };
 use crate::application::usecases::labels::Labels;
 use crate::application::usecases::observation::ActionRequest;
@@ -28,6 +29,7 @@ pub struct ActionBody {
     #[serde(default)]
     #[schema(example = "Fixar a escada")]
     title: String,
+    responsibles: Option<Vec<PersonRefBody>>,
     responsible_ids: Option<Vec<Uuid>>,
     deadline: Option<NaiveDate>,
     priority: Option<PriorityData>,
@@ -37,6 +39,7 @@ impl From<ActionBody> for ActionRequest {
     fn from(body: ActionBody) -> Self {
         Self {
             title: body.title,
+            responsibles: references(body.responsibles),
             responsible_ids: body.responsible_ids,
             deadline: body.deadline,
             priority: body.priority.map(Into::into),

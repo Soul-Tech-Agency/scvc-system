@@ -1,10 +1,11 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::NaiveDate;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
+use crate::application::ports::employee_directory::{EmployeeDirectory, EmployeePerson};
 use crate::application::ports::member_directory::{MemberDirectory, Person};
 use crate::application::repositories::traits::area_repository::AreaRepository;
 use crate::application::repositories::traits::attachment_repository::AttachmentRepository;
@@ -15,7 +16,34 @@ use crate::enterprise::entities::attachment::Attachment;
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
+use crate::enterprise::value_objects::person_ref::{Me, PersonRef};
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResponsibleStatus {
+    Active,
+    Terminated,
+    Removed,
+}
+
+impl ResponsibleStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Terminated => "terminated",
+            Self::Removed => "removed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Responsible {
+    pub person: PersonRef,
+    pub name: Option<String>,
+    pub member: bool,
+    pub access: bool,
+    pub status: ResponsibleStatus,
+}
 
 #[derive(Debug, Clone)]
 pub struct Labels {
@@ -26,6 +54,9 @@ pub struct Labels {
     opened: HashMap<Uuid, Task>,
     attachments: HashMap<Uuid, Vec<Attachment>>,
     people: HashMap<Uuid, Person>,
+    employees: HashMap<Uuid, EmployeePerson>,
+    partner_of: HashMap<Uuid, Uuid>,
+    caller: Option<Uuid>,
 }
 
 impl Labels {
@@ -58,6 +89,81 @@ impl Labels {
     pub fn person(&self, user_id: Uuid) -> Person {
         self.people.get(&user_id).cloned().unwrap_or_default()
     }
+
+    pub fn normalized(&self, person: PersonRef) -> PersonRef {
+        match person {
+            PersonRef::Member(user_id) => self
+                .partner_of
+                .get(&user_id)
+                .map_or(person, |partner_id| PersonRef::Employee(*partner_id)),
+            PersonRef::Employee(_) => person,
+        }
+    }
+
+    pub fn normalized_all(&self, people: &[PersonRef]) -> Vec<PersonRef> {
+        let mut seen = HashSet::with_capacity(people.len());
+        people
+            .iter()
+            .map(|person| self.normalized(*person))
+            .filter(|person| seen.insert(*person))
+            .collect()
+    }
+
+    pub fn responsible(&self, person: PersonRef) -> Responsible {
+        match person {
+            PersonRef::Member(user_id) => {
+                let found = self.person(user_id);
+                Responsible {
+                    person,
+                    status: if found.member {
+                        ResponsibleStatus::Active
+                    } else {
+                        ResponsibleStatus::Removed
+                    },
+                    name: found.name,
+                    member: found.member,
+                    access: found.member,
+                }
+            }
+            PersonRef::Employee(partner_id) => {
+                let found = self.employees.get(&partner_id).cloned().unwrap_or_default();
+                let status = match (found.current, &found.name) {
+                    (true, _) => ResponsibleStatus::Active,
+                    (false, None) => ResponsibleStatus::Removed,
+                    (false, Some(_)) => ResponsibleStatus::Terminated,
+                };
+                let access = found.current
+                    && found
+                        .user_id
+                        .is_some_and(|user_id| self.person(user_id).member);
+                Responsible {
+                    person,
+                    name: found.name,
+                    member: found.current,
+                    access,
+                    status,
+                }
+            }
+        }
+    }
+
+    pub fn responsibles(&self, task: &Task) -> Vec<Responsible> {
+        self.normalized_all(task.responsibles())
+            .into_iter()
+            .map(|person| self.responsible(person))
+            .collect()
+    }
+
+    pub fn me(&self) -> Option<Me> {
+        self.caller.map(|user_id| Me {
+            user_id,
+            partner_id: self.partner_of.get(&user_id).copied(),
+        })
+    }
+
+    pub fn caller_is_responsible(&self, task: &Task) -> bool {
+        self.me().is_some_and(|me| task.is_responsible(&me))
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -67,16 +173,32 @@ pub struct Needs {
     tasks: BTreeSet<Uuid>,
     opened_by: BTreeSet<Uuid>,
     people: BTreeSet<Uuid>,
+    responsible_users: BTreeSet<Uuid>,
+    partners: BTreeSet<Uuid>,
+    caller: Option<Uuid>,
 }
 
 impl Needs {
-    pub fn area(&mut self, area_id: Uuid) -> &mut Self {
-        self.areas.insert(area_id);
+    pub fn person(&mut self, user_id: Uuid) -> &mut Self {
+        self.people.insert(user_id);
         self
     }
 
-    pub fn person(&mut self, user_id: Uuid) -> &mut Self {
-        self.people.insert(user_id);
+    pub fn responsible(&mut self, person: PersonRef) -> &mut Self {
+        match person {
+            PersonRef::Member(user_id) => {
+                self.people.insert(user_id);
+                self.responsible_users.insert(user_id);
+            }
+            PersonRef::Employee(partner_id) => {
+                self.partners.insert(partner_id);
+            }
+        }
+        self
+    }
+
+    pub fn caller(&mut self, user_id: Option<Uuid>) -> &mut Self {
+        self.caller = user_id;
         self
     }
 
@@ -84,7 +206,9 @@ impl Needs {
         self.areas.insert(task.area_id());
         self.sectors.extend(task.sector_id());
         self.people.insert(task.requester_id());
-        self.people.extend(task.responsible_ids());
+        for person in task.responsibles() {
+            self.responsible(*person);
+        }
         self
     }
 
@@ -120,6 +244,7 @@ pub struct Lookups {
     pub tasks: Arc<dyn TaskRepository>,
     pub attachments: Arc<dyn AttachmentRepository>,
     pub members: Arc<dyn MemberDirectory>,
+    pub employees: Arc<dyn EmployeeDirectory>,
 }
 
 impl Lookups {
@@ -188,6 +313,26 @@ impl Lookups {
                 .map(|area| (area.id(), area))
                 .collect()
         };
+        let mut users = needs.responsible_users.clone();
+        users.extend(needs.caller);
+        let partner_of = if users.is_empty() {
+            HashMap::new()
+        } else {
+            self.employees
+                .partners_of_users(company_id, &ids(&users), today)
+                .await?
+        };
+        needs.partners.extend(partner_of.values());
+        let employees = if needs.partners.is_empty() {
+            HashMap::new()
+        } else {
+            self.employees
+                .people(company_id, &ids(&needs.partners), today)
+                .await?
+        };
+        needs
+            .people
+            .extend(employees.values().filter_map(|employee| employee.user_id));
         let people = if needs.people.is_empty() {
             HashMap::new()
         } else {
@@ -201,6 +346,9 @@ impl Lookups {
             opened,
             attachments,
             people,
+            employees,
+            partner_of,
+            caller: needs.caller,
         })
     }
 }

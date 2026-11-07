@@ -8,6 +8,7 @@ use shared_kernel::{Actor, Caller, CallerKind};
 use tower::ServiceExt;
 
 use super::*;
+use crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::enterprise::value_objects::brasilia::today;
 use crate::infra::database::testing::{actions, migrate};
@@ -27,6 +28,7 @@ struct Api {
     router: Router,
     company_id: Uuid,
     members: Arc<FakeMemberDirectory>,
+    employees: Arc<FakeEmployeeDirectory>,
     storage: Arc<shared_kernel::storage::InMemoryFileStorage>,
     ana: Uuid,
     joao: Uuid,
@@ -52,6 +54,7 @@ impl Api {
     async fn new(pool: &PgPool) -> Self {
         migrate(pool).await;
         let members = Arc::new(FakeMemberDirectory::default());
+        let employees = Arc::new(FakeEmployeeDirectory::default());
         let company_id = Uuid::now_v7();
         let (ana, joao, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         members.add(company_id, ana, "Ana");
@@ -59,9 +62,15 @@ impl Api {
         members.add(company_id, pedro, "Pedro");
         let storage = Arc::new(shared_kernel::storage::InMemoryFileStorage::default());
         Self {
-            router: router(pool.clone(), storage.clone(), members.clone()),
+            router: router(
+                pool.clone(),
+                storage.clone(),
+                members.clone(),
+                employees.clone(),
+            ),
             company_id,
             members,
+            employees,
             storage,
             ana,
             joao,
@@ -289,7 +298,10 @@ async fn ac2_a_task_without_title_responsibles_members_or_an_active_area_is_inva
         ),
         (
             body("Varrer", &area, vec![Uuid::now_v7()]),
-            ("responsible_ids", "Escolha um membro da companhia."),
+            (
+                "responsible_ids",
+                "Escolha um membro ou um funcionário atual da companhia.",
+            ),
         ),
         (
             body("Varrer", &removed, vec![api.joao]),
@@ -625,13 +637,17 @@ async fn ac8_a_member_who_left_stays_on_his_tasks_is_listed_as_former_and_never_
 
     assert_eq!(
         task["data"]["responsibles"],
-        json!([{ "user_id": api.pedro, "name": "Pedro", "member": false }])
+        json!([{ "kind": "member", "id": api.pedro, "user_id": api.pedro, "name": "Pedro",
+            "member": false, "access": false, "status": "removed" }])
     );
     assert_eq!(ids(&former), [his["id"].as_str().unwrap()]);
     assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         error_of(&answer),
-        ("responsible_ids", "Escolha um membro da companhia.")
+        (
+            "responsible_ids",
+            "Escolha um membro ou um funcionário atual da companhia."
+        )
     );
     assert_eq!(purged["data"]["responsibles"][0]["name"], Value::Null);
 }
@@ -1556,7 +1572,7 @@ fn every_operation_has_a_unique_tasks_id_the_company_header_and_a_500() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 26);
+    assert_eq!(ids.len(), 27);
 }
 
 #[test]

@@ -115,13 +115,6 @@ const CARETAKERS: PeopleTable = PeopleTable {
              FROM unnest($2::uuid[]) WITH ORDINALITY AS person(user_id, ordinal)",
 };
 
-const RESPONSIBLES: PeopleTable = PeopleTable {
-    delete: "DELETE FROM tasks.task_responsibles WHERE task_id = $1",
-    insert: "INSERT INTO tasks.task_responsibles (task_id, user_id, position)
-             SELECT $1, person.user_id, person.ordinal - 1
-             FROM unnest($2::uuid[]) WITH ORDINALITY AS person(user_id, ordinal)",
-};
-
 async fn write_people(
     conn: &mut PgConnection,
     table: &PeopleTable,
@@ -137,6 +130,28 @@ async fn write_people(
         .bind(user_ids)
         .execute(&mut *conn)
         .await?;
+    Ok(())
+}
+
+async fn write_responsibles(conn: &mut PgConnection, task: &Task) -> Result<(), RepositoryError> {
+    sqlx::query("DELETE FROM tasks.task_responsibles WHERE task_id = $1")
+        .bind(task.id())
+        .execute(&mut *conn)
+        .await?;
+    let user_ids: Vec<Option<Uuid>> = task.responsibles().iter().map(|p| p.user_id()).collect();
+    let partner_ids: Vec<Option<Uuid>> =
+        task.responsibles().iter().map(|p| p.partner_id()).collect();
+    sqlx::query(
+        "INSERT INTO tasks.task_responsibles (task_id, user_id, partner_id, position)
+         SELECT $1, person.user_id, person.partner_id, person.ordinal - 1
+         FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY
+              AS person(user_id, partner_id, ordinal)",
+    )
+    .bind(task.id())
+    .bind(&user_ids)
+    .bind(&partner_ids)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -288,7 +303,7 @@ async fn insert_task(
     .bind(task.created_at())
     .execute(&mut *conn)
     .await?;
-    write_people(conn, &RESPONSIBLES, task.id(), task.responsible_ids()).await?;
+    write_responsibles(conn, &task).await?;
     Ok(action)
 }
 
@@ -317,7 +332,7 @@ async fn update_task(conn: &mut PgConnection, task: &Task) -> Result<(), Reposit
     .execute(&mut *conn)
     .await?;
     expect_one(updated.rows_affected(), "tasks")?;
-    write_people(conn, &RESPONSIBLES, task.id(), task.responsible_ids()).await
+    write_responsibles(conn, task).await
 }
 
 #[async_trait]

@@ -17,7 +17,8 @@ What someone must do, for whom, by when: the company's Tarefas sheet. A task is 
 | area_id | `Uuid` | an area of the company not removed when set (`invalid`, "Escolha uma área ativa."); changing it needs a sector of the new area, or `sector_id: null`, in the same update |
 | sector_id | `Option<Uuid>` | a sector of that area, not removed when set (`invalid`, "Escolha um setor ativo desta área.") |
 | requester_id | `Uuid` | who asked: a member; by default the calling user; a caller that isn't a user must send it |
-| responsible_ids | `Vec<Uuid>` | 1 to 10 members; repeated ids collapse silently, keeping the order sent; a list over 100 entries is refused before any comparison (`invalid`, "Escolha pelo menos um responsável."; above 10, "Escolha no máximo 10 responsáveis.") |
+| responsibles | `Vec<{ kind: member\|employee, id }>` | 1 to 10 current members or current employees (an employee is checked through `EmployeeDirectory.current`, never trusted from the request; `invalid` on `responsibles`, "Escolha um membro ou um funcionário atual da companhia."); a member linked to the current record of an employee is stored as that employee. `responsible_ids` (user ids) is still accepted as member references; sending both is `invalid` on `responsibles`. |
+| responsible_ids | `Vec<Uuid>` | legacy form of the above: 1 to 10 members; repeated ids collapse silently, keeping the order sent; a list over 100 entries is refused before any comparison (`invalid`, "Escolha pelo menos um responsável."; above 10, "Escolha no máximo 10 responsáveis.") |
 | priority | `Priority` | `Medium` when not sent |
 | deadline | `Option<NaiveDate>` | optional; any date (a past one makes the task Atrasada at once) |
 | status | `TaskStatus` | `ToDo` on `register`; changes only through `change_status` |
@@ -88,7 +89,7 @@ The first three are always as of now, whatever the month. A task with several re
 
 ## Minhas tarefas
 
-`GET /tasks/mine`: the caller's open tasks (he is among the responsibles), by `deadline` ascending with no deadline last (so Atrasada, then Vence hoje, then Em dia), then Alta before Média before Baixa, then `number`.
+`GET /tasks/mine`: the caller's open tasks (he is among the responsibles: as a member, or as the employee whose current record is linked to his account), by `deadline` ascending with no deadline last (so Atrasada, then Vence hoje, then Em dia), then Alta before Média before Baixa, then `number`.
 
 ## The responsible's own tasks
 
@@ -111,7 +112,7 @@ The first three are always as of now, whatever the month. A task with several re
 
 ## Routes
 
-`POST /tasks` (201), `GET /tasks`, `GET /tasks/mine`, `GET /tasks/summary`, `GET /tasks/{id}`, `PATCH /tasks/{id}`, `POST /tasks/{id}/status`. A task answers `{ id, number, title, description, notes, area: { id, name }, sector: { id, name } | null, requester: { user_id, name, member }, responsibles: [{ user_id, name, member }], priority, deadline, status, concluded_on, cancel_reason, situation, days_late, origin: { kind, observation_id }, created_at }`. The observations recorded on it come from `GET /observations?task_id=`.
+`POST /tasks` (201), `GET /tasks`, `GET /tasks/mine`, `GET /tasks/summary`, `GET /tasks/{id}`, `PATCH /tasks/{id}`, `POST /tasks/{id}/status`. A task answers `{ id, number, title, description, notes, area: { id, name }, sector: { id, name } | null, requester: { user_id, name, member }, responsibles: [{ kind, id, user_id (null for an employee), name, member, access, status: active|terminated|removed }], caller_is_responsible, priority, deadline, status, concluded_on, cancel_reason, situation, days_late, origin: { kind, observation_id }, created_at }`. The observations recorded on it come from `GET /observations?task_id=`.
 
 ## Errors
 
@@ -128,3 +129,12 @@ A task changed at the same time (its `version`) answers the kernel's 409 `confli
 | `tasks.tasks` | tasks; unique `(company_id, number)`; index `(company_id, status)` and on `deadline`; `origin` and `origin_id` with a `CHECK`, and a unique `origin_id` among `observation` ones; `CHECK`s tying `concluded_on` and `cancel_reason` to the status |
 | `tasks.task_responsibles` | primary key `(task_id, user_id)`; index on `user_id` |
 | `tasks.task_sequences` | `company_id` (primary key) and its last number |
+
+## Employees as responsibles (ADR 0021, slice 1)
+
+- `GET /tasks/people` → `{ data: [{ kind, id, name, access }] }` ordered by name, `search` optional: the members (minus those linked to a current employee) and every current employee. Any member of the company reads it; an integration key gets 403. The key set is exactly `kind`, `id`, `name`, `access`.
+- `GET /tasks?responsible_kind=employee&responsible_id=<partner>`; `responsible_id` alone is a user id and also matches the employee linked to that user. An id of another company answers an empty list.
+- The caller is a responsible when the task holds him as a member, or holds the employee whose **current** record is linked to his account (status changes, get, observations, Minhas tarefas). Terminated or unlinked employees give no rights.
+- The summary has one line per person (`kind`, `id`, `user_id`, `name`, `member`, `access`, `status`, `figures`); a legacy member row for a user later linked to an employee counts once, under the employee.
+- Export `tarefas/responsaveis.csv` adds `Tipo` (`membro`/`funcionário`) and `Id do funcionário`.
+- MCP (non-`full` scope): every `kind = employee` object in a `tasks_*` body becomes `{ kind: "employee", hidden: true }`; summary lines keep their counts and go last; `GET /tasks/people` drops employees.
