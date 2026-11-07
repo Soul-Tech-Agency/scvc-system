@@ -1828,3 +1828,65 @@ When a discarded row is the one that other rows point at as `duplicate_in_batch`
 **Affected slices:** S0b (SHA-1 default), the `shared_kernel::retention` owner (counting), S5 / `app` (config and job registration), S2 (`purge_on_removal`), S6/S7 (removal dialog text), ADR 0016's documents job (shared counting; whether its own purge is also held behind the setting is for the Maestro and the user, see below).
 
 **Open for the Maestro:** "nothing deletes files in production" is read here as the **fiscal retention purge**. ADR 0016's finance documents retention job is not covered by this answer; confirm with the user whether it is held behind the same setting.
+
+## Amendment 4 (2026-11-07, proposed): import by an integration key
+
+**Status of this amendment:** proposed by the Software Architect. It waits for the user's answer to K-1 and for QA [Security]'s review. The rest of the ADR stays accepted.
+
+**Requirement.** User decision 2026-11-07 (`decisions.md`, "invoice import from the member's own computer"): the user runs Claude Code on their own PC. It reads local XML, PDF and zip files and sends them to the import endpoint in batches, authenticated with an integration key that was created on the screen with invoice permission. The MCP connector is not used for this. The key stays on the PC.
+
+**What the code does today** (checked 2026-11-07):
+
+| Path | Integration key today | Where |
+|---|---|---|
+| Authentication | accepted on every route. The key's company and permissions build `Actor::integration`, and `X-Company-Id` is ignored | `app/docs/middleware.md` item 4; `shared_kernel` `CallerKind::Integration` |
+| **Import batches (this ADR)** | **refused, 403.** `import::member()` requires `actor.user_id()`, which is `None` for a key | `build/be-invoice-import` @ f5fdbc35, `crates/fiscal/src/application/usecases/import/mod.rs` |
+| Single received note `POST /invoices` (`AttachInvoiceUseCase`) | accepted with `invoice:create`. One note per request, no batch, no per-file summary | `crates/fiscal/src/application/usecases/invoice/attach.rs` |
+| ADR 0016 documents `POST /documents` | accepted. `acting_user` → `contract_attachment::remover` maps `Integration(id)` to the uploader id | `build/be-attachments-s1` @ e66ccff7, not yet merged |
+| Upload concurrency | already counts a key as one caller: 2 per caller, 6 per company on streaming routes (Decision 3, "Limits and middleware") | `app/docs/middleware.md` item 10 |
+| Rate limit | none per key on these routes. Per-user limits cover only `POST /members` and the certificate upload; the assistant limits do not apply to keys | `app/docs/middleware.md` items 11 and 12 |
+
+So only the import batch flow blocks a key. The fix is to make the batch's **creator** a caller (a user or a key) instead of a user. No new route, endpoint or shape is needed.
+
+### K-A. A batch's creator may be an integration key
+
+- Every batch route (create, upload, `PATCH` file, `content`, discard, get, list, confirm, summary) requires: the creator **and** (owner, or `invoice:create`; a key is never owner). That is A3 with "creator" meaning the **caller**: `User(id)` or `Integration(id)`.
+- **Schema (M1, not yet deployed, so it changes in place):** `fiscal.invoice_imports` gains `created_by_kind TEXT NOT NULL CHECK IN ('user','integration')`. The ownership check compares `(created_by_kind, created_by)` with the caller. The index becomes `(company_id, created_by_kind, created_by, status)`. `confirmed_by` follows the same rule, with `confirmed_by_kind`. DBA to review with the rest of M1.
+- **Limits, unchanged in value:** 3 open batches per creator (a key counts as one creator), 10 per company (keys and members share them), 100 files per batch, the same sizes (XML 1 MB, PDF 5 MB, zip 50 MB), 2 uploads at once per caller and 6 per company. A program sends one file at a time and opens a new batch per 100 files. No new rate limit: these bounds already cap what one key can hold. If abuse shows up, a per-key upload budget is additive.
+- **Names:** wherever the batch shows its creator's name, a key shows the key's `name` through the existing `audit::ActorDirectory` adapter (`auth::find_integration_keys`). A member never sees a key's batch anyway (A3).
+- **Audit:** actor `Integration`, as today. `fiscal.invoice_import.create` records `source: "integration"`, next to `screen` and `assistant`.
+
+### K-B. What a key may confirm (K-1, user decision pending; recommended (a))
+
+Decision 2's rule says nothing beyond the note is created without a member's confirmation. Two per-row confirmations accept a risk instead of only keeping the note: `keep_unverified_signature: true` and `restore: true`.
+
+- **Recommended (a): a key cannot send them.** At confirm, an item from a key with either flag is not processed. It ends as `refused`, with `result_code` `signature_not_verified` or `removed_note_needs_member` and the row's message. The member finishes those files on the import screen, where the risk text is shown. Everything else goes through: `imported`, `already_imported`, `already_attached`, the PDF pairing and `skipped`.
+- (b) A key may send them, so the script decides for the member.
+- Under (a), the same rule applies to ADR 0016's `confirm_unverified_signature=true` on `POST /documents` from a key (422 `signature_not_verified`), so both paths agree. Owner: the attachments backend dev, as a small delta.
+
+### K-C. PDFs without the browser
+
+The server still never parses a PDF (Decision 5). A program does what the browser does: it reads the key from the PDF's text layer locally and sends `PATCH /invoice-imports/{id}/files/{fid}` with `{ "fields": { "access_key": "…" } }` (A5). The server validates the key as for the screen.
+- With the key's XML in the same batch, the PDF pairs as `received_pdf`.
+- A PDF alone needs the full `fields` (A5's full body), since "Sem XML" notes are typed. If the program cannot fill them, it sends `action: "skip"`, and the member imports that PDF on the screen.
+
+### K-D. Re-sending a batch and the per-file answer
+
+Everything needed is already in this ADR:
+- **Within a batch:** the same bytes answer `200` with the existing row. `Idempotency-Key` (recommended: the file's SHA-256) makes a retried upload safe.
+- **Across batches:** one note per access key (Driver 1). Re-running the whole folder in a new batch gives `already_imported` (or `already_attached`) for every note already kept, and creates nothing.
+- **Per-file result:** the confirm answer and `GET /invoice-imports/{id}/summary.csv` give one row per file: `imported`, `already_imported`, `already_attached`, `restored`, `refused` (code and message), `skipped`. Under K-1 (a), `refused` includes the two member-only cases.
+- **Confirm by a program:** `GET` the batch until no row is `expanding` (zips), then confirm with `analysis_sha256` and `import` for every row that is not refused. A `409 invoice_import_changed` means the program re-reads and confirms again. A second confirm answers the same summary.
+
+### K-E. Who builds it
+
+| Item | Owner | Slice |
+|---|---|---|
+| `import::member()` → `import::creator()` accepting `Integration`; `created_by_kind` / `confirmed_by_kind` in M1; K-B refusal at confirm; `source: "integration"`; tests (a key creates, uploads, confirms; another key and a member get 404 on its batch; a key without `invoice:create` gets 403; K-B flags refused) | Forja | **S2** (in progress; M1 not deployed) |
+| OpenAPI: the batch routes list the `integration_key` security scheme, as other key-callable routes do; nothing in `assistant-operations.txt` changes | backend integration | **S5** |
+| K-B on `POST /documents` (only under (a)) | attachments backend dev | ADR 0016 delta |
+| Guide and example script for the user's PC (create key with `invoice:create`, folder → batches of ≤ 100, PDF key read, confirm, summary CSV) | after release; PO/Docs, with DevOps | after S5 |
+
+**Not changed:** the routes, the shapes, the limits' values, the assistant flow (Decision 11), and the stock invariant (Decision 10). Partner and title creation keep their own routes and permissions, so a key without `partner:create` or `title:create` cannot create them.
+
+**QA [Security] to review:** K-A ownership by `(kind, id)`, K-B, and that a key's batch is invisible to members and other keys.
