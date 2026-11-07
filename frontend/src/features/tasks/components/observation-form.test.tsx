@@ -16,8 +16,8 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
 
-import { JOAO_ID, ME_ID, OBSERVATION_ID, SECTOR_ID, TASK_ID, aSector, aTask, anObservation } from "../test/factories";
-import { errorJson, serveMe, serveMemberNames, serveSectors } from "../test/helpers";
+import { JOAO_ID, ME_ID, OBSERVATION_ID, SECTOR_ID, TASK_ID, aPerson, aSector, aTask, anObservation, asObservation } from "../test/factories";
+import { errorJson, serveMe, serveMemberNames, servePeople, serveSectors, wire } from "../test/helpers";
 import { EditObservationPage, NewObservationPage, changesOf, consequenceText, savedToast } from "./observation-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -60,6 +60,7 @@ beforeEach(() => {
   resetNavigation();
   serveMe();
   serveMemberNames();
+  servePeople();
   serveSectors([aSector()]);
 });
 
@@ -70,8 +71,8 @@ afterEach(() => {
 describe("observation form texts", () => {
   it("joins the responsibles and tells the opened task in the toast", () => {
     expect(consequenceText(["João", "Pedro", "Ana"])).toBe("Ao registrar, abrimos uma tarefa para João, Pedro e Ana e ela aparece em Minhas tarefas deles.");
-    expect(savedToast(anObservation())).toBe("Observação registrada.");
-    expect(savedToast(anObservation({ opened_task: { id: TASK_ID, number: 13, title: "x", status: "to_do", situation: null, deadline: null, responsibles: [] } }))).toBe(
+    expect(savedToast(asObservation(anObservation()))).toBe("Observação registrada.");
+    expect(savedToast(asObservation(anObservation({ opened_task: { id: TASK_ID, number: 13, title: "x", status: "to_do", situation: null, deadline: null, responsibles: [] } })))).toBe(
       "Observação registrada. Tarefa nº 13 aberta.",
     );
   });
@@ -85,10 +86,10 @@ describe("observation form texts", () => {
       text: " Goteira grande ",
       date: observation.date,
       openTask: false,
-      action: { title: "", responsible_ids: [], deadline: "", priority: "" as const },
+      action: { title: "", responsibles: [], deadline: "", priority: "" as const },
     };
-    expect(changesOf(values, observation)).toEqual({ text: "Goteira grande" });
-    expect(changesOf({ ...values, text: observation.text, point: "" }, observation)).toEqual({ point: null });
+    expect(changesOf(values, asObservation(observation))).toEqual({ text: "Goteira grande" });
+    expect(changesOf({ ...values, text: observation.text, point: "" }, asObservation(observation))).toEqual({ point: null });
   });
 });
 
@@ -160,7 +161,7 @@ describe("NewObservationPage", () => {
       sector_id: SECTOR_ID,
       situation: "severe",
       text: "Escada do silo 2 solta",
-      action: { title: "Fixar a escada", responsible_ids: [JOAO_ID], deadline: null, priority: "high" },
+      action: { title: "Fixar a escada", responsibles: [{ kind: "member", id: JOAO_ID }], deadline: null, priority: "high" },
     });
   });
 
@@ -184,7 +185,7 @@ describe("NewObservationPage", () => {
 
   it("puts a 422 of the API under its field", async () => {
     const user = userEvent.setup();
-    serveRegister(() => new Response(JSON.stringify(errorJson("invalid", "Escolha um membro da companhia.", "action.responsible_ids")), { status: 422, headers: { "Content-Type": "application/json" } }));
+    serveRegister(() => new Response(JSON.stringify(errorJson("invalid", "Escolha um membro ou um funcionário atual da companhia.", "action.responsibles")), { status: 422, headers: { "Content-Type": "application/json" } }));
     renderPage(<NewObservationPage />, { searchParams: `?setor=${SECTOR_ID}` });
     await screen.findByText("Moega · Silos e Armazenagem");
     await user.click(screen.getByRole("radio", { name: "Grave" }));
@@ -192,7 +193,7 @@ describe("NewObservationPage", () => {
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     await user.type(await screen.findByLabelText("O que precisa ser feito"), "Fixar");
     await user.click(screen.getByRole("button", { name: "Registrar observação" }));
-    expect(await screen.findByText("Escolha um membro da companhia.")).toBeInTheDocument();
+    expect(await screen.findByText("Escolha um membro ou um funcionário atual da companhia.")).toBeInTheDocument();
     expect(router.push).not.toHaveBeenCalled();
   });
 
@@ -239,7 +240,7 @@ describe("NewObservationPage", () => {
         savedAt: new Date().toISOString(),
         step: "observacao",
         furthest: "observacao",
-        values: { sector_id: SECTOR_ID, point: "portão", situation: "ok", text: "Portão fechado", date: todayInBrasilia(), openTask: false, action: { title: "", responsible_ids: [], deadline: "", priority: "" } },
+        values: { sector_id: SECTOR_ID, point: "portão", situation: "ok", text: "Portão fechado", date: todayInBrasilia(), openTask: false, action: { title: "", responsibles: [], deadline: "", priority: "" } },
         omitted: [],
       }),
     );
@@ -262,7 +263,7 @@ describe("NewObservationPage", () => {
     let fail = true;
     server.use(
       http.get("/tasks/{id}", ({ response }) =>
-        fail ? (response(500).json(errorJson("internal", "Erro no servidor.")) as never) : response(200).json({ data: aTask() }),
+        fail ? (response(500).json(wire(errorJson("internal", "Erro no servidor."))) as never) : response(200).json(wire({ data: aTask() })),
       ),
     );
     renderPage(<NewObservationPage />, { searchParams: `?tarefa=${TASK_ID}` });
@@ -275,8 +276,8 @@ describe("NewObservationPage", () => {
   it("records on a task for its responsible without permissions", async () => {
     const user = userEvent.setup();
     const bodies = serveRegister();
-    const task = aTask({ responsibles: [{ user_id: ME_ID, name: "Ana Souza", member: true }], sector: null });
-    server.use(http.get("/tasks/{id}", ({ response }) => response(200).json({ data: task })));
+    const task = aTask({ responsibles: [aPerson({ user_id: ME_ID, name: "Ana Souza" })], caller_is_responsible: true, sector: null });
+    server.use(http.get("/tasks/{id}", ({ params, response }) => (params.id === "people" ? (undefined as never) : response(200).json(wire({ data: task })))));
     renderPage(<NewObservationPage />, { searchParams: `?tarefa=${TASK_ID}`, membership: restrictedTo() });
     expect(await screen.findByText("Na tarefa nº 12: Trocar lâmpada da moega")).toBeInTheDocument();
     await user.click(await screen.findByRole("radio", { name: "Feito" }));

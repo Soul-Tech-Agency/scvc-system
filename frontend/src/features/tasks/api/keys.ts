@@ -2,7 +2,8 @@ import type { operations } from "@/lib/api/schema";
 
 export type AreaListParams = NonNullable<operations["tasks_area_list"]["parameters"]["query"]>;
 export type SectorListParams = NonNullable<operations["tasks_sector_list"]["parameters"]["query"]>;
-export type TaskListParams = NonNullable<operations["tasks_task_list"]["parameters"]["query"]>;
+type SchemaTaskListParams = NonNullable<operations["tasks_task_list"]["parameters"]["query"]>;
+export type TaskListParams = SchemaTaskListParams & { responsible_kind?: "employee" };
 export type MyTaskListParams = NonNullable<operations["tasks_task_list_mine"]["parameters"]["query"]>;
 export type TaskSummaryParams = NonNullable<operations["tasks_task_summary"]["parameters"]["query"]>;
 export type ObservationListParams = NonNullable<operations["tasks_observation_list"]["parameters"]["query"]>;

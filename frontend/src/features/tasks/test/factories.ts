@@ -1,12 +1,14 @@
+import type { Responsible } from "../api/people";
+import type { Observation } from "../api/observations";
+import type { Task, TaskSummary } from "../api/tasks";
 import type { components } from "@/lib/api/schema";
 
 type AreaData = components["schemas"]["AreaData"];
 type SectorData = components["schemas"]["SectorData"];
-type TaskData = components["schemas"]["TaskData"];
 type PersonData = components["schemas"]["PersonData"];
 type ObservationData = components["schemas"]["ObservationData"];
 type FiguresData = components["schemas"]["FiguresData"];
-type TaskSummaryData = components["schemas"]["TaskSummaryData"];
+type TaskSummaryData = TaskSummary;
 
 export const ME_ID = "01960000-0000-7000-8000-000000000001";
 export const JOAO_ID = "01960000-0000-7000-8000-000000000002";
@@ -16,9 +18,29 @@ export const SECTOR_ID = "01960000-0000-7000-8000-00000000b001";
 export const TASK_ID = "01960000-0000-7000-8000-00000000c001";
 export const OBSERVATION_ID = "01960000-0000-7000-8000-00000000d001";
 
-export function aPerson(overrides: Partial<PersonData> = {}): PersonData {
-  return { user_id: JOAO_ID, name: "João Silva", member: true, ...overrides };
+export function aPerson(overrides: Partial<Responsible> = {}): Responsible & PersonData {
+  const userId = overrides.user_id ?? JOAO_ID;
+  return {
+    kind: "member",
+    id: userId ?? JOAO_ID,
+    user_id: userId ?? JOAO_ID,
+    name: "João Silva",
+    member: true,
+    access: true,
+    status: "active",
+    ...overrides,
+  } as Responsible & PersonData;
 }
+
+export function aResponsible(overrides: Partial<Responsible> = {}): Responsible {
+  return { kind: "member", id: JOAO_ID, user_id: JOAO_ID, name: "João Silva", member: true, access: true, status: "active", ...overrides };
+}
+
+export const LUIZ_ID = "01960000-0000-7000-8000-0000000000f1";
+export const PEDRO_EMPLOYEE_ID = "01960000-0000-7000-8000-0000000000f2";
+export const EMPLOYEE_JOAO = aResponsible();
+export const EMPLOYEE_PEDRO = aResponsible({ kind: "member", id: PEDRO_ID, user_id: PEDRO_ID, name: "Pedro Lima" });
+export const EMPLOYEE_LUIZ = aResponsible({ kind: "employee", id: LUIZ_ID, user_id: null, name: "Luiz Rocha", member: false, access: false });
 
 export const ANA = aPerson({ user_id: ME_ID, name: "Ana Souza" });
 export const JOAO = aPerson();
@@ -48,7 +70,7 @@ export function aSector(overrides: Partial<SectorData> = {}): SectorData {
   };
 }
 
-export function aTask(overrides: Partial<TaskData> = {}): TaskData {
+export function aTask(overrides: Partial<Task> = {}): Task {
   return {
     id: TASK_ID,
     number: 12,
@@ -58,7 +80,8 @@ export function aTask(overrides: Partial<TaskData> = {}): TaskData {
     area: { id: AREA_ID, name: "Silos e Armazenagem" },
     sector: null,
     requester: ANA,
-    responsibles: [JOAO, PEDRO],
+    responsibles: [EMPLOYEE_JOAO, EMPLOYEE_PEDRO],
+    caller_is_responsible: false,
     priority: "high",
     deadline: "2026-10-20",
     status: "to_do",
@@ -105,8 +128,13 @@ export function aSummary(overrides: Partial<TaskSummaryData> = {}): TaskSummaryD
   return {
     month: "2026-10",
     total: someFigures(),
-    responsibles: [{ ...JOAO, figures: someFigures({ open: 3 }) }],
+    responsibles: [{ ...EMPLOYEE_JOAO, figures: someFigures({ open: 3 }) }],
     areas: [{ id: AREA_ID, name: "Silos e Armazenagem", figures: someFigures() }],
     ...overrides,
   };
+}
+
+/** The same record as the client sees it (employees among the responsibles of the opened task). */
+export function asObservation(value: ObservationData): Observation {
+  return value as unknown as Observation;
 }

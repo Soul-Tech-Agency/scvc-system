@@ -13,7 +13,6 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
-import { MemberCombobox, type MemberChoice } from "@/components/shared/member-combobox";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
@@ -27,7 +26,6 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
-import { useMe } from "@/lib/account/queries";
 import { isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
@@ -68,6 +66,9 @@ import {
 import { RadioField } from "@/components/shared/radio-field";
 import { SectorCombobox, sectorLine } from "./sector-combobox";
 import { TaskSituationBadge, TaskStatusBadge } from "./task-badges";
+import { memberResponsible, refOf, type Responsible } from "../api/people";
+import { personLabel, responsiblesText } from "../lib/person-label";
+import { ResponsibleCombobox } from "./responsible-combobox";
 import { TextLink } from "@/components/shared/text-link";
 
 export const INSPECTION_RETURN_PATH = "/tarefas/vistoria";
@@ -120,10 +121,10 @@ export function consequenceText(names: readonly string[]): string {
   return `Ao registrar, abrimos uma tarefa para ${list} e ela aparece em Minhas tarefas deles.`;
 }
 
-function memberCaretakers(sector: Sector): MemberChoice[] {
+function memberCaretakers(sector: Sector): Responsible[] {
   return sector.caretakers
     .filter((person) => person.member)
-    .map((person) => ({ user_id: person.user_id, name: person.name ?? personName(person) }));
+    .map((person) => memberResponsible(person.user_id, person.name ?? personName(person)));
 }
 
 function SituationField({ form, onChange }: { form: Form; onChange: (value: ObservationSituation) => void }) {
@@ -342,8 +343,8 @@ function ActionFields({
 }: {
   form: Form;
   today: string;
-  chosen: MemberChoice[];
-  onResponsibles: (members: MemberChoice[]) => void;
+  chosen: Responsible[];
+  onResponsibles: (people: Responsible[]) => void;
   onPriority: () => void;
   priorityTouched: boolean;
   caretakersMarked: boolean;
@@ -402,22 +403,22 @@ function ActionFields({
           />
           <FormField
             control={form.control}
-            name="action.responsible_ids"
+            name="action.responsibles"
             label="Responsáveis"
             description={caretakersMarked ? CARETAKERS_HELP : undefined}
             render={({ field, controlProps }) => (
-              <MemberCombobox
+              <ResponsibleCombobox
                 {...controlProps}
                 ref={field.ref}
-                multiple
+                label="Responsáveis"
                 max={MAX_RESPONSIBLES}
                 maxMessage="Escolha no máximo 10 responsáveis."
                 value={field.value}
                 selected={chosen}
                 onBlur={field.onBlur}
-                onChange={(value, members) => {
-                  field.onChange(value);
-                  onResponsibles(members);
+                onChange={(refs, people) => {
+                  field.onChange(refs);
+                  onResponsibles(people);
                 }}
               />
             )}
@@ -451,7 +452,7 @@ function ActionFields({
             onValueChange={onPriority}
           />
           {chosen.length > 0 ? (
-            <p className="text-sm text-muted-foreground">{consequenceText(chosen.map((member) => member.name))}</p>
+            <p className="text-sm text-muted-foreground">{consequenceText(chosen.map((person) => personLabel(person)))}</p>
           ) : null}
         </>
       ) : null}
@@ -475,8 +476,8 @@ function TopAlertView({ alert, onRefresh }: { alert: TopAlert; onRefresh: () => 
   );
 }
 
-function useFindingBehavior(form: Form, initialChosen: MemberChoice[], initialPriorityTouched: boolean) {
-  const [chosen, setChosen] = useState<MemberChoice[]>(initialChosen);
+function useFindingBehavior(form: Form, initialChosen: Responsible[], initialPriorityTouched: boolean) {
+  const [chosen, setChosen] = useState<Responsible[]>(initialChosen);
   const [responsiblesTouched, setResponsiblesTouched] = useState(initialChosen.length > 0);
   const [caretakersMarked, setCaretakersMarked] = useState(false);
   const [priorityTouched, setPriorityTouched] = useState(initialPriorityTouched);
@@ -487,8 +488,8 @@ function useFindingBehavior(form: Form, initialChosen: MemberChoice[], initialPr
     setChosen(caretakers);
     setCaretakersMarked(caretakers.length > 0);
     form.setValue(
-      "action.responsible_ids",
-      caretakers.map((member) => member.user_id),
+      "action.responsibles",
+      caretakers.map(refOf),
       { shouldValidate: form.formState.isSubmitted },
     );
   };
@@ -504,8 +505,8 @@ function useFindingBehavior(form: Form, initialChosen: MemberChoice[], initialPr
     priorityTouched,
     applySector,
     applySituation,
-    onResponsibles: (members: MemberChoice[]) => {
-      setChosen(members);
+    onResponsibles: (people: Responsible[]) => {
+      setChosen(people);
       setResponsiblesTouched(true);
       setCaretakersMarked(false);
     },
@@ -514,7 +515,7 @@ function useFindingBehavior(form: Form, initialChosen: MemberChoice[], initialPr
 }
 
 function emptyAction(): ObservationFormInput["action"] {
-  return { title: "", responsible_ids: [], deadline: "", priority: "" };
+  return { title: "", responsibles: [], deadline: "", priority: "" };
 }
 
 const urlParsers = {
@@ -526,7 +527,6 @@ const urlParsers = {
 export function NewObservationPage() {
   const [url] = useQueryStates(urlParsers);
   const canCreate = useCan("observation:create");
-  const meId = useMe().data?.id;
   const task = useQuery({ ...taskQueryOptions(url.tarefa ?? ""), enabled: url.tarefa !== null });
 
   if (!url.tarefa) return canCreate ? <NewObservationForm task={null} sectorPreset={url.setor} situationPreset={url.situacao} /> : <ForbiddenState />;
@@ -548,7 +548,7 @@ export function NewObservationPage() {
       </div>
     );
   }
-  const responsible = task.data.responsibles.some((person) => person.user_id === meId);
+  const responsible = task.data.caller_is_responsible;
   if (!canCreate && !responsible) return <ForbiddenState />;
   return <NewObservationForm task={task.data} sectorPreset={url.setor} situationPreset={url.situacao} />;
 }
@@ -639,7 +639,7 @@ function NewObservationForm({
       caretakersMarked={finding.caretakersMarked}
     />
   );
-  const actionFields = ["openTask", "action.title", "action.responsible_ids", "action.deadline", "action.priority"] as const;
+  const actionFields = ["openTask", "action.title", "action.responsibles", "action.deadline", "action.priority"] as const;
   const steps: StepDefinition<ObservationFormInput>[] = [
     {
       id: "observacao",
@@ -781,7 +781,7 @@ function OpenedTaskView({ observation }: { observation: Observation }) {
             </span>
           }
         />
-        <LabeledValue label="Responsáveis" value={task.responsibles.map(personName).join(", ")} />
+        <LabeledValue label="Responsáveis" value={responsiblesText(task.responsibles)} />
         <LabeledValue label="Prazo" value={task.deadline ? formatCalendarDate(task.deadline) : null} />
       </LabeledValueList>
       <p className="text-sm text-muted-foreground">{OPENED_TASK_NOTE}</p>
@@ -857,7 +857,7 @@ function EditObservationForm({ observation }: { observation: Observation }) {
     {
       id: "tarefa",
       title: "Tarefa para resolver",
-      fields: ["openTask", "action.title", "action.responsible_ids", "action.deadline", "action.priority"],
+      fields: ["openTask", "action.title", "action.responsibles", "action.deadline", "action.priority"],
       appliesWhen: (values) => observation.opened_task === null && isFinding(values.situation),
       render: () => (
         <ActionFields

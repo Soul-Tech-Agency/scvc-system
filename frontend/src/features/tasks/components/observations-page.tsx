@@ -171,7 +171,7 @@ function ObservationsList() {
   if (isApiError(observations.error) && observations.error.status === 403) return <ForbiddenState />;
 
   const canSeeTask = (observation: Observation) =>
-    canReadTasks || (observation.opened_task?.responsibles.some((person) => person.user_id === meId) ?? false);
+    canReadTasks || ((observation.opened_task?.caller_is_responsible ?? observation.opened_task?.responsibles.some((person) => person.user_id === meId)) ?? false);
   const periodChanged = period.value.preset !== (filters.tarefa ? "todos" : DEFAULT_PERIOD);
   const isFiltered = activeKeys.length > 0 || periodChanged;
   const sheetActive = activeKeys.filter((key) => (SHEET_KEYS as readonly string[]).includes(String(key))).length;

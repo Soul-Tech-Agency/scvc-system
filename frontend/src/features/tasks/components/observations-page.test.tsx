@@ -13,7 +13,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { TASK_ID, aSector, anArea, anObservation } from "../test/factories";
+import { TASK_ID, aSector, anArea, anObservation, asObservation } from "../test/factories";
 import { errorJson, lastQuery, pageMeta, serveAreas, serveMe, serveMemberNames, serveSectors, type Served } from "../test/helpers";
 import { ObservationsPage, observationLinkLabel, situationParam } from "./observations-page";
 
@@ -61,7 +61,7 @@ describe("observations list helpers", () => {
   it("sends the three findings for Com problema", () => {
     expect(situationParam("problem")).toEqual(["minor", "moderate", "severe"]);
     expect(situationParam("ok")).toEqual(["ok"]);
-    expect(observationLinkLabel(finding)).toBe("Observação de 17/10/2026, Média, Moega");
+    expect(observationLinkLabel(asObservation(finding))).toBe("Observação de 17/10/2026, Média, Moega");
   });
 });
 

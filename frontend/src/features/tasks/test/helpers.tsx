@@ -5,7 +5,8 @@ import { aUser } from "@/test/factories";
 import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
-import { ANA, JOAO, ME_ID, PEDRO } from "./factories";
+import type { PickerPerson } from "../api/people";
+import { ANA, JOAO, JOAO_ID, LUIZ_ID, ME_ID, PEDRO, PEDRO_ID } from "./factories";
 
 type AreaData = components["schemas"]["AreaData"];
 type SectorData = components["schemas"]["SectorData"];
@@ -77,3 +78,26 @@ export function serveMemberNames(people = [ANA, JOAO, PEDRO]) {
     }),
   );
 }
+
+export const PICKER_PEOPLE: PickerPerson[] = [
+  { kind: "member", id: ME_ID, name: "Ana Souza", access: true },
+  { kind: "member", id: JOAO_ID, name: "João Silva", access: true },
+  { kind: "employee", id: LUIZ_ID, name: "Luiz Rocha", access: false },
+  { kind: "member", id: PEDRO_ID, name: "Pedro Lima", access: true },
+];
+
+export function servePeople(people: PickerPerson[] = PICKER_PEOPLE): Served {
+  const served: Served = { queries: [] };
+  server.use(
+    mswHttp.get(`${API_URL}/tasks/people`, ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      served.queries.push(query);
+      const search = (query.get("search") ?? "").toLowerCase();
+      return HttpResponse.json({ data: people.filter((person) => person.name.toLowerCase().includes(search)) });
+    }),
+  );
+  return served;
+}
+
+/** Serves a body in the shape ADR 0021 defines while the generated types still describe the old one. */
+export const wire = (value: unknown): never => value as never;

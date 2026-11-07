@@ -9,7 +9,7 @@ import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import { ANA, JOAO, PEDRO, TASK_ID, aTask, anObservation } from "../test/factories";
-import { errorJson, serveMe } from "../test/helpers";
+import { errorJson, serveMe, wire } from "../test/helpers";
 import { renderPage, serveTask, serveTaskObservations } from "../test/render-page";
 import { TaskPage } from "./task-page";
 
@@ -32,7 +32,7 @@ describe("TaskPage", () => {
 
   it("lets a responsible with no permission read and move his task, and nothing else (AC-7)", async () => {
     serveMe(JOAO.user_id);
-    serveTask(aTask({ situation: "overdue", days_late: 2, deadline: "2026-10-15", responsibles: [JOAO, { ...PEDRO, member: false }] }));
+    serveTask(aTask({ situation: "overdue", days_late: 2, deadline: "2026-10-15", caller_is_responsible: true, responsibles: [JOAO, { ...PEDRO, member: false, status: "removed" as const }] }));
     const queries = serveTaskObservations([]);
     const { container } = renderPage(<TaskPage id={TASK_ID} />, restrictedTo());
 
@@ -77,7 +77,7 @@ describe("TaskPage", () => {
       http.post("/tasks/{id}/status", async ({ request, response }) => {
         const body = await request.json();
         task = aTask({ status: "canceled", situation: null, cancel_reason: body.reason ?? null });
-        return response(200).json({ data: task });
+        return response(200).json(wire({ data: task }));
       }),
     );
     renderPage(<TaskPage id={TASK_ID} />, restrictedTo("task:read", "task:update"));

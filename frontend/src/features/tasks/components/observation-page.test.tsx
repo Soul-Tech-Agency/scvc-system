@@ -10,7 +10,7 @@ import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
 import { JOAO, OBSERVATION_ID, TASK_ID, aTask, anObservation } from "../test/factories";
-import { NOT_FOUND, errorJson, serveMe } from "../test/helpers";
+import { NOT_FOUND, errorJson, serveMe, wire } from "../test/helpers";
 import { ObservationPage, placeText } from "./observation-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -80,7 +80,7 @@ describe("ObservationPage", () => {
 
   it("uses the task as the breadcrumb's parent for who cannot read the observations list", async () => {
     serveObservation(anObservation({ record_of: { kind: "task", id: TASK_ID } }));
-    server.use(http.get("/tasks/{id}", ({ response }) => response(200).json({ data: aTask() })));
+    server.use(http.get("/tasks/{id}", ({ response }) => response(200).json(wire({ data: aTask() }))));
     renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo() });
     const trail = await screen.findByRole("navigation", { name: /trilha|breadcrumb|navegação/i });
     expect(await within(trail).findByRole("link", { name: "Tarefa nº 12" })).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
@@ -104,7 +104,7 @@ describe("ObservationPage", () => {
 
   it("names the task it was recorded on", async () => {
     serveObservation(anObservation({ record_of: { kind: "task", id: TASK_ID } }));
-    server.use(http.get("/tasks/{id}", ({ response }) => response(200).json({ data: aTask() })));
+    server.use(http.get("/tasks/{id}", ({ response }) => response(200).json(wire({ data: aTask() }))));
     renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
     expect(await screen.findByRole("link", { name: "Tarefa nº 12" })).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
   });

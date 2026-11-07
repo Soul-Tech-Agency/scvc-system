@@ -5,7 +5,6 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
-import type { components } from "@/lib/api/schema";
 import { seriousAxeViolations } from "@/test/axe";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
@@ -13,8 +12,9 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
+import type { Task } from "../api/tasks";
 import { AREA_ID, JOAO, JOAO_ID, SECTOR_ID, aPerson, aSector, aSummary, aTask, anArea, someFigures } from "../test/factories";
-import { errorJson, lastQuery, pageMeta, serveAreas, serveMe, serveMemberNames, serveSectors, type Served } from "../test/helpers";
+import { errorJson, lastQuery, pageMeta, serveAreas, serveMe, serveMemberNames, servePeople, serveSectors, type Served, wire } from "../test/helpers";
 import { TasksPage } from "./tasks-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -22,23 +22,22 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
-type TaskData = components["schemas"]["TaskData"];
 
-function serveTasks(pick: (query: URLSearchParams) => TaskData[], total?: number): Served {
+function serveTasks(pick: (query: URLSearchParams) => Task[], total?: number): Served {
   const served: Served = { queries: [] };
   server.use(
     http.get("/tasks", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
       served.queries.push(query);
       const rows = pick(query);
-      return response(200).json({ data: rows, meta: pageMeta(query, total ?? rows.length) });
+      return response(200).json(wire({ data: rows, meta: pageMeta(query, total ?? rows.length) }));
     }),
   );
   return served;
 }
 
 function serveSummary(summary = aSummary()) {
-  server.use(http.get("/tasks/summary", ({ response }) => response(200).json({ data: summary })));
+  server.use(http.get("/tasks/summary", ({ response }) => response(200).json(wire({ data: summary }))));
 }
 
 function renderPage(
@@ -62,7 +61,7 @@ const today = aTask({
   id: "t2",
   number: 11,
   title: "Limpar o pátio",
-  responsibles: [JOAO, aPerson({ user_id: "u9", name: "Maria", member: false }), aPerson({ user_id: "u8", name: "Rui" })],
+  responsibles: [JOAO, aPerson({ user_id: "u9", name: "Maria", member: false, status: "removed" }), aPerson({ user_id: "u8", name: "Rui" })],
   priority: "medium",
   deadline: null,
   situation: null,
@@ -78,6 +77,7 @@ describe("TasksPage", () => {
     serveAreas([anArea()]);
     serveSectors([]);
     serveMemberNames();
+    servePeople();
     serveSummary();
   });
 
@@ -231,7 +231,7 @@ describe("TasksPage", () => {
 
   it("gives the responsible start and conclude, and the manager the rest", async () => {
     serveMe(JOAO_ID);
-    serveTasks(() => [late]);
+    serveTasks(() => [{ ...late, caller_is_responsible: true }]);
     const { unmount } = renderPage(<TasksPage />, { membership: restrictedTo("task:read") });
     await userEvent.click(await screen.findByRole("button", { name: "Ações da tarefa nº 12" }));
     const menu = await screen.findByRole("menu");
@@ -264,7 +264,7 @@ describe("TasksPage", () => {
     server.use(
       http.post("/tasks/{id}/status", async ({ request, response }) => {
         body = await request.json();
-        return response(200).json({ data: { ...late, status: "in_progress" } });
+        return response(200).json(wire({ data: { ...late, status: "in_progress" } }));
       }),
     );
     renderPage(<TasksPage />);

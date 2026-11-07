@@ -1,50 +1,58 @@
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
-import type { components } from "@/lib/api/schema";
+import type { components, operations } from "@/lib/api/schema";
 
 import { taskKeys, tasksKeys, type MyTaskListParams, type TaskListParams, type TaskSummaryParams } from "./keys";
+import { typed, type PersonRef, type Responsible } from "./people";
 
-export type Task = components["schemas"]["TaskData"];
-export type TaskPage = components["schemas"]["TaskListBody"];
+type TaskData = components["schemas"]["TaskData"];
+type SchemaSummary = components["schemas"]["TaskSummaryData"];
+type SchemaRegisterBody = components["schemas"]["RegisterTaskBody"];
+type SchemaListParams = NonNullable<operations["tasks_task_list"]["parameters"]["query"]>;
+type SchemaUpdateBody = components["schemas"]["UpdateTaskBody"];
+
+export type Task = Omit<TaskData, "responsibles"> & { responsibles: Responsible[]; caller_is_responsible: boolean };
+export type TaskPage = Omit<components["schemas"]["TaskListBody"], "data"> & { data: Task[] };
 export type TaskStatus = components["schemas"]["TaskStatusData"];
 export type TaskSituation = components["schemas"]["TaskSituationData"];
 export type Priority = components["schemas"]["PriorityData"];
 export type Person = components["schemas"]["PersonData"];
-export type TaskSummary = components["schemas"]["TaskSummaryData"];
+export type SummaryRow = Omit<SchemaSummary["responsibles"][number], "user_id"> & Responsible;
+export type TaskSummary = Omit<SchemaSummary, "responsibles"> & { responsibles: SummaryRow[] };
 export type Figures = components["schemas"]["FiguresData"];
-export type RegisterTaskBody = components["schemas"]["RegisterTaskBody"];
-export type UpdateTaskBody = components["schemas"]["UpdateTaskBody"];
+export type RegisterTaskBody = Omit<SchemaRegisterBody, "responsible_ids"> & { responsibles: PersonRef[] };
+export type UpdateTaskBody = Omit<SchemaUpdateBody, "responsible_ids"> & { responsibles?: PersonRef[] };
 export type ChangeTaskStatusBody = components["schemas"]["ChangeTaskStatusBody"];
 
 export const MY_TASKS_PAGE_SIZE = 100;
 
 export async function fetchTasks(params: TaskListParams, signal?: AbortSignal): Promise<TaskPage> {
-  return dataOf(await api.GET("/tasks", { params: { query: params }, signal }));
+  return typed<TaskPage>(dataOf(await api.GET("/tasks", { params: { query: typed<SchemaListParams>(params) }, signal })));
 }
 
 export async function fetchMyTasks(params: MyTaskListParams, signal?: AbortSignal): Promise<TaskPage> {
-  return dataOf(await api.GET("/tasks/mine", { params: { query: params }, signal }));
+  return typed<TaskPage>(dataOf(await api.GET("/tasks/mine", { params: { query: params }, signal })));
 }
 
 export async function fetchTaskSummary(params: TaskSummaryParams, signal?: AbortSignal): Promise<TaskSummary> {
-  return dataOf(await api.GET("/tasks/summary", { params: { query: params }, signal })).data;
+  return typed<TaskSummary>(dataOf(await api.GET("/tasks/summary", { params: { query: params }, signal })).data);
 }
 
 export async function fetchTask(id: string, signal?: AbortSignal): Promise<Task> {
-  return dataOf(await api.GET("/tasks/{id}", { params: { path: { id } }, signal })).data;
+  return typed<Task>(dataOf(await api.GET("/tasks/{id}", { params: { path: { id } }, signal })).data);
 }
 
 export async function registerTask(body: RegisterTaskBody): Promise<Task> {
-  return dataOf(await api.POST("/tasks", { body })).data;
+  return typed<Task>(dataOf(await api.POST("/tasks", { body: typed<SchemaRegisterBody>(body) })).data);
 }
 
 export async function updateTask(id: string, body: UpdateTaskBody): Promise<Task> {
-  return dataOf(await api.PATCH("/tasks/{id}", { params: { path: { id } }, body })).data;
+  return typed<Task>(dataOf(await api.PATCH("/tasks/{id}", { params: { path: { id } }, body: typed<SchemaUpdateBody>(body) })).data);
 }
 
 export async function changeTaskStatus(id: string, body: ChangeTaskStatusBody): Promise<Task> {
-  return dataOf(await api.POST("/tasks/{id}/status", { params: { path: { id } }, body })).data;
+  return typed<Task>(dataOf(await api.POST("/tasks/{id}/status", { params: { path: { id } }, body })).data);
 }
 
 export function taskListQueryOptions(params: TaskListParams) {

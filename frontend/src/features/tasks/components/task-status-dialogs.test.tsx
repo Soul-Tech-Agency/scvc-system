@@ -12,7 +12,7 @@ import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
 
 import type { ChangeTaskStatusBody, Task } from "../api/tasks";
-import { aTask, JOAO, ME_ID, PEDRO } from "../test/factories";
+import { aTask, PEDRO } from "../test/factories";
 import { errorJson, serveMe } from "../test/helpers";
 import { TaskStatusDialogs, statusActionsFor, statusAnnouncement, type StatusAction } from "./task-status-dialogs";
 
@@ -61,14 +61,14 @@ function Harness({
 }
 
 describe("statusActionsFor", () => {
-  const responsible = { canUpdate: false, meId: JOAO.user_id };
-  const stranger = { canUpdate: false, meId: ME_ID };
-  const manager = { canUpdate: true, meId: ME_ID };
+  const responsible = { canUpdate: false };
+  const stranger = { canUpdate: false };
+  const manager = { canUpdate: true };
 
   it("lets a responsible start, conclude and go back, never cancel or reopen", () => {
-    expect(statusActionsFor(aTask({ status: "to_do" }), responsible)).toEqual(["start", "conclude"]);
-    expect(statusActionsFor(aTask({ status: "in_progress" }), responsible)).toEqual(["conclude", "back_to_do"]);
-    expect(statusActionsFor(aTask({ status: "done" }), responsible)).toEqual([]);
+    expect(statusActionsFor(aTask({ status: "to_do", caller_is_responsible: true }), responsible)).toEqual(["start", "conclude"]);
+    expect(statusActionsFor(aTask({ status: "in_progress", caller_is_responsible: true }), responsible)).toEqual(["conclude", "back_to_do"]);
+    expect(statusActionsFor(aTask({ status: "done", caller_is_responsible: true }), responsible)).toEqual([]);
   });
 
   it("gives nothing to someone who is neither responsible nor allowed", () => {
@@ -268,7 +268,7 @@ describe("TaskStatusDialogs", () => {
   it("closes and warns when the API answers 403", async () => {
     const user = userEvent.setup();
     serveStatus(() => ({ status: 403, body: errorJson("forbidden", "Você não tem permissão para esta ação.") }));
-    renderInCompany(<Harness task={aTask({ status: "in_progress", responsibles: [PEDRO] })} action="back_to_do" />);
+    renderInCompany(<Harness task={aTask({ status: "in_progress", responsibles: [PEDRO], caller_is_responsible: true })} action="back_to_do" />);
     await user.click(await screen.findByRole("button", { name: "Voltar para A fazer" }));
     await waitFor(() => expect(notify.error).toHaveBeenCalledWith("Você não tem permissão para esta ação."));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
