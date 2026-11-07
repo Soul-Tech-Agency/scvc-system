@@ -116,6 +116,7 @@ pub struct Config {
     pub certificate_key: [u8; 32],
     pub file_storage: FileStorageSettings,
     pub scale_app_download_base_url: Option<String>,
+    pub fiscal_retention_purge_enabled: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -163,6 +164,7 @@ impl Config {
             certificate_key: certificate_key(&lookup)?,
             file_storage: file_storage(&lookup, environment)?,
             scale_app_download_base_url: scale_app_download_base_url(&lookup, environment)?,
+            fiscal_retention_purge_enabled: fiscal_retention_purge_enabled(&lookup)?,
         })
     }
 
@@ -521,6 +523,22 @@ fn scale_app_download_base_url(
         ));
     }
     Ok(Some(value))
+}
+
+fn fiscal_retention_purge_enabled(
+    lookup: &impl Fn(&str) -> Option<String>,
+) -> Result<bool, ConfigError> {
+    match optional(lookup, "FISCAL_RETENTION_PURGE_ENABLED")
+        .map(|value| value.to_ascii_lowercase())
+        .as_deref()
+    {
+        None | Some("false") => Ok(false),
+        Some("true") => Ok(true),
+        Some(_) => Err(invalid(
+            "FISCAL_RETENTION_PURGE_ENABLED",
+            "expected true or false",
+        )),
+    }
 }
 
 fn server_side_encryption(lookup: &impl Fn(&str) -> Option<String>) -> Result<bool, ConfigError> {
@@ -1176,6 +1194,20 @@ mod tests {
             FileStorageSettings::S3(settings) => Some(settings.server_side_encryption),
             FileStorageSettings::Local => None,
         }
+    }
+
+    #[test]
+    fn the_fiscal_retention_purge_is_off_unless_set_to_true() {
+        let enabled = |value: &str| {
+            load(variables(&[("FISCAL_RETENTION_PURGE_ENABLED", value)]))
+                .map(|config| config.fiscal_retention_purge_enabled)
+        };
+
+        assert!(!load(variables(&[])).unwrap().fiscal_retention_purge_enabled);
+        assert_eq!(enabled("true").ok(), Some(true));
+        assert_eq!(enabled(" TRUE ").ok(), Some(true));
+        assert_eq!(enabled("false").ok(), Some(false));
+        assert!(enabled("yes").is_err());
     }
 
     #[test]

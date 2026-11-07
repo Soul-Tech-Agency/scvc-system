@@ -12,8 +12,9 @@ const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
 const COMPANY_REMOVE: &str = "party_company_remove";
 const ASSISTANT_UPDATE: &str = "party_company_update_assistant";
 const CONNECTION_REMOVE: &str = "auth_assistant_connection_remove";
+const IMPORT_CONFIRM: &str = "fiscal_invoice_import_confirm";
 
-pub const ENRICHED: [&str; 11] = [
+pub const ENRICHED: [&str; 12] = [
     SETTLEMENT_REGISTER,
     SETTLEMENT_REMOVE,
     ACCOUNT_TRANSFER,
@@ -25,6 +26,7 @@ pub const ENRICHED: [&str; 11] = [
     "fiscal_profile_set_environment",
     ASSISTANT_UPDATE,
     CONNECTION_REMOVE,
+    IMPORT_CONFIRM,
 ];
 
 const BATCHED: [&str; 2] = [SETTLEMENT_REGISTER, SETTLEMENT_REMOVE];
@@ -160,6 +162,7 @@ impl Assistant {
             SETTLEMENT_REMOVE => self.settlement_remove(identity, before).await,
             ACCOUNT_TRANSFER => self.account_transfer(identity, path_args, body).await,
             "party_company_cancel_purge" => self.cancel_purge(identity).await,
+            IMPORT_CONFIRM => self.import_confirm(identity, &path_args["id"], body).await,
             COMPANY_REMOVE => Ok(Enriched {
                 lines: vec![COMPANY_GONE.to_owned()],
                 ..Enriched::default()

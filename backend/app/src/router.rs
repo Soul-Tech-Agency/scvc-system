@@ -374,8 +374,7 @@ fn api_routes(
                 fiscal_ports(&pool),
                 fiscal_gateways.clone(),
                 gateways.file_storage.clone(),
-                // TODO(S5): read FISCAL_RETENTION_PURGE_ENABLED from the config.
-                fiscal::RETENTION_PURGE_DEFAULT,
+                config.fiscal_retention_purge_enabled,
             ),
             fiscal::COMPANY_KINDS,
         )),
@@ -461,6 +460,7 @@ mod tests {
             certificate_key: [7; 32],
             file_storage: crate::config::FileStorageSettings::Local,
             scale_app_download_base_url: None,
+            fiscal_retention_purge_enabled: false,
         }
     }
 

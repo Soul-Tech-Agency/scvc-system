@@ -44,9 +44,7 @@ pub use finance_cost_directory::FinanceCostDirectory;
 pub use finance_operation_directory::FinanceOperationDirectory;
 pub use finance_planting_expenses::FinancePlantingExpenses;
 pub use fiscal_company_data::FiscalCompanyData;
-pub use fiscal_pending_ports::{
-    PendingDocumentDirectory, PendingIntegrationKeyDirectory, PendingMemberDirectory,
-};
+pub use fiscal_pending_ports::{PendingDocumentDirectory, PendingIntegrationKeyDirectory};
 pub use inventory_company_data::InventoryCompanyData;
 pub use inventory_harvest_catalog::InventoryHarvestCatalog;
 pub use inventory_product_catalog::InventoryProductCatalog;
@@ -76,7 +74,7 @@ pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
         products: Arc::new(InventoryProductCatalog::new(pool.clone())),
         tickets: Arc::new(WeighingTicketDirectory::new(pool.clone())),
         documents: Arc::new(PendingDocumentDirectory),
-        members: Arc::new(PendingMemberDirectory),
+        members: Arc::new(PartyMemberDirectory::new(pool.clone())),
         keys: Arc::new(PendingIntegrationKeyDirectory),
     }
 }

@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use shared_kernel::nfe::AccessKey;
@@ -32,20 +30,6 @@ impl fiscal::DocumentDirectory for PendingDocumentDirectory {
     }
 }
 
-// TODO(S5): replace with the party member names adapter.
-pub struct PendingMemberDirectory;
-
-#[async_trait]
-impl fiscal::MemberDirectory for PendingMemberDirectory {
-    async fn names(
-        &self,
-        _company_id: Uuid,
-        _user_ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
-        Err(not_integrated("MemberDirectory::names"))
-    }
-}
-
 // TODO(S5): replace with the auth integration keys adapter (active key that still holds the import right).
 pub struct PendingIntegrationKeyDirectory;
 
@@ -71,7 +55,7 @@ pub fn refused_by(error: UseCaseError) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use fiscal::{DocumentDirectory, IntegrationKeyDirectory, MemberDirectory};
+    use fiscal::{DocumentDirectory, IntegrationKeyDirectory};
 
     use super::*;
 
@@ -96,18 +80,6 @@ mod tests {
         assert_eq!(
             refused_by(answer.unwrap_err()),
             Some("IntegrationKeyDirectory::is_active")
-        );
-    }
-
-    #[tokio::test]
-    async fn member_names_are_refused_until_integrated() {
-        let answer = PendingMemberDirectory
-            .names(Uuid::now_v7(), &[Uuid::now_v7()])
-            .await;
-
-        assert_eq!(
-            refused_by(answer.unwrap_err()),
-            Some("MemberDirectory::names")
         );
     }
 }
