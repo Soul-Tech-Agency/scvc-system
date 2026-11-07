@@ -1,0 +1,264 @@
+# ADR 0020: Expense report per company (`GET /finance/reports/expenses`)
+
+**Status:** proposed, draft (2026-11-07, Software Architect), not built. It is built on the PO's recommendation **(a)** of each user question Q-1 to Q-9, which the user has not answered yet. Every part that depends on an answer is marked **[Q-n]**, and "If an answer changes" says what moves.
+**Spec:** `docs/product/features/partner-expense-report.md` on `build/po-partner-expense-report` @ 00655aeb (AC-1 to AC-25, backlog #76).
+**Design:** `frontend/docs/design/screens/finance/expense-report.md` and `expense-report-print.md` on `build/design-partner-expense-report` @ 0d8310a5.
+**Related:** ADR 0003 (barter offset), ADR 0004 (assistant operations), ADR 0016 Decision 9 (`categories.is_payroll`, `finance.payroll_titles`, `PAYROLL_READ`), ADR 0017 (`payroll_summary:read`, payroll titles).
+**Topic docs (rules linked, not copied):** `backend/crates/finance/docs/categories-and-report.md`, `titles-and-settlements.md`, `accounts-and-transactions.md`.
+
+## Context
+
+The user wants, for each company, a report that shows the sócios how the company's expenses are going (spec, "The request"). `finance` already has the figures: payables, their installments and settlements, and manual `Out` transactions, all per company. The closest read today is the category report, which has no comparison, no personnel rule and no suppliers.
+
+Facts from the code (`build/first-round` @ a22c9210) that shape the design:
+
+1. **The category report** (`CategoryRepository::report`) gives, per category:
+   - `due`: the installments due in the period;
+   - `done`: the settlements in the period (`amount + interest − discount`) plus the manual transactions in the period.
+   - The settlement subquery does **not** filter on `settlements.kind`, so **barter offsets (`Offset`) already count as done**.
+   - It lists only categories that are not removed (`c.deleted_at IS NULL`).
+2. **Transactions.** A settlement creates one `Out` transaction (origin `Settlement`), whose `category_id` column stays `NULL`. The transaction list resolves the title's category, so `GET /transactions?category_id=` **does** find settlement transactions (`accounts-and-transactions.md`). An offset creates **no** transaction (ADR 0003).
+3. **Indexes that exist:**
+   - `settlements (company_id, settled_on)`;
+   - `transactions (company_id, occurred_on)`;
+   - `titles (company_id, kind)`;
+   - `installments (due_on)` (installments have no `company_id`; their key is `(title_id, number)`).
+4. **System categories** are marked by `categories.system_key`, which includes `grain_purchase` and `withheld_tax`. A rename does not change the key.
+5. **Payee.** `titles.partner_id` is `NOT NULL` today; #73 makes it optional on another branch. A manual transaction has only a `description`, so it has **no payee field**.
+6. **Payroll titles** have a single definition (ADR 0016 Decision 9, ADR 0017): `origin = 'employee_payment' OR category.is_payroll`, in the view `finance.payroll_titles`. `is_payroll` and the view arrive with ADR 0016 S1 (`build/be-attachments-s1`, not merged yet). `payroll_summary:read` is exported by the `payroll` crate (ADR 0017, not built yet).
+
+## Decision 1: one new read, not the category report extended
+
+`GET /finance/reports/expenses?from=&to=` is a new route and a new use case, `ExpenseReportUseCase`, in `finance`.
+
+- The category report keeps its contract and its consumers (screen, assistant). The new read differs in ways that would break it if added there:
+  - comparisons;
+  - removed categories;
+  - payroll moved to one line;
+  - two categories moved out of the total;
+  - suppliers;
+  - visibility by permission.
+- **Shared code.** The SQL that sums `due` and `paid` is one repository method, `ExpenseReportRepository::sums`, over three date ranges at once (Decision 7). The category report is not changed.
+
+## Decision 2: the API contract
+
+```
+GET /finance/reports/expenses?from=yyyy-MM-dd&to=yyyy-MM-dd
+200 { data: ExpenseReport }
+```
+
+Both `from` and `to` are required.
+
+| Check | Answer |
+|---|---|
+| `to < from` | 422 `invalid` on `to`, "A data final não pode ser antes da inicial." |
+| more than 366 days, counting both ends | 422 `invalid` on `to`, "Escolha um período de até um ano." |
+| a malformed date | 400 `bad_request` (the kernel's) |
+| no `finance_report:read` and not the owner | 403 |
+
+No parameter names a company or another record. The company is the `Actor`'s, so AC-2 cannot be broken through the request.
+
+```
+ExpenseReport = {
+  period:      { from, to },
+  previous:    { from, to },                 // Decision 4
+  year_before: { from, to },
+  compared_until: date | null,               // [Q-9] set when the period includes today (Decision 4)
+  total: { paid, due, previous_paid, year_before_paid, offset_paid },
+  categories: [ { category_id, category_name, removed,
+                  paid, due, previous_paid, year_before_paid, offset_paid } ],
+  personnel:  { paid, due, previous_paid, year_before_paid, offset_paid } | null,   // [Q-3] Decision 5
+  outside: {                                                                        // [Q-2] Decision 6
+    grain_purchase: { paid, due, previous_paid, year_before_paid } | null,
+    withheld_taxes: { paid, due, previous_paid, year_before_paid } | null
+  },
+  suppliers: {                                                                      // [Q-4][Q-7] Decision 8
+    top:    [ { payee_id, payee_name, paid, previous_paid } ],
+    none:   { paid, previous_paid } | null,
+    others: { count, paid, previous_paid } | null
+  } | null
+}
+```
+
+**Amounts.** Every amount is in cents. The API sends **amounts only**: the frontend computes the shares, the R$ change and the percent (one decimal, "—" when the base is zero, AC-3). This keeps one rounding rule, the screen's.
+
+**`total`** is the sum of `categories` plus `personnel` when `personnel` is not `null`. Without the personnel permission, `total` leaves personnel out, which is the "Total sem pessoal" of AC-9. `outside` is never in `total` [Q-2]. QA checks the identity `Σ categories + personnel = total` (AC-15).
+
+**`categories` rows:**
+- one row per **expense** category with any non-zero amount in the period or a comparison period (AC-6), removed categories included, with `removed: true`;
+- ordered by `paid` descending, then name;
+- they exclude the payroll amounts (Decision 5) and the two outside categories (Decision 6).
+
+**Comparisons are on the headline basis only** [Q-1]: `previous_paid` and `year_before_paid`. `due` has no comparison, as the design draws.
+
+**Design alignment.** Moldura's proposal is adopted, with these changes:
+- `outside.*` and `suppliers` take the shapes above;
+- `offset_paid` is per row (Decision 3);
+- the supplier `kind` is dropped (fact 5: no typed names);
+- `compared_until` is added, as the design proposes for Q-9.
+
+## Decision 3: Pago, by settlement date, and barter offsets (AC-4, AC-16)
+
+**Pago** in a range is:
+- the settlements not removed of expense titles not removed, with `settled_on` in the range, as `amount + interest − discount`;
+- plus the manual `Out` transactions not removed with an expense category and `occurred_on` in the range.
+
+This is the category report's `done`.
+
+**Offsets count as paid.** They already do in the category report (fact 1). Changing that would break AC-15. The grain or input given in a barter is how that payable was paid.
+- **Visible part.** Each row and the total carry `offset_paid`, the part of `paid` that came from offsets. The screen shows "Inclui R$ {valor} pagos em grão ou insumo (permuta)." when it is not zero (design, open point 5).
+
+**Drill-down of "Pago" (AC-16, design open point 2).** No new filter is needed. A settlement's transaction carries its title's category in the transaction list (fact 2). So the link `/financeiro/lancamentos?categoria={id}&sentido=saida&de=&ate=` (`transaction:read`) lists every payment behind the row's `paid`, **except offsets**, which have no transaction.
+- When `offset_paid > 0`, the link's menu adds "Permutas não aparecem no extrato: R$ {valor}." That way the list's sum and the row's figure can be reconciled.
+- Rejected: `settled_from`/`settled_to` on `GET /titles`. The title list shows title totals, not the amount settled in the period, so its sum would not match the row either. It is a new filter for a gap the offset note already explains. It can be added later if the PO asks.
+- The **"Pessoal"** row links to `/financeiro/pagamentos-a-funcionarios` only with `employee_payment:read` (design). Its categories are not linked from the report, because a category link would mix payroll and non-payroll entries.
+
+**Due** in a range is the installments of expense titles not removed with `due_on` in the range, paid or not (AC-5). That is the category report's `due`.
+
+## Decision 4: the period, the comparisons and the cut for a period in progress (AC-13, AC-14) [Q-5][Q-9]
+
+The server computes every date. The screen never does (design).
+
+- **Previous period:**
+  - when `from..to` is exactly a calendar month, quarter or year, the previous one of the same unit (October for November; Q3 for Q4);
+  - otherwise, the same number of days ending the day before `from`.
+- **Year before:** the same dates one year earlier. A 29 February maps to 28 February.
+  - For a calendar year, `previous` equals `year_before`. Both are sent, and the screen draws one.
+- **Period in progress [Q-9 (a)].** "Today" is Brasília's date. When `from ≤ today ≤ to`:
+  - `compared_until = today`, and `n = today − from` in days;
+  - `previous.to = previous.from + n`, and `year_before.to = year_before.from + n`, each kept within its own period, with the 29 February rule;
+  - the current period itself is **not** cut: `paid` is what was paid so far, and `due` is the whole period, including what will fall due later (AC-5).
+  - Otherwise `compared_until` is `null` and the comparisons are whole periods.
+- **Limit: 366 days.** It allows a leap year. Each request reads at most three ranges of at most 366 days each, about three years of rows (Decision 7).
+
+## Decision 5: personnel, one line, by permission (AC-8 to AC-10) [Q-3]
+
+- **What is personnel:**
+  - every amount, on both bases, of a **payroll title**, using the single definition (`finance.payroll_titles`: `origin = 'employee_payment' OR category.is_payroll`), whatever its category;
+  - plus the manual `Out` transactions whose category `is_payroll`. The flag belongs to the category, so a salary paid as a manual transaction is still personnel. ADR 0017 defines payroll titles only; this ADR applies the same category flag to manual transactions, so personnel never leaks into a visible category row.
+- **Funrural** is in a non-payroll category by ADR 0017's guard (`guide_category_payroll`), so it stays a normal category (AC-10). Nothing is needed here.
+- **Who sees it:** the owner, `payroll_summary:read`, or `PAYROLL_READ` (`payroll:read`). For anyone else `personnel` is `null`, not zero (AC-9).
+  - Payroll amounts are left out of `categories` for **every** caller. For a caller without the permission they are also out of `total`, which gives "Total sem pessoal".
+- **Permission constant.** `finance` must not depend on the `payroll` crate. `shared_kernel::value_objects::permission` gains `PAYROLL_SUMMARY_READ = "payroll_summary:read"` next to ADR 0016's `PAYROLL_READ`. This is a shared-file delta. The `payroll` crate exports it, as ADR 0017 says.
+  - Until the `payroll` crate is built, neither permission can be granted, so only the owner sees "Pessoal". This is accepted.
+- **Residual, stated for the PO and QA [Security].** The hiding is a presentation rule, not a new protection:
+  - `GET /finance/reports/categories`, under the same `finance_report:read`, already shows the totals of `is_payroll` categories, and `title:read` already shows payroll titles with their amounts (ADR 0017's accepted residual);
+  - so a member with `finance_report:read` can still work out payroll totals from the category report.
+  - Closing that would change the category report, which is a separate decision (open question P-1).
+
+## Decision 6: outside the total (AC-7) [Q-2]
+
+- `outside.grain_purchase` is the amounts of the category whose `system_key = 'grain_purchase'`, and `outside.withheld_taxes` those of `system_key = 'withheld_tax'`, on both bases and with comparisons.
+- They are not in `categories` or `total`.
+- Each is `null` when all its amounts are zero. A farm usually has neither, so the block disappears.
+- **The key decides, not the name.** A renamed system category stays outside. A user category named "Compra de grão" without the key is an ordinary category.
+- If a grain purchase payable is also a payroll title (it cannot be today), personnel wins: Decision 5 runs first.
+
+## Decision 7: the query, its cost, and indexes (for the DBA)
+
+**Shape.** Three aggregate statements per request:
+- **installments** (due), joined to titles;
+- **settlements** (paid, offset_paid), joined to titles;
+- **manual transactions** (paid).
+
+Each scans one company over `[min(from of the three ranges), max(to)]`. Each groups by `(range bucket, category_id, payroll flag, partner_id)` with `CASE` buckets for current, previous and year before. The suppliers come from the same grouped rows. The use case assembles the answer in Rust. Categories are read once, removed included, for names and `system_key`.
+
+**Volumes.** For one company and three years: thousands to tens of thousands of installments and settlements, and fewer manual transactions [assumption; DBA to measure production counts per company]. The existing company indexes serve two of the three statements:
+- settlements: `settlements_company_idx (company_id, settled_on)`, then the title by its primary key;
+- transactions: `transactions_company_idx (company_id, occurred_on)`;
+- installments: there is no company column. The plan is `titles_company_idx (company_id, kind = 'payable')`, then installments by `(title_id, …)` primary key, filtered on `due_on`. It reads every payable of the company once. At these volumes that is milliseconds.
+
+**Recommendation: no new index in v1.** The DBA confirms with `EXPLAIN (ANALYZE, BUFFERS)` on a production-sized copy. If installments show up, the candidate is a partial index or a `company_id` on installments, which is a DBA call and an additive change.
+
+**Limits.** The 366-day cap bounds the scan. No pagination: the answer has at most one row per expense category plus 10 suppliers. The request timeout is the default 30 s. No cache.
+
+## Decision 8: suppliers (AC-11, AC-12) [Q-4][Q-7]
+
+- **Rows:**
+  - `top` is the 10 largest payees by `paid` in the period, among the **non-payroll** titles of expense categories, outside categories excluded. Each row has `payee_id`, `payee_name` (`PartnerDirectory.names`; `null` for a purged partner) and `previous_paid`.
+  - `none` ("Sem favorecido") is titles with no payee (#73, once merged) **plus manual transactions**. A transaction has no payee field (fact 5), so the "name typed" of AC-11 does not exist. Showing the free-text `description` as a supplier name was rejected: it is not a name. **PO to adjust AC-11's wording** (open question P-2).
+  - `others` is the count and sum of the remaining payees.
+- **Payroll payees never appear**, for any caller: payroll titles are left out before the ranking (AC-11).
+- **Who sees it:** the owner or `title:read` in addition to `finance_report:read`. Otherwise `suppliers` is `null` (AC-12).
+- **Year-before comparison:** not sent for suppliers. The design draws one comparison only.
+
+## Decision 9: permissions, audit, assistant (AC-1, AC-18, AC-19) [Q-7]
+
+| Part | Needs |
+|---|---|
+| the route | owner or `finance_report:read` (existing; no new permission) [Q-7] |
+| `personnel` | + owner, `payroll_summary:read` or `payroll:read` [Q-3] |
+| `suppliers` | + owner or `title:read` [Q-7] |
+
+- **Audit (AC-19): confirmed.** `finance` records no `ActionPerformed` for reads; the category report records none either. The audit middleware turns every request into a `RequestHandled` record, this one included, as for any `GET` (`app/docs/middleware.md`). That is the request log, not a change record.
+- **Assistant (AC-18).** operationId `finance_expense_report_get`, class `read`, label "Relatório de gastos", in `backend/assistant-operations.txt`, like `finance_category_report`.
+  - Through an assistant connection the same rules apply with the connection's scope. `payroll:` is never granted to the assistant (ADR 0017), so `personnel` is filled only when the member's scope includes `payroll_summary:read`. `suppliers` needs `title:read` in the scope.
+  - One company per read, the connection's active company.
+  - The assistant never gets payroll payees, because no answer carries them.
+- **Company kinds:** farm and grain merchant, the same route.
+
+## Validation expectations
+
+Backend tests (`finance` use case and HTTP):
+
+- **AC-15 agreement:** on one fixture, for each expense category not removed and not moved, `paid` equals the category report's `done` and `due` equals its `due`. Then: `Σ categories + personnel = total`, and outside stays out.
+- **Offsets:** a barter offset counts in `paid` and in `offset_paid` of its category and of the total.
+- **Removed:** a removed category with amounts is listed with `removed: true`. Removed titles, settlements and transactions do not count.
+- **Personnel:**
+  - a payroll title in a non-payroll category goes to `personnel`, not to its category;
+  - a manual transaction in an `is_payroll` category does the same;
+  - `personnel` is `null` without the permission, and `total` then leaves it out;
+  - the owner, `payroll_summary:read` and `payroll:read` each see it.
+- **Outside:** by `system_key`, also after a rename; a same-named user category stays an ordinary category; `null` when zero.
+- **Suppliers:** top 10 + `none` + `others`; payroll payees never appear; `null` without `title:read`.
+- **Dates:**
+  - a month gives the previous month, a quarter the previous quarter, a year the previous year (equal to `year_before`), and other dates the same length;
+  - 29 February;
+  - a period in progress gives `compared_until` and the cut comparisons, with Brasília's date at a UTC day boundary;
+  - 366 days are allowed and 367 are refused;
+  - `to < from` is refused.
+- **Isolation:** a second company's records never count.
+- **Assistant:** the operation is classified `read`; there is no `personnel` without `payroll_summary:read` in the scope.
+
+QA [Security]: Decision 5 (residual P-1) and Decision 8.
+
+## Slices
+
+| Slice | Content | Owner | After |
+|---|---|---|---|
+| **R0** | DBA: Decision 7 (production counts, `EXPLAIN`) | Database Architect | this ADR |
+| **R1** | the read, the kernel constant (shared file), `assistant-operations.txt`, OpenAPI | backend `finance` | the user's answers; ADR 0016 S1 merged (`is_payroll`, `finance.payroll_titles`) |
+| **R2** | screen | frontend | design; the API sketch above (MSW now) |
+| **R3** | print (spec slice 2) | frontend | R2 [Q-6] |
+| **R4** | document indicators (spec slice 3) | backend + frontend | ADR 0016 built; a delta to this ADR |
+
+The frontend can start on MSW with the sketch above. A change to the sketch after R2 starts is recorded as a versioned delta.
+
+## If an answer changes
+
+| Q | (a) built here | Change if not (a) |
+|---|---|---|
+| Q-1 basis | headline `paid`, column `due` | (b): add `previous_due`/`year_before_due` and compare on `due`; (c): both comparisons. Additive fields |
+| Q-2 outside | grain purchase and withheld taxes outside | (b): `outside` removed, both become categories; (c): only `grain_purchase` stays outside |
+| Q-3 personnel | one line, by permission | (b): `personnel` never `null`; (c): no `personnel`, payroll stays in categories (then hiding is impossible; P-1 is moot) |
+| Q-4 suppliers | top 10 | (b): `suppliers` removed; (c): add `plantings` (farm, `planting_id` on titles and manual transactions), a delta |
+| Q-5 period | month, quarter, year, dates; two comparisons | (b): safra needs a harvest date range; a delta; (c): only months, with no API change |
+| Q-6 print | browser print, no API | (b): a PDF endpoint is a new ADR; (c): XLSX, a delta |
+| Q-7 who | `finance_report:read`, suppliers with `title:read` | (b): a new permission `expense_report:read` replaces `finance_report:read` on the route; (c): `require_owner` |
+| Q-8 group | one company | (b): a cross-company read, as ADR 0017's comparison; a new decision |
+| Q-9 partial | the same days (`compared_until`) | (b): `compared_until` always `null`, whole comparison periods |
+
+## Consequences
+
+- One new read with no new table, column or migration. Only the kernel constant is shared.
+- The category report is unchanged, and AC-15 holds by construction for categories that are not removed or moved. A removed category's amounts appear only in the new report, because the old one hides removed categories.
+- Payroll hiding here is consistent with ADR 0017's accepted residual. It is not a new protection (P-1).
+
+## Open questions
+
+- **P-1 (PO, then the user if wanted):** should `GET /finance/reports/categories` also leave payroll amounts out for callers without `payroll_summary:read`/`payroll:read`? Today they are visible there, which makes AC-9 presentation only.
+  - Recommended: (a) keep it, and state in the spec that the protection of individual data is `payroll:read`, as ADR 0017 accepted.
+  - (b) Hide them there too. That changes an existing report and the assistant's read.
+- **P-2 (PO):** AC-11's "manual transactions show by the name typed" has no source field. Manual transactions go to "Sem favorecido".
+- **DBA (R0):** production counts per company and `EXPLAIN` for Decision 7.
+- **Q-1 to Q-9 (user):** built on (a).
