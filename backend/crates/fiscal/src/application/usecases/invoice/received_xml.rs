@@ -254,7 +254,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn namespace_and_element_floods_are_refused_fast() {
+    fn namespace_attribute_and_element_floods_are_refused_fast() {
         use crate::application::usecases::invoice::attach::MAX_XML_BYTES;
 
         let per_element = format!(
@@ -272,8 +272,16 @@ pub(crate) mod tests {
         per_document.push_str("</r>");
         let elements = format!("<r>{}</r>", "<i/>".repeat((MAX_XML_BYTES - 16) / 4));
         let deep = format!("{}{}", "<a>".repeat(65), "</a>".repeat(65));
+        let mut attributes = String::from("<r");
+        let mut index = 0usize;
+        while attributes.len() < MAX_XML_BYTES - 32 {
+            attributes.push_str(&format!(" a{index}=\"\""));
+            index += 1;
+        }
+        attributes.push_str("/>");
+        assert!(index > 100_000);
 
-        for hostile in [per_element, per_document, elements, deep] {
+        for hostile in [per_element, per_document, elements, deep, attributes] {
             assert!(hostile.len() <= MAX_XML_BYTES);
             let started = std::time::Instant::now();
             assert!(matches!(

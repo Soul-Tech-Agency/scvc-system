@@ -1,16 +1,19 @@
 pub const MAX_DEPTH: usize = 64;
+pub const MAX_ATTRIBUTES: usize = 64;
 pub const MAX_NAMESPACES_PER_ELEMENT: usize = 4;
 pub const MAX_NAMESPACES: usize = 16;
 pub const MAX_ELEMENTS: usize = 100_000;
 
 #[derive(Clone, Copy)]
 struct Limits {
+    attributes: usize,
     namespaces_per_element: usize,
     namespaces: usize,
     elements: usize,
 }
 
 const STRICT: Limits = Limits {
+    attributes: MAX_ATTRIBUTES,
     namespaces_per_element: MAX_NAMESPACES_PER_ELEMENT,
     namespaces: MAX_NAMESPACES,
     elements: MAX_ELEMENTS,
@@ -40,8 +43,9 @@ fn is_namespace(name: &[u8]) -> bool {
     name == b"xmlns" || name.starts_with(b"xmlns:")
 }
 
-fn namespace_count(markup: &[u8]) -> usize {
+fn attribute_counts(markup: &[u8]) -> (usize, usize) {
     let mut quote = None;
+    let mut attributes = 0;
     let mut namespaces = 0;
     let mut word: Option<usize> = None;
     let mut last_word: &[u8] = &[];
@@ -56,6 +60,7 @@ fn namespace_count(markup: &[u8]) -> usize {
             }
             None if *byte == b'=' => {
                 let name = word.map_or(last_word, |start| &markup[start..index]);
+                attributes += 1;
                 if is_namespace(name) {
                     namespaces += 1;
                 }
@@ -72,7 +77,7 @@ fn namespace_count(markup: &[u8]) -> usize {
             }
         }
     }
-    namespaces
+    (attributes, namespaces)
 }
 
 /// Depth only; used where the XML comes from our own issuing provider.
@@ -80,7 +85,7 @@ pub fn within_limit(bytes: &[u8]) -> bool {
     scan(bytes, None)
 }
 
-/// Depth plus namespace-declaration and element caps; used for XML received
+/// Depth plus attribute, namespace-declaration and element caps; used for XML received
 /// from third parties.
 pub fn within_limits(bytes: &[u8]) -> bool {
     scan(bytes, Some(STRICT))
@@ -108,10 +113,11 @@ fn scan(bytes: &[u8], limits: Option<Limits>) -> bool {
             match tag_end(markup) {
                 Some(end) => {
                     if let Some(limits) = limits {
-                        let declared = namespace_count(&markup[..end]);
+                        let (attributes, declared) = attribute_counts(&markup[..end]);
                         namespaces += declared;
                         elements += 1;
                         if elements > limits.elements
+                            || attributes > limits.attributes
                             || declared > limits.namespaces_per_element
                             || namespaces > limits.namespaces
                         {
@@ -308,8 +314,24 @@ mod tests {
     fn values_and_ordinary_attributes_that_mention_xmlns_are_not_declarations() {
         let xml = "<r a=\"xmlns:x=1\" xmlnsx=\"1\" b='xmlns=2' c=\"3\" d=\"4\" e=\"5\"/>";
 
-        assert_eq!(namespace_count(&xml.as_bytes()[1..xml.len() - 1]), 0);
+        assert_eq!(attribute_counts(&xml.as_bytes()[1..xml.len() - 1]), (6, 0));
         assert!(within_limits(xml.as_bytes()));
+    }
+
+    #[test]
+    fn attributes_are_capped_per_element() {
+        let element = |count: usize| -> String {
+            format!(
+                "<r{}/>",
+                (0..count)
+                    .map(|index| format!(" a{index}='>'"))
+                    .collect::<String>()
+            )
+        };
+
+        assert!(within_limits(element(MAX_ATTRIBUTES).as_bytes()));
+        assert!(!within_limits(element(MAX_ATTRIBUTES + 1).as_bytes()));
+        assert!(within_limit(element(MAX_ATTRIBUTES + 1).as_bytes()));
     }
 
     #[test]
