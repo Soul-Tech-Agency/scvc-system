@@ -62,7 +62,7 @@ fn issued_on(ide: Node<'_, '_>) -> Option<NaiveDate> {
 }
 
 pub fn read(bytes: &[u8]) -> Result<ReceivedData, DomainError> {
-    if !xml_depth::within_limit(bytes) {
+    if !xml_depth::within_limits(bytes) {
         return Err(unreadable());
     }
     let content = std::str::from_utf8(bytes).map_err(|_| unreadable())?;
@@ -251,6 +251,50 @@ pub(crate) mod tests {
             read(deep.as_bytes()),
             Err(DomainError::Invalid { field: "xml", .. })
         ));
+    }
+
+    #[test]
+    fn namespace_and_element_floods_are_refused_fast() {
+        use crate::application::usecases::invoice::attach::MAX_XML_BYTES;
+
+        let per_element = format!(
+            "<r{}/>",
+            (0..5)
+                .map(|index| format!(" xmlns:n{index}=\"urn:{index}\""))
+                .collect::<String>()
+        );
+        let mut per_document = String::from("<r>");
+        let mut index = 0usize;
+        while per_document.len() < MAX_XML_BYTES - 64 {
+            per_document.push_str(&format!("<c xmlns:n=\"urn:{index}\"/>"));
+            index += 1;
+        }
+        per_document.push_str("</r>");
+        let elements = format!("<r>{}</r>", "<i/>".repeat((MAX_XML_BYTES - 16) / 4));
+        let deep = format!("{}{}", "<a>".repeat(65), "</a>".repeat(65));
+
+        for hostile in [per_element, per_document, elements, deep] {
+            assert!(hostile.len() <= MAX_XML_BYTES);
+            let started = std::time::Instant::now();
+            assert!(matches!(
+                read(hostile.as_bytes()),
+                Err(DomainError::Invalid { field: "xml", .. })
+            ));
+            assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        }
+    }
+
+    #[test]
+    fn a_valid_nfe_with_its_usual_namespaces_still_reads() {
+        let key = access_key(11);
+        let xml = nfe_xml(key.as_str())
+            .replace("<NFe>", "<NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\">")
+            .replace(
+                "</infNFe>",
+                "</infNFe><Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\"><SignedInfo/></Signature>",
+            );
+
+        assert!(read(xml.as_bytes()).is_ok());
     }
 
     fn wrong_check_digit(key: &str) -> String {
