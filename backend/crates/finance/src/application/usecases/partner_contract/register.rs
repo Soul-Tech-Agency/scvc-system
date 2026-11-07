@@ -249,6 +249,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_integration_key_cannot_register_even_with_the_permission() {
+        let kit = ready();
+        let key = shared_kernel::Actor::integration(
+            Some(uuid::Uuid::now_v7()),
+            uuid::Uuid::now_v7(),
+            kit.company_id,
+            ["partner_contract:create".to_string()]
+                .into_iter()
+                .collect(),
+        );
+
+        let refused = usecase(&kit).handle(&key, request(&kit)).await;
+
+        assert!(matches!(refused, Err(UseCaseError::Forbidden("user"))));
+        assert!(kit.store.state().partner_contracts.is_empty());
+    }
+
+    #[tokio::test]
     async fn the_sequence_is_its_own_and_counts_typed_and_removed_numbers() {
         let kit = ready();
         let sale = kit.contract(

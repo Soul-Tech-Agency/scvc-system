@@ -367,8 +367,8 @@ async fn every_write_round_trips_and_never_creates_money(pool: PgPool) {
     );
     assert_eq!(pg.money_rows().await, money);
     let actions: Vec<String> = sqlx::query_scalar(
-        "SELECT payload->>'action' FROM outbox.events
-         WHERE event_type = 'ActionPerformed' AND payload->>'entity' = 'partner_contract'
+        "SELECT payload->'payload'->>'action' FROM outbox.events
+         WHERE event_type = 'ActionPerformed' AND payload->'payload'->>'entity' = 'partner_contract'
          ORDER BY id",
     )
     .fetch_all(&pool)

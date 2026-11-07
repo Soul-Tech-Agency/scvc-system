@@ -3356,6 +3356,23 @@ async fn a_rejection_and_a_company_purge_delivered_twice_act_once(pool: PgPool) 
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_partner_contract_patch_naming_the_seller_answers_422_invalid_on_seller_id(pool: PgPool) {
+    let api = api(&pool).await;
+
+    let (status, body) = api
+        .owner(
+            Method::PATCH,
+            &format!("/partner-contracts/{}", Uuid::now_v7()),
+            Some(json!({ "version": 1, "seller_id": Uuid::now_v7() })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "invalid");
+    assert_eq!(body["error"]["field"], "seller_id");
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_contract_patch_changes_only_what_it_names_and_null_clears_the_optional_fields(
     pool: PgPool,
 ) {
