@@ -66,13 +66,15 @@ pub enum OperationKind {
     Purchase,
     Freight,
     InputPurchase,
+    Title,
 }
 
-text_enum!(OperationKind, "operation", "Operação inválida: use sale, purchase, freight ou input_purchase.", {
+text_enum!(OperationKind, "operation", "Operação inválida: use sale, purchase, freight, input_purchase ou title.", {
     Sale => "sale",
     Purchase => "purchase",
     Freight => "freight",
     InputPurchase => "input_purchase",
+    Title => "title",
 });
 
 impl OperationKind {
@@ -82,6 +84,7 @@ impl OperationKind {
             OperationKind::Purchase => "purchase",
             OperationKind::Freight => "freight",
             OperationKind::InputPurchase => "input_purchase",
+            OperationKind::Title => "title",
         }
     }
 }
@@ -92,6 +95,7 @@ pub enum InvoiceOperation {
     Purchase(Uuid),
     Freight(Uuid),
     InputPurchase(Uuid),
+    Title(Uuid),
 }
 
 impl InvoiceOperation {
@@ -101,6 +105,7 @@ impl InvoiceOperation {
             OperationKind::Purchase => InvoiceOperation::Purchase(id),
             OperationKind::Freight => InvoiceOperation::Freight(id),
             OperationKind::InputPurchase => InvoiceOperation::InputPurchase(id),
+            OperationKind::Title => InvoiceOperation::Title(id),
         }
     }
 
@@ -110,6 +115,7 @@ impl InvoiceOperation {
             InvoiceOperation::Purchase(_) => OperationKind::Purchase,
             InvoiceOperation::Freight(_) => OperationKind::Freight,
             InvoiceOperation::InputPurchase(_) => OperationKind::InputPurchase,
+            InvoiceOperation::Title(_) => OperationKind::Title,
         }
     }
 
@@ -118,7 +124,8 @@ impl InvoiceOperation {
             InvoiceOperation::Sale(id)
             | InvoiceOperation::Purchase(id)
             | InvoiceOperation::Freight(id)
-            | InvoiceOperation::InputPurchase(id) => *id,
+            | InvoiceOperation::InputPurchase(id)
+            | InvoiceOperation::Title(id) => *id,
         }
     }
 }

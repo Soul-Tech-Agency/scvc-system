@@ -3,8 +3,11 @@ use std::sync::Arc;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::detail::{DetailSources, InvoiceDetail, load_detail};
+use super::payroll::ensure_visible;
 use super::{InvoiceLabels, LabelSources, load_labels};
 use crate::application::ports::finance_directory::FinanceDirectory;
+use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
@@ -17,6 +20,7 @@ pub struct GetInvoiceRequest {
 pub struct GetInvoiceResponse {
     pub data: Invoice,
     pub labels: InvoiceLabels,
+    pub detail: InvoiceDetail,
 }
 
 pub struct GetInvoiceUseCase {
@@ -24,6 +28,8 @@ pub struct GetInvoiceUseCase {
     tax_rule_repository: Arc<dyn TaxRuleRepository>,
     finance: Arc<dyn FinanceDirectory>,
     partners: Arc<dyn PartnerDirectory>,
+    members: Arc<dyn MemberDirectory>,
+    retention_purge: bool,
 }
 
 impl GetInvoiceUseCase {
@@ -32,12 +38,16 @@ impl GetInvoiceUseCase {
         tax_rule_repository: Arc<dyn TaxRuleRepository>,
         finance: Arc<dyn FinanceDirectory>,
         partners: Arc<dyn PartnerDirectory>,
+        members: Arc<dyn MemberDirectory>,
+        retention_purge: bool,
     ) -> Self {
         Self {
             invoice_repository,
             tax_rule_repository,
             finance,
             partners,
+            members,
+            retention_purge,
         }
     }
 
@@ -53,6 +63,7 @@ impl GetInvoiceUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("invoice"))?;
+        ensure_visible(self.finance.as_ref(), actor, &invoice).await?;
         let labels = load_labels(
             LabelSources {
                 invoices: self.invoice_repository.as_ref(),
@@ -64,10 +75,24 @@ impl GetInvoiceUseCase {
             std::slice::from_ref(&invoice),
         )
         .await?;
+        let detail = load_detail(
+            &DetailSources {
+                invoices: self.invoice_repository.as_ref(),
+                finance: self.finance.as_ref(),
+                partners: self.partners.as_ref(),
+                members: self.members.as_ref(),
+                retention_purge: self.retention_purge,
+            },
+            actor,
+            &invoice,
+            labels.details(&invoice),
+        )
+        .await?;
 
         Ok(GetInvoiceResponse {
             data: invoice,
             labels,
+            detail,
         })
     }
 }
@@ -76,6 +101,7 @@ impl GetInvoiceUseCase {
 mod tests {
     use super::*;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::repositories::fakes::tax_rule_repository::FakeTaxRuleRepository;
@@ -89,6 +115,8 @@ mod tests {
             Arc::new(FakeTaxRuleRepository::default()),
             Arc::new(FakeFinanceDirectory::default()),
             Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeMemberDirectory::default()),
+            false,
         )
     }
 
@@ -114,6 +142,8 @@ mod tests {
             world.deps.tax_rules.clone(),
             world.deps.finance.clone(),
             world.deps.partners.clone(),
+            Arc::new(FakeMemberDirectory::default()),
+            false,
         )
         .handle(
             &member(world.company_id, &["invoice:read"]),
@@ -164,5 +194,354 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("invoice:read"))
         ));
+    }
+
+    use chrono::{TimeZone, Utc};
+    use shared_kernel::value_objects::PAYROLL_READ;
+
+    use crate::application::ports::fakes::partner_directory::FakePartnerDirectory as Partners;
+    use crate::application::ports::finance_directory::{OperationRef, TitleKind, TitleRef};
+    use crate::application::ports::partner_directory::PartnerRef;
+    use crate::application::repositories::traits::invoice_repository::ReceivedDetails;
+    use crate::application::usecases::fixtures::{
+        FARMER_CPF, date, document, owner, received_data,
+    };
+    use crate::application::usecases::invoice::detail::{Duplicatas, Protocol, TitleView};
+    use crate::enterprise::value_objects::invoice::{InvoiceOperation, OperationKind};
+
+    fn details(kept_by: Option<Uuid>) -> ReceivedDetails {
+        ReceivedDetails {
+            company_role: "recipient".to_string(),
+            source: "xml".to_string(),
+            signature: if kept_by.is_some() {
+                "invalid"
+            } else {
+                "valid"
+            }
+            .to_string(),
+            signature_problem: kept_by.map(|_| "digest_mismatch".to_string()),
+            signature_kept_by: kept_by,
+            signature_kept_at: kept_by
+                .map(|_| Utc.with_ymd_and_hms(2026, 10, 2, 12, 0, 0).unwrap()),
+            protocol_status: Some(100),
+            protocol_number: Some("135261000000001".to_string()),
+            duplicatas: "read".to_string(),
+            duplicatas_count: 2,
+            duplicatas_total: 2_196_000,
+        }
+    }
+
+    fn title(payroll: bool) -> TitleRef {
+        TitleRef {
+            id: Uuid::now_v7(),
+            kind: TitleKind::Payable,
+            description: "Compra de adubo".to_string(),
+            payroll,
+        }
+    }
+
+    fn operation(kind: OperationKind) -> OperationRef {
+        OperationRef {
+            kind,
+            id: Uuid::now_v7(),
+            date: date("2026-10-01"),
+            label: "Compra 12".to_string(),
+        }
+    }
+
+    struct Setup {
+        invoices: FakeInvoiceRepository,
+        finance: FakeFinanceDirectory,
+        partners: Partners,
+        members: FakeMemberDirectory,
+        retention_purge: bool,
+    }
+
+    impl Setup {
+        fn new(invoices: FakeInvoiceRepository) -> Self {
+            Self {
+                invoices,
+                finance: FakeFinanceDirectory::default(),
+                partners: Partners::default(),
+                members: FakeMemberDirectory::default(),
+                retention_purge: false,
+            }
+        }
+
+        fn usecase(self) -> GetInvoiceUseCase {
+            GetInvoiceUseCase::new(
+                Arc::new(self.invoices),
+                Arc::new(FakeTaxRuleRepository::default()),
+                Arc::new(self.finance),
+                Arc::new(self.partners),
+                Arc::new(self.members),
+                self.retention_purge,
+            )
+        }
+    }
+
+    #[tokio::test]
+    async fn an_imported_note_comes_with_its_signature_protocol_duplicatas_and_title() {
+        let company_id = Uuid::now_v7();
+        let ana = Uuid::now_v7();
+        let note = received(company_id, None);
+        let made = title(false);
+        let mut setup = Setup::new(
+            FakeInvoiceRepository::with(vec![note.clone()])
+                .with_details(note.id(), details(Some(ana))),
+        );
+        setup.finance = FakeFinanceDirectory::default().with_title_from_note(
+            company_id,
+            note.id(),
+            made.clone(),
+        );
+        setup.members = FakeMemberDirectory::default().with(company_id, ana, "Ana Souza");
+
+        let detail = setup
+            .usecase()
+            .handle(
+                &member(company_id, &["invoice:read", "title:read"]),
+                GetInvoiceRequest { id: note.id() },
+            )
+            .await
+            .unwrap()
+            .detail;
+
+        assert_eq!(detail.signature_problem.as_deref(), Some("digest_mismatch"));
+        assert_eq!(detail.signature_kept_by, Some(ana));
+        assert_eq!(detail.signature_kept_by_name.as_deref(), Some("Ana Souza"));
+        assert!(detail.signature_kept_at.is_some());
+        assert_eq!(
+            detail.protocol,
+            Some(Protocol {
+                status: 100,
+                number: "135261000000001".to_string()
+            })
+        );
+        assert_eq!(
+            detail.duplicatas,
+            Some(Duplicatas {
+                state: "read".to_string(),
+                count: Some(2),
+                total: Some(2_196_000)
+            })
+        );
+        assert_eq!(detail.title, Some(TitleView::Visible(made)));
+        assert!(!detail.purge_on_removal);
+    }
+
+    #[tokio::test]
+    async fn the_title_is_hidden_without_title_read_and_a_payroll_title_without_payroll_read() {
+        let company_id = Uuid::now_v7();
+        let note = received(company_id, None);
+        for (payroll, granted, hidden) in [
+            (false, vec!["invoice:read"], true),
+            (false, vec!["invoice:read", "title:read"], false),
+            (true, vec!["invoice:read", "title:read"], true),
+            (
+                true,
+                vec!["invoice:read", "title:read", PAYROLL_READ],
+                false,
+            ),
+        ] {
+            let mut setup = Setup::new(
+                FakeInvoiceRepository::with(vec![note.clone()])
+                    .with_details(note.id(), details(None)),
+            );
+            setup.finance = FakeFinanceDirectory::default().with_title_from_note(
+                company_id,
+                note.id(),
+                title(payroll),
+            );
+
+            let detail = setup
+                .usecase()
+                .handle(
+                    &member(company_id, &granted),
+                    GetInvoiceRequest { id: note.id() },
+                )
+                .await
+                .unwrap()
+                .detail;
+
+            assert_eq!(
+                detail.title == Some(TitleView::Hidden),
+                hidden,
+                "{granted:?} payroll {payroll}"
+            );
+            assert!(detail.title.is_some());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_note_from_before_the_import_is_not_checked_and_an_unknown_keeper_has_no_name() {
+        let company_id = Uuid::now_v7();
+        let old = received(company_id, None);
+        let kept = received(company_id, None);
+        let mut setup = Setup::new(
+            FakeInvoiceRepository::with(vec![old.clone(), kept.clone()])
+                .with_details(kept.id(), details(Some(Uuid::now_v7()))),
+        );
+        setup.finance = FakeFinanceDirectory::default().with_title_from_note(
+            company_id,
+            old.id(),
+            title(false),
+        );
+        let usecase = setup.usecase();
+        let actor = owner(company_id);
+
+        let old_detail = usecase
+            .handle(&actor, GetInvoiceRequest { id: old.id() })
+            .await
+            .unwrap()
+            .detail;
+        let kept_detail = usecase
+            .handle(&actor, GetInvoiceRequest { id: kept.id() })
+            .await
+            .unwrap()
+            .detail;
+
+        assert_eq!(
+            old_detail.duplicatas,
+            Some(Duplicatas {
+                state: "not_checked".to_string(),
+                count: None,
+                total: None
+            })
+        );
+        assert_eq!(old_detail.title, None);
+        assert_eq!(old_detail.protocol, None);
+        assert_eq!(old_detail.signature_kept_by, None);
+        assert!(kept_detail.signature_kept_by.is_some());
+        assert_eq!(kept_detail.signature_kept_by_name, None);
+    }
+
+    #[tokio::test]
+    async fn an_unlinked_note_suggests_its_only_open_operation_to_who_may_link_it() {
+        let company_id = Uuid::now_v7();
+        let partner_id = Uuid::now_v7();
+        let note = received(company_id, None);
+        let purchase = operation(OperationKind::Purchase);
+        let partner = PartnerRef {
+            id: partner_id,
+            name: "João da Silva".to_string(),
+            document: document(FARMER_CPF),
+            removed: false,
+        };
+        let build = |extra: Option<(OperationRef, Option<Invoice>)>| {
+            let mut notes = vec![note.clone()];
+            let mut finance = FakeFinanceDirectory::default().with_candidate(
+                company_id,
+                partner_id,
+                2_196_000,
+                purchase.clone(),
+                false,
+            );
+            if let Some((other, linked)) = extra {
+                finance = finance.with_candidate(company_id, partner_id, 2_196_000, other, false);
+                notes.extend(linked);
+            }
+            let mut setup = Setup::new(FakeInvoiceRepository::with(notes));
+            setup.finance = finance;
+            setup.partners = Partners::default().with_ref(company_id, partner.clone());
+            setup.usecase()
+        };
+        let updater = member(company_id, &["invoice:read", "invoice:update"]);
+        let reader = member(company_id, &["invoice:read"]);
+        let request = || GetInvoiceRequest { id: note.id() };
+
+        let suggested = build(None)
+            .handle(&updater, request())
+            .await
+            .unwrap()
+            .detail;
+        let to_reader = build(None).handle(&reader, request()).await.unwrap().detail;
+        let second = operation(OperationKind::Purchase);
+        let two_open = build(Some((second.clone(), None)))
+            .handle(&updater, request())
+            .await
+            .unwrap()
+            .detail;
+        let already = received(company_id, Some(InvoiceOperation::Purchase(second.id)));
+        let one_open = build(Some((second, Some(already))))
+            .handle(&updater, request())
+            .await
+            .unwrap()
+            .detail;
+
+        assert_eq!(suggested.link_suggestion, Some(purchase.clone()));
+        assert_eq!(to_reader.link_suggestion, None);
+        assert_eq!(two_open.link_suggestion, None);
+        assert_eq!(one_open.link_suggestion, Some(purchase));
+    }
+
+    #[tokio::test]
+    async fn a_note_linked_to_a_payroll_title_is_not_found_without_payroll_read() {
+        let company_id = Uuid::now_v7();
+        let payroll = operation(OperationKind::Title);
+        let note = received(company_id, Some(InvoiceOperation::Title(payroll.id)));
+        let build = || {
+            let mut setup = Setup::new(FakeInvoiceRepository::with(vec![note.clone()]));
+            setup.finance = FakeFinanceDirectory::default().with_candidate(
+                company_id,
+                Uuid::now_v7(),
+                1,
+                payroll.clone(),
+                true,
+            );
+            setup.usecase()
+        };
+
+        let hidden = build()
+            .handle(
+                &member(company_id, &["invoice:read"]),
+                GetInvoiceRequest { id: note.id() },
+            )
+            .await;
+        let shown = build()
+            .handle(
+                &member(company_id, &["invoice:read", PAYROLL_READ]),
+                GetInvoiceRequest { id: note.id() },
+            )
+            .await;
+
+        assert!(matches!(hidden, Err(UseCaseError::NotFound("invoice"))));
+        assert!(shown.is_ok());
+    }
+
+    #[tokio::test]
+    async fn purge_on_removal_needs_the_period_over_and_the_purge_enabled() {
+        let company_id = Uuid::now_v7();
+        let old = Invoice::received(
+            company_id,
+            crate::enterprise::entities::invoice::ReceivedData {
+                issued_on: date("2019-05-01"),
+                ..received_data(1)
+            },
+            None,
+        )
+        .unwrap();
+        let recent = received(company_id, None);
+        let answer = |enabled: bool, note: &Invoice| {
+            let mut setup = Setup::new(FakeInvoiceRepository::with(vec![
+                old.clone(),
+                recent.clone(),
+            ]));
+            setup.retention_purge = enabled;
+            let id = note.id();
+            async move {
+                setup
+                    .usecase()
+                    .handle(&owner(company_id), GetInvoiceRequest { id })
+                    .await
+                    .unwrap()
+                    .detail
+                    .purge_on_removal
+            }
+        };
+
+        assert!(answer(true, &old).await);
+        assert!(!answer(false, &old).await);
+        assert!(!answer(true, &recent).await);
     }
 }

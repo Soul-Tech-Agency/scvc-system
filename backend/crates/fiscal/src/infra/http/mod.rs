@@ -1,3 +1,4 @@
+mod import;
 mod invoice;
 mod partner_tax_profile;
 mod product_tax;
@@ -11,7 +12,7 @@ use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use shared_kernel::http::error_response;
 use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
@@ -21,6 +22,17 @@ use utoipa::{Modify, OpenApi};
 use crate::application::gateways::certificate_cipher::CertificateCipher;
 use crate::application::gateways::certificate_reader::CertificateReader;
 use crate::application::gateways::nfe_gateway::NfeGateway;
+use crate::application::gateways::note_reader::NoteReader;
+use crate::application::usecases::import::ImportDeps;
+use crate::application::usecases::import::confirm::ConfirmImportUseCase;
+use crate::application::usecases::import::content::ImportFileContentUseCase;
+use crate::application::usecases::import::create::CreateImportUseCase;
+use crate::application::usecases::import::discard::DiscardImportUseCase;
+use crate::application::usecases::import::get::GetImportUseCase;
+use crate::application::usecases::import::list::ListImportsUseCase;
+use crate::application::usecases::import::patch::PatchImportFileUseCase;
+use crate::application::usecases::import::summary::ImportSummaryUseCase;
+use crate::application::usecases::import::upload::UploadImportFileUseCase;
 use crate::application::usecases::invoice::attach::AttachInvoiceUseCase;
 use crate::application::usecases::invoice::cancel::CancelInvoiceUseCase;
 use crate::application::usecases::invoice::download::DownloadInvoiceUseCase;
@@ -28,6 +40,7 @@ use crate::application::usecases::invoice::get::GetInvoiceUseCase;
 use crate::application::usecases::invoice::issue::IssueInvoiceUseCase;
 use crate::application::usecases::invoice::issuing::IssuingDeps;
 use crate::application::usecases::invoice::list::ListInvoicesUseCase;
+use crate::application::usecases::invoice::partner_draft::PartnerDraftUseCase;
 use crate::application::usecases::invoice::purge::PurgeInvoiceUseCase;
 use crate::application::usecases::invoice::remove::RemoveInvoiceUseCase;
 use crate::application::usecases::invoice::retry::RetryInvoiceUseCase;
@@ -52,8 +65,10 @@ use crate::application::usecases::tax_rule::list::ListTaxRulesUseCase;
 use crate::application::usecases::tax_rule::register::RegisterTaxRuleUseCase;
 use crate::application::usecases::tax_rule::remove::RemoveTaxRuleUseCase;
 use crate::application::usecases::tax_rule::update::UpdateTaxRuleUseCase;
+use crate::enterprise::value_objects::import::UPLOAD_BODY_LIMIT;
 use crate::infra::database::customer_tax_profile_repository::PgCustomerTaxProfileRepository;
 use crate::infra::database::fiscal_profile_repository::PgFiscalProfileRepository;
+use crate::infra::database::import_repository::PgImportRepository;
 use crate::infra::database::invoice_repository::PgInvoiceRepository;
 use crate::infra::database::partner_tax_profile_repository::PgPartnerTaxProfileRepository;
 use crate::infra::database::product_tax_repository::PgProductTaxRepository;
@@ -99,6 +114,7 @@ struct UseCases {
     update_invoice: UpdateInvoiceUseCase,
     remove_invoice: RemoveInvoiceUseCase,
     purge_invoice: PurgeInvoiceUseCase,
+    partner_draft: PartnerDraftUseCase,
 }
 
 type FiscalState = axum::extract::State<Arc<UseCases>>;
@@ -107,6 +123,61 @@ pub struct Engines {
     pub nfe: Arc<dyn NfeGateway>,
     pub cipher: Arc<dyn CertificateCipher>,
     pub reader: Arc<dyn CertificateReader>,
+    pub notes: Arc<dyn NoteReader>,
+}
+
+pub fn import_deps(
+    pool: &PgPool,
+    ports: &FiscalPorts,
+    notes: Arc<dyn NoteReader>,
+    file_storage: Arc<dyn FileStorage>,
+) -> ImportDeps {
+    ImportDeps {
+        imports: Arc::new(PgImportRepository::new(pool.clone())),
+        invoices: Arc::new(PgInvoiceRepository::new(pool.clone())),
+        storage: file_storage,
+        reader: notes,
+        companies: ports.companies.clone(),
+        partners: ports.partners.clone(),
+        finance: ports.finance.clone(),
+        documents: ports.documents.clone(),
+        keys: ports.keys.clone(),
+    }
+}
+
+fn import_router(deps: Arc<ImportDeps>) -> Router {
+    let usecases = import::ImportUseCases {
+        create: CreateImportUseCase::new(deps.clone()),
+        list: ListImportsUseCase::new(deps.clone()),
+        get: GetImportUseCase::new(deps.clone()),
+        upload: UploadImportFileUseCase::new(deps.clone()),
+        patch: PatchImportFileUseCase::new(deps.clone()),
+        content: ImportFileContentUseCase::new(deps.clone()),
+        discard: DiscardImportUseCase::new(deps.clone()),
+        confirm: ConfirmImportUseCase::new(deps.clone()),
+        summary: ImportSummaryUseCase::new(deps),
+    };
+    Router::new()
+        .route("/invoice-imports", post(import::create).get(import::list))
+        .route(
+            "/invoice-imports/{id}",
+            get(import::get).delete(import::discard),
+        )
+        .route(
+            "/invoice-imports/{id}/files",
+            post(import::upload).layer(DefaultBodyLimit::max(UPLOAD_BODY_LIMIT)),
+        )
+        .route(
+            "/invoice-imports/{id}/files/{file_id}",
+            patch(import::patch).delete(import::discard_file),
+        )
+        .route(
+            "/invoice-imports/{id}/files/{file_id}/content",
+            get(import::content),
+        )
+        .route("/invoice-imports/{id}/confirm", post(import::confirm))
+        .route("/invoice-imports/{id}/summary.csv", get(import::summary))
+        .with_state(Arc::new(usecases))
 }
 
 pub fn issuing_deps(pool: &PgPool, ports: &FiscalPorts, engines: &Engines) -> IssuingDeps {
@@ -132,8 +203,15 @@ pub fn router(
     ports: FiscalPorts,
     gateways: FiscalGateways,
     file_storage: Arc<dyn FileStorage>,
+    retention_purge: bool,
 ) -> Router {
-    router_with(pool, ports, gateways.engines(), file_storage)
+    router_with(
+        pool,
+        ports,
+        gateways.engines(),
+        file_storage,
+        retention_purge,
+    )
 }
 
 fn router_with(
@@ -141,8 +219,15 @@ fn router_with(
     ports: FiscalPorts,
     engines: Engines,
     file_storage: Arc<dyn FileStorage>,
+    retention_purge: bool,
 ) -> Router {
     let deps = Arc::new(issuing_deps(&pool, &ports, &engines));
+    let imports = import_router(Arc::new(import_deps(
+        &pool,
+        &ports,
+        engines.notes.clone(),
+        file_storage.clone(),
+    )));
     let profiles = deps.profiles.clone();
     let invoices = deps.invoices.clone();
     let product_taxes = deps.product_taxes.clone();
@@ -195,7 +280,13 @@ fn router_with(
         list_tax_rules: ListTaxRulesUseCase::new(tax_rules.clone(), tax_profiles.clone()),
         update_tax_rule: UpdateTaxRuleUseCase::new(tax_rules.clone(), tax_profiles),
         remove_tax_rule: RemoveTaxRuleUseCase::new(tax_rules.clone()),
-        attach_invoice: AttachInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
+        attach_invoice: AttachInvoiceUseCase::new(
+            invoices.clone(),
+            ports.finance.clone(),
+            engines.notes.clone(),
+            ports.companies.clone(),
+            file_storage.clone(),
+        ),
         issue_invoice: IssueInvoiceUseCase::new(deps.clone()),
         retry_invoice: RetryInvoiceUseCase::new(deps.clone()),
         cancel_invoice: CancelInvoiceUseCase::new(deps.clone()),
@@ -204,6 +295,8 @@ fn router_with(
             tax_rules.clone(),
             ports.finance.clone(),
             ports.partners.clone(),
+            ports.members.clone(),
+            retention_purge,
         ),
         list_invoices: ListInvoicesUseCase::new(
             invoices.clone(),
@@ -214,11 +307,19 @@ fn router_with(
         download_invoice: DownloadInvoiceUseCase::new(
             invoices.clone(),
             engines.nfe.clone(),
-            file_storage,
+            file_storage.clone(),
+            ports.finance.clone(),
         ),
         update_invoice: UpdateInvoiceUseCase::new(invoices.clone(), ports.finance.clone()),
         remove_invoice: RemoveInvoiceUseCase::new(invoices.clone()),
-        purge_invoice: PurgeInvoiceUseCase::new(invoices),
+        purge_invoice: PurgeInvoiceUseCase::new(invoices.clone()),
+        partner_draft: PartnerDraftUseCase::new(
+            invoices,
+            ports.partners.clone(),
+            ports.finance.clone(),
+            engines.notes.clone(),
+            file_storage,
+        ),
     };
 
     Router::new()
@@ -276,7 +377,9 @@ fn router_with(
         .route("/invoices/{id}/purge", post(invoice::purge))
         .route("/invoices/{id}/xml", get(invoice::xml))
         .route("/invoices/{id}/pdf", get(invoice::pdf))
+        .route("/invoices/{id}/partner-draft", get(invoice::partner_draft))
         .with_state(Arc::new(usecases))
+        .merge(imports)
 }
 
 #[derive(OpenApi)]
@@ -297,6 +400,16 @@ fn router_with(
         partner_tax_profile::list,
         partner_tax_profile::get,
         partner_tax_profile::update,
+        import::create,
+        import::list,
+        import::get,
+        import::upload,
+        import::patch,
+        import::content,
+        import::discard,
+        import::discard_file,
+        import::confirm,
+        import::summary,
         tax_rule::register,
         tax_rule::list,
         tax_rule::get,
@@ -313,6 +426,7 @@ fn router_with(
         invoice::purge,
         invoice::xml,
         invoice::pdf,
+        invoice::partner_draft,
     ),
     components(schemas(
         profile::AddressBody,
@@ -409,9 +523,13 @@ mod tests {
     use crate::application::gateways::fakes::nfe_gateway::{
         Call, FakeNfeGateway, authorized, reply,
     };
+    use crate::application::gateways::fakes::note_reader::FakeNoteReader;
     use crate::application::gateways::nfe_gateway::CancelReply;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::document_directory::FakeDocumentDirectory;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::ports::fakes::integration_key_directory::FakeIntegrationKeyDirectory;
+    use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
@@ -462,6 +580,9 @@ mod tests {
             companies: Arc::new(FakeCompanyDirectory::default().with(company_id, COMPANY_CNPJ)),
             products: Arc::new(FakeProductCatalog::default().with(company_id, product_id, "Milho")),
             tickets: Arc::new(FakeTicketDirectory::default()),
+            documents: Arc::new(FakeDocumentDirectory::default()),
+            members: Arc::new(FakeMemberDirectory::default()),
+            keys: Arc::new(FakeIntegrationKeyDirectory::default()),
         };
         let engines = Engines {
             nfe: gateway,
@@ -475,6 +596,7 @@ mod tests {
                 },
                 PFX_PASSWORD,
             )),
+            notes: Arc::new(FakeNoteReader::default()),
         };
         Api {
             router: router_with(
@@ -482,6 +604,7 @@ mod tests {
                 ports,
                 engines,
                 Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
+                false,
             ),
             company_id,
             user_id: Uuid::now_v7(),
@@ -842,7 +965,7 @@ mod tests {
         let (status, _) = api
             .owner(Method::POST, &format!("/invoices/{id}/purge"), None)
             .await;
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1272,6 +1395,56 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn an_import_only_member_attaches_without_a_link_and_never_issues(pool: PgPool) {
+        let api = api(&pool).await;
+        let form = format!("multipart/form-data; boundary={BOUNDARY}");
+        let operation_id = Uuid::now_v7().to_string();
+
+        let (linked, linked_body) = api
+            .send(
+                Some(&["invoice_import:create"]),
+                Method::POST,
+                "/invoices",
+                &form,
+                Body::from(multipart(&[
+                    ("operation_id", operation_id.as_bytes()),
+                    ("pdf", b"%PDF-1.4"),
+                ])),
+            )
+            .await;
+        let (unlinked, unlinked_body) = api
+            .send(
+                Some(&["invoice_import:create"]),
+                Method::POST,
+                "/invoices",
+                &form,
+                Body::from(multipart(&[("pdf", b"%PDF-1.4")])),
+            )
+            .await;
+        let (issue, issue_body) = api
+            .call(
+                Some(&["invoice_import:create"]),
+                Method::POST,
+                "/invoices/issue",
+                Some(json!({ "sale_id": api.sale_id })),
+            )
+            .await;
+
+        let linked_body: Value = serde_json::from_slice(&linked_body).unwrap();
+        assert_eq!(linked, StatusCode::FORBIDDEN, "{linked_body}");
+        assert_eq!(linked_body["error"]["code"], "invoice_link_not_allowed");
+        assert_eq!(linked_body["error"]["field"], "operation_id");
+        assert_ne!(
+            unlinked,
+            StatusCode::FORBIDDEN,
+            "{}",
+            String::from_utf8_lossy(&unlinked_body)
+        );
+        assert_eq!(issue, StatusCode::FORBIDDEN, "{issue_body}");
+        assert_eq!(issue_body["error"]["code"], "forbidden");
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn only_the_owner_reaches_the_certificate_whatever_the_body_is(pool: PgPool) {
         let api = api(&pool).await;
         let form = format!("multipart/form-data; boundary={BOUNDARY}");
@@ -1539,7 +1712,7 @@ mod tests {
             .owner(Method::GET, &format!("/invoices/{id}"), None)
             .await;
         assert_eq!(found["data"]["issue"]["answers"][0]["code"], "100");
-        assert_eq!(events(&pool).await - before, 3);
+        assert_eq!(events(&pool).await - before, 6);
         let (_, profile) = api.owner(Method::GET, "/fiscal-profile", None).await;
         assert_eq!(profile["data"]["next_number"], 2);
     }
@@ -1582,7 +1755,7 @@ mod tests {
             found["data"]["issue"]["cancellation"]["reason"],
             CANCEL_REASON
         );
-        assert_eq!(events(&pool).await - before, 1);
+        assert_eq!(events(&pool).await - before, 2);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1616,7 +1789,7 @@ mod tests {
             .await;
         assert_eq!(found["data"]["issue"]["status"], "canceled");
         assert_eq!(found["data"]["issue"]["cancellation"]["reason"], SECOND);
-        assert_eq!(events(&pool).await - before, 1);
+        assert_eq!(events(&pool).await - before, 2);
         let rows: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM fiscal.invoice_cancellations WHERE invoice_id = $1",
         )
@@ -1681,7 +1854,7 @@ mod tests {
             found["data"]["issue"]["answers"].as_array().unwrap().len(),
             2
         );
-        assert_eq!(events(&pool).await - before, 1);
+        assert_eq!(events(&pool).await - before, 2);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1723,7 +1896,7 @@ mod tests {
             found["data"]["issue"]["answers"].as_array().unwrap().len(),
             3
         );
-        assert_eq!(events(&pool).await - before, 2);
+        assert_eq!(events(&pool).await - before, 4);
     }
 
     #[sqlx::test(migrations = false)]
@@ -1764,7 +1937,7 @@ mod tests {
             .filter(|call| matches!(call, Call::Transmit))
             .count();
         assert_eq!(transmissions, 2);
-        assert_eq!(events(&pool).await - before, 3);
+        assert_eq!(events(&pool).await - before, 6);
         let (_, found) = api
             .owner(Method::GET, &format!("/invoices/{id}"), None)
             .await;
@@ -1836,7 +2009,9 @@ mod tests {
                     assert!(responses.contains(status), "{label} lacks {status}");
                 }
                 assert!(
-                    responses.contains("200") || responses.contains("201"),
+                    responses.contains("200")
+                        || responses.contains("201")
+                        || responses.contains("204"),
                     "{label} lacks its success"
                 );
                 if path.contains('{') && *method != "get" {
@@ -1849,7 +2024,8 @@ mod tests {
                     assert!(
                         operation["requestBody"].is_object()
                             || path.ends_with("/purge")
-                            || path.ends_with("/retry"),
+                            || path.ends_with("/retry")
+                            || *path == "/invoice-imports",
                         "{label} has no request body"
                     );
                 }

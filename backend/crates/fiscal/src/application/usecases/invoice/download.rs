@@ -5,8 +5,10 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::gateways::nfe_gateway::NfeGateway;
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::invoice_repository::{FileInfo, InvoiceRepository};
 use crate::application::usecases::invoice::file_content::{FileBytes, file_bytes};
+use crate::application::usecases::invoice::payroll::ensure_visible;
 use crate::enterprise::value_objects::invoice::FileKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +31,7 @@ pub struct DownloadInvoiceUseCase {
     invoice_repository: Arc<dyn InvoiceRepository>,
     gateway: Arc<dyn NfeGateway>,
     file_storage: Arc<dyn FileStorage>,
+    finance: Arc<dyn FinanceDirectory>,
 }
 
 impl DownloadInvoiceUseCase {
@@ -36,11 +39,13 @@ impl DownloadInvoiceUseCase {
         invoice_repository: Arc<dyn InvoiceRepository>,
         gateway: Arc<dyn NfeGateway>,
         file_storage: Arc<dyn FileStorage>,
+        finance: Arc<dyn FinanceDirectory>,
     ) -> Self {
         Self {
             invoice_repository,
             gateway,
             file_storage,
+            finance,
         }
     }
 
@@ -56,6 +61,7 @@ impl DownloadInvoiceUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("invoice"))?;
+        ensure_visible(self.finance.as_ref(), actor, &invoice).await?;
         let kind = match (invoice.is_received(), request.format) {
             (true, DownloadFormat::Xml) => FileKind::ReceivedXml,
             (true, DownloadFormat::Pdf) => FileKind::ReceivedPdf,
@@ -111,6 +117,7 @@ impl DownloadInvoiceUseCase {
 mod tests {
     use super::*;
     use crate::application::gateways::fakes::nfe_gateway::{Call, FakeNfeGateway};
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::usecases::fixtures::{member, received};
     use shared_kernel::storage::InMemoryFileStorage;
@@ -133,6 +140,7 @@ mod tests {
             ),
             Arc::new(FakeNfeGateway::default()),
             Arc::new(InMemoryFileStorage::default()),
+            Arc::new(FakeFinanceDirectory::default()),
         );
 
         let response = usecase
@@ -182,6 +190,7 @@ mod tests {
             ),
             Arc::new(FakeNfeGateway::default()),
             Arc::new(InMemoryFileStorage::with(&key, b"%PDF-1.7")),
+            Arc::new(FakeFinanceDirectory::default()),
         );
 
         let response = usecase
@@ -230,6 +239,7 @@ mod tests {
             )),
             gateway.clone(),
             Arc::new(InMemoryFileStorage::default()),
+            Arc::new(FakeFinanceDirectory::default()),
         );
 
         let response = usecase
@@ -255,6 +265,7 @@ mod tests {
             Arc::new(FakeInvoiceRepository::with(vec![invoice.clone()])),
             Arc::new(FakeNfeGateway::default()),
             Arc::new(InMemoryFileStorage::default()),
+            Arc::new(FakeFinanceDirectory::default()),
         );
         let company_id = Uuid::now_v7();
 

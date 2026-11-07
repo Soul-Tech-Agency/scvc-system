@@ -568,6 +568,18 @@ mod tests {
         assert!(matches!(
             RetryInvoiceUseCase::new(world.deps.clone())
                 .handle(
+                    &member(world.company_id, &["invoice_import:create"]),
+                    RetryInvoiceRequest {
+                        id: note.id(),
+                        additional_info: None
+                    }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("invoice:create"))
+        ));
+        assert!(matches!(
+            RetryInvoiceUseCase::new(world.deps.clone())
+                .handle(
                     &member(Uuid::now_v7(), &["invoice:create"]),
                     RetryInvoiceRequest {
                         id: note.id(),

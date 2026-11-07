@@ -43,6 +43,7 @@ pub mod commercial_unit;
 pub mod destination;
 pub mod file_location;
 pub mod fiscal_operation;
+pub mod import;
 pub mod invoice;
 pub mod ncm;
 pub mod nfe_environment;

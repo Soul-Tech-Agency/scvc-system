@@ -5,14 +5,19 @@ use chrono::{DateTime, NaiveDate, Utc};
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::Document;
-use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::import_repository::{keyed_notes, tombstone};
+use super::note_writes::{apply, caller_of, lock_title_link, note_changed};
 use super::{conflict, corrupt};
+use crate::application::repositories::traits::import_repository::{
+    KeyedNote, NoteOutcome, NoteWrite, TitleGuard,
+};
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
-    StoredFile,
+    ReceivedDetails, StoredFile,
 };
 use crate::enterprise::entities::invoice::{
     Cancellation, Invoice, InvoiceRecord, IssueData, SefazAnswer,
@@ -25,6 +30,8 @@ use crate::enterprise::value_objects::invoice::{
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 
 const TABLE: &str = "fiscal.invoices";
+pub const HAS_TITLE: &str =
+    "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.";
 
 macro_rules! select_invoices {
     () => {
@@ -180,6 +187,22 @@ fn sha256(bytes: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+#[derive(sqlx::FromRow)]
+struct DetailsRow {
+    invoice_id: Uuid,
+    company_role: String,
+    source: String,
+    signature: String,
+    signature_problem: Option<String>,
+    signature_kept_by: Option<Uuid>,
+    signature_kept_at: Option<DateTime<Utc>>,
+    protocol_status: Option<i16>,
+    protocol_number: Option<String>,
+    duplicatas: String,
+    duplicatas_count: i64,
+    duplicatas_total: i64,
 }
 
 pub struct PgInvoiceRepository {
@@ -532,6 +555,80 @@ impl InvoiceRepository for PgInvoiceRepository {
         self.assemble(rows).await
     }
 
+    async fn details(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, ReceivedDetails>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = sqlx::query_as::<_, DetailsRow>(
+            "SELECT d.invoice_id, d.company_role, d.source, d.signature, d.signature_problem,
+                    d.signature_kept_by, d.signature_kept_at, d.protocol_status, d.protocol_number,
+                    d.duplicatas,
+                    (SELECT count(*) FROM fiscal.invoice_duplicatas u WHERE u.invoice_id = d.invoice_id)
+                      AS duplicatas_count,
+                    (SELECT coalesce(sum(amount), 0)::bigint FROM fiscal.invoice_duplicatas u
+                     WHERE u.invoice_id = d.invoice_id) AS duplicatas_total
+             FROM fiscal.received_invoice_details d
+             WHERE d.company_id = $1 AND d.invoice_id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                (
+                    row.invoice_id,
+                    ReceivedDetails {
+                        company_role: row.company_role,
+                        source: row.source,
+                        signature: row.signature,
+                        signature_problem: row.signature_problem,
+                        signature_kept_by: row.signature_kept_by,
+                        signature_kept_at: row.signature_kept_at,
+                        protocol_status: row.protocol_status,
+                        protocol_number: row.protocol_number,
+                        duplicatas: row.duplicatas,
+                        duplicatas_count: row.duplicatas_count,
+                        duplicatas_total: row.duplicatas_total,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    async fn linked_operations(
+        &self,
+        company_id: Uuid,
+        operations: &[(OperationKind, Uuid)],
+    ) -> Result<Vec<(OperationKind, Uuid)>, RepositoryError> {
+        if operations.is_empty() {
+            return Ok(Vec::new());
+        }
+        let kinds: Vec<&str> = operations.iter().map(|(kind, _)| kind.as_str()).collect();
+        let ids: Vec<Uuid> = operations.iter().map(|(_, id)| *id).collect();
+        let rows: Vec<(String, Uuid)> = sqlx::query_as(
+            "SELECT DISTINCT o.operation, o.operation_id
+             FROM fiscal.invoice_operations o
+             JOIN fiscal.invoices i ON i.id = o.invoice_id
+             JOIN UNNEST($2::text[], $3::uuid[]) AS q(operation, operation_id)
+               ON q.operation = o.operation AND q.operation_id = o.operation_id
+             WHERE i.company_id = $1 AND i.deleted_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(&kinds)
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(kind, id)| Ok((kind.parse::<OperationKind>().map_err(corrupt)?, id)))
+            .collect()
+    }
+
     async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (
@@ -623,7 +720,15 @@ impl InvoiceRepository for PgInvoiceRepository {
         let mut tx = self.pool.begin().await?;
         insert_invoice(&mut tx, invoice).await?;
         write_files(&mut tx, invoice.id(), files).await?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        let event = note_changed(
+            &mut tx,
+            &caller_of(action),
+            invoice.company_id(),
+            invoice.id(),
+            false,
+        )
+        .await?;
+        outbox::enqueue(&mut tx, action, &[event]).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -662,7 +767,15 @@ impl InvoiceRepository for PgInvoiceRepository {
         }
         insert_invoice(&mut tx, invoice).await?;
         write_issue(&mut tx, invoice).await?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        let event = note_changed(
+            &mut tx,
+            &caller_of(action),
+            invoice.company_id(),
+            invoice.id(),
+            false,
+        )
+        .await?;
+        outbox::enqueue(&mut tx, action, &[event]).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -722,8 +835,89 @@ impl InvoiceRepository for PgInvoiceRepository {
         write_operation(&mut tx, invoice).await?;
         write_issue(&mut tx, invoice).await?;
         write_files(&mut tx, invoice.id(), files).await?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        let event = note_changed(
+            &mut tx,
+            &caller_of(action),
+            invoice.company_id(),
+            invoice.id(),
+            false,
+        )
+        .await?;
+        outbox::enqueue(&mut tx, action, &[event]).await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    async fn notes_by_keys(
+        &self,
+        company_id: Uuid,
+        keys: &[shared_kernel::nfe::AccessKey],
+    ) -> Result<Vec<KeyedNote>, RepositoryError> {
+        keyed_notes(&self.pool, company_id, keys).await
+    }
+
+    async fn restore_received(
+        &self,
+        company_id: Uuid,
+        write: &NoteWrite,
+        guard: &dyn TitleGuard,
+        actions: &[ActionPerformed],
+    ) -> Result<NoteOutcome, UseCaseError> {
+        let Some(first) = actions.first() else {
+            return Err(RepositoryError::Unexpected("a restore needs its audit".into()).into());
+        };
+        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+        let applied = apply(&mut tx, &caller_of(first), company_id, write, Some(guard)).await?;
+        let NoteOutcome::Written { .. } = applied.outcome else {
+            return Ok(applied.outcome);
+        };
+        let events: Vec<_> = applied.event.into_iter().collect();
+        outbox::enqueue(&mut tx, first, &events).await?;
+        for action in &actions[1..] {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
+        tx.commit().await.map_err(RepositoryError::from)?;
+        Ok(applied.outcome)
+    }
+
+    async fn save_link(
+        &self,
+        invoice: &Invoice,
+        action: &ActionPerformed,
+        guard: &dyn TitleGuard,
+    ) -> Result<(), UseCaseError> {
+        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+        lock_title_link(&mut tx, invoice.id()).await?;
+        if invoice.operation().is_some() && guard.holds_title(invoice.id()).await? {
+            return Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "invoice_has_title",
+                message: HAS_TITLE.to_string(),
+            }));
+        }
+        let locked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM fiscal.invoices
+             WHERE id = $1 AND company_id = $2 AND direction = 'received' AND deleted_at IS NULL
+             FOR UPDATE",
+        )
+        .bind(invoice.id())
+        .bind(invoice.company_id())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(RepositoryError::from)?;
+        if locked.is_none() {
+            return Err(conflict(TABLE).into());
+        }
+        write_operation(&mut tx, invoice).await?;
+        let event = note_changed(
+            &mut tx,
+            &caller_of(action),
+            invoice.company_id(),
+            invoice.id(),
+            false,
+        )
+        .await?;
+        outbox::enqueue(&mut tx, action, &[event]).await?;
+        tx.commit().await.map_err(RepositoryError::from)?;
         Ok(())
     }
 
@@ -733,18 +927,40 @@ impl InvoiceRepository for PgInvoiceRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let deleted = sqlx::query(
-            "DELETE FROM fiscal.invoices
-             WHERE id = $1 AND company_id = $2 AND direction = 'received'",
+        let locked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM fiscal.invoices
+             WHERE id = $1 AND company_id = $2 AND direction = 'received'
+             FOR UPDATE",
         )
         .bind(invoice.id())
         .bind(invoice.company_id())
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
-        if deleted.rows_affected() != 1 {
+        if locked.is_none() {
             return Err(conflict(TABLE));
         }
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        let event = note_changed(
+            &mut tx,
+            &caller_of(action),
+            invoice.company_id(),
+            invoice.id(),
+            true,
+        )
+        .await?;
+        let keys: Vec<String> = sqlx::query_scalar(
+            "SELECT storage_key FROM fiscal.invoice_files
+             WHERE invoice_id = $1 AND storage_key IS NOT NULL",
+        )
+        .bind(invoice.id())
+        .fetch_all(&mut *tx)
+        .await?;
+        sqlx::query("DELETE FROM fiscal.invoices WHERE id = $1 AND company_id = $2")
+            .bind(invoice.id())
+            .bind(invoice.company_id())
+            .execute(&mut *tx)
+            .await?;
+        tombstone(&mut tx, invoice.company_id(), &keys, "owner_purge", None).await?;
+        outbox::enqueue(&mut tx, action, &[event]).await?;
         tx.commit().await?;
         Ok(())
     }

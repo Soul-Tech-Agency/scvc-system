@@ -12,13 +12,21 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{FiscalState, bad_request, double_option};
+use crate::application::usecases::import::may_import;
 use crate::application::usecases::invoice::InvoiceLabels;
-use crate::application::usecases::invoice::attach::{AttachInvoiceRequest, TypedFields};
+use crate::application::usecases::invoice::attach::{
+    AttachInvoiceRequest, AttachOutcome, TypedFields,
+};
 use crate::application::usecases::invoice::cancel::CancelInvoiceRequest;
+use crate::application::usecases::invoice::detail::{InvoiceDetail, TitleView};
 use crate::application::usecases::invoice::download::{DownloadFormat, DownloadInvoiceRequest};
 use crate::application::usecases::invoice::get::GetInvoiceRequest;
+use crate::application::usecases::invoice::hand_restore::{
+    AttachRefusal, CONFLICTING_CONTENT, LINK_NOT_ALLOWED, REMOVED_NEEDS_MEMBER,
+};
 use crate::application::usecases::invoice::issue::IssueInvoiceRequest;
 use crate::application::usecases::invoice::list::ListInvoicesRequest;
+use crate::application::usecases::invoice::partner_draft::PartnerDraftRequest;
 use crate::application::usecases::invoice::purge::PurgeInvoiceRequest;
 use crate::application::usecases::invoice::remove::RemoveInvoiceRequest;
 use crate::application::usecases::invoice::retry::RetryInvoiceRequest;
@@ -46,6 +54,16 @@ pub struct AttachInvoiceForm {
     #[schema(example = "purchase")]
     operation: Option<String>,
     operation_id: Option<Uuid>,
+    #[schema(example = false)]
+    keep_unverified_signature: Option<bool>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AttachInvoiceBody {
+    data: InvoiceData,
+    restored: bool,
+    #[schema(example = json!(["fields"]))]
+    ignored: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -162,6 +180,16 @@ pub struct InvoiceData {
     #[schema(required = true)]
     issue: Option<IssueData>,
     files: Vec<InvoiceFileData>,
+    #[schema(required = true, example = "xml")]
+    source: Option<String>,
+    #[schema(required = true, example = "valid")]
+    signature: Option<String>,
+    #[schema(required = true, example = "recipient")]
+    company_role: Option<String>,
+    #[schema(required = true)]
+    retained_until: Option<NaiveDate>,
+    #[schema(required = true)]
+    retention_ended: Option<bool>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -222,6 +250,11 @@ impl InvoiceData {
                     size: file.size,
                 })
                 .collect(),
+            source: labels.source(invoice).map(str::to_string),
+            signature: labels.signature(invoice).map(str::to_string),
+            company_role: labels.company_role(invoice).map(str::to_string),
+            retained_until: labels.retained_until(invoice),
+            retention_ended: labels.retention_ended(invoice),
             created_at: invoice.created_at(),
             deleted_at: invoice.deleted_at(),
         }
@@ -231,6 +264,111 @@ impl InvoiceData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct InvoiceBody {
     data: InvoiceData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceProtocolData {
+    #[schema(example = 100)]
+    status: i16,
+    #[schema(example = "135261000000001")]
+    number: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceDuplicatasData {
+    #[schema(example = "read")]
+    state: String,
+    #[schema(required = true, example = 2)]
+    count: Option<i64>,
+    #[schema(required = true, example = 2_196_000)]
+    total: Option<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum InvoiceTitleData {
+    Visible {
+        id: Uuid,
+        #[schema(example = "payable")]
+        kind: String,
+        description: String,
+    },
+    Hidden {
+        hidden: bool,
+    },
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LinkSuggestionData {
+    #[schema(example = "purchase")]
+    kind: String,
+    id: Uuid,
+    label: String,
+    date: NaiveDate,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceDetailData {
+    #[serde(flatten)]
+    note: InvoiceData,
+    #[schema(required = true, example = "digest_mismatch")]
+    signature_problem: Option<String>,
+    #[schema(required = true)]
+    signature_kept_by: Option<Uuid>,
+    #[schema(required = true, example = "Ana Souza")]
+    signature_kept_by_name: Option<String>,
+    #[schema(required = true)]
+    signature_kept_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    protocol: Option<InvoiceProtocolData>,
+    #[schema(required = true)]
+    duplicatas: Option<InvoiceDuplicatasData>,
+    #[schema(required = true)]
+    title: Option<InvoiceTitleData>,
+    #[schema(required = true)]
+    link_suggestion: Option<LinkSuggestionData>,
+    purge_on_removal: bool,
+}
+
+impl InvoiceDetailData {
+    fn new(invoice: &Invoice, labels: &InvoiceLabels, detail: InvoiceDetail) -> Self {
+        Self {
+            note: InvoiceData::new(invoice, labels),
+            signature_problem: detail.signature_problem,
+            signature_kept_by: detail.signature_kept_by,
+            signature_kept_by_name: detail.signature_kept_by_name,
+            signature_kept_at: detail.signature_kept_at,
+            protocol: detail.protocol.map(|protocol| InvoiceProtocolData {
+                status: protocol.status,
+                number: protocol.number,
+            }),
+            duplicatas: detail.duplicatas.map(|duplicatas| InvoiceDuplicatasData {
+                state: duplicatas.state,
+                count: duplicatas.count,
+                total: duplicatas.total,
+            }),
+            title: detail.title.map(|title| match title {
+                TitleView::Visible(title) => InvoiceTitleData::Visible {
+                    id: title.id,
+                    kind: title.kind.as_str().to_string(),
+                    description: title.description,
+                },
+                TitleView::Hidden => InvoiceTitleData::Hidden { hidden: true },
+            }),
+            link_suggestion: detail.link_suggestion.map(|operation| LinkSuggestionData {
+                kind: operation.kind.as_str().to_string(),
+                id: operation.id,
+                label: operation.label,
+                date: operation.date,
+            }),
+            purge_on_removal: detail.purge_on_removal,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoiceDetailBody {
+    data: InvoiceDetailData,
 }
 
 impl InvoiceBody {
@@ -310,6 +448,13 @@ async fn attach_form(mut multipart: Multipart) -> Result<AttachInvoiceRequest, R
                             .map_err(|_| invalid("total", "Informe o valor total em centavos."))?;
                     }
                     "operation" => request.operation = value,
+                    "keep_unverified_signature" => {
+                        request.keep_unverified_signature = match value.as_deref() {
+                            None | Some("false") => false,
+                            Some("true") => true,
+                            Some(_) => return Err(bad_request()),
+                        };
+                    }
                     "operation_id" => {
                         request.operation_id = value
                             .map(|value| value.parse::<Uuid>())
@@ -325,6 +470,30 @@ async fn attach_form(mut multipart: Multipart) -> Result<AttachInvoiceRequest, R
     Ok(request)
 }
 
+fn refused(refusal: AttachRefusal) -> Response {
+    let (status, body) = match refusal {
+        AttachRefusal::SignatureNotVerified { reason, message } => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            ErrorBody::new("signature_not_verified", &message)
+                .with_field("xml")
+                .with_reason(&reason),
+        ),
+        AttachRefusal::ConflictingContent => (
+            StatusCode::CONFLICT,
+            ErrorBody::new("conflicting_content", CONFLICTING_CONTENT).with_field("xml"),
+        ),
+        AttachRefusal::RemovedNoteNeedsMember => (
+            StatusCode::CONFLICT,
+            ErrorBody::new("removed_note_needs_member", REMOVED_NEEDS_MEMBER),
+        ),
+        AttachRefusal::LinkNotAllowed => (
+            StatusCode::FORBIDDEN,
+            ErrorBody::new("invoice_link_not_allowed", LINK_NOT_ALLOWED).with_field("operation_id"),
+        ),
+    };
+    (status, Json(body)).into_response()
+}
+
 #[utoipa::path(
     post,
     path = "/invoices",
@@ -337,13 +506,14 @@ async fn attach_form(mut multipart: Multipart) -> Result<AttachInvoiceRequest, R
         description = "A note issued elsewhere: `xml` (up to 1 MB), `pdf` (up to 5 MB), or both. With an XML (NF-e or CT-e) the fields are read from it and any field sent must match it; with only a PDF the fields are typed (`kind`, `number`, `issuer_name`, `issuer_document`, `issued_on`, and `total` in cents are required, and `access_key` for NF-e and CT-e). `operation` (`sale`, `purchase`, `freight`, or `input_purchase`) with `operation_id` links it"
     ),
     responses(
-        (status = 201, description = "The received note", body = InvoiceBody),
+        (status = 201, description = "The received note, with `restored: false`", body = AttachInvoiceBody),
+        (status = 200, description = "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`)", body = AttachInvoiceBody),
         (status = 400, description = "Not a multipart form, an unknown part, a malformed `operation_id` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:create` or `invoice_import:create` (`forbidden`), or `operation_id` sent by a caller who may only import (`invoice_link_not_allowed` on `operation_id`; nothing is stored)", body = ErrorBody),
         (status = 404, description = "The linked operation does not exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "A note with this access key is already kept (`conflict`)", body = ErrorBody),
-        (status = 422, description = "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 409, description = "A note with this access key is already kept (`conflict`), the XML differs from the removed note's (`conflicting_content` on `xml`; nothing is restored), or an integration key sent the key of a removed note (`removed_note_needs_member`)", body = ErrorBody),
+        (status = 422, description = "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`)", body = ErrorBody),
         (status = 502, description = "finance could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -353,7 +523,7 @@ pub async fn attach(
     actor: Actor,
     multipart: Result<Multipart, MultipartRejection>,
 ) -> Response {
-    if let Err(error) = actor.require("invoice:create") {
+    if let Err(error) = may_import(&actor) {
         return error.into_response();
     }
     let Ok(multipart) = multipart else {
@@ -363,10 +533,25 @@ pub async fn attach(
         Ok(request) => request,
         Err(response) => return response,
     };
-    match usecases.attach_invoice.handle(&actor, request).await {
-        Ok(response) => {
-            (StatusCode::CREATED, Json(InvoiceBody::new(&response.data))).into_response()
+    match usecases.attach_invoice.attach(&actor, request).await {
+        Ok(AttachOutcome::Saved(response)) => {
+            let status = if response.restored {
+                StatusCode::OK
+            } else {
+                StatusCode::CREATED
+            };
+            let body = AttachInvoiceBody {
+                data: InvoiceData::new(&response.data, &InvoiceLabels::default()),
+                restored: response.restored,
+                ignored: response
+                    .ignored
+                    .iter()
+                    .map(|item| item.to_string())
+                    .collect(),
+            };
+            (status, Json(body)).into_response()
         }
+        Ok(AttachOutcome::Refused(refusal)) => refused(refusal),
         Err(error) => error.into_response(),
     }
 }
@@ -469,7 +654,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The note's id")),
     responses(
-        (status = 200, description = "The note, an issued one with its answers and cancellation", body = InvoiceBody),
+        (status = 200, description = "The note, an issued one with its answers and cancellation; a received one with its signature, protocol, duplicatas, title and link suggestion", body = InvoiceDetailBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
@@ -482,13 +667,13 @@ pub async fn get(
     State(usecases): FiscalState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-) -> Result<Json<InvoiceBody>, UseCaseError> {
+) -> Result<Json<InvoiceDetailBody>, UseCaseError> {
     let response = usecases
         .get_invoice
         .handle(&actor, GetInvoiceRequest { id })
         .await?;
-    Ok(Json(InvoiceBody {
-        data: InvoiceData::new(&response.data, &response.labels),
+    Ok(Json(InvoiceDetailBody {
+        data: InvoiceDetailData::new(&response.data, &response.labels, response.detail),
     }))
 }
 
@@ -790,4 +975,115 @@ mod tests {
         assert_eq!(unlink.operation, Some(None));
         assert_eq!(untouched.operation, None);
     }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DraftPartnerData {
+    id: Uuid,
+    name: String,
+    removed: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DraftAddressData {
+    #[schema(required = true)]
+    street: Option<String>,
+    #[schema(required = true)]
+    number: Option<String>,
+    #[schema(required = true)]
+    complement: Option<String>,
+    #[schema(required = true)]
+    district: Option<String>,
+    #[schema(required = true)]
+    city: Option<String>,
+    #[schema(required = true, example = "4106902")]
+    city_code: Option<String>,
+    #[schema(required = true, example = "PR")]
+    state: Option<String>,
+    #[schema(required = true, example = "80000000")]
+    zip: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerDraftFieldsData {
+    #[schema(required = true, example = "Agropecuária São João Ltda")]
+    name: Option<String>,
+    #[schema(example = "45723174000110")]
+    document: String,
+    #[schema(example = json!(["supplier"]))]
+    types: Vec<String>,
+    #[schema(required = true)]
+    state_registration: Option<String>,
+    #[schema(required = true)]
+    address: Option<DraftAddressData>,
+    #[schema(required = true)]
+    phone: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerDraftData {
+    #[schema(required = true)]
+    partner: Option<DraftPartnerData>,
+    #[schema(required = true)]
+    partner_draft: Option<PartnerDraftFieldsData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerDraftBody {
+    data: PartnerDraftData,
+}
+
+#[utoipa::path(
+    get,
+    path = "/invoices/{id}/partner-draft",
+    operation_id = "fiscal_invoice_partner_draft",
+    tag = "fiscal",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The note's id")),
+    responses(
+        (status = 200, description = "The note's counterpart: the partner already registered with its document, or a draft for the partner form (from the stored XML, or the typed name and document)", body = PartnerDraftBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `invoice:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such note in the company, or hidden by the payroll rule (`not_found`)", body = ErrorBody),
+        (status = 422, description = "An issued note (`invalid`)", body = ErrorBody),
+        (status = 502, description = "party or finance could not be read (`gateway_error`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn partner_draft(
+    State(usecases): FiscalState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<PartnerDraftBody>, UseCaseError> {
+    let response = usecases
+        .partner_draft
+        .handle(&actor, PartnerDraftRequest { id })
+        .await?;
+    Ok(Json(PartnerDraftBody {
+        data: PartnerDraftData {
+            partner: response.partner.map(|partner| DraftPartnerData {
+                id: partner.id,
+                name: partner.name,
+                removed: partner.removed,
+            }),
+            partner_draft: response.partner_draft.map(|draft| PartnerDraftFieldsData {
+                name: draft.name,
+                document: draft.document,
+                types: draft.types,
+                state_registration: draft.state_registration,
+                address: draft.address.map(|address| DraftAddressData {
+                    street: address.street,
+                    number: address.number,
+                    complement: address.complement,
+                    district: address.district,
+                    city: address.city,
+                    city_code: address.city_code,
+                    state: address.state,
+                    zip: address.zip,
+                }),
+                phone: draft.phone,
+            }),
+        },
+    }))
 }

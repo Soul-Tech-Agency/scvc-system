@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
+
+use super::import_repository::{KeyedNote, NoteOutcome, NoteWrite, TitleGuard};
 use uuid::Uuid;
 
 use crate::enterprise::entities::invoice::Invoice;
@@ -51,6 +53,21 @@ pub struct StoredFile {
     pub content: FileContent,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceivedDetails {
+    pub company_role: String,
+    pub source: String,
+    pub signature: String,
+    pub signature_problem: Option<String>,
+    pub signature_kept_by: Option<Uuid>,
+    pub signature_kept_at: Option<DateTime<Utc>>,
+    pub protocol_status: Option<i16>,
+    pub protocol_number: Option<String>,
+    pub duplicatas: String,
+    pub duplicatas_count: i64,
+    pub duplicatas_total: i64,
+}
+
 #[async_trait]
 pub trait InvoiceRepository: Send + Sync {
     async fn find_by_id(
@@ -85,6 +102,18 @@ pub trait InvoiceRepository: Send + Sync {
     ) -> Result<Vec<Invoice>, RepositoryError>;
 
     async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError>;
+
+    async fn details(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, ReceivedDetails>, RepositoryError>;
+
+    async fn linked_operations(
+        &self,
+        company_id: Uuid,
+        operations: &[(OperationKind, Uuid)],
+    ) -> Result<Vec<(OperationKind, Uuid)>, RepositoryError>;
 
     async fn files(
         &self,
@@ -121,9 +150,30 @@ pub trait InvoiceRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
+    async fn save_link(
+        &self,
+        invoice: &Invoice,
+        action: &ActionPerformed,
+        guard: &dyn TitleGuard,
+    ) -> Result<(), UseCaseError>;
+
     async fn purge(
         &self,
         invoice: &Invoice,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
+
+    async fn notes_by_keys(
+        &self,
+        company_id: Uuid,
+        keys: &[shared_kernel::nfe::AccessKey],
+    ) -> Result<Vec<KeyedNote>, RepositoryError>;
+
+    async fn restore_received(
+        &self,
+        company_id: Uuid,
+        write: &NoteWrite,
+        guard: &dyn TitleGuard,
+        actions: &[ActionPerformed],
+    ) -> Result<NoteOutcome, UseCaseError>;
 }

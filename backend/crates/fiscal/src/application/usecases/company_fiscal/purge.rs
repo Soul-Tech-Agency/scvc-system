@@ -69,10 +69,15 @@ impl PurgeCompanyFiscalUseCase {
             "partner_tax_profiles": counts.partner_tax_profiles,
             "tax_rules": counts.tax_rules,
             "invoices": counts.invoices,
+            "invoice_imports": counts.invoice_imports,
+            "invoice_import_idempotency": counts.invoice_import_idempotency,
         }));
         let purged = self
             .company_fiscal_repository
             .purge(actor.company_id(), &action, &request.inbox)
+            .await?;
+        self.file_storage
+            .delete_prefix(&company_folder(actor.company_id()))
             .await?;
 
         Ok(PurgeCompanyFiscalResponse {
@@ -98,6 +103,8 @@ mod tests {
             partner_tax_profiles: 1,
             tax_rules: 3,
             invoices: 7,
+            invoice_imports: 2,
+            invoice_import_idempotency: 5,
         }
     }
 
@@ -139,6 +146,10 @@ mod tests {
         assert_eq!(action.action, "fiscal.company_purged");
         assert_eq!(action.entity_id, company_id);
         assert_eq!(action.after.as_ref().unwrap()["invoices"], 7);
+        assert_eq!(
+            action.after.as_ref().unwrap()["invoice_import_idempotency"],
+            5
+        );
         assert!(action.before.is_none());
     }
 

@@ -39,6 +39,9 @@ impl RemoveInvoiceUseCase {
             .ok_or(UseCaseError::NotFound("invoice"))?;
         let before = invoice_json(&invoice);
         invoice.remove()?;
+        if invoice.is_received() {
+            invoice.link(None)?;
+        }
 
         let action = ActionPerformed::new(actor, "fiscal.invoice.remove", "invoice", invoice.id())
             .before(before)

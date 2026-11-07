@@ -5,6 +5,7 @@ use shared_kernel::value_objects::Document;
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
+use super::payroll::hidden_by_payroll;
 use super::{InvoiceLabels, LabelSources, load_labels};
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -104,10 +105,14 @@ impl ListInvoicesUseCase {
             to: request.to,
         };
 
-        let invoices = self
+        let mut invoices = self
             .invoice_repository
             .list(actor.company_id(), &filter, &page)
             .await?;
+        let hidden = hidden_by_payroll(self.finance.as_ref(), actor, &invoices.items).await?;
+        invoices
+            .items
+            .retain(|invoice| !hidden.contains(&invoice.id()));
         let labels = load_labels(
             LabelSources {
                 invoices: self.invoice_repository.as_ref(),

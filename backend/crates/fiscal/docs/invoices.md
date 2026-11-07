@@ -75,7 +75,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 | Code | Status | Message | When |
 |---|---|---|---|
 | `invoice_issued` | 422 | Uma nota emitida não muda nem é removida. Para desfazê-la, cancele-a. | update, remove, or purge of an issued note |
-| `invoice_read_from_xml` | 422 | Os dados desta nota vieram do XML e não mudam. Para trocar, remova a nota e anexe de novo. | update of the typed fields of a note with an XML |
+| `invoice_read_from_xml` | 422 | Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa. | update of the typed fields of a note with an XML |
 
 ## Tables
 

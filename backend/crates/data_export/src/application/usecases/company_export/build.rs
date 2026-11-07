@@ -42,6 +42,7 @@ enum Cause {
     DuplicatePath,
     MissingFile,
     FileMismatch,
+    UncheckedFile,
 }
 
 struct Failure {
@@ -72,6 +73,7 @@ impl Failure {
             Cause::DuplicatePath => "duplicate_path".to_string(),
             Cause::MissingFile => "missing_file".to_string(),
             Cause::FileMismatch => "file_mismatch".to_string(),
+            Cause::UncheckedFile => "unchecked_file".to_string(),
         };
         format!("{step}/{kind}")
     }
@@ -363,6 +365,9 @@ impl BuildCompanyExportsUseCase {
                         }
                         let key = key.clone();
                         let check = entry.stored_check().cloned();
+                        if check.is_none() && key.starts_with(CHECKED_PREFIX) {
+                            return Err(failed(Cause::UncheckedFile));
+                        }
                         let (path, _) = entry.into_content();
                         let stored = Stored {
                             export_id: export.id(),
@@ -401,6 +406,8 @@ impl BuildCompanyExportsUseCase {
         Ok(())
     }
 }
+
+const CHECKED_PREFIX: &str = "fiscal/";
 
 struct Stored<'a> {
     export_id: Uuid,
@@ -1467,6 +1474,26 @@ mod tests {
             hex::encode(Sha256::digest(recorded)),
         )
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_fiscal_stored_file_without_its_size_and_digest_fails_the_build_unread() {
+        let export = building();
+        let mut setup = Setup::new(vec![export.clone()]);
+        let key = format!("fiscal/{}/{}", export.company_id(), Uuid::now_v7());
+        setup.storage.insert(&key, b"<nfeProc/>");
+        with_stored(
+            &mut setup,
+            vec![ExportEntry::stored("tarefas/nota.xml", &key).unwrap()],
+        );
+
+        setup.run().await;
+
+        let failed = setup.repository.find(export.id()).unwrap();
+        assert_eq!(failed.status(), ExportStatus::Building);
+        assert_eq!(failed.last_error(), Some("source:tarefas/unchecked_file"));
+        assert!(setup.storage.object(&export.storage_key()).is_none());
+        assert!(setup.repository.events().is_empty());
     }
 
     #[tokio::test]

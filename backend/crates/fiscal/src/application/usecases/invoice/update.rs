@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
@@ -8,6 +9,7 @@ use uuid::Uuid;
 use super::attach::{TypedFields, checked_operation, typed_data};
 use super::{PERSONAL_FIELDS, invoice_json};
 use crate::application::ports::finance_directory::FinanceDirectory;
+use crate::application::repositories::traits::import_repository::TitleGuard;
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
@@ -23,6 +25,38 @@ pub struct UpdateInvoiceRequest {
 
 pub struct UpdateInvoiceResponse {
     pub data: Invoice,
+}
+
+pub const HAS_TITLE: &str =
+    "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.";
+
+pub struct FinanceTitleGuard {
+    pub finance: Arc<dyn FinanceDirectory>,
+    pub company_id: Uuid,
+}
+
+#[async_trait]
+impl TitleGuard for FinanceTitleGuard {
+    async fn holds_title(&self, invoice_id: Uuid) -> Result<bool, UseCaseError> {
+        Ok(self
+            .finance
+            .title_by_fiscal_invoice(self.company_id, invoice_id)
+            .await?
+            .is_some())
+    }
+}
+
+fn request_only_link(before: &serde_json::Value, invoice: &Invoice) -> bool {
+    let after = invoice_json(invoice);
+    let mut left = before.clone();
+    let mut right = after;
+    for value in [&mut left, &mut right] {
+        if let Some(object) = value.as_object_mut() {
+            object.remove("operation");
+            object.remove("operation_id");
+        }
+    }
+    left == right
 }
 
 pub struct UpdateInvoiceUseCase {
@@ -53,6 +87,7 @@ impl UpdateInvoiceUseCase {
             .map(|total| capped_money("total", total))
             .transpose()?;
 
+        let mut link_changed = false;
         let mut invoice = self
             .invoice_repository
             .find_by_id(actor.company_id(), request.id)
@@ -76,6 +111,7 @@ impl UpdateInvoiceUseCase {
                 operation_id,
             )
             .await?;
+            link_changed = linked != invoice.operation();
             invoice.link(linked)?;
         }
 
@@ -88,7 +124,7 @@ impl UpdateInvoiceUseCase {
             {
                 return Err(rule(
                     "invoice_read_from_xml",
-                    "Os dados desta nota vieram do XML e não mudam. Para trocar, remova a nota e anexe de novo.",
+                    "Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa.",
                 ));
             }
             let current = invoice.received_data();
@@ -125,13 +161,33 @@ impl UpdateInvoiceUseCase {
         if before == after {
             return Ok(UpdateInvoiceResponse { data: invoice });
         }
+        let only_link = request_only_link(&before, &invoice);
         let action = ActionPerformed::new(actor, "fiscal.invoice.update", "invoice", invoice.id())
             .before(before)
             .after(after)
             .personal_fields(PERSONAL_FIELDS);
-        self.invoice_repository
-            .save(&invoice, None, &[], &action)
-            .await?;
+        if link_changed && only_link {
+            let guard = FinanceTitleGuard {
+                finance: self.finance.clone(),
+                company_id: actor.company_id(),
+            };
+            self.invoice_repository
+                .save_link(&invoice, &action, &guard)
+                .await?;
+        } else {
+            if link_changed && invoice.operation().is_some() {
+                let guard = FinanceTitleGuard {
+                    finance: self.finance.clone(),
+                    company_id: actor.company_id(),
+                };
+                if guard.holds_title(invoice.id()).await? {
+                    return Err(rule("invoice_has_title", HAS_TITLE));
+                }
+            }
+            self.invoice_repository
+                .save(&invoice, None, &[], &action)
+                .await?;
+        }
 
         Ok(UpdateInvoiceResponse { data: invoice })
     }
@@ -244,8 +300,8 @@ mod tests {
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "invoice_read_from_xml",
-                ..
-            }))
+                message,
+            })) if message == "Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa."
         ));
     }
 

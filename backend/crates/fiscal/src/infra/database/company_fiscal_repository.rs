@@ -22,21 +22,25 @@ impl PgCompanyFiscalRepository {
 #[async_trait]
 impl CompanyFiscalRepository for PgCompanyFiscalRepository {
     async fn count(&self, company_id: Uuid) -> Result<CompanyFiscalCounts, RepositoryError> {
-        let (profiles, product_taxes, tax_profiles, partner_tax_profiles, tax_rules, invoices): (
-            i64,
-            i64,
-            i64,
-            i64,
-            i64,
-            i64,
-        ) = sqlx::query_as(
+        let (
+            profiles,
+            product_taxes,
+            tax_profiles,
+            partner_tax_profiles,
+            tax_rules,
+            invoices,
+            invoice_imports,
+            invoice_import_idempotency,
+        ): (i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM fiscal.profiles WHERE company_id = $1),
                (SELECT count(*) FROM fiscal.product_taxes WHERE company_id = $1),
                (SELECT count(*) FROM fiscal.customer_tax_profiles WHERE company_id = $1),
                (SELECT count(*) FROM fiscal.partner_tax_profiles WHERE company_id = $1),
                (SELECT count(*) FROM fiscal.tax_rules WHERE company_id = $1),
-               (SELECT count(*) FROM fiscal.invoices WHERE company_id = $1)",
+               (SELECT count(*) FROM fiscal.invoices WHERE company_id = $1),
+               (SELECT count(*) FROM fiscal.invoice_imports WHERE company_id = $1),
+               (SELECT count(*) FROM fiscal.invoice_import_idempotency WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -48,6 +52,8 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
             partner_tax_profiles,
             tax_rules,
             invoices,
+            invoice_imports,
+            invoice_import_idempotency,
         })
     }
 
@@ -61,6 +67,16 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
         if !inbox::record(&mut tx, INBOX, entry).await? {
             return Ok(false);
         }
+        sqlx::query(
+            "WITH idempotency AS (
+               DELETE FROM fiscal.invoice_import_idempotency WHERE company_id = $1),
+             tombstones AS (
+               DELETE FROM fiscal.pending_object_deletions WHERE company_id = $1)
+             DELETE FROM fiscal.invoice_imports WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query("DELETE FROM fiscal.invoices WHERE company_id = $1")
             .bind(company_id)
             .execute(&mut *tx)
@@ -118,6 +134,46 @@ mod tests {
     use crate::infra::database::testing::{action, migrate};
 
     async fn fill(pool: &PgPool, company_id: Uuid) {
+        let import_id = Uuid::now_v7();
+        let file_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO fiscal.invoice_imports
+               (id, company_id, created_by_kind, created_by, status, created_at, expires_at)
+             VALUES ($1, $2, 'user', $3, 'open', now(), now() + interval '1 day')",
+        )
+        .bind(import_id)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "WITH file AS (
+               INSERT INTO fiscal.invoice_import_files
+                 (id, company_id, import_id, media, size_bytes, sha256, status, result_code,
+                  created_at)
+               VALUES ($1, $2, $3, 'pdf', 10, repeat('a', 64), 'analysed', 'pdf_pending', now()))
+             INSERT INTO fiscal.invoice_import_idempotency
+               (company_id, import_id, caller_kind, caller_id, key, request_hash, file_id, created_at)
+             VALUES ($2, $3, 'user', $4, $5, repeat('a', 64), $1, now())",
+        )
+        .bind(file_id)
+        .bind(company_id)
+        .bind(import_id)
+        .bind(Uuid::now_v7())
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.pending_object_deletions (storage_key, company_id, reason, created_at)
+             VALUES ('fiscal/' || $1 || '/' || $2, $1, 'batch_expiry', now())",
+        )
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .execute(pool)
+        .await
+        .unwrap();
         PgFiscalProfileRepository::new(pool.clone())
             .save(&ready_profile(company_id), &action(company_id))
             .await
@@ -175,6 +231,8 @@ mod tests {
                 partner_tax_profiles: 1,
                 tax_rules: 1,
                 invoices: 1,
+                invoice_imports: 1,
+                invoice_import_idempotency: 1,
             }
         );
         assert!(

@@ -1,0 +1,270 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::nfe::{AccessKey, Duplicata};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError};
+use uuid::Uuid;
+
+use crate::enterprise::entities::invoice::{Invoice, ReceivedData};
+use crate::enterprise::entities::invoice_import::{Decision, ImportBatch, ImportRow};
+use crate::enterprise::value_objects::import::{Creator, ImportStatus};
+use crate::enterprise::value_objects::invoice::{FileKind, InvoiceDirection, InvoiceOperation};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreateOutcome {
+    Created,
+    MemberLimit,
+    CompanyLimit,
+}
+
+#[derive(Debug, Default)]
+pub struct BatchChanges {
+    pub batch: Option<ImportBatch>,
+    pub inserts: Vec<ImportRow>,
+    pub updates: Vec<ImportRow>,
+    pub tombstones: Vec<String>,
+    pub actions: Vec<ActionPerformed>,
+    pub found: Option<ImportRow>,
+    pub idempotency: Option<IdempotencyEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdempotencyEntry {
+    pub import_id: Uuid,
+    pub caller: Creator,
+    pub key: Uuid,
+    pub request_hash: String,
+    pub file_id: Uuid,
+}
+
+pub const IDEMPOTENCY_REUSED: &str =
+    "Esta Idempotency-Key já foi usada com outro arquivo ou em outro lote.";
+
+pub fn idempotency_reused() -> UseCaseError {
+    UseCaseError::Conflict {
+        code: "idempotency_key_reused",
+        message: IDEMPOTENCY_REUSED.to_string(),
+    }
+}
+
+pub type BatchChange =
+    Box<dyn FnOnce(&ImportBatch, &mut Vec<ImportRow>) -> Result<BatchChanges, UseCaseError> + Send>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClaimOutcome {
+    Claimed(ImportBatch),
+    InProgress,
+    Confirmed,
+    Closed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyedNote {
+    pub invoice_id: Uuid,
+    pub access_key: AccessKey,
+    pub direction: InvoiceDirection,
+    pub deleted_at: Option<DateTime<Utc>>,
+    pub xml_sha256: Option<String>,
+    pub has_superseded: bool,
+    pub has_pdf: bool,
+    pub signature: Option<String>,
+    pub signed_digest: Option<String>,
+    pub source: Option<String>,
+}
+
+impl KeyedNote {
+    pub fn is_removed(&self) -> bool {
+        self.deleted_at.is_some()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FilePlace {
+    Bucket(String),
+    Inline(Vec<u8>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteFile {
+    pub kind: FileKind,
+    pub place: FilePlace,
+    pub size: i64,
+    pub sha256: String,
+    pub original_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteDetails {
+    pub company_role: &'static str,
+    pub source: &'static str,
+    pub signature: &'static str,
+    pub signature_problem: Option<&'static str>,
+    pub signature_kept_by: Option<Uuid>,
+    pub signature_kept_at: Option<DateTime<Utc>>,
+    pub protocol_status: Option<i16>,
+    pub protocol_number: Option<String>,
+    pub import_id: Option<Uuid>,
+    pub duplicatas: &'static str,
+    pub signed_digest: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct XmlChange {
+    pub data: ReceivedData,
+    pub details: NoteDetails,
+    pub duplicatas: Vec<Duplicata>,
+    pub file: NoteFile,
+    pub supersede: bool,
+    pub expected_xml_sha256: Option<String>,
+    pub keep_duplicatas: bool,
+}
+
+#[async_trait]
+pub trait TitleGuard: Send + Sync {
+    async fn holds_title(&self, invoice_id: Uuid) -> Result<bool, UseCaseError>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoteWrite {
+    Create {
+        invoice: Box<Invoice>,
+        details: NoteDetails,
+        duplicatas: Vec<Duplicata>,
+        files: Vec<NoteFile>,
+    },
+    Change {
+        invoice_id: Uuid,
+        restore: bool,
+        xml: Option<Box<XmlChange>>,
+        details: Option<NoteDetails>,
+        pdf: Option<NoteFile>,
+        link: Option<InvoiceOperation>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteOutcome {
+    Written { invoice_id: Uuid, pdf_added: bool },
+    KeyTaken,
+    Gone,
+    Stale,
+    TitleHeld,
+}
+
+pub struct ItemCommit<'a> {
+    pub guard: Option<&'a dyn TitleGuard>,
+    pub company_id: Uuid,
+    pub import_id: Uuid,
+    pub row: ImportRow,
+    pub write: Option<NoteWrite>,
+    pub action: Option<ActionPerformed>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ItemOutcome {
+    Committed(NoteOutcome),
+    Skipped,
+    NotConfirming,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingDeletion {
+    pub storage_key: String,
+    pub company_id: Uuid,
+}
+
+#[async_trait]
+pub trait ImportRepository: Send + Sync {
+    async fn create(
+        &self,
+        batch: &ImportBatch,
+        action: &ActionPerformed,
+    ) -> Result<CreateOutcome, RepositoryError>;
+
+    async fn find(
+        &self,
+        company_id: Uuid,
+        created_by: &Creator,
+        id: Uuid,
+    ) -> Result<Option<ImportBatch>, RepositoryError>;
+
+    async fn find_any(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ImportBatch>, RepositoryError>;
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        created_by: &Creator,
+        status: Option<ImportStatus>,
+        page: &PageRequest,
+    ) -> Result<Page<ImportBatch>, RepositoryError>;
+
+    async fn rows(
+        &self,
+        company_id: Uuid,
+        import_id: Uuid,
+    ) -> Result<Vec<ImportRow>, RepositoryError>;
+
+    async fn change(
+        &self,
+        company_id: Uuid,
+        import_id: Uuid,
+        apply: BatchChange,
+    ) -> Result<BatchChanges, UseCaseError>;
+
+    async fn notes_by_keys(
+        &self,
+        company_id: Uuid,
+        keys: &[AccessKey],
+    ) -> Result<Vec<KeyedNote>, RepositoryError>;
+
+    async fn claim_confirm(
+        &self,
+        company_id: Uuid,
+        import_id: Uuid,
+        decisions: &[(Uuid, Decision)],
+        resume: bool,
+    ) -> Result<ClaimOutcome, RepositoryError>;
+
+    async fn commit_item(&self, item: ItemCommit<'_>) -> Result<ItemOutcome, UseCaseError>;
+
+    async fn finish_confirm(
+        &self,
+        company_id: Uuid,
+        import_id: Uuid,
+        confirmed_by: Creator,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError>;
+
+    async fn expanding(&self, limit: i64) -> Result<Vec<ImportRow>, RepositoryError>;
+
+    async fn idempotency(
+        &self,
+        company_id: Uuid,
+        caller: &Creator,
+        key: Uuid,
+    ) -> Result<Vec<IdempotencyEntry>, RepositoryError>;
+
+    async fn key_batches(&self, limit: i64) -> Result<Vec<ImportBatch>, RepositoryError>;
+
+    async fn due_for_expiry(
+        &self,
+        now: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<Vec<ImportBatch>, RepositoryError>;
+
+    async fn stalled_confirms(
+        &self,
+        started_before: DateTime<Utc>,
+        limit: i64,
+    ) -> Result<Vec<ImportBatch>, RepositoryError>;
+
+    async fn delete_old(&self, before: DateTime<Utc>, limit: i64) -> Result<u64, RepositoryError>;
+
+    async fn pending_deletions(&self, limit: i64) -> Result<Vec<PendingDeletion>, RepositoryError>;
+
+    async fn forget_deletion(&self, deletion: &PendingDeletion) -> Result<(), RepositoryError>;
+}

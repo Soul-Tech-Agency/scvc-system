@@ -6,24 +6,38 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::company_directory::CompanyDirectory;
-pub use application::ports::finance_directory::{
-    FinanceDirectory, FreightInfo, FreightTerms, InstallmentInfo, SaleInfo, SaleItemInfo,
+pub use application::ports::document_directory::{
+    AttachedDocument, AttachedTitle, DocumentDirectory,
 };
-pub use application::ports::partner_directory::{PartnerDirectory, PartnerInfo};
+pub use application::ports::finance_directory::{
+    FinanceDirectory, FreightInfo, FreightTerms, InstallmentInfo, MAX_MATCHES, MatchQuery,
+    OperationMatch, OperationRef, SaleInfo, SaleItemInfo, TitleKind, TitleRef, Visibility,
+};
+pub use application::ports::integration_key_directory::IntegrationKeyDirectory;
+pub use application::ports::member_directory::MemberDirectory;
+pub use application::ports::partner_directory::{PartnerDirectory, PartnerInfo, PartnerRef};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
 pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo};
 pub use enterprise::value_objects::invoice::OperationKind;
 pub use infra::database::export::export_company_page;
+pub use infra::database::public_queries::{
+    DuplicataRef, FiscalNoteRef, NoteForTitle, find_fiscal_notes_by_access_key, find_note_for_title,
+};
 pub use infra::events::subscribers;
 pub use infra::gateways::icp_brasil_signature::{
     ALLOW_LEGACY_SHA1_CHAIN, RAIZ_V1_SHA256, signature_anchors,
 };
 pub use infra::http::{ApiDoc, router};
-pub use infra::jobs::{alert_expiring_certificates, check_processing_invoices};
+pub use infra::jobs::{
+    RETENTION_PURGE_DEFAULT, alert_expiring_certificates, check_processing_invoices,
+    expand_invoice_import_zips, expire_invoice_imports, move_invoice_files,
+    publish_fiscal_note_snapshots, purge_expired_fiscal_notes,
+};
 pub use infra::{FiscalGateways, FiscalPorts};
 
 pub const PERMISSIONS: &[&str] = &[
     "invoice:create",
+    "invoice_import:create",
     "invoice:read",
     "invoice:update",
     "invoice:delete",
@@ -61,6 +75,7 @@ mod tests {
             PERMISSIONS,
             [
                 "invoice:create",
+                "invoice_import:create",
                 "invoice:read",
                 "invoice:update",
                 "invoice:delete",

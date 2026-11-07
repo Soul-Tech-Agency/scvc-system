@@ -103,7 +103,7 @@ mod tests {
         assert_eq!(left, 0);
         assert_eq!(
             outbox_types(&pool).await,
-            ["ActionPerformed", "ActionPerformed"]
+            ["ActionPerformed", "ActionPerformed", "FiscalNoteChanged"]
         );
     }
 }

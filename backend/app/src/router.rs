@@ -374,6 +374,8 @@ fn api_routes(
                 fiscal_ports(&pool),
                 fiscal_gateways.clone(),
                 gateways.file_storage.clone(),
+                // TODO(S5): read FISCAL_RETENTION_PURGE_ENABLED from the config.
+                fiscal::RETENTION_PURGE_DEFAULT,
             ),
             fiscal::COMPANY_KINDS,
         )),
@@ -987,6 +989,7 @@ mod tests {
         assert!(catalog.contains(&"ticket:create"));
         assert!(catalog.contains(&"sale:update"));
         assert!(catalog.contains(&"invoice:create"));
+        assert!(catalog.contains(&"invoice_import:create"));
         assert!(catalog.contains(&"partner_payment_account:read"));
         assert!(catalog.contains(&"withholding_tax:create"));
         assert!(catalog.contains(&"purchase_approval:create"));

@@ -12,11 +12,11 @@ use super::fiscal_profile_repository::FakeFiscalProfileRepository;
 use super::paginate;
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
-    StoredFile,
+    ReceivedDetails, StoredFile,
 };
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{
-    FileKind, InvoiceDirection, InvoiceOperation, IssueStatus,
+    FileKind, InvoiceDirection, InvoiceOperation, IssueStatus, OperationKind,
 };
 
 #[derive(Default)]
@@ -28,6 +28,7 @@ pub struct FakeInvoiceRepository {
     rival: Mutex<Option<Invoice>>,
     profiles: Mutex<Option<Arc<FakeFiscalProfileRepository>>>,
     actions: Mutex<Vec<ActionPerformed>>,
+    details: Mutex<HashMap<Uuid, ReceivedDetails>>,
 }
 
 fn info(kind: FileKind, bytes: &[u8]) -> FileInfo {
@@ -48,6 +49,11 @@ impl FakeInvoiceRepository {
             invoices: Mutex::new(invoices),
             ..Self::default()
         }
+    }
+
+    pub fn with_details(self, invoice_id: Uuid, details: ReceivedDetails) -> Self {
+        self.details.lock().unwrap().insert(invoice_id, details);
+        self
     }
 
     pub fn with_file(self, invoice_id: Uuid, kind: FileKind, bytes: &[u8]) -> Self {
@@ -253,6 +259,93 @@ impl InvoiceRepository for FakeInvoiceRepository {
             .collect())
     }
 
+    async fn notes_by_keys(
+        &self,
+        company_id: Uuid,
+        keys: &[shared_kernel::nfe::AccessKey],
+    ) -> Result<
+        Vec<crate::application::repositories::traits::import_repository::KeyedNote>,
+        RepositoryError,
+    > {
+        let files = self.files.lock().unwrap().clone();
+        Ok(self
+            .all()
+            .into_iter()
+            .filter(|invoice| invoice.company_id() == company_id)
+            .filter_map(|invoice| {
+                let key = invoice.access_key()?.clone();
+                keys.contains(&key).then(|| {
+                    let has = |kind: FileKind| {
+                        files
+                            .iter()
+                            .any(|(id, file_kind, _)| *id == invoice.id() && *file_kind == kind)
+                    };
+                    crate::application::repositories::traits::import_repository::KeyedNote {
+                        invoice_id: invoice.id(),
+                        access_key: key,
+                        direction: invoice.direction(),
+                        deleted_at: invoice.deleted_at(),
+                        xml_sha256: has(FileKind::ReceivedXml).then(|| "0".repeat(64)),
+                        has_superseded: false,
+                        has_pdf: has(FileKind::ReceivedPdf),
+                        signature: None,
+                        signed_digest: None,
+                        source: None,
+                    }
+                })
+            })
+            .collect())
+    }
+
+    async fn restore_received(
+        &self,
+        _company_id: Uuid,
+        _write: &crate::application::repositories::traits::import_repository::NoteWrite,
+        _guard: &dyn crate::application::repositories::traits::import_repository::TitleGuard,
+        _actions: &[ActionPerformed],
+    ) -> Result<
+        crate::application::repositories::traits::import_repository::NoteOutcome,
+        shared_kernel::UseCaseError,
+    > {
+        Ok(crate::application::repositories::traits::import_repository::NoteOutcome::Gone)
+    }
+
+    async fn details(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, ReceivedDetails>, RepositoryError> {
+        let invoices = self.all();
+        Ok(self
+            .details
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(id, _)| {
+                ids.contains(id)
+                    && invoices
+                        .iter()
+                        .any(|invoice| invoice.id() == **id && invoice.company_id() == company_id)
+            })
+            .map(|(id, details)| (*id, details.clone()))
+            .collect())
+    }
+
+    async fn linked_operations(
+        &self,
+        company_id: Uuid,
+        operations: &[(OperationKind, Uuid)],
+    ) -> Result<Vec<(OperationKind, Uuid)>, RepositoryError> {
+        Ok(self
+            .all()
+            .iter()
+            .filter(|invoice| invoice.company_id() == company_id && !invoice.is_removed())
+            .filter_map(|invoice| invoice.operation())
+            .map(|operation| (operation.kind(), operation.id()))
+            .filter(|pair| operations.contains(pair))
+            .collect())
+    }
+
     async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError> {
         Ok(self.all().iter().any(|invoice| {
             invoice.company_id() == company_id && invoice.direction() == InvoiceDirection::Issued
@@ -407,6 +500,22 @@ impl InvoiceRepository for FakeInvoiceRepository {
         drop(invoices);
         self.store_files(invoice.id(), files);
         self.actions.lock().unwrap().push(action.clone());
+        Ok(())
+    }
+
+    async fn save_link(
+        &self,
+        invoice: &Invoice,
+        action: &ActionPerformed,
+        guard: &dyn crate::application::repositories::traits::import_repository::TitleGuard,
+    ) -> Result<(), shared_kernel::UseCaseError> {
+        if invoice.operation().is_some() && guard.holds_title(invoice.id()).await? {
+            return Err(shared_kernel::UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "invoice_has_title",
+                message: "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.".to_string(),
+            }));
+        }
+        self.save(invoice, None, &[], action).await?;
         Ok(())
     }
 

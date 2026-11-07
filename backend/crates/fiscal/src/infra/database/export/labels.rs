@@ -61,6 +61,7 @@ pub fn operation(operation: OperationKind) -> &'static str {
         OperationKind::Purchase => "Compra de grão",
         OperationKind::Freight => "Frete",
         OperationKind::InputPurchase => "Compra de insumos",
+        OperationKind::Title => "Conta",
     }
 }
 

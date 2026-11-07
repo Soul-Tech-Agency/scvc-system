@@ -1,0 +1,70 @@
+# fiscal: importing received notes (ADR 0018)
+
+Members and integration keys import received NF-e by XML, PDF (DANFE) or `.zip` into a **batch**: the files are staged in the bucket, analysed, and kept as notes only on confirm. ADR 0018 (with Amendments 1 to 4 and K-F to K-H) is the source; this file is what the code does.
+
+## Batch and creator
+
+- A batch (`fiscal.invoice_imports`) belongs to its **creator**, `Creator { kind: user | integration, id }`, stored as `created_by_kind` / `created_by`. Every batch route needs the creator **and** owner, `invoice:create` **or `invoice_import:create`** ("Notas fiscais: importar notas recebidas", user decision K-2 (a); checked in the handler and in the use case, `import::may_import`); anyone else, the owner included, gets 404.
+- `invoice_import:create` only imports: `POST /invoices` accepts it too, but issue and retry keep `invoice:create` only, and cancel keeps `invoice:update`. A caller whose only right is `invoice_import:create` that sends `operation`/`operation_id` on `POST /invoices` gets 403 `invoice_link_not_allowed` on `operation_id` before anything is stored (spec AC-41); linking is done later on the note screen. Ownership, the list and the open-batch count always filter by `(kind, id)`, never by the id alone.
+- `source` (`screen`, `assistant`, `integration`) is derived: a key's batch is `integration`, an assistant batch is always a member's (`CHECK`).
+- Status: `open` (24 h) → `confirming` → `confirmed`; or `expired` / `discarded`. `confirmed_by_kind` / `confirmed_by` are written together; the expiry job's resume confirms on behalf of the creator.
+- Limits: 3 open batches per member, **1 per key** (also `invoice_imports_one_open_per_key`, whose 23505 answers 422 `invoice_import_limit`), 10 per company, 100 files and 200 MB staged per batch, XML 1 MB, PDF 5 MB, zip 50 MB, 5 zips expanding at once.
+
+## Routes
+
+| Route | Does |
+|---|---|
+| `POST /invoice-imports`, `GET /invoice-imports` | create; list the caller's own batches |
+| `GET /invoice-imports/{id}`, `DELETE /invoice-imports/{id}` | the batch with its rows (read-time enrichment: partner, link suggestion, `attached_to`); discard |
+| `POST /invoice-imports/{id}/files` | upload one file (multipart `file`); same bytes in the batch answer 200 with the existing row; a zip answers 202 |
+| `PATCH` / `DELETE /invoice-imports/{id}/files/{file_id}` | PDF fields or key (A5); discard a row |
+| `POST /invoice-imports/{id}/confirm`, `GET …/summary.csv` | confirm with `analysis_sha256` and one item per row; the per-file summary |
+| `GET /invoices/{id}` | adds the A7 detail: `signature_problem`, `signature_kept_by(_name|_at)`, `protocol`, `duplicatas`, `title` (`{hidden: true}` without `title:read`, or a payroll title without `payroll:read`), `link_suggestion` (owner or `invoice:update`, only on a note with no operation), `purge_on_removal` |
+| `GET /invoices/{id}/partner-draft` | the counterpart: the registered partner, or a draft from the stored XML (read again) or from the typed name and document; 422 on an issued note |
+| `POST /invoices` (hand attach) | 201 `{restored: false}`; on a removed key, a member's attach restores it: 200 `{restored: true, ignored}` (A10) |
+
+`Idempotency-Key` (a UUID header) on the upload is kept in `fiscal.invoice_import_idempotency`, keyed by `(company_id, import_id, caller_kind, caller_id, key)` with the file's SHA-256 as `request_hash`. The same key with the same file in the same batch answers that row; the same key with another file, or in another batch, answers 409 `idempotency_key_reused` and never returns a file of another batch.
+
+## Confirm
+
+- Each XML is analysed again on confirm. New verified notes are kept; an unverified signature is kept only with `keep_unverified_signature` (the member's word, stored as `signature_kept_by`); a removed key comes back only with `restore`; `upgrade` replaces a typed or unverified note's XML with a verified one (once).
+- **Integration keys (K-B, user decision K-1 (a)):** a key's stored decisions never hold `keep_unverified_signature` or `restore`; they are stripped when the confirm writes them and again on resume (G-3). A key batch's row that needs one ends `refused` with `signature_not_verified` or `removed_note_needs_member`; the member re-sends those files in a batch of their own.
+- The same rule on the hand attach (G-1): from a key, `keep_unverified_signature` is ignored and a removed key answers 409 `removed_note_needs_member`, restoring nothing.
+- Audit: `fiscal.invoice_import.create` and `.confirm` carry `source`; each note's `fiscal.invoice.import` / `.restore` carries `batch_source` (its `source` field is the note's: `xml` or `pdf_typed`).
+
+## Hand attach restore (A10, members only)
+
+| Sent | Restored note has | Result |
+|---|---|---|
+| XML | an XML with the same signed digest | not stored again, `ignored: ["xml"]` |
+| XML | an XML with another signed digest | 409 `conflicting_content` on `xml`; nothing restored |
+| XML | no XML | added with its details; unverified needs `keep_unverified_signature=true`, else 422 `signature_not_verified` on `xml` with `reason` |
+| PDF | a PDF / none | `ignored: ["pdf"]` / added |
+| typed fields | any | `ignored: ["fields"]` |
+| `operation` + `operation_id` | no link | applied with `invoice_has_title`; a refusal restores nothing |
+
+## Jobs (bodies here, scheduled by `app`)
+
+- `expand_invoice_import_zips`: opens staged zips under the Amendment 1 M4 caps.
+- `expire_invoice_imports` (hourly): releases tombstoned objects; **stops revoked keys' batches first** (G-4): `IntegrationKeyDirectory::is_active` false → the batch is discarded and a `confirming` batch's remaining rows end `refused` / `key_revoked`; a key that cannot be checked leaves its batch untouched and unresumed. Then resumes stalled confirms and expires open batches past their day.
+- `move_invoice_files`, `publish_fiscal_note_snapshots`: the E2/B move and the `FiscalNoteChanged` snapshots.
+- `purge_expired_fiscal_notes`: retention purge, **off** (`RETENTION_PURGE_DEFAULT = false`) until the accountant confirms U-1 in writing; `app` does not register it while off.
+
+## Ports wired in `app`
+
+`DocumentDirectory::by_access_key`, `MemberDirectory::names`, `PartnerDirectory::by_documents`, `FinanceDirectory::{matching_operations, title_by_fiscal_invoice, payroll_titles}`, `operation_ids(title)` and `IntegrationKeyDirectory::is_active` are **fail-closed stubs until S5**: they answer 502 `gateway_error` (`NotIntegrated`), so the routes that need them refuse instead of guessing.
+
+## Tables
+
+`invoice_imports`, `invoice_import_files`, `invoice_import_idempotency`, `received_invoice_details`, `invoice_duplicatas`, `pending_object_deletions` (migration `20261107120000_add_invoice_import`). The company purge deletes the idempotency rows first, then the batches, then the notes.
+
+## Errors
+
+| Code | Status | When |
+|---|---|---|
+| `invoice_import_limit` | 422 | open-batch, file, size or zip limits |
+| `invoice_import_closed` / `invoice_import_in_progress` / `invoice_import_changed` | 422 / 409 / 409 | the batch no longer changes / is confirming / changed since `GET` |
+| `idempotency_key_reused` | 409 | see Routes |
+| `conflicting_content`, `removed_note_needs_member` | 409 | hand attach on a removed key |
+| `signature_not_verified` | 422 | hand attach adding an unverified XML without the member's word |
+| `invoice_link_not_allowed` | 403 | `operation_id` on `POST /invoices` from an import-only caller (AC-41) |
