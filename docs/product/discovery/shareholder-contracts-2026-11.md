@@ -1,6 +1,6 @@
 # Discovery: contracts in the name of a sócio (2026-11-06)
 
-**Status:** waiting for the user's answers; no ACs yet. **Spec to come:** `docs/product/features/shareholder-contracts.md`. **Backlog row:** added with the spec.
+**Status:** answered by the user on 2026-11-07 (1a, 2a, 3a, 4a, 5a, 6a, 7a = decisions 5a to 11a). **Spec:** [shareholder-contracts](../features/shareholder-contracts.md). **Backlog row:** #75 (proposed).
 
 ## Confirmed by the user
 
