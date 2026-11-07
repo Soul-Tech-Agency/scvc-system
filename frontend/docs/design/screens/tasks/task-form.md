@@ -107,7 +107,7 @@ Step 2, phone (360 px):
 - **A past deadline** is allowed and makes the task Atrasada at once; a helper appears under the field when the date is before today: "Esta data já passou. A tarefa será registrada como atrasada." (not an error).
 - **No areas yet:** the "Área" field is replaced by an `Alert` (info) "A companhia ainda não tem áreas. Cadastre as áreas para registrar tarefas." with the button "Cadastrar áreas" (to `/tarefas/areas`) for who holds `sector:create` or is an owner, or "Peça a um dono para cadastrar as áreas." for the others; `Continuar` of step 1 stays blocked by the area's own validation.
 - **People pickers:** "Responsáveis" and "Quem pediu" read `GET /member-names`, which any member can read (Q124, 14.1), so the clerk who registers tasks needs no `member:read`.
-- **The responsible who is chosen is not warned about:** there is no message to a responsible in this version (tasks Pending 2); the helper under "Responsáveis" is "Quem tem acesso vê a tarefa em Minhas tarefas. Quem está sem acesso não recebe aviso: combine com a pessoa." When every chosen person is "sem acesso", the status note of `employee-responsibles.md` appears (#77, PROVISIONAL on Q-1 and Q-3).
+- **The responsible who is chosen is not warned about:** there is no message to a responsible in this version (tasks Pending 2); the helper under "Responsáveis" is "Quem tem acesso vê a tarefa em Minhas tarefas. Quem está sem acesso não recebe aviso: combine com a pessoa." When every chosen person is "sem acesso", the status note of `employee-responsibles.md` appears (#77).
 
 ## Actions (new)
 
