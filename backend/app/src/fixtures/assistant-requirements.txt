@@ -72,6 +72,7 @@ finance_withdrawal_update withdrawal:update
 finance_withholding_tax_register withholding_tax:create
 finance_withholding_tax_remove withholding_tax:delete
 finance_withholding_tax_update withholding_tax:update
+fiscal_invoice_import_register usecase
 fiscal_invoice_remove invoice:delete
 fiscal_invoice_update invoice:update
 fiscal_partner_tax_profile_update partner_tax_profile:update
