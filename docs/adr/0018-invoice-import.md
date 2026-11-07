@@ -1800,3 +1800,31 @@ When a discarded row is the one that other rows point at as `duplicate_in_batch`
 - **Test:** each verdict gives its `reason`, and an error without a reason serializes exactly as before.
 
 **Not added: whether the restored note had a link.** The PO chose the neutral text "Ela voltou sem vínculo." (spec @ 01157daa), so `restored: true` (A10) stays as it is, with no previous-link field.
+
+## User decisions U-1 to U-3 and the SHA-1 switch (2026-11-07)
+
+**Source.** The user's answers of 2026-11-07, recorded by the Maestro in `docs/delivery/decisions.md`. The questions are the PO's U-1 to U-3 (`docs/product/features/invoice-import.md` @ `build/po-invoice-import`). **This section is canonical; where it differs from Decision 14, Amendment 2 L8, Erratum 3 or Amendment 3, it wins.**
+
+1. **U-1 (b): retention counts 5 years from 1 January of the year after issuance** (CTN art. 173, I).
+   - `shared_kernel::retention::COUNTING = Counting::FromNextJanuaryFirst` (Amendment 2, L8). `retained_until(d) = make_date(year(d) + 6, 1, 1) - 1 day`. `FISCAL_DOCUMENT_YEARS` stays 5.
+   - The module is shared, so ADR 0016's documents retention uses the same counting (L8: one rule for both ADRs).
+   - **Automatic purge is disabled until the accountant confirms the period in writing.**
+     - A deployment setting, `FISCAL_RETENTION_PURGE_ENABLED` (bool, read in `app`), **defaults to false and is not set in production**.
+     - While it is false, `app` does **not** register the "Expired fiscal notes" job (Decision 14). No retention tombstone (`reason = 'retention'`) is written and no note file is deleted for retention.
+     - Turning it on needs the accountant's written confirmation, recorded in `decisions.md`, and the user's go-ahead. It is a config change, not a code change.
+     - Not affected (they are not retention): the owner purge rules (the `invoice_retained` 422 within the period stays), the company purge after the recorded .zip (user D-2), `replace` and `batch_expiry` tombstones.
+   - Tests: the property test of L8 runs with `FromNextJanuaryFirst` pinned; `the_retention_job_is_not_registered_when_purge_is_disabled`; `the_default_config_disables_retention_purge`.
+2. **U-2 (a): a note removed after its period ended is purged the next day, after the warning to the member** (AC-36, "Period already over" text). This applies **only once U-1's purge is enabled**.
+   - **Contract addition (A7 note fields):** `purge_on_removal: bool` = `retention_ended && FISCAL_RETENTION_PURGE_ENABLED`.
+     - The removal dialog shows AC-36's "Period already over" text ("serão apagados em definitivo em até um dia") **only** when `purge_on_removal` is true.
+     - While purge is disabled, a note past its period shows a text that does not promise deletion. **The PO owns that wording** (placeholder: "Ela sai da lista e fica sem vínculo. O prazo de guarda desta nota terminou em {data}; os arquivos continuam guardados.").
+   - Rejected: (b) a grace period after removal.
+3. **U-3 (a): no PDF replacement in this delivery.** Amendment 3, "PO alignment" item 5 stands: a PDF sent for a note that already has a `received_pdf` is not stored and is listed in `ignored`. No route or state is added for it.
+4. **SHA-1 legacy chain: OFF.** The user does not accept the risk of Erratum 3.
+   - `fiscal`'s `ALLOW_LEGACY_SHA1_CHAIN = false`. Raiz v1-era notes (sha1WithRSA certificate signatures) verify as `untrusted_chain` and take the confirm-to-keep path (Decision 2's verdict policy), shown as "Assinatura não verificada".
+   - Erratum 3's code path, pinned root and tests stay; its "Recommended default: enable it" is **superseded**. The kill-switch test (`false` gives `UntrustedChain`) becomes the default-behaviour test. `valid_legacy_chain` stays in the `CHECK` lists (additive, unused while off).
+   - Unchanged: the NF-e's own RSA-SHA1 note signature, which NF-e 4.00 requires (Amendment 1, L1), and Erratum 2's signature-only roots.
+
+**Affected slices:** S0b (SHA-1 default), the `shared_kernel::retention` owner (counting), S5 / `app` (config and job registration), S2 (`purge_on_removal`), S6/S7 (removal dialog text), ADR 0016's documents job (shared counting; whether its own purge is also held behind the setting is for the Maestro and the user, see below).
+
+**Open for the Maestro:** "nothing deletes files in production" is read here as the **fiscal retention purge**. ADR 0016's finance documents retention job is not covered by this answer; confirm with the user whether it is held behind the same setting.
