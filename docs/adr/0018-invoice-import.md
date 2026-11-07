@@ -1970,7 +1970,7 @@ Report: `inbox/reports/sec-adr0018-a4-integration-key.md`. This section rules ov
 
 ### K-H. DBA review of K-G (approved with 2 adjustments) and where the idempotency key lives
 
-- **H-1 (DBA medium). `key_revoked` joins the `CHECK` on `fiscal.invoice_import_files.result_code`**, if that column has a `CHECK` list in M1. Without it, G-4's update fails with `23514`. A test runs G-4 against the real schema.
+- **H-1 (DBA medium). `key_revoked` joins the `CHECK` on `fiscal.invoice_import_files.result_code`** (unconditional). Without it, G-4's update fails with `23514`. A test runs G-4 against the real schema.
 - **H-2 (DBA). One open batch per key in the database.** A partial unique index `invoice_imports_one_open_per_key ON fiscal.invoice_imports (company_id, created_by) WHERE created_by_kind = 'integration' AND status = 'open'` backs G-5. A `23505` on it maps to **422 `invoice_import_limit`**, the same answer as the use-case count, so a race between two creates gives the same error.
 - **G-7. Where `Idempotency-Key` is stored (checked in the code on 2026-11-07).**
   - `build/be-invoice-import` (HEAD f5fdbc35 plus the uncommitted S2 work) does **not** store the key anywhere yet.
@@ -1978,4 +1978,20 @@ Report: `inbox/reports/sec-adr0018-a4-integration-key.md`. This section rules ov
   - **Decision:** `fiscal` gets its own `fiscal.invoice_import_idempotency` in M1, with primary key `(company_id, caller_kind, caller_id, key UUID)` (K-F L3's `(kind, id)` rule), plus `request_hash`, `import_id` and `file_id`. Forja confirmed this for S2. It is first in the company purge and expires with the batch job. Within a batch, `UNIQUE (import_id, sha256)` already answers a repeated file with `200`, so the key only covers a retry whose bytes differ.
   - The DBA reviews the table with M1.
   - **ADR 0016 (low, separate delta):** `finance.document_idempotency.user_id` holds a key's id for an integration caller, because `remover` maps `Integration(id)`. For the same `(kind, id)` uniformity, it gains a `caller_kind` in its primary key. A UUID collision between a user and a key is negligible, so this is low. Owner: the attachments backend dev, through the Maestro.
+
+### K-I. DBA review of K-H (approved with adjustments)
+
+This section rules over G-7's table shape.
+
+- **L1. Keys are per batch.** `fiscal.invoice_import_idempotency` has:
+  - primary key `(company_id, import_id, caller_kind, caller_id, key)`;
+  - a composite foreign key `(import_id, company_id)` → `fiscal.invoice_imports (id, company_id)` `ON DELETE CASCADE` (with `UNIQUE (id, company_id)` on `invoice_imports` if not there yet);
+  - `file_id` and `import_id` stored with `request_hash`.
+  - So the same key in another batch is a new request, not a replay.
+  - Test: the same key in two batches gives two rows and two uploads. This changes the primary key Forja confirmed (`(company_id, caller_kind, caller_id, key)`), so **Forja adjusts M1**.
+- **L2. Constraints and purge.**
+  - `CHECK (caller_kind IN ('user','integration'))` and `CHECK (request_hash ~ '^[0-9a-f]{64}$')`.
+  - The table is counted in `CompanyFiscalCounts`, with a purge test that leaves a second company intact.
+- **H-1** is unconditional (above).
+- **Audit field name:** a note's audit records carry `batch_source` (G-6, I2), as built.
 
