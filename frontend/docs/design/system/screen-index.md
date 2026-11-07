@@ -83,6 +83,10 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Uma venda (with "Definir comprador e preço" and "Cancelar venda") | `/comercial/vendas/{id}` | `screens/finance/sale.md` |
 | Retiradas | `/comercial/retiradas` | `screens/finance/withdrawals.md` |
 | Uma retirada (with "Definir taxa" and "Não cobrar") | `/comercial/retiradas/{id}` | `screens/finance/withdrawal.md` |
+| Contratos de sócios (a sócio's sale of his own grain; never in "Contratos"; #75) | `/comercial/contratos-de-socios` | `screens/finance/partner-contracts.md` |
+| Cadastrar ou editar contrato de sócio (with the seller's balance as advice) | `/comercial/contratos-de-socios/novo`, `/comercial/contratos-de-socios/{id}/editar` | `screens/finance/partner-contract-form.md` |
+| Um contrato de sócio (progress, loads, "Notas do sócio") | `/comercial/contratos-de-socios/{id}` | `screens/finance/partner-contract.md` |
+| Ligar uma carga a um contrato de sócio (dialog and lines on the withdrawal, the withdrawals list and the outbound ticket) | none | `screens/finance/partner-contract-link.md` |
 
 Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 

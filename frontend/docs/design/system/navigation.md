@@ -61,6 +61,7 @@ Entries defined by the finance and contract specs (backlog #9 and #10). `finance
 | Group | Label | Route | Icon | Visible when | Kinds |
 |---|---|---|---|---|---|
 | Comercial | Contratos | `/comercial/contratos` | `FileSignature` | `contract:read` | both (a farm: sale contracts only, `screens/finance/contracts.md`) |
+| Comercial | Contratos de sócios | `/comercial/contratos-de-socios` | `FileUser` | `partner_contract:read` | `grain_merchant` only (`screens/finance/partner-contracts.md`) |
 | Comercial | Lousa | `/comercial/lousa` | `TrendingUp` | `board_price:read` | `grain_merchant` only |
 | Comercial | Compras | `/comercial/compras` (opens the first of the tabs "Grão (produtores)" and "Pedidos de compra" that the member may read, as Códigos da balança does; see "The entry Compras" below) | `ShoppingCart` | any of `purchase:read`, `purchase_request:read` | both (a farm: purchase requests only, see "The entry Compras") |
 | Comercial | Vendas | `/comercial/vendas` | `BadgeDollarSign` | `sale:read` | both |
@@ -98,7 +99,7 @@ Entries defined by the employee-pay specs (backlog #37); the group Financeiro se
 |---|---|---|---|---|
 | Financeiro | Pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios` (the page has a `SectionNav` named "Pagamentos a funcionários": "Pagamentos" and "Resumo", `/financeiro/pagamentos-a-funcionarios/resumo`) | `WalletCards` | `employee_payment:read` |
 
-**The order inside Comercial** is: Contratos, Lousa, Capacidade de recebimento, Compras, Vendas, Retiradas, Posição da safra, Padrões de classificação. **The order inside Financeiro** is: Contas a pagar, Contas a receber, Contas e caixa, Lançamentos, Compras de insumos, Fretes, Impostos retidos, Comissões, Pagamentos a funcionários, Categorias, Resumo por categoria, Configurações.
+**The order inside Comercial** is: Contratos, Contratos de sócios, Lousa, Capacidade de recebimento, Compras, Vendas, Retiradas, Posição da safra, Padrões de classificação. **The order inside Financeiro** is: Contas a pagar, Contas a receber, Contas e caixa, Lançamentos, Compras de insumos, Fretes, Impostos retidos, Comissões, Pagamentos a funcionários, Categorias, Resumo por categoria, Configurações.
 
 **The entry Compras is one screen with two tabs** (`screens/finance/purchases.md` and `screens/procurement/purchase-requests.md`; decided by the user, Q143). The Comercial entry "Compras" holds two lists as two tabs, with no new group. The tabs are links to sibling routes drawn with `SectionNav` (not `Tabs`: 5.1), under the `PageHeader` of each page:
 
