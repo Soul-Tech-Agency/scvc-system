@@ -13,6 +13,7 @@ mod freight;
 mod harvest_closing;
 mod harvest_position;
 mod input_purchase;
+mod partner_contract;
 mod purchase;
 mod quality_standard;
 mod receiving_capacity;
@@ -155,6 +156,37 @@ pub fn router(
         )
         .route("/contracts/{id}/close", post(contract::close))
         .route(
+            "/partner-contracts",
+            post(partner_contract::register).get(partner_contract::list),
+        )
+        .route(
+            "/partner-contracts/next-number",
+            get(partner_contract::next_number),
+        )
+        .route("/partner-contracts/sellers", get(partner_contract::sellers))
+        .route(
+            "/partner-contracts/eligible-sellers",
+            get(partner_contract::eligible_sellers),
+        )
+        .route(
+            "/partner-contracts/seller-balance",
+            get(partner_contract::seller_balance),
+        )
+        .route(
+            "/partner-contracts/{id}",
+            get(partner_contract::get)
+                .patch(partner_contract::update)
+                .delete(partner_contract::remove),
+        )
+        .route(
+            "/partner-contracts/{id}/close",
+            post(partner_contract::close),
+        )
+        .route(
+            "/partner-contracts/{id}/reopen",
+            post(partner_contract::reopen),
+        )
+        .route(
             "/contracts/{id}/attachments",
             post(contract_attachment::send)
                 .layer(DefaultBodyLimit::max(contract_attachment::BODY_LIMIT)),
@@ -286,6 +318,17 @@ pub fn router(
         contract::update,
         contract::close,
         contract::remove,
+        partner_contract::register,
+        partner_contract::list,
+        partner_contract::next_number,
+        partner_contract::sellers,
+        partner_contract::eligible_sellers,
+        partner_contract::seller_balance,
+        partner_contract::get,
+        partner_contract::update,
+        partner_contract::close,
+        partner_contract::reopen,
+        partner_contract::remove,
         contract_attachment::send,
         contract_attachment::file,
         contract_attachment::preview,
@@ -420,6 +463,21 @@ pub fn router(
         contract::ContractListBody,
         contract::ContractNumberData,
         contract::ContractNumberBody,
+        partner_contract::RegisterPartnerContractBody,
+        partner_contract::UpdatePartnerContractBody,
+        partner_contract::PartnerContractVersionBody,
+        partner_contract::PartnerContractLoadData,
+        partner_contract::PartnerContractData,
+        partner_contract::PartnerContractBody,
+        partner_contract::PartnerContractListBody,
+        partner_contract::PartnerContractNumberData,
+        partner_contract::PartnerContractNumberBody,
+        partner_contract::PartnerContractSellerData,
+        partner_contract::PartnerContractSellersBody,
+        partner_contract::EligibleSellerData,
+        partner_contract::EligibleSellersBody,
+        partner_contract::SellerBalanceData,
+        partner_contract::SellerBalanceBody,
         fixation::RegisterFixationBody,
         fixation::FixationData,
         fixation::FixationBody,

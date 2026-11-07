@@ -6,11 +6,19 @@ use shared_kernel::Actor;
 
 use crate::enterprise::entities::change_record::ChangeRecord;
 
+const ASSISTANT_HIDDEN_PREFIXES: &[&str] = &["partner_contract:"];
+
+fn hidden_from_assistant(actor: &Actor, permission: &str) -> bool {
+    actor.caller().assistant_connection_id().is_some()
+        && ASSISTANT_HIDDEN_PREFIXES
+            .iter()
+            .any(|prefix| permission.starts_with(prefix))
+}
+
 fn readable_by(actor: &Actor, mut record: ChangeRecord) -> ChangeRecord {
-    if record
-        .read_permission()
-        .is_some_and(|permission| !actor.has(permission))
-    {
+    if record.read_permission().is_some_and(|permission| {
+        !actor.has(permission) || hidden_from_assistant(actor, permission)
+    }) {
         record.restrict();
     }
     record

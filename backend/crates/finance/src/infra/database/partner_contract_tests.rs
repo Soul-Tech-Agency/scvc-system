@@ -1,0 +1,635 @@
+use std::sync::Arc;
+
+use chrono::Datelike;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Caller, DomainError, UseCaseError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::repositories as pg_repositories;
+use super::testing::migrate;
+use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
+use crate::application::repositories::traits::unit_of_work::{Changes, SettingsChange, Stored};
+use crate::application::usecases::Repositories;
+use crate::application::usecases::company::purge::{
+    PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
+};
+use crate::application::usecases::fixtures::{Kit, date, inbox, sacks};
+use crate::application::usecases::partner_contract::close::{
+    ClosePartnerContractRequest, ClosePartnerContractUseCase,
+};
+use crate::application::usecases::partner_contract::get::{
+    GetPartnerContractRequest, GetPartnerContractUseCase,
+};
+use crate::application::usecases::partner_contract::list::{
+    ListPartnerContractsRequest, ListPartnerContractsUseCase,
+};
+use crate::application::usecases::partner_contract::register::{
+    RegisterPartnerContractRequest, RegisterPartnerContractUseCase,
+};
+use crate::application::usecases::partner_contract::remove::{
+    RemovePartnerContractRequest, RemovePartnerContractUseCase,
+};
+use crate::application::usecases::partner_contract::reopen::{
+    ReopenPartnerContractRequest, ReopenPartnerContractUseCase,
+};
+use crate::application::usecases::partner_contract::seller_balance::{
+    PartnerContractSellerBalanceRequest, PartnerContractSellerBalanceUseCase,
+};
+use crate::application::usecases::partner_contract::update::{
+    UpdatePartnerContractRequest, UpdatePartnerContractUseCase,
+};
+use crate::enterprise::entities::partner_contract::PartnerContract;
+use crate::enterprise::entities::settings::Settings;
+use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
+use crate::enterprise::value_objects::calendar::today;
+use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+use crate::infra::database::export::export_company;
+
+struct Pg {
+    pool: PgPool,
+    kit: Kit,
+    repositories: Repositories,
+}
+
+impl Pg {
+    async fn new(pool: &PgPool) -> Self {
+        migrate(pool).await;
+        Self::joined(pool).await
+    }
+
+    async fn joined(pool: &PgPool) -> Self {
+        let pg = Self {
+            pool: pool.clone(),
+            kit: Kit::new(),
+            repositories: pg_repositories(pool),
+        };
+        pg.shareholders(&[pg.kit.producer]).await;
+        pg
+    }
+
+    fn audited(&self, id: Uuid) -> Changes {
+        Changes::audited(ActionPerformed::new(
+            &Caller::system(None),
+            "finance.test",
+            "test",
+            id,
+        ))
+    }
+
+    async fn shareholders(&self, ids: &[Uuid]) {
+        let before = self
+            .repositories
+            .settings
+            .get(self.kit.company_id)
+            .await
+            .unwrap();
+        let mut after = before.clone();
+        after.set_shareholders(ids.to_vec());
+        let mut changes = self.audited(self.kit.company_id);
+        changes.settings = Some(SettingsChange {
+            before: if before.shareholder_ids().is_empty() {
+                Settings::defaults(self.kit.company_id)
+            } else {
+                before
+            },
+            after,
+        });
+        assert!(
+            self.repositories
+                .unit_of_work
+                .commit(changes)
+                .await
+                .unwrap()
+        );
+    }
+
+    fn request(&self) -> RegisterPartnerContractRequest {
+        RegisterPartnerContractRequest {
+            number: None,
+            seller_id: self.kit.producer,
+            buyer_id: self.kit.buyer,
+            product_id: self.kit.soybean.id,
+            harvest_id: self.kit.harvest.id,
+            quantity: sacks(1_000),
+            price_per_sack: 13_000,
+            delivery_from: date("2026-03-01"),
+            delivery_until: date("2026-05-31"),
+            notes: Some("Retirada pela Trading".to_string()),
+        }
+    }
+
+    fn register(&self) -> RegisterPartnerContractUseCase {
+        RegisterPartnerContractUseCase::new(self.repositories.clone(), self.kit.ports.clone())
+    }
+
+    async fn registered(&self) -> PartnerContract {
+        self.register()
+            .handle(&self.kit.owner(), self.request())
+            .await
+            .unwrap()
+            .data
+            .contract
+    }
+
+    async fn withdrawal(&self, sacks_count: i64) -> Withdrawal {
+        let withdrawal = Withdrawal::new(WithdrawalDraft {
+            company_id: self.kit.company_id,
+            movement_id: Uuid::now_v7(),
+            ticket_id: None,
+            producer_id: self.kit.producer,
+            product_id: self.kit.soybean.id,
+            quantity: sacks(sacks_count),
+            occurred_at: "2026-03-10T12:00:00Z".parse().unwrap(),
+            harvest_id: Some(self.kit.old_harvest.id),
+        })
+        .unwrap();
+        let mut changes = self.audited(withdrawal.id());
+        changes.withdrawals.push(Stored::New(withdrawal.clone()));
+        assert!(
+            self.repositories
+                .unit_of_work
+                .commit(changes)
+                .await
+                .unwrap()
+        );
+        withdrawal
+    }
+
+    async fn link(&self, withdrawal: &Withdrawal, contract: &PartnerContract) {
+        sqlx::query(
+            "UPDATE finance.withdrawals
+             SET partner_contract_id = $1, partner_contract_linked_at = now(),
+                 partner_contract_linked_by = $2
+             WHERE id = $3",
+        )
+        .bind(contract.id())
+        .bind(Uuid::now_v7())
+        .bind(withdrawal.id())
+        .execute(&self.pool)
+        .await
+        .unwrap();
+    }
+
+    async fn money_rows(&self) -> i64 {
+        sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM finance.titles)
+                  + (SELECT count(*) FROM finance.settlements)
+                  + (SELECT count(*) FROM finance.commissions)
+                  + (SELECT count(*) FROM finance.transactions)
+                  + (SELECT count(*) FROM finance.contracts)",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
+    }
+}
+
+fn year() -> i32 {
+    today().year()
+}
+
+#[sqlx::test(migrations = false)]
+async fn concurrent_registers_get_consecutive_numbers_of_their_own_sequence(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    sqlx::query(
+        "INSERT INTO finance.contracts
+           (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
+            price_per_sack, payment_modality, delivery_from, delivery_until, created_at, number)
+         VALUES ($1, $2, 'sale', $3, $4, $5, 1000, 'fixed', 100, 'on_delivery',
+                 '2026-01-01', '2026-02-01', now(), $6)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(pg.kit.company_id)
+    .bind(pg.kit.buyer)
+    .bind(pg.kit.soybean.id)
+    .bind(pg.kit.harvest.id)
+    .bind(format!("009/{}", year()))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let usecase = pg.register();
+        let owner = pg.kit.owner();
+        let request = pg.request();
+        handles.push(tokio::spawn(async move {
+            usecase
+                .handle(&owner, request)
+                .await
+                .map(|response| response.data.contract.number().as_str().to_string())
+        }));
+    }
+    let mut numbers = Vec::new();
+    for handle in handles {
+        numbers.push(handle.await.unwrap().unwrap());
+    }
+    numbers.sort();
+
+    assert_eq!(
+        numbers,
+        (1..=4)
+            .map(|sequence| format!("{sequence:03}/{}", year()))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_typed_duplicate_conflicts_and_a_removed_contracts_number_may_be_typed_again(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let mut typed = pg.request();
+    typed.number = Some("CT-1".to_string());
+    let first = pg.register().handle(&pg.kit.owner(), typed).await.unwrap();
+    let mut again = pg.request();
+    again.number = Some(" ct-1 ".to_string());
+
+    assert!(matches!(
+        pg.register().handle(&pg.kit.owner(), again).await,
+        Err(UseCaseError::Conflict {
+            code: "partner_contract_number_in_use",
+            ..
+        })
+    ));
+    RemovePartnerContractUseCase::new(pg.repositories.clone())
+        .handle(
+            &pg.kit.owner(),
+            RemovePartnerContractRequest {
+                id: first.data.contract.id(),
+                version: 0,
+            },
+        )
+        .await
+        .unwrap();
+    let mut reused = pg.request();
+    reused.number = Some("CT-1".to_string());
+    assert!(pg.register().handle(&pg.kit.owner(), reused).await.is_ok());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_seller_is_checked_against_the_stored_shareholders(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.shareholders(&[pg.kit.supplier]).await;
+
+    let refused = pg.register().handle(&pg.kit.owner(), pg.request()).await;
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::Domain(DomainError::Rule {
+            code: "partner_contract_seller_not_shareholder",
+            ..
+        }))
+    ));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.partner_contracts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_write_round_trips_and_never_creates_money(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let money = pg.money_rows().await;
+    let owner = pg.kit.owner();
+    let contract = pg.registered().await;
+
+    let updated = UpdatePartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &owner,
+            UpdatePartnerContractRequest {
+                id: contract.id(),
+                version: 0,
+                number: Some(Some("CT-9".to_string())),
+                buyer_id: Some(pg.kit.supplier),
+                quantity: Some(sacks(800)),
+                price_per_sack: Some(0),
+                delivery_from: None,
+                delivery_until: Some(date("2026-06-30")),
+                notes: Some(None),
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .contract;
+    let closed = ClosePartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &owner,
+            ClosePartnerContractRequest {
+                id: contract.id(),
+                version: 1,
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .contract;
+    let reopened = ReopenPartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &owner,
+            ReopenPartnerContractRequest {
+                id: contract.id(),
+                version: 2,
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .contract;
+    RemovePartnerContractUseCase::new(pg.repositories.clone())
+        .handle(
+            &owner,
+            RemovePartnerContractRequest {
+                id: contract.id(),
+                version: 3,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(updated.number().as_str(), "CT-9");
+    assert_eq!(updated.buyer_id(), pg.kit.supplier);
+    assert_eq!(updated.price_per_sack(), 0);
+    assert_eq!(updated.notes(), None);
+    assert_eq!(updated.delivery_until(), date("2026-06-30"));
+    assert_eq!(closed.closed().unwrap().by, owner.user_id().unwrap());
+    assert!(reopened.is_open());
+    assert!(
+        pg.repositories
+            .partner_contracts
+            .find(pg.kit.company_id, contract.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(pg.money_rows().await, money);
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT payload->>'action' FROM outbox.events
+         WHERE event_type = 'ActionPerformed' AND payload->>'entity' = 'partner_contract'
+         ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        actions,
+        [
+            "finance.partner_contract.create",
+            "finance.partner_contract.update",
+            "finance.partner_contract.close",
+            "finance.partner_contract.reopen",
+            "finance.partner_contract.remove",
+        ]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn delivered_and_loads_come_from_the_linked_withdrawals_and_a_load_blocks_removal(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let contract = pg.registered().await;
+    let other = pg.registered().await;
+    let first = pg.withdrawal(700).await;
+    let second = pg.withdrawal(400).await;
+    pg.withdrawal(50).await;
+    pg.link(&first, &contract).await;
+    pg.link(&second, &contract).await;
+
+    let view = GetPartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &pg.kit.owner(),
+            GetPartnerContractRequest { id: contract.id() },
+        )
+        .await
+        .unwrap()
+        .data;
+    let listed = ListPartnerContractsUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &pg.kit.owner(),
+            ListPartnerContractsRequest {
+                page: None,
+                per_page: None,
+                status: Some("open".to_string()),
+                seller_id: Some(pg.kit.producer),
+                buyer_id: None,
+                product_id: None,
+                harvest_id: None,
+                number: Some(contract.number().as_str().to_uppercase()),
+            },
+        )
+        .await
+        .unwrap();
+    let removal = RemovePartnerContractUseCase::new(pg.repositories.clone())
+        .handle(
+            &pg.kit.owner(),
+            RemovePartnerContractRequest {
+                id: contract.id(),
+                version: 0,
+            },
+        )
+        .await;
+
+    assert_eq!(view.delivered, sacks(1_100));
+    assert_eq!(view.over_delivered(), sacks(100));
+    assert_eq!(view.loads.unwrap().len(), 2);
+    assert_eq!(listed.meta.total, 1);
+    assert_eq!(listed.data[0].delivered, sacks(1_100));
+    assert!(matches!(
+        removal,
+        Err(UseCaseError::Domain(DomainError::Rule {
+            code: "partner_contract_has_loads",
+            ..
+        }))
+    ));
+    let _ = other;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_seller_balance_subtracts_the_other_open_contracts_to_deliver(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.kit.stock.set(
+        pg.kit.company_id,
+        pg.kit.soybean.id,
+        Some(pg.kit.producer),
+        Some(pg.kit.harvest.id),
+        sacks(1_200),
+    );
+    let first = pg.registered().await;
+    let second = pg.registered().await;
+    let load = pg.withdrawal(300).await;
+    pg.link(&load, &first).await;
+
+    let balance =
+        PartnerContractSellerBalanceUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+            .handle(
+                &pg.kit.owner(),
+                PartnerContractSellerBalanceRequest {
+                    seller_id: pg.kit.producer,
+                    product_id: pg.kit.soybean.id,
+                    harvest_id: pg.kit.harvest.id,
+                    exclude_id: Some(second.id()),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+
+    assert_eq!(balance.open_to_deliver, sacks(700));
+    assert_eq!(balance.available, sacks(500));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_database_refuses_a_link_or_an_attachment_across_companies(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let other = Pg::joined(&pool).await;
+    let contract = pg.registered().await;
+    let foreign = other.withdrawal(10).await;
+
+    let link = sqlx::query(
+        "UPDATE finance.withdrawals
+         SET partner_contract_id = $1, partner_contract_linked_at = now(),
+             partner_contract_linked_by = $2
+         WHERE id = $3",
+    )
+    .bind(contract.id())
+    .bind(Uuid::now_v7())
+    .bind(foreign.id())
+    .execute(&pool)
+    .await;
+    let half = sqlx::query("UPDATE finance.withdrawals SET partner_contract_id = $1 WHERE id = $2")
+        .bind(contract.id())
+        .bind(foreign.id())
+        .execute(&pool)
+        .await;
+    let attachment = sqlx::query(
+        "INSERT INTO finance.partner_contract_attachments
+           (id, company_id, partner_contract_id, withdrawal_id, kind, content_type, size_bytes,
+            sha256, uploaded_by, uploaded_at)
+         VALUES ($1, $2, $3, $4, 'document', 'application/pdf', 10, $5, $6, now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(pg.kit.company_id)
+    .bind(contract.id())
+    .bind(foreign.id())
+    .bind("a".repeat(64))
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await;
+
+    assert!(link.is_err());
+    assert!(half.is_err());
+    assert!(attachment.is_err());
+}
+
+#[sqlx::test(migrations = false)]
+async fn partner_contracts_are_exported_counted_and_purged_with_their_company_only(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let other = Pg::joined(&pool).await;
+    let contract = pg.registered().await;
+    let kept = other.registered().await;
+    let load = pg.withdrawal(100).await;
+    pg.link(&load, &contract).await;
+
+    let files = export_company(&pool, pg.kit.company_id).await.unwrap();
+    let text = |path: &str| {
+        String::from_utf8_lossy(
+            files
+                .iter()
+                .find(|entry| entry.path() == path)
+                .unwrap()
+                .bytes(),
+        )
+        .to_string()
+    };
+    assert!(
+        text("financeiro/contratos_de_socios.csv").contains(&format!(
+            "{};001/{};{};{}",
+            contract.id(),
+            year(),
+            pg.kit.producer,
+            pg.kit.buyer
+        ))
+    );
+    assert!(!text("financeiro/contratos_de_socios.csv").contains(&kept.id().to_string()));
+    assert!(text("financeiro/retiradas.csv").contains(&contract.id().to_string()));
+    assert!(!text("financeiro/contratos.csv").contains(&contract.id().to_string()));
+
+    let data = PgCompanyDataRepository::new(pool.clone());
+    assert_eq!(
+        data.count(pg.kit.company_id)
+            .await
+            .unwrap()
+            .partner_contracts,
+        1
+    );
+    let purged = PurgeCompanyFinanceUseCase::new(
+        Arc::new(PgCompanyDataRepository::new(pool.clone())),
+        pg.repositories.unit_of_work.clone(),
+        pg.kit.storage.clone(),
+    )
+    .handle(
+        &pg.kit.system(),
+        PurgeCompanyFinanceRequest {
+            inbox: inbox("finance.CompanyPurged"),
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(purged.data.unwrap().partner_contracts, 1);
+    assert!(data.count(pg.kit.company_id).await.unwrap().is_empty());
+    assert_eq!(
+        data.count(other.kit.company_id)
+            .await
+            .unwrap()
+            .partner_contracts,
+        1
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_down_migration_refuses_while_a_partner_contract_exists(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.registered().await;
+
+    let down = include_str!("../../../migrations/20261108100000_add_partner_contracts.down.sql");
+    let mut tx = pool.begin().await.unwrap();
+    let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(down))
+        .execute(&mut *tx)
+        .await;
+
+    assert!(refused.is_err());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_migration_reverts_cleanly_when_empty(pool: PgPool) {
+    let _pg = Pg::new(&pool).await;
+
+    let down = include_str!("../../../migrations/20261108100000_add_partner_contracts.down.sql");
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(down))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let table: Option<String> =
+        sqlx::query_scalar("SELECT to_regclass('finance.partner_contracts')::text")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    let column: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns
+         WHERE table_schema = 'finance' AND table_name = 'withdrawals'
+           AND column_name LIKE 'partner_contract%'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+
+    assert_eq!(table, None);
+    assert_eq!(column, 0);
+}

@@ -73,6 +73,7 @@ const HARVEST_CLOSING_TICKETS: &str = "financeiro/tickets_das_sobras.csv";
 const BARTER_PURCHASES: &str = "financeiro/trocas.csv";
 const OFFSETS: &str = "financeiro/compensacoes.csv";
 const CONTRACT_BUYERS: &str = "financeiro/compradores_dos_contratos.csv";
+const PARTNER_CONTRACTS: &str = "financeiro/contratos_de_socios.csv";
 
 const PAGE_ROWS: i64 = 1_000;
 const TABLES_PAGE: u32 = 1;
@@ -129,6 +130,7 @@ async fn tables(
         barter_purchases(&mut tx, company_id).await?,
         offsets(&mut tx, company_id).await?,
         contract_buyers(&mut tx, company_id).await?,
+        partner_contracts(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let mut files = files;
@@ -1054,6 +1056,9 @@ struct WithdrawalRow {
     value: Option<i64>,
     status: String,
     created_at: DateTime<Utc>,
+    partner_contract_id: Option<Uuid>,
+    partner_contract_linked_at: Option<DateTime<Utc>>,
+    partner_contract_linked_by: Option<Uuid>,
 }
 
 async fn withdrawals(
@@ -1073,11 +1078,15 @@ async fn withdrawals(
         "Valor da taxa",
         "Situação",
         "Criada em",
+        "Id do contrato de sócio",
+        "Ligada ao contrato de sócio em",
+        "Ligada ao contrato de sócio por",
     ]);
     each_row(
         conn,
         "SELECT w.id, w.movement_id, w.ticket_id, w.producer_id, w.product_id, w.quantity,
-                w.withdrawn_on, w.harvest_id, c.fee_per_sack, c.value, w.status, w.created_at
+                w.withdrawn_on, w.harvest_id, c.fee_per_sack, c.value, w.status, w.created_at,
+                w.partner_contract_id, w.partner_contract_linked_at, w.partner_contract_linked_by
          FROM finance.withdrawals w
          LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id
          WHERE w.company_id = $1 AND w.id > $2
@@ -1101,6 +1110,15 @@ async fn withdrawals(
                 row.value.map(CsvField::money).unwrap_or_default(),
                 CsvField::text(labels::withdrawal_status(status)),
                 CsvField::date_time(row.created_at),
+                row.partner_contract_id
+                    .map(CsvField::uuid)
+                    .unwrap_or_default(),
+                row.partner_contract_linked_at
+                    .map(CsvField::date_time)
+                    .unwrap_or_default(),
+                row.partner_contract_linked_by
+                    .map(CsvField::uuid)
+                    .unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -2200,6 +2218,89 @@ async fn contract_buyers(
     )
     .await?;
     csv.finish(CONTRACT_BUYERS).map_err(corrupt)
+}
+
+#[derive(FromRow)]
+struct PartnerContractRow {
+    id: Uuid,
+    number: String,
+    seller_id: Uuid,
+    buyer_id: Uuid,
+    product_id: Uuid,
+    harvest_id: Uuid,
+    quantity: i64,
+    price_per_sack: i64,
+    delivery_from: NaiveDate,
+    delivery_until: NaiveDate,
+    notes: Option<String>,
+    closed_at: Option<DateTime<Utc>>,
+    closed_by: Option<Uuid>,
+    removed_at: Option<DateTime<Utc>>,
+    removed_by: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    created_by: Uuid,
+}
+
+async fn partner_contracts(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Número",
+        "Id do vendedor",
+        "Id do comprador",
+        "Id do produto",
+        "Id da safra",
+        "Quantidade (kg)",
+        "Preço por saca",
+        "Entrega de",
+        "Entrega até",
+        "Observações",
+        "Encerrado em",
+        "Encerrado por",
+        "Removido em",
+        "Removido por",
+        "Criado em",
+        "Criado por",
+    ]);
+    each_row(
+        conn,
+        "SELECT id, number, seller_id, buyer_id, product_id, harvest_id, quantity, price_per_sack,
+                delivery_from, delivery_until, notes, closed_at, closed_by, removed_at, removed_by,
+                created_at, created_by
+         FROM finance.partner_contracts
+         WHERE company_id = $1 AND id > $2
+         ORDER BY id
+         LIMIT $3",
+        company_id,
+        Uuid::nil(),
+        |row: &PartnerContractRow| row.id,
+        |row: PartnerContractRow| {
+            csv.row([
+                CsvField::uuid(row.id),
+                CsvField::text(row.number),
+                CsvField::uuid(row.seller_id),
+                CsvField::uuid(row.buyer_id),
+                CsvField::uuid(row.product_id),
+                CsvField::uuid(row.harvest_id),
+                kilograms(row.quantity),
+                CsvField::money(row.price_per_sack),
+                CsvField::date(row.delivery_from),
+                CsvField::date(row.delivery_until),
+                row.notes.map(CsvField::text).unwrap_or_default(),
+                row.closed_at.map(CsvField::date_time).unwrap_or_default(),
+                row.closed_by.map(CsvField::uuid).unwrap_or_default(),
+                removal(row.removed_at),
+                row.removed_by.map(CsvField::uuid).unwrap_or_default(),
+                CsvField::date_time(row.created_at),
+                CsvField::uuid(row.created_by),
+            ]);
+            Ok(())
+        },
+    )
+    .await?;
+    csv.finish(PARTNER_CONTRACTS).map_err(corrupt)
 }
 
 #[derive(FromRow)]

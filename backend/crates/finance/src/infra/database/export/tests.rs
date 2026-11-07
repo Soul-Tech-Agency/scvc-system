@@ -73,6 +73,8 @@ struct Ids {
     exit_movement: Uuid,
     withdrawal_movement: Uuid,
     other_withdrawal_movement: Uuid,
+    partner_contract: Uuid,
+    partner_member: Uuid,
     grain_purchase: Uuid,
     grain_sale: Uuid,
     fee: Uuid,
@@ -156,6 +158,8 @@ impl Ids {
             exit_movement: id(),
             withdrawal_movement: id(),
             other_withdrawal_movement: id(),
+            partner_contract: id(),
+            partner_member: id(),
             grain_purchase: id(),
             grain_sale: id(),
             fee: id(),
@@ -1078,6 +1082,44 @@ async fn withdrawals(pool: &PgPool, s: &Ids) {
     .await;
 }
 
+async fn partner_contracts(pool: &PgPool, s: &Ids) {
+    exec(
+        pool,
+        sqlx::query(
+            "INSERT INTO finance.partner_contracts
+               (id, company_id, number, seller_id, buyer_id, product_id, harvest_id, quantity,
+                price_per_sack, delivery_from, delivery_until, notes, closed_at, closed_by,
+                version, created_at, created_by)
+             VALUES ($1, $2, '001/2026', $3, $4, $5, $6, 60000000, 13000, '2026-03-01',
+                     '2026-05-31', 'Retirada pela Trading', $7, $8, 2, $9, $8)",
+        )
+        .bind(s.partner_contract)
+        .bind(s.company)
+        .bind(s.producer)
+        .bind(s.buyer)
+        .bind(s.soy)
+        .bind(s.harvest)
+        .bind(at("2026-03-20T12:00:00Z"))
+        .bind(s.partner_member)
+        .bind(at("2026-03-01T12:00:00Z")),
+    )
+    .await;
+    exec(
+        pool,
+        sqlx::query(
+            "UPDATE finance.withdrawals
+             SET partner_contract_id = $1, partner_contract_linked_at = $2,
+                 partner_contract_linked_by = $3
+             WHERE id = $4",
+        )
+        .bind(s.partner_contract)
+        .bind(at("2026-03-14T13:00:00Z"))
+        .bind(s.partner_member)
+        .bind(s.charged),
+    )
+    .await;
+}
+
 async fn employee_payments(pool: &PgPool, s: &Ids) {
     for (id, kind, half_days, amount, notes, status) in [
         (
@@ -1574,6 +1616,7 @@ async fn seed(pool: &PgPool) -> Ids {
     purchases(pool, &s).await;
     sales(pool, &s).await;
     withdrawals(pool, &s).await;
+    partner_contracts(pool, &s).await;
     input_purchases(pool, &s).await;
     freights(pool, &s).await;
     withholdings(pool, &s).await;
@@ -1645,7 +1688,9 @@ const SALE_ITEMS_HEADER: &str =
     "Id da venda;Linha;Quantidade (kg);Preço por saca;Id da fixação;Id da lousa;Valor";
 const WITHDRAWALS_HEADER: &str = "Id;Id do movimento;Id do ticket;Id do produtor;\
                                   Id do produto;Quantidade (kg);Data da retirada;Id da safra;\
-                                  Taxa por saca;Valor da taxa;Situação;Criada em";
+                                  Taxa por saca;Valor da taxa;Situação;Criada em;\
+                                  Id do contrato de sócio;Ligada ao contrato de sócio em;\
+                                  Ligada ao contrato de sócio por";
 const INPUT_PURCHASES_HEADER: &str =
     "Id;Id do fornecedor;Nota;Data da compra;Id da categoria;Situação;Criada em";
 const INPUT_PURCHASE_ITEMS_HEADER: &str =
@@ -1694,9 +1739,10 @@ const HARVEST_CLOSING_TICKETS_HEADER: &str = "Id do fechamento;Id do ticket;Id d
 const BARTER_PURCHASES_HEADER: &str = "Id do contrato;Id da compra de insumos;Criada em";
 const OFFSETS_HEADER: &str = "Id;Id do contrato;Id da venda;Valor;Data;Criada em;Estornada em";
 const CONTRACT_BUYERS_HEADER: &str = "Id do contrato;Id do comprador;Adicionado em";
+const PARTNER_CONTRACTS_HEADER: &str = "Id;Número;Id do vendedor;Id do comprador;Id do produto;Id da safra;Quantidade (kg);Preço por saca;Entrega de;Entrega até;Observações;Encerrado em;Encerrado por;Removido em;Removido por;Criado em;Criado por";
 const CONTRACT_ATTACHMENTS_HEADER: &str = "Id;Id do contrato;Tipo do contrato;Número do contrato;Caminho no arquivo;Tipo;Formato;Tamanho em bytes;SHA-256;Enviado por;Enviado em;Removido por;Removido em";
 
-fn headers() -> [(&'static str, &'static str); 36] {
+fn headers() -> [(&'static str, &'static str); 37] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1767,6 +1813,10 @@ fn headers() -> [(&'static str, &'static str); 36] {
             CONTRACT_BUYERS_HEADER,
         ),
         (
+            "financeiro/contratos_de_socios.csv",
+            PARTNER_CONTRACTS_HEADER,
+        ),
+        (
             "financeiro/anexos_dos_contratos.csv",
             CONTRACT_ATTACHMENTS_HEADER,
         ),
@@ -1780,7 +1830,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 36] = [
+    let rows: [Vec<String>; 37] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -1956,11 +2006,18 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00",
-                s.charged, s.withdrawal_movement, s.withdrawal_ticket, s.producer, s.soy, s.harvest
+                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{}",
+                s.charged,
+                s.withdrawal_movement,
+                s.withdrawal_ticket,
+                s.producer,
+                s.soy,
+                s.harvest,
+                s.partner_contract,
+                s.partner_member
             ),
             format!(
-                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00",
+                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;",
                 s.uncharged, s.other_withdrawal_movement, s.producer, s.soy
             ),
         ],
@@ -2124,6 +2181,17 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         Vec::new(),
         Vec::new(),
         Vec::new(),
+        vec![format!(
+            "{};001/2026;{};{};{};{};60000;130,00;01/03/2026;31/05/2026;Retirada pela Trading;\
+             20/03/2026 09:00;{};;;01/03/2026 09:00;{}",
+            s.partner_contract,
+            s.producer,
+            s.buyer,
+            s.soy,
+            s.harvest,
+            s.partner_member,
+            s.partner_member
+        )],
         Vec::new(),
     ];
     headers()

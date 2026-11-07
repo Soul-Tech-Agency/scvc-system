@@ -19,6 +19,7 @@ pub mod harvest_closing;
 pub mod harvest_position;
 pub mod input_purchase;
 pub mod movement;
+pub mod partner_contract;
 pub mod producer_withholding;
 pub mod purchase;
 pub mod purchase_withholding;
@@ -62,6 +63,7 @@ use crate::application::repositories::traits::freight_repository::FreightReposit
 use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingRepository;
 use crate::application::repositories::traits::input_purchase_repository::InputPurchaseRepository;
 use crate::application::repositories::traits::monthly_withholding_repository::MonthlyWithholdingRepository;
+use crate::application::repositories::traits::partner_contract_repository::PartnerContractRepository;
 use crate::application::repositories::traits::purchase_repository::PurchaseRepository;
 use crate::application::repositories::traits::purchase_withholding_repository::PurchaseWithholdingRepository;
 use crate::application::repositories::traits::quality_standard_repository::QualityStandardRepository;
@@ -111,6 +113,7 @@ pub struct Repositories {
     pub commissions: Arc<dyn CommissionRepository>,
     pub quality_standards: Arc<dyn QualityStandardRepository>,
     pub harvest_closings: Arc<dyn HarvestClosingRepository>,
+    pub partner_contracts: Arc<dyn PartnerContractRepository>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
 }
 

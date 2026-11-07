@@ -2,6 +2,7 @@ use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 
 use super::contract_repository::highest_sequence;
+use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
 use super::{FakeFinance, State};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
@@ -133,10 +134,59 @@ macro_rules! apply_plain {
     };
 }
 
+fn check_partner_contracts(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for change in &changes.partner_contracts {
+        let contract = change.entity();
+        if !contract.is_removed()
+            && state.partner_contracts.iter().any(|stored| {
+                stored.id() != contract.id()
+                    && stored.company_id() == contract.company_id()
+                    && !stored.is_removed()
+                    && stored.number().as_str().to_lowercase()
+                        == contract.number().as_str().to_lowercase()
+            })
+        {
+            return Err(conflict("partner_contracts_number_key"));
+        }
+        if let Stored::New(contract) = change {
+            let shareholder = state.settings.iter().any(|settings| {
+                settings.company_id() == contract.company_id()
+                    && settings.shareholder_ids().contains(&contract.seller_id())
+            });
+            if !shareholder {
+                return Err(conflict("partner_contracts_seller"));
+            }
+        }
+        if changes.suggested_partner_numbers.contains(&contract.id()) {
+            let year = contract.registered_year();
+            let highest =
+                highest_partner_sequence(&state.partner_contracts, contract.company_id(), year);
+            if ContractNumber::following(highest, year) != *contract.number() {
+                return Err(conflict("partner_contracts_number_sequence"));
+            }
+        }
+        if contract.is_removed()
+            && state
+                .partner_contract_links
+                .values()
+                .any(|linked| *linked == contract.id())
+        {
+            return Err(conflict("partner_contracts_loads"));
+        }
+    }
+    Ok(())
+}
+
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_versions!(state.accounts, &changes.accounts, "accounts");
     check_versions!(state.titles, &changes.titles, "titles");
     check_versions!(state.contracts, &changes.contracts, "contracts");
+    check_versions!(
+        state.partner_contracts,
+        &changes.partner_contracts,
+        "partner_contracts"
+    );
+    check_partner_contracts(state, changes)?;
     check_versions!(state.purchases, &changes.purchases, "purchases");
     check_versions!(state.sales, &changes.sales, "sales");
     check_versions!(state.withdrawals, &changes.withdrawals, "withdrawals");
@@ -393,6 +443,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.commissions.is_empty()
             || !changes.deleted_commissions.is_empty()
             || !changes.harvest_closings.is_empty()
+            || !changes.partner_contracts.is_empty()
             || !changes.events.is_empty();
         assert!(
             !writes || !changes.actions.is_empty(),
@@ -436,6 +487,8 @@ impl UnitOfWork for FakeFinance {
             quality_standards,
             contract_qualities,
             harvest_closings,
+            partner_contracts,
+            suggested_partner_numbers: _,
             actions,
             events,
             inbox,
@@ -578,6 +631,7 @@ impl UnitOfWork for FakeFinance {
         apply_versioned!(state.employee_payments, employee_payments);
         apply_versioned!(state.freights, freights);
         apply_versioned!(state.harvest_closings, harvest_closings);
+        apply_versioned!(state.partner_contracts, partner_contracts);
         apply_plain!(state.brokerages, brokerages);
         state.brokerages.retain(|stored| {
             !deleted_brokerages

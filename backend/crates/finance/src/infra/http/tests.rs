@@ -1855,7 +1855,10 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/reopen")
             {
                 "201"
-            } else if method == "delete" && path.ends_with("/attachments/{attachment_id}") {
+            } else if method == "delete"
+                && (path.ends_with("/attachments/{attachment_id}")
+                    || path == "/partner-contracts/{id}")
+            {
                 "204"
             } else {
                 "200"
@@ -1873,6 +1876,10 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !by_id
                 && path != "/finance/settings"
                 && path != "/finance/reports/receiving-capacity"
+                && path != "/partner-contracts/next-number"
+                && path != "/partner-contracts/sellers"
+                && path != "/partner-contracts/eligible-sellers"
+                && path != "/partner-contracts/seller-balance"
             {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
@@ -1911,7 +1918,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 99);
+    assert_eq!(total, 110);
 }
 
 impl Api {
@@ -2340,6 +2347,76 @@ fn routes() -> Vec<Route> {
         ),
         route(
             Method::POST,
+            "/partner-contracts",
+            Some(json!({
+                "seller_id": "{a}", "buyer_id": "{a}", "product_id": "{a}", "harvest_id": "{a}",
+                "quantity": 1, "price_per_sack": 1,
+                "delivery_from": "2026-03-01", "delivery_until": "2026-03-02"
+            })),
+            Some("partner_contract:create"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts",
+            None,
+            Some("partner_contract:read"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts/next-number",
+            None,
+            Some("partner_contract:create"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts/sellers",
+            None,
+            Some("partner_contract:read"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts/eligible-sellers",
+            None,
+            Some("partner_contract:create"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts/seller-balance?seller_id={a}&product_id={a}&harvest_id={a}",
+            None,
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts/{a}",
+            None,
+            Some("partner_contract:read"),
+        ),
+        route(
+            Method::PATCH,
+            "/partner-contracts/{a}",
+            Some(json!({ "version": 0 })),
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::POST,
+            "/partner-contracts/{a}/close",
+            Some(json!({ "version": 0 })),
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::POST,
+            "/partner-contracts/{a}/reopen",
+            Some(json!({ "version": 0 })),
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::DELETE,
+            "/partner-contracts/{a}?version=0",
+            None,
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::POST,
             "/harvest-closings/{a}/reopen",
             Some(json!({ "reason": "Motivo" })),
             None,
@@ -2353,7 +2430,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 82);
+    assert_eq!(routes.len(), 93);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);

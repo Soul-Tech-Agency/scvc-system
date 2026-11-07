@@ -138,7 +138,10 @@ fn text_leaves(value: &serde_json::Value, path: &str, found: &mut Vec<(String, S
     }
 }
 
-pub fn assert_typed_text_is_personal(action: &ActionPerformed, typed: &[&str]) {
+/// Checks that every typed text of the record sits on a path the action marks personal, and
+/// that no partner name leaks into it. Unlike `assert_typed_text_is_personal` it accepts marked
+/// paths that hold numbers (a price, a quantity).
+pub fn assert_typed_text_sits_on_personal_paths(action: &ActionPerformed, typed: &[&str]) {
     let mut seen: Vec<String> = Vec::new();
     for state in [&action.before, &action.after].into_iter().flatten() {
         let mut leaves = Vec::new();
@@ -168,6 +171,10 @@ pub fn assert_typed_text_is_personal(action: &ActionPerformed, typed: &[&str]) {
             action.action
         );
     }
+}
+
+pub fn assert_typed_text_is_personal(action: &ActionPerformed, typed: &[&str]) {
+    assert_typed_text_sits_on_personal_paths(action, typed);
     for path in &action.personal_fields {
         let resolves = [&action.before, &action.after]
             .into_iter()
@@ -236,6 +243,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         commissions: store.clone(),
         quality_standards: store.clone(),
         harvest_closings: store.clone(),
+        partner_contracts: store.clone(),
         unit_of_work: store.clone(),
     }
 }

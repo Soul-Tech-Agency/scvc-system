@@ -13,6 +13,7 @@ pub mod freight_repository;
 pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod monthly_withholding_repository;
+pub mod partner_contract_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
 pub mod quality_standard_repository;
@@ -25,7 +26,7 @@ pub mod unit_of_work;
 pub mod withdrawal_repository;
 pub mod withholding_tax_repository;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
@@ -47,6 +48,7 @@ use crate::enterprise::entities::harvest_closing::HarvestClosing;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
+use crate::enterprise::entities::partner_contract::PartnerContract;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
@@ -86,6 +88,8 @@ pub struct State {
     pub quality_standards: Vec<QualityStandard>,
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<HarvestClosing>,
+    pub partner_contracts: Vec<PartnerContract>,
+    pub partner_contract_links: HashMap<Uuid, Uuid>,
     pub inbox: HashSet<(Uuid, String)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,

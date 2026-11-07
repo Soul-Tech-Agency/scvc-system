@@ -9,7 +9,7 @@ use crate::application::repositories::traits::company_data_repository::{
     CompanyDataRepository, CompanyFinanceCounts,
 };
 
-const PURGE_ORDER: [&str; 32] = [
+const PURGE_ORDER: [&str; 34] = [
     "DELETE FROM finance.harvest_closing_tickets t USING finance.harvest_closings c
      WHERE t.closing_id = c.id AND c.company_id = $1",
     "DELETE FROM finance.harvest_closing_owners o USING finance.harvest_closings c
@@ -35,7 +35,9 @@ const PURGE_ORDER: [&str; 32] = [
     "DELETE FROM finance.contract_attachments WHERE company_id = $1",
     "DELETE FROM finance.contract_buyers WHERE company_id = $1",
     "DELETE FROM finance.contracts WHERE company_id = $1",
+    "DELETE FROM finance.partner_contract_attachments WHERE company_id = $1",
     "DELETE FROM finance.withdrawals WHERE company_id = $1",
+    "DELETE FROM finance.partner_contracts WHERE company_id = $1",
     "DELETE FROM finance.input_purchases WHERE company_id = $1",
     "DELETE FROM finance.employee_payments WHERE company_id = $1",
     "DELETE FROM finance.freights WHERE company_id = $1",
@@ -108,7 +110,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let quality: (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        let quality: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.quality_standard_items WHERE company_id = $1),
                (SELECT count(*) FROM finance.contract_quality_items WHERE company_id = $1),
@@ -116,7 +118,9 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                (SELECT count(*) FROM finance.offsets WHERE company_id = $1),
                (SELECT count(*) FROM finance.barter_purchases WHERE company_id = $1),
                (SELECT count(*) FROM finance.contract_attachments WHERE company_id = $1),
-               (SELECT count(*) FROM finance.contract_buyers WHERE company_id = $1)",
+               (SELECT count(*) FROM finance.contract_buyers WHERE company_id = $1),
+               (SELECT count(*) FROM finance.partner_contracts WHERE company_id = $1),
+               (SELECT count(*) FROM finance.partner_contract_attachments WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -134,6 +138,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             barter_purchases: quality.4,
             contract_attachments: quality.5,
             contract_buyers: quality.6,
+            partner_contracts: quality.7,
+            partner_contract_attachments: quality.8,
             accounts: row.0,
             transactions: row.1,
             categories: row.2,

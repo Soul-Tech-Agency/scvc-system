@@ -13,6 +13,7 @@ pub mod harvest_closing;
 pub mod input_purchase;
 pub mod monthly_withholding;
 pub mod offset;
+pub mod partner_contract;
 pub mod producer_withholding;
 pub mod purchase;
 pub mod quality_standard;
