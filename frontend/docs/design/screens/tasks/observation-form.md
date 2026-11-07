@@ -143,7 +143,7 @@ While a file is "Enviando" or "Aguardando" the two buttons are disabled with the
 | Foi em outro dia? | `Collapsible` (closed; opens by itself with a value or an error) holding `DateInput` "Data da observação", helper "Use para registrar depois algo que foi visto em outro dia." | no | today (not sent while untouched: the API uses today in Brasília time) | "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | `date` (`yyyy-MM-dd`) |
 | Abrir uma tarefa para resolver isso | `Checkbox` | Grave: always on and disabled with "Uma observação grave sempre abre uma tarefa."; Leve and Média: optional | unchecked (Grave: checked) | "Uma observação grave precisa de uma ação." (from the API) | decides whether `action` is sent |
 | O que precisa ser feito | `Input`, up to 200 characters | when the box is checked | empty | "Informe a ação." | `action.title` |
-| Responsáveis | `MemberCombobox` `multiple`, 1 to 10 | when the box is checked | the sector's caretakers (marked, with the helper "Quem cuida do setor vem marcado."); none when the sector has none or there is no sector | "Escolha pelo menos um responsável." | `action.responsible_ids` |
+| Responsáveis | `ResponsibleCombobox` `multiple`, 1 to 10 (#77, `employee-responsibles.md`; members only through `MemberCombobox` when `GET /tasks/people` answers 403, PROVISIONAL on D-1) | when the box is checked | the sector's caretakers (marked, with the helper "Quem cuida do setor vem marcado."); none when the sector has none or there is no sector | "Escolha pelo menos um responsável." · "Escolha um membro ou um funcionário atual da companhia." | `action.responsibles` (`[{ kind, id }]`; `action.responsible_ids` in the fallback; the field name is confirmed with the ADR 0021 backend) |
 | Prazo (opcional) | `DateInput`; a past date shows "Esta data já passou. A tarefa nasce atrasada." (a helper, not an error) | no | empty | "Data inválida. Use dd/mm/aaaa." | `action.deadline` |
 | Prioridade | `RadioGroup` Alta, Média, Baixa | when the box is checked | by the situation: Grave → Alta, Média → Média, Leve → Baixa, with the helper "Sugerida pela situação." until the person chooses | "Escolha a prioridade." | `action.priority` |
 
@@ -169,7 +169,7 @@ On 201 without files: toast "Observação registrada." (with a task: "Observaç�
 |---|---|
 | 422 `invalid` on `sector_id`, `point`, `text`, `situation`, `date` | under the field in step 1 (`date` opens the collapsible) |
 | 422 `invalid` on `action` ("Uma observação grave precisa de uma ação.") | under the checkbox, step 2a |
-| 422 `invalid` on `action.title`, `action.responsible_ids`, `action.deadline`, `action.priority` | under the field in step 2 |
+| 422 `invalid` on `action.title`, `action.responsibles` (or `action.responsible_ids`), `action.deadline`, `action.priority` | under the field in step 2 |
 | 422 `invalid` on `action` ("Só uma observação leve, média ou grave abre uma tarefa.") | cannot happen (the step is removed for OK and Feito); if it does, an `Alert` at the top |
 | 404 `not_found` with no field (the task, run, or sector no longer exists) | `Alert` (destructive) at the top of the last step with the API's message and the button "Atualizar listas" |
 | 403 `forbidden` | `Alert` (destructive) at the top of the step with the API's message |

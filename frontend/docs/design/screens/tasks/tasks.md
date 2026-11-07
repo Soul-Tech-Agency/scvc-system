@@ -53,7 +53,7 @@ The default is **Status: Abertas**, no period. A change goes back to page 1.
 | Status | "Status: Abertas" | Abertas (A fazer + Em andamento; the default), A fazer, Em andamento, Concluídas, Canceladas, Todas | `status` (`open` default and omitted from the URL, `to_do`, `in_progress`, `done`, `canceled`, `all`) | `status`, repeatable: `open` sends `to_do` and `in_progress`; `all` sends none |
 | Situação | "Situação: Todas" | Todas; Em dia, Vence hoje, Atrasada, No prazo, Com atraso | `situacao` (the API's values `on_schedule`, `due_today`, `overdue`, `on_time`, `late`) | `situation` |
 | Área | "Área: Todas" | Todas as áreas; the company's areas, removed ones included (they own old tasks) | `area` (id) | `area_id` (from `GET /areas?include_removed=true`) |
-| Responsável | "Responsável: Todos" | Todos; Eu; the members; "Quem saiu da companhia" | `responsavel` (a `user_id`, or `ex`) | `responsible_id`; `ex` sends `former_responsible=true` (AC-8) |
+| Responsável | "Responsável: Todos" | Todos; Eu; the people of `GET /tasks/people` (members and current employees, "sem acesso" marked; #77); "Quem saiu da companhia" | `responsavel` (a `user_id`, `f.{partner_id}` for an employee, or `ex`) | `responsible_id`; `f.` sends `responsible_kind=employee&responsible_id=`; `ex` sends `former_responsible=true` (AC-8; also terminated employees) |
 | Prioridade | "Prioridade: Todas" | Todas; Alta, Média, Baixa | `prioridade` (`high`, `medium`, `low`) | `priority` |
 | Setor (more filters) | "Setor: Todos" | the sectors of the chosen Área (all sectors, grouped by area, without it) | `setor` (id) | `sector_id` |
 | Quem pediu (more filters) | "Quem pediu: Todos" | Todos; Eu; the members | `pediu` (a `user_id`) | `requester_id` |
@@ -62,7 +62,7 @@ The default is **Status: Abertas**, no period. A change goes back to page 1.
 
 Chosen "Quem saiu da companhia" the "Responsável" select reads "Responsável: Quem saiu da companhia", and the checkbox is that same state; it is shown only in "Mais filtros" because it is rare.
 
-`MemberCombobox` is the picker of 6.12: it reads `GET /member-names`, which any member can read (Q124, 14.1), so "Responsável" and "Quem pediu" always list the people, after "Todos", "Eu", and (responsável) "Quem saiu da companhia".
+`MemberCombobox` is the picker of 6.12: it reads `GET /member-names`, which any member can read (Q124, 14.1), so "Quem pediu" always lists the people, after "Todos" and "Eu". "Responsável" is the filter form of `ResponsibleCombobox` (#77, `employee-responsibles.md`); a reader whom `GET /tasks/people` refuses (403) gets the members of `GET /member-names` instead, with the helper "Só aparecem membros com acesso ao sistema." (PROVISIONAL, open question D-1).
 
 ### The attention strip
 
@@ -82,7 +82,7 @@ The counts are the company's `overdue` and `due_today` figures of `GET /tasks/su
 | Nº | the number, as the link to `/tarefas/{id}` | right, `tabular-nums` | `number` |
 | Tarefa | the title (2 lines, then ellipsis); below, in `text-muted-foreground`, the sector when there is one | left | `title`, `sector.name` |
 | Área | the name | left | `area.name` |
-| Responsáveis | the first two names and "+{n}" (the full list in `title`); a former member as "{nome} (não é mais membro)" | left | `responsibles` |
+| Responsáveis | the first two names and "+{n}" (the full list in `title`); a former member as "{nome} (não é mais membro)"; employees with "(sem acesso)", "(desligado)", or "Funcionário removido" (#77) | left | `responsibles` |
 | Prioridade | badge | left | `priority` |
 | Prazo | date, or "—" with the hidden text "sem prazo" | right, `tabular-nums` | `deadline` |
 | Situação | badge with the days ("Atrasada · 2 dias", "Vence hoje", "Em dia", "No prazo", "Com atraso · 1 dia"); empty for a Cancelada task or one without a deadline | left | `situation`, `days_late` |
