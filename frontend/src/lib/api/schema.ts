@@ -3764,6 +3764,22 @@ export interface paths {
         patch: operations["finance_withholding_tax_update"];
         trace?: never;
     };
+    "/finance/reports/expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_expense_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10154,6 +10170,97 @@ export interface components {
         WithholdingTaxListBody: {
             data: components["schemas"]["WithholdingTaxData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        ExpenseRangeData: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
+        ExpenseAmountsData: {
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            due: number;
+            /** Format: int64 */
+            previous_paid: number;
+            /** Format: int64 */
+            year_before_paid: number;
+            /** Format: int64 */
+            offset_paid: number;
+        };
+        ExpenseCategoryData: {
+            /** Format: uuid */
+            category_id: string;
+            category_name: string;
+            removed: boolean;
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            due: number;
+            /** Format: int64 */
+            previous_paid: number;
+            /** Format: int64 */
+            year_before_paid: number;
+            /** Format: int64 */
+            offset_paid: number;
+        };
+        ExpenseOutsideLineData: {
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            due: number;
+            /** Format: int64 */
+            previous_paid: number;
+            /** Format: int64 */
+            year_before_paid: number;
+        };
+        ExpenseOutsideData: {
+            grain_purchase: null | components["schemas"]["ExpenseOutsideLineData"];
+            withheld_taxes: null | components["schemas"]["ExpenseOutsideLineData"];
+        };
+        TopSupplierData: {
+            /** Format: uuid */
+            payee_id: string;
+            payee_name: string | null;
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+        };
+        NoPayeeData: {
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+        };
+        OtherSuppliersData: {
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+        };
+        ExpenseSuppliersData: {
+            top: components["schemas"]["TopSupplierData"][];
+            none: null | components["schemas"]["NoPayeeData"];
+            others: null | components["schemas"]["OtherSuppliersData"];
+        };
+        ExpenseReportData: {
+            period: components["schemas"]["ExpenseRangeData"];
+            previous: components["schemas"]["ExpenseRangeData"];
+            year_before: components["schemas"]["ExpenseRangeData"];
+            /** Format: date */
+            compared_until: string | null;
+            total: components["schemas"]["ExpenseAmountsData"];
+            categories: components["schemas"]["ExpenseCategoryData"][];
+            personnel: null | components["schemas"]["ExpenseAmountsData"];
+            outside: components["schemas"]["ExpenseOutsideData"];
+            suppliers: null | components["schemas"]["ExpenseSuppliersData"];
+        };
+        ExpenseReportBody: {
+            data: components["schemas"]["ExpenseReportData"];
         };
     };
     responses: {
@@ -40688,6 +40795,78 @@ export interface operations {
                 };
             };
             /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_expense_report_get: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Expense report (ADR 0020) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseReportBody"];
+                };
+            };
+            /** @description Malformed query or a missing date (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `finance_report:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `to` before `from`, or more than 366 days (`invalid` on `to`) */
             422: {
                 headers: {
                     [name: string]: unknown;
