@@ -569,7 +569,7 @@ mod tests {
         let title = &state.titles[0];
         assert_eq!(title.origin(), TitleOrigin::EmployeePayment(payment.id()));
         assert_eq!(title.kind(), TitleKind::Payable);
-        assert_eq!(title.partner_id(), jose);
+        assert_eq!(title.partner_id(), Some(jose));
         assert_eq!(title.description(), "Salário 11/2026");
         assert_eq!(title.status(), InstallmentStatus::Open);
         assert_eq!(title.amount(), 250_000);
