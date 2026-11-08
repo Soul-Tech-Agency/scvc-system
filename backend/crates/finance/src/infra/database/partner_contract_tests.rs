@@ -2343,10 +2343,6 @@ mod qa_s1c_export {
         assert_eq!(theirs_files[0].1, theirs.file().key());
     }
 
-    // FINDING (QA S1c export 4e1ad63c): the first 8 hex digits of a UUIDv7 are its millisecond
-    // timestamp, so contracts created within ~65 s share the prefix and the "collision" path
-    // stays identical. Remove the ignore when the production code derives a distinct suffix.
-    #[ignore = "known defect: id prefix of UUIDv7 does not disambiguate; reported to Elo"]
     #[sqlx::test(migrations = false)]
     async fn contracts_whose_numbers_flatten_to_the_same_file_name_get_the_id_prefix(pool: PgPool) {
         let pg = Pg::new(&pool).await;
@@ -2360,10 +2356,7 @@ mod qa_s1c_export {
         let (csv, stored) = export(&pool, pg.kit.company_id).await;
 
         let prefixed = |contract: &PartnerContract| {
-            format!(
-                "{FOLDER}contrato-socio-AB-1-1-{}.pdf",
-                &contract.id().to_string()[..8]
-            )
+            format!("{FOLDER}contrato-socio-AB-1-1-{}.pdf", contract.id())
         };
         let paths: Vec<&str> = stored.iter().map(|(p, _)| p.as_str()).collect();
         assert_eq!(paths.len(), 3);
