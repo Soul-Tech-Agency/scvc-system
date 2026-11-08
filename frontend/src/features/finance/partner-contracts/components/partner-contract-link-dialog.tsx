@@ -22,7 +22,7 @@ import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 
-import { useLinkable, useLinkWithdrawal, useUnlinkWithdrawal } from "../api/withdrawal-link";
+import { useLinkable, useLinkWithdrawal, useRefreshAfterLink, useUnlinkWithdrawal } from "../api/withdrawal-link";
 import type { Linkable, LinkableContract } from "../api/types";
 import { PARTNER_CONTRACT_LABEL, newPartnerContractPath, sacks } from "../lib/names";
 
@@ -90,6 +90,7 @@ function LinkBody({ linkable, onClose, onDone }: { linkable: Linkable; onClose: 
   const [picked, setPicked] = useState<string | null>(current ?? (contracts.length === 1 ? (contracts[0]?.id ?? null) : null));
   const [needsChoice, setNeedsChoice] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const refreshAfterLink = useRefreshAfterLink();
   const chosen = contracts.find((contract) => contract.id === picked) ?? null;
 
   if (linkable.reversed) {
@@ -197,7 +198,15 @@ function LinkBody({ linkable, onClose, onDone }: { linkable: Linkable; onClose: 
               {isApiError(error) && error.status === 403 ? LINK_TEXTS.forbidden : errorMessage(error)}
             </p>
             {stale ? (
-              <Button type="button" variant="outline" size="sm" onClick={onDone}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  void refreshAfterLink();
+                  onDone();
+                }}
+              >
                 {LINK_TEXTS.refresh}
               </Button>
             ) : null}

@@ -24,6 +24,7 @@ const products: HarvestPositionPartnerProduct[] = [
     contracts: [
       { ...base, id: "1", number: "004/2026", status: "open", quantity: 5000 * SACK, delivered: 1200 * SACK, to_deliver: 3800 * SACK },
       { ...base, id: "2", number: "006/2026", status: "closed", quantity: 1000 * SACK, delivered: 1100 * SACK, to_deliver: 0 },
+      { ...base, id: "3", number: "007/2026", status: "open", quantity: 1000 * SACK, delivered: 1100 * SACK, to_deliver: 0 },
     ],
     totals: { quantity: 6000 * SACK, delivered: 2300 * SACK, to_deliver: 3800 * SACK },
   },

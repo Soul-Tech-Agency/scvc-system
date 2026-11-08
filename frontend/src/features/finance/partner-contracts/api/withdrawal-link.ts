@@ -8,7 +8,7 @@ import { partnerContractKeys } from "./keys";
 
 type Target = { withdrawalId: string; version: number };
 
-function useRefreshAfterLink() {
+export function useRefreshAfterLink() {
   const queryClient = useQueryClient();
   return () =>
     Promise.all([
@@ -30,7 +30,7 @@ export function useLinkWithdrawal() {
         }),
       ).data,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: refresh,
+    onSuccess: refresh,
   });
 }
 
@@ -45,7 +45,7 @@ export function useUnlinkWithdrawal() {
         }),
       ).data,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-    onSettled: refresh,
+    onSuccess: refresh,
   });
 }
 
