@@ -905,6 +905,7 @@ mod tests {
         migrate(&pool).await;
         let (owner, ana, company) = seed(&pool).await;
         let ana_reads = || As::Member(ana.id(), company.id(), &[]);
+        let (_, all) = send(&pool, ana_reads(), Method::GET, "/member-names", None).await;
         let (_, upper_plain) = send(
             &pool,
             ana_reads(),
@@ -960,12 +961,12 @@ mod tests {
         );
         // Punctuation normalizes away (blank search lists everyone) or matches nothing; never an error.
         assert!(
-            [0, 2].contains(&wildcard["meta"]["total"].as_i64().unwrap()),
-            "{wildcard}"
+            wildcard["data"] == all["data"] || wildcard["data"] == json!([]),
+            "{wildcard} vs {all}"
         );
         assert!(
-            [0, 2].contains(&underscore["meta"]["total"].as_i64().unwrap()),
-            "{underscore}"
+            underscore["data"] == all["data"] || underscore["data"] == json!([]),
+            "{underscore} vs {all}"
         );
         assert!(zero.is_client_error(), "{zero}");
         assert!(huge.is_client_error() || huge == StatusCode::OK, "{huge}");
