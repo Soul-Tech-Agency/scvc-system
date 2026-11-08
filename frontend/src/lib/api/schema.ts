@@ -3796,6 +3796,22 @@ export interface paths {
         patch: operations["finance_withholding_tax_update"];
         trace?: never;
     };
+    "/finance/reports/expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_expense_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10348,6 +10364,104 @@ export interface components {
         WithholdingTaxListBody: {
             data: components["schemas"]["WithholdingTaxData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        ExpenseSuppliersData: {
+            none: components["schemas"]["NoPayeeData"] | null;
+            others: components["schemas"]["OtherSuppliersData"] | null;
+            top: components["schemas"]["TopSupplierData"][];
+        };
+        ExpenseReportBody: {
+            data: components["schemas"]["ExpenseReportData"];
+        };
+        ExpenseOutsideData: {
+            grain_purchase: components["schemas"]["ExpenseOutsideLineData"] | null;
+            withheld_taxes: components["schemas"]["ExpenseOutsideLineData"] | null;
+        };
+        ExpenseRangeData: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
+        NoPayeeData: {
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+        };
+        ExpenseCategoryData: {
+            /** Format: uuid */
+            category_id: string;
+            category_name: string;
+            /** Format: int64 */
+            due: number;
+            /** Format: int64 */
+            offset_paid: number;
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+            removed: boolean;
+            /** Format: int64 */
+            year_before_paid: number;
+        };
+        /** @description Cents. `offset_paid` is the part of `paid` that came from barter offsets. */
+        ExpenseAmountsData: {
+            /**
+             * Format: int64
+             * @example 19200000
+             */
+            due: number;
+            /** Format: int64 */
+            offset_paid: number;
+            /**
+             * Format: int64
+             * @example 18540000
+             */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+            /** Format: int64 */
+            year_before_paid: number;
+        };
+        TopSupplierData: {
+            /** Format: int64 */
+            paid: number;
+            /** Format: uuid */
+            payee_id: string;
+            payee_name: string | null;
+            /** Format: int64 */
+            previous_paid: number;
+        };
+        ExpenseOutsideLineData: {
+            /** Format: int64 */
+            due: number;
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+            /** Format: int64 */
+            year_before_paid: number;
+        };
+        OtherSuppliersData: {
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+        };
+        ExpenseReportData: {
+            categories: components["schemas"]["ExpenseCategoryData"][];
+            /** Format: date */
+            compared_until: string | null;
+            outside: components["schemas"]["ExpenseOutsideData"];
+            period: components["schemas"]["ExpenseRangeData"];
+            personnel: components["schemas"]["ExpenseAmountsData"] | null;
+            previous: components["schemas"]["ExpenseRangeData"];
+            suppliers: components["schemas"]["ExpenseSuppliersData"] | null;
+            total: components["schemas"]["ExpenseAmountsData"];
+            year_before: components["schemas"]["ExpenseRangeData"];
         };
     };
     responses: {
@@ -41065,6 +41179,80 @@ export interface operations {
                 };
             };
             /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_expense_report_get: {
+        parameters: {
+            query: {
+                /** @example 2026-10-01 */
+                from: string;
+                /** @example 2026-10-31 */
+                to: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, plus manual outgoing lançamentos), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseReportBody"];
+                };
+            };
+            /** @description Malformed query or a missing date (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `finance_report:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The period ends before it starts, or is longer than 366 days (`invalid` on `to`) */
             422: {
                 headers: {
                     [name: string]: unknown;

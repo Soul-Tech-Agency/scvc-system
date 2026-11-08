@@ -55,6 +55,7 @@ describe("visibleNavigation", () => {
       "Pagamentos a funcionários",
       "Categorias",
       "Resumo por categoria",
+      "Relatório de gastos",
     ],
   ];
   const FINANCE = [
@@ -71,6 +72,7 @@ describe("visibleNavigation", () => {
       "Pagamentos a funcionários",
       "Categorias",
       "Resumo por categoria",
+      "Relatório de gastos",
       "Configurações",
     ],
   ];
@@ -144,6 +146,7 @@ describe("visibleNavigation", () => {
       ["/financeiro/pagamentos-a-funcionarios", "employee_payment:read"],
       ["/financeiro/categorias", "category:read"],
       ["/financeiro/resumo-por-categoria", "finance_report:read"],
+      ["/financeiro/relatorio-de-gastos", "finance_report:read"],
       ["/financeiro/configuracoes", ["sale:read", "withdrawal:read"]],
       ["/fiscal/notas", "invoice:read"],
       ["/fiscal/regras", "tax_rule:read"],
