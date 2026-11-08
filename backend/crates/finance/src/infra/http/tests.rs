@@ -6853,3 +6853,407 @@ mod partner_contract_attachments {
         assert!(detail["data"]["attachments"][0]["removed_at"].is_string());
     }
 }
+
+/// QA (independent) for ADR 0019 S1c: partner contract attachments through the real router.
+mod qa_s1c {
+    use axum::http::HeaderMap;
+
+    use super::*;
+
+    const BOUNDARY: &str = "QaBoundary";
+
+    fn form(file: &[u8]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(file);
+        body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+        body
+    }
+
+    async fn raw_as(
+        api: &Api,
+        company_id: Uuid,
+        granted: Option<&[&str]>,
+        request: Request<Body>,
+    ) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let mut request = request;
+        let extensions = request.extensions_mut();
+        extensions.insert(Caller::new(None, CallerKind::User(api.user_id)));
+        extensions.insert(Actor::user(
+            None,
+            api.user_id,
+            company_id,
+            granted.is_none(),
+            granted
+                .unwrap_or_default()
+                .iter()
+                .map(|permission| permission.to_string())
+                .collect::<BTreeSet<_>>(),
+        ));
+        let response = api.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, headers, bytes.to_vec())
+    }
+
+    async fn upload_as(
+        api: &Api,
+        company_id: Uuid,
+        contract: &str,
+        file: &[u8],
+    ) -> (StatusCode, Value) {
+        let request = Request::post(format!("/partner-contracts/{contract}/attachments"))
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(Body::from(form(file)))
+            .unwrap();
+        let (status, _, bytes) = raw_as(api, company_id, None, request).await;
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn upload(api: &Api, contract: &str, file: &[u8]) -> (StatusCode, Value) {
+        upload_as(api, api.company_id, contract, file).await
+    }
+
+    async fn fetch(api: &Api, company_id: Uuid, uri: &str) -> (StatusCode, Vec<u8>) {
+        let (status, _, bytes) = raw_as(
+            api,
+            company_id,
+            None,
+            Request::get(uri).body(Body::empty()).unwrap(),
+        )
+        .await;
+        (status, bytes)
+    }
+
+    fn pdf(size: usize) -> Vec<u8> {
+        let mut bytes = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec();
+        bytes.truncate(size);
+        bytes.resize(size, b'x');
+        bytes
+    }
+
+    fn headers() -> Vec<(&'static str, bool, Vec<u8>)> {
+        // (name, accepted without decoding, minimal header)
+        vec![
+            ("pdf", true, b"%PDF-".to_vec()),
+            ("jpeg", false, vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10]),
+            ("png", false, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec()),
+            ("webp", false, b"RIFF\x24\0\0\0WEBPVP8 ".to_vec()),
+        ]
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_accepted_type_at_1_40_1024_and_around_the_sniff_window_never_crashes(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        for (name, is_pdf, header) in headers() {
+            for size in [1usize, 40, 1024, 4095, 4096, 4097] {
+                let (contract, _, _) = api.partner_contract_and_load(10).await;
+                let mut bytes = header.clone();
+                bytes.resize(size.max(1), 7);
+                bytes.truncate(size);
+
+                let (status, sent) = upload(&api, &contract, &bytes).await;
+
+                let label = format!("{name} @ {size} B -> {status} {sent}");
+                assert!(!status.is_server_error(), "{label}");
+                if size < header.len() {
+                    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{label}");
+                } else if is_pdf {
+                    assert_eq!(status, StatusCode::CREATED, "{label}");
+                } else {
+                    // A photo that is not a decodable image is refused at its preview, never a crash.
+                    assert!(
+                        status == StatusCode::CREATED || status == StatusCode::UNPROCESSABLE_ENTITY,
+                        "{label}"
+                    );
+                }
+                if status == StatusCode::CREATED {
+                    assert_eq!(sent["data"]["size_bytes"], size, "{label}");
+                    let uri = format!(
+                        "/partner-contracts/{contract}/attachments/{}",
+                        id(&sent["data"])
+                    );
+                    let (served, stored) = fetch(&api, api.company_id, &uri).await;
+                    assert_eq!(served, StatusCode::OK, "{label}");
+                    assert_eq!(stored, bytes, "byte for byte: {label}");
+                } else {
+                    let detail = api
+                        .ok(Method::GET, &format!("/partner-contracts/{contract}"), None)
+                        .await;
+                    assert_eq!(
+                        detail["data"]["attachments"],
+                        json!([]),
+                        "a refused upload leaves nothing: {label}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_same_bytes_on_another_contract_are_a_new_attachment_and_the_eleventh_file_is_refused(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let (first, _, _) = api.partner_contract_and_load(10).await;
+        let second = id(&api
+            .created(
+                "/partner-contracts",
+                json!({
+                    "seller_id": api.producer, "buyer_id": api.buyer,
+                    "product_id": api.soybean, "harvest_id": api.harvest,
+                    "quantity": 1_000 * SACK, "price_per_sack": 13_000,
+                    "delivery_from": "2026-03-01", "delivery_until": "2026-05-31"
+                }),
+            )
+            .await);
+
+        let (a, on_first) = upload(&api, &first, &pdf(300)).await;
+        let (b, on_second) = upload(&api, &second, &pdf(300)).await;
+        let (c, repeated) = upload(&api, &first, &pdf(300)).await;
+        let mut statuses = Vec::new();
+        for size in 301..=310 {
+            statuses.push(upload(&api, &first, &pdf(size)).await.0);
+        }
+        let count = api
+            .ok(Method::GET, &format!("/partner-contracts/{first}"), None)
+            .await["data"]["attachments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|attachment| attachment["removed_at"].is_null())
+            .count();
+
+        assert_eq!(a, StatusCode::CREATED, "{on_first}");
+        assert_eq!(b, StatusCode::CREATED, "{on_second}");
+        assert_ne!(id(&on_first["data"]), id(&on_second["data"]));
+        assert_eq!(c, StatusCode::OK);
+        assert_eq!(id(&repeated["data"]), id(&on_first["data"]));
+        assert_eq!(statuses[..9], [StatusCode::CREATED; 9]);
+        assert_eq!(statuses[9], StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(count, 10);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn another_company_never_reads_changes_removes_or_adds_to_a_contracts_files(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let (contract, _, _) = api.partner_contract_and_load(10).await;
+        let (_, sent) = upload(&api, &contract, &pdf(200)).await;
+        let uri = format!(
+            "/partner-contracts/{contract}/attachments/{}",
+            id(&sent["data"])
+        );
+        let stranger = Uuid::now_v7();
+        let json_request = |method: Method, body: Value| {
+            Request::builder()
+                .method(method)
+                .uri(&uri)
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+
+        let (read, _) = fetch(&api, stranger, &uri).await;
+        let (preview, _) = fetch(&api, stranger, &format!("{uri}/preview")).await;
+        let (patch, _, _) = raw_as(
+            &api,
+            stranger,
+            None,
+            json_request(Method::PATCH, json!({ "withdrawal_id": null })),
+        )
+        .await;
+        let (delete, _, _) = raw_as(
+            &api,
+            stranger,
+            None,
+            Request::delete(&uri).body(Body::empty()).unwrap(),
+        )
+        .await;
+        let (post, _) = upload_as(&api, stranger, &contract, &pdf(250)).await;
+        let (mine, bytes) = fetch(&api, api.company_id, &uri).await;
+
+        for status in [read, preview, patch, delete, post] {
+            assert_eq!(status, StatusCode::NOT_FOUND);
+        }
+        assert_eq!(mine, StatusCode::OK);
+        assert_eq!(bytes, pdf(200));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_load_of_a_file_is_checked_kept_after_unlink_and_cleared_with_null(pool: PgPool) {
+        let api = api(&pool).await;
+        let (contract, _, withdrawal) = api.partner_contract_and_load(100).await;
+        let (_, sent) = upload(&api, &contract, &pdf(120)).await;
+        let uri = format!(
+            "/partner-contracts/{contract}/attachments/{}",
+            id(&sent["data"])
+        );
+        api.ok(
+            Method::PUT,
+            &format!("/withdrawals/{withdrawal}/partner-contract"),
+            Some(json!({ "partner_contract_id": contract, "current_partner_contract_id": null })),
+        )
+        .await;
+
+        let (unknown, unknown_body) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "withdrawal_id": Uuid::now_v7() })),
+            )
+            .await;
+        let named = api
+            .ok(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "withdrawal_id": withdrawal })),
+            )
+            .await;
+        let (again, _) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "withdrawal_id": withdrawal })),
+            )
+            .await;
+        api.ok(
+            Method::DELETE,
+            &format!("/withdrawals/{withdrawal}/partner-contract?partner_contract_id={contract}"),
+            None,
+        )
+        .await;
+        let history = api
+            .ok(Method::GET, &format!("/partner-contracts/{contract}"), None)
+            .await["data"]["attachments"][0]
+            .clone();
+        let cleared = api
+            .ok(Method::PATCH, &uri, Some(json!({ "withdrawal_id": null })))
+            .await;
+        let (bad_type, _) = api
+            .owner(Method::PATCH, &uri, Some(json!({ "withdrawal_id": "x" })))
+            .await;
+
+        assert!(unknown.is_client_error(), "{unknown} {unknown_body}");
+        assert!(!unknown.is_server_error());
+        assert_eq!(named["data"]["withdrawal_id"], json!(withdrawal));
+        assert_eq!(named["data"]["withdrawal_linked"], true);
+        assert!(!again.is_server_error());
+        assert_eq!(history["withdrawal_id"], json!(withdrawal), "{history}");
+        assert_eq!(history["withdrawal_linked"], false, "{history}");
+        assert!(cleared["data"]["withdrawal_id"].is_null());
+        assert_eq!(bad_type, StatusCode::BAD_REQUEST);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn removing_the_contract_removes_its_files_and_deletes_their_objects(pool: PgPool) {
+        let api = api(&pool).await;
+        let (contract, _, _) = api.partner_contract_and_load(10).await;
+        let (_, one) = upload(&api, &contract, &pdf(150)).await;
+        let (_, two) = upload(&api, &contract, &pdf(151)).await;
+        let objects_before = api.storage.keys().len();
+        let version = api
+            .ok(Method::GET, &format!("/partner-contracts/{contract}"), None)
+            .await["data"]["version"]
+            .as_i64()
+            .unwrap();
+
+        let (status, body) = api
+            .owner(
+                Method::DELETE,
+                &format!("/partner-contracts/{contract}?version={version}"),
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        for sent in [&one, &two] {
+            let uri = format!(
+                "/partner-contracts/{contract}/attachments/{}",
+                id(&sent["data"])
+            );
+            let (gone, _) = fetch(&api, api.company_id, &uri).await;
+            assert_eq!(gone, StatusCode::NOT_FOUND);
+        }
+        let marked: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.partner_contract_attachments
+             WHERE partner_contract_id = $1 AND removed_at IS NOT NULL",
+        )
+        .bind(Uuid::parse_str(&contract).unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let open: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.partner_contract_attachments
+             WHERE partner_contract_id = $1 AND removed_at IS NULL",
+        )
+        .bind(Uuid::parse_str(&contract).unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((marked, open), (2, 0));
+        assert!(objects_before >= 2);
+        assert!(
+            api.storage.deleted().len() >= 2,
+            "the stored objects are deleted: {:?}",
+            api.storage.deleted()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closed_contract_still_takes_files_but_a_read_only_member_cannot_upload(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let (contract, _, _) = api.partner_contract_and_load(10).await;
+        let (_, sent) = upload(&api, &contract, &pdf(100)).await;
+        api.ok(
+            Method::POST,
+            &format!("/partner-contracts/{contract}/close"),
+            Some(json!({ "version": 0 })),
+        )
+        .await;
+
+        let (late, late_body) = upload(&api, &contract, &pdf(101)).await;
+        let request = Request::post(format!("/partner-contracts/{contract}/attachments"))
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(Body::from(form(&pdf(102))))
+            .unwrap();
+        let (read_only, _, _) = raw_as(
+            &api,
+            api.company_id,
+            Some(&["partner_contract:read"]),
+            request,
+        )
+        .await;
+        let uri = format!(
+            "/partner-contracts/{contract}/attachments/{}",
+            id(&sent["data"])
+        );
+        let (still, bytes) = fetch(&api, api.company_id, &uri).await;
+
+        // docs/partner-contracts.md: up to 10 files "on a closed contract too".
+        assert_eq!(late, StatusCode::CREATED, "{late_body}");
+        assert_eq!(read_only, StatusCode::FORBIDDEN);
+        assert_eq!(still, StatusCode::OK);
+        assert_eq!(bytes, pdf(100));
+    }
+}
