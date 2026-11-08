@@ -1123,7 +1123,8 @@ pub(crate) mod tests {
                     &member(world.company_id, &["invoice_import:create"]),
                     IssueInvoiceRequest {
                         sale_id: world.sale_id,
-                        additional_info: None
+                        additional_info: None,
+                        document_sha256: None,
                     }
                 )
                 .await,

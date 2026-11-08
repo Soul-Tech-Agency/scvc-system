@@ -5864,11 +5864,13 @@ mod tests {
 
     fn with_fiscal() -> Gateways {
         Gateways {
-            fiscal: Some(fiscal::FiscalGateways::with_engines(
-                Arc::new(fiscal::FakeNfeGateway::authorizing()),
-                [7; 32],
-            )
-            .unwrap()),
+            fiscal: Some(
+                fiscal::FiscalGateways::with_engines(
+                    Arc::new(fiscal::FakeNfeGateway::authorizing()),
+                    [7; 32],
+                )
+                .unwrap(),
+            ),
             ..gateways()
         }
     }

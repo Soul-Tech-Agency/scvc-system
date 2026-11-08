@@ -625,7 +625,8 @@ mod tests {
                     &member(world.company_id, &["invoice_import:create"]),
                     RetryInvoiceRequest {
                         id: note.id(),
-                        additional_info: None
+                        additional_info: None,
+                        document_sha256: None,
                     }
                 )
                 .await,
