@@ -28,6 +28,7 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const ACTION_SALE: &str = "finance.sale.apply_movement";
 const ACTION_WITHDRAWAL: &str = "finance.withdrawal.apply_movement";
+const ACTION_PARTNER_LINK: &str = "finance.withdrawal.partner_contract_link";
 const ACTION_PURCHASE: &str = "finance.purchase.apply_movement";
 const ACTION_INPUT_PURCHASE: &str = "finance.input_purchase.apply_movement";
 
@@ -426,27 +427,47 @@ impl ApplyMovementUseCase {
             .by_movement(actor.company_id(), reversed_id)
             .await?
         {
-            if stored.is_undone() {
+            let linked = stored.partner_contract_id();
+            if stored.is_undone() && linked.is_none() {
                 return Ok(MovementOutcome::Ignored);
             }
-            let title = title_of(
-                &self.repositories,
-                actor.company_id(),
-                TitleOrigin::Withdrawal(stored.id()),
-            )
-            .await?;
-            let kept = undo_title(title, changes);
             let mut withdrawal = stored.clone();
-            withdrawal.undo(kept);
-            changes.actions.push(
-                ActionPerformed::new(actor, ACTION_WITHDRAWAL, "withdrawal", withdrawal.id())
-                    .before(withdrawal_json(&stored))
-                    .after(json!({
-                        "withdrawal": withdrawal_json(&withdrawal),
-                        "title_kept": kept,
-                    }))
-                    .subject_ids([withdrawal.producer_id()]),
-            );
+            if !stored.is_undone() {
+                let title = title_of(
+                    &self.repositories,
+                    actor.company_id(),
+                    TitleOrigin::Withdrawal(stored.id()),
+                )
+                .await?;
+                let kept = undo_title(title, changes);
+                withdrawal.undo(kept);
+                changes.actions.push(
+                    ActionPerformed::new(actor, ACTION_WITHDRAWAL, "withdrawal", withdrawal.id())
+                        .before(withdrawal_json(&stored))
+                        .after(json!({
+                            "withdrawal": withdrawal_json(&withdrawal),
+                            "title_kept": kept,
+                        }))
+                        .subject_ids([withdrawal.producer_id()]),
+                );
+            }
+            if let Some(contract_id) = linked {
+                withdrawal.unlink();
+                if let Some(contract) = self
+                    .repositories
+                    .partner_contracts
+                    .find(actor.company_id(), contract_id)
+                    .await?
+                {
+                    changes.partner_contracts.push(Stored::Changed(contract));
+                }
+                changes.actions.push(
+                    ActionPerformed::new(actor, ACTION_PARTNER_LINK, "withdrawal", withdrawal.id())
+                        .before(json!({ "partner_contract_id": contract_id }))
+                        .after(json!({ "partner_contract_id": null, "reason": "reversal" }))
+                        .subject_ids([withdrawal.producer_id()]),
+                );
+            }
             let id = withdrawal.id();
             changes.withdrawals.push(Stored::Changed(withdrawal));
             return Ok(MovementOutcome::WithdrawalUndone(id));
@@ -1374,6 +1395,73 @@ mod tests {
             CommercialStatus::Canceled
         );
         assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn reversing_a_linked_withdrawal_unlinks_it_even_when_it_was_already_canceled() {
+        use crate::application::usecases::partner_contract::fixtures::{link, ready, registered};
+
+        let kit = ready();
+        let contract = registered(&kit).await;
+        let exits: Vec<_> = (0..2)
+            .map(|_| {
+                movement(
+                    &kit,
+                    MovementKind::Exit,
+                    None,
+                    vec![change(&kit, Some(kit.producer), -sacks(100))],
+                )
+            })
+            .collect();
+        for exit in &exits {
+            apply(&kit, exit.clone()).await.unwrap();
+        }
+        let withdrawals = kit.store.state().withdrawals.clone();
+        for withdrawal in &withdrawals {
+            link(&kit, withdrawal, &contract);
+        }
+        let canceled_first = &withdrawals[1];
+        kit.store.seed(|state| {
+            let slot = state
+                .withdrawals
+                .iter_mut()
+                .find(|stored| stored.id() == canceled_first.id())
+                .unwrap();
+            slot.undo(false);
+        });
+
+        apply(&kit, reversal_of(&exits[0])).await.unwrap();
+        apply(&kit, reversal_of(&exits[1])).await.unwrap();
+
+        let state = kit.store.state();
+        assert!(
+            state
+                .withdrawals
+                .iter()
+                .all(|stored| stored.partner_contract_id().is_none())
+        );
+        let unlinks: Vec<_> = state
+            .actions
+            .iter()
+            .filter(|action| action.action == "finance.withdrawal.partner_contract_link")
+            .collect();
+        assert_eq!(unlinks.len(), 2);
+        assert!(unlinks.iter().all(|action| {
+            action
+                .after
+                .as_ref()
+                .and_then(|after| after["reason"].as_str())
+                == Some("reversal")
+        }));
+        assert_eq!(
+            state
+                .partner_contracts
+                .iter()
+                .find(|stored| stored.id() == contract.id())
+                .unwrap()
+                .version(),
+            2
+        );
     }
 
     #[tokio::test]
