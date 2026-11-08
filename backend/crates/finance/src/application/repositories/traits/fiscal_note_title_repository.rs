@@ -1,0 +1,48 @@
+use async_trait::async_trait;
+use shared_kernel::RepositoryError;
+use shared_kernel::events::ActionPerformed;
+use uuid::Uuid;
+
+use crate::enterprise::entities::title::Title;
+
+/// What `FiscalNoteTitleLock::create` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleFromNote {
+    Created,
+    /// A live title of the note already existed (a concurrent create, caught by
+    /// `titles_fiscal_invoice_key`); nothing was written.
+    Existing(Uuid),
+}
+
+/// The titles made from a fiscal note's duplicatas (ADR 0018 Decision 9, Amendment 2 L5/L6).
+#[async_trait]
+pub trait FiscalNoteTitleRepository: Send + Sync {
+    /// The live (not removed) title made from the note, if any. No lock.
+    async fn by_fiscal_invoice(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Option<Title>, RepositoryError>;
+
+    /// Opens a transaction holding the note's `nfe-title:` advisory lock, the one fiscal's link
+    /// (`PATCH /invoices/{id}`) takes before reading finance (Amendment 2 L6). Dropping the
+    /// lock without `create` rolls it back.
+    async fn lock(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Box<dyn FiscalNoteTitleLock>, RepositoryError>;
+}
+
+#[async_trait]
+pub trait FiscalNoteTitleLock: Send {
+    /// The live title of the note, read under the lock.
+    async fn live_title(&mut self) -> Result<Option<Uuid>, RepositoryError>;
+
+    /// Writes the title with its installments and its audit, and commits.
+    async fn create(
+        self: Box<Self>,
+        title: &Title,
+        action: &ActionPerformed,
+    ) -> Result<TitleFromNote, RepositoryError>;
+}

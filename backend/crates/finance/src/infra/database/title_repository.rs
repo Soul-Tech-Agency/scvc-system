@@ -17,7 +17,8 @@ use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKin
 macro_rules! select_titles {
     () => {
         "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id, t.origin,
-                t.origin_id, t.planting_id, t.version, t.created_at, t.deleted_at
+                t.origin_id, t.planting_id, t.fiscal_invoice_id, t.version, t.created_at,
+                t.deleted_at
          FROM finance.titles t"
     };
 }
@@ -64,6 +65,7 @@ pub(super) struct TitleRow {
     origin: String,
     origin_id: Option<Uuid>,
     planting_id: Option<Uuid>,
+    fiscal_invoice_id: Option<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -115,6 +117,7 @@ pub(super) async fn assemble(
                 )
                 .map_err(corrupt)?,
                 planting_id: row.planting_id,
+                fiscal_invoice_id: row.fiscal_invoice_id,
                 installments: installments.remove(&row.id).unwrap_or_default(),
                 version: row.version,
                 created_at: row.created_at,
@@ -311,7 +314,8 @@ impl TitleRepository for PgTitleRepository {
         let rows = sqlx::query_as::<_, TitleRow>(sqlx::AssertSqlSafe(filtered_sql(
             filter,
             " SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                     t.origin, t.origin_id, t.planting_id, t.version, t.created_at, t.deleted_at
+                     t.origin, t.origin_id, t.planting_id, t.fiscal_invoice_id, t.version, t.created_at,
+                     t.deleted_at
               FROM filtered f JOIN finance.titles t ON t.id = f.id
               ORDER BY f.next_due_on ASC NULLS LAST, t.created_at DESC, t.id DESC
               LIMIT $12 OFFSET $13",

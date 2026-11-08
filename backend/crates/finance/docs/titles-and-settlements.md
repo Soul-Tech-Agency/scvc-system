@@ -17,6 +17,7 @@ Aggregate: loaded and saved together with its installments, with a `version` (se
 | origin | `TitleOrigin` | `Manual`, or the operation that generated it: `Purchase(id)`, `Sale(id)`, `Fixation(id)`, `Withdrawal(id)`, `Freight(id)`, `InputPurchase(id)`, `Brokerage(id)`, `MonthlyWithholding(id)`, or `EmployeePayment(id)` |
 | installments | `Vec<Installment>` | at least one |
 | purchase_request_id | `Option<Uuid>` | only on a manual payable: the `procurement` purchase request it is the expense of; set only by `register` (see `docs/purchase-request-expenses.md`) |
+| fiscal_invoice_id | `Option<Uuid>` | only on a manual title: the `fiscal` note whose duplicatas made it; set only by `CreateTitleFromFiscalNoteUseCase`, kept by `update` (see `docs/titles-from-fiscal-notes.md`) |
 | planting_id | `Option<Uuid>` | only on a manual payable: the `farming` plantio (a talhão in a safra) it is an expense of; set, changed, or cleared by `register` and `update` (see `docs/planting-expenses.md`) |
 | version | `i64` | concurrency control |
 | created_at | `DateTime<Utc>` | set in `new` |

@@ -256,7 +256,7 @@ pub struct TitleDetailData {
 }
 
 impl TitleDetailData {
-    fn new(view: &TitleView, labels: &Labels) -> Self {
+    pub(super) fn new(view: &TitleView, labels: &Labels) -> Self {
         Self {
             title: TitleData::new(&view.title, labels),
             settlements: view

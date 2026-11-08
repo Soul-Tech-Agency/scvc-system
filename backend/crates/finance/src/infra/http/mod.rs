@@ -21,6 +21,7 @@ mod sale;
 mod settings;
 mod settlement;
 mod title;
+pub mod title_from_fiscal_note;
 mod transaction;
 mod withdrawal;
 mod withholding;
@@ -713,3 +714,5 @@ impl Modify for ActiveCompanyHeader {
 mod document_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod title_from_fiscal_note_tests;

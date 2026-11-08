@@ -1,4 +1,5 @@
 pub mod fiscal_note_directory;
+pub mod fiscal_note_reader;
 pub mod harvest_catalog;
 pub mod member_directory;
 pub mod partner_directory;
