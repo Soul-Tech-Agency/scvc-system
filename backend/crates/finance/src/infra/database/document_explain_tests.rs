@@ -22,8 +22,8 @@ async fn seed(pool: &PgPool, company_id: Uuid, titles: i64, documents: i64) {
          SELECT gen_random_uuid(), $1, 'payable', gen_random_uuid(), 'Conta ' || n, $2, 'manual',
                 now() - make_interval(secs => n)
          FROM generate_series(1, $4) AS n",
-        "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
-         SELECT id, 1, DATE '2026-01-01' + (abs(hashtext(id::text)) % 365), 20000, 20000
+        "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+         SELECT id, company_id, 1, DATE '2026-01-01' + (abs(hashtext(id::text)) % 365), 20000, 20000
          FROM finance.titles WHERE company_id = $1",
         "INSERT INTO finance.settlements
            (id, company_id, title_id, installment_number, account_id, amount, interest, discount,

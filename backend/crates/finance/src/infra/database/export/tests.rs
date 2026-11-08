@@ -459,14 +459,16 @@ async fn titles(pool: &PgPool, s: &Ids) {
         exec(
             pool,
             sqlx::query(
-                "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
-                 VALUES ($1, $2, $3, $4, $5)",
+                "INSERT INTO finance.installments
+                   (title_id, company_id, number, due_on, amount, settled)
+                 VALUES ($1, $6, $2, $3, $4, $5)",
             )
             .bind(title_id)
             .bind(number)
             .bind(day(due_on))
             .bind(amount)
-            .bind(settled),
+            .bind(settled)
+            .bind(s.company),
         )
         .await;
     }

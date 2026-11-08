@@ -52,6 +52,22 @@ enum Command {
     RequeueFailed(RequeueArgs),
     #[command(about = "Write the OpenAPI spec to backend/openapi.json and exit")]
     ExportOpenapi,
+    #[command(
+        about = "Fill finance.installments.company_id from the titles in batches, then print what is left and exit (ADR 0020 D4-2)"
+    )]
+    BackfillInstallmentCompanies(BackfillArgs),
+}
+
+#[derive(Args)]
+struct BackfillArgs {
+    #[arg(long, default_value_t = 5_000, value_parser = clap::value_parser!(i64).range(1..=10_000), help = "Rows per batch, one transaction each")]
+    batch: i64,
+    #[arg(
+        long,
+        default_value_t = 500,
+        help = "Milliseconds to wait between batches"
+    )]
+    pause_ms: u64,
 }
 
 #[derive(Args)]
@@ -76,6 +92,9 @@ async fn main() -> ExitCode {
         None => serve().await,
         Some(Command::RequeueFailed(args)) => requeue_failed(args).await,
         Some(Command::ExportOpenapi) => export_openapi(),
+        Some(Command::BackfillInstallmentCompanies(args)) => {
+            backfill_installment_companies(args).await
+        }
     };
 
     match result {
@@ -285,6 +304,32 @@ async fn requeue_failed(args: RequeueArgs) -> Result<(), BoxError> {
     pool.close().await;
 
     println!("{requeued} failed event(s) put back in the queue");
+    Ok(())
+}
+
+async fn backfill_installment_companies(args: BackfillArgs) -> Result<(), BoxError> {
+    let pool = connect(
+        &config::database_url_from_env()?,
+        config::DEFAULT_DATABASE_MAX_CONNECTIONS,
+    )
+    .await?;
+
+    let report = finance::backfill_installment_companies(
+        &pool,
+        args.batch,
+        std::time::Duration::from_millis(args.pause_ms),
+    )
+    .await;
+    pool.close().await;
+    let report = report?;
+
+    println!(
+        "{} installment(s) filled in {} batch(es); {} left without company_id",
+        report.updated, report.batches, report.left_without_company
+    );
+    if report.left_without_company != 0 {
+        return Err("installments without company_id are left: the contract step must wait".into());
+    }
     Ok(())
 }
 
@@ -568,6 +613,33 @@ mod tests {
         assert!(error.contains("EVOLUTION_*"));
         assert!(error.contains("evolution_api_url"));
         assert!(!error.contains("instance-token"));
+    }
+
+    #[test]
+    fn backfill_installment_companies_is_a_command_with_bounded_batches() {
+        match parse(&["backfill-installment-companies"]).unwrap().command {
+            Some(Command::BackfillInstallmentCompanies(args)) => {
+                assert_eq!((args.batch, args.pause_ms), (5_000, 500));
+            }
+            _ => panic!("expected backfill-installment-companies"),
+        }
+        match parse(&[
+            "backfill-installment-companies",
+            "--batch",
+            "10000",
+            "--pause-ms",
+            "0",
+        ])
+        .unwrap()
+        .command
+        {
+            Some(Command::BackfillInstallmentCompanies(args)) => {
+                assert_eq!((args.batch, args.pause_ms), (10_000, 0));
+            }
+            _ => panic!("expected backfill-installment-companies"),
+        }
+        assert!(parse(&["backfill-installment-companies", "--batch", "10001"]).is_err());
+        assert!(parse(&["backfill-installment-companies", "--batch", "0"]).is_err());
     }
 
     #[test]

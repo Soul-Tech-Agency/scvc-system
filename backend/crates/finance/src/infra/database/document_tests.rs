@@ -2264,7 +2264,19 @@ async fn the_migration_goes_down_and_up_again(pool: PgPool) {
         "/migrations/20261105130000_add_documents.up.sql"
     ))
     .unwrap();
-    for sql in [&down, &up, &down, &up] {
+    // 20261107130300 (ADR 0020) adds a foreign key on titles_id_company_key, which this
+    // migration owns: undo the later step first and redo it at the end, as a rollback would.
+    let fkey_down = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/migrations/20261107130300_add_installments_title_company_fkey.down.sql"
+    ))
+    .unwrap();
+    let fkey_up = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/migrations/20261107130300_add_installments_title_company_fkey.up.sql"
+    ))
+    .unwrap();
+    for sql in [&fkey_down, &down, &up, &down, &up, &fkey_up] {
         let mut tx = pool.begin().await.unwrap();
         sqlx::raw_sql(sqlx::AssertSqlSafe(sql.clone()))
             .execute(&mut *tx)

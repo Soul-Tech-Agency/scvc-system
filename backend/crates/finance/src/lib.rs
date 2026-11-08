@@ -39,6 +39,9 @@ pub use infra::database::export::{export_company, export_company_page};
 pub use infra::database::fiscal_note_titles::{
     find_matching_operations, find_title_by_fiscal_invoice,
 };
+pub use infra::database::installment_backfill::{
+    InstallmentBackfill, backfill_installment_companies, installments_without_company,
+};
 pub use infra::database::queries::{
     DocumentNoteRef, find_categories, find_category_expenses, find_document_by_access_key,
     find_employee_payment_partner_ids, find_operation_ids, find_payroll_title_ids,

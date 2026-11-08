@@ -9,12 +9,14 @@ pub mod contract_link_repository;
 pub mod contract_repository;
 pub mod document_repository;
 pub mod employee_payment_repository;
+pub mod expense_report_repository;
 pub mod export;
 pub mod fiscal_note_titles;
 pub mod fixation_repository;
 pub mod freight_repository;
 pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
+pub mod installment_backfill;
 pub mod monthly_withholding_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
@@ -96,6 +98,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
             pool.clone(),
         )),
         documents: Arc::new(document_repository::PgDocumentRepository::new(pool.clone())),
+        expense_report: Arc::new(expense_report_repository::PgExpenseReportRepository::new(
+            pool.clone(),
+        )),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
 }
@@ -125,6 +130,7 @@ mod contract_buyer_tests;
 mod document_explain_tests;
 #[cfg(test)]
 pub(crate) mod document_tests;
+mod expense_report_tests;
 #[cfg(test)]
 mod fiscal_note_title_tests;
 #[cfg(test)]
