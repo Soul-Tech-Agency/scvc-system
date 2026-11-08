@@ -3660,3 +3660,74 @@ async fn documents_created_together_whose_names_collide_get_distinct_export_path
         "documents created together still get distinct paths"
     );
 }
+
+/// QA (independent) for the document export collision suffix (full version id): three
+/// documents created back to back with the same name, one with another name, all in the CSV.
+#[sqlx::test(migrations = false)]
+async fn qa_colliding_documents_get_unique_case_insensitive_paths_matching_the_csv(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let settlement = docs.settle(&title, 50_000, 0, 0).await;
+    let a = proof_paid_on(&docs, &settlement, "a").await;
+    let b = proof_paid_on(&docs, &settlement, "b").await;
+    let c = proof_paid_on(&docs, &settlement, "c").await;
+    let other = docs
+        .attach(
+            CreateForm {
+                fields: fields(&[("amount", "10000"), ("paid_on", "2026-10-13")]),
+                ..form(
+                    DocType::Comprovante,
+                    &[LinkTarget::Settlement(settlement.id())],
+                )
+            },
+            pdf("d"),
+        )
+        .await;
+    assert_eq!(a.file_name, b.file_name);
+    assert_eq!(a.file_name, c.file_name);
+    assert_ne!(a.file_name, other.file_name);
+
+    let (tables, _) =
+        crate::infra::database::export::export_company_page(&pool, docs.company_id(), 1)
+            .await
+            .unwrap();
+    let (files, more) =
+        crate::infra::database::export::export_company_page(&pool, docs.company_id(), 2)
+            .await
+            .unwrap();
+    let csv: String = tables
+        .iter()
+        .filter(|entry| entry.path().starts_with("financeiro/documentos"))
+        .map(|entry| String::from_utf8_lossy(entry.bytes()).to_string())
+        .collect();
+    let paths: Vec<String> = files
+        .iter()
+        .map(|entry| entry.path().to_string())
+        .filter(|path| path.starts_with("financeiro/documentos/"))
+        .collect();
+
+    assert!(!more);
+    assert_eq!(paths.len(), 4, "one stored file per document");
+    let lowered: std::collections::HashSet<String> =
+        paths.iter().map(|p| p.to_lowercase()).collect();
+    assert_eq!(lowered.len(), 4, "no two paths collide, ignoring case");
+    for path in &paths {
+        assert!(csv.contains(path.as_str()), "the CSV lists {path}");
+    }
+    for answer in [&a, &b, &c] {
+        let id = answer.view.current.id.to_string();
+        assert!(
+            paths.iter().any(|p| p.contains(&id)),
+            "a colliding document carries its full version id"
+        );
+    }
+    let (stem, extension) = other.file_name.rsplit_once('.').unwrap();
+    let plain = format!(
+        "financeiro/documentos/{}/{stem}.{extension}",
+        DocType::Comprovante.file_prefix()
+    );
+    assert!(
+        paths.contains(&plain),
+        "the unique name stays unsuffixed: {paths:?}"
+    );
+}
