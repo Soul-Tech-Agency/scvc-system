@@ -92,12 +92,14 @@ test.describe("Invoice import S7: notes", () => {
   test("the detail shows the signature verdict and the link suggestion", async ({ page }) => {
     await open(page, `/fiscal/notas/${ID}`, {
       ...unverified,
+      signature_kept_by_name: "Ana Souza",
+      signature_kept_at: "2026-11-02T10:00:00Z",
       link_suggestion: { kind: "purchase", id: OP, label: "Compra de grão #12", date: "2026-10-10", total: 2_196_000 },
       duplicatas: { state: "read", count: 2, total: 2_100_000 }, title: null,
     });
     await expect(page.getByText("Sugestão de vínculo")).toBeVisible();
     await expect(page.getByRole("button", { name: "Vincular" })).toBeVisible();
-    await expect(page.getByText(/Não verificada: mantida por/)).toBeVisible();
+    await expect(page.getByText(/Não verificada: mantida por Ana Souza/)).toBeVisible();
     await expect(page.getByRole("heading", { name: "Duplicatas" })).toBeVisible();
     await expectAccessible(page);
   });
