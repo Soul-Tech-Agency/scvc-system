@@ -109,9 +109,11 @@ export function createUploadQueue(batchId: string, send: Sender = uploadFile): U
     publish();
   };
 
-  const failQueued = (message: string) => {
+  const failQueued = (message: string, retryable = false) => {
     items = items.map((item) =>
-      item.status === "queued" ? { ...item, status: "refused", message, retryable: false } : item,
+      item.status === "queued"
+        ? { ...item, status: retryable ? "failed" : "refused", message, retryable }
+        : item,
     );
     publish();
   };
@@ -150,6 +152,7 @@ export function createUploadQueue(batchId: string, send: Sender = uploadFile): U
       } else if (isApiError(error) && error.status === 422 && error.code === "invoice_import_limit") {
         blocked = error.message;
         patch(item.localId, { status: "failed", message: error.message, retryable: true });
+        failQueued(error.message, true);
       } else if (isApiError(error) && error.status === 401) {
         blocked = error.message;
         patch(item.localId, { status: "failed", message: error.message, retryable: false });

@@ -215,4 +215,20 @@ describe("upload errors", () => {
     expect(queue.getSnapshot().blocked).toBeNull();
     expect(queue.getSnapshot().items.some((item) => item.file.name === "e.xml")).toBe(false);
   });
+
+  it("422 limit with several files: queued ones are released as retryable, retry sends again", async () => {
+    const limit = new ApiError({ status: 422, code: "invoice_import_limit", message: "O lote passa de 100 arquivos.", field: null });
+    const send = vi.fn().mockRejectedValueOnce(limit).mockRejectedValueOnce(limit).mockResolvedValue(ok);
+    const queue = createUploadQueue("b1", send as unknown as Send);
+    queue.add([file("a.xml"), file("b.xml"), file("c.xml"), file("d.xml")]);
+    await vi.waitFor(() => expect(queue.getSnapshot().running).toBe(false));
+    const stopped = queue.getSnapshot();
+    expect(stopped.items.every((item) => item.status === "failed" && item.retryable)).toBe(true);
+    expect(send).toHaveBeenCalledTimes(2);
+    const target = stopped.items[0];
+    if (!target) throw new Error("no item");
+    queue.retry(target.localId);
+    await vi.waitFor(() => expect(queue.getSnapshot().items.some((item) => item.localId === target.localId)).toBe(false));
+    expect(queue.getSnapshot().blocked).toBeNull();
+  });
 });
