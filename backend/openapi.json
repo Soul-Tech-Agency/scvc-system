@@ -21892,6 +21892,131 @@
         ]
       }
     },
+    "/member-names": {
+      "get": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_member_list_names",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "joao"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The `user_id` and `name` of the company's members, for other modules' pickers, ordered by name, then `user_id`; `search` finds the names that contain it, without case, accents or punctuation, and a blank `search` lists every member. Any member may read it; it needs no permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberNameListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "An integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company does not exist (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/members": {
       "get": {
         "tags": [
@@ -36245,6 +36370,14 @@
             }
           },
           {
+            "name": "responsible_kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PersonKindData"
+            }
+          },
+          {
             "name": "responsible_id",
             "in": "query",
             "required": false,
@@ -36562,6 +36695,98 @@
           },
           "422": {
             "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/people": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_people",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "luiz"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The people who can be named as responsible: the company's members (minus those linked to a current employee) and every current employee, ordered by name; `access` is false for an employee without a login. Only `kind`, `id`, `name` and `access`; any member may read it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "An integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid search (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -42376,6 +42601,15 @@
             "items": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          "responsibles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PersonRefBody"
             }
           },
           "title": {
@@ -49909,6 +50143,42 @@
           }
         }
       },
+      "MemberNameData": {
+        "type": "object",
+        "description": "Only the user id and the name: no member id, role, permissions, e-mail or phone.",
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "João da Silva"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "MemberNameListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberNameData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "MemberRole": {
         "type": "string",
         "enum": [
@@ -50543,9 +50813,13 @@
           "status",
           "situation",
           "responsibles",
-          "deadline"
+          "deadline",
+          "caller_is_responsible"
         ],
         "properties": {
+          "caller_is_responsible": {
+            "type": "boolean"
+          },
           "deadline": {
             "type": [
               "string",
@@ -50564,7 +50838,7 @@
           "responsibles": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PersonData"
+              "$ref": "#/components/schemas/ResponsibleData"
             }
           },
           "situation": {
@@ -51574,6 +51848,20 @@
           }
         }
       },
+      "PeopleBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickablePersonData"
+            }
+          }
+        }
+      },
       "PermissionsBody": {
         "type": "object",
         "required": [
@@ -51613,6 +51901,55 @@
           "user_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "PersonKindData": {
+        "type": "string",
+        "enum": [
+          "member",
+          "employee"
+        ]
+      },
+      "PersonRefBody": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PersonKindData"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PickablePersonData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PersonKindData"
+          },
+          "name": {
+            "type": "string",
+            "example": "Luiz"
           }
         }
       },
@@ -55549,10 +55886,22 @@
             "format": "uuid"
           },
           "responsible_ids": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          "responsibles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PersonRefBody"
             }
           },
           "sector_id": {
@@ -56536,17 +56885,27 @@
           }
         }
       },
-      "ResponsibleFiguresData": {
+      "ResponsibleData": {
         "type": "object",
         "required": [
+          "kind",
+          "id",
           "user_id",
           "name",
           "member",
-          "figures"
+          "access",
+          "status"
         ],
         "properties": {
-          "figures": {
-            "$ref": "#/components/schemas/FiguresData"
+          "access": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PersonKindData"
           },
           "member": {
             "type": "boolean"
@@ -56558,8 +56917,66 @@
             ],
             "example": "João"
           },
-          "user_id": {
+          "status": {
             "type": "string",
+            "description": "`active`, `terminated` or `removed`.",
+            "example": "active"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The member's id; always `null` for an `employee` reference."
+          }
+        }
+      },
+      "ResponsibleFiguresData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "user_id",
+          "name",
+          "member",
+          "access",
+          "status",
+          "figures"
+        ],
+        "properties": {
+          "access": {
+            "type": "boolean"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/FiguresData"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PersonKindData"
+          },
+          "member": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João"
+          },
+          "status": {
+            "type": "string",
+            "example": "active"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           }
         }
@@ -58000,6 +58417,7 @@
           "sector",
           "requester",
           "responsibles",
+          "caller_is_responsible",
           "priority",
           "deadline",
           "status",
@@ -58013,6 +58431,9 @@
         "properties": {
           "area": {
             "$ref": "#/components/schemas/RefData"
+          },
+          "caller_is_responsible": {
+            "type": "boolean"
           },
           "cancel_reason": {
             "type": [
@@ -58077,7 +58498,7 @@
           "responsibles": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PersonData"
+              "$ref": "#/components/schemas/ResponsibleData"
             }
           },
           "sector": {
@@ -61607,6 +62028,15 @@
             "items": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          "responsibles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PersonRefBody"
             }
           },
           "sector_id": {
