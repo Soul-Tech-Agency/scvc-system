@@ -1934,9 +1934,16 @@ async fn an_idempotency_key_is_per_batch_and_never_answers_a_file_of_another_bat
         .upload_keyed(next, "a.xml", received_xml(61).1, Some(key))
         .await
         .unwrap();
+    let (replay_next, replayed_next) = world
+        .upload_keyed(next, "a.xml", received_xml(61).1, Some(key))
+        .await
+        .unwrap();
 
     assert_eq!(again, UploadAnswer::SameBytes);
     assert_eq!(repeated["id"], first["id"]);
+    assert_eq!(replay_next, UploadAnswer::SameBytes);
+    assert_eq!(replayed_next["id"], next_row["id"]);
+    assert_ne!(replayed_next["id"], first["id"]);
     assert!(matches!(
         other_file,
         Err(UseCaseError::Conflict {
