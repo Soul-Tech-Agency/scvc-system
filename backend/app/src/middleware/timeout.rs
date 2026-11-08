@@ -359,7 +359,7 @@ mod tests {
         assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_upload_routes_are_cut_at_their_own_limit() {
         let router = router_with(Timeouts {
             default: SHORT,
@@ -369,15 +369,17 @@ mod tests {
         });
 
         for path in ["/invoices", "/fiscal-profile/certificate"] {
+            let started = tokio::time::Instant::now();
             assert_eq!(
                 status_of(&router, Method::POST, path).await,
                 StatusCode::SERVICE_UNAVAILABLE,
                 "{path}"
             );
+            assert_eq!(started.elapsed(), Duration::from_millis(200), "{path}");
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn the_sefaz_routes_are_cut_at_their_own_limit() {
         let router = router_with(Timeouts {
             default: SHORT,
@@ -391,11 +393,13 @@ mod tests {
             "/invoices/issue".to_string(),
             format!("/invoices/{id}/retry"),
         ] {
+            let started = tokio::time::Instant::now();
             assert_eq!(
                 status_of(&router, Method::POST, &path).await,
                 StatusCode::SERVICE_UNAVAILABLE,
                 "{path}"
             );
+            assert_eq!(started.elapsed(), Duration::from_millis(200), "{path}");
         }
     }
 
