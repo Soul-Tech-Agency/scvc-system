@@ -14,6 +14,7 @@ use crate::enterprise::value_objects::brasilia::today;
 use crate::infra::database::testing::{actions, migrate};
 
 mod attachments;
+mod e4_qa;
 
 #[derive(Clone, Copy)]
 enum As {
