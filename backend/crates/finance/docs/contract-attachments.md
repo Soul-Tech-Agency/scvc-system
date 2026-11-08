@@ -89,7 +89,7 @@ An unknown part, before or after `file`, or a body that isn't multipart, answers
 
 ## Export and purge
 
-- **Export:** `export_company` hands every attachment not removed of a contract not removed as a stored entry, in pages, at `financeiro/contratos-assinados/compra/<file_name>` or `.../venda/<file_name>` (the contract's kind: purchase and sale numbers are separate books and may repeat), plus `financeiro/anexos_dos_contratos.csv`: attachment id, contract id, the contract's kind and number, the file's path in the .zip (empty for a removed one), kind, type, size, SHA-256, who sent it and when, who removed it and when, and the original name. An object missing from the bucket fails the build as `source:financeiro/missing_file`.
+- **Export:** `export_company` hands every attachment not removed of a contract not removed as a stored entry, in pages, at `financeiro/contratos-assinados/compra/<file_name>` or `.../venda/<file_name>` (the contract's kind: purchase and sale numbers are separate books and may repeat; `-<the contract's full id>` is added to both if two contracts' names collide, case aside, as `CT/7` and `CT 7`), plus `financeiro/anexos_dos_contratos.csv`: attachment id, contract id, the contract's kind and number, the file's path in the .zip (empty for a removed one), kind, type, size, SHA-256, who sent it and when, who removed it and when, and the original name. An object missing from the bucket fails the build as `source:financeiro/missing_file`.
 - **Purge:** see `CompanyPurged` in `docs/integration.md`: the folder `finance/<company_id>/` goes first, then the rows.
 
 ## Audit
