@@ -430,6 +430,7 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     mod e2e_nfe_approval;
+    mod qa_s2_small_upload;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};

@@ -156,12 +156,15 @@ impl World {
         idempotency_key: Option<Uuid>,
     ) -> Result<(UploadAnswer, Value), UseCaseError> {
         let length = bytes.len() as u64;
-        let body = stream::iter(
-            bytes
-                .chunks(7000)
-                .map(|chunk| Ok::<Bytes, UseCaseError>(Bytes::copy_from_slice(chunk)))
-                .collect::<Vec<_>>(),
-        )
+        let chunks = bytes
+            .chunks(7000)
+            .map(|chunk| Ok::<Bytes, UseCaseError>(Bytes::copy_from_slice(chunk)))
+            .collect::<Vec<_>>();
+        // An `unfold`, like the real multipart body: it panics when polled after its end, which a
+        // file shorter than the sniffed prefix would do without the use case fusing it (QA H-1).
+        let body = stream::unfold(chunks.into_iter(), |mut rest| async move {
+            rest.next().map(|chunk| (chunk, rest))
+        })
         .boxed();
         UploadImportFileUseCase::new(self.deps.clone())
             .handle(
