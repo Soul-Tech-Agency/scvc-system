@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { isForbidden } from "@/lib/account/refresh-permissions";
+import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
 
 import { signedQuery } from "../api/contract-attachments-contract";
 import { contractListQueryOptions } from "../api/contracts";
@@ -36,7 +37,7 @@ export const UNSIGNED_COUNT_PARAMS: ContractListParams = {
   ...signedQuery(false),
 };
 
-export const UNSIGNED_CONTRACTS_HREF = `${COMMERCIAL_PATHS.contracts}?assinado=nao`;
+export const UNSIGNED_CONTRACTS_HREF = `${COMMERCIAL_PATHS.contracts}?assinado=nao&safra=${ALL_HARVESTS_PARAM}`;
 
 export function countText(total: number): string {
   return total === 1 ? "1 contrato aberto sem via assinada" : `${total} contratos abertos sem via assinada`;

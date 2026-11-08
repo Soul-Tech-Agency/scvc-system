@@ -59,6 +59,14 @@ pub trait TitleRepository: Send + Sync {
 
     async fn find_any(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError>;
 
+    /// The payable of an employee payment, removed ones included (a canceled payment keeps its
+    /// payable's id for the audit and for `staff`'s ledger).
+    async fn find_employee_payment_title_any(
+        &self,
+        company_id: Uuid,
+        payment_id: Uuid,
+    ) -> Result<Option<Title>, RepositoryError>;
+
     async fn by_origins(
         &self,
         company_id: Uuid,

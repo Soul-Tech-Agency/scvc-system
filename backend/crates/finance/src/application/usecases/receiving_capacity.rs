@@ -459,7 +459,7 @@ mod tests {
         let title = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind,
-            partner_id,
+            partner_id: Some(partner_id),
             description: "Título",
             category_id: category.id(),
             origin,

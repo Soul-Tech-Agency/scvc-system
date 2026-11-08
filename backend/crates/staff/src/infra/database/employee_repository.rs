@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{conflict, corrupt};
@@ -11,14 +11,37 @@ use crate::application::repositories::traits::employee_repository::{
 };
 use crate::enterprise::entities::employee::{Employee, EmployeeRecord};
 use crate::enterprise::value_objects::employment_kind::EmploymentKind;
+use crate::enterprise::value_objects::salary::{SalaryTerms, SalaryTermsRecord};
 
 macro_rules! select_employees {
     () => {
         "SELECT id, company_id, partner_id, kind, user_id, job_title, admitted_on, terminated_on,
-                notes, version, created_at, deleted_at
-         FROM staff.employees"
+                notes, version, created_at, deleted_at, salary_amount, salary_due_rule,
+                salary_pay_day, salary_category_id, salary_starts_month
+         FROM (SELECT e.id, e.company_id, e.partner_id, e.kind, e.user_id, e.job_title,
+                      e.admitted_on, e.terminated_on, e.notes, e.version, e.created_at,
+                      e.deleted_at, s.amount AS salary_amount, s.due_rule AS salary_due_rule,
+                      s.pay_day AS salary_pay_day, s.category_id AS salary_category_id,
+                      s.starts_month AS salary_starts_month
+               FROM staff.employees e
+               LEFT JOIN staff.employee_salaries s
+                 ON s.employee_id = e.id AND s.company_id = e.company_id) employees"
     };
 }
+
+/// The employee row with his terms, locked for the salary ledger (E1-M1). `FOR NO KEY
+/// UPDATE` conflicts with the use cases' `UPDATE` and with itself, and lets punch inserts
+/// (`KEY SHARE`) through. No `deleted_at` filter: a removed employee's ledger still
+/// receives finance's answers (N1).
+pub(super) const LOCK_EMPLOYEE: &str =
+    "SELECT e.id, e.company_id, e.partner_id, e.kind, e.user_id, e.job_title, e.admitted_on,
+        e.terminated_on, e.notes, e.version, e.created_at, e.deleted_at,
+        s.amount AS salary_amount, s.due_rule AS salary_due_rule, s.pay_day AS salary_pay_day,
+        s.category_id AS salary_category_id, s.starts_month AS salary_starts_month
+ FROM staff.employees e
+ LEFT JOIN staff.employee_salaries s ON s.employee_id = e.id AND s.company_id = e.company_id
+ WHERE e.id = $1 AND e.company_id = $2
+ FOR NO KEY UPDATE OF e";
 
 macro_rules! list_filter {
     () => {
@@ -32,7 +55,7 @@ macro_rules! list_filter {
 }
 
 #[derive(sqlx::FromRow)]
-struct EmployeeRow {
+pub(super) struct EmployeeRow {
     id: Uuid,
     company_id: Uuid,
     partner_id: Uuid,
@@ -45,10 +68,36 @@ struct EmployeeRow {
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    salary_amount: Option<i64>,
+    salary_due_rule: Option<String>,
+    salary_pay_day: Option<i16>,
+    salary_category_id: Option<Uuid>,
+    salary_starts_month: Option<NaiveDate>,
 }
 
 impl EmployeeRow {
-    fn into_employee(self) -> Result<Employee, RepositoryError> {
+    fn salary(&mut self) -> Result<Option<SalaryTerms>, RepositoryError> {
+        let (Some(amount), Some(due_rule), Some(category_id), Some(starts_month)) = (
+            self.salary_amount,
+            self.salary_due_rule.take(),
+            self.salary_category_id,
+            self.salary_starts_month,
+        ) else {
+            return Ok(None);
+        };
+        SalaryTerms::restore(SalaryTermsRecord {
+            amount,
+            due_rule,
+            pay_day: self.salary_pay_day,
+            category_id,
+            starts_month,
+        })
+        .map(Some)
+        .map_err(corrupt)
+    }
+
+    pub(super) fn into_employee(mut self) -> Result<Employee, RepositoryError> {
+        let salary = self.salary()?;
         Employee::restore(EmployeeRecord {
             id: self.id,
             company_id: self.company_id,
@@ -59,6 +108,7 @@ impl EmployeeRow {
             admitted_on: self.admitted_on,
             terminated_on: self.terminated_on,
             notes: self.notes,
+            salary,
             version: self.version,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
@@ -244,63 +294,27 @@ impl EmployeeRepository for PgEmployeeRepository {
         .await?)
     }
 
+    #[cfg(test)]
     async fn register(
         &self,
         employee: &Employee,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO staff.employees
-               (id, company_id, partner_id, kind, user_id, job_title, admitted_on, terminated_on,
-                notes, version, created_at, deleted_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
-        )
-        .bind(employee.id())
-        .bind(employee.company_id())
-        .bind(employee.partner_id())
-        .bind(employee.kind().as_str())
-        .bind(employee.user_id())
-        .bind(employee.job_title())
-        .bind(employee.admitted_on())
-        .bind(employee.terminated_on())
-        .bind(employee.notes())
-        .bind(employee.version())
-        .bind(employee.created_at())
-        .bind(employee.deleted_at())
-        .execute(&mut *tx)
-        .await?;
+        insert_employee(&mut tx, employee).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
     }
 
+    #[cfg(test)]
     async fn save(
         &self,
         employee: &Employee,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let updated = sqlx::query(
-            "UPDATE staff.employees
-             SET user_id = $3, job_title = $4, admitted_on = $5, terminated_on = $6, notes = $7,
-                 deleted_at = $8, version = version + 1
-             WHERE id = $1 AND company_id = $2 AND version = $9",
-        )
-        .bind(employee.id())
-        .bind(employee.company_id())
-        .bind(employee.user_id())
-        .bind(employee.job_title())
-        .bind(employee.admitted_on())
-        .bind(employee.terminated_on())
-        .bind(employee.notes())
-        .bind(employee.deleted_at())
-        .bind(employee.version())
-        .execute(&mut *tx)
-        .await?;
-        if updated.rows_affected() != 1 {
-            return Err(conflict("staff.employees"));
-        }
+        update_employee(&mut tx, employee).await?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -312,15 +326,40 @@ impl EmployeeRepository for PgEmployeeRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "DELETE FROM staff.time_sheet_closings c
-             USING staff.employees e
-             WHERE c.employee_id = e.id AND e.id = $1 AND e.company_id = $2",
+        let locked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM staff.employees WHERE id = $1 AND company_id = $2 FOR UPDATE",
         )
         .bind(employee.id())
         .bind(employee.company_id())
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
+        if locked.is_none() {
+            return Err(conflict("staff.employees"));
+        }
+        let live: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM staff.salary_launches
+               WHERE company_id = $1 AND employee_id = $2
+                 AND status IN ('requested', 'launched', 'withdrawing'))",
+        )
+        .bind(employee.company_id())
+        .bind(employee.id())
+        .fetch_one(&mut *tx)
+        .await?;
+        if live {
+            return Err(conflict("staff.salary_launches"));
+        }
+        for statement in [
+            "DELETE FROM staff.salary_launches WHERE company_id = $1 AND employee_id = $2",
+            "DELETE FROM staff.employee_salaries WHERE company_id = $1 AND employee_id = $2",
+            "DELETE FROM staff.time_sheet_closings WHERE company_id = $1 AND employee_id = $2",
+        ] {
+            sqlx::query(statement)
+                .bind(employee.company_id())
+                .bind(employee.id())
+                .execute(&mut *tx)
+                .await?;
+        }
         let deleted = sqlx::query("DELETE FROM staff.employees WHERE id = $1 AND company_id = $2")
             .bind(employee.id())
             .bind(employee.company_id())
@@ -333,6 +372,98 @@ impl EmployeeRepository for PgEmployeeRepository {
         tx.commit().await?;
         Ok(())
     }
+}
+
+pub(super) async fn insert_employee(
+    conn: &mut PgConnection,
+    employee: &Employee,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO staff.employees
+           (id, company_id, partner_id, kind, user_id, job_title, admitted_on, terminated_on,
+            notes, version, created_at, deleted_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+    )
+    .bind(employee.id())
+    .bind(employee.company_id())
+    .bind(employee.partner_id())
+    .bind(employee.kind().as_str())
+    .bind(employee.user_id())
+    .bind(employee.job_title())
+    .bind(employee.admitted_on())
+    .bind(employee.terminated_on())
+    .bind(employee.notes())
+    .bind(employee.version())
+    .bind(employee.created_at())
+    .bind(employee.deleted_at())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// The `UPDATE` with the version read; it also takes the employee row's lock.
+pub(super) async fn update_employee(
+    conn: &mut PgConnection,
+    employee: &Employee,
+) -> Result<(), RepositoryError> {
+    let updated = sqlx::query(
+        "UPDATE staff.employees
+         SET user_id = $3, job_title = $4, admitted_on = $5, terminated_on = $6, notes = $7,
+             deleted_at = $8, version = version + 1
+         WHERE id = $1 AND company_id = $2 AND version = $9",
+    )
+    .bind(employee.id())
+    .bind(employee.company_id())
+    .bind(employee.user_id())
+    .bind(employee.job_title())
+    .bind(employee.admitted_on())
+    .bind(employee.terminated_on())
+    .bind(employee.notes())
+    .bind(employee.deleted_at())
+    .bind(employee.version())
+    .execute(&mut *conn)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(conflict("staff.employees"));
+    }
+    Ok(())
+}
+
+/// Writes the terms (the salary is never deleted by an update, Q-D4).
+pub(super) async fn write_salary(
+    conn: &mut PgConnection,
+    employee: &Employee,
+    now: DateTime<Utc>,
+) -> Result<(), RepositoryError> {
+    let Some(terms) = employee.salary() else {
+        return Ok(());
+    };
+    sqlx::query(
+        "INSERT INTO staff.employee_salaries
+           (employee_id, company_id, amount, due_rule, pay_day, category_id, starts_month,
+            updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (employee_id) DO UPDATE
+         SET amount = EXCLUDED.amount, due_rule = EXCLUDED.due_rule,
+             pay_day = EXCLUDED.pay_day, category_id = EXCLUDED.category_id,
+             updated_at = EXCLUDED.updated_at
+         WHERE staff.employee_salaries.company_id = EXCLUDED.company_id
+           AND (staff.employee_salaries.amount, staff.employee_salaries.due_rule,
+                staff.employee_salaries.pay_day, staff.employee_salaries.category_id)
+               IS DISTINCT FROM
+               (EXCLUDED.amount, EXCLUDED.due_rule, EXCLUDED.pay_day, EXCLUDED.category_id)",
+    )
+    .bind(employee.id())
+    .bind(employee.company_id())
+    .bind(terms.amount())
+    .bind(terms.due_rule().as_str())
+    .bind(terms.pay_day().map(i16::from))
+    .bind(terms.category_id())
+    .bind(terms.starts_month().first_day())
+    .bind(now)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]

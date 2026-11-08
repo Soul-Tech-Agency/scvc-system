@@ -27,6 +27,7 @@ mod fiscal;
 mod inventory;
 mod party;
 mod procurement;
+mod staff;
 mod weighing;
 
 pub use audit::{ActionPerformed, RequestHandled};
@@ -44,7 +45,7 @@ pub use inventory::{
     BalanceChange, FieldApplicationItemCost, FieldApplicationReversalRejected,
     FieldApplicationStockPosted, FieldApplicationStockRejected, FieldApplicationStockReversed,
     HarvestSurplusMovement, HarvestSurplusRecorded, HarvestSurplusRejected, MovementRegistered,
-    ProductPurged, PurchaseRejected, TicketStockPosted, TicketStockRejected,
+    ProductPurged, PurchaseRejected, TicketNegativeBalance, TicketStockPosted, TicketStockRejected,
     TicketStockReversalRejected, TicketStockReversed,
 };
 pub use party::{
@@ -53,6 +54,10 @@ pub use party::{
     PartnerPaymentAccountChanged, PartnerPurged, UserPurged, UserRegistered, UserRemoved,
 };
 pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};
+pub use staff::{
+    EmployeeSalaryLaunchRequested, EmployeeSalaryLaunchWithdrawn, ScheduledSalaryCancelRefused,
+    ScheduledSalaryCanceled, ScheduledSalaryRegistered, ScheduledSalaryRejected,
+};
 pub use weighing::{
     AwaitingSummaryReason, MissingProducer, MissingProduct, TicketAwaitingLinkDetected,
     TicketStockRequested, TicketStockReversalRequested, TicketsAwaitingLinkSummarized,
@@ -555,10 +560,11 @@ mod tests {
                 ticket_id: id(),
                 company_id: id(),
                 movement_id: id(),
+                negative_balance: None,
             },
             "TicketStockPosted",
             false,
-            &["ticket_id", "company_id", "movement_id"],
+            &["ticket_id", "company_id", "movement_id", "negative_balance"],
         );
         assert_event(
             &TicketStockRejected {

@@ -97,7 +97,7 @@ impl RegisterSettlementUseCase {
             "settlement": settlement_json(&settlement),
             "transaction_id": transaction.id(),
         }))
-        .subject_ids([title.partner_id()]);
+        .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         changes.titles.push(Stored::Changed(title));
         changes.settlements.push(Stored::New(settlement.clone()));
@@ -171,6 +171,45 @@ mod tests {
             TransactionOrigin::Settlement(settlement.id())
         );
         assert_eq!(state.actions[0].action, "finance.settlement.register");
+    }
+
+    #[tokio::test]
+    async fn a_title_without_a_payee_is_settled_and_reversed_like_any_other() {
+        use crate::application::usecases::settlement::remove::{
+            RemoveSettlementRequest, RemoveSettlementUseCase,
+        };
+
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.payee_less_title("2026-04-10", 85_000);
+
+        let settlement =
+            RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request(title.id(), account.id(), 40_000))
+                .await
+                .unwrap()
+                .data;
+
+        {
+            let state = kit.store.state();
+            assert_eq!(state.titles[0].partner_id(), None);
+            assert_eq!(state.titles[0].status(), InstallmentStatus::Partial);
+            assert_eq!(state.transactions[0].direction(), CashDirection::Out);
+            assert!(state.actions[0].subject_ids.is_empty());
+        }
+
+        RemoveSettlementUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                RemoveSettlementRequest {
+                    id: settlement.id(),
+                },
+            )
+            .await
+            .unwrap();
+        let state = kit.store.state();
+        assert_eq!(state.titles[0].status(), InstallmentStatus::Open);
+        assert!(state.transactions[0].is_removed());
     }
 
     #[tokio::test]

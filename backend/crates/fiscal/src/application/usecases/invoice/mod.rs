@@ -6,6 +6,7 @@ pub mod get;
 pub mod issue;
 pub mod issuing;
 pub mod list;
+pub mod preview;
 pub mod purge;
 pub mod received_xml;
 pub mod remove;

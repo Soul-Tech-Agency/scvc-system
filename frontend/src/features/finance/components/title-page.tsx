@@ -30,6 +30,7 @@ import {
   BROKERAGE_ORIGIN,
   REMOVED_ACCOUNT_LABEL,
   REMOVED_CATEGORY_LABEL,
+  NO_PAYEE_LABEL,
   REMOVED_PARTNER_LABEL,
   TITLE_KIND_TEXTS,
   WITHHELD_TAX_ORIGIN,
@@ -202,7 +203,7 @@ function PaymentAccountSection({ title }: { title: TitleWithPaymentAccount }) {
   const canReadPartners = useCan("partner:read");
   const account = title.partner_payment_account;
   if (title.kind !== "payable" || account === undefined || !canReadAccounts) return null;
-  if (account === null && title.partner_name === null) return null;
+  if (title.partner_id === null || (account === null && title.partner_name === null)) return null;
   return (
     <section aria-labelledby="como-pagar" className="flex flex-col gap-3">
       <SectionHeading id="como-pagar">{TITLE_PAGE_TEXTS.howToPay}</SectionHeading>
@@ -234,6 +235,7 @@ function PaymentAccountSection({ title }: { title: TitleWithPaymentAccount }) {
 
 function PartnerValue({ title }: { title: TitleDetail }) {
   const canRead = useCan("partner:read");
+  if (title.partner_id === null) return <span className="text-muted-foreground">{NO_PAYEE_LABEL}</span>;
   if (title.partner_name === null) return <>{REMOVED_PARTNER_LABEL}</>;
   if (!canRead) return <>{title.partner_name}</>;
   return <TextLink href={partnerPath(title.partner_id)}>{title.partner_name}</TextLink>;

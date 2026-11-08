@@ -13,6 +13,7 @@ use crate::config::Config;
 
 mod companies;
 mod generic;
+mod invoices;
 mod writes;
 
 const SECRET: &str = "introspection-secret";
@@ -232,7 +233,14 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
             "/partners/{id}",
             get(|Path(id): Path<String>| async move {
                 let types = if id == EMPLOYEE { json!(["employee"]) } else { json!(["producer"]) };
-                Json(json!({ "data": { "id": id, "name": "X", "document": "52998224725", "types": types } }))
+                Json(json!({ "data": {
+                    "id": id, "name": "X", "document": "52998224725", "types": types,
+                    "phone": "+5514988887777",
+                    "phones": [
+                        { "phone": "+5514988887777", "label": "Celular do João", "is_main": true },
+                        { "phone": "+551432221111", "label": "Casa da mãe", "is_main": false },
+                    ],
+                } }))
             }),
         )
         .route(
@@ -505,6 +513,20 @@ async fn read_of_one_record_keeps_what_the_screen_shows() {
         .await;
     assert!(!is_error, "{text}");
     assert!(text.contains("52998224725"));
+}
+
+#[tokio::test]
+async fn read_of_one_partner_shows_the_phones_but_never_their_labels() {
+    let server = server().await;
+    let (is_error, text) = server
+        .call("read", json!({ "operation_id": "party_partner_get", "path": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000009" } }))
+        .await;
+    assert!(!is_error, "{text}");
+    assert!(text.contains("+5514988887777"), "{text}");
+    assert!(text.contains("+551432221111"), "{text}");
+    assert!(!text.contains("Celular do João"), "{text}");
+    assert!(!text.contains("Casa da mãe"), "{text}");
+    assert!(!text.contains("label"), "{text}");
 }
 
 #[tokio::test]

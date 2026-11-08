@@ -40,6 +40,7 @@ export const BARTER_TEXTS = {
   allInBarter: "Nenhuma: todas as sacas pagam a troca.",
   over: "A troca passa da quantidade do contrato.",
   locked: "Já há entregas neste contrato: a troca não muda mais.",
+  buyersBlock: "A troca ainda não aceita mais de um comprador. Tire os outros compradores para montar a troca.",
 };
 
 export const BARTER_PAGE_SIZE = 100;
@@ -256,6 +257,7 @@ export function ContractBarterFields({
   const canReadPartners = useCan("partner:read");
   const { field, fieldState } = useController({ control: form.control, name: "barter" });
   const { canRead, partner, pricing, query, options, chosen } = choice;
+  const buyers = useWatch({ control: form.control, name: "buyers" });
   const partnerQuery = useQuery({
     ...partnerQueryOptions(partner ?? ""),
     enabled: current === null && partner !== null && canReadPartners,
@@ -272,7 +274,14 @@ export function ContractBarterFields({
   };
 
   let body: ReactNode;
-  if (locked) {
+  if (buyers.length > 0 && chosen.length === 0) {
+    body = (
+      <Alert variant="info">
+        <Info aria-hidden="true" />
+        <AlertDescription>{BARTER_TEXTS.buyersBlock}</AlertDescription>
+      </Alert>
+    );
+  } else if (locked) {
     body = <LockedList current={current} />;
   } else if (!canRead) {
     body = <p className="text-sm text-muted-foreground">{BARTER_TEXTS.noPermission}</p>;

@@ -49,7 +49,7 @@ describe("HarvestPositionPage QA", () => {
           aProductPosition({ product_name: "Soja convencional" }),
           aProductPosition({ product_id: "01960000-0000-7000-8000-0000000000d2", product_name: "Soja transgênica" }),
         ],
-        totals: { bought: 420_000_000, sold: 330_000_000, silo_total: null },
+        totals: { bought: 420_000_000, sold: 330_000_000, owing_total: null, silo_total: null },
       }),
     );
     renderPage(<HarvestPositionPage />);

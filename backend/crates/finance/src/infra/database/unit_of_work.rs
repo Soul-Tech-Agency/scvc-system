@@ -727,7 +727,36 @@ async fn write_contract(
             expect_one(updated.rows_affected(), "contracts")?;
         }
     }
-    write_barter(conn, change.entity()).await
+    write_barter(conn, change.entity()).await?;
+    write_buyers(conn, change.entity()).await
+}
+
+async fn write_buyers(conn: &mut PgConnection, contract: &Contract) -> Result<(), RepositoryError> {
+    let ids = contract.additional_buyer_ids();
+    sqlx::query(
+        "DELETE FROM finance.contract_buyers
+         WHERE contract_id = $1 AND company_id = $2 AND partner_id <> ALL($3)",
+    )
+    .bind(contract.id())
+    .bind(contract.company_id())
+    .bind(ids)
+    .execute(&mut *conn)
+    .await?;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO finance.contract_buyers (contract_id, partner_id, company_id, added_at)
+         SELECT $1, id, $3, now() FROM unnest($2::uuid[]) AS id
+         ON CONFLICT (contract_id, partner_id) DO NOTHING",
+    )
+    .bind(contract.id())
+    .bind(ids)
+    .bind(contract.company_id())
+    .execute(&mut *conn)
+    .await
+    .map_err(write_error)?;
+    Ok(())
 }
 
 async fn claim_suggested_number(
@@ -1132,7 +1161,7 @@ async fn apply_months(
                     Title::new(TitleDraft {
                         company_id,
                         kind: TitleKind::Payable,
-                        partner_id: month.payee_id(),
+                        partner_id: Some(month.payee_id()),
                         description: &payable.description,
                         category_id: payable.category_id,
                         origin: TitleOrigin::MonthlyWithholding(month.id()),
@@ -1361,8 +1390,8 @@ async fn write_employee_payment(
             sqlx::query(
                 "INSERT INTO finance.employee_payments
                    (id, company_id, employee_id, kind, reference_month, amount, half_days, due_on,
-                    category_id, notes, status, version, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                    category_id, notes, status, version, created_at, origin, origin_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
             )
             .bind(payment.id())
             .bind(payment.company_id())
@@ -1377,6 +1406,8 @@ async fn write_employee_payment(
             .bind(payment.status().as_str())
             .bind(payment.version())
             .bind(payment.created_at())
+            .bind(payment.origin().kind().as_str())
+            .bind(payment.origin().id())
             .execute(&mut *conn)
             .await?;
         }
@@ -1829,7 +1860,7 @@ mod tests {
         let title = Title::new(TitleDraft {
             company_id,
             kind: TitleKind::Payable,
-            partner_id: Uuid::now_v7(),
+            partner_id: Some(Uuid::now_v7()),
             description: "Energia",
             category_id: category.id(),
             origin: TitleOrigin::Manual,

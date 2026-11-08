@@ -27,6 +27,13 @@ export const timeKeys = {
   ownPunches: (companyId: string, date: string) => [...timeKeys.all, "punches", "own", companyId, date] as const,
 };
 
+export const salaryKeys = {
+  all: [...ROOT, "salary"] as const,
+  preview: (params: unknown) => [...salaryKeys.all, "preview", params] as const,
+  launches: (employeeId: string) => [...salaryKeys.all, "launches", employeeId] as const,
+  categories: () => [...salaryKeys.all, "categories"] as const,
+};
+
 export const memberKeys = {
   all: [...ROOT, "members"] as const,
 };

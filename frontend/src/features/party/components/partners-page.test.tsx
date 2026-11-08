@@ -71,6 +71,15 @@ async function openActions(name: string) {
 describe("PartnersPage", { timeout: 20_000 }, () => {
   beforeEach(() => resetNavigation());
 
+  it("shows a dash with the hidden text for a partner without phone", async () => {
+    servePartners(() => [aPartner({ id: "p3", name: "Sem Fone", phone: null })], 1);
+    renderPartners();
+    const table = await screen.findByRole("table", { name: "Lista de parceiros" });
+    const [, row] = within(table).getAllByRole("row");
+    expect(within(row).getByText("Sem telefone")).toBeInTheDocument();
+    expect(within(row).getByText("529.982.247-25")).toBeInTheDocument();
+  });
+
   it("lists the partners with masked documents and phones and their types", async () => {
     const served = servePartners();
     renderPartners();
@@ -79,7 +88,7 @@ describe("PartnersPage", { timeout: 20_000 }, () => {
     expect(screen.getByRole("search", { name: "Buscar parceiros" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Buscar parceiros" })).toHaveAttribute(
       "placeholder",
-      "Buscar por nome ou documento",
+      "Buscar por nome, documento ou telefone",
     );
     expect(screen.getByRole("combobox", { name: "Tipo: Todos" })).toBeInTheDocument();
     expect(screen.getAllByTestId("loading-row")).toHaveLength(8);
@@ -103,6 +112,27 @@ describe("PartnersPage", { timeout: 20_000 }, () => {
       "/parceiros/novo",
     );
     expect(served.queries[0]?.toString()).toBe("page=1&per_page=20");
+  });
+
+  it("shows +N after the principal phone when a partner has more phones", async () => {
+    const many = aPartner({
+      id: "p3",
+      name: "Maria",
+      phone: "+5514999990000",
+      phones: [
+        { phone: "+5514999990000", label: null, is_main: true },
+        { phone: "+551433330000", label: null, is_main: false },
+        { phone: "+551433331111", label: null, is_main: false },
+      ],
+    });
+    servePartners(() => [joao, many]);
+    renderPartners();
+    const table = await screen.findByRole("table", { name: "Lista de parceiros" });
+    const [, first, second] = within(table).getAllByRole("row");
+    expect(within(second).getByText("(14) 99999-0000")).toBeInTheDocument();
+    expect(within(second).getByText("+2")).toBeInTheDocument();
+    expect(within(second).getByText("e mais 2 telefones")).toBeInTheDocument();
+    expect(within(first).queryByText(/^\+\d$/)).toBeNull();
   });
 
   it("reads the search, the type, and the page from the URL", async () => {

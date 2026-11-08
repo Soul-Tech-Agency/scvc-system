@@ -14,7 +14,9 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 fn matches(title: &Title, filter: &TitleFilter, today: NaiveDate) -> bool {
     filter.kind.is_none_or(|kind| title.kind() == kind)
-        && filter.partner_id.is_none_or(|id| title.partner_id() == id)
+        && filter
+            .partner_id
+            .is_none_or(|id| title.partner_id() == Some(id))
         && filter
             .category_id
             .is_none_or(|id| title.category_id() == id)
@@ -54,6 +56,22 @@ impl TitleRepository for FakeFinance {
             .titles
             .iter()
             .find(|title| title.company_id() == company_id && title.id() == id)
+            .cloned())
+    }
+
+    async fn find_employee_payment_title_any(
+        &self,
+        company_id: Uuid,
+        payment_id: Uuid,
+    ) -> Result<Option<Title>, RepositoryError> {
+        Ok(self
+            .state()
+            .titles
+            .iter()
+            .find(|title| {
+                title.company_id() == company_id
+                    && title.origin() == TitleOrigin::EmployeePayment(payment_id)
+            })
             .cloned())
     }
 

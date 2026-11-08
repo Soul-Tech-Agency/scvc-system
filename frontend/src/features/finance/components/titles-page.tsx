@@ -27,7 +27,7 @@ import type { TitleListParams } from "../api/keys";
 import { useOverdueTitles, useTitles, type Title } from "../api/titles";
 import {
   REMOVED_CATEGORY_LABEL,
-  REMOVED_PARTNER_LABEL,
+  payeeLabel,
   TITLE_KIND_TEXTS,
   generatedTitleHint,
   titleCountText,
@@ -53,6 +53,7 @@ import { TitleOrigin, useOriginHref } from "./title-origin";
 
 export const DEFAULT_TITLE_PERIOD = "todos";
 
+const PARTNER_FILTER_NOTE_ID = "titles-partner-filter-note";
 const STATUSES = ["open", "overdue", "settled", "todas"] as const;
 type StatusFilter = (typeof STATUSES)[number];
 
@@ -225,7 +226,7 @@ function useTitleActions(kind: TitleKind) {
 function SecondLine({ title }: { title: Title }) {
   return (
     <span className="text-sm text-muted-foreground wrap-anywhere">
-      {`${title.partner_name ?? REMOVED_PARTNER_LABEL} · ${title.category_name ?? REMOVED_CATEGORY_LABEL}`}
+      {`${payeeLabel(title)} · ${title.category_name ?? REMOVED_CATEGORY_LABEL}`}
       {title.kind === "payable" && title.planting_name ? ` · ${title.planting_name}` : null}
     </span>
   );
@@ -530,7 +531,13 @@ function TitlesList({ kind }: { kind: TitleKind }) {
               allOptionLabel="Todos os parceiros"
               value={draft.parceiro}
               onChange={(parceiro) => change({ parceiro })}
+              {...(draft.parceiro && kind === "payable" ? { "aria-describedby": PARTNER_FILTER_NOTE_ID } : {})}
             />
+            {draft.parceiro && kind === "payable" ? (
+              <p id={PARTNER_FILTER_NOTE_ID} className="mt-1 text-sm text-muted-foreground">
+                Contas sem favorecido não aparecem quando você escolhe um parceiro.
+              </p>
+            ) : null}
           </FilterField>
         </>
       )}

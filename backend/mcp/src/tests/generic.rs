@@ -397,9 +397,54 @@ async fn a_partners_titles_connection_keeps_the_employee_checks_in_the_generic_p
     assert!(ledger.lock().unwrap().previews.is_empty());
 }
 
+#[tokio::test]
+async fn the_generic_partner_update_preview_shows_the_current_phones_without_their_labels() {
+    let (server, _) = full().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        WRITER,
+        json!([{
+            "operation_id": "party_partner_update",
+            "path_params": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000010" },
+            "body": { "phones": [{ "phone": "(14) 97777-6666", "is_main": true }] },
+        }]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    let item = shown["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["operation_id"] == "party_partner_update")
+        .unwrap();
+    assert_eq!(
+        item["before"]["phones"],
+        json!([
+            { "phone": "+5514988887777", "is_main": true },
+            { "phone": "+551432221111", "is_main": false },
+        ])
+    );
+    let text = shown.to_string();
+    assert!(!text.contains("Celular do João"), "{text}");
+    assert!(!text.contains("Casa da mãe"), "{text}");
+    assert!(
+        item["lines"].as_array().unwrap().contains(&json!(
+            "Os rótulos dos telefones que continuam na lista são mantidos."
+        )),
+        "{item}"
+    );
+    assert!(
+        shown["apply"]["items"][0]["body"]["phones"][0]
+            .get("label")
+            .is_none()
+    );
+}
+
 #[test]
 fn every_sensitive_operation_has_an_enricher_or_is_listed_as_pending() {
-    const PENDING: [&str; 15] = [
+    const PENDING: [&str; 12] = [
         "party_member_register",
         "party_member_update",
         "party_member_remove",
@@ -411,9 +456,6 @@ fn every_sensitive_operation_has_an_enricher_or_is_listed_as_pending() {
         "party_partner_payment_account_register",
         "party_partner_payment_account_update",
         "party_partner_payment_account_remove",
-        "fiscal_invoice_issue",
-        "fiscal_invoice_cancel",
-        "fiscal_invoice_retry",
         "fiscal_invoice_correct",
     ];
     let classes = crate::operations::Operations::embedded().unwrap();

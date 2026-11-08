@@ -9,6 +9,7 @@ pub use application::ports::harvest_catalog::{HarvestCatalog, HarvestInfo};
 pub use application::ports::member_directory::MemberDirectory;
 pub use application::ports::partner_directory::{
     PartnerAccountHolder, PartnerBankAccount, PartnerDirectory, PartnerPaymentAccount, PartnerPix,
+    PartnerSummary,
 };
 pub use application::ports::planting_directory::{PlantingDirectory, PlantingInfo};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
@@ -20,12 +21,14 @@ pub use application::queries::planting::PlantingExpense;
 pub use application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
 };
+pub use application::queries::scheduled_salary::ScheduledSalaryPayment;
 pub use application::queries::settings::SettingsSummary;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::export::{export_company, export_company_page};
 pub use infra::database::queries::{
     find_categories, find_category_expenses, find_employee_payment_partner_ids, find_operation_ids,
-    find_planting_expenses, find_sales, find_settings, find_title_partner_id,
+    find_planting_expenses, find_salary_payment_months, find_sales,
+    find_scheduled_salary_payment_states, find_settings, find_title_partner_id,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};

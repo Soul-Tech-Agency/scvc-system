@@ -52,6 +52,10 @@ impl Month {
         Self(NaiveDate::from_ymd_opt(year, month, 1).unwrap_or(self.0))
     }
 
+    pub fn previous(self) -> Self {
+        Self::of(self.0 - Duration::days(1))
+    }
+
     pub fn last_day(self) -> NaiveDate {
         self.next().0 - Duration::days(1)
     }
@@ -122,6 +126,18 @@ mod tests {
         assert_eq!(
             Month::parse("2028-02").unwrap().last_day(),
             date(2028, 2, 29)
+        );
+    }
+
+    #[test]
+    fn january_is_preceded_by_december() {
+        assert_eq!(
+            Month::parse("2027-01").unwrap().previous(),
+            Month::parse("2026-12").unwrap()
+        );
+        assert_eq!(
+            Month::parse("2026-11").unwrap().previous(),
+            Month::parse("2026-10").unwrap()
         );
     }
 

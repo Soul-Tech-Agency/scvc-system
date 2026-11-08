@@ -38,7 +38,7 @@ import { useRegisterSettlement, useRemoveSettlement, type Settlement } from "../
 import type { Installment, Title } from "../api/titles";
 import {
   ACCOUNTS_NO_PERMISSION,
-  REMOVED_PARTNER_LABEL,
+  payeeLabel,
   TITLE_KIND_TEXTS,
   isTitleKind,
   type TitleKind,
@@ -118,7 +118,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
 
 export type SettlementTitle = Pick<
   Title,
-  "id" | "kind" | "description" | "partner_name" | "version" | "installments"
+  "id" | "kind" | "description" | "partner_id" | "partner_name" | "version" | "installments"
 >;
 
 export function kindOf(title: Pick<Title, "kind">): TitleKind {
@@ -553,7 +553,7 @@ export function SettlementDialog({
             <DialogHeader>
               <DialogTitle className="wrap-anywhere">{settlementDialogTitle(title)}</DialogTitle>
               <DialogDescription className="wrap-anywhere">
-                {`${title.partner_name ?? REMOVED_PARTNER_LABEL} · ${TITLE_KIND_TEXTS[kind].single}`}
+                {`${payeeLabel(title)} · ${TITLE_KIND_TEXTS[kind].single}`}
               </DialogDescription>
             </DialogHeader>
             <SettlementForm

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{
-    Labels, Ports, Repositories, invalid, load_labels, require_planting,
+    Labels, Ports, Repositories, invalid, load_labels, require_partner, require_planting,
 };
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -19,6 +19,7 @@ pub struct UpdateTitleRequest {
     pub category_id: Option<Uuid>,
     pub installments: Option<Vec<InstallmentInput>>,
     pub planting_id: Option<Option<Uuid>>,
+    pub partner_id: Option<Option<Uuid>>,
 }
 
 fn changes_installments(title: &Title, drafts: &[InstallmentDraft]) -> bool {
@@ -72,6 +73,14 @@ impl UpdateTitleUseCase {
         if let Some(description) = &request.description {
             title.describe(description)?;
         }
+        if let Some(partner_id) = request.partner_id
+            && partner_id != title.partner_id()
+        {
+            title.set_payee(partner_id)?;
+            if let Some(partner_id) = partner_id {
+                require_partner(&self.ports, actor.company_id(), partner_id).await?;
+            }
+        }
         if let Some(category_id) = request.category_id
             && category_id != title.category_id()
         {
@@ -104,11 +113,17 @@ impl UpdateTitleUseCase {
         }
 
         if title != stored {
+            let mut subjects: Vec<Uuid> = stored
+                .partner_id()
+                .into_iter()
+                .chain(title.partner_id())
+                .collect();
+            subjects.dedup();
             let action = ActionPerformed::new(actor, "finance.title.update", "title", title.id())
                 .before(title_json(&stored))
                 .after(title_json(&title))
                 .personal_fields(["/description"])
-                .subject_ids([title.partner_id()]);
+                .subject_ids(subjects);
             let mut changes = Changes::audited(action);
             changes.titles.push(Stored::Changed(title.clone()));
             self.repositories.unit_of_work.commit(changes).await?;
@@ -157,6 +172,7 @@ mod tests {
             category_id: None,
             installments: None,
             planting_id: None,
+            partner_id: None,
         }
     }
 
@@ -202,12 +218,231 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_payee_of_a_manual_payable_is_set_later_and_cleared_while_unsettled() {
+        let kit = Kit::new();
+        let title = kit.payee_less_title("2026-04-10", 1_000);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let owner = kit.owner();
+
+        let set = usecase
+            .handle(
+                &owner,
+                UpdateTitleRequest {
+                    partner_id: Some(Some(kit.supplier)),
+                    ..request(title.id())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(set.data.title.partner_id(), Some(kit.supplier));
+        assert_eq!(set.labels.partner(kit.supplier), Some("Posto Estrada"));
+
+        let cleared = usecase
+            .handle(
+                &owner,
+                UpdateTitleRequest {
+                    partner_id: Some(None),
+                    ..request(title.id())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(cleared.data.title.partner_id(), None);
+        let action = kit.store.actions().pop().unwrap();
+        assert_eq!(
+            action.after.as_ref().unwrap()["partner_id"],
+            serde_json::Value::Null
+        );
+        assert_eq!(action.subject_ids, [kit.supplier]);
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &owner,
+                    UpdateTitleRequest {
+                        partner_id: Some(Some(Uuid::now_v7())),
+                        ..request(title.id())
+                    }
+                )
+                .await,
+            Err(UseCaseError::NotFound("partner"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn changing_the_payee_audits_the_old_and_the_new_partner_and_is_refused_after_a_settlement()
+     {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.payee_less_title("2026-04-10", 1_000);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let owner = kit.owner();
+        let to = |partner| UpdateTitleRequest {
+            partner_id: Some(partner),
+            ..request(title.id())
+        };
+
+        usecase
+            .handle(&owner, to(Some(kit.supplier)))
+            .await
+            .unwrap();
+        assert_eq!(
+            kit.store.actions().pop().unwrap().subject_ids,
+            [kit.supplier]
+        );
+        usecase
+            .handle(&owner, to(Some(kit.producer)))
+            .await
+            .unwrap();
+        assert_eq!(
+            kit.store.actions().pop().unwrap().subject_ids,
+            [kit.supplier, kit.producer]
+        );
+        usecase.handle(&owner, to(None)).await.unwrap();
+        assert_eq!(
+            kit.store.actions().pop().unwrap().subject_ids,
+            [kit.producer]
+        );
+
+        // set again from none, then settle: a change is refused, set-from-none was allowed
+        usecase
+            .handle(&owner, to(Some(kit.supplier)))
+            .await
+            .unwrap();
+        crate::application::usecases::settlement::register::RegisterSettlementUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+        )
+        .handle(
+            &owner,
+            crate::application::usecases::settlement::register::RegisterSettlementRequest {
+                title_id: title.id(),
+                version: None,
+                installment_number: 1,
+                account_id: account.id(),
+                amount: 400,
+                interest: 0,
+                discount: 0,
+                settled_on: date("2026-04-12"),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            usecase.handle(&owner, to(Some(kit.producer))).await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "partner_id",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_payee_cannot_be_cleared_once_the_title_has_settlements() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        crate::application::usecases::settlement::register::RegisterSettlementUseCase::new(
+            kit.repositories.clone(),
+            kit.ports.clone(),
+        )
+        .handle(
+            &kit.owner(),
+            crate::application::usecases::settlement::register::RegisterSettlementRequest {
+                title_id: title.id(),
+                version: None,
+                installment_number: 1,
+                account_id: account.id(),
+                amount: 400,
+                interest: 0,
+                discount: 0,
+                settled_on: date("2026-04-12"),
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(matches!(
+            UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateTitleRequest {
+                        partner_id: Some(None),
+                        ..request(title.id())
+                    }
+                )
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "partner_id",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn only_a_manual_payable_can_change_its_payee() {
+        let kit = Kit::new();
+        let receivable = kit.manual_title(TitleKind::Receivable, "2026-04-10", 1_000);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for partner_id in [None, Some(kit.supplier)] {
+            assert!(matches!(
+                usecase
+                    .handle(
+                        &kit.owner(),
+                        UpdateTitleRequest {
+                            partner_id: Some(partner_id),
+                            ..request(receivable.id())
+                        }
+                    )
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "partner_id",
+                    ..
+                }))
+            ));
+        }
+
+        let generated = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: Some(kit.producer),
+            description: "Compra de Soja",
+            category_id: kit.category("Compra de grão").id(),
+            origin: TitleOrigin::Purchase(Uuid::now_v7()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-10"),
+                amount: 1_000,
+            }],
+        })
+        .unwrap();
+        kit.store_title(&generated);
+        for partner_id in [None, Some(kit.supplier)] {
+            assert!(matches!(
+                usecase
+                    .handle(
+                        &kit.owner(),
+                        UpdateTitleRequest {
+                            partner_id: Some(partner_id),
+                            ..request(generated.id())
+                        }
+                    )
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "partner_id",
+                    ..
+                }))
+            ));
+        }
+    }
+
+    #[tokio::test]
     async fn a_generated_title_keeps_its_total() {
         let kit = Kit::new();
         let title = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.producer,
+            partner_id: Some(kit.producer),
             description: "Compra de Soja",
             category_id: kit.category("Compra de grão").id(),
             origin: TitleOrigin::Purchase(Uuid::now_v7()),
@@ -342,7 +577,7 @@ mod tests {
         let title = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.broker,
+            partner_id: Some(kit.broker),
             description: "Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)",
             category_id: kit.expense().id(),
             origin: TitleOrigin::Brokerage(Uuid::now_v7()),
@@ -467,7 +702,7 @@ mod tests {
         let generated = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.supplier,
+            partner_id: Some(kit.supplier),
             description: "Compra",
             category_id: kit.expense().id(),
             origin: TitleOrigin::Purchase(Uuid::now_v7()),

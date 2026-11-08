@@ -153,6 +153,7 @@ mod tests {
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
                     additional_info: None,
+                    document_sha256: None,
                 },
             )
             .await
@@ -338,6 +339,7 @@ mod tests {
             _ = issuing.handle(&creator, IssueInvoiceRequest {
                 sale_id: world.sale_id,
                 additional_info: None,
+                document_sha256: None,
             }) => panic!("the issue ended before SEFAZ answered"),
             () = hold.asked() => {}
         }

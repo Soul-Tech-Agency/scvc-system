@@ -796,6 +796,32 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_partner_without_a_phone_has_empty_phone_cells(pool: PgPool) {
+        let s = scenario(&pool).await;
+        let none = Seed { pool: &pool }
+            .partner(
+                s.company,
+                ("Sem Telefone", "11222333000181", ""),
+                &["customer"],
+                None,
+                ("2026-03-04T12:00:00Z", None),
+            )
+            .await;
+
+        let files = export_company(&pool, s.company).await.unwrap();
+        let text = file(&files, "companhia/parceiros.csv");
+        let line = text
+            .lines()
+            .find(|l| l.starts_with(&none.to_string()))
+            .unwrap();
+
+        assert!(
+            line.contains(";Sem Telefone;11.222.333/0001-81;;;Cliente;"),
+            "{line}"
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn exports_every_payment_account_removed_ones_included_as_the_screens_show_them(
         pool: PgPool,
     ) {

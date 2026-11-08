@@ -8,9 +8,12 @@ use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::fakes::clock::FixedClock;
 use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
 use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+use crate::application::ports::finance_directory::DirectoryCategoryKind;
 use crate::application::repositories::fakes::store::FakeStore;
 use crate::application::usecases::time_sheet::SheetSources;
 use crate::enterprise::entities::employee::{Employee, NewEmployee};
@@ -127,6 +130,15 @@ pub struct World {
     pub outsider_user: Uuid,
     pub carlos_partner: Uuid,
     pub pedro_partner: Uuid,
+    /// An expense category of the company ("Salários").
+    pub salary_category: Uuid,
+    /// An income category of the company.
+    pub income_category: Uuid,
+}
+
+/// A clock at 10:00 in Brasília on `day`.
+pub fn clock_on(day: &str) -> Arc<FixedClock> {
+    Arc::new(FixedClock(at(date(day), "10:00")))
 }
 
 fn hire(
@@ -190,7 +202,45 @@ impl World {
             outsider_user: Uuid::now_v7(),
             carlos_partner: Uuid::now_v7(),
             pedro_partner: Uuid::now_v7(),
+            salary_category: Uuid::now_v7(),
+            income_category: Uuid::now_v7(),
         }
+    }
+
+    pub fn salary_ports(&self, today: &str) -> crate::application::usecases::employee::SalaryPorts {
+        self.salary_ports_at(clock_on(today))
+    }
+
+    /// With the real time, for tests written with dates relative to today.
+    pub fn salary_ports_now(&self) -> crate::application::usecases::employee::SalaryPorts {
+        self.salary_ports_at(Arc::new(FixedClock(Utc::now())))
+    }
+
+    pub fn salary_ports_at(
+        &self,
+        clock: Arc<dyn crate::application::ports::clock::Clock>,
+    ) -> crate::application::usecases::employee::SalaryPorts {
+        crate::application::usecases::employee::SalaryPorts {
+            ledger: self.store.clone(),
+            finance: Arc::new(self.finance()),
+            clock,
+        }
+    }
+
+    pub fn finance(&self) -> FakeFinanceDirectory {
+        FakeFinanceDirectory::default()
+            .category(
+                self.company_id,
+                self.salary_category,
+                "Salários",
+                DirectoryCategoryKind::Expense,
+            )
+            .category(
+                self.company_id,
+                self.income_category,
+                "Vendas",
+                DirectoryCategoryKind::Income,
+            )
     }
 
     pub fn partners(&self) -> FakePartnerDirectory {

@@ -26,6 +26,7 @@ A grain merchant's feature on the screens (purchase contracts and links only; sa
 | notes | `Option<String>` | |
 | brokerage | `Option<Brokerage>` | the current broker and his commission, on a purchase or sale contract; see `docs/brokerage.md` |
 | quality_items | `Vec<QualityItem>` | only on a sale contract: its classification standard, empty for none; see `docs/quality-standards.md` |
+| additional_buyer_ids | `Vec<Uuid>` | the additional buyers of a sale contract, besides `partner_id`, the principal (see Several buyers); empty for none |
 | closed_at | `Option<DateTime<Utc>>` | set by `close`; a closed contract takes no new allocations, fixations, or links |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
@@ -95,6 +96,21 @@ Which purchase contract covers which sale contract, and for how much: for planni
 - `Pricing`: `Fixed(price_per_sack)` or `ToBeFixed`. Stored as two columns: `pricing` (`fixed` / `to_be_fixed`) and `price_per_sack` (`NULL` for `to_be_fixed`).
 - `PaymentModality`: `Term` (a prazo), `OnFixation` (por fixação), or `OnDelivery` (sobre rodas). Stored as `term` / `on_fixation` / `on_delivery`.
 
+## Several buyers
+
+A sale contract with additional buyers (CNPJs) besides `partner_id`, the receivable following the CNPJ of the authorized note: `docs/adr/0012-sale-contract-several-buyers.md` (at the repository root), spec `docs/product/features/sale-contract-several-buyers.md` (#71). Slice 1 is built (the buyers on the contract and the allocation of their sales); choosing the note's recipient and the receivable following it (slice 2) are not.
+
+- `partner_id` stays the **principal buyer** and never moves. `additional_buyer_ids` is part of the contract aggregate (`finance.contract_buyers`), saved with the contract under its `version`, replaced by difference.
+- Set by `register` and `update` (`additional_buyer_ids`; on `update` it replaces the set, absent leaves it, `[]` clears it) with the contract's own permission, at any time, also on a closed contract.
+- Only a sale contract (`DomainError::Invalid` with field `additional_buyer_ids`, "Só o contrato de venda aceita mais de um comprador."), only `Fixed` pricing ("Contrato a fixar ainda não aceita mais de um comprador."; a pricing change to `to_be_fixed` while it has buyers: field `pricing`), at most 9 ("O contrato aceita no máximo 9 compradores além do principal."), never the principal ("O comprador principal já está no contrato."), no repeated id ("Um comprador aparece mais de uma vez.").
+- Never with a barter part, in either order: `DomainError::Rule` with code `barter_several_buyers`.
+- Each added buyer must be a partner of the company (checked in one `PartnerDirectory.names` call, `NotFound` otherwise: another company's partner is 404); a buyer already on the contract is not checked again.
+- **Removal:** refused while a sale of the contract not `Canceled` has it as `buyer_id` (`contract_buyer_in_use`). From slice 2, also while an authorized note names it.
+- **Allocation:** a sale may be allocated to the contract when its buyer is the principal or an additional buyer (`Contract::is_buyer`; `contract_mismatch` otherwise). The receivable stays the sale's buyer's.
+- **Reads:** the list's and the totals' `partner_id` filter finds a contract by its principal or by any additional buyer; a contract counts whole (its figures stay per contract). `get`, `register`, `update`, and `close` of a sale contract answer `buyers` (`partner_id`, `name`, `document`, `principal`), the principal first, then by name compared without case or accents (`PartnerDirectory.summaries`); `document` only for a caller with `partner:read` (the owner has it), `null` otherwise, as party gates documents; a purchase contract answers no `buyers` and reads no document. Every answer carries `additional_buyers_count`, the list without `buyers`.
+- **Audit:** `register` and `update` carry `additional_buyer_ids` before and after; the subjects add the partners added and removed; no partner data is copied.
+- **Export and purge:** `financeiro/compradores_dos_contratos.csv`; `CompanyPurged` deletes the rows; `PartnerPurged` keeps them (ids only, as history). A removed contract keeps its rows.
+
 ## Barter
 
 A sale contract paid, in whole or in part, in inputs (the troca): the buyer delivers fertilizer, seed, or other inputs before the harvest, and the company pays them in sacas. Decided by the user, 2026-10-27 (backlog #60); spec: `docs/product/features/barter.md` (at the repository root). Both company kinds (see `docs/company-kinds.md`: sale contracts).
@@ -130,10 +146,10 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 | Usecase | Who can | Rules |
 |---|---|---|
 | contract register | owner or `contract:create` | see Contract; a non-`Grain` product is `DomainError::Rule` with code `product_not_grain`; may set the broker (`docs/brokerage.md`); a sale contract takes the request's `quality_items` or a copy of its product's standard (`docs/quality-standards.md`) |
-| contract get / list | owner or `contract:read` | with the computed figures (see Contract and ContractLink); filters: `kind`, `partner_id`, `product_id`, `harvest_id`, `payment_modality`, open or closed, `signed` (see `docs/contract-attachments.md`) |
+| contract get / list | owner or `contract:read` | with the computed figures (see Contract and ContractLink); filters: `kind`, `partner_id` (the principal or any additional buyer), `product_id`, `harvest_id`, `payment_modality`, open or closed, `signed` (see `docs/contract-attachments.md`) |
 | contracts totals | owner or `contract:read` | `ContractsTotalsUseCase`, read-only: the open and closed figures and the situation of the contracts the list filters, by safra and product (see Contracts totals); the single definition of the remainder (`ContractRepository::aggregate`), also used by the harvest position (`docs/harvest-position.md`) |
 | contract next number | owner or `contract:create` | `GET /contracts/next-number?kind=`: the suggestion for a new contract of that kind (see Contract number), answered as `{ "data": { "number": "005/2026" } }`; the number saved may be a later one if another contract takes it first |
-| contract update | owner or `contract:update` | the number at any time (see Contract number); the notes, the delivery period, and the payment term (`payment_term_days` or `payment_due_on`, for purchases and sales from then on); the quantity, if not below what is delivered, fixed, or linked; the pricing, the `premium`, the payment modality, and the harvest only before any allocation or fixation; the broker, his commission, and the date at any time, also on a closed contract; a broker set on a contract with deliveries earns on all of them while no brokerage of the contract has a payment, and on later ones only after (see Commissions and Changing a brokerage in `docs/brokerage.md`); a sale contract's `quality_items` while it is open |
+| contract update | owner or `contract:update` | the number at any time (see Contract number); the notes, the delivery period, and the payment term (`payment_term_days` or `payment_due_on`, for purchases and sales from then on); the quantity, if not below what is delivered, fixed, or linked; the pricing, the `premium`, the payment modality, and the harvest only before any allocation or fixation; the broker, his commission, and the date at any time, also on a closed contract; a broker set on a contract with deliveries earns on all of them while no brokerage of the contract has a payment, and on later ones only after (see Commissions and Changing a brokerage in `docs/brokerage.md`); a sale contract's `quality_items` while it is open; a sale contract's `additional_buyer_ids` at any time, also on a closed contract (see Several buyers) |
 | contract close | owner or `contract:update` | `CloseContractUseCase`: sets `closed_at` |
 | contract remove | owner or `contract:delete` | only without allocations and fixations; also removes its links, and its brokerages, commissions, and their payables, refused while one of those payables has a settlement (`title_has_settlements`); also removes its signed copies (see Removal in `docs/contract-attachments.md`) |
 | fixation register | owner or `fixation:create` | see Fixation (`fixation_exceeds_contract`); then prices what waits for it and generates its receivable (see `docs/stock-and-pricing.md`). A purchase contract's fixation is a purchase register |
@@ -172,7 +188,7 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 | `product_not_grain` | 422 | A lousa e os contratos são só para produtos da categoria Grão. | a board price, contract, or purchase of a product outside `Grain` |
 | `harvest_crop_mismatch` | 422 | A safra é de outra cultura, não da cultura do produto. | a contract or purchase with a harvest of another crop |
 | `contract_closed` | 422 | O contrato está encerrado e não recebe novas entregas, fixações ou ligações. | allocating a purchase or sale to, or fixing, a closed contract |
-| `contract_mismatch` | 422 | O contrato não é deste parceiro e deste produto, ou não é do tipo desta operação. | allocating a purchase or sale to a contract of another partner, product, or kind |
+| `contract_mismatch` | 422 | O contrato não é deste parceiro e deste produto, ou não é do tipo desta operação. | allocating a purchase or sale to a contract of another partner (for a sale, one that is neither the principal nor an additional buyer), product, or kind |
 | `contract_harvest_mismatch` | 422 | A safra da compra ou da venda não é a safra do contrato. | allocating a purchase or sale of another harvest, or sem safra |
 | `contract_in_use` | 422 | O contrato já tem compras, vendas ou fixações: o preço, o adicional, a modalidade de pagamento e a safra não mudam mais. / O contrato já tem compras, vendas ou fixações e não pode ser removido. | contract `update` of the terms, or `remove`, after an allocation or fixation |
 | `contract_linked` | 422 | A safra não pode mudar enquanto o contrato tem ligações com outros contratos. | contract `update` of the harvest while it has links |
@@ -183,6 +199,8 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 | `contracts_not_linkable` | 422 | Só é possível ligar contratos abertos do mesmo produto e da mesma safra. | contract link `register` of contracts that aren't an open sale and an open purchase contract of the same product and harvest |
 | `link_exceeds_contract` | 422 | A quantidade ligada passa do que o contrato ainda tem livre. | contract link `register` or `update` past a contract's quantity |
 | `contract_link_exists` | 409 | Esses contratos já estão ligados. Altere a quantidade da ligação. | contract link `register` of a pair already linked |
+| `barter_several_buyers` | 422 | A troca ainda não aceita mais de um comprador. | additional buyers on a contract with a barter part, or a barter part on a contract with additional buyers |
+| `contract_buyer_in_use` | 422 | Este comprador já tem entregas neste contrato. | contract `update` removing an additional buyer that a sale of the contract, not canceled, names |
 | `contract_number_in_use` | 409 | Já existe um contrato de {compra\|venda} com o número {número}. | contract `register` or `update` with the number of another contract of the same kind, not removed |
 
 ## Tables
@@ -192,4 +210,5 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 | `finance.contracts` | contracts; with `version`; `number` nullable (no backfill), unique `(company_id, kind, lower(number))` among those not removed where it is set; `CHECK` constraints tying `price_per_sack` and `premium` to `pricing`, `on_fixation` to `to_be_fixed`, and `payment_term_days` and `payment_due_on` to `payment_modality` |
 | `finance.fixations` | fixations |
 | `finance.contract_links` | links between a sale contract and a purchase contract; unique `(sale_contract_id, purchase_contract_id)`; index on `purchase_contract_id` |
+| `finance.contract_buyers` | a sale contract's additional buyers (ADR 0012); primary key `(contract_id, partner_id)`, foreign key to `finance.contracts`; `company_id` from the aggregate; index `(company_id, partner_id)`; the down migration refuses while it has rows |
 | `finance.barter_purchases` | a contract's barter part (ADR 0003); primary key `input_purchase_id` (one contract per input purchase); index on `contract_id`; a company purge deletes it and `finance.offsets` right after the settlements; the down migration refuses while either has rows |

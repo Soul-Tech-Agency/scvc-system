@@ -1,4 +1,5 @@
 mod actor;
+pub mod calendar;
 mod clock;
 mod error;
 pub mod events;

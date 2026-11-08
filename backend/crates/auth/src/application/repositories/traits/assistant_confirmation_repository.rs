@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
+use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
 use crate::enterprise::entities::assistant_confirmation::{AssistantConfirmation, ItemState};
@@ -29,4 +30,14 @@ pub trait AssistantConfirmationRepository: Send + Sync {
         state: &ItemState,
         now: DateTime<Utc>,
     ) -> Result<(), RepositoryError>;
+
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<AssistantConfirmation>, RepositoryError>;
+
+    async fn client_name(&self, connection_id: Uuid) -> Result<Option<String>, RepositoryError>;
+
+    async fn decide(
+        &self,
+        confirmation: &AssistantConfirmation,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError>;
 }

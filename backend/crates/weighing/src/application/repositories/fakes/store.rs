@@ -36,6 +36,8 @@ pub struct FakeStore {
     pub(super) product_aliases: Mutex<Vec<ProductAlias>>,
     pub(super) discount_aliases: Mutex<Vec<DiscountAlias>>,
     pub(super) aliases_on_write: Mutex<Option<AliasesOnWrite>>,
+    /// Tickets whose `save` fails as the database would (not a conflict).
+    pub(super) failing_saves: Mutex<HashSet<Uuid>>,
     pub(super) scale_events: Mutex<Vec<ScaleEvent>>,
     pub(super) alerts: Arc<Mutex<Vec<FakeAlert>>>,
     pub(super) actions: Arc<Mutex<Vec<ActionPerformed>>>,
@@ -64,6 +66,10 @@ impl FakeStore {
         change: impl FnOnce(&mut TicketAliases) + Send + 'static,
     ) {
         *self.aliases_on_write.lock().unwrap() = Some(Box::new(change));
+    }
+
+    pub fn fail_saves_of(&self, ticket_id: Uuid) {
+        self.failing_saves.lock().unwrap().insert(ticket_id);
     }
 
     pub fn scale(&self, id: Uuid) -> Option<Scale> {

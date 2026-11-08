@@ -290,6 +290,8 @@ async fn the_discount_weights_become_grams_and_nothing_else_changes(pool: PgPool
     .unwrap();
     assert_eq!(stock_weights, 0);
 
+    // The repository reads the columns of every later migration.
+    crate::migrate(&pool).await.unwrap();
     let repository = PgTicketRepository::new(pool.clone());
     let ticket = repository
         .find_by_id(company_id, posted)
@@ -666,6 +668,9 @@ async fn the_down_file_refuses_a_correction_by_the_scale_and_reverts_once_there_
     assert!(refused.is_err());
     assert_eq!(rows(&pool, corrections).await, before);
     assert_eq!(user_id_nullable(&pool).await, (true, 1));
+    // The later down files ran before the refused one; the repository reads
+    // their columns.
+    crate::migrate(&pool).await.unwrap();
     assert_eq!(pg.stored(ticket.id()).await.scale_code(), "48299");
 
     sqlx::query("DELETE FROM weighing.ticket_corrections")
@@ -977,4 +982,154 @@ async fn tickets_written_after_the_grams_keep_their_weights_through_the_kg_drop_
         grams
     );
     assert_eq!(pg.stored(fraction.id()).await, fraction);
+}
+
+const NEGATIVE_BALANCE_VERSION: i64 = 20261104120000;
+
+async fn repost_due_ids(pool: &PgPool) -> Vec<Uuid> {
+    sqlx::query_scalar("SELECT ticket_id FROM weighing.ticket_stock WHERE repost_due ORDER BY 1")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+async fn negative_balance_columns(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns
+         WHERE table_schema = 'weighing' AND table_name = 'ticket_stock'
+           AND column_name IN ('negative_balance_grams', 'negative_balance_harvest_id', 'repost_due')",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_rollout_flags_only_the_producer_exits_refused_for_lack_of_balance(pool: PgPool) {
+    use crate::application::usecases::ticket::register::{
+        ImportedParticipantRequest, RegisterTicketRequest,
+    };
+    use crate::infra::database::testing::PgWorld;
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let import = |external_id: &'static str, direction: &'static str, producer: &'static str| {
+        let pg = &pg;
+        async move {
+            let mut request = pg.request();
+            request.external_id = external_id.to_string();
+            request.direction = direction.to_string();
+            request.participants = vec![ImportedParticipantRequest {
+                partner_type: "producer".to_string(),
+                external_id: producer.to_string(),
+                name: "Marco".to_string(),
+            }];
+            pg.import(request).await.id()
+        }
+    };
+    let flagged = import("9001", "outbound", "15").await;
+    let inbound = import("9002", "inbound", "15").await;
+    let removed = import("9003", "outbound", "15").await;
+    let avulsa = pg
+        .import(RegisterTicketRequest {
+            external_id: "9004".to_string(),
+            direction: "outbound".to_string(),
+            third_party: true,
+            ..pg.request()
+        })
+        .await
+        .id();
+    let other_code = import("9005", "outbound", "15").await;
+    let own_stock = import("9006", "outbound", "16").await;
+    // Posted, its revert refused for lack of balance: it stays as it is.
+    let posted = import("9007", "outbound", "15").await;
+    pg.link().await;
+    sqlx::migrate!()
+        .undo(&pool, NEGATIVE_BALANCE_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(negative_balance_columns(&pool).await, 0);
+    sqlx::query(
+        "UPDATE weighing.ticket_stock SET stock_status = 'rejected',
+           stock_rejection = CASE WHEN ticket_id = $2 THEN 'product_not_found'
+                                  ELSE 'insufficient_stock' END
+         WHERE ticket_id = ANY($1)",
+    )
+    .bind(vec![
+        flagged, inbound, removed, avulsa, other_code, own_stock,
+    ])
+    .bind(other_code)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE weighing.ticket_stock SET stock_status = 'posted', stock_movement_id = $2,
+           stock_rejection = 'insufficient_stock'
+         WHERE ticket_id = $1",
+    )
+    .bind(posted)
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
+        .bind(removed)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE weighing.participant_aliases SET own_stock = true
+         WHERE scale_id = $1 AND partner_type = 'producer' AND external_id = '16'",
+    )
+    .bind(pg.world.scale.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let before = rows(
+        &pool,
+        "SELECT row(ticket_id, stock_status, stock_movement_id, stock_rejection, harvest_id,
+                    stock_weight_grams, alerted_at)::text
+         FROM weighing.ticket_stock ORDER BY ticket_id",
+    )
+    .await;
+
+    crate::migrate(&pool).await.unwrap();
+
+    assert_eq!(negative_balance_columns(&pool).await, 3);
+    assert_eq!(repost_due_ids(&pool).await, [flagged]);
+    assert!(pg.stored(flagged).await.stock().repost_due());
+    assert!(pg.stored(flagged).await.awaits_rollout_repost());
+    let nulls: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM weighing.ticket_stock
+         WHERE negative_balance_grams IS NULL AND negative_balance_harvest_id IS NULL",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(nulls, 7);
+    assert_eq!(
+        rows(
+            &pool,
+            "SELECT row(ticket_id, stock_status, stock_movement_id, stock_rejection, harvest_id,
+                        stock_weight_grams, alerted_at)::text
+             FROM weighing.ticket_stock ORDER BY ticket_id",
+        )
+        .await,
+        before
+    );
+    let index: Option<String> = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes
+         WHERE schemaname = 'weighing' AND indexname = 'ticket_stock_repost_due_idx'",
+    )
+    .fetch_optional(&pool)
+    .await
+    .unwrap();
+    assert!(index.unwrap().contains("WHERE repost_due"));
+
+    sqlx::migrate!()
+        .undo(&pool, NEGATIVE_BALANCE_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(negative_balance_columns(&pool).await, 0);
+    crate::migrate(&pool).await.unwrap();
+    assert_eq!(repost_due_ids(&pool).await, [flagged]);
 }

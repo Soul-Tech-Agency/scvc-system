@@ -71,7 +71,7 @@ function setup({
     http.post("/purchases", async ({ request, response }) => {
       bodies.push(await request.json());
       if (reply) return response(reply.status).json(errorBody(reply.code, reply.message, reply.field));
-      return response(201).json({ data: aPurchase() });
+      return response(201).json({ negative_balances: [], data: aPurchase() });
     }),
   );
   return { bodies, producer };

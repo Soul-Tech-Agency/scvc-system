@@ -138,6 +138,7 @@ pub struct Contract {
     notes: Option<String>,
     closed_at: Option<DateTime<Utc>>,
     barter_purchase_ids: Vec<Uuid>,
+    additional_buyer_ids: Vec<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -178,6 +179,7 @@ pub struct ContractRecord {
     pub notes: Option<String>,
     pub closed_at: Option<DateTime<Utc>>,
     pub barter_purchase_ids: Vec<Uuid>,
+    pub additional_buyer_ids: Vec<Uuid>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
@@ -239,6 +241,60 @@ fn check_barter(
     Ok(())
 }
 
+pub const MAX_ADDITIONAL_BUYERS: usize = 9;
+
+const BUYERS_FIELD: &str = "additional_buyer_ids";
+const BUYERS_TO_BE_FIXED: &str = "Contrato a fixar ainda não aceita mais de um comprador.";
+
+fn barter_several_buyers() -> DomainError {
+    DomainError::Rule {
+        code: "barter_several_buyers",
+        message: "A troca ainda não aceita mais de um comprador.".to_string(),
+    }
+}
+
+fn check_buyers(
+    kind: ContractKind,
+    pricing: Pricing,
+    partner_id: Uuid,
+    ids: &[Uuid],
+) -> Result<(), DomainError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    if kind != ContractKind::Sale {
+        return Err(invalid(
+            BUYERS_FIELD,
+            "Só o contrato de venda aceita mais de um comprador.",
+        ));
+    }
+    if pricing.is_to_be_fixed() {
+        return Err(invalid(BUYERS_FIELD, BUYERS_TO_BE_FIXED));
+    }
+    if ids.len() > MAX_ADDITIONAL_BUYERS {
+        return Err(invalid(
+            BUYERS_FIELD,
+            "O contrato aceita no máximo 9 compradores além do principal.",
+        ));
+    }
+    if ids.contains(&partner_id) {
+        return Err(invalid(
+            BUYERS_FIELD,
+            "O comprador principal já está no contrato.",
+        ));
+    }
+    let mut sorted = ids.to_vec();
+    sorted.sort();
+    sorted.dedup();
+    if sorted.len() != ids.len() {
+        return Err(invalid(
+            BUYERS_FIELD,
+            "Um comprador aparece mais de uma vez.",
+        ));
+    }
+    Ok(())
+}
+
 fn check_delivery(from: NaiveDate, until: NaiveDate) -> Result<(), DomainError> {
     if until < from {
         return Err(invalid(
@@ -277,6 +333,7 @@ impl Contract {
             notes: NOTES.optional(terms.notes)?,
             closed_at: None,
             barter_purchase_ids: Vec::new(),
+            additional_buyer_ids: Vec::new(),
             version: 0,
             created_at: Utc::now(),
             deleted_at: None,
@@ -294,6 +351,17 @@ impl Contract {
         )?;
         check_delivery(record.delivery_from, record.delivery_until)?;
         check_barter(record.kind, record.pricing, &record.barter_purchase_ids)?;
+        check_buyers(
+            record.kind,
+            record.pricing,
+            record.partner_id,
+            &record.additional_buyer_ids,
+        )?;
+        if !record.barter_purchase_ids.is_empty() && !record.additional_buyer_ids.is_empty() {
+            return Err(barter_several_buyers());
+        }
+        let mut additional_buyer_ids = record.additional_buyer_ids;
+        additional_buyer_ids.sort();
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
@@ -315,6 +383,7 @@ impl Contract {
             notes: NOTES.optional(record.notes.as_deref())?,
             closed_at: record.closed_at,
             barter_purchase_ids: record.barter_purchase_ids,
+            additional_buyer_ids,
             version: record.version,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
@@ -460,6 +529,9 @@ impl Contract {
         let premium = check_premium(self.kind, pricing, premium)?;
         let payment = PaymentTerms::new(modality, term_days, due_on, pricing)?;
         check_barter(self.kind, pricing, &self.barter_purchase_ids)?;
+        if pricing.is_to_be_fixed() && !self.additional_buyer_ids.is_empty() {
+            return Err(invalid("pricing", BUYERS_TO_BE_FIXED));
+        }
         self.pricing = pricing;
         self.premium = premium;
         self.payment = payment;
@@ -474,7 +546,35 @@ impl Contract {
         ids.sort();
         ids.dedup();
         check_barter(self.kind, self.pricing, &ids)?;
+        if !ids.is_empty() && !self.additional_buyer_ids.is_empty() {
+            return Err(barter_several_buyers());
+        }
         self.barter_purchase_ids = ids;
+        Ok(())
+    }
+
+    pub fn additional_buyer_ids(&self) -> &[Uuid] {
+        &self.additional_buyer_ids
+    }
+
+    pub fn buyer_ids(&self) -> Vec<Uuid> {
+        std::iter::once(self.partner_id)
+            .chain(self.additional_buyer_ids.iter().copied())
+            .collect()
+    }
+
+    pub fn is_buyer(&self, partner_id: Uuid) -> bool {
+        self.partner_id == partner_id || self.additional_buyer_ids.contains(&partner_id)
+    }
+
+    pub fn set_additional_buyers(&mut self, ids: Vec<Uuid>) -> Result<(), DomainError> {
+        check_buyers(self.kind, self.pricing, self.partner_id, &ids)?;
+        if !ids.is_empty() && !self.barter_purchase_ids.is_empty() {
+            return Err(barter_several_buyers());
+        }
+        let mut ids = ids;
+        ids.sort();
+        self.additional_buyer_ids = ids;
         Ok(())
     }
 
@@ -732,6 +832,7 @@ mod tests {
             notes: None,
             closed_at: None,
             barter_purchase_ids: Vec::new(),
+            additional_buyer_ids: Vec::new(),
             version: 0,
             created_at: moment.parse().unwrap(),
             deleted_at: None,
@@ -920,5 +1021,152 @@ mod tests {
             contract.check_barter_quantity(18_012_000),
             Err(DomainError::Invalid { field: "barter", message }) if message == "A troca passa da quantidade do contrato."
         ));
+    }
+
+    fn sale(pricing: Pricing) -> Contract {
+        Contract::new(
+            Uuid::now_v7(),
+            terms(
+                ContractKind::Sale,
+                pricing,
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+        )
+        .unwrap()
+    }
+
+    fn message_of(result: Result<(), DomainError>) -> (&'static str, String) {
+        match result {
+            Err(DomainError::Invalid { field, message }) => (field, message),
+            Err(DomainError::Rule { code, message }) => (code, message),
+            other => panic!("expected an error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_fixed_sale_contract_takes_up_to_nine_additional_buyers() {
+        let mut contract = sale(Pricing::Fixed(12_000));
+        let ids: Vec<Uuid> = (0..10).map(|_| Uuid::now_v7()).collect();
+
+        assert_eq!(
+            message_of(contract.set_additional_buyers(ids.clone())),
+            (
+                "additional_buyer_ids",
+                "O contrato aceita no máximo 9 compradores além do principal.".to_string()
+            )
+        );
+        assert!(contract.additional_buyer_ids().is_empty());
+        let mut nine = ids[..9].to_vec();
+        nine.reverse();
+        contract.set_additional_buyers(nine).unwrap();
+        let mut sorted = ids[..9].to_vec();
+        sorted.sort();
+        assert_eq!(contract.additional_buyer_ids(), sorted.as_slice());
+        assert!(contract.is_buyer(contract.partner_id()));
+        assert!(contract.is_buyer(ids[3]));
+        assert!(!contract.is_buyer(ids[9]));
+        assert_eq!(contract.buyer_ids()[0], contract.partner_id());
+        assert_eq!(contract.buyer_ids().len(), 10);
+        contract.set_additional_buyers(Vec::new()).unwrap();
+        assert!(contract.additional_buyer_ids().is_empty());
+    }
+
+    #[test]
+    fn additional_buyers_refuse_the_principal_a_repeated_id_a_purchase_and_to_be_fixed() {
+        let mut contract = sale(Pricing::Fixed(12_000));
+        let other = Uuid::now_v7();
+        assert_eq!(
+            message_of(contract.set_additional_buyers(vec![contract.partner_id()])),
+            (
+                "additional_buyer_ids",
+                "O comprador principal já está no contrato.".to_string()
+            )
+        );
+        assert_eq!(
+            message_of(contract.set_additional_buyers(vec![other, other])),
+            (
+                "additional_buyer_ids",
+                "Um comprador aparece mais de uma vez.".to_string()
+            )
+        );
+        let mut purchase = Contract::new(
+            Uuid::now_v7(),
+            terms(
+                ContractKind::Purchase,
+                Pricing::Fixed(12_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            message_of(purchase.set_additional_buyers(vec![other])),
+            (
+                "additional_buyer_ids",
+                "Só o contrato de venda aceita mais de um comprador.".to_string()
+            )
+        );
+        assert!(purchase.set_additional_buyers(Vec::new()).is_ok());
+        let mut to_be_fixed = sale(Pricing::ToBeFixed);
+        assert_eq!(
+            message_of(to_be_fixed.set_additional_buyers(vec![other])),
+            (
+                "additional_buyer_ids",
+                "Contrato a fixar ainda não aceita mais de um comprador.".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_contract_with_buyers_cannot_become_to_be_fixed() {
+        let mut contract = sale(Pricing::Fixed(12_000));
+        contract
+            .set_additional_buyers(vec![Uuid::now_v7()])
+            .unwrap();
+
+        assert_eq!(
+            message_of(contract.set_terms(
+                Pricing::ToBeFixed,
+                None,
+                PaymentModality::OnDelivery,
+                None,
+                None
+            )),
+            (
+                "pricing",
+                "Contrato a fixar ainda não aceita mais de um comprador.".to_string()
+            )
+        );
+        assert_eq!(contract.pricing(), Pricing::Fixed(12_000));
+    }
+
+    #[test]
+    fn barter_and_additional_buyers_refuse_each_other_in_either_order() {
+        let mut with_buyers = sale(Pricing::Fixed(12_000));
+        with_buyers
+            .set_additional_buyers(vec![Uuid::now_v7()])
+            .unwrap();
+        assert_eq!(
+            message_of(with_buyers.set_barter(vec![Uuid::now_v7()])),
+            (
+                "barter_several_buyers",
+                "A troca ainda não aceita mais de um comprador.".to_string()
+            )
+        );
+        assert!(with_buyers.barter_purchase_ids().is_empty());
+
+        let mut with_barter = sale(Pricing::Fixed(12_000));
+        with_barter.set_barter(vec![Uuid::now_v7()]).unwrap();
+        assert_eq!(
+            message_of(with_barter.set_additional_buyers(vec![Uuid::now_v7()])),
+            (
+                "barter_several_buyers",
+                "A troca ainda não aceita mais de um comprador.".to_string()
+            )
+        );
+        assert!(with_barter.additional_buyer_ids().is_empty());
     }
 }

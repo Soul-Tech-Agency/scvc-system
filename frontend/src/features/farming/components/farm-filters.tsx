@@ -6,11 +6,13 @@ import { FilterSelect } from "@/components/shared/filter-select";
 import { HARVEST_PAGE_SIZE } from "@/components/shared/harvest-select";
 import { pickHarvestInProgress } from "@/components/shared/planting-picker";
 import { useCan } from "@/lib/account/active-company-context";
+import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
+import { useHarvestFilter } from "@/lib/harvest-filter";
 import { harvestListQueryOptions } from "@/lib/records/harvests";
 
 import { usePropertyOptions } from "../api/fields";
 
-export const ALL_HARVESTS = "todas";
+export const ALL_HARVESTS = ALL_HARVESTS_PARAM;
 
 export function PropertyFilter({ value, onChange }: { value: string | null; onChange: (value: string | null) => void }) {
   const canRead = useCan("field:read");
@@ -29,10 +31,12 @@ export function PropertyFilter({ value, onChange }: { value: string | null; onCh
   );
 }
 
-export function useDefaultHarvest(today: string) {
+export function useDefaultHarvest(today: string, param: string | null) {
   const canRead = useCan("harvest:read");
   const harvests = useQuery({ ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE }), enabled: canRead });
+  const inProgress = harvests.isSuccess ? (pickHarvestInProgress(harvests.data.data, today)?.id ?? null) : null;
+  const filter = useHarvestFilter(param, { fallback: inProgress });
   if (!canRead) return { ready: true, id: null };
-  if (!harvests.isSuccess) return { ready: harvests.isError, id: null };
-  return { ready: true, id: pickHarvestInProgress(harvests.data.data, today)?.id ?? null };
+  if (!harvests.isSuccess) return { ready: harvests.isError, id: harvests.isError ? filter.defaultId : null };
+  return { ready: true, id: filter.defaultId };
 }

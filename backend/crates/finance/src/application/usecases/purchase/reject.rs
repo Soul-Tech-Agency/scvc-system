@@ -140,7 +140,7 @@ mod tests {
         let title = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.producer,
+            partner_id: Some(kit.producer),
             description: "Compra de Soja",
             category_id: kit.category("Compra de grão").id(),
             origin: TitleOrigin::Purchase(purchase.id()),
@@ -258,6 +258,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
                     harvest_id: Some(kit.harvest.id),
@@ -409,6 +410,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
                     harvest_id: Some(kit.harvest.id),
@@ -496,6 +498,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
                     harvest_id: Some(kit.harvest.id),
@@ -566,6 +569,7 @@ mod tests {
                     .handle(
                         &kit.owner(),
                         RegisterPurchaseRequest {
+                            confirm_negative_balance: false,
                             producer_id: kit.producer,
                             product_id: kit.soybean.id,
                             harvest_id: Some(kit.harvest.id),

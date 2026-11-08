@@ -82,6 +82,15 @@ describe("TitlePage", () => {
     expect(remove).toHaveAccessibleDescription("Vem de uma compra: desfaça a compra.");
   });
 
+  it("shows 'Sem favorecido' without a link or 'Como pagar' on a payee-less conta", async () => {
+    resetNavigation();
+    serveTitle(() => aTitle({ partner_id: null, partner_name: null }));
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    expect(await screen.findByText("Sem favorecido")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sem favorecido" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Como pagar")).not.toBeInTheDocument();
+  });
+
   it("gives a baixa on a parcela and moves the focus to the parcelas", async () => {
     let settled = false;
     serveAccounts([anAccount()]);
