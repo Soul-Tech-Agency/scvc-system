@@ -1,6 +1,6 @@
 # ADR 0020: Expense report per company (`GET /finance/reports/expenses`)
 
-**Status:** **Accepted** (2026-11-07). The user answered **(a)** to every question, Q-1 to Q-11 (`docs/delivery/decisions.md`, 2026-11-07). The text below is built on those answers; the alternatives were removed. History: proposed 2026-11-07 by the Software Architect; QA [Security] approved (Deltas 1 and 2); the DBA approved with adjustments (Deltas 3 and 4). Deltas 1 to 4 apply and rule over the decisions they name.
+**Status:** **Accepted** (2026-11-07). The user answered **(a)** to every question, Q-1 to Q-11 (`docs/delivery/decisions.md`, 2026-11-07). The text below is built on those answers; the alternatives were removed. History: proposed 2026-11-07 by the Software Architect; QA [Security] approved (Deltas 1 and 2); the DBA approved with adjustments (Deltas 3 and 4). Deltas 1 to 5 and Note 1 apply and rule over the decisions they name.
 **Spec:** `docs/product/features/partner-expense-report.md` on `build/po-partner-expense-report` @ e7b0955d (AC-1 to AC-25, backlog #76; drafted on 00655aeb).
 **Design:** `frontend/docs/design/screens/finance/expense-report.md` and `expense-report-print.md` on `build/design-partner-expense-report` @ 0d8310a5.
 **Related:** ADR 0003 (barter offset), ADR 0004 (assistant operations), ADR 0016 Decision 9 (`categories.is_payroll`, `finance.payroll_titles`, `PAYROLL_READ`), ADR 0017 (`payroll_summary:read`, payroll titles).
@@ -424,3 +424,28 @@ This delta rules over D3-1 where they differ.
 - **Rejected:** keeping `i.company_id` with a gate or a dark route. It ties a user-facing release to a production operation that waits on an authorization.
 - **Test:** the due figures are equal with the join filter and, after the backfill, with `i.company_id`, on one fixture.
 
+
+## Note 1 (2026-11-08): D3-1, the unique key on `titles (id, company_id)` already exists
+
+**Source:** R1 backend dev, `inbox/reports/rebite-76-r1.md` (`build/be-expense-report` @ 2dfe4040, migrations at a5b1a008).
+**Status:** accepted. It amends D3-1 step 1 and D4-3 L2 for this key only. The rest of D3-1 and Delta 4 is unchanged.
+
+**Fact (checked at 2dfe4040).**
+- `20261105130000_add_documents.up.sql:10` (ADR 0016) already adds `finance.titles` `titles_id_company_key UNIQUE (id, company_id)`.
+- Its down migration drops that constraint (`:47`).
+- D3-1 step 1 planned to build this key a second time: `CREATE UNIQUE INDEX CONCURRENTLY` plus `ADD CONSTRAINT … UNIQUE USING INDEX`. The two migration files that did this (20261107130100 and 20261107130200, WIP e68c2ecf only) failed every migrate with `2BP01 cannot drop index … constraint requires it`. They never reached a shared branch.
+
+**Ruling.**
+- **20261107130100 and 20261107130200 are removed, and their numbers are not reused.** Neither file ever ran anywhere else, so removing them is safe and no forward-fix migration is needed.
+- **R1's expand step is now two migrations:**
+  1. `20261107130000_add_installments_company_id`: `ADD COLUMN company_id UUID NULL`. Its down refuses to run once the column is `NOT NULL`.
+  2. `20261107130300_add_installments_title_company_fkey`, with `lock_timeout = '5s'` (L1):
+     - a gate raises an exception unless `titles_id_company_key` exists as a unique constraint with a valid index (`pg_index.indisvalid`), which stands in for L2's check for this key;
+     - then it adds `installments_title_company_fkey (title_id, company_id) → finance.titles (id, company_id) ON DELETE NO ACTION NOT VALID` (L3);
+     - its down drops only the foreign key.
+- **D4-3 L2** (drop an invalid leftover, then check `indisvalid`) applies only to the `CONCURRENTLY` index that is still planned, `installments_company_due_idx`, in the contract step. No `CONCURRENTLY` file is left in R1.
+- **Ownership of the key.** `titles_id_company_key` belongs to ADR 0016's migration. ADR 0020 depends on it and does not create it.
+- **Rollback order.** Reverting 20261105130000 now needs 20261107130300's down first, because the foreign key depends on the key. The down sequence is reverse order anyway, so this holds by construction. `document_tests::the_migration_goes_down_and_up_again` reverts 130300 first and reapplies it, and it stays that way. The production rule stands: forward-fix only.
+- **Deploy.** In any environment where 20261105130000 has run, the gate passes. If it has not run, the gate fails 130300 with a clear message instead of building a duplicate key.
+
+**DBA:** Alicerce reviews 20261107130000, 20261107130300 and the removal of 130100/130200 on 2dfe4040, as R1's migration gate already requires.
