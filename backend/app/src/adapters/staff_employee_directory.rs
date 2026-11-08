@@ -166,6 +166,38 @@ mod tests {
         .unwrap();
     }
 
+    async fn migrate(pool: &PgPool) {
+        party::migrate(pool).await.unwrap();
+        staff::migrate(pool).await.unwrap();
+    }
+
+    async fn company(pool: &PgPool, company_id: Uuid, cnpj: &str) {
+        sqlx::query(
+            "INSERT INTO party.companies (id, name, document, kind, version, created_at)
+             VALUES ($1, 'Fazenda', $2, 'farm', 1, now())",
+        )
+        .bind(company_id)
+        .bind(cnpj)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn named(pool: &PgPool, company_id: Uuid, partner_id: Uuid, name: &str, cpf: &str) {
+        sqlx::query(
+            "INSERT INTO party.partners (id, company_id, name, normalized_name, phone, document, types,
+                created_at)
+             VALUES ($1, $2, $3, lower($3), '+5514999999999', $4, '{employee}', now())",
+        )
+        .bind(partner_id)
+        .bind(company_id)
+        .bind(name)
+        .bind(cpf)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
     fn today() -> NaiveDate {
         Utc::now().date_naive()
     }
@@ -179,13 +211,17 @@ mod tests {
 
     #[sqlx::test]
     async fn answers_only_for_the_company_it_receives_and_reads_the_current_record(pool: PgPool) {
-        staff::migrate(&pool).await.unwrap();
+        migrate(&pool).await;
         let (mine, other) = (Uuid::now_v7(), Uuid::now_v7());
         let (luiz, gone, theirs) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let account = Uuid::now_v7();
         employee(&pool, mine, luiz, Some(account), None).await;
         employee(&pool, mine, gone, None, Some("2025-06-01")).await;
         employee(&pool, other, theirs, Some(Uuid::now_v7()), None).await;
+        company(&pool, mine, "11222333000181").await;
+        company(&pool, other, "11444777000161").await;
+        named(&pool, mine, luiz, "Luiz", "52998224725").await;
+        named(&pool, other, theirs, "Outro", "11144477735").await;
         let directory = StaffEmployeeDirectory::new(pool);
 
         let people = directory
@@ -194,6 +230,8 @@ mod tests {
             .unwrap();
         assert!(people[&luiz].current);
         assert_eq!(people[&luiz].user_id, Some(account));
+        assert_eq!(people[&luiz].name.as_deref(), Some("Luiz"));
+        assert_eq!(people[&gone].name, None);
         assert!(!people[&gone].current);
         assert!(!people.contains_key(&theirs));
         assert_eq!(people.len(), 2);
@@ -214,7 +252,7 @@ mod tests {
 
     #[sqlx::test]
     async fn a_list_above_the_cap_still_answers_only_what_was_asked(pool: PgPool) {
-        staff::migrate(&pool).await.unwrap();
+        migrate(&pool).await;
         let company = Uuid::now_v7();
         let first = Uuid::now_v7();
         employee(&pool, company, first, None, None).await;
