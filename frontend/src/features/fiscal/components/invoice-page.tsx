@@ -68,6 +68,13 @@ import { OPERATION_SEE_LABELS } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { CancelInvoiceDialog } from "./cancel-invoice-dialog";
 import { InvoiceDirectionBadge, InvoiceSituation, NoteMarkBadges } from "./fiscal-badges";
+import { createLabel, type CategoryPickerProps } from "./duplicatas-dialog";
+import {
+  DuplicatasSection,
+  canCreateFromDuplicatas,
+  duplicatasOf,
+  useCanCreateTitle,
+} from "./duplicatas-section";
 import { LinkSuggestionAlert } from "./link-suggestion-alert";
 import { useInvoiceDownloads } from "./invoice-actions";
 import { InvoiceFacts, InvoiceFiles, SefazAnswers } from "./invoice-details";
@@ -156,7 +163,7 @@ function useWhereToFix(buyerId: string | null): { label: string; href: string }[
   ];
 }
 
-function InvoiceDetail({ id }: { id: string }) {
+function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (props: CategoryPickerProps) => ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const isPhone = !useMediaQuery("(min-width: 768px)", true);
@@ -179,6 +186,8 @@ function InvoiceDetail({ id }: { id: string }) {
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const menuOpensDialog = useRef(false);
   const [removing, setRemoving] = useState(false);
+  const [duplicatasOpen, setDuplicatasOpen] = useState(false);
+  const mayCreateTitle = useCanCreateTitle();
   const [watched, setWatched] = useState<InvoiceIssueStatus | null>(null);
   const status = invoice ? issueStatusOf(invoice) : null;
   const saleId = invoice?.operation === "sale" ? invoice.operation_id : null;
@@ -328,7 +337,8 @@ function InvoiceDetail({ id }: { id: string }) {
   const canEdit = !issued && canUpdate;
   const canRemove = !issued && canDelete;
   const hasEnd = canCancel || canEdit || canRemove;
-  const hasMenu = menuDownloads.length > 0 || Boolean(target?.href) || canSeeHistory || hasEnd;
+  const duplicatasAction = !issued && mayCreateTitle && canCreateFromDuplicatas(duplicatasOf(invoice));
+  const hasMenu = duplicatasAction || menuDownloads.length > 0 || Boolean(target?.href) || canSeeHistory || hasEnd;
 
   const menu = hasMenu ? (
     <DropdownMenu>
@@ -365,6 +375,17 @@ function InvoiceDetail({ id }: { id: string }) {
         {canSeeHistory ? (
           <DropdownMenuItem asChild className="max-md:min-h-11">
             <Link href={`/auditoria/alteracoes?entidade=invoice&registro=${invoice.id}`}>{INVOICE_TEXTS.history}</Link>
+          </DropdownMenuItem>
+        ) : null}
+        {duplicatasAction ? (
+          <DropdownMenuItem
+            onSelect={() => {
+              menuOpensDialog.current = true;
+              setDuplicatasOpen(true);
+            }}
+            className="max-md:min-h-11"
+          >
+            {`${createLabel(noteImportFields(invoice).companyRole === "issuer" ? "receivable" : "payable")} a partir das duplicatas`}
           </DropdownMenuItem>
         ) : null}
         {hasEnd ? <DropdownMenuSeparator /> : null}
@@ -580,6 +601,13 @@ function InvoiceDetail({ id }: { id: string }) {
         <SectionHeading id="a-nota">A nota</SectionHeading>
         <InvoiceFacts invoice={invoice} />
       </section>
+      <DuplicatasSection
+        invoice={invoice}
+        open={duplicatasOpen}
+        onOpenChange={setDuplicatasOpen}
+        renderCategory={renderCategory}
+        onChanged={refresh}
+      />
       {issued ? <SefazAnswers invoice={invoice} /> : null}
       <InvoiceFiles invoice={invoice} />
       {howToFixKey ? (
@@ -646,7 +674,13 @@ function InvoiceDetail({ id }: { id: string }) {
   );
 }
 
-export function InvoicePage({ id }: { id: string }) {
+export function InvoicePage({
+  id,
+  renderCategory = () => null,
+}: {
+  id: string;
+  renderCategory?: (props: CategoryPickerProps) => ReactNode;
+}) {
   const canRead = useCan("invoice:read");
-  return canRead ? <InvoiceDetail id={id} /> : <ForbiddenState />;
+  return canRead ? <InvoiceDetail id={id} renderCategory={renderCategory} /> : <ForbiddenState />;
 }

@@ -1,0 +1,266 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { anInvoice } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
+import { resetNavigation } from "@/test/navigation";
+
+import { noteMarks } from "../lib/note-import-fields";
+import { renderPage } from "../test/helpers";
+import { InvoicePage } from "./invoice-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+type Invoice = ReturnType<typeof anInvoice>;
+
+const ID = "01960000-0000-7000-8000-0000000000e1";
+
+function received(extra: Record<string, unknown> = {}): Invoice {
+  return {
+    ...anInvoice({
+      id: ID,
+      direction: "received",
+      number: "4821",
+      series: null,
+      issuer_name: "Agro Insumos Ltda",
+      issuer_document: "98765432000110",
+      recipient_name: null,
+      recipient_document: null,
+      operation: null,
+      operation_id: null,
+      issue: null,
+      files: [{ kind: "received_xml", content_type: "application/xml", size: 12_000 }],
+    }),
+    ...extra,
+  };
+}
+
+function serve(note: Invoice) {
+  server.use(
+    http.get("/invoices/{id}", ({ response }) => response(200).json({ data: note })),
+    http.get("/invoices", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } })),
+  );
+}
+
+beforeEach(() => resetNavigation());
+
+describe("note marks (design import.md 10)", () => {
+  it("marks a typed note only as Sem XML, although its signature is absent", () => {
+    expect(noteMarks(received({ source: "pdf_typed", signature: "absent" }))).toEqual({
+      noXml: true,
+      unverifiedSignature: false,
+    });
+  });
+
+  it.each(["invalid", "absent", "valid_unchained"])("warns on an XML note whose signature is %s", (signature) => {
+    expect(noteMarks(received({ source: "xml", signature }))).toEqual({ noXml: false, unverifiedSignature: true });
+  });
+
+  it.each(["valid", "valid_legacy_chain", "not_checked"])("does not warn on %s", (signature) => {
+    expect(noteMarks(received({ source: "xml", signature })).unverifiedSignature).toBe(false);
+  });
+
+  it("marks nothing on an issued note or an older note", () => {
+    expect(noteMarks({ ...received({ source: "pdf_typed" }), direction: "issued" }).noXml).toBe(false);
+    expect(noteMarks(received())).toEqual({ noXml: false, unverifiedSignature: false });
+  });
+});
+
+describe("InvoicePage: imported received note", () => {
+  it("says where the data came from and the signature verdict", async () => {
+    serve(
+      received({
+        source: "xml",
+        signature: "invalid",
+        signature_problem: "digest_mismatch",
+        signature_kept_by_name: null,
+        signature_kept_at: "2026-11-02T10:00:00Z",
+        protocol: null,
+      }),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(await screen.findByText("Lidos do XML")).toBeInTheDocument();
+    expect(screen.getByText(/Não verificada: mantida por um membro em/)).toBeInTheDocument();
+    expect(screen.getByText("Sem protocolo no arquivo")).toBeInTheDocument();
+    expect(screen.getAllByText("Assinatura não verificada").length).toBeGreaterThan(0);
+  });
+
+  it("shows no signature line for a typed note, only Sem XML", async () => {
+    serve(received({ source: "pdf_typed", signature: "absent" }));
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(await screen.findByText("Digitados: sem XML")).toBeInTheDocument();
+    expect(screen.getAllByText("Sem XML").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Assinatura digital")).not.toBeInTheDocument();
+    expect(screen.queryByText("Assinatura não verificada")).not.toBeInTheDocument();
+  });
+
+  it("reads Sem operação when the note has no link", async () => {
+    serve(received({ source: "xml", signature: "valid" }));
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(await screen.findByText("Sem operação")).toBeInTheDocument();
+  });
+});
+
+describe("InvoicePage: link suggestion (11.2)", () => {
+  const suggestion = {
+    kind: "purchase",
+    id: "01960000-0000-7000-8000-0000000000f1",
+    label: "Compra de grão #12",
+    date: "2026-10-10",
+    total: 2196000,
+  };
+
+  it("links only when the member presses Vincular", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    const success = vi.spyOn(notify, "success").mockReturnValue("t");
+    serve(received({ source: "xml", signature: "valid", link_suggestion: suggestion }));
+    server.use(
+      http.patch("/invoices/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: received({ source: "xml", signature: "valid", operation: "purchase", operation_id: suggestion.id }) });
+      }),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(await screen.findByText("Sugestão de vínculo")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Vincular" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ operation: "purchase", operation_id: suggestion.id }]));
+    expect(success).toHaveBeenCalledWith("Nota vinculada.");
+    await waitFor(() => expect(screen.queryByText("Sugestão de vínculo")).not.toBeInTheDocument());
+  });
+
+  it("explains invoice_has_title and keeps the alert", async () => {
+    const user = userEvent.setup();
+    serve(received({ source: "xml", signature: "valid", link_suggestion: suggestion }));
+    server.use(
+      http.patch("/invoices/{id}", ({ response }) =>
+        response(422).json({ error: { code: "invoice_has_title", message: "x" } }),
+      ),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    await user.click(await screen.findByRole("button", { name: "Vincular" }));
+
+    expect(await screen.findByText(/Esta nota já gerou uma conta\. Remova a conta/)).toBeInTheDocument();
+    expect(screen.getByText("Sugestão de vínculo")).toBeInTheDocument();
+  });
+
+  it("offers Escolher outro as a link to the edit page", async () => {
+    serve(received({ source: "xml", signature: "valid", link_suggestion: suggestion }));
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(await screen.findByRole("link", { name: "Escolher outro" })).toHaveAttribute("href", `/fiscal/notas/${ID}/editar`);
+  });
+});
+
+describe("InvoicePage: duplicatas (11.3)", () => {
+  it("draws no section for none or an older note", async () => {
+    serve(received({ source: "xml", signature: "valid", duplicatas: { state: "none" } }));
+    renderPage(<InvoicePage id={ID} />);
+
+    await screen.findByText("Lidos do XML");
+    expect(screen.queryByRole("heading", { name: "Duplicatas" })).not.toBeInTheDocument();
+  });
+
+  it("says unreadable duplicatas without an action", async () => {
+    serve(received({ source: "xml", signature: "valid", duplicatas: { state: "unreadable" } }));
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(await screen.findByText("As duplicatas desta nota não puderam ser lidas.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Criar conta/ })).not.toBeInTheDocument();
+  });
+
+  it("links the title the note already generated", async () => {
+    serve(
+      received({
+        source: "xml",
+        signature: "valid",
+        duplicatas: {
+          state: "read",
+          count: 2,
+          total: 2100000,
+          title: { id: "t1", kind: "payable", description: "NF-e 4821", hidden: false },
+        },
+      }),
+    );
+    renderPage(<InvoicePage id={ID} />);
+
+    const link = await screen.findByRole("link", { name: "NF-e 4821" });
+    expect(link).toHaveAttribute("href", "/financeiro/contas-a-pagar/t1");
+    expect(screen.queryByRole("button", { name: /Criar conta/ })).not.toBeInTheDocument();
+  });
+
+  it("previews the installments and creates the title with the draft hash", async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    serve(
+      received({
+        source: "xml",
+        signature: "valid",
+        duplicatas: { state: "read", count: 2, total: 2100000, title: null },
+      }),
+    );
+    server.use(
+      http.get("*/fiscal-notes/:id/title-draft", () =>
+        Response.json({
+          data: {
+            invoice_id: ID,
+            kind: "payable",
+            partner: { id: "p1", name: "Agro Insumos Ltda" },
+            partner_missing: false,
+            installments: [
+              { number: 1, due_on: "2026-11-14", amount: 1050000 },
+              { number: 2, due_on: "2026-12-14", amount: 1050000 },
+            ],
+            total: 2100000,
+            note_total: 2196000,
+            description: "NF-e 4821 – Agro Insumos Ltda",
+            note_mark: "verified",
+            warnings: { total_differs: true, past_due: null },
+            existing_title: null,
+            draft_sha256: "abc",
+          },
+        }),
+      ),
+      http.post("*/titles/from-fiscal-note", async ({ request }) => {
+        bodies.push(await request.json());
+        return Response.json({ created: true, data: { id: "t9" } }, { status: 201 });
+      }),
+    );
+    renderPage(
+      <InvoicePage
+        id={ID}
+        renderCategory={({ id, onChange }) => (
+          <button id={id} type="button" onClick={() => onChange("cat-1")}>
+            Escolher categoria de teste
+          </button>
+        )}
+      />,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Criar conta a pagar a partir das duplicatas" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/A soma das parcelas/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("table", { name: "Parcelas das duplicatas" })).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    await user.click(within(dialog).getByRole("button", { name: "Escolher categoria de teste" }));
+    await user.click(within(dialog).getByRole("button", { name: "Criar conta a pagar" }));
+
+    await waitFor(() =>
+      expect(bodies).toEqual([{ invoice_id: ID, category_id: "cat-1", draft_sha256: "abc" }]),
+    );
+  });
+});

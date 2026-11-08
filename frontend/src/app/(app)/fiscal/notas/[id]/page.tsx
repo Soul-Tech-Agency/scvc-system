@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { FreshPage } from "@/components/shared/fresh-page";
-import { InvoicePage } from "@/features/fiscal/components/invoice-page";
+import { InvoiceRoute as InvoiceView } from "./invoice-route";
 
 export const metadata: Metadata = { title: "Nota" };
 
@@ -9,7 +9,7 @@ export default async function InvoiceRoute({ params }: PageProps<"/fiscal/notas/
   const { id } = await params;
   return (
     <FreshPage>
-      <InvoicePage id={id} />
+      <InvoiceView id={id} />
     </FreshPage>
   );
 }

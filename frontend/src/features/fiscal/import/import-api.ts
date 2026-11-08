@@ -39,7 +39,7 @@ type Requester = (
 
 const request = createApiClient(API_BASE_URL).request as unknown as Requester;
 
-async function send(
+export async function send(
   method: string,
   path: string,
   { body, signal }: { body?: unknown; signal?: AbortSignal } = {},
@@ -48,7 +48,7 @@ async function send(
   return response;
 }
 
-async function json<T>(response: Response): Promise<T> {
+export async function json<T>(response: Response): Promise<T> {
   try {
     return (await response.json()) as T;
   } catch {
