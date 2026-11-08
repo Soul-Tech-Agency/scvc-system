@@ -27,7 +27,7 @@ use crate::enterprise::entities::sector::{NewSector, Sector};
 use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
-use crate::enterprise::value_objects::people::RESPONSIBLES;
+use crate::enterprise::value_objects::people::{CARETAKERS, RESPONSIBLES};
 use crate::enterprise::value_objects::person_ref::{Me, PersonRef};
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::record_of::RecordOf;
@@ -104,11 +104,23 @@ impl Db {
     }
 
     async fn sector(&self, area: &Area, name: &str, frequency: i32, caretakers: &[Uuid]) -> Sector {
+        let people: Vec<PersonRef> = caretakers.iter().copied().map(PersonRef::Member).collect();
+        self.sector_of(area, name, frequency, &people).await
+    }
+
+    async fn sector_of(
+        &self,
+        area: &Area,
+        name: &str,
+        frequency: i32,
+        caretakers: &[PersonRef],
+    ) -> Sector {
         let sector = Sector::new(NewSector {
             company_id: self.company_id,
             area_id: area.id(),
             name,
-            caretaker_ids: caretakers,
+            rules: &CARETAKERS,
+            caretakers,
             what_to_look_at: Some("Telhado"),
             frequency_days: Some(frequency),
         })
@@ -294,7 +306,9 @@ async fn sectors_keep_their_caretakers_in_order_and_list_by_area_then_name(pool:
     let deposito = db.sector(&barracao, "Depósito", 7, &[]).await;
     let galinheiro = db.sector(&animais, "Galinheiro", 1, &[joao]).await;
     let mut changed = oficina.clone();
-    changed.set_caretakers(&[joao]).unwrap();
+    changed
+        .set_caretakers(&CARETAKERS, &[PersonRef::Member(joao)])
+        .unwrap();
     changed.set_what_to_look_at(None).unwrap();
     db.commit(Changes {
         sectors: vec![Stored::Changed(changed.clone())],
@@ -337,8 +351,8 @@ async fn sectors_keep_their_caretakers_in_order_and_list_by_area_then_name(pool:
             .await
             .unwrap()
             .unwrap()
-            .caretaker_ids(),
-        [joao]
+            .caretakers(),
+        [PersonRef::Member(joao)]
     );
     assert!(
         db.sectors
@@ -386,7 +400,8 @@ async fn an_area_with_active_sectors_is_not_removed_and_a_removed_area_takes_no_
                     company_id: db.company_id,
                     area_id: empty.id(),
                     name: "Pátio",
-                    caretaker_ids: &[],
+                    rules: &CARETAKERS,
+                    caretakers: &[],
                     what_to_look_at: None,
                     frequency_days: Some(1),
                 })
@@ -1347,9 +1362,13 @@ async fn two_sector_edits_from_the_same_version_do_not_both_win(pool: PgPool) {
     let (joao, pedro) = (Uuid::now_v7(), Uuid::now_v7());
     let sector = db.sector(&area, "Oficina", 7, &[]).await;
     let mut first = sector.clone();
-    first.set_caretakers(&[joao]).unwrap();
+    first
+        .set_caretakers(&CARETAKERS, &[PersonRef::Member(joao)])
+        .unwrap();
     let mut second = sector.clone();
-    second.set_caretakers(&[pedro]).unwrap();
+    second
+        .set_caretakers(&CARETAKERS, &[PersonRef::Member(pedro)])
+        .unwrap();
     db.commit(Changes {
         sectors: vec![Stored::Changed(first)],
         ..Changes::default()
@@ -1718,5 +1737,149 @@ async fn a_tasks_responsibles_are_found_by_task_id_through_an_index(pool: PgPool
     assert!(
         plan.contains("task_responsibles_task_user_key"),
         "no index on task_id:\n{plan}"
+    );
+}
+
+/// ADR 0021 Erratum 2 (E4): a sector's caretakers round-trip as member and employee references,
+/// in order, and the export writes an employee caretaker's line.
+#[sqlx::test(migrations = false)]
+async fn a_sectors_employee_caretakers_round_trip_in_order(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Barracão").await;
+    let (joao, pedro) = (Uuid::now_v7(), Uuid::now_v7());
+    let people = [PersonRef::Employee(pedro), PersonRef::Member(joao)];
+    let sector = db.sector_of(&area, "Oficina", 7, &people).await;
+    let mut changed = sector.clone();
+    changed
+        .set_caretakers(
+            &CARETAKERS,
+            &[PersonRef::Member(joao), PersonRef::Employee(pedro)],
+        )
+        .unwrap();
+
+    let stored = db
+        .sectors
+        .find(db.company_id, sector.id())
+        .await
+        .unwrap()
+        .unwrap();
+    db.commit(Changes {
+        sectors: vec![Stored::Changed(changed)],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let rows: Vec<(Option<Uuid>, Option<Uuid>, i16)> = sqlx::query_as(
+        "SELECT user_id, partner_id, position FROM tasks.sector_caretakers
+         WHERE sector_id = $1 ORDER BY position",
+    )
+    .bind(sector.id())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let (entries, _) = export_company_page(&pool, db.company_id, 1).await.unwrap();
+    let text = text_of(&entries, "tarefas/responsaveis.csv");
+    let employee = text
+        .lines()
+        .find(|line| line.contains(&pedro.to_string()))
+        .unwrap_or_else(|| panic!("no line for the employee caretaker in {text}"));
+
+    assert_eq!(stored.caretakers(), people);
+    assert_eq!(rows, [(Some(joao), None, 0), (None, Some(pedro), 1)]);
+    assert!(employee.contains("funcionário") && employee.contains(&sector.id().to_string()));
+}
+
+/// ADR 0021 Erratum 2 (E4), Delta 1 C1/C3: the caretakers migration keeps the member rows, holds
+/// exactly one person per row, and its down refuses while an employee caretaker exists.
+#[sqlx::test(migrations = false)]
+async fn the_caretakers_migration_goes_up_down_up_and_down_refuses_employee_rows(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let down = include_str!("../../../migrations/20261110100000_add_sector_caretakers.down.sql");
+    let up = include_str!("../../../migrations/20261110100000_add_sector_caretakers.up.sql");
+    let run = |sql: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+                .execute(&pool)
+                .await
+        }
+    };
+    let joao = Uuid::now_v7();
+    let member = db.sector(&area, "Com membro", 7, &[joao]).await;
+    let employee = db
+        .sector_of(
+            &area,
+            "Com funcionário",
+            7,
+            &[PersonRef::Employee(Uuid::now_v7())],
+        )
+        .await;
+    let insert = |user_id: Option<Uuid>, partner_id: Option<Uuid>| {
+        let pool = pool.clone();
+        let sector_id = employee.id();
+        async move {
+            sqlx::query(
+                "INSERT INTO tasks.sector_caretakers (sector_id, user_id, partner_id, position)
+                 VALUES ($1, $2, $3, 9)",
+            )
+            .bind(sector_id)
+            .bind(user_id)
+            .bind(partner_id)
+            .execute(&pool)
+            .await
+        }
+    };
+
+    assert!(insert(None, None).await.is_err(), "nobody");
+    assert!(
+        insert(Some(Uuid::now_v7()), Some(Uuid::now_v7()))
+            .await
+            .is_err(),
+        "both"
+    );
+    assert!(
+        run(down).await.is_err(),
+        "down must refuse once an employee row exists"
+    );
+    sqlx::query("DELETE FROM tasks.sector_caretakers WHERE partner_id IS NOT NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    run(down).await.unwrap();
+    run(up).await.unwrap();
+    let kept: Vec<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT user_id, partner_id FROM tasks.sector_caretakers WHERE sector_id = $1",
+    )
+    .bind(member.id())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, [(Some(joao), None)]);
+}
+
+/// DBA F1, for E4: with the primary key gone, a lookup of a sector's caretakers by `sector_id`
+/// alone still has an index.
+#[sqlx::test(migrations = false)]
+async fn a_sectors_caretakers_are_found_by_sector_id_through_an_index(pool: PgPool) {
+    migrate(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    for setting in ["SET enable_seqscan = off", "SET jit = off"] {
+        sqlx::query(setting).execute(&mut *conn).await.unwrap();
+    }
+
+    let plan: Vec<String> = sqlx::query_scalar(
+        "EXPLAIN SELECT user_id, partner_id FROM tasks.sector_caretakers
+         WHERE sector_id = '00000000-0000-0000-0000-000000000001'::uuid ORDER BY position",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+
+    let plan = plan.join("\n");
+    assert!(
+        plan.contains("sector_caretakers_sector_user_key"),
+        "no index on sector_id:\n{plan}"
     );
 }

@@ -18,7 +18,7 @@ use crate::enterprise::entities::sector::{NewSector, Sector};
 use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
-use crate::enterprise::value_objects::people::RESPONSIBLES;
+use crate::enterprise::value_objects::people::{CARETAKERS, RESPONSIBLES};
 use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::record_of::RecordOf;
@@ -144,11 +144,23 @@ impl World {
         frequency_days: i32,
         caretakers: &[Uuid],
     ) -> Sector {
+        let people: Vec<PersonRef> = caretakers.iter().copied().map(PersonRef::Member).collect();
+        self.sector_of(area, name, frequency_days, &people)
+    }
+
+    pub fn sector_of(
+        &self,
+        area: &Area,
+        name: &str,
+        frequency_days: i32,
+        caretakers: &[PersonRef],
+    ) -> Sector {
         let sector = Sector::new(NewSector {
             company_id: self.company_id,
             area_id: area.id(),
             name,
-            caretaker_ids: caretakers,
+            rules: &CARETAKERS,
+            caretakers,
             what_to_look_at: None,
             frequency_days: Some(frequency_days),
         })

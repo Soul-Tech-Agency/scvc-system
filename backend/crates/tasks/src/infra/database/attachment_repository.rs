@@ -236,7 +236,8 @@ mod tests {
             company_id,
             area_id: area.id(),
             name: "Oficina",
-            caretaker_ids: &[],
+            rules: &crate::enterprise::value_objects::people::CARETAKERS,
+            caretakers: &[],
             what_to_look_at: None,
             frequency_days: Some(7),
         })

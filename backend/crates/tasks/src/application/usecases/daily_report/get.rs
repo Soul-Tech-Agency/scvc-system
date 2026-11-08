@@ -394,7 +394,7 @@ mod tests {
                 company_id: world.company_id,
                 area_id: area.id(),
                 name: name.to_string(),
-                caretaker_ids: Vec::new(),
+                caretakers: Vec::new(),
                 what_to_look_at: None,
                 frequency_days,
                 version: 0,

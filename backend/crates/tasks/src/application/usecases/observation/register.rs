@@ -398,7 +398,7 @@ mod tests {
                     .await
             ),
             (
-                "action.responsible_ids",
+                "action.responsibles",
                 "Escolha pelo menos um responsável.".to_string()
             )
         );
@@ -579,7 +579,7 @@ mod tests {
         assert_eq!(
             invalid_field(result),
             (
-                "action.responsible_ids",
+                "action.responsibles",
                 "Escolha pelo menos um responsável.".to_string()
             )
         );
@@ -617,7 +617,7 @@ mod tests {
         assert_eq!(
             invalid_field(by_default),
             (
-                "action.responsible_ids",
+                "action.responsibles",
                 "Escolha pelo menos um responsável.".to_string()
             )
         );

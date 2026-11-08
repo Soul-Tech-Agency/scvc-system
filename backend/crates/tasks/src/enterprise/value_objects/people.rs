@@ -39,11 +39,16 @@ pub const ACTION_RESPONSIBLE_IDS: PeopleRules = PeopleRules {
 };
 
 pub const CARETAKERS: PeopleRules = PeopleRules {
-    field: "caretaker_ids",
+    field: "caretakers",
     min: 0,
     max: 3,
     too_few: "Escolha os responsáveis pelo setor.",
     too_many: "Escolha no máximo 3 responsáveis pelo setor.",
+};
+
+pub const CARETAKER_IDS: PeopleRules = PeopleRules {
+    field: "caretaker_ids",
+    ..CARETAKERS
 };
 
 impl PeopleRules {
@@ -178,7 +183,7 @@ mod tests {
         assert_eq!(
             message_of(CARETAKERS.check(&four)),
             (
-                "caretaker_ids",
+                "caretakers",
                 "Escolha no máximo 3 responsáveis pelo setor.".to_string()
             )
         );
@@ -197,6 +202,10 @@ mod tests {
         assert_eq!(
             message_of(RESPONSIBLE_IDS.check::<Uuid>(&[])).0,
             "responsible_ids"
+        );
+        assert_eq!(
+            message_of(CARETAKER_IDS.check(&(0..4).map(|_| Uuid::now_v7()).collect::<Vec<_>>())).0,
+            "caretaker_ids"
         );
     }
 }

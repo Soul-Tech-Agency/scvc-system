@@ -7,14 +7,19 @@ use uuid::Uuid;
 use super::{PERSONAL_FIELDS, labels_of, name_in_use, sector_state};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
-use crate::application::usecases::{require_active_area, require_members};
+use crate::application::usecases::{require_active_area, responsibles};
 use crate::enterprise::entities::sector::{NewSector, Sector};
-use crate::enterprise::value_objects::people::CARETAKERS;
+use crate::enterprise::value_objects::brasilia::today;
+use crate::enterprise::value_objects::people::{CARETAKER_IDS, CARETAKERS};
+use crate::enterprise::value_objects::person_ref::PersonRef;
 
 pub struct RegisterSectorRequest {
     pub area_id: Uuid,
     pub name: String,
-    pub caretaker_ids: Vec<Uuid>,
+    /// `{kind, id}` references (ADR 0021 Erratum 2); absent = none.
+    pub caretakers: Option<Vec<PersonRef>>,
+    /// Legacy: member ids. Sending both fields is refused.
+    pub caretaker_ids: Option<Vec<Uuid>>,
     pub what_to_look_at: Option<String>,
     pub frequency_days: Option<i32>,
 }
@@ -44,20 +49,36 @@ impl RegisterSectorUseCase {
     ) -> Result<RegisterSectorResponse, UseCaseError> {
         actor.require("sector:create")?;
 
+        let company_id = actor.company_id();
+        let today = today();
+        let (rules, people) = match responsibles::choice(
+            request.caretakers,
+            request.caretaker_ids,
+            &CARETAKERS,
+            &CARETAKER_IDS,
+        )? {
+            Some(choice) => (
+                choice.rules,
+                responsibles::chosen(&self.lookups, company_id, &choice, today).await?,
+            ),
+            None => (&CARETAKERS, Vec::new()),
+        };
         let sector = Sector::new(NewSector {
-            company_id: actor.company_id(),
+            company_id,
             area_id: request.area_id,
             name: &request.name,
-            caretaker_ids: &request.caretaker_ids,
+            rules,
+            caretakers: &people,
             what_to_look_at: request.what_to_look_at.as_deref(),
             frequency_days: request.frequency_days,
         })?;
-        require_active_area(&*self.lookups.areas, actor.company_id(), sector.area_id()).await?;
-        require_members(
-            &*self.lookups.members,
-            actor.company_id(),
-            sector.caretaker_ids(),
-            CARETAKERS.field,
+        require_active_area(&*self.lookups.areas, company_id, sector.area_id()).await?;
+        responsibles::require_current(
+            &self.lookups,
+            company_id,
+            sector.caretakers(),
+            rules.field,
+            today,
         )
         .await?;
         if self
@@ -113,7 +134,8 @@ mod tests {
         RegisterSectorRequest {
             area_id,
             name: name.to_string(),
-            caretaker_ids: caretakers,
+            caretakers: None,
+            caretaker_ids: Some(caretakers),
             what_to_look_at: Some("Telhado e goteiras".to_string()),
             frequency_days: frequency,
         }
@@ -142,7 +164,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(response.data.caretaker_ids(), [world.joao]);
+        assert_eq!(response.data.caretakers(), [PersonRef::Member(world.joao)]);
         assert_eq!(response.labels.area(area.id()).unwrap().name(), "Barracão");
         assert_eq!(
             response.labels.person(world.joao).name.as_deref(),
@@ -227,7 +249,7 @@ mod tests {
             ),
             (
                 "caretaker_ids",
-                "Escolha um membro da companhia.".to_string()
+                "Escolha um membro ou um funcionário atual da companhia.".to_string()
             )
         );
         assert_eq!(
@@ -372,7 +394,10 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(response.data.caretaker_ids(), [world.pedro, world.joao]);
+        assert_eq!(
+            response.data.caretakers(),
+            PersonRef::members(&[world.pedro, world.joao])
+        );
         let action = &world.store.actions()[0];
         let after = action.after.as_ref().unwrap();
         assert_eq!(after["name"], "Oficina");

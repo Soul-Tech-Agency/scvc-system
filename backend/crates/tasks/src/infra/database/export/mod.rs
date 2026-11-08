@@ -209,8 +209,7 @@ async fn responsibles(
     let rows: Vec<(String, Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
         "SELECT record, record_id, user_id, partner_id FROM (
            SELECT 'sector' AS record, 0 AS kind, c.sector_id AS record_id, c.user_id,
-                  NULL::uuid AS partner_id,
-                  s.created_at, c.position
+                  c.partner_id, s.created_at, c.position
            FROM tasks.sector_caretakers c
            JOIN tasks.sectors s ON s.id = c.sector_id
            WHERE s.company_id = $1

@@ -27,7 +27,7 @@
 |---|---|
 | `areas.csv` | id, name, created at, removed at |
 | `setores.csv` | id, area id, area, name, what to look at, every how many days, created at, removed at |
-| `responsaveis.csv` | record (Setor, Tarefa, Rotina, or Execução da rotina), record id, user id: the caretakers and responsibles |
+| `responsaveis.csv` | record (Setor, Tarefa, Rotina, or Execução da rotina), record id, user id, kind (membro or funcionário), employee (partner) id: the caretakers and responsibles |
 | `tarefas.csv` | id, number, title, description, notes, area id, area, sector id, sector, requester id, priority, deadline, status, concluded on, cancel reason, situation and days late (on the export's day), origin (Manual or Observação), origin observation id, created at |
 | `observacoes.csv` | id, date, record of (Vistoria, Tarefa, or Rotina), record id, sector id, area, sector, point, situation, text, author id, created at |
 | `fotos_e_videos.csv` | id, observation id, kind (Foto or Vídeo), format, size in bytes, sent by, sent at, removed by, removed at, the file's path in the .zip (empty when removed) |

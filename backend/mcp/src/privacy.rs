@@ -419,6 +419,34 @@ mod tests {
     }
 
     #[test]
+    fn a_sector_shows_an_employee_caretaker_as_a_placeholder() {
+        let member = json!({ "kind": "member", "id": "0192f0aa-0000-7000-8000-00000000bbbb",
+            "user_id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Ana", "member": true,
+            "access": true, "status": "active" });
+        let sector = |caretakers: Value| {
+            json!({ "id": "0192f0aa-0000-7000-8000-00000000cccc", "name": "Oficina",
+                "area": { "id": "0192f0aa-0000-7000-8000-00000000dddd", "name": "Barracão" },
+                "caretakers": caretakers })
+        };
+        let mut got = json!({ "data": sector(json!([employee_responsible(), member.clone()])) });
+        let mut listed = json!({ "data": [sector(json!([employee_responsible()]))] });
+
+        apply("tasks_sector_get", &mut got, &with_the_employee()).unwrap();
+        apply("tasks_sector_list", &mut listed, &with_the_employee()).unwrap();
+
+        assert_eq!(
+            got["data"]["caretakers"],
+            json!([{ "kind": "employee", "hidden": true }, member])
+        );
+        assert_eq!(
+            listed["data"][0]["caretakers"],
+            json!([{ "kind": "employee", "hidden": true }])
+        );
+        assert!(!got.to_string().contains("Luiz"));
+        assert!(!got.to_string().contains(partner_id()));
+    }
+
+    #[test]
     fn only_an_employee_is_left_as_one_placeholder_not_an_empty_list() {
         let mut body = json!({ "data": [ { "responsibles": [employee_responsible()] } ] });
         apply("tasks_task_list", &mut body, &with_the_employee()).unwrap();
