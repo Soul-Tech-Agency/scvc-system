@@ -1,6 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { setViewportWidth } from "@/test/match-media";
+
 import { SACK } from "../test/factories";
 import {
   HarvestPositionPartnerContracts,
@@ -31,6 +33,18 @@ const products: HarvestPositionPartnerProduct[] = [
 ];
 
 describe("HarvestPositionPartnerContracts", () => {
+  it("draws one block per contract with labelled pairs and the total last on a phone", () => {
+    setViewportWidth(360);
+    render(<HarvestPositionPartnerContracts products={products} harvestName="Soja 2025/26" canOpen />);
+    expect(screen.queryByRole("table")).toBeNull();
+    const blocks = screen.getAllByRole("listitem");
+    expect(blocks).toHaveLength(4);
+    expect(within(blocks[0]!).getByText("Contratado")).toBeInTheDocument();
+    expect(within(blocks[0]!).getByText("004/2026")).toBeInTheDocument();
+    expect(within(blocks[3]!).getByText("Total de Soja")).toBeInTheDocument();
+    setViewportWidth(1024);
+  });
+
   it("draws nothing for null", () => {
     const { container } = render(<HarvestPositionPartnerContracts products={null} harvestName="Soja 2025/26" canOpen />);
     expect(container).toBeEmptyDOMElement();
