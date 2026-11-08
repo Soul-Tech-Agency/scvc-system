@@ -26212,7 +26212,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            503: components["responses"]["TimeoutOrBusy"];
         };
     };
     fiscal_invoice_import_file_discard: {
