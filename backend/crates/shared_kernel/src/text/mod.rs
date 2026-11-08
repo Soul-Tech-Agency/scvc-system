@@ -1,6 +1,7 @@
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
+pub mod business_name;
 pub fn normalize_for_search(input: &str) -> String {
     let cleaned: String = input
         .nfd()

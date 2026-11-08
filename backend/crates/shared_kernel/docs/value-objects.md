@@ -49,7 +49,7 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 ## Text and retention
 
 - `text::normalize_for_search(input)`: NFD, lowercase, combining marks removed, only letters, digits and whitespace kept, spaces collapsed and trimmed. It is `party`'s `NormalizedName` rule, which delegates to it, and the rule for every search column the app computes (ADR 0016, `original_name_search`). The result never holds `%` or `_`, so a `LIKE '%' || $q || '%'` needs no escaping.
-- `retention` (ADR 0018 Amendment 2, L8; shared with ADR 0016): `FISCAL_DOCUMENT_YEARS = 5` and `COUNTING`, a `Counting` of `FromDocumentDate` (the current setting: kept until `document_date + 5 years`, a 29 February ending on 28 February) or `FromNextJanuaryFirst` (CTN art. 173 I: kept until 31 December of the document's year + 5). For the accountant to confirm; switching is changing `COUNTING`.
+- `retention` (ADR 0018 Amendment 2, L8; shared with ADR 0016): `FISCAL_DOCUMENT_YEARS = 5` and `COUNTING`, a `Counting` of `FromNextJanuaryFirst` (the current setting, user decision U-1 (b), CTN art. 173 I: kept until 31 December of the document's year + 5) or `FromDocumentDate` (kept until `document_date + 5 years`, a 29 February ending on 28 February). Switching is changing `COUNTING`.
   - `retained_until(document_date)` is the date shown ("Guardada até {data}").
   - `purgeable_through(today_brasilia)` is the latest document date that may be purged today; a document is purgeable exactly when `retained_until(date) < today`, which a test checks for both countings over 20 years. SQL never computes the period: a job passes this date as a parameter (`WHERE document_date <= $1`).
   - `retained_until_by` and `purgeable_through_by` take the counting explicitly.

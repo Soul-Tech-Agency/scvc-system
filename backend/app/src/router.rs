@@ -371,7 +371,14 @@ fn api_routes(
 
     Ok(match &gateways.fiscal {
         Some(fiscal_gateways) => routes.merge(company_kind::serving(
-            fiscal::router(pool.clone(), fiscal_ports(&pool), fiscal_gateways.clone()),
+            fiscal::router(
+                pool.clone(),
+                fiscal_ports(&pool),
+                fiscal_gateways.clone(),
+                gateways.file_storage.clone(),
+                // TODO(S5): read FISCAL_RETENTION_PURGE_ENABLED from the config.
+                fiscal::RETENTION_PURGE_DEFAULT,
+            ),
             fiscal::COMPANY_KINDS,
         )),
         None => routes,
@@ -424,6 +431,7 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     mod e2e_nfe_approval;
+    mod qa_s2_small_upload;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
@@ -986,6 +994,7 @@ mod tests {
         assert!(catalog.contains(&"ticket:create"));
         assert!(catalog.contains(&"sale:update"));
         assert!(catalog.contains(&"invoice:create"));
+        assert!(catalog.contains(&"invoice_import:create"));
         assert!(catalog.contains(&"partner_payment_account:read"));
         assert!(catalog.contains(&"withholding_tax:create"));
         assert!(catalog.contains(&"purchase_approval:create"));
@@ -5922,10 +5931,13 @@ mod tests {
 
     fn with_fiscal() -> Gateways {
         Gateways {
-            fiscal: Some(fiscal::FiscalGateways::with_engines(
-                Arc::new(fiscal::FakeNfeGateway::authorizing()),
-                [7; 32],
-            )),
+            fiscal: Some(
+                fiscal::FiscalGateways::with_engines(
+                    Arc::new(fiscal::FakeNfeGateway::authorizing()),
+                    [7; 32],
+                )
+                .unwrap(),
+            ),
             ..gateways()
         }
     }

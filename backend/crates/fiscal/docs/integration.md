@@ -16,7 +16,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Query | Returns | Used by |
 |---|---|---|
-| `export_company_page(company_id, page)` | one page of the company's files for its data export, in `fiscal/`, and whether more pages follow (see Data export): `perfil_fiscal.csv` (of the certificate only its owner and expiry, never the file or the password), `perfis_fiscais_de_clientes.csv`, `perfis_fiscais_dos_parceiros.csv`, `regras_fiscais.csv`, `dados_fiscais_dos_produtos.csv`, `notas.csv`, `respostas_da_sefaz.csv`, in the format of `crates/data_export/docs/contents-and-format.md`; and every note's files as stored: `notas/emitidas/<access_key>.xml` (the authorized XML), `<access_key>.pdf` (the DANFE, rendered when it was never stored), and `<access_key>-cancelamento.xml`, and `notas/recebidas/<access_key or id>.xml` and `.pdf`; it reads a removed company | `data_export`, through its `CompanyDataSource` port |
+| `export_company_page(company_id, page)` | one page of the company's files for its data export, in `fiscal/`, and whether more pages follow (see Data export): `perfil_fiscal.csv` (of the certificate only its owner and expiry, never the file or the password), `perfis_fiscais_de_clientes.csv`, `perfis_fiscais_dos_parceiros.csv`, `regras_fiscais.csv`, `dados_fiscais_dos_produtos.csv`, `notas.csv`, `respostas_da_sefaz.csv`, in the format of `crates/data_export/docs/contents-and-format.md`; and every note's files as stored: `notas/emitidas/<access_key>.xml` (the authorized XML), `<access_key>.pdf` (the DANFE, rendered when it was never stored), and `<access_key>-cancelamento.xml`, and `notas/recebidas/<access_key or id>.xml` and `.pdf` (a file in the bucket goes as a checked stored entry with its `storage_key`, size and SHA-256; `data_export` hashes it while streaming and fails the build, with an alert by export and file id, when it differs (ADR 0018 Amendment 1, M6); one in `content` goes inline); it reads a removed company | `data_export`, through its `CompanyDataSource` port |
 
 ## Data export
 
@@ -38,7 +38,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 
 | Event | Source module | What it does |
 |---|---|---|
-| `CompanyPurged` | `party` | purges all of the company's fiscal data, notes included: they went to the owner in the company's data export first (see `crates/data_export/CLAUDE.md`) |
+| `CompanyPurged` | `party` | deletes the company's bucket folder `fiscal/<company_id>/` (`delete_prefix`), then purges all of the company's fiscal data, notes included: they went to the owner in the company's data export first (see `crates/data_export/CLAUDE.md`); a bucket failure stops before any row and the event is tried again |
 
 ## Tables
 

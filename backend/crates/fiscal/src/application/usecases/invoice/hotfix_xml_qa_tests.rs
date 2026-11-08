@@ -14,6 +14,8 @@ use uuid::Uuid;
 
 use super::attach::{AttachInvoiceRequest, AttachInvoiceUseCase, MAX_XML_BYTES};
 use super::received_xml::read;
+use crate::application::gateways::fakes::note_reader::FakeNoteReader;
+use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
 use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
 use crate::application::usecases::fixtures::{access_key, member};
@@ -444,6 +446,9 @@ async fn attach_parses_off_the_runtime_and_refuses_a_hostile_xml_with_the_usual_
     let usecase = AttachInvoiceUseCase::new(
         Arc::new(FakeInvoiceRepository::default()),
         Arc::new(FakeFinanceDirectory::default()),
+        Arc::new(FakeNoteReader::default()),
+        Arc::new(FakeCompanyDirectory::default()),
+        Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
     );
     let actor = member(company_id, &["invoice:create"]);
 

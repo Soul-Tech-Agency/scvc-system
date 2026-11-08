@@ -1,0 +1,497 @@
+use chrono::{DateTime, Utc};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, FiscalNoteChanged};
+use shared_kernel::nfe::Duplicata;
+use shared_kernel::value_objects::Document;
+use shared_kernel::{Caller, RepositoryError, UseCaseError};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::application::repositories::traits::import_repository::{
+    FilePlace, NoteDetails, NoteFile, NoteOutcome, NoteWrite, TitleGuard, XmlChange,
+};
+use crate::enterprise::entities::invoice::ReceivedData;
+use crate::enterprise::value_objects::access_key::AccessKey;
+use crate::enterprise::value_objects::invoice::{FileKind, InvoiceOperation};
+
+pub const ACCESS_KEY_CONFLICT: &str = "invoices_access_key_key";
+
+pub fn is_key_conflict(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|error| error.constraint())
+        .is_some_and(|constraint| constraint == ACCESS_KEY_CONFLICT)
+}
+
+pub fn caller_of(action: &ActionPerformed) -> Caller {
+    Caller::new(action.request_id, action.actor)
+}
+
+#[derive(sqlx::FromRow)]
+struct ChangedRow {
+    version: i64,
+    access_key: Option<String>,
+    direction: String,
+    deleted_at: Option<DateTime<Utc>>,
+    status: Option<String>,
+    operation: Option<String>,
+    operation_id: Option<Uuid>,
+}
+
+pub async fn note_changed(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    purged: bool,
+) -> Result<EventEnvelope, RepositoryError> {
+    let row = sqlx::query_as::<_, ChangedRow>(
+        "UPDATE fiscal.invoices i SET version = version + 1
+         WHERE i.id = $1 AND i.company_id = $2
+         RETURNING i.version, i.access_key, i.direction, i.deleted_at,
+                   (SELECT s.status FROM fiscal.issued_invoices s WHERE s.invoice_id = i.id),
+                   (SELECT o.operation FROM fiscal.invoice_operations o WHERE o.invoice_id = i.id),
+                   (SELECT o.operation_id FROM fiscal.invoice_operations o
+                    WHERE o.invoice_id = i.id)",
+    )
+    .bind(invoice_id)
+    .bind(company_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(|| RepositoryError::Conflict("fiscal.invoices".to_string()))?;
+    let status = if purged {
+        "purged"
+    } else if row.direction == "issued" {
+        if row.status.as_deref() == Some("authorized") {
+            "active"
+        } else {
+            "inactive"
+        }
+    } else if row.deleted_at.is_none() {
+        "active"
+    } else {
+        "inactive"
+    };
+    Ok(EventEnvelope::new(
+        caller,
+        &FiscalNoteChanged {
+            company_id,
+            invoice_id,
+            access_key: row.access_key,
+            direction: row.direction,
+            status: status.to_string(),
+            operation: row.operation,
+            operation_id: row.operation_id,
+            version: row.version,
+        },
+    ))
+}
+
+pub async fn insert_files(
+    conn: &mut PgConnection,
+    invoice_id: Uuid,
+    files: &[NoteFile],
+) -> Result<u64, RepositoryError> {
+    let mut written = 0;
+    for file in files {
+        let (key, content) = match &file.place {
+            FilePlace::Bucket(key) => (Some(key.as_str()), None),
+            FilePlace::Inline(bytes) => (None, Some(bytes.as_slice())),
+        };
+        written += sqlx::query(
+            "INSERT INTO fiscal.invoice_files
+               (invoice_id, kind, content_type, size, sha256, content, storage_key, original_name)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (invoice_id, kind) DO NOTHING",
+        )
+        .bind(invoice_id)
+        .bind(file.kind.as_str())
+        .bind(file.kind.content_type())
+        .bind(file.size)
+        .bind(&file.sha256)
+        .bind(content)
+        .bind(key)
+        .bind(file.original_name.as_deref())
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+    }
+    Ok(written)
+}
+
+pub async fn upsert_details(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    details: &NoteDetails,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO fiscal.received_invoice_details
+           (invoice_id, company_id, company_role, source, signature, signature_problem,
+            signature_kept_by, signature_kept_at, protocol_status, protocol_number, import_id,
+            duplicatas, signed_digest)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         ON CONFLICT (invoice_id) DO UPDATE SET
+           company_role = EXCLUDED.company_role, source = EXCLUDED.source,
+           signature = EXCLUDED.signature, signature_problem = EXCLUDED.signature_problem,
+           signature_kept_by = EXCLUDED.signature_kept_by,
+           signature_kept_at = EXCLUDED.signature_kept_at,
+           protocol_status = EXCLUDED.protocol_status, protocol_number = EXCLUDED.protocol_number,
+           import_id = COALESCE(EXCLUDED.import_id, fiscal.received_invoice_details.import_id),
+           duplicatas = EXCLUDED.duplicatas, signed_digest = EXCLUDED.signed_digest",
+    )
+    .bind(invoice_id)
+    .bind(company_id)
+    .bind(details.company_role)
+    .bind(details.source)
+    .bind(details.signature)
+    .bind(details.signature_problem)
+    .bind(details.signature_kept_by)
+    .bind(details.signature_kept_at)
+    .bind(details.protocol_status)
+    .bind(details.protocol_number.as_deref())
+    .bind(details.import_id)
+    .bind(details.duplicatas)
+    .bind(details.signed_digest.as_deref())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+pub async fn replace_duplicatas(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    duplicatas: &[Duplicata],
+) -> Result<(), RepositoryError> {
+    sqlx::query("DELETE FROM fiscal.invoice_duplicatas WHERE invoice_id = $1 AND company_id = $2")
+        .bind(invoice_id)
+        .bind(company_id)
+        .execute(&mut *conn)
+        .await?;
+    if duplicatas.is_empty() {
+        return Ok(());
+    }
+    let positions: Vec<i16> = duplicatas
+        .iter()
+        .map(|duplicata| i16::try_from(duplicata.position).unwrap_or(i16::MAX))
+        .collect();
+    let numbers: Vec<Option<&str>> = duplicatas
+        .iter()
+        .map(|duplicata| duplicata.number.as_deref())
+        .collect();
+    let due: Vec<_> = duplicatas
+        .iter()
+        .map(|duplicata| duplicata.due_on)
+        .collect();
+    let amounts: Vec<i64> = duplicatas
+        .iter()
+        .map(|duplicata| duplicata.amount)
+        .collect();
+    sqlx::query(
+        "INSERT INTO fiscal.invoice_duplicatas (invoice_id, company_id, position, number, due_on, amount)
+         SELECT $1, $2, * FROM UNNEST($3::smallint[], $4::text[], $5::date[], $6::bigint[])",
+    )
+    .bind(invoice_id)
+    .bind(company_id)
+    .bind(&positions)
+    .bind(&numbers)
+    .bind(&due)
+    .bind(&amounts)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+pub async fn link(
+    conn: &mut PgConnection,
+    invoice_id: Uuid,
+    operation: Option<InvoiceOperation>,
+) -> Result<(), RepositoryError> {
+    match operation {
+        Some(operation) => {
+            sqlx::query(
+                "INSERT INTO fiscal.invoice_operations (invoice_id, operation, operation_id)
+                 VALUES ($1, $2, $3)
+                 ON CONFLICT (invoice_id) DO UPDATE SET
+                   operation = EXCLUDED.operation, operation_id = EXCLUDED.operation_id",
+            )
+            .bind(invoice_id)
+            .bind(operation.kind().as_str())
+            .bind(operation.id())
+            .execute(&mut *conn)
+            .await?;
+        }
+        None => {
+            sqlx::query("DELETE FROM fiscal.invoice_operations WHERE invoice_id = $1")
+                .bind(invoice_id)
+                .execute(&mut *conn)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+pub async fn lock_title_link(
+    conn: &mut PgConnection,
+    invoice_id: Uuid,
+) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('nfe-title:' || $1::text, 0))")
+        .bind(invoice_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+async fn retype(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    data: &ReceivedData,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "UPDATE fiscal.invoices SET
+           kind = $3, access_key = $4, number = $5, series = $6, issuer_document = $7,
+           issuer_name = $8, recipient_document = $9, issued_on = $10, total = $11
+         WHERE id = $1 AND company_id = $2",
+    )
+    .bind(invoice_id)
+    .bind(company_id)
+    .bind(data.kind.as_str())
+    .bind(data.access_key.as_ref().map(AccessKey::as_str))
+    .bind(&data.number)
+    .bind(data.series.as_deref())
+    .bind(data.issuer_document.as_str())
+    .bind(&data.issuer_name)
+    .bind(data.recipient_document.as_ref().map(Document::as_str))
+    .bind(data.issued_on)
+    .bind(data.total)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+async fn change_xml(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    xml: &XmlChange,
+) -> Result<Option<NoteOutcome>, RepositoryError> {
+    let current: Option<String> = sqlx::query_scalar(
+        "SELECT sha256 FROM fiscal.invoice_files WHERE invoice_id = $1 AND kind = 'received_xml'",
+    )
+    .bind(invoice_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if current != xml.expected_xml_sha256 {
+        return Ok(Some(NoteOutcome::Stale));
+    }
+    if current.is_some() {
+        if !xml.supersede {
+            return Ok(Some(NoteOutcome::Stale));
+        }
+        let moved = sqlx::query(
+            "UPDATE fiscal.invoice_files SET kind = 'received_xml_superseded'
+             WHERE invoice_id = $1 AND kind = 'received_xml'
+               AND NOT EXISTS (SELECT 1 FROM fiscal.invoice_files
+                               WHERE invoice_id = $1 AND kind = 'received_xml_superseded')",
+        )
+        .bind(invoice_id)
+        .execute(&mut *conn)
+        .await?;
+        if moved.rows_affected() != 1 {
+            return Ok(Some(NoteOutcome::Stale));
+        }
+    }
+    retype(conn, company_id, invoice_id, &xml.data).await?;
+    if insert_files(conn, invoice_id, std::slice::from_ref(&xml.file)).await? != 1 {
+        return Ok(Some(NoteOutcome::Stale));
+    }
+    upsert_details(conn, company_id, invoice_id, &xml.details).await?;
+    if !xml.keep_duplicatas {
+        replace_duplicatas(conn, company_id, invoice_id, &xml.duplicatas).await?;
+    }
+    Ok(None)
+}
+
+pub struct Applied {
+    pub outcome: NoteOutcome,
+    pub event: Option<EventEnvelope>,
+}
+
+pub async fn apply(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    company_id: Uuid,
+    write: &NoteWrite,
+    guard: Option<&dyn TitleGuard>,
+) -> Result<Applied, UseCaseError> {
+    apply_write(conn, caller, company_id, write, guard).await
+}
+
+async fn apply_write(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    company_id: Uuid,
+    write: &NoteWrite,
+    guard: Option<&dyn TitleGuard>,
+) -> Result<Applied, UseCaseError> {
+    match write {
+        NoteWrite::Create {
+            invoice,
+            details,
+            duplicatas,
+            files,
+        } => {
+            sqlx::query("SAVEPOINT note_create")
+                .execute(&mut *conn)
+                .await
+                .map_err(RepositoryError::from)?;
+            let inserted = sqlx::query(
+                "INSERT INTO fiscal.invoices
+                   (id, company_id, direction, kind, access_key, number, series, issuer_document,
+                    issuer_name, recipient_document, issued_on, total, created_at, deleted_at)
+                 VALUES ($1, $2, 'received', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULL)",
+            )
+            .bind(invoice.id())
+            .bind(company_id)
+            .bind(invoice.kind().as_str())
+            .bind(invoice.access_key().map(AccessKey::as_str))
+            .bind(invoice.number())
+            .bind(invoice.series())
+            .bind(invoice.issuer_document().as_str())
+            .bind(invoice.issuer_name())
+            .bind(invoice.recipient_document().map(Document::as_str))
+            .bind(invoice.issued_on())
+            .bind(invoice.total())
+            .bind(invoice.created_at())
+            .execute(&mut *conn)
+            .await;
+            match inserted {
+                Err(error) if is_key_conflict(&error) => {
+                    sqlx::query("ROLLBACK TO SAVEPOINT note_create")
+                        .execute(&mut *conn)
+                        .await
+                        .map_err(RepositoryError::from)?;
+                    return Ok(Applied {
+                        outcome: NoteOutcome::KeyTaken,
+                        event: None,
+                    });
+                }
+                Err(error) => return Err(RepositoryError::from(error).into()),
+                Ok(_) => {}
+            }
+            insert_files(conn, invoice.id(), files).await?;
+            upsert_details(conn, company_id, invoice.id(), details).await?;
+            replace_duplicatas(conn, company_id, invoice.id(), duplicatas).await?;
+            let event = note_changed(conn, caller, company_id, invoice.id(), false).await?;
+            Ok(Applied {
+                outcome: NoteOutcome::Written {
+                    invoice_id: invoice.id(),
+                    pdf_added: files.iter().any(|file| file.kind == FileKind::ReceivedPdf),
+                },
+                event: Some(event),
+            })
+        }
+        NoteWrite::Change {
+            invoice_id,
+            restore,
+            xml,
+            details,
+            pdf,
+            link: operation,
+        } => {
+            let removed: Option<bool> = sqlx::query_scalar(
+                "SELECT deleted_at IS NOT NULL FROM fiscal.invoices
+                 WHERE id = $1 AND company_id = $2 AND direction = 'received'
+                 FOR UPDATE",
+            )
+            .bind(invoice_id)
+            .bind(company_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(RepositoryError::from)?;
+            let Some(removed) = removed else {
+                return Ok(Applied {
+                    outcome: NoteOutcome::Gone,
+                    event: None,
+                });
+            };
+            if *restore {
+                if !removed {
+                    return Ok(Applied {
+                        outcome: NoteOutcome::Gone,
+                        event: None,
+                    });
+                }
+                sqlx::query("SAVEPOINT note_restore")
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(RepositoryError::from)?;
+                let restored = sqlx::query(
+                    "UPDATE fiscal.invoices SET deleted_at = NULL
+                     WHERE id = $1 AND company_id = $2 AND deleted_at IS NOT NULL",
+                )
+                .bind(invoice_id)
+                .bind(company_id)
+                .execute(&mut *conn)
+                .await;
+                match restored {
+                    Err(error) if is_key_conflict(&error) => {
+                        sqlx::query("ROLLBACK TO SAVEPOINT note_restore")
+                            .execute(&mut *conn)
+                            .await
+                            .map_err(RepositoryError::from)?;
+                        return Ok(Applied {
+                            outcome: NoteOutcome::KeyTaken,
+                            event: None,
+                        });
+                    }
+                    Err(error) => return Err(RepositoryError::from(error).into()),
+                    Ok(_) => {}
+                }
+            } else if removed {
+                return Ok(Applied {
+                    outcome: NoteOutcome::Gone,
+                    event: None,
+                });
+            }
+            if let Some(operation) = operation {
+                lock_title_link(conn, *invoice_id).await?;
+                let held = match guard {
+                    Some(guard) => guard.holds_title(*invoice_id).await?,
+                    None => true,
+                };
+                if held {
+                    return Ok(Applied {
+                        outcome: NoteOutcome::TitleHeld,
+                        event: None,
+                    });
+                }
+                link(conn, *invoice_id, Some(*operation)).await?;
+            }
+            if let Some(xml) = xml
+                && let Some(outcome) = change_xml(conn, company_id, *invoice_id, xml).await?
+            {
+                return Ok(Applied {
+                    outcome,
+                    event: None,
+                });
+            }
+            if let Some(details) = details {
+                upsert_details(conn, company_id, *invoice_id, details).await?;
+            }
+            let pdf_added = match pdf {
+                Some(pdf) => insert_files(conn, *invoice_id, std::slice::from_ref(pdf)).await? == 1,
+                None => false,
+            };
+            let event = note_changed(conn, caller, company_id, *invoice_id, false).await?;
+            Ok(Applied {
+                outcome: NoteOutcome::Written {
+                    invoice_id: *invoice_id,
+                    pdf_added,
+                },
+                event: Some(event),
+            })
+        }
+    }
+}

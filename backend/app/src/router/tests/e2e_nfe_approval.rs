@@ -102,10 +102,7 @@ async fn journey(pool: PgPool, environment: &str) -> Journey {
 async fn journey_with(pool: PgPool, environment: &str, gateway: fiscal::FakeNfeGateway) -> Journey {
     let gateway = Arc::new(gateway);
     let gateways = Gateways {
-        fiscal: Some(fiscal::FiscalGateways::with_engines(
-            gateway.clone(),
-            [7; 32],
-        )),
+        fiscal: Some(fiscal::FiscalGateways::with_engines(gateway.clone(), [7; 32]).unwrap()),
         ..gateways()
     };
     let Connected {

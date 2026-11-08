@@ -1,3 +1,13 @@
+mod expire;
+mod move_files;
+mod retention;
+mod zip;
+
+pub use expire::expire_invoice_imports;
+pub use move_files::{move_invoice_files, publish_fiscal_note_snapshots};
+pub use retention::{RETENTION_PURGE_DEFAULT, purge_expired_fiscal_notes};
+pub use zip::expand_invoice_import_zips;
+
 use std::sync::Arc;
 
 use chrono::{TimeDelta, Utc};
@@ -110,8 +120,12 @@ mod tests {
     use crate::application::gateways::fakes::certificate_cipher::FakeCertificateCipher;
     use crate::application::gateways::fakes::certificate_reader::FakeCertificateReader;
     use crate::application::gateways::fakes::nfe_gateway::FakeNfeGateway;
+    use crate::application::gateways::fakes::note_reader::FakeNoteReader;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::document_directory::FakeDocumentDirectory;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::ports::fakes::integration_key_directory::FakeIntegrationKeyDirectory;
+    use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::fakes::ticket_directory::FakeTicketDirectory;
@@ -170,6 +184,9 @@ mod tests {
             companies: Arc::new(FakeCompanyDirectory::default()),
             products: Arc::new(FakeProductCatalog::default()),
             tickets: Arc::new(FakeTicketDirectory::default()),
+            documents: Arc::new(FakeDocumentDirectory::default()),
+            members: Arc::new(FakeMemberDirectory::default()),
+            keys: Arc::new(FakeIntegrationKeyDirectory::default()),
         };
         let engines = Engines {
             nfe: Arc::new(FakeNfeGateway::default()),
@@ -183,6 +200,7 @@ mod tests {
                 },
                 "",
             )),
+            notes: Arc::new(FakeNoteReader::default()),
         };
 
         assert!(

@@ -8,7 +8,7 @@ pub enum Counting {
     FromNextJanuaryFirst,
 }
 
-pub const COUNTING: Counting = Counting::FromDocumentDate;
+pub const COUNTING: Counting = Counting::FromNextJanuaryFirst;
 
 const RETENTION_MONTHS: u32 = FISCAL_DOCUMENT_YEARS as u32 * 12;
 
@@ -67,13 +67,35 @@ mod tests {
     }
 
     #[test]
-    fn fiscal_documents_are_kept_five_years_counted_from_their_date() {
+    fn fiscal_documents_are_kept_five_years_counted_from_the_next_january_first() {
         assert_eq!(FISCAL_DOCUMENT_YEARS, 5);
-        assert_eq!(COUNTING, Counting::FromDocumentDate);
-        assert_eq!(retained_until(day("2026-03-15")), day("2031-03-15"));
-        assert_eq!(retained_until(day("2028-02-29")), day("2033-02-28"));
-        assert_eq!(purgeable_through(day("2031-03-16")), day("2026-03-15"));
-        assert_eq!(purgeable_through(day("2031-03-15")), day("2026-03-14"));
+        assert_eq!(COUNTING, Counting::FromNextJanuaryFirst);
+        assert_eq!(retained_until(day("2026-03-15")), day("2031-12-31"));
+        assert_eq!(retained_until(day("2028-02-29")), day("2033-12-31"));
+        assert_eq!(purgeable_through(day("2032-01-01")), day("2026-12-31"));
+        assert_eq!(purgeable_through(day("2031-12-31")), day("2025-12-31"));
+    }
+
+    #[test]
+    fn counted_from_the_document_date_it_lasts_five_years_to_the_day() {
+        let counting = Counting::FromDocumentDate;
+
+        assert_eq!(
+            retained_until_by(counting, day("2026-03-15")),
+            day("2031-03-15")
+        );
+        assert_eq!(
+            retained_until_by(counting, day("2028-02-29")),
+            day("2033-02-28")
+        );
+        assert_eq!(
+            purgeable_through_by(counting, day("2031-03-16")),
+            day("2026-03-15")
+        );
+        assert_eq!(
+            purgeable_through_by(counting, day("2031-03-15")),
+            day("2026-03-14")
+        );
     }
 
     #[test]
