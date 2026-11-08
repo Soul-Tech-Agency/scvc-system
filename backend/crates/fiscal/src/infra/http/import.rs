@@ -272,7 +272,7 @@ pub async fn get(
         ImportPath,
         ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional; the same key and file in the same batch answers the same row"),
     ),
-    security(("session" = [])),
+    security(("session" = []), ("integration_key" = [])),
     request_body(content = ImportFileForm, content_type = "multipart/form-data", description = "One `file` part: an NF-e XML (1 MB), a PDF (5 MB) or a .zip (50 MB)"),
     responses(
         (status = 400, description = "A malformed request", body = ErrorBody),

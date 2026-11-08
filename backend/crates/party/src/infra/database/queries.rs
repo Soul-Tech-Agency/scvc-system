@@ -11,7 +11,7 @@ use super::{corrupt, stored_email};
 use crate::application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
 use crate::application::queries::member::{MemberContact, MembershipSummary};
 use crate::application::queries::partner::{
-    EmployeePartner, PartnerDetails, PartnerDocument, PartnerSummary,
+    EmployeePartner, PartnerDetails, PartnerDocument, PartnerRef, PartnerSummary,
 };
 use crate::application::queries::payment_account::PaymentAccountSummary;
 use crate::application::queries::user::{UserContact, UserSummary};
@@ -59,6 +59,41 @@ pub async fn find_partners(
                 id,
                 name,
                 types: partner_types(&types)?,
+            })
+        })
+        .collect()
+}
+
+pub async fn find_partners_by_document(
+    pool: &PgPool,
+    company_id: Uuid,
+    documents: &[Document],
+) -> Result<Vec<PartnerRef>, RepositoryError> {
+    let documents: Vec<&str> = documents.iter().map(Document::as_str).collect();
+    let rows: Vec<(Uuid, String, String, bool)> = sqlx::query_as(
+        "SELECT id, name, document, removed FROM (
+           SELECT id, name, document, false AS removed, 0 AS bucket, NULL::timestamptz AS deleted_at
+           FROM party.partners
+           WHERE company_id = $1 AND document = ANY($2) AND deleted_at IS NULL
+           UNION ALL
+           SELECT id, name, document, true, 1, deleted_at
+           FROM party.partners
+           WHERE company_id = $1 AND document = ANY($2) AND deleted_at IS NOT NULL
+         ) found
+         ORDER BY document, bucket, deleted_at DESC, id",
+    )
+    .bind(company_id)
+    .bind(&documents)
+    .fetch_all(pool)
+    .await?;
+
+    rows.into_iter()
+        .map(|(id, name, document, removed)| {
+            Ok(PartnerRef {
+                id,
+                name,
+                document: Document::new(&document).map_err(corrupt)?,
+                removed,
             })
         })
         .collect()
@@ -831,6 +866,142 @@ mod tests {
                 phone_proven: true,
             }]
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_partners_by_document_matches_exactly_within_the_company(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let other = Company::new(
+            "Outra",
+            Document::new("12ABC34501DE35").unwrap(),
+            CompanyKind::Farm,
+            f.ana.id(),
+        )
+        .unwrap();
+        PgCompanyRepository::new(pool.clone())
+            .register(&other, &action(other.id()))
+            .await
+            .unwrap();
+        let repository = PgPartnerRepository::new(pool.clone());
+        let cnpj = partner(f.company.id(), "Acme", "12ABC34501DE35");
+        let cpf = partner(f.company.id(), "João", "52998224725");
+        let branch = partner(f.company.id(), "Acme Filial", "12ABC345000269");
+        let foreign = partner(other.id(), "Acme Outra", "12ABC34501DE35");
+        for partner in [&cnpj, &cpf, &branch, &foreign] {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+        }
+        let wanted = [
+            Document::new("12.ABC.345/01DE-35").unwrap(),
+            Document::new("529.982.247-25").unwrap(),
+            Document::new("11144477735").unwrap(),
+        ];
+
+        let found = find_partners_by_document(&pool, f.company.id(), &wanted)
+            .await
+            .unwrap();
+        let elsewhere = find_partners_by_document(&pool, other.id(), &wanted[1..])
+            .await
+            .unwrap();
+        let none = find_partners_by_document(&pool, f.company.id(), &[])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found,
+            [
+                PartnerRef {
+                    id: cnpj.id(),
+                    name: "Acme".to_string(),
+                    document: wanted[0].clone(),
+                    removed: false,
+                },
+                PartnerRef {
+                    id: cpf.id(),
+                    name: "João".to_string(),
+                    document: wanted[1].clone(),
+                    removed: false,
+                },
+            ]
+        );
+        assert!(elsewhere.is_empty());
+        assert!(none.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_partners_by_document_lists_the_live_partner_then_removed_ones_newest_first(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut first = partner(f.company.id(), "Antigo", "52998224725");
+        let mut second = partner(f.company.id(), "Recente", "52998224725");
+        for (partner, at) in [
+            (&mut first, "2026-01-01T00:00:00Z"),
+            (&mut second, "2026-02-01T00:00:00Z"),
+        ] {
+            repository
+                .register(partner, &action(partner.id()))
+                .await
+                .unwrap();
+            partner.remove();
+            repository
+                .save(partner, &action(partner.id()))
+                .await
+                .unwrap();
+            sqlx::query("UPDATE party.partners SET deleted_at = $2 WHERE id = $1")
+                .bind(partner.id())
+                .bind(at.parse::<chrono::DateTime<chrono::Utc>>().unwrap())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let live = partner(f.company.id(), "Atual", "52998224725");
+        repository
+            .register(&live, &action(live.id()))
+            .await
+            .unwrap();
+        let wanted = [Document::new("52998224725").unwrap()];
+
+        let found = find_partners_by_document(&pool, f.company.id(), &wanted)
+            .await
+            .unwrap();
+
+        let order: Vec<(Uuid, bool)> = found.iter().map(|p| (p.id, p.removed)).collect();
+        assert_eq!(
+            order,
+            [(live.id(), false), (second.id(), true), (first.id(), true)]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_partners_by_document_finds_a_partner_that_was_only_removed(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut gone = partner(f.company.id(), "Maria", "11144477735");
+        repository
+            .register(&gone, &action(gone.id()))
+            .await
+            .unwrap();
+        gone.remove();
+        repository.save(&gone, &action(gone.id())).await.unwrap();
+
+        let found = find_partners_by_document(
+            &pool,
+            f.company.id(),
+            &[Document::new("111.444.777-35").unwrap()],
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, gone.id());
+        assert!(found[0].removed);
     }
 
     #[sqlx::test(migrations = false)]

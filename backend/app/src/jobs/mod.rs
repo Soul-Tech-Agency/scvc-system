@@ -4,6 +4,11 @@ mod awaiting_alerts;
 mod certificate_expiry;
 mod company_exports;
 mod expired_exports;
+mod fiscal_note_snapshots;
+mod fiscal_retention;
+mod invoice_files_move;
+mod invoice_import_expiry;
+mod invoice_import_zips;
 mod notes_in_processing;
 mod salary_launch;
 mod scheduled_company_purges;
@@ -88,7 +93,11 @@ const fn lock_key(name: &str) -> i64 {
     hash as i64
 }
 
-pub fn all(gateways: &Gateways, awaiting_alert_mode: weighing::AwaitingAlertMode) -> Vec<Job> {
+pub fn all(
+    gateways: &Gateways,
+    awaiting_alert_mode: weighing::AwaitingAlertMode,
+    fiscal_retention_purge_enabled: bool,
+) -> Vec<Job> {
     let mut jobs = vec![
         audit_partitions::job(),
         unconfirmed_users::job(),
@@ -108,6 +117,19 @@ pub fn all(gateways: &Gateways, awaiting_alert_mode: weighing::AwaitingAlertMode
     ];
     if let Some(fiscal) = &gateways.fiscal {
         jobs.push(notes_in_processing::job(fiscal.clone()));
+        jobs.push(invoice_import_zips::job(
+            fiscal.clone(),
+            gateways.file_storage.clone(),
+        ));
+        jobs.push(invoice_import_expiry::job(
+            fiscal.clone(),
+            gateways.file_storage.clone(),
+        ));
+        jobs.push(invoice_files_move::job(gateways.file_storage.clone()));
+        jobs.push(fiscal_note_snapshots::job());
+        if fiscal_retention_purge_enabled {
+            jobs.push(fiscal_retention::job(gateways.file_storage.clone(), true));
+        }
     }
     jobs
 }
@@ -241,7 +263,7 @@ mod tests {
 
     #[test]
     fn every_job_has_its_own_lock_key() {
-        let jobs = all(&gateways(), HOURLY);
+        let jobs = all(&gateways(), HOURLY, false);
         let keys: std::collections::HashSet<i64> = jobs.iter().map(Job::lock_key).collect();
 
         assert_eq!(keys.len(), jobs.len());
@@ -251,7 +273,7 @@ mod tests {
 
     #[test]
     fn each_job_runs_on_its_own_schedule() {
-        let schedule: Vec<(&str, Duration)> = all(&gateways(), HOURLY)
+        let schedule: Vec<(&str, Duration)> = all(&gateways(), HOURLY, false)
             .iter()
             .map(|job| (job.name, job.every))
             .collect();
@@ -277,7 +299,7 @@ mod tests {
 
     #[test]
     fn the_immediate_mode_dispatches_the_awaiting_alerts_every_minute_instead_of_the_hourly_job() {
-        let schedule: Vec<(&str, Duration)> = all(&gateways(), IMMEDIATE)
+        let schedule: Vec<(&str, Duration)> = all(&gateways(), IMMEDIATE, false)
             .iter()
             .filter(|job| job.name.contains("alerts"))
             .map(|job| (job.name, job.every))
@@ -290,7 +312,7 @@ mod tests {
     #[test]
     fn the_audit_partitions_run_at_startup_the_rollout_reposts_after_five_minutes_and_the_others_after_one()
      {
-        for job in all(&gateways(), HOURLY) {
+        for job in all(&gateways(), HOURLY, false) {
             match job.name {
                 "audit_partitions" => assert_eq!(job.first_run_after, Duration::ZERO),
                 "certificate_expiry" | "salary_launch" => assert!(job.first_run_after <= DAY),
@@ -305,7 +327,7 @@ mod tests {
     #[test]
     fn the_notes_in_processing_are_not_checked_without_the_fiscal_gateway() {
         assert!(
-            all(&gateways(), HOURLY)
+            all(&gateways(), HOURLY, false)
                 .iter()
                 .all(|job| job.name != "notes_in_processing")
         );
@@ -324,7 +346,7 @@ mod tests {
         fiscal::migrate(&pool).await.unwrap();
         data_export::migrate(&pool).await.unwrap();
 
-        let mut jobs = all(&gateways(), HOURLY);
+        let mut jobs = all(&gateways(), HOURLY, false);
         jobs.push(awaiting_alerts::job());
         for job in jobs {
             let expected = if job.name == "audit_partitions" {

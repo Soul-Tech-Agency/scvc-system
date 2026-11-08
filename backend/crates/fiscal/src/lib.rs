@@ -20,6 +20,9 @@ pub use application::ports::member_directory::MemberDirectory;
 pub use application::ports::partner_directory::{PartnerDirectory, PartnerInfo, PartnerRef};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
 pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo};
+pub use application::usecases::import::{
+    IMPORT_PERMISSION, PERMISSION as INVOICE_CREATE_PERMISSION,
+};
 pub use enterprise::value_objects::invoice::OperationKind;
 pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
 pub use infra::assistant::{assistant_write_environment, sends_to_sefaz};
