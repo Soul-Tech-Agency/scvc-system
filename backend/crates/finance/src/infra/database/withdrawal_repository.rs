@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{DomainError, Page, PageRequest, RepositoryError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -8,13 +8,17 @@ use super::corrupt;
 use crate::application::repositories::traits::withdrawal_repository::{
     WithdrawalFilter, WithdrawalRepository,
 };
-use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalCharge, WithdrawalRecord};
+use crate::enterprise::entities::withdrawal::{
+    PartnerContractLink, Withdrawal, WithdrawalCharge, WithdrawalRecord,
+};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 
 macro_rules! select_withdrawals {
     () => {
         "SELECT w.id, w.company_id, w.movement_id, w.ticket_id, w.producer_id, w.product_id,
                 w.quantity, w.withdrawn_on, w.harvest_id, w.status, w.version, w.created_at,
+                w.partner_contract_id, w.partner_contract_linked_at,
+                w.partner_contract_linked_by,
                 c.fee_per_sack, c.value AS charge_value
          FROM finance.withdrawals w
          LEFT JOIN finance.withdrawal_charges c ON c.withdrawal_id = w.id"
@@ -49,6 +53,9 @@ struct WithdrawalRow {
     status: String,
     version: i64,
     created_at: DateTime<Utc>,
+    partner_contract_id: Option<Uuid>,
+    partner_contract_linked_at: Option<DateTime<Utc>>,
+    partner_contract_linked_by: Option<Uuid>,
     fee_per_sack: Option<i64>,
     charge_value: Option<i64>,
 }
@@ -73,6 +80,24 @@ impl WithdrawalRow {
             harvest_id: self.harvest_id,
             charge,
             status: self.status.parse::<CommercialStatus>().map_err(corrupt)?,
+            partner_contract: match (
+                self.partner_contract_id,
+                self.partner_contract_linked_at,
+                self.partner_contract_linked_by,
+            ) {
+                (Some(contract_id), Some(at), Some(by)) => Some(PartnerContractLink {
+                    contract_id,
+                    at,
+                    by,
+                }),
+                (None, None, None) => None,
+                _ => {
+                    return Err(corrupt(DomainError::Invalid {
+                        field: "partner_contract_id",
+                        message: "The partner contract link is half set.".to_string(),
+                    }));
+                }
+            },
             version: self.version,
             created_at: self.created_at,
         })

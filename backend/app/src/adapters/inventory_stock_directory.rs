@@ -49,6 +49,19 @@ impl finance::StockDirectory for InventoryStockDirectory {
                 .collect(),
         )
     }
+
+    async fn is_reversed(&self, company_id: Uuid, movement_id: Uuid) -> Result<bool, UseCaseError> {
+        let reversed = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM inventory.movements
+                            WHERE company_id = $1 AND origin = 'reversal' AND origin_id = $2)",
+        )
+        .bind(company_id)
+        .bind(movement_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(shared_kernel::RepositoryError::from)?;
+        Ok(reversed)
+    }
 }
 
 #[async_trait]

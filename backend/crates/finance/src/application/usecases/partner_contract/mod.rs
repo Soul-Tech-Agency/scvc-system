@@ -11,7 +11,7 @@ pub mod sellers;
 pub mod update;
 
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 
 use std::collections::HashMap;
 

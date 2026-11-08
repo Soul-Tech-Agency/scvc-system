@@ -12,9 +12,17 @@ type BalanceKey = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
 #[derive(Default)]
 pub struct FakeStockDirectory {
     balances: Mutex<HashMap<BalanceKey, i64>>,
+    reversed: Mutex<Vec<(Uuid, Uuid)>>,
 }
 
 impl FakeStockDirectory {
+    pub fn reverse(&self, company_id: Uuid, movement_id: Uuid) {
+        self.reversed
+            .lock()
+            .unwrap()
+            .push((company_id, movement_id));
+    }
+
     pub fn set(
         &self,
         company_id: Uuid,
@@ -72,5 +80,13 @@ impl StockDirectory for FakeStockDirectory {
                 },
             )
             .collect())
+    }
+
+    async fn is_reversed(&self, company_id: Uuid, movement_id: Uuid) -> Result<bool, UseCaseError> {
+        Ok(self
+            .reversed
+            .lock()
+            .unwrap()
+            .contains(&(company_id, movement_id)))
     }
 }

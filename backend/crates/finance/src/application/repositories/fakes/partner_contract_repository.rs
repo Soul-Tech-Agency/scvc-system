@@ -24,8 +24,7 @@ fn loads_of(state: &State, company_id: Uuid, id: Uuid) -> Vec<PartnerContractLoa
         .withdrawals
         .iter()
         .filter(|withdrawal| {
-            withdrawal.company_id() == company_id
-                && state.partner_contract_links.get(&withdrawal.id()) == Some(&id)
+            withdrawal.company_id() == company_id && withdrawal.partner_contract_id() == Some(id)
         })
         .map(|withdrawal| PartnerContractLoad {
             withdrawal_id: withdrawal.id(),
@@ -108,6 +107,20 @@ impl PartnerContractRepository for FakeFinance {
             .iter()
             .map(|&id| (id, delivered_of(&state, company_id, id)))
             .filter(|(_, delivered)| *delivered > 0)
+            .collect())
+    }
+
+    async fn numbers(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, RepositoryError> {
+        Ok(self
+            .state()
+            .partner_contracts
+            .iter()
+            .filter(|contract| contract.company_id() == company_id && ids.contains(&contract.id()))
+            .map(|contract| (contract.id(), contract.number().as_str().to_string()))
             .collect())
     }
 

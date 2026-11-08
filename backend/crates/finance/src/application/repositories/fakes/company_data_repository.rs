@@ -113,15 +113,6 @@ impl CompanyDataRepository for FakeFinance {
             .purchases
             .retain(|item| item.company_id() != company_id);
         state.sales.retain(|item| item.company_id() != company_id);
-        let purged_withdrawals: Vec<Uuid> = state
-            .withdrawals
-            .iter()
-            .filter(|item| item.company_id() == company_id)
-            .map(|item| item.id())
-            .collect();
-        state
-            .partner_contract_links
-            .retain(|withdrawal_id, _| !purged_withdrawals.contains(withdrawal_id));
         state
             .withdrawals
             .retain(|item| item.company_id() != company_id);

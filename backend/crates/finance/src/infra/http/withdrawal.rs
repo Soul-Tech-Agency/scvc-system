@@ -16,9 +16,14 @@ use crate::application::usecases::withdrawal::get::{GetWithdrawalRequest, GetWit
 use crate::application::usecases::withdrawal::list::{
     ListWithdrawalsRequest, ListWithdrawalsUseCase,
 };
+use crate::application::usecases::withdrawal::partner_contract_link::{
+    LinkPartnerContractRequest, LinkPartnerContractUseCase, UnlinkPartnerContractRequest,
+    UnlinkPartnerContractUseCase,
+};
 use crate::application::usecases::withdrawal::update::{
     UpdateWithdrawalRequest, UpdateWithdrawalUseCase,
 };
+use crate::enterprise::entities::partner_contract::LABEL;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -32,6 +37,32 @@ pub struct UpdateWithdrawalBody {
 pub struct WithdrawalChargeData {
     fee_per_sack: i64,
     value: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WithdrawalPartnerContractData {
+    id: Uuid,
+    #[schema(example = "004/2026")]
+    number: String,
+    #[schema(example = "Contrato de sócio")]
+    label: &'static str,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LinkPartnerContractBody {
+    partner_contract_id: Uuid,
+    /// The link the client saw: the partner contract the withdrawal is on now, or `null` when it
+    /// is not linked. A different stored link answers 409.
+    #[schema(required = true)]
+    current_partner_contract_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct UnlinkPartnerContractQuery {
+    /// The link being removed; a different stored link answers 409.
+    partner_contract_id: Uuid,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -60,11 +91,26 @@ pub struct WithdrawalData {
     charge: Option<WithdrawalChargeData>,
     #[serde(flatten)]
     title: TitleSummaryData,
+    /// The partner contract the load is linked to; `null` when it is not linked, and for a caller
+    /// without `partner_contract:read`, `partner_contract:update` or `withdrawal:update`
+    #[schema(required = true)]
+    partner_contract: Option<WithdrawalPartnerContractData>,
     created_at: DateTime<Utc>,
 }
 
+fn sees_the_link(actor: &Actor) -> bool {
+    actor.caller().assistant_connection_id().is_none()
+        && [
+            "partner_contract:read",
+            "partner_contract:update",
+            "withdrawal:update",
+        ]
+        .iter()
+        .any(|permission| actor.has(permission))
+}
+
 impl WithdrawalData {
-    fn new(withdrawal: &Withdrawal, labels: &Labels) -> Self {
+    fn new(withdrawal: &Withdrawal, labels: &Labels, actor: &Actor) -> Self {
         Self {
             id: withdrawal.id(),
             movement_id: withdrawal.movement_id(),
@@ -92,6 +138,18 @@ impl WithdrawalData {
                 value: charge.value(),
             }),
             title: TitleSummaryData::from_labels(labels, withdrawal.id()),
+            partner_contract: withdrawal
+                .partner_contract_id()
+                .filter(|_| sees_the_link(actor))
+                .and_then(|id| {
+                    labels
+                        .partner_contract_number(id)
+                        .map(|number| WithdrawalPartnerContractData {
+                            id,
+                            number: number.to_string(),
+                            label: LABEL,
+                        })
+                }),
             created_at: withdrawal.created_at(),
         }
     }
@@ -170,7 +228,7 @@ pub async fn list(
         data: response
             .data
             .iter()
-            .map(|withdrawal| WithdrawalData::new(withdrawal, &response.labels))
+            .map(|withdrawal| WithdrawalData::new(withdrawal, &response.labels, &actor))
             .collect(),
         meta: response.meta,
     }))
@@ -201,7 +259,7 @@ pub async fn get(
         .handle(&actor, GetWithdrawalRequest { id })
         .await?;
     Ok(Json(WithdrawalBody {
-        data: WithdrawalData::new(&response.data, &response.labels),
+        data: WithdrawalData::new(&response.data, &response.labels, &actor),
     }))
 }
 
@@ -244,7 +302,7 @@ pub async fn update(
             )
             .await?;
     Ok(Json(WithdrawalBody {
-        data: WithdrawalData::new(&response.data, &response.labels),
+        data: WithdrawalData::new(&response.data, &response.labels, &actor),
     }))
 }
 
@@ -275,6 +333,89 @@ pub async fn cancel(
         .handle(&actor, CancelWithdrawalRequest { id })
         .await?;
     Ok(Json(WithdrawalBody {
-        data: WithdrawalData::new(&response.data, &Labels::default()),
+        data: WithdrawalData::new(&response.data, &Labels::default(), &actor),
+    }))
+}
+
+#[utoipa::path(
+    put,
+    path = "/withdrawals/{id}/partner-contract",
+    operation_id = "finance_withdrawal_partner_contract_link",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The withdrawal's id")),
+    request_body(
+        content = LinkPartnerContractBody,
+        description = "The partner contract to link and the link the client saw (`current_partner_contract_id`, `null` when not linked)"
+    ),
+    responses(
+        (status = 200, description = "The withdrawal, linked (or replaced). Asking for the link already in place changes nothing and audits nothing", body = WithdrawalBody),
+        (status = 400, description = "Malformed request, a missing or unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `partner_contract:update` and `withdrawal:update`, or not a member (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such withdrawal or partner contract in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The stored link is not `current_partner_contract_id`, or the withdrawal or a contract changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Another seller (`partner_contract_seller_mismatch`), another product (`partner_contract_product_mismatch`), the contract being linked to or left is closed (`partner_contract_closed`), or the load was reversed (`withdrawal_reversed`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn link_partner_contract(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<LinkPartnerContractBody>,
+) -> Result<Json<WithdrawalBody>, UseCaseError> {
+    let response =
+        LinkPartnerContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                LinkPartnerContractRequest {
+                    withdrawal_id: id,
+                    partner_contract_id: body.partner_contract_id,
+                    current_partner_contract_id: body.current_partner_contract_id,
+                },
+            )
+            .await?;
+    Ok(Json(WithdrawalBody {
+        data: WithdrawalData::new(&response.data, &response.labels, &actor),
+    }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/withdrawals/{id}/partner-contract",
+    operation_id = "finance_withdrawal_partner_contract_unlink",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The withdrawal's id"), UnlinkPartnerContractQuery),
+    responses(
+        (status = 200, description = "The withdrawal, unlinked. Unlinking a withdrawal that is not linked changes nothing and audits nothing", body = WithdrawalBody),
+        (status = 400, description = "Malformed query or a missing `partner_contract_id` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `partner_contract:update` and `withdrawal:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such withdrawal in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The stored link is not `partner_contract_id`, or the withdrawal or the contract changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The contract is closed (`partner_contract_closed`): reopen it first", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn unlink_partner_contract(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<UnlinkPartnerContractQuery>,
+) -> Result<Json<WithdrawalBody>, UseCaseError> {
+    let response =
+        UnlinkPartnerContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                UnlinkPartnerContractRequest {
+                    withdrawal_id: id,
+                    partner_contract_id: query.partner_contract_id,
+                },
+            )
+            .await?;
+    Ok(Json(WithdrawalBody {
+        data: WithdrawalData::new(&response.data, &response.labels, &actor),
     }))
 }
