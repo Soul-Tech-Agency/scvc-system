@@ -150,6 +150,7 @@ pub fn describe(batch: &Value, body: &Value) -> Result<Enriched, ToolFailure> {
             "unverified_kept": kept.len(),
         }),
         amount: None,
+        ..Enriched::default()
     })
 }
 
@@ -169,7 +170,8 @@ impl Assistant {
             .api
             .get_json(identity, &format!("/invoice-imports/{id}"))
             .await?;
-        privacy::apply_full(&mut response).map_err(ToolFailure::new)?;
+        privacy::apply_full("fiscal_invoice_import_get", &mut response)
+            .map_err(ToolFailure::new)?;
         describe(&response["data"], body)
     }
 }

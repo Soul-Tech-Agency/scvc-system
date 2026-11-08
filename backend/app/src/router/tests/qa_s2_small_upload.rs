@@ -170,13 +170,8 @@ async fn qa_a_small_xml_under_4096_bytes_is_accepted_by_the_real_router(pool: Pg
     assert!(small.len() < 4096, "fixture is {} bytes", small.len());
     let (status, uploaded) = world.upload(&key, &id, "pequena.xml", &small).await;
     // Before the fix the call itself panicked (`Unfold must not be polled after it returned
-    // Poll::Ready(None)`). On S2 the XML analysis reaches `PendingDocumentDirectory` (TODO(S5)),
-    // a 502 `gateway_error`; with S5's real adapter it is 201, as in Gabarito's original test.
-    assert!(
-        status == StatusCode::CREATED
-            || (status == StatusCode::BAD_GATEWAY && uploaded["error"]["code"] == "gateway_error"),
-        "{status} {uploaded}"
-    );
+    // Poll::Ready(None)`). With S5's real DocumentDirectory the new note is analysed: 201.
+    assert_eq!(status, StatusCode::CREATED, "{uploaded}");
 }
 
 #[sqlx::test]
