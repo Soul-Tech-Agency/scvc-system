@@ -1,6 +1,6 @@
 # ADR 0021: Employees without login as task responsibles (`tasks` person references)
 
-**Status:** **accepted** (2026-11-07), not built. The user answered **(a)** to Q-1 to Q-5 ("todas a", 2026-11-07). Deltas 1 to 3 are part of the decision. Q-n marks show which answer a part comes from.
+**Status:** **accepted** (2026-11-07), slice 1 in build. Erratum 2 (2026-11-08) gives the E4 contract. The user answered **(a)** to Q-1 to Q-5 ("todas a", 2026-11-07). Deltas 1 to 3 are part of the decision. Q-n marks show which answer a part comes from.
 **Deltas:** Delta 1 (2026-11-07), DBA E0 review: **approved with conditions C1 to C4** (`inbox/reports/alicerce-adr0021-e0.md`). The conditions are binding on E2/E4. Delta 2 (2026-11-07): QA [Security] review **changes required** (M1, M2, L1 to L4; `inbox/reports/lince-adr0021-security.md`) and the #77 design questions D-1 to D-5 (`build/design-tasks-employees` @ dc9fc592). Where Delta 2 amends a decision, the decision says so and Delta 2 holds the detail. Delta 3 (2026-11-07): QA [Security] recheck **approved** Delta 2 (0 High, 0 Medium, 2 Low, 1 Info; `inbox/reports/lince-adr0021-delta2-recheck.md`). Its Lows and D-1's conditions are E2 conditions. The user's answers (a) to Q-1 to Q-5 accepted the ADR on 2026-11-07.
 **Spec:** `docs/product/features/tasks-employees.md` on `build/po-tasks-employees` @ a142a3d9 (AC-1 to AC-15, backlog #77). AC-12 is this ADR's.
 **Changes:** #35 decision 2 and `backend/crates/tasks/CLAUDE.md` Pending 1, which the `tasks` owner updates after acceptance. `backend/crates/staff/docs/employees.md` (the `user_id` rule: linking also grants task responsible rights; Delta 2, L1), which the `staff` owner updates.
@@ -155,7 +155,7 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
 | **E1** | `staff` query `find_employee_people` | Bigorna @ Dev6 (`staff`) | E0 not needed |
 | **E2** | `tasks` slice 1: storage for tasks, the port and its `app` adapter (shared file), the picker, rules, summary, export, API shape. Migration number from the DBA when E2 starts (after ADR 0019's 20261108100000+); DBA reviews the migration | Cinzel @ Dev7 (`tasks` backend) | E0 (done), E1 |
 | **E3** | frontend picker and marks (design `build/design-tasks-employees` @ dc9fc592) | Caixilho @ Dev7 (frontend) | this ADR's API (MSW until E2) |
-| **E4** | slice 2: caretakers, findings, routines. DBA reviews its migration first (Delta 1, N3) | `tasks` backend dev + frontend (to assign) | E2 |
+| **E4** | slice 2: caretakers, findings, routines (contract: Erratum 2; routines not built, see its Open items). DBA reviews its migration first (Delta 1, N3) | `tasks` backend dev + frontend (to assign) | E2 |
 
 ## Open questions
 
@@ -384,3 +384,157 @@ Accepted residual: `access` tells any member whether an employee has a login. Th
   - **Assistant:** the caller is the connected member's user, so the value is computed for that user. The MCP filter (Delta 2, M1; Delta 3, N-L2) leaves the field alone, because it describes only the caller. Under a non-`full` scope, the employee entries become placeholders and the boolean stays.
 - **Frontend.** It reads `caller_is_responsible` only. It never compares `user_id`, and it has no fallback. The field is required in the OpenAPI schema (`required = true`).
 - **Test (E2).** An observation get with an `opened_task` whose responsible is an employee linked to the caller gives `true`. An unlinked employee gives `false`. An integration-key read gives `false`. The L2 key-set test covers the responsible only and is unchanged.
+
+## Erratum 2 (2026-11-08): the E4 contract (slice 2: caretakers, a finding's default responsibles, routines and runs)
+
+**Question.** Caixilho (E3 slice 2, frontend) asked for the slice 2 bodies. Decision 2 names the slice 2 tables and the Slices table names E4, but no decision gives the input or output of caretakers, routine responsibles or run responsibles. Caixilho proposed `caretakers: [{ kind, id }]`, the same shape as a task's `responsibles`. **Ruling: accepted, and the same shape applies everywhere in slice 2.**
+
+**Facts checked** (`build/be-tasks-employees` @ a5f0a17a, `build/fe-tasks-employees`):
+- Sectors are built. `RegisterSectorBody.caretaker_ids: Vec<Uuid>` and `UpdateSectorBody.caretaker_ids: Option<Vec<Uuid>>`. The answer is `caretakers: [PersonData { user_id, name, member }]`. The table is `tasks.sector_caretakers`, with primary key `(sector_id, user_id)`.
+- A finding's default responsibles (`observation/mod.rs`) are the sector's caretakers that `MemberDirectory.members` still returns.
+- **Routines and runs are not built.** `docs/routines.md` describes them, but no migration creates `tasks.routines`, `routine_responsibles` or `routine_run_responsibles`. There is no use case, no route, no job and no screen. `RecordOf::restore("routine_run", …)` is refused. Delta 1 N3 ("count `routine_run_responsibles`") therefore has no table to count.
+- `privacy.rs` already transforms every `tasks_*` operation (N-L2). The sector operations are `tasks_sector_*`, so they are covered with no new code.
+
+### E2.1 The person reference in slice 2
+
+Every slice 2 person is Decision 1's reference, `{ kind: "member" | "employee", id }`, with:
+- the canonical form on write (Decision 1, Delta 2 M2);
+- read normalization;
+- the "added versus kept" rule (Delta 2 D-3);
+- the AC-3 check through `EmployeeDirectory.current` (Delta 1 C4).
+
+Every output item is exactly `ResponsibleData`: `{ kind, id, user_id, name, member, access, status }`. `user_id` is `null` for `employee` (L2). There is no new type and no new name: the frontend reuses the task types.
+
+### E2.2 Sectors: caretakers (AC-13)
+
+**`POST /sectors`** (`tasks_sector_register`). Who: unchanged (owner or `sector:create`).
+- It takes `caretakers: [ { kind, id } ]`, 0 to 3, optional (absent = `[]`).
+- `caretaker_ids: [uuid]` is still accepted as `member` references until the frontend moves.
+- Sending both answers 422 `invalid` on `caretakers`, "Envie os responsáveis em um só campo." (E2's `BOTH_SENT`)
+- Repeats, after canonicalization, collapse silently and keep the first position (as today).
+
+**`PATCH /sectors/{id}`** (`tasks_sector_update`). Who: unchanged (owner or `sector:update`).
+- It takes `caretakers` or `caretaker_ids`. Absent = unchanged, and `[]` clears.
+- The "both" and repeat rules are the same as `POST`.
+- **Kept versus added (D-3):** a caretaker already on the sector (after read normalization) is kept even if they left or were terminated. Only added references are checked.
+
+**Errors** (the `field` is `caretakers`, or `caretaker_ids` when the request used it):
+
+| When | Status / code | Message |
+|---|---|---|
+| more than 3 after collapsing | 422 `invalid` | Escolha no máximo 3 responsáveis pelo setor. (unchanged) |
+| an added `member` that is not a member now, an added `employee` that is not current, or an id of another company (reveals nothing) | 422 `invalid` | Escolha um membro ou um funcionário atual da companhia. (AC-3) |
+| unknown `kind`, a non-uuid `id`, or an extra key | 400 `bad_request` (`deny_unknown_fields`, as `PersonRefBody`) | — |
+
+The other sector errors (`sector_name_in_use`, the area, the frequency, `version` 409) are unchanged.
+
+**Output.** `tasks_sector_register`, `_get`, `_list` and `_update` answer `caretakers: [ResponsibleData]`, in stored order after normalization (one person once).
+- **Versioned change:** `user_id` becomes nullable, and `kind`, `id`, `access` and `status` are added.
+- The areas screen's caretaker column reads `name` plus `status`/`access`, as the task marks do: "(desligado)", "sem acesso", "Funcionário removido".
+
+**Picker.** Use `GET /tasks/people` (Decision 4, D-1). No sector-specific read.
+
+### E2.3 A finding's default responsibles (AC-14)
+
+The input is unchanged (D-5). `POST`/`PATCH /observations` take `action.responsibles` or `action.responsible_ids`.
+
+When neither is sent, the task's responsibles are the sector's caretakers after read normalization, in order, keeping only those whose `status` is `"active"`:
+- a `member` reference whose user is still a member;
+- an `employee` reference whose partner has a current record, **with or without login**.
+
+The task then follows AC-5: an employee without login does not move it.
+- If none is left: 422 `invalid` on `action.responsibles`, "Escolha pelo menos um responsável." The field was `action.responsible_ids` before. The frontend shows this error on the action's responsible picker.
+- The stored references are the canonical ones. A legacy member caretaker now linked to a current employee is stored as `employee`.
+- **Who:** unchanged (observations.md: the right to record the observation is enough, and `task:create` is not needed).
+
+### E2.4 Routines and runs (AC-15): contract fixed, build blocked on scope
+
+This is the contract the routine API must have **when routines are built**. Until then the frontend may build against MSW only. Who builds routines (the #35 routines slice: backend use cases, routes, the `CreateRoutineRunsUseCase` job and screens) is **a scope decision for the Maestro/PO**, not part of this erratum. It is listed under Open items.
+
+**Routes** (`docs/routines.md`, unchanged except for persons). The operation ids are `tasks_routine_*` and `tasks_routine_run_*`, so they stay under the N-L2 `tasks_` prefix.
+
+**`POST /routines`** (owner or `routine:create`) and **`PATCH /routines/{id}`** (owner or `routine:update`):
+- They take `responsibles: [ { kind, id } ]`, 1 to 10. On `PATCH`, absent = unchanged.
+- **There is no `responsible_ids`.** The route is new, so there is nothing to keep compatible. An unknown key is 400.
+- Errors on `responsibles`, 422 `invalid`:
+  - "Escolha pelo menos um responsável." (0 after collapsing);
+  - "Escolha no máximo 10 responsáveis.";
+  - AC-3's message for an added reference that is not current, or one from another company.
+- Kept versus added follows D-3, as for tasks.
+
+**Routine output:** `responsibles: [ResponsibleData]`. A routine has no `caller_is_responsible`, because reading it needs `routine:read`.
+
+**How runs are made:**
+- A run copies the routine's **stored** references when the run is made, normalized or not. A terminated employee kept on the routine stays on the new runs and shows "(desligado)".
+- The run's `responsibles` are read-normalized like a task's.
+
+**Run output** (`GET /routine-runs`, `/routine-runs/mine`, `/routine-runs/{id}`, and the conclude answer):
+- `responsibles: [ResponsibleData]`, plus `caller_is_responsible: bool`. The field is required, with Erratum 1's semantics; it is `false` for an integration key or the system.
+- `concluded_by` stays a **user** `{ user_id, name, member }`, as "Quem pediu" does. Only a logged-in member concludes.
+
+**Who** (Decision 6, applied to runs):
+- **Run get and conclude:** owner, `routine:read` (get) or `routine:update` (conclude), or `caller_is_responsible`. That means a `member` reference to the caller, or an `employee` reference whose current record is linked to the caller.
+- **Hoje** (`GET /routine-runs/mine`): today's runs that hold `(member, caller)`, or `(employee, P)` where P's current record is linked to the caller. That is one `partners_of_users` lookup.
+  - So a run whose only responsibles have no login is in nobody's Hoje, and only the owner or `routine:update` concludes it (AC-15).
+  - Linking an account brings the runs in. Unlinking takes them out (AC-8).
+
+**Filters.** `GET /routines` and `GET /routine-runs` take `responsible_kind` + `responsible_id`, as `GET /tasks` does (Decision 5):
+- `responsible_id` alone is a user id that also matches the employee linked to that user;
+- an id of another company gives an empty list (L4.3).
+
+**Day report.** A run not done is "Não feita", with the responsibles' names, employees included (Decision 6, Messages). Under a non-`full` MCP scope, each employee becomes the N-L2 placeholder.
+
+**Storage.** The routine tables do not exist yet, so they are **created** in the Decision 2 shape. There is no conversion and C1's order is not needed:
+- `user_id UUID NULL`, `partner_id UUID NULL`;
+- `CHECK (num_nonnulls(user_id, partner_id) = 1)`;
+- the two partial uniques, on `(routine_id, …)` and `(run_id, …)`;
+- partial indexes on `partner_id`, and an index on `user_id` (Hoje).
+
+N3 is satisfied trivially: the table is empty when it is created, so the indexes go in the same create migration. The DBA reviews that migration before it is merged (Delta 1, N3). C3 does not apply, because the down migration drops new tables.
+
+### E2.5 Storage, audit, export and assistant for sectors
+
+- **Migration (`sector_caretakers`).** One migration, one transaction, in Delta 1 C1's order with `sector_id`. The down migration follows C3. Its number comes from the DBA when E4 starts, after 20261108200000. The DBA reviews it before E4 (N3).
+  - C2 applies: every read of `sector_caretakers.user_id` (sector repository, observation default, export, events, the daily report) reads `(kind, id)` pairs.
+- **Audit:** `tasks.sector.register`/`update` record `caretakers` as `[{ kind, id }]`, with no names (Decision 7).
+- **Export:** the `responsaveis.csv` rows for Setor, Rotina and Execução da rotina get Decision 7's `kind` and `partner id` columns.
+- **Assistant:** there is no new code. N-L2 already covers `tasks_sector_*`.
+
+### Tests (E4 backend), in addition to Validation expectations
+
+1. **Sector:**
+   - `caretakers` with a member, an employee without login, and an employee with login sent as a member: stored as 3 canonical references, and the answer has the pinned key set;
+   - `caretaker_ids` still works;
+   - sending both is 422;
+   - a 4th caretaker is 422;
+   - a terminated or removed employee is 422 when added and accepted when kept;
+   - **C4:** a partner of company B on company A is 422 with the AC-3 message, and nothing is stored.
+2. **Finding default (AC-14):**
+   - caretakers `[member who left, employee terminated, employee without login, member]` give a task with `[employee without login, member]`, in that order;
+   - all left gives 422 on `action.responsibles`;
+   - a legacy member caretaker linked to a current employee is stored as `employee`.
+3. **MCP:** a `tasks_sector_get` body with an employee caretaker under a non-`full` scope gives the placeholder (N-L2).
+4. **Migration:** C1's constraint checks on `sector_caretakers`, and C3's down test.
+5. **Routines, when built:**
+   - C4 for `routine_responsibles`;
+   - AC-15 Hoje: a run of an employee without login is in nobody's `mine`; after linking it is in the user's `mine`, and after unlinking it is gone;
+   - a responsible with login concludes, and one without login cannot;
+   - `concluded_by` is the user;
+   - the run's `caller_is_responsible` for member, linked employee and integration key;
+   - the `responsible_kind` filters.
+
+### Frontend (E3 slice 2)
+
+- **Sector form:**
+  - send `caretakers: [{ kind, id }]` from the people picker, never `caretaker_ids`;
+  - show the 422 on `caretakers` (a legacy field name in an error maps to the same control);
+  - keep a caretaker who has left only when they were already on the sector.
+- **Areas list:** the caretaker column reads `name` and the marks from `ResponsibleData`.
+- **Observation action:** when responsibles are not sent, show the default 422 on the action's responsible control.
+- **Routines and runs:** MSW only, with this shape, until the routine backend exists.
+  - Hoje and the run's actions read `caller_is_responsible` only, and never compare `user_id` (Erratum 1).
+
+### Open items
+
+- **Scope (Maestro/PO):** routines and runs are documented in `docs/routines.md` but not built. AC-15 cannot be delivered until someone builds the routine backend (tables, use cases, routes, job), with this contract from the start, plus its screens. Until a scope decision says otherwise, E4 = sectors + the finding default.
+- **DBA:** the migration number for `sector_caretakers`.
