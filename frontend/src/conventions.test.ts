@@ -33,7 +33,7 @@ function offenders(files: string[], pattern: RegExp): string[] {
 }
 
 const INLINE_COMMENT = /^\s*\/\/(?!\s*@ts-)|\{\/\*|\/\*\*?[^*]/m;
-const IMPORT_BUNDLER_DIRECTIVES = /\bimport\(\s*(?:\/\* (?:webpackIgnore|turbopackIgnore): true \*\/\s*)+/g;
+const IMPORT_BUNDLER_DIRECTIVES = /\bimport\([ \t]*(?:\/\* (?:webpackIgnore|turbopackIgnore): true \*\/[ \t]*)+/g;
 
 function hasInlineComment(text: string): boolean {
   return INLINE_COMMENT.test(text.replace(IMPORT_BUNDLER_DIRECTIVES, "import("));
@@ -205,6 +205,8 @@ describe("conventions in the code", () => {
     expect(hasInlineComment(`// loads the converter\nconst module = await import(${directives} FILE);`)).toBe(true);
     expect(hasInlineComment(`const options = { /* webpackIgnore: true */ };`)).toBe(true);
     expect(hasInlineComment(`const module = await import(/* webpackIgnore: false */ FILE);`)).toBe(true);
+    expect(hasInlineComment(`const module = await import(${directives}\n// the converter\nFILE);`)).toBe(true);
+    expect(hasInlineComment(`const module = await import(\n  ${directives} FILE);`)).toBe(true);
   });
 
   it("touches localStorage only for the active company and the default harvest", () => {
