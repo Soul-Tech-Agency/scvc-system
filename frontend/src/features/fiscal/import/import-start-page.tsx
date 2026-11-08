@@ -2,7 +2,7 @@
 
 import { TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
@@ -32,10 +32,21 @@ export function ImportStartPage() {
   const [inProgress, setInProgress] = useState(false);
   const [discardTarget, setDiscardTarget] = useState<{ id: string; total: number } | null>(null);
   const heading = useRef<HTMLDivElement>(null);
-
-  if (!canCreate) return <ForbiddenState />;
+  const focusAfterDiscard = useRef<{ gone: string; next: string | null } | null>(null);
 
   const batches = open.data ?? [];
+
+  useEffect(() => {
+    const pending = focusAfterDiscard.current;
+    if (!pending || batches.some((batch) => batch.id === pending.gone)) return;
+    focusAfterDiscard.current = null;
+    const target = pending.next
+      ? heading.current?.querySelector<HTMLElement>(`[data-open-batch="${pending.next}"]`)
+      : heading.current?.querySelector<HTMLElement>('input[type="file"]');
+    target?.focus();
+  }, [batches]);
+
+  if (!canCreate) return <ForbiddenState />;
 
   const handleFiles = (files: File[]) => {
     setLimit(null);
@@ -57,6 +68,9 @@ export function ImportStartPage() {
   const handleDiscard = (id: string) => {
     discard.mutate(id, {
       onSuccess: () => {
+        const index = batches.findIndex((batch) => batch.id === id);
+        const neighbour = batches[index + 1] ?? batches[index - 1];
+        focusAfterDiscard.current = { gone: id, next: neighbour ? neighbour.id : null };
         setDiscardTarget(null);
         notify.success("Lote descartado.");
       },
@@ -110,6 +124,7 @@ export function ImportStartPage() {
                   </span>
                   <span className="flex gap-2">
                     <Button variant="outline" size="sm" className="max-md:h-11" aria-label={`Abrir o lote criado em ${formatDateTime(batch.created_at)}`}
+                      data-open-batch={batch.id}
                       onClick={() => router.push(`/fiscal/importar/${batch.id}`)}
                     >
                       Abrir

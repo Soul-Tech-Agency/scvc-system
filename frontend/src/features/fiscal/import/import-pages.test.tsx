@@ -75,6 +75,29 @@ describe("ImportStartPage", () => {
     await waitFor(() => expect(deleted).toBe(1));
   });
 
+  it("moves the focus to the next batch's Abrir after discarding, then to Escolher arquivos when none is left", async () => {
+    const first = aBatch({ id: "01960000-0000-7000-8000-00000000b001", files: [] });
+    const second = aBatch({ id: "01960000-0000-7000-8000-00000000b002", files: [] });
+    let remaining = [first, second];
+    server.use(
+      http.get(base, () => page(remaining)),
+      http.delete(`${base}/:id`, ({ params }) => {
+        remaining = remaining.filter((batch) => batch.id !== params.id);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderPage(<ImportStartPage />);
+    const discardButtons = await screen.findAllByRole("button", { name: /Descartar o lote/ });
+    await userEvent.click(discardButtons[0] as HTMLElement);
+    await userEvent.click(await screen.findByRole("button", { name: "Descartar lote" }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /Abrir o lote/ })).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Abrir o lote/ })).toHaveFocus());
+    await userEvent.click(screen.getByRole("button", { name: /Descartar o lote/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Descartar lote" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Abrir o lote/ })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText("Escolher arquivos")).toHaveFocus());
+  });
+
   it("explains the own-batch limit", async () => {
     server.use(
       http.get(base, () => page([aBatch({ files: [] })])),
