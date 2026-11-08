@@ -643,10 +643,12 @@ impl Seed {
         .unwrap();
         for (number, amount) in (1_i16..).zip(amounts) {
             sqlx::query(
-                "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
-                 VALUES ($1, $2, '2026-12-01', $3, 0)",
+                "INSERT INTO finance.installments
+                   (title_id, company_id, number, due_on, amount, settled)
+                 VALUES ($1, $2, $3, '2026-12-01', $4, 0)",
             )
             .bind(id)
+            .bind(self.company_id)
             .bind(number)
             .bind(amount)
             .execute(&self.pool)
