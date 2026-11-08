@@ -4,9 +4,9 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::{label_ids, withdrawal_json};
+use super::label_ids;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::partner_contract::{UPDATE, find_contract, require_any};
+use crate::application::usecases::partner_contract::{READ, UPDATE, find_contract, require_any};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::entities::partner_contract::{PartnerContract, closed_rule};
 use crate::enterprise::entities::withdrawal::Withdrawal;
@@ -67,15 +67,42 @@ async fn respond(
     Ok(PartnerContractLinkResponse { data, labels })
 }
 
+/// The audit record of a link change (ADR 0019, Decision 9 and D2-2). The contract's id and number
+/// are personal fields read only with `partner_contract:read`: a member who reads the audit
+/// without it sees that the link changed, not which contract, and the assistant never sees them.
+pub fn link_action(
+    actor: &Actor,
+    withdrawal: &Withdrawal,
+    before: Option<(Uuid, &str)>,
+    after: Option<(Uuid, &str)>,
+    reason: &'static str,
+) -> ActionPerformed {
+    let side = |link: Option<(Uuid, &str)>| {
+        json!({
+            "partner_contract_id": link.map(|(id, _)| id),
+            "partner_contract_number": link.map(|(_, number)| number),
+        })
+    };
+    let mut after = side(after);
+    after["reason"] = json!(reason);
+    ActionPerformed::new(actor, ACTION, "withdrawal", withdrawal.id())
+        .before(side(before))
+        .after(after)
+        .personal_fields(["/partner_contract_id", "/partner_contract_number"])
+        .read_permission(READ)
+        .subject_ids([withdrawal.producer_id()])
+}
+
 /// Commits the link change. The withdrawal's version and each touched contract's version are
 /// bumped by the same writes (contracts in ascending id), so a concurrent link, unlink, close,
 /// remove or reversal makes the commit answer 409 instead of leaving the figures inconsistent.
 async fn commit(
     repositories: &Repositories,
     actor: &Actor,
-    before: &Withdrawal,
     after: Withdrawal,
     mut touched: Vec<PartnerContract>,
+    from: Option<&PartnerContract>,
+    to: Option<&PartnerContract>,
 ) -> Result<(), UseCaseError> {
     touched.sort_by_key(|contract| contract.id());
     touched.dedup_by_key(|contract| contract.id());
@@ -83,15 +110,17 @@ async fn commit(
     changes
         .partner_contracts
         .extend(touched.into_iter().map(Stored::Changed));
-    changes.actions.push(
-        ActionPerformed::new(actor, ACTION, "withdrawal", after.id())
-            .before(withdrawal_json(before))
-            .after(json!({
-                "withdrawal": withdrawal_json(&after),
-                "partner_contract_id": after.partner_contract_id(),
-            }))
-            .subject_ids([after.producer_id()]),
-    );
+    let number = |contract: Option<&PartnerContract>| {
+        contract.map(|contract| (contract.id(), contract.number().as_str().to_string()))
+    };
+    let (from, to) = (number(from), number(to));
+    changes.actions.push(link_action(
+        actor,
+        &after,
+        from.as_ref().map(|(id, number)| (*id, number.as_str())),
+        to.as_ref().map(|(id, number)| (*id, number.as_str())),
+        "member",
+    ));
     changes.withdrawals.push(Stored::Changed(after));
     repositories.unit_of_work.commit(changes).await?;
     Ok(())
@@ -158,18 +187,28 @@ impl LinkPartnerContractUseCase {
                 "Esta carga foi estornada e não pode ser ligada.",
             ));
         }
-        let mut touched = vec![contract];
+        let mut touched = vec![contract.clone()];
+        let mut previous_contract = None;
         if let Some(previous) = linked {
             let previous = find_contract(&self.repositories, actor.company_id(), previous).await?;
             if !previous.is_open() {
                 return Err(closed_rule().into());
             }
-            touched.push(previous);
+            touched.push(previous.clone());
+            previous_contract = Some(previous);
         }
 
         let mut withdrawal = stored.clone();
         withdrawal.link_to(request.partner_contract_id, by, Utc::now());
-        commit(&self.repositories, actor, &stored, withdrawal, touched).await?;
+        commit(
+            &self.repositories,
+            actor,
+            withdrawal,
+            touched,
+            previous_contract.as_ref(),
+            Some(&contract),
+        )
+        .await?;
         respond(&self.repositories, &self.ports, actor, stored.id()).await
     }
 }
@@ -210,9 +249,10 @@ impl UnlinkPartnerContractUseCase {
         commit(
             &self.repositories,
             actor,
-            &stored,
             withdrawal,
-            vec![contract],
+            vec![contract.clone()],
+            Some(&contract),
+            None,
         )
         .await?;
         respond(&self.repositories, &self.ports, actor, stored.id()).await
@@ -300,6 +340,57 @@ mod tests {
         );
         assert_eq!(linked_to(&kit, withdrawal.id()), Some(contract.id()));
         assert_eq!(audits(&kit), 1);
+    }
+
+    #[tokio::test]
+    async fn the_audit_names_the_contracts_but_only_partner_contract_read_may_see_them() {
+        let kit = ready();
+        let (a, b) = (registered(&kit).await, registered(&kit).await);
+        let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+        link(&kit)
+            .handle(&member(&kit), put(withdrawal.id(), a.id(), None))
+            .await
+            .unwrap();
+        link(&kit)
+            .handle(&member(&kit), put(withdrawal.id(), b.id(), Some(a.id())))
+            .await
+            .unwrap();
+        unlink(&kit)
+            .handle(&member(&kit), delete(withdrawal.id(), b.id()))
+            .await
+            .unwrap();
+
+        let state = kit.store.state();
+        let records: Vec<_> = state
+            .actions
+            .iter()
+            .filter(|action| action.action == ACTION)
+            .collect();
+        assert_eq!(records.len(), 3);
+        for record in &records {
+            assert_eq!(
+                record.read_permission.as_deref(),
+                Some("partner_contract:read")
+            );
+            assert_eq!(
+                record.personal_fields,
+                ["/partner_contract_id", "/partner_contract_number"]
+            );
+            assert_eq!(record.after.as_ref().unwrap()["reason"], "member");
+        }
+        let replaced = records[1];
+        assert_eq!(
+            replaced.before.as_ref().unwrap()["partner_contract_number"],
+            a.number().as_str()
+        );
+        assert_eq!(
+            replaced.after.as_ref().unwrap()["partner_contract_number"],
+            b.number().as_str()
+        );
+        assert_eq!(
+            records[2].after.as_ref().unwrap()["partner_contract_id"],
+            serde_json::Value::Null
+        );
     }
 
     #[tokio::test]

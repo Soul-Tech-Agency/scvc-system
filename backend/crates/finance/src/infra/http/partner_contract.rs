@@ -20,6 +20,9 @@ use crate::application::usecases::partner_contract::eligible_sellers::{
 use crate::application::usecases::partner_contract::get::{
     GetPartnerContractRequest, GetPartnerContractUseCase,
 };
+use crate::application::usecases::partner_contract::linkable::{
+    LinkablePartnerContractsRequest, LinkablePartnerContractsUseCase,
+};
 use crate::application::usecases::partner_contract::list::{
     ListPartnerContractsRequest, ListPartnerContractsUseCase,
 };
@@ -499,6 +502,157 @@ pub async fn eligible_sellers(
                 name: seller.name,
             })
             .collect(),
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct LinkableQuery {
+    /// The withdrawal, or the ticket whose withdrawal it is; exactly one of the two
+    withdrawal_id: Option<Uuid>,
+    ticket_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LinkableWithdrawalData {
+    id: Uuid,
+    #[schema(required = true)]
+    ticket_id: Option<Uuid>,
+    #[schema(required = true, example = "000123")]
+    ticket_scale_code: Option<String>,
+    withdrawn_on: NaiveDate,
+    quantity: i64,
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(required = true, example = "Soja 2025/26")]
+    harvest_name: Option<String>,
+    /// The partner contract it is linked to now
+    #[schema(required = true)]
+    partner_contract: Option<LinkableCurrentData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LinkableCurrentData {
+    id: Uuid,
+    #[schema(example = "004/2026")]
+    number: String,
+    #[schema(example = "Contrato de sócio")]
+    label: &'static str,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LinkableContractData {
+    id: Uuid,
+    #[schema(example = "004/2026")]
+    number: String,
+    #[schema(example = "Contrato de sócio")]
+    label: &'static str,
+    #[schema(required = true)]
+    seller_name: Option<String>,
+    #[schema(required = true)]
+    buyer_name: Option<String>,
+    #[schema(required = true)]
+    product_name: Option<String>,
+    #[schema(required = true)]
+    harvest_name: Option<String>,
+    /// Grams still to deliver (never below zero)
+    to_deliver: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LinkableData {
+    withdrawal: LinkableWithdrawalData,
+    contracts: Vec<LinkableContractData>,
+    /// The load was reversed: nothing can be linked and `contracts` is empty
+    reversed: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LinkableBody {
+    data: LinkableData,
+}
+
+#[utoipa::path(
+    get,
+    path = "/partner-contracts/linkable",
+    operation_id = "finance_partner_contract_linkable",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(LinkableQuery),
+    responses(
+        (status = 200, description = "The load and the open partner contracts it can be linked to (its producer is the seller, same product), for the link dialog. For the owner, `partner_contract:update` or `withdrawal:update`, who need not read contracts: it never carries the price, notes, attachments, quantity or delivered figure. A reversed load answers `contracts: []` and `reversed: true`", body = LinkableBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing both `partner_contract:update` and `withdrawal:update`, or an assistant connection (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such withdrawal, or no withdrawal for the ticket, in the company (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Both or neither of `withdrawal_id` and `ticket_id` (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn linkable(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<LinkableQuery>,
+) -> Result<Json<LinkableBody>, UseCaseError> {
+    let response =
+        LinkablePartnerContractsUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                LinkablePartnerContractsRequest {
+                    withdrawal_id: query.withdrawal_id,
+                    ticket_id: query.ticket_id,
+                },
+            )
+            .await?;
+    let labels = &response.labels;
+    let withdrawal = &response.withdrawal;
+    Ok(Json(LinkableBody {
+        data: LinkableData {
+            withdrawal: LinkableWithdrawalData {
+                id: withdrawal.id(),
+                ticket_id: withdrawal.ticket_id(),
+                ticket_scale_code: withdrawal
+                    .ticket_id()
+                    .and_then(|id| labels.ticket(id))
+                    .map(str::to_string),
+                withdrawn_on: withdrawal.withdrawn_on(),
+                quantity: withdrawal.quantity(),
+                harvest_id: withdrawal.harvest_id(),
+                harvest_name: withdrawal
+                    .harvest_id()
+                    .and_then(|id| labels.harvest(id))
+                    .map(str::to_string),
+                partner_contract: withdrawal.partner_contract_id().and_then(|id| {
+                    labels
+                        .partner_contract_number(id)
+                        .map(|number| LinkableCurrentData {
+                            id,
+                            number: number.to_string(),
+                            label: LABEL,
+                        })
+                }),
+            },
+            contracts: response
+                .contracts
+                .iter()
+                .map(|linkable| {
+                    let contract = &linkable.contract;
+                    LinkableContractData {
+                        id: contract.id(),
+                        number: contract.number().as_str().to_string(),
+                        label: LABEL,
+                        seller_name: labels.partner(contract.seller_id()).map(str::to_string),
+                        buyer_name: labels.partner(contract.buyer_id()).map(str::to_string),
+                        product_name: labels
+                            .product(contract.product_id())
+                            .map(|product| product.name.clone()),
+                        harvest_name: labels.harvest(contract.harvest_id()).map(str::to_string),
+                        to_deliver: linkable.to_deliver,
+                    }
+                })
+                .collect(),
+            reversed: response.reversed,
+        },
     }))
 }
 

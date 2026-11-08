@@ -15,6 +15,7 @@ use crate::application::usecases::commercial::{
 use crate::application::usecases::input_purchase::input_purchase_json;
 use crate::application::usecases::purchase::purchase_json;
 use crate::application::usecases::sale::sale_json;
+use crate::application::usecases::withdrawal::partner_contract_link::link_action;
 use crate::application::usecases::withdrawal::withdrawal_json;
 use crate::application::usecases::{
     Ports, Repositories, product_name, require_system, system_category, withholding,
@@ -28,7 +29,6 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const ACTION_SALE: &str = "finance.sale.apply_movement";
 const ACTION_WITHDRAWAL: &str = "finance.withdrawal.apply_movement";
-const ACTION_PARTNER_LINK: &str = "finance.withdrawal.partner_contract_link";
 const ACTION_PURCHASE: &str = "finance.purchase.apply_movement";
 const ACTION_INPUT_PURCHASE: &str = "finance.input_purchase.apply_movement";
 
@@ -466,20 +466,26 @@ impl ApplyMovementUseCase {
             }
             if let Some(contract_id) = linked {
                 withdrawal.unlink();
-                if let Some(contract) = self
+                let contract = self
                     .repositories
                     .partner_contracts
                     .find(actor.company_id(), contract_id)
-                    .await?
-                {
+                    .await?;
+                changes.actions.push(link_action(
+                    actor,
+                    &withdrawal,
+                    Some((
+                        contract_id,
+                        contract
+                            .as_ref()
+                            .map_or("", |contract| contract.number().as_str()),
+                    )),
+                    None,
+                    "reversal",
+                ));
+                if let Some(contract) = contract {
                     changes.partner_contracts.push(Stored::Changed(contract));
                 }
-                changes.actions.push(
-                    ActionPerformed::new(actor, ACTION_PARTNER_LINK, "withdrawal", withdrawal.id())
-                        .before(json!({ "partner_contract_id": contract_id }))
-                        .after(json!({ "partner_contract_id": null, "reason": "reversal" }))
-                        .subject_ids([withdrawal.producer_id()]),
-                );
             }
             let id = withdrawal.id();
             changes.withdrawals.push(Stored::Changed(withdrawal));

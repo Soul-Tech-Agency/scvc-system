@@ -126,6 +126,42 @@ pub struct HarvestPositionClosingData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerContractPositionLine {
+    id: Uuid,
+    #[schema(example = "004/2026")]
+    number: String,
+    #[schema(example = "open")]
+    status: &'static str,
+    seller_id: Uuid,
+    #[schema(required = true)]
+    seller_name: Option<String>,
+    buyer_id: Uuid,
+    #[schema(required = true)]
+    buyer_name: Option<String>,
+    quantity: i64,
+    delivered: i64,
+    to_deliver: i64,
+    price_per_sack: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerContractPositionTotals {
+    quantity: i64,
+    delivered: i64,
+    /// Open contracts only
+    to_deliver: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PartnerContractPositionProduct {
+    product_id: Uuid,
+    #[schema(required = true, example = "Soja")]
+    product_name: Option<String>,
+    contracts: Vec<PartnerContractPositionLine>,
+    totals: PartnerContractPositionTotals,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct HarvestPositionData {
     harvest_id: Uuid,
     #[schema(example = "Soja 2025/26")]
@@ -134,6 +170,11 @@ pub struct HarvestPositionData {
     closing: Option<HarvestPositionClosingData>,
     products: Vec<ProductPositionData>,
     totals: HarvestPositionTotals,
+    /// The harvest's partner contracts (contratos de sócio), apart from every figure above;
+    /// `null` for a caller without `partner_contract:read` (the owner has it) and for an
+    /// assistant connection
+    #[schema(required = true)]
+    partner_contracts: Option<Vec<PartnerContractPositionProduct>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -185,6 +226,37 @@ pub async fn position(
                 .into_iter()
                 .map(TryInto::try_into)
                 .collect::<Result<_, _>>()?,
+            partner_contracts: response.partner_contracts.map(|products| {
+                products
+                    .into_iter()
+                    .map(|product| PartnerContractPositionProduct {
+                        product_id: product.product_id,
+                        product_name: product.product_name,
+                        totals: PartnerContractPositionTotals {
+                            quantity: product.quantity,
+                            delivered: product.delivered,
+                            to_deliver: product.to_deliver,
+                        },
+                        contracts: product
+                            .contracts
+                            .into_iter()
+                            .map(|line| PartnerContractPositionLine {
+                                id: line.id,
+                                number: line.number,
+                                status: if line.open { "open" } else { "closed" },
+                                seller_id: line.seller_id,
+                                seller_name: line.seller_name,
+                                buyer_id: line.buyer_id,
+                                buyer_name: line.buyer_name,
+                                quantity: line.quantity,
+                                delivered: line.delivered,
+                                to_deliver: line.to_deliver,
+                                price_per_sack: line.price_per_sack,
+                            })
+                            .collect(),
+                    })
+                    .collect()
+            }),
             totals: HarvestPositionTotals {
                 bought: response.bought,
                 sold: response.sold,

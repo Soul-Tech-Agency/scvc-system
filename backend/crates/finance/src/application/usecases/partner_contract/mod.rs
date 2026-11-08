@@ -1,6 +1,7 @@
 pub mod close;
 pub mod eligible_sellers;
 pub mod get;
+pub mod linkable;
 pub mod list;
 pub mod next_number;
 pub mod register;

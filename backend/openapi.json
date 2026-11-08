@@ -25127,6 +25127,121 @@
         ]
       }
     },
+    "/partner-contracts/linkable": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_linkable",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "withdrawal_id",
+            "in": "query",
+            "description": "The withdrawal, or the ticket whose withdrawal it is; exactly one of the two",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ticket_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The load and the open partner contracts it can be linked to (its producer is the seller, same product), for the link dialog. For the owner, `partner_contract:update` or `withdrawal:update`, who need not read contracts: it never carries the price, notes, attachments, quantity or delivered figure. A reversed load answers `contracts: []` and `reversed: true`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkableBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing both `partner_contract:update` and `withdrawal:update`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such withdrawal, or no withdrawal for the ticket, in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Both or neither of `withdrawal_id` and `ticket_id` (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/partner-contracts/next-number": {
       "get": {
         "tags": [
@@ -42446,6 +42561,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "partner_contract_id",
+            "in": "query",
+            "description": "Only the loads linked to this partner contract; for the owner or `partner_contract:read`\n(403 otherwise)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -42480,7 +42605,7 @@
             }
           },
           "403": {
-            "description": "Missing `withdrawal:read` (`forbidden`)",
+            "description": "Missing `withdrawal:read`, or `partner_contract_id` without `partner_contract:read` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -50019,7 +50144,8 @@
           "harvest_name",
           "closing",
           "products",
-          "totals"
+          "totals",
+          "partner_contracts"
         ],
         "properties": {
           "closing": {
@@ -50039,6 +50165,16 @@
           "harvest_name": {
             "type": "string",
             "example": "Soja 2025/26"
+          },
+          "partner_contracts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PartnerContractPositionProduct"
+            },
+            "description": "The harvest's partner contracts (contratos de sócio), apart from every figure above;\n`null` for a caller without `partner_contract:read` (the owner has it) and for an\nassistant connection"
           },
           "products": {
             "type": "array",
@@ -51201,6 +51337,184 @@
           }
         },
         "additionalProperties": false
+      },
+      "LinkableBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LinkableData"
+          }
+        }
+      },
+      "LinkableContractData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "label",
+          "seller_name",
+          "buyer_name",
+          "product_name",
+          "harvest_name",
+          "to_deliver"
+        ],
+        "properties": {
+          "buyer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string",
+            "example": "Contrato de sócio"
+          },
+          "number": {
+            "type": "string",
+            "example": "004/2026"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seller_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to_deliver": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grams still to deliver (never below zero)"
+          }
+        }
+      },
+      "LinkableCurrentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string",
+            "example": "Contrato de sócio"
+          },
+          "number": {
+            "type": "string",
+            "example": "004/2026"
+          }
+        }
+      },
+      "LinkableData": {
+        "type": "object",
+        "required": [
+          "withdrawal",
+          "contracts",
+          "reversed"
+        ],
+        "properties": {
+          "contracts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkableContractData"
+            }
+          },
+          "reversed": {
+            "type": "boolean",
+            "description": "The load was reversed: nothing can be linked and `contracts` is empty"
+          },
+          "withdrawal": {
+            "$ref": "#/components/schemas/LinkableWithdrawalData"
+          }
+        }
+      },
+      "LinkableWithdrawalData": {
+        "type": "object",
+        "required": [
+          "id",
+          "ticket_id",
+          "ticket_scale_code",
+          "withdrawn_on",
+          "quantity",
+          "harvest_id",
+          "harvest_name",
+          "partner_contract"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2025/26"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_contract": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkableCurrentData",
+                "description": "The partner contract it is linked to now"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ticket_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "ticket_scale_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "000123"
+          },
+          "withdrawn_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
       },
       "LinkedContractData": {
         "type": "object",
@@ -52778,6 +53092,126 @@
           "number": {
             "type": "string",
             "example": "001/2026"
+          }
+        }
+      },
+      "PartnerContractPositionLine": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "status",
+          "seller_id",
+          "seller_name",
+          "buyer_id",
+          "buyer_name",
+          "quantity",
+          "delivered",
+          "to_deliver",
+          "price_per_sack"
+        ],
+        "properties": {
+          "buyer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "buyer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "example": "004/2026"
+          },
+          "price_per_sack": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "seller_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seller_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "example": "open"
+          },
+          "to_deliver": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PartnerContractPositionProduct": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name",
+          "contracts",
+          "totals"
+        ],
+        "properties": {
+          "contracts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartnerContractPositionLine"
+            }
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PartnerContractPositionTotals"
+          }
+        }
+      },
+      "PartnerContractPositionTotals": {
+        "type": "object",
+        "required": [
+          "quantity",
+          "delivered",
+          "to_deliver"
+        ],
+        "properties": {
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "to_deliver": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open contracts only"
           }
         }
       },
@@ -64046,6 +64480,7 @@
               "status",
               "charge",
               "partner_contract",
+              "partner_contract_linkable",
               "created_at"
             ],
             "properties": {
@@ -64095,6 +64530,13 @@
                     "type": "null"
                   }
                 ]
+              },
+              "partner_contract_linkable": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Whether the load can be linked: its producer is the seller of an open partner contract of\nits product and it was not reverted (from the finance tables only, so an old reversal may\nstill show it: the link dialog answers `reversed`). `null` for a caller who cannot link\n(`partner_contract:update` or `withdrawal:update`), for an assistant connection, and where\nthe answer does not carry it"
               },
               "producer_id": {
                 "type": "string",
