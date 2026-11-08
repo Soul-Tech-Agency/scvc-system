@@ -139,7 +139,7 @@ fn rich(kit: &Kit) {
     books.update(&grain);
     let withheld = books.system("Impostos retidos");
     let lookalike = books.category("Compra de grão", false);
-    let salaries = books.category("Salários", true);
+    let salaries = books.category("Salários e encargos", true);
     let mut old_salaries = books.category("Salários antigos", true);
     let mut old = books.category("Arrendamento antigo", false);
     let shop = books.payee("Loja");

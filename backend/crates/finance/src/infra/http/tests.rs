@@ -1901,7 +1901,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 99);
+    assert_eq!(total, 100);
 }
 
 impl Api {
@@ -2349,7 +2349,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 82);
+    assert_eq!(routes.len(), 83);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
