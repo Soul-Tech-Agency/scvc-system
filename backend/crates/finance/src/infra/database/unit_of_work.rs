@@ -9,6 +9,8 @@ use super::contract_attachment_repository::{kept_of, mark_removed};
 use super::contract_repository::highest_sequence;
 use super::harvest_closing_repository::{insert_closing, update_closing};
 use super::monthly_withholding_repository::MonthRow;
+use super::partner_contract_attachment_repository as partner_attachments;
+use super::partner_contract_repository::write_partner_contract;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
 use super::title_repository::{TitleRow, assemble};
 use super::{INBOX, conflict, write_error};
@@ -1366,13 +1368,18 @@ async fn write_withdrawal(
         }
         Stored::Changed(withdrawal) => {
             let updated = sqlx::query(
-                "UPDATE finance.withdrawals SET status = $4, version = version + 1
+                "UPDATE finance.withdrawals
+                 SET status = $4, partner_contract_id = $5, partner_contract_linked_at = $6,
+                     partner_contract_linked_by = $7, version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(withdrawal.id())
             .bind(withdrawal.company_id())
             .bind(withdrawal.version())
             .bind(withdrawal.status().as_str())
+            .bind(withdrawal.partner_contract_id())
+            .bind(withdrawal.partner_contract().map(|link| link.at))
+            .bind(withdrawal.partner_contract().map(|link| link.by))
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "withdrawals")?;
@@ -1764,9 +1771,30 @@ impl UnitOfWork for PgUnitOfWork {
             }
             write_contract(&mut tx, change).await?;
         }
+        for change in &changes.partner_contracts {
+            let suggested = changes
+                .suggested_partner_numbers
+                .contains(&change.entity().id());
+            write_partner_contract(&mut tx, change, suggested).await?;
+        }
+        for attachment in &changes.removed_partner_attachments {
+            if !partner_attachments::mark_removed(&mut tx, attachment).await? {
+                return Err(conflict("partner_contract_attachments"));
+            }
+        }
         for attachment in &changes.removed_attachments {
             if !mark_removed(&mut tx, attachment).await? {
                 return Err(conflict("contract_attachments"));
+            }
+        }
+        for change in &changes.partner_contracts {
+            let contract = change.entity();
+            if contract.is_removed()
+                && partner_attachments::kept_of(&mut tx, contract.company_id(), contract.id())
+                    .await?
+                    > 0
+            {
+                return Err(conflict("partner_contract_attachments"));
             }
         }
         for change in &changes.contracts {

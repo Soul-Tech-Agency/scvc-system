@@ -64,6 +64,7 @@ const PARTNERS_TITLES_PERMISSIONS: &[&str] = with_read_permissions!(
 );
 pub const NEVER_GRANTED: &[&str] = &[
     "integration_key:",
+    "partner_contract:",
     "partner_payment_account:",
     "member:",
     "employee:",

@@ -2011,7 +2011,10 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/reopen")
             {
                 "201"
-            } else if method == "delete" && path.ends_with("/attachments/{attachment_id}") {
+            } else if method == "delete"
+                && (path.ends_with("/attachments/{attachment_id}")
+                    || path == "/partner-contracts/{id}")
+            {
                 "204"
             } else {
                 "200"
@@ -2029,10 +2032,14 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !by_id
                 && path != "/finance/settings"
                 && path != "/finance/reports/receiving-capacity"
+                && path != "/partner-contracts/next-number"
+                && path != "/partner-contracts/sellers"
+                && path != "/partner-contracts/eligible-sellers"
+                && path != "/partner-contracts/seller-balance"
             {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
-            if method == "patch"
+            if (method == "patch" && !path.ends_with("/attachments/{attachment_id}"))
                 || (method == "delete"
                     && path != "/contract-links/{id}"
                     && !path.ends_with("/attachments/{attachment_id}"))
@@ -2043,7 +2050,9 @@ fn every_operation_documents_the_responses_it_can_give() {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
             for (status, response) in operation["responses"].as_object().unwrap() {
-                let same_bytes = path == "/contracts/{id}/attachments" && status == "200";
+                let same_bytes = (path == "/contracts/{id}/attachments"
+                    || path == "/partner-contracts/{id}/attachments")
+                    && status == "200";
                 let revalidated = path.contains("/attachments/{attachment_id}") && status == "304";
                 if status != success && !same_bytes && !revalidated {
                     assert_eq!(
@@ -2067,7 +2076,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 100);
+    assert_eq!(total, 119);
 }
 
 impl Api {
@@ -2502,6 +2511,94 @@ fn routes() -> Vec<Route> {
         ),
         route(
             Method::POST,
+            "/partner-contracts",
+            Some(json!({
+                "seller_id": "{a}", "buyer_id": "{a}", "product_id": "{a}", "harvest_id": "{a}",
+                "quantity": 1, "price_per_sack": 1,
+                "delivery_from": "2026-03-01", "delivery_until": "2026-03-02"
+            })),
+            Some("partner_contract:create"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts",
+            None,
+            Some("partner_contract:read"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts/next-number",
+            None,
+            Some("partner_contract:create"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts/sellers",
+            None,
+            Some("partner_contract:read"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts/eligible-sellers",
+            None,
+            Some("partner_contract:create"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts/seller-balance?seller_id={a}&product_id={a}&harvest_id={a}",
+            None,
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts/{a}",
+            None,
+            Some("partner_contract:read"),
+        ),
+        route(
+            Method::PATCH,
+            "/partner-contracts/{a}",
+            Some(json!({ "version": 0 })),
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::POST,
+            "/partner-contracts/{a}/close",
+            Some(json!({ "version": 0 })),
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::POST,
+            "/partner-contracts/{a}/reopen",
+            Some(json!({ "version": 0 })),
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::DELETE,
+            "/partner-contracts/{a}?version=0",
+            None,
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::GET,
+            "/partner-contracts/linkable?withdrawal_id={a}",
+            None,
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::PUT,
+            "/withdrawals/{a}/partner-contract",
+            Some(json!({ "partner_contract_id": "{a}", "current_partner_contract_id": null })),
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::DELETE,
+            "/withdrawals/{a}/partner-contract?partner_contract_id={a}",
+            None,
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::POST,
             "/harvest-closings/{a}/reopen",
             Some(json!({ "reason": "Motivo" })),
             None,
@@ -2515,7 +2612,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 83);
+    assert_eq!(routes.len(), 97);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
@@ -3438,6 +3535,238 @@ async fn a_rejection_and_a_company_purge_delivered_twice_act_once(pool: PgPool) 
     });
     api.handle::<CompanyPurged>(&other_purge).await.unwrap();
     assert_eq!(api.audits("finance.company_purged").await, 1);
+}
+
+impl Api {
+    /// A shareholder's partner contract and a withdrawal of the same producer and product.
+    async fn partner_contract_and_load(
+        &self,
+        sacks_count: i64,
+    ) -> (String, MovementRegistered, String) {
+        self.ok(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "shareholder_ids": [self.producer] })),
+        )
+        .await;
+        let contract = self
+            .created(
+                "/partner-contracts",
+                json!({
+                    "seller_id": self.producer, "buyer_id": self.buyer,
+                    "product_id": self.soybean, "harvest_id": self.harvest,
+                    "quantity": 1_000 * SACK, "price_per_sack": 13_000,
+                    "delivery_from": "2026-03-01", "delivery_until": "2026-05-31"
+                }),
+            )
+            .await;
+        let exit = self.movement(
+            MovementKind::Exit,
+            None,
+            vec![(Some(self.producer), -sacks_count * SACK)],
+        );
+        self.deliver(&exit).await;
+        let withdrawal = id(&self
+            .ok(
+                Method::GET,
+                &format!("/withdrawals?movement_id={}", exit.movement_id),
+                None,
+            )
+            .await["data"][0]);
+        (id(&contract), exit, withdrawal)
+    }
+
+    fn reversal_of_exit(&self, exit: &MovementRegistered) -> MovementRegistered {
+        MovementRegistered {
+            movement_id: Uuid::now_v7(),
+            kind: MovementKind::Reversal,
+            reverses_id: Some(exit.movement_id),
+            changes: vec![BalanceChange {
+                delta: -exit.changes[0].delta,
+                ..exit.changes[0].clone()
+            }],
+            ..exit.clone()
+        }
+    }
+
+    /// The inbox redelivers an event whose commit lost a race (409); so does this.
+    async fn deliver_until_applied<E: shared_kernel::events::Event>(&self, event: &E) {
+        let envelope = EventEnvelope::new(&Caller::system(None), event);
+        let subscriber = self
+            .events
+            .iter()
+            .find(|subscriber| subscriber.event_type() == E::TYPE)
+            .unwrap();
+        for _ in 0..5 {
+            if subscriber.handle(&envelope).await.is_ok() {
+                return;
+            }
+        }
+        panic!("the event was never applied");
+    }
+}
+
+fn keys(value: &Value) -> Vec<String> {
+    let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    keys
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_linkable_read_has_exactly_the_decision_4_keys_and_needs_no_contract_read(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let (contract, _, withdrawal) = api.partner_contract_and_load(100).await;
+    let uri = format!("/partner-contracts/linkable?withdrawal_id={withdrawal}");
+
+    let (status, body) = api
+        .call(Some(&["withdrawal:update"]), Method::GET, &uri, None)
+        .await;
+    let (denied, _) = api
+        .call(
+            Some(&["withdrawal:update"]),
+            Method::GET,
+            &format!("/partner-contracts/{contract}"),
+            None,
+        )
+        .await;
+    let (reader, _) = api
+        .call(Some(&["partner_contract:read"]), Method::GET, &uri, None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(keys(&body["data"]), ["contracts", "reversed", "withdrawal"]);
+    assert_eq!(
+        keys(&body["data"]["withdrawal"]),
+        [
+            "harvest_id",
+            "harvest_name",
+            "id",
+            "partner_contract",
+            "quantity",
+            "ticket_id",
+            "ticket_scale_code",
+            "withdrawn_on"
+        ]
+    );
+    assert_eq!(
+        keys(&body["data"]["contracts"][0]),
+        [
+            "buyer_name",
+            "harvest_name",
+            "id",
+            "label",
+            "number",
+            "product_name",
+            "seller_name",
+            "to_deliver"
+        ]
+    );
+    assert_eq!(body["data"]["contracts"][0]["id"], contract);
+    assert_eq!(denied, StatusCode::FORBIDDEN);
+    assert_eq!(
+        reader,
+        StatusCode::FORBIDDEN,
+        "partner_contract:read alone cannot link"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_link_racing_a_reversal_never_leaves_a_reversed_load_linked(pool: PgPool) {
+    let api = api(&pool).await;
+    let (contract, first_exit, first) = api.partner_contract_and_load(100).await;
+    let mut loads = vec![(first_exit, first)];
+    for _ in 0..7 {
+        let exit = api.movement(
+            MovementKind::Exit,
+            None,
+            vec![(Some(api.producer), -100 * SACK)],
+        );
+        api.deliver(&exit).await;
+        let withdrawal = id(&api
+            .ok(
+                Method::GET,
+                &format!("/withdrawals?movement_id={}", exit.movement_id),
+                None,
+            )
+            .await["data"][0]);
+        loads.push((exit, withdrawal));
+    }
+
+    for (exit, withdrawal) in &loads {
+        let reversal = api.reversal_of_exit(exit);
+        let uri = format!("/withdrawals/{withdrawal}/partner-contract");
+        let link = api.owner(
+            Method::PUT,
+            &uri,
+            Some(json!({ "partner_contract_id": contract, "current_partner_contract_id": null })),
+        );
+        let reverse = async {
+            // Inventory commits the reversal before finance hears of it.
+            api.stock.reverse(api.company_id, exit.movement_id);
+            api.deliver_until_applied(&reversal).await;
+        };
+        let ((status, body), ()) =
+            tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                tokio::join!(link, reverse)
+            })
+            .await
+            .expect("no deadlock");
+
+        assert!(
+            [
+                StatusCode::OK,
+                StatusCode::CONFLICT,
+                StatusCode::UNPROCESSABLE_ENTITY
+            ]
+            .contains(&status),
+            "{status} {body}"
+        );
+        let stored = api
+            .ok(Method::GET, &format!("/withdrawals/{withdrawal}"), None)
+            .await;
+        assert!(
+            stored["data"]["partner_contract"].is_null(),
+            "reversed load still linked (link answered {status}): {stored}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_partner_contract_patch_naming_the_seller_answers_400_bad_request(pool: PgPool) {
+    let api = api(&pool).await;
+
+    let (status, body) = api
+        .owner(
+            Method::PATCH,
+            &format!("/partner-contracts/{}", Uuid::now_v7()),
+            Some(json!({ "version": 1, "seller_id": Uuid::now_v7() })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], "bad_request");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_link_routes_refuse_a_missing_current_link_an_unknown_field_and_a_missing_query(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let uri = format!("/withdrawals/{}/partner-contract", Uuid::now_v7());
+
+    for body in [
+        json!({ "partner_contract_id": Uuid::now_v7() }),
+        json!({ "partner_contract_id": Uuid::now_v7(), "current_partner_contract_id": null, "version": 1 }),
+    ] {
+        let (status, answer) = api.owner(Method::PUT, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert_eq!(answer["error"]["code"], "bad_request");
+    }
+    let (status, answer) = api.owner(Method::DELETE, &uri, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(answer["error"]["code"], "bad_request");
 }
 
 #[sqlx::test(migrations = false)]
@@ -6504,4 +6833,185 @@ async fn the_buyers_answer_their_errors(pool: PgPool) {
         body["error"]["message"],
         "Só o contrato de venda aceita mais de um comprador."
     );
+}
+
+mod partner_contract_attachments {
+    use axum::http::HeaderMap;
+
+    use super::*;
+
+    const BOUNDARY: &str = "PcBoundary";
+    const PDF: &[u8] = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj << >> endobj\n";
+
+    fn form(file: &[u8]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"nota.pdf\"\r\nContent-Type: image/png\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(file);
+        body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+        body
+    }
+
+    async fn raw(
+        api: &Api,
+        granted: Option<&[&str]>,
+        request: Request<Body>,
+    ) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let mut request = request;
+        let extensions = request.extensions_mut();
+        extensions.insert(Caller::new(None, CallerKind::User(api.user_id)));
+        extensions.insert(Actor::user(
+            None,
+            api.user_id,
+            api.company_id,
+            granted.is_none(),
+            granted
+                .unwrap_or_default()
+                .iter()
+                .map(|permission| permission.to_string())
+                .collect::<BTreeSet<_>>(),
+        ));
+        let response = api.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, headers, bytes.to_vec())
+    }
+
+    async fn upload(
+        api: &Api,
+        granted: Option<&[&str]>,
+        contract: &str,
+        file: &[u8],
+    ) -> (StatusCode, Value) {
+        let request = Request::post(format!("/partner-contracts/{contract}/attachments"))
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(Body::from(form(file)))
+            .unwrap();
+        let (status, _, bytes) = raw(api, granted, request).await;
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_is_sent_repeated_viewed_pointed_at_a_load_and_removed(pool: PgPool) {
+        let api = api(&pool).await;
+        let (contract, _, withdrawal) = api.partner_contract_and_load(100).await;
+
+        let (created, first) =
+            upload(&api, Some(&["partner_contract:update"]), &contract, PDF).await;
+        let (again, second) =
+            upload(&api, Some(&["partner_contract:update"]), &contract, PDF).await;
+        let (read_only, _) = upload(
+            &api,
+            Some(&["partner_contract:read"]),
+            &contract,
+            b"%PDF-1.7 x",
+        )
+        .await;
+        let attachment = id(&first["data"]);
+        let file_uri = format!("/partner-contracts/{contract}/attachments/{attachment}");
+        let (file_status, headers, bytes) = raw(
+            &api,
+            Some(&["partner_contract:read"]),
+            Request::get(&file_uri).body(Body::empty()).unwrap(),
+        )
+        .await;
+        let etag = headers.get("etag").unwrap().clone();
+        let (not_modified, _, _) = raw(
+            &api,
+            Some(&["partner_contract:read"]),
+            Request::get(&file_uri)
+                .header("if-none-match", etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        let (no_read, _, _) = raw(
+            &api,
+            Some(&["partner_contract:update"]),
+            Request::get(&file_uri).body(Body::empty()).unwrap(),
+        )
+        .await;
+
+        assert_eq!(created, StatusCode::CREATED, "{first}");
+        assert_eq!(again, StatusCode::OK);
+        assert_eq!(id(&second["data"]), attachment);
+        assert_eq!(read_only, StatusCode::FORBIDDEN);
+        assert_eq!(first["data"]["kind"], "document");
+        assert!(
+            first["data"]["file_name"]
+                .as_str()
+                .unwrap()
+                .starts_with("contrato-socio-")
+        );
+        assert!(first["data"]["withdrawal_id"].is_null());
+        assert_eq!(file_status, StatusCode::OK);
+        assert_eq!(bytes, PDF);
+        assert_eq!(
+            headers["content-disposition"]
+                .to_str()
+                .unwrap()
+                .split(';')
+                .next(),
+            Some("attachment")
+        );
+        assert_eq!(not_modified, StatusCode::NOT_MODIFIED);
+        assert_eq!(no_read, StatusCode::FORBIDDEN);
+
+        // The load must be linked to this contract.
+        let (unlinked, body) = api
+            .owner(
+                Method::PATCH,
+                &file_uri,
+                Some(json!({ "withdrawal_id": withdrawal })),
+            )
+            .await;
+        assert_eq!(unlinked, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        api.ok(
+            Method::PUT,
+            &format!("/withdrawals/{withdrawal}/partner-contract"),
+            Some(json!({ "partner_contract_id": contract, "current_partner_contract_id": null })),
+        )
+        .await;
+        let named = api
+            .ok(
+                Method::PATCH,
+                &file_uri,
+                Some(json!({ "withdrawal_id": withdrawal })),
+            )
+            .await;
+        let (missing, _) = api.owner(Method::PATCH, &file_uri, Some(json!({}))).await;
+        assert_eq!(named["data"]["withdrawal_id"], json!(withdrawal));
+        assert_eq!(named["data"]["withdrawal_linked"], true);
+        assert_eq!(missing, StatusCode::BAD_REQUEST);
+
+        let detail = api
+            .ok(Method::GET, &format!("/partner-contracts/{contract}"), None)
+            .await;
+        assert_eq!(detail["data"]["attachments"][0]["id"], json!(attachment));
+
+        let (removed, _) = api.owner(Method::DELETE, &file_uri, None).await;
+        let (gone, _, _) = raw(
+            &api,
+            None,
+            Request::get(&file_uri).body(Body::empty()).unwrap(),
+        )
+        .await;
+        let detail = api
+            .ok(Method::GET, &format!("/partner-contracts/{contract}"), None)
+            .await;
+        assert_eq!(removed, StatusCode::NO_CONTENT);
+        assert_eq!(gone, StatusCode::NOT_FOUND);
+        assert!(detail["data"]["attachments"][0]["removed_at"].is_string());
+    }
 }

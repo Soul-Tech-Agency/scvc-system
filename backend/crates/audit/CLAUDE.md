@@ -104,6 +104,7 @@ Some records hold data more sensitive than the audit itself, which only the memb
 - Only the answer changes: the stored record is never rewritten. A reader with the permission, and the owner, see it as stored (anonymized values included).
 - The employee-payment register and cancel records are protected by `employee_payment:read` whenever they were written (see the exception in Records are never edited or deleted).
 - A record without `read_permission` (every record registered before it existed: the column is `NULL`) shows as stored to anyone with `change_record:read`, as before.
+- **Through an assistant connection** (`Caller::assistant_connection_id`), a record whose `read_permission` starts with `partner_contract:` always has its personal values `"[restricted]"`, whatever the member's permissions, the owner included (ADR 0019 D2-2: a sócio's sale is not the assistant's business). Every other protected record follows the member's permissions, as on a screen.
 - The company's data export (`export_company`) goes to its owner, so it keeps `before` and `after` as stored.
 
 ## This module's permissions

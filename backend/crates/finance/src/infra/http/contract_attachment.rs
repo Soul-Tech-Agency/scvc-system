@@ -54,7 +54,7 @@ pub struct AttachmentMemberData {
 }
 
 impl AttachmentMemberData {
-    fn new(user_id: Uuid, name_of: &impl Fn(Uuid) -> Option<String>) -> Self {
+    pub(super) fn new(user_id: Uuid, name_of: &impl Fn(Uuid) -> Option<String>) -> Self {
         Self {
             user_id,
             name: name_of(user_id),
@@ -209,7 +209,7 @@ async fn refuse(sender: &mpsc::Sender<Result<Bytes, UseCaseError>>, upload: Uplo
     upload
 }
 
-async fn forward(
+pub(super) async fn forward(
     multipart: &mut Multipart,
     sender: mpsc::Sender<Result<Bytes, UseCaseError>>,
     original_name: &FileNameCell,
@@ -277,7 +277,7 @@ pub(super) fn too_slow() -> Response {
     )
 }
 
-fn too_large() -> Response {
+pub(super) fn too_large() -> Response {
     MediaType::Pdf.check_size(DOCUMENT_LIMIT + 1).map_or_else(
         |error| UseCaseError::from(error).into_response(),
         |()| bad_request(),
@@ -360,7 +360,7 @@ pub async fn send(
     }
 }
 
-fn etag(attachment: &ContractAttachment, preview: bool) -> String {
+pub(super) fn etag(attachment: &ContractAttachment, preview: bool) -> String {
     if preview {
         format!("\"{}-preview\"", attachment.sha256())
     } else {
@@ -377,7 +377,7 @@ pub(super) fn already_held(if_none_match: Option<&HeaderValue>, etag: &str) -> b
         .any(|tag| tag == "*" || tag.strip_prefix("W/").unwrap_or(tag) == etag)
 }
 
-fn file_response(
+pub(super) fn file_response(
     response: GetContractAttachmentFileResponse,
     preview: bool,
     if_none_match: Option<&HeaderValue>,

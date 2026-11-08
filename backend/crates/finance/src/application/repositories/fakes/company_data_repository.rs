@@ -69,6 +69,8 @@ impl CompanyDataRepository for FakeFinance {
                 .filter(|contract| contract.company_id() == company_id)
                 .map(|contract| contract.additional_buyer_ids().len() as i64)
                 .sum(),
+            partner_contracts: count!(state.partner_contracts, company_id),
+            partner_contract_attachments: count!(state.partner_contract_attachments, company_id),
             ..CompanyFinanceCounts::default()
         })
     }
@@ -114,6 +116,12 @@ impl CompanyDataRepository for FakeFinance {
         state.sales.retain(|item| item.company_id() != company_id);
         state
             .withdrawals
+            .retain(|item| item.company_id() != company_id);
+        state
+            .partner_contract_attachments
+            .retain(|item| item.company_id() != company_id);
+        state
+            .partner_contracts
             .retain(|item| item.company_id() != company_id);
         state
             .input_purchases

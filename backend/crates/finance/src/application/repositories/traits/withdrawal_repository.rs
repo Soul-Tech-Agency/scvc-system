@@ -15,6 +15,7 @@ pub struct WithdrawalFilter {
     pub period: DatePeriod,
     pub ticket_id: Option<Uuid>,
     pub movement_id: Option<Uuid>,
+    pub partner_contract_id: Option<Uuid>,
 }
 
 #[async_trait]

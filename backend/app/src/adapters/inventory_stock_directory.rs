@@ -49,6 +49,26 @@ impl finance::StockDirectory for InventoryStockDirectory {
                 .collect(),
         )
     }
+
+    /// A movement may carry balance changes of more than one company, and finance asks about the
+    /// movement id of a withdrawal it already holds for its own company, so the reversal is looked
+    /// up by that id alone (a reversal has the reversed movement's id as `origin_id`, unique). It
+    /// answers a boolean for an id the caller already has: nothing of another company leaks.
+    async fn is_reversed(
+        &self,
+        _company_id: Uuid,
+        movement_id: Uuid,
+    ) -> Result<bool, UseCaseError> {
+        let reversed = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM inventory.movements
+                            WHERE origin = 'reversal' AND origin_id = $1)",
+        )
+        .bind(movement_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(shared_kernel::RepositoryError::from)?;
+        Ok(reversed)
+    }
 }
 
 #[async_trait]
@@ -90,6 +110,53 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
+    }
+
+    async fn movement(
+        pool: &PgPool,
+        company_id: Uuid,
+        kind: &str,
+        origin: &str,
+        origin_id: Option<Uuid>,
+    ) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO inventory.movements
+               (id, company_id, kind, origin, origin_id, occurred_at, created_at)
+             VALUES ($1, $2, $3, $4, $5, now(), now())",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(kind)
+        .bind(origin)
+        .bind(origin_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test]
+    async fn a_movement_is_reversed_only_once_a_reversal_names_it(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let exit = movement(&pool, company_id, "exit", "ticket", Some(Uuid::now_v7())).await;
+        let other = movement(&pool, company_id, "exit", "ticket", Some(Uuid::now_v7())).await;
+        let directory = InventoryStockDirectory::new(pool.clone());
+        assert!(!directory.is_reversed(company_id, exit).await.unwrap());
+
+        movement(&pool, company_id, "reversal", "reversal", Some(exit)).await;
+
+        assert!(directory.is_reversed(company_id, exit).await.unwrap());
+        assert!(!directory.is_reversed(company_id, other).await.unwrap());
+        assert!(
+            !directory
+                .is_reversed(company_id, Uuid::now_v7())
+                .await
+                .unwrap()
+        );
+        // A movement may carry another company's lines: that company asking still sees it.
+        assert!(directory.is_reversed(Uuid::now_v7(), exit).await.unwrap());
     }
 
     #[sqlx::test]

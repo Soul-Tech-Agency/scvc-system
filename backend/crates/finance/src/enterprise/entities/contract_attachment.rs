@@ -202,6 +202,10 @@ impl ContractAttachmentUpload {
         self.id
     }
 
+    pub fn company_id(&self) -> Uuid {
+        self.company_id
+    }
+
     pub fn kind(&self) -> ContractAttachmentKind {
         self.file_type.kind()
     }
@@ -353,8 +357,18 @@ impl ContractAttachment {
     }
 
     pub fn file_name(&self, number: Option<&ContractNumber>, position: usize) -> String {
+        self.file_name_with("contrato", number, position)
+    }
+
+    /// The system's name: `<prefix>-<número>-<n>.<ext>`. Partner contracts use `contrato-socio`.
+    pub fn file_name_with(
+        &self,
+        prefix: &str,
+        number: Option<&ContractNumber>,
+        position: usize,
+    ) -> String {
         format!(
-            "contrato-{}-{position}.{}",
+            "{prefix}-{}-{position}.{}",
             number_segment(number, self.contract_id),
             self.file_type.extension()
         )
@@ -362,10 +376,18 @@ impl ContractAttachment {
 }
 
 pub fn position_of(attachments: &[ContractAttachment], id: Uuid) -> usize {
-    let mut ordered: Vec<(DateTime<Utc>, Uuid)> = attachments
-        .iter()
-        .map(|attachment| (attachment.uploaded_at, attachment.id))
-        .collect();
+    position_among(
+        attachments
+            .iter()
+            .map(|attachment| (attachment.uploaded_at, attachment.id)),
+        id,
+    )
+}
+
+/// The 1-based place of `id` among all the parent's attachments, removed ones included, by
+/// `(uploaded_at, id)`; after the last one when it is not among them yet.
+pub fn position_among(attachments: impl Iterator<Item = (DateTime<Utc>, Uuid)>, id: Uuid) -> usize {
+    let mut ordered: Vec<(DateTime<Utc>, Uuid)> = attachments.collect();
     ordered.sort();
     ordered
         .iter()

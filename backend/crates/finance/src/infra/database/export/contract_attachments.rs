@@ -16,7 +16,6 @@ use crate::infra::database::corrupt;
 
 const CSV: &str = "financeiro/anexos_dos_contratos.csv";
 const FOLDER: &str = "financeiro/contratos-assinados";
-const ID_PREFIX: usize = 8;
 pub const FILES_PER_PAGE: usize = 100;
 
 #[derive(sqlx::FromRow)]
@@ -166,9 +165,8 @@ fn paths(exported: &[ExportedAttachment], kept: &[usize]) -> Vec<String> {
                 .get(&path.to_lowercase())
                 .is_some_and(|ids| ids.len() > 1)
             {
-                let contract_id = item.attachment.contract_id().to_string();
                 let (stem, extension) = path.rsplit_once('.').unwrap_or((path.as_str(), ""));
-                format!("{stem}-{}.{extension}", &contract_id[..ID_PREFIX])
+                format!("{stem}-{}.{extension}", item.attachment.contract_id())
             } else {
                 path
             }
@@ -238,7 +236,7 @@ pub fn files(exported: &[ExportedAttachment]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// One page of stored files, contract attachments and documents together, in path order.
+/// One page of stored files, contract and partner contract attachments and documents together, in path order.
 pub fn files_page(
     mut files: Vec<(String, String)>,
     page: usize,

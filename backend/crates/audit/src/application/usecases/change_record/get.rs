@@ -68,7 +68,8 @@ mod tests {
     use crate::application::ports::fakes::actor_directory::FakeActorDirectory;
     use crate::application::repositories::fakes::change_record_repository::FakeChangeRecordRepository;
     use crate::application::usecases::fixtures::{
-        change_record, minutes_ago, owner_of, payment_account_record, restricted_in,
+        change_record, change_record_fields, minutes_ago, owner_of, payment_account_record,
+        restricted_in,
     };
     use crate::enterprise::entities::change_record::RESTRICTED;
 
@@ -244,6 +245,36 @@ mod tests {
 
         assert_eq!(hidden.after().unwrap()["pix_key"], RESTRICTED);
         assert_eq!(shown, record);
+    }
+
+    #[tokio::test]
+    async fn an_assistant_connection_never_reads_a_partner_contracts_protected_values() {
+        let company_id = Uuid::now_v7();
+        let mut fields = change_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.action = "finance.partner_contract.update".to_string();
+        fields.entity = "partner_contract".to_string();
+        fields.before = Some(serde_json::json!({ "price_per_sack": 13_000, "number": "001/2026" }));
+        fields.after = Some(serde_json::json!({ "price_per_sack": 13_500, "number": "001/2026" }));
+        fields.personal_fields = vec!["/price_per_sack".to_string()];
+        fields.read_permission = Some("partner_contract:read".to_string());
+        let record = ChangeRecord::new(fields).unwrap();
+        let payment = payment_account_record(company_id, Some("partner_payment_account:read"));
+        let owner = owner_of(company_id);
+        let through_assistant = owner.clone().with_assistant_connection(Uuid::now_v7());
+
+        let hidden = read_by(&through_assistant, record.clone()).await;
+        let on_screen = read_by(&owner, record.clone()).await;
+        let other_protected = read_by(&through_assistant, payment.clone()).await;
+
+        assert_eq!(hidden.before().unwrap()["price_per_sack"], RESTRICTED);
+        assert_eq!(hidden.after().unwrap()["price_per_sack"], RESTRICTED);
+        assert_eq!(hidden.after().unwrap()["number"], "001/2026");
+        assert_eq!(on_screen, record);
+        assert_eq!(other_protected, payment);
     }
 
     #[tokio::test]

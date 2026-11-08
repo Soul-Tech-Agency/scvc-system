@@ -129,6 +129,9 @@ pub const PERMISSIONS: &[&str] = &[
     "employee_payment:delete",
     "receiving_capacity:read",
     "harvest_closing:create",
+    "partner_contract:read",
+    "partner_contract:create",
+    "partner_contract:update",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
@@ -208,6 +211,9 @@ mod tests {
                 "employee_payment:delete",
                 "receiving_capacity:read",
                 "harvest_closing:create",
+                "partner_contract:read",
+                "partner_contract:create",
+                "partner_contract:update",
             ]
         );
     }

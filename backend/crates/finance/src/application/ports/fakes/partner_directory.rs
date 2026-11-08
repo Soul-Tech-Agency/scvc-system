@@ -33,6 +33,13 @@ impl FakePartnerDirectory {
             .insert((company_id, partner_id), name.to_string());
     }
 
+    pub fn remove(&self, company_id: Uuid, partner_id: Uuid) {
+        self.partners
+            .lock()
+            .unwrap()
+            .remove(&(company_id, partner_id));
+    }
+
     pub fn set_document(&self, company_id: Uuid, partner_id: Uuid, document: &str) {
         self.documents
             .lock()

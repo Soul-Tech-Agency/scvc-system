@@ -26531,6 +26531,1894 @@
         ]
       }
     },
+    "/partner-contracts": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "open"
+          },
+          {
+            "name": "seller_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "buyer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "harvest_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "number",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "001/2026"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's partner contracts not removed, latest first (`created_at`, then `id`), without `loads`; `status` is `open` or `closed`; `number` finds the whole number, compared trimmed and without case (a blank one is ignored). `contract:read` does not grant it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerContractListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:read`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page or status (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "The seller must be a current sócio of the finance settings whose partner exists (see `finance_partner_contract_eligible_sellers`); the buyer any partner of the company but the seller; a `Grain` product and a harvest of its crop; a quantity above 0; a fixed `price_per_sack` of 0 or more (at most R$ 100 bilhões); a delivery period whose end is not before its start. Without `number`, it gets the next one of the partner contracts' sequence when saved; with it, the typed one, trimmed",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPartnerContractBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "A partner contract (contrato de sócio): a sale of a sócio's own grain, kept in the warehouse, to a buyer, in the sócio's name. It is never part of the company's contracts, totals, coverage, or figures. `label` is always \"Contrato de sócio\"; `number` (`NNN/AAAA`) has its own sequence, apart from company contracts. `delivered` is the sum of the linked withdrawals' quantities, `to_deliver` `max(quantity - delivered, 0)`, and `over_delivered` `max(delivered - quantity, 0)`; quantities in grams, `price_per_sack` in cents. `seller_is_shareholder` is false once the seller left the finance settings' sócios; a partner no longer found has its name `null`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in, or not a member's session (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:create`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The buyer, the product, or the harvest doesn't exist in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another partner contract, not removed, has the typed number, compared trimmed and without case (`partner_contract_number_in_use`, \"Já existe um contrato de sócio com o número {número}.\"), or a change at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The seller is not a current sócio (`partner_contract_seller_not_shareholder`, \"Só um sócio cadastrado nas configurações pode ser o vendedor.\"), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`; the buyer as the seller: `buyer_id`, \"O comprador não pode ser o próprio vendedor.\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partner-contracts/eligible-sellers": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_eligible_sellers",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's current sócios (the finance settings' sócios now) whose partner still exists, by name, with only `partner_id` and `name`: the sellers a new partner contract may have",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EligibleSellersBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:create`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partner-contracts/linkable": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_linkable",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "withdrawal_id",
+            "in": "query",
+            "description": "The withdrawal, or the ticket whose withdrawal it is; exactly one of the two",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ticket_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The load and the open partner contracts it can be linked to (its producer is the seller, same product), for the link dialog. For the owner, `partner_contract:update` or `withdrawal:update`, who need not read contracts: it never carries the price, notes, attachments, quantity or delivered figure. A reversed load answers `contracts: []` and `reversed: true`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkableBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing both `partner_contract:update` and `withdrawal:update`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such withdrawal, or no withdrawal for the ticket, in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Both or neither of `withdrawal_id` and `ticket_id` (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partner-contracts/next-number": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_next_number",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The number a new partner contract would get now: the highest `NNN/AAAA` of the current year in Brasília time among the company's partner contracts, removed ones included, plus 1 (`001/AAAA` when there is none). Company contracts don't count. The number saved may be a later one if another contract takes it first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerContractNumberBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:create`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partner-contracts/seller-balance": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_seller_balance",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "seller_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "harvest_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "exclude_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Advisory only, never enforced: the seller's stock balance of the product in the harvest (`balance`, grams, may be negative), what his other open partner contracts of that product and harvest still have to deliver (`open_to_deliver`, leaving out `exclude_id` when editing), and `available` (`balance - open_to_deliver`). `data` is `null` for a member without `stock_balance:read` (the owner always sees it), decided before any id is looked up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SellerBalanceBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed or missing id (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing both `partner_contract:create` and `partner_contract:update`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With the figures visible: the seller, the product, the harvest, or `exclude_id` doesn't exist in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partner-contracts/sellers": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_sellers",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every seller of a partner contract not removed, former sócios included, by name (a partner no longer found last, with `name` `null`); `is_shareholder` is whether he is still a sócio of the settings. The list filter's source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerContractSellersBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:read`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partner-contracts/{id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The partner contract with its `loads` (each linked withdrawal: date, ticket and its scale code, quantity, harvest, `harvest_differs` when it is not the contract's harvest, and `fee_status`, the withdrawal's status, for information)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:read`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner contract in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed (soft): it leaves the lists, and its number may be typed again but is never suggested again"
+          },
+          "400": {
+            "description": "Malformed id or `version` (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:update`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner contract in the company, or already removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The contract changed since `version`, or at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A load is linked to it (`partner_contract_has_loads`, \"Este contrato tem cargas ligadas. Encerre o contrato em vez de remover.\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`version` is the contract's current one; then only the fields that change. While open: the buyer (never the seller), the quantity (it may go below what is delivered), the price, the period, and the notes (`null` clears them). The number at any time, also on a closed contract, trimmed, never `null`. The seller never changes, and his leaving the sócios does not block an update",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePartnerContractBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The partner contract, with its `loads`. An update that changes nothing writes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:update`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner contract in the company, or the new buyer doesn't exist in it (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The contract changed since `version`, or at the same time (`conflict`), or the number is another partner contract's (`partner_contract_number_in_use`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A term change on a closed contract (`partner_contract_closed`, \"O contrato está encerrado.\"), or invalid data (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partner-contracts/{id}/attachments": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_attachment_send",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "One part `file`: the sócio's note or signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name and type are ignored and never kept. One file per request; set its load afterwards with `PATCH`",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/SendPartnerContractAttachmentForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same bytes are already attached to the contract and not removed: that attachment, and nothing new is stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerContractAttachmentBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The attachment, stored (a photo with its preview). A closed contract takes files too",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerContractAttachmentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a multipart form, an unknown part, a body cut midway, or a malformed id (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:update`, an integration key, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner contract in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a PDF or a photo, empty, above its kind's limit, or a photo that can't be read (`invalid` on `file`), or the contract already has 10 attachments not removed (`attachment_limit`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/TimeoutOrBusy"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/partner-contracts/{id}/attachments/{attachment_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_attachment_file",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "description": "The attachment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file as stored, with the `Content-Type` read from its bytes when it was sent, `Content-Disposition` `attachment` for a PDF (with `Content-Security-Policy: sandbox`) or `inline` for a photo, each with `filename=\"contrato-socio-<número>-<n>.<ext>\"`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and `ETag` (the file's SHA-256)",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` holds the file's `ETag`: no body"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:read`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner contract or attachment in the company, removed, or another contract's (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_attachment_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "description": "The attachment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed for good: its file and preview are deleted; it stays in the contract's `attachments` with who removed it and when. Also on a closed contract"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:update`, an integration key, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner contract or attachment in the company, or already removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_attachment_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "description": "The attachment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The load the file covers (linked to this contract), or `null` to clear it. The field is required",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameLoadBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The attachment with its load. Setting the load it already has changes nothing and audits nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerContractAttachmentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, a missing or unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:update`, an integration key, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner contract, attachment (removed or another contract's) or withdrawal in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The withdrawal is not linked to this contract (`invalid` on `withdrawal_id`, \"Esta carga não está ligada a este contrato.\")",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/partner-contracts/{id}/attachments/{attachment_id}/preview": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_attachment_preview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "description": "The attachment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A photo's preview: a JPEG of 320 px on the long side, with `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache`, and `ETag`",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "304": {
+            "description": "`If-None-Match` holds the preview's `ETag`: no body"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:read`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner contract or attachment, removed, another contract's, or a PDF, which has no preview (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/partner-contracts/{id}/close": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_close",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The contract's current `version`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerContractVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The partner contract, closed (encerrado): it takes no new load link and keeps its links. Closing a closed contract changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:update`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner contract in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The contract changed since `version`, or at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/partner-contracts/{id}/reopen": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_partner_contract_reopen",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The partner contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The contract's current `version`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerContractVersionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The partner contract, open again. Reopening an open contract changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:update`, or an assistant connection (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such partner contract in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The contract changed since `version`, or at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/partner-tax-profiles": {
       "get": {
         "tags": [
@@ -43153,6 +45041,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "partner_contract_id",
+            "in": "query",
+            "description": "Only the loads linked to this partner contract; for the owner or `partner_contract:read`\n(403 otherwise)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -43187,7 +45085,7 @@
             }
           },
           "403": {
-            "description": "Missing `withdrawal:read` (`forbidden`)",
+            "description": "Missing `withdrawal:read`, or `partner_contract_id` without `partner_contract:read` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43563,6 +45461,251 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/withdrawals/{id}/partner-contract": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_withdrawal_partner_contract_link",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The withdrawal's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The partner contract to link and the link the client saw (`current_partner_contract_id`, `null` when not linked)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkPartnerContractBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The withdrawal, linked (or replaced). Asking for the link already in place changes nothing and audits nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, a missing or unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:update` and `withdrawal:update`, or not a member (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such withdrawal or partner contract in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The stored link is not `current_partner_contract_id`, or the withdrawal or a contract changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Another seller (`partner_contract_seller_mismatch`), another product (`partner_contract_product_mismatch`), the contract being linked to or left is closed (`partner_contract_closed`), or the load was reversed (`withdrawal_reversed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_withdrawal_partner_contract_unlink",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The withdrawal's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "partner_contract_id",
+            "in": "query",
+            "description": "The link being removed; a different stored link answers 409.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The withdrawal, unlinked. Unlinking a withdrawal that is not linked changes nothing and audits nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query or a missing `partner_contract_id` (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:update` and `withdrawal:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such withdrawal in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The stored link is not `partner_contract_id`, or the withdrawal or the contract changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The contract is closed (`partner_contract_closed`): reopen it first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -49242,6 +51385,37 @@
           }
         }
       },
+      "EligibleSellerData": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Marco"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "EligibleSellersBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EligibleSellerData"
+            }
+          }
+        }
+      },
       "EmployeeBody": {
         "type": "object",
         "required": [
@@ -50987,7 +53161,8 @@
           "harvest_name",
           "closing",
           "products",
-          "totals"
+          "totals",
+          "partner_contracts"
         ],
         "properties": {
           "closing": {
@@ -51007,6 +53182,16 @@
           "harvest_name": {
             "type": "string",
             "example": "Soja 2025/26"
+          },
+          "partner_contracts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PartnerContractPositionProduct"
+            },
+            "description": "The harvest's partner contracts (contratos de sócio), apart from every figure above;\n`null` for a caller without `partner_contract:read` (the owner has it) and for an\nassistant connection"
           },
           "products": {
             "type": "array",
@@ -52470,6 +54655,28 @@
           }
         }
       },
+      "LinkPartnerContractBody": {
+        "type": "object",
+        "required": [
+          "partner_contract_id",
+          "current_partner_contract_id"
+        ],
+        "properties": {
+          "current_partner_contract_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The link the client saw: the partner contract the withdrawal is on now, or `null` when it\nis not linked. A different stored link answers 409."
+          },
+          "partner_contract_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "LinkSuggestionData": {
         "type": "object",
         "required": [
@@ -52493,6 +54700,184 @@
           },
           "label": {
             "type": "string"
+          }
+        }
+      },
+      "LinkableBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/LinkableData"
+          }
+        }
+      },
+      "LinkableContractData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "label",
+          "seller_name",
+          "buyer_name",
+          "product_name",
+          "harvest_name",
+          "to_deliver"
+        ],
+        "properties": {
+          "buyer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string",
+            "example": "Contrato de sócio"
+          },
+          "number": {
+            "type": "string",
+            "example": "004/2026"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seller_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to_deliver": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grams still to deliver (never below zero)"
+          }
+        }
+      },
+      "LinkableCurrentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string",
+            "example": "Contrato de sócio"
+          },
+          "number": {
+            "type": "string",
+            "example": "004/2026"
+          }
+        }
+      },
+      "LinkableData": {
+        "type": "object",
+        "required": [
+          "withdrawal",
+          "contracts",
+          "reversed"
+        ],
+        "properties": {
+          "contracts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkableContractData"
+            }
+          },
+          "reversed": {
+            "type": "boolean",
+            "description": "The load was reversed: nothing can be linked and `contracts` is empty"
+          },
+          "withdrawal": {
+            "$ref": "#/components/schemas/LinkableWithdrawalData"
+          }
+        }
+      },
+      "LinkableWithdrawalData": {
+        "type": "object",
+        "required": [
+          "id",
+          "ticket_id",
+          "ticket_scale_code",
+          "withdrawn_on",
+          "quantity",
+          "harvest_id",
+          "harvest_name",
+          "partner_contract"
+        ],
+        "properties": {
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2025/26"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_contract": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkableCurrentData",
+                "description": "The partner contract it is linked to now"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ticket_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "ticket_scale_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "000123"
+          },
+          "withdrawn_on": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
@@ -53093,6 +55478,23 @@
           "field_application",
           "reversal"
         ]
+      },
+      "NameLoadBody": {
+        "type": "object",
+        "required": [
+          "withdrawal_id"
+        ],
+        "properties": {
+          "withdrawal_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The load the file covers, linked to this contract; `null` clears it"
+          }
+        },
+        "additionalProperties": false
       },
       "NamesBody": {
         "type": "object",
@@ -53878,6 +56280,565 @@
             "$ref": "#/components/schemas/PartnerData"
           }
         }
+      },
+      "PartnerContractAttachmentBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PartnerContractAttachmentData"
+          }
+        }
+      },
+      "PartnerContractAttachmentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "content_type",
+          "size_bytes",
+          "file_name",
+          "withdrawal_id",
+          "withdrawal_ticket_scale_code",
+          "withdrawal_linked",
+          "uploaded_by",
+          "uploaded_at",
+          "removed_by",
+          "removed_at"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "example": "application/pdf"
+          },
+          "file_name": {
+            "type": "string",
+            "example": "contrato-socio-004-2026-1.pdf"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "document"
+          },
+          "removed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "removed_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentMemberData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "example": 482113
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by": {
+            "$ref": "#/components/schemas/AttachmentMemberData"
+          },
+          "withdrawal_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The load the file covers; kept after the load is unlinked, as history"
+          },
+          "withdrawal_linked": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether that load is still linked to this contract; `null` without a load"
+          },
+          "withdrawal_ticket_scale_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The load's ticket code, whether or not the load is still linked to the contract",
+            "example": "000123"
+          }
+        }
+      },
+      "PartnerContractBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PartnerContractData"
+          }
+        }
+      },
+      "PartnerContractData": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "number",
+          "status",
+          "seller_id",
+          "seller_name",
+          "seller_is_shareholder",
+          "buyer_id",
+          "buyer_name",
+          "product_id",
+          "product_name",
+          "harvest_id",
+          "harvest_name",
+          "quantity",
+          "price_per_sack",
+          "delivery_from",
+          "delivery_until",
+          "notes",
+          "delivered",
+          "to_deliver",
+          "over_delivered",
+          "closed_at",
+          "closed_by",
+          "created_at",
+          "version"
+        ],
+        "properties": {
+          "attachments": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PartnerContractAttachmentData"
+            },
+            "description": "Every attachment, removed ones included, in the order they were sent; with `loads`"
+          },
+          "buyer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "buyer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Trading Y"
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "closed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "delivery_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "delivery_until": {
+            "type": "string",
+            "format": "date"
+          },
+          "harvest_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho 2026"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string",
+            "example": "Contrato de sócio"
+          },
+          "loads": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PartnerContractLoadData"
+            }
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "string",
+            "example": "001/2026"
+          },
+          "over_delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "price_per_sack": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Milho"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "seller_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seller_is_shareholder": {
+            "type": "boolean"
+          },
+          "seller_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco"
+          },
+          "status": {
+            "type": "string",
+            "example": "open"
+          },
+          "to_deliver": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PartnerContractListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartnerContractData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "PartnerContractLoadData": {
+        "type": "object",
+        "required": [
+          "withdrawal_id",
+          "withdrawn_on",
+          "ticket_id",
+          "ticket_scale_code",
+          "quantity",
+          "harvest_id",
+          "harvest_name",
+          "harvest_differs",
+          "fee_status"
+        ],
+        "properties": {
+          "fee_status": {
+            "type": "string",
+            "example": "pending"
+          },
+          "harvest_differs": {
+            "type": "boolean"
+          },
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2024/25"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ticket_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "ticket_scale_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "T-0042"
+          },
+          "withdrawal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "withdrawn_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "PartnerContractNumberBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PartnerContractNumberData"
+          }
+        }
+      },
+      "PartnerContractNumberData": {
+        "type": "object",
+        "required": [
+          "number"
+        ],
+        "properties": {
+          "number": {
+            "type": "string",
+            "example": "001/2026"
+          }
+        }
+      },
+      "PartnerContractPositionLine": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "number",
+          "status",
+          "seller_id",
+          "seller_name",
+          "buyer_id",
+          "buyer_name",
+          "quantity",
+          "delivered",
+          "to_deliver",
+          "price_per_sack"
+        ],
+        "properties": {
+          "buyer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "buyer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string",
+            "example": "Contrato de sócio"
+          },
+          "number": {
+            "type": "string",
+            "example": "004/2026"
+          },
+          "price_per_sack": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "seller_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seller_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "example": "open"
+          },
+          "to_deliver": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PartnerContractPositionProduct": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name",
+          "contracts",
+          "totals"
+        ],
+        "properties": {
+          "contracts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartnerContractPositionLine"
+            }
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PartnerContractPositionTotals"
+          }
+        }
+      },
+      "PartnerContractPositionTotals": {
+        "type": "object",
+        "required": [
+          "quantity",
+          "delivered",
+          "to_deliver"
+        ],
+        "properties": {
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "to_deliver": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open contracts only"
+          }
+        }
+      },
+      "PartnerContractSellerData": {
+        "type": "object",
+        "required": [
+          "partner_id",
+          "name",
+          "is_shareholder"
+        ],
+        "properties": {
+          "is_shareholder": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Marco"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PartnerContractSellersBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartnerContractSellerData"
+            }
+          }
+        }
+      },
+      "PartnerContractVersionBody": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
       },
       "PartnerData": {
         "type": "object",
@@ -58162,6 +61123,71 @@
           }
         }
       },
+      "RegisterPartnerContractBody": {
+        "type": "object",
+        "required": [
+          "seller_id",
+          "buyer_id",
+          "product_id",
+          "harvest_id",
+          "quantity",
+          "price_per_sack",
+          "delivery_from",
+          "delivery_until"
+        ],
+        "properties": {
+          "buyer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "delivery_from": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-03-01"
+          },
+          "delivery_until": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-05-31"
+          },
+          "harvest_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "004/2026"
+          },
+          "price_per_sack": {
+            "type": "integer",
+            "format": "int64",
+            "example": 13000
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 60000000
+          },
+          "seller_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "RegisterPaymentAccountBody": {
         "type": "object",
         "required": [
@@ -60604,6 +63630,49 @@
           }
         }
       },
+      "SellerBalanceBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SellerBalanceData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SellerBalanceData": {
+        "type": "object",
+        "required": [
+          "balance",
+          "open_to_deliver",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "integer",
+            "format": "int64",
+            "example": 60000000
+          },
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "example": 90000000
+          },
+          "open_to_deliver": {
+            "type": "integer",
+            "format": "int64",
+            "example": 30000000
+          }
+        }
+      },
       "SendAttachmentForm": {
         "type": "object",
         "required": [
@@ -60617,6 +63686,18 @@
         }
       },
       "SendContractAttachmentForm": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          }
+        }
+      },
+      "SendPartnerContractAttachmentForm": {
         "type": "object",
         "required": [
           "file"
@@ -64518,6 +67599,67 @@
         },
         "additionalProperties": false
       },
+      "UpdatePartnerContractBody": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "buyer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "delivery_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "delivery_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "CT-7781"
+          },
+          "price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
       "UpdatePartnerTaxProfileBody": {
         "type": "object",
         "required": [
@@ -65701,6 +68843,8 @@
               "withdrawn_on",
               "status",
               "charge",
+              "partner_contract",
+              "partner_contract_linkable",
               "created_at"
             ],
             "properties": {
@@ -65739,6 +68883,24 @@
               "movement_id": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "partner_contract": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WithdrawalPartnerContractData",
+                    "description": "The partner contract the load is linked to; `null` when it is not linked, and for a caller\nwithout `partner_contract:read`, `partner_contract:update` or `withdrawal:update`"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "partner_contract_linkable": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Whether the load can be linked: its producer is the seller of an open partner contract of\nits product and it was not reverted (from the finance tables only, so an old reversal may\nstill show it: the link dialog answers `reversed`). `null` for a caller who cannot link\n(`partner_contract:update` or `withdrawal:update`), for an assistant connection, and where\nthe answer does not carry it"
               },
               "producer_id": {
                 "type": "string",
@@ -65807,6 +68969,28 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "WithdrawalPartnerContractData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string",
+            "example": "Contrato de sócio"
+          },
+          "number": {
+            "type": "string",
+            "example": "004/2026"
           }
         }
       },

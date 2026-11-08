@@ -21,6 +21,7 @@ pub mod harvest_closing;
 pub mod harvest_position;
 pub mod input_purchase;
 pub mod movement;
+pub mod partner_contract;
 pub mod producer_withholding;
 pub mod purchase;
 pub mod purchase_withholding;
@@ -66,6 +67,8 @@ use crate::application::repositories::traits::freight_repository::FreightReposit
 use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingRepository;
 use crate::application::repositories::traits::input_purchase_repository::InputPurchaseRepository;
 use crate::application::repositories::traits::monthly_withholding_repository::MonthlyWithholdingRepository;
+use crate::application::repositories::traits::partner_contract_attachment_repository::PartnerContractAttachmentRepository;
+use crate::application::repositories::traits::partner_contract_repository::PartnerContractRepository;
 use crate::application::repositories::traits::purchase_repository::PurchaseRepository;
 use crate::application::repositories::traits::purchase_withholding_repository::PurchaseWithholdingRepository;
 use crate::application::repositories::traits::quality_standard_repository::QualityStandardRepository;
@@ -100,6 +103,7 @@ pub struct Repositories {
     pub settings: Arc<dyn SettingsRepository>,
     pub contracts: Arc<dyn ContractRepository>,
     pub contract_attachments: Arc<dyn ContractAttachmentRepository>,
+    pub partner_contract_attachments: Arc<dyn PartnerContractAttachmentRepository>,
     pub fixations: Arc<dyn FixationRepository>,
     pub links: Arc<dyn ContractLinkRepository>,
     pub purchases: Arc<dyn PurchaseRepository>,
@@ -115,6 +119,7 @@ pub struct Repositories {
     pub commissions: Arc<dyn CommissionRepository>,
     pub quality_standards: Arc<dyn QualityStandardRepository>,
     pub harvest_closings: Arc<dyn HarvestClosingRepository>,
+    pub partner_contracts: Arc<dyn PartnerContractRepository>,
     pub documents: Arc<dyn DocumentRepository>,
     pub expense_report: Arc<dyn ExpenseReportRepository>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
@@ -372,9 +377,23 @@ pub struct Labels {
     offsets: HashMap<Uuid, Offset>,
     members: HashMap<Uuid, String>,
     documents: HashMap<Uuid, String>,
+    partner_contracts: HashMap<Uuid, String>,
+    open_pairs: Option<std::collections::HashSet<(Uuid, Uuid)>>,
 }
 
 impl Labels {
+    /// Whether the producer is the seller of an open contract of the product; `None` when the
+    /// read did not ask for it.
+    pub fn has_open_partner_contract(&self, producer_id: Uuid, product_id: Uuid) -> Option<bool> {
+        self.open_pairs
+            .as_ref()
+            .map(|pairs| pairs.contains(&(producer_id, product_id)))
+    }
+
+    pub fn partner_contract_number(&self, id: Uuid) -> Option<&str> {
+        self.partner_contracts.get(&id).map(String::as_str)
+    }
+
     pub fn document(&self, id: Uuid) -> Option<&str> {
         self.documents.get(&id).map(String::as_str)
     }
@@ -460,6 +479,10 @@ pub struct LabelIds {
     pub offsets: Vec<Uuid>,
     pub members: Vec<Uuid>,
     pub documents: Vec<Uuid>,
+    pub partner_contracts: Vec<Uuid>,
+    /// (producer, product) of the withdrawals whose `partner_contract_linkable` is wanted;
+    /// `None` when it is not asked.
+    pub linkable_pairs: Option<Vec<(Uuid, Uuid)>>,
 }
 
 fn unique(mut ids: Vec<Uuid>) -> Vec<Uuid> {
@@ -493,6 +516,23 @@ pub async fn load_labels(
             harvests.push(contract.harvest_id());
             labels.contracts.insert(contract.id(), contract);
         }
+    }
+    let partner_contract_ids = unique(ids.partner_contracts);
+    if !partner_contract_ids.is_empty() {
+        labels.partner_contracts = repositories
+            .partner_contracts
+            .numbers(company_id, &partner_contract_ids)
+            .await?;
+    }
+    if let Some(mut pairs) = ids.linkable_pairs {
+        pairs.sort();
+        pairs.dedup();
+        labels.open_pairs = Some(
+            repositories
+                .partner_contracts
+                .open_pairs(company_id, &pairs)
+                .await?,
+        );
     }
     let fixation_ids = unique(std::mem::take(&mut fixations));
     if !fixation_ids.is_empty() {

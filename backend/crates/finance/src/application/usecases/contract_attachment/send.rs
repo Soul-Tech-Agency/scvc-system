@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
 use futures_util::StreamExt;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::storage::{ByteStream, FileStorage, MediaType, OriginalName};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::get_file::{AttachmentView, attachment_view};
@@ -46,13 +47,39 @@ pub struct SendContractAttachmentUseCase {
     file_storage: Arc<dyn FileStorage>,
 }
 
-fn single(bytes: Bytes) -> ByteStream {
+pub(crate) fn single(bytes: Bytes) -> ByteStream {
     futures_util::stream::once(async move { Ok(bytes) }).boxed()
 }
 
-struct Unsaved {
+/// Whether an attachment of a parent (a contract, a partner contract) reached the database: what
+/// the stored-but-unsaved objects of a dropped request wait for.
+#[async_trait]
+pub trait SavedProbe: Send + Sync {
+    async fn is_saved(
+        &self,
+        company_id: Uuid,
+        parent_id: Uuid,
+        id: Uuid,
+    ) -> Result<bool, RepositoryError>;
+}
+
+struct ContractProbe(Arc<dyn ContractAttachmentRepository>);
+
+#[async_trait]
+impl SavedProbe for ContractProbe {
+    async fn is_saved(
+        &self,
+        company_id: Uuid,
+        parent_id: Uuid,
+        id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        self.0.is_saved(company_id, parent_id, id).await
+    }
+}
+
+pub(crate) struct Unsaved {
     file_storage: Arc<dyn FileStorage>,
-    attachments: Arc<dyn ContractAttachmentRepository>,
+    probe: Arc<dyn SavedProbe>,
     company_id: Uuid,
     contract_id: Uuid,
     attachment_id: Uuid,
@@ -61,17 +88,17 @@ struct Unsaved {
 }
 
 impl Unsaved {
-    fn new(
+    pub(crate) fn new(
         file_storage: Arc<dyn FileStorage>,
-        attachments: Arc<dyn ContractAttachmentRepository>,
-        contract: &Contract,
+        probe: Arc<dyn SavedProbe>,
+        parent_id: Uuid,
         upload: &ContractAttachmentUpload,
     ) -> Self {
         Self {
             file_storage,
-            attachments,
-            company_id: contract.company_id(),
-            contract_id: contract.id(),
+            probe,
+            company_id: upload.company_id(),
+            contract_id: parent_id,
             attachment_id: upload.id(),
             keys: std::iter::once(upload.key())
                 .chain(upload.preview_key())
@@ -80,11 +107,11 @@ impl Unsaved {
         }
     }
 
-    fn saved(mut self) {
+    pub(crate) fn saved(mut self) {
         self.saved = true;
     }
 
-    async fn discard(mut self) {
+    pub(crate) async fn discard(mut self) {
         self.saved = true;
         delete_all(&*self.file_storage, self.attachment_id, &self.keys).await;
     }
@@ -96,13 +123,13 @@ impl Drop for Unsaved {
             return;
         }
         let file_storage = self.file_storage.clone();
-        let attachments = self.attachments.clone();
+        let probe = self.probe.clone();
         let (company_id, contract_id, attachment_id) =
             (self.company_id, self.contract_id, self.attachment_id);
         let keys = std::mem::take(&mut self.keys);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
-                match attachments
+                match probe
                     .is_saved(company_id, contract_id, attachment_id)
                     .await
                 {
@@ -124,6 +151,47 @@ async fn delete_all(file_storage: &dyn FileStorage, attachment_id: Uuid, keys: &
             tracing::warn!(%attachment_id, "could not delete a discarded contract attachment's object");
         }
     }
+}
+
+/// Stores the file (and a photo's preview) while the meter counts and hashes it.
+pub(crate) async fn store_upload(
+    file_storage: &dyn FileStorage,
+    upload: &ContractAttachmentUpload,
+    meter: &Meter,
+    body: ByteStream,
+) -> Result<(), UseCaseError> {
+    let body = meter.wrap(body);
+    let Some(preview_key) = upload.preview_key() else {
+        return match file_storage.put(&upload.key(), body).await {
+            Ok(()) => Ok(()),
+            Err(error) => Err(meter.over_limit().unwrap_or(error)),
+        };
+    };
+    let photo: Vec<Bytes> = body
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .collect::<Result<_, _>>()?;
+    let photo = Bytes::from(photo.concat());
+    let preview = preview(photo.clone()).await?;
+    file_storage.put(&upload.key(), single(photo)).await?;
+    file_storage
+        .put(&preview_key, single(Bytes::from(preview)))
+        .await
+}
+
+/// Reads the first bytes to tell the kind and puts them back in front of the rest of the body.
+pub(crate) async fn sniff(body: ByteStream) -> Result<(MediaType, ByteStream), UseCaseError> {
+    let mut body = body.fuse();
+    let mut head = BytesMut::new();
+    while head.len() < SNIFF_BYTES {
+        match body.next().await {
+            Some(chunk) => head.extend_from_slice(&chunk?),
+            None => break,
+        }
+    }
+    let media = MediaType::sniff_for(&head, &POLICY)?;
+    Ok((media, single(head.freeze()).chain(body).boxed()))
 }
 
 impl SendContractAttachmentUseCase {
@@ -178,24 +246,7 @@ impl SendContractAttachmentUseCase {
         meter: &Meter,
         body: ByteStream,
     ) -> Result<(), UseCaseError> {
-        let body = meter.wrap(body);
-        let Some(preview_key) = upload.preview_key() else {
-            return match self.file_storage.put(&upload.key(), body).await {
-                Ok(()) => Ok(()),
-                Err(error) => Err(meter.over_limit().unwrap_or(error)),
-            };
-        };
-        let photo: Vec<Bytes> = body
-            .collect::<Vec<_>>()
-            .await
-            .into_iter()
-            .collect::<Result<_, _>>()?;
-        let photo = Bytes::from(photo.concat());
-        let preview = preview(photo.clone()).await?;
-        self.file_storage.put(&upload.key(), single(photo)).await?;
-        self.file_storage
-            .put(&preview_key, single(Bytes::from(preview)))
-            .await
+        store_upload(&*self.file_storage, upload, meter, body).await
     }
 
     pub async fn handle(
@@ -207,26 +258,19 @@ impl SendContractAttachmentUseCase {
             contract,
             uploaded_by,
         } = request.permit;
-        let mut body = request.body.fuse();
-        let mut head = BytesMut::new();
-        while head.len() < SNIFF_BYTES {
-            match body.next().await {
-                Some(chunk) => head.extend_from_slice(&chunk?),
-                None => break,
-            }
-        }
-        let media = MediaType::sniff_for(&head, &POLICY)?;
+        let (media, body) = sniff(request.body).await?;
         let upload =
             ContractAttachmentUpload::new(actor.company_id(), contract.id(), media, uploaded_by)?;
 
         let unsaved = Unsaved::new(
             self.file_storage.clone(),
-            self.repositories.contract_attachments.clone(),
-            &contract,
+            Arc::new(ContractProbe(
+                self.repositories.contract_attachments.clone(),
+            )),
+            contract.id(),
             &upload,
         );
         let meter = Meter::new(media);
-        let body = single(head.freeze()).chain(body).boxed();
         if let Err(error) = self.store(&upload, &meter, body).await {
             unsaved.discard().await;
             return Err(error);

@@ -18,6 +18,8 @@ pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod installment_backfill;
 pub mod monthly_withholding_repository;
+pub mod partner_contract_attachment_repository;
+pub mod partner_contract_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
 pub mod quality_standard_repository;
@@ -60,6 +62,11 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         contract_attachments: Arc::new(
             contract_attachment_repository::PgContractAttachmentRepository::new(pool.clone()),
         ),
+        partner_contract_attachments: Arc::new(
+            partner_contract_attachment_repository::PgPartnerContractAttachmentRepository::new(
+                pool.clone(),
+            ),
+        ),
         fixations: Arc::new(fixation_repository::PgFixationRepository::new(pool.clone())),
         links: Arc::new(contract_link_repository::PgContractLinkRepository::new(
             pool.clone(),
@@ -97,6 +104,9 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         harvest_closings: Arc::new(harvest_closing_repository::PgHarvestClosingRepository::new(
             pool.clone(),
         )),
+        partner_contracts: Arc::new(
+            partner_contract_repository::PgPartnerContractRepository::new(pool.clone()),
+        ),
         documents: Arc::new(document_repository::PgDocumentRepository::new(pool.clone())),
         expense_report: Arc::new(expense_report_repository::PgExpenseReportRepository::new(
             pool.clone(),
@@ -134,6 +144,8 @@ pub(crate) mod document_tests;
 mod expense_report_tests;
 #[cfg(test)]
 mod fiscal_note_title_tests;
+#[cfg(test)]
+mod partner_contract_tests;
 #[cfg(test)]
 mod tests;
 

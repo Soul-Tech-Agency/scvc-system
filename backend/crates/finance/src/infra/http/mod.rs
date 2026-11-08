@@ -15,6 +15,8 @@ mod freight;
 mod harvest_closing;
 mod harvest_position;
 mod input_purchase;
+mod partner_contract;
+mod partner_contract_attachment;
 mod purchase;
 mod quality_standard;
 mod receiving_capacity;
@@ -31,7 +33,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
@@ -163,6 +165,56 @@ pub fn router(
         )
         .route("/contracts/{id}/close", post(contract::close))
         .route(
+            "/partner-contracts",
+            post(partner_contract::register).get(partner_contract::list),
+        )
+        .route(
+            "/partner-contracts/next-number",
+            get(partner_contract::next_number),
+        )
+        .route("/partner-contracts/sellers", get(partner_contract::sellers))
+        .route(
+            "/partner-contracts/eligible-sellers",
+            get(partner_contract::eligible_sellers),
+        )
+        .route(
+            "/partner-contracts/linkable",
+            get(partner_contract::linkable),
+        )
+        .route(
+            "/partner-contracts/seller-balance",
+            get(partner_contract::seller_balance),
+        )
+        .route(
+            "/partner-contracts/{id}",
+            get(partner_contract::get)
+                .patch(partner_contract::update)
+                .delete(partner_contract::remove),
+        )
+        .route(
+            "/partner-contracts/{id}/attachments",
+            post(partner_contract_attachment::send)
+                .layer(DefaultBodyLimit::max(contract_attachment::BODY_LIMIT)),
+        )
+        .route(
+            "/partner-contracts/{id}/attachments/{attachment_id}",
+            get(partner_contract_attachment::file)
+                .patch(partner_contract_attachment::update)
+                .delete(partner_contract_attachment::remove),
+        )
+        .route(
+            "/partner-contracts/{id}/attachments/{attachment_id}/preview",
+            get(partner_contract_attachment::preview),
+        )
+        .route(
+            "/partner-contracts/{id}/close",
+            post(partner_contract::close),
+        )
+        .route(
+            "/partner-contracts/{id}/reopen",
+            post(partner_contract::reopen),
+        )
+        .route(
             "/contracts/{id}/attachments",
             post(contract_attachment::send)
                 .layer(DefaultBodyLimit::max(contract_attachment::BODY_LIMIT)),
@@ -204,6 +256,10 @@ pub fn router(
             get(withdrawal::get).patch(withdrawal::update),
         )
         .route("/withdrawals/{id}/cancel", post(withdrawal::cancel))
+        .route(
+            "/withdrawals/{id}/partner-contract",
+            put(withdrawal::link_partner_contract).delete(withdrawal::unlink_partner_contract),
+        )
         .route(
             "/input-purchases",
             post(input_purchase::register).get(input_purchase::list),
@@ -430,6 +486,23 @@ pub struct DocumentsApiDoc;
         contract::update,
         contract::close,
         contract::remove,
+        partner_contract::register,
+        partner_contract::list,
+        partner_contract::next_number,
+        partner_contract::sellers,
+        partner_contract::eligible_sellers,
+        partner_contract::linkable,
+        partner_contract_attachment::send,
+        partner_contract_attachment::file,
+        partner_contract_attachment::preview,
+        partner_contract_attachment::update,
+        partner_contract_attachment::remove,
+        partner_contract::seller_balance,
+        partner_contract::get,
+        partner_contract::update,
+        partner_contract::close,
+        partner_contract::reopen,
+        partner_contract::remove,
         contract_attachment::send,
         contract_attachment::file,
         contract_attachment::preview,
@@ -455,6 +528,8 @@ pub struct DocumentsApiDoc;
         withdrawal::get,
         withdrawal::update,
         withdrawal::cancel,
+        withdrawal::link_partner_contract,
+        withdrawal::unlink_partner_contract,
         input_purchase::register,
         input_purchase::list,
         input_purchase::get,
@@ -578,6 +653,21 @@ pub struct DocumentsApiDoc;
         contract::ContractListBody,
         contract::ContractNumberData,
         contract::ContractNumberBody,
+        partner_contract::RegisterPartnerContractBody,
+        partner_contract::UpdatePartnerContractBody,
+        partner_contract::PartnerContractVersionBody,
+        partner_contract::PartnerContractLoadData,
+        partner_contract::PartnerContractData,
+        partner_contract::PartnerContractBody,
+        partner_contract::PartnerContractListBody,
+        partner_contract::PartnerContractNumberData,
+        partner_contract::PartnerContractNumberBody,
+        partner_contract::PartnerContractSellerData,
+        partner_contract::PartnerContractSellersBody,
+        partner_contract::EligibleSellerData,
+        partner_contract::EligibleSellersBody,
+        partner_contract::SellerBalanceData,
+        partner_contract::SellerBalanceBody,
         fixation::RegisterFixationBody,
         fixation::FixationData,
         fixation::FixationBody,
@@ -609,6 +699,8 @@ pub struct DocumentsApiDoc;
         withdrawal::WithdrawalChargeData,
         withdrawal::WithdrawalData,
         withdrawal::WithdrawalBody,
+        withdrawal::WithdrawalPartnerContractData,
+        withdrawal::LinkPartnerContractBody,
         withdrawal::WithdrawalListBody,
         input_purchase::InputPurchaseItemBody,
         input_purchase::PaidFromBody,
@@ -631,6 +723,18 @@ pub struct DocumentsApiDoc;
         harvest_position::HarvestPositionTotals,
         harvest_position::HarvestPositionData,
         harvest_position::HarvestPositionBody,
+        partner_contract::LinkableBody,
+        partner_contract_attachment::PartnerContractAttachmentData,
+        partner_contract_attachment::PartnerContractAttachmentBody,
+        partner_contract_attachment::SendPartnerContractAttachmentForm,
+        partner_contract_attachment::NameLoadBody,
+        partner_contract::LinkableData,
+        partner_contract::LinkableWithdrawalData,
+        partner_contract::LinkableCurrentData,
+        partner_contract::LinkableContractData,
+        harvest_position::PartnerContractPositionProduct,
+        harvest_position::PartnerContractPositionLine,
+        harvest_position::PartnerContractPositionTotals,
         harvest_position::HarvestPositionClosingData,
         harvest_closing::ClosingOwnerData,
         harvest_closing::ClosingTicketData,

@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use super::label_ids;
 use crate::application::repositories::traits::withdrawal_repository::WithdrawalFilter;
+use crate::application::usecases::partner_contract::{READ, require_any};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::period::DatePeriod;
@@ -19,6 +20,7 @@ pub struct ListWithdrawalsRequest {
     pub to: Option<NaiveDate>,
     pub ticket_id: Option<Uuid>,
     pub movement_id: Option<Uuid>,
+    pub partner_contract_id: Option<Uuid>,
 }
 
 pub struct ListWithdrawalsResponse {
@@ -46,6 +48,9 @@ impl ListWithdrawalsUseCase {
         request: ListWithdrawalsRequest,
     ) -> Result<ListWithdrawalsResponse, UseCaseError> {
         actor.require("withdrawal:read")?;
+        if request.partner_contract_id.is_some() {
+            require_any(actor, &[READ])?;
+        }
         let page = page(request.page, request.per_page)?;
         let filter = WithdrawalFilter {
             producer_id: request.producer_id,
@@ -55,6 +60,7 @@ impl ListWithdrawalsUseCase {
             period: DatePeriod::new(request.from, request.to)?,
             ticket_id: request.ticket_id,
             movement_id: request.movement_id,
+            partner_contract_id: request.partner_contract_id,
         };
 
         let withdrawals = self
@@ -95,6 +101,7 @@ mod tests {
             to: None,
             ticket_id: None,
             movement_id: None,
+            partner_contract_id: None,
         }
     }
 
@@ -129,5 +136,83 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("withdrawal:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_contract_filter_lists_its_loads_for_partner_contract_read_only() {
+        use crate::application::usecases::partner_contract::fixtures::{link, ready, registered};
+
+        let kit = ready();
+        let contract = registered(&kit).await;
+        let linked = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+        kit.withdrawal(100, "2026-03-11T15:00:00Z");
+        link(&kit, &linked, &contract);
+        let usecase = ListWithdrawalsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let by_contract = || ListWithdrawalsRequest {
+            partner_contract_id: Some(contract.id()),
+            per_page: Some(20),
+            ..request()
+        };
+
+        let reader = usecase
+            .handle(
+                &kit.member(&["withdrawal:read", "partner_contract:read"]),
+                by_contract(),
+            )
+            .await
+            .unwrap();
+        let clerk = usecase
+            .handle(
+                &kit.member(&[
+                    "withdrawal:read",
+                    "withdrawal:update",
+                    "partner_contract:update",
+                ]),
+                by_contract(),
+            )
+            .await;
+        let assistant = usecase
+            .handle(
+                &kit.owner().with_assistant_connection(Uuid::now_v7()),
+                by_contract(),
+            )
+            .await;
+
+        assert_eq!(
+            reader.data.iter().map(|w| w.id()).collect::<Vec<_>>(),
+            [linked.id()]
+        );
+        assert!(matches!(clerk.err().unwrap(), UseCaseError::Forbidden(_)));
+        assert!(matches!(
+            assistant.err().unwrap(),
+            UseCaseError::Forbidden(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_labels_say_whether_an_open_contract_of_the_producer_and_product_exists() {
+        use crate::application::usecases::partner_contract::fixtures::{ready, registered};
+
+        let kit = ready();
+        let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+        let before = ListWithdrawalsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request())
+            .await
+            .unwrap();
+        registered(&kit).await;
+        let after = ListWithdrawalsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&kit.owner(), request())
+            .await
+            .unwrap();
+
+        let (producer, product) = (withdrawal.producer_id(), withdrawal.product_id());
+        assert_eq!(
+            before.labels.has_open_partner_contract(producer, product),
+            Some(false)
+        );
+        assert_eq!(
+            after.labels.has_open_partner_contract(producer, product),
+            Some(true)
+        );
     }
 }

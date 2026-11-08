@@ -1,6 +1,7 @@
 pub mod cancel;
 pub mod get;
 pub mod list;
+pub mod partner_contract_link;
 pub mod update;
 
 use serde_json::json;
@@ -31,12 +32,17 @@ pub fn withdrawal_json(withdrawal: &Withdrawal) -> serde_json::Value {
 
 pub fn label_ids<'a>(withdrawals: impl Iterator<Item = &'a Withdrawal>) -> LabelIds {
     let mut ids = LabelIds::default();
+    let mut pairs = Vec::new();
     for withdrawal in withdrawals {
         ids.partners.push(withdrawal.producer_id());
         ids.products.push(withdrawal.product_id());
         ids.harvests.extend(withdrawal.harvest_id());
         ids.tickets.extend(withdrawal.ticket_id());
         ids.titles.push(TitleOrigin::Withdrawal(withdrawal.id()));
+        ids.partner_contracts
+            .extend(withdrawal.partner_contract_id());
+        pairs.push((withdrawal.producer_id(), withdrawal.product_id()));
     }
+    ids.linkable_pairs = Some(pairs);
     ids
 }
