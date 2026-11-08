@@ -75,6 +75,7 @@ async fn send(
             actor,
             SendContractAttachmentRequest {
                 permit,
+                original_name: Default::default(),
                 body: chunks(bytes),
             },
         )
@@ -195,7 +196,7 @@ async fn a_member_with_contract_update_attaches_a_pdf_streamed_without_a_preview
     assert_eq!(after["contract_id"], contract.id().to_string());
     assert_eq!(after["file_name"], response.data.file_name.as_str());
     assert!(!after.to_string().contains(&attachment.key()));
-    assert!(action.personal_fields.is_empty());
+    assert_eq!(action.personal_fields, ["/original_name"]);
     assert_eq!(action.subject_ids, [contract.partner_id()]);
 }
 
@@ -333,6 +334,7 @@ async fn the_limit_reached_meanwhile_deletes_the_stored_objects() {
             &owner,
             SendContractAttachmentRequest {
                 permit,
+                original_name: Default::default(),
                 body: chunks(&pdf("eleventh")),
             },
         )
@@ -367,6 +369,7 @@ async fn a_contract_removed_while_sending_deletes_the_stored_objects_and_answers
             &owner,
             SendContractAttachmentRequest {
                 permit,
+                original_name: Default::default(),
                 body: chunks(&pdf("late")),
             },
         )
@@ -782,7 +785,14 @@ async fn a_file_shorter_than_the_sniffed_head_is_stored_whole() {
     let body = futures_util::stream::poll_fn(move |context| receiver.poll_recv(context)).boxed();
 
     let attachment = usecase
-        .handle(&owner, SendContractAttachmentRequest { permit, body })
+        .handle(
+            &owner,
+            SendContractAttachmentRequest {
+                permit,
+                body,
+                original_name: Default::default(),
+            },
+        )
         .await
         .unwrap()
         .data

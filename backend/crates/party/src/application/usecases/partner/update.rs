@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::{AddressFields, Document, PartnerType, Phone};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
@@ -11,6 +11,7 @@ use super::{
 use crate::application::repositories::traits::partner_repository::PartnerRepository;
 use crate::application::usecases::conflict;
 use crate::enterprise::entities::partner::Partner;
+use crate::enterprise::value_objects::partner::phones::PartnerPhones;
 
 pub struct UpdatePartnerRequest {
     pub id: Uuid,
@@ -63,7 +64,20 @@ impl UpdatePartnerUseCase {
             Some(phones) => partner.change_phones(phones),
             None => {
                 if let Some(phone) = &request.phone {
-                    partner.change_phone(Phone::new(phone)?)?;
+                    if phone.trim().is_empty() {
+                        if !partner.phones().others().is_empty() {
+                            return Err(DomainError::Invalid {
+                                field: "phone",
+                                message:
+                                    "Informe o telefone principal ou remova os outros telefones."
+                                        .to_string(),
+                            }
+                            .into());
+                        }
+                        partner.change_phones(PartnerPhones::empty());
+                    } else {
+                        partner.change_phone(Phone::new(phone)?)?;
+                    }
                 }
             }
         }
@@ -110,7 +124,6 @@ impl UpdatePartnerUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
 
     use super::*;
     use crate::application::repositories::fakes::partner_repository::FakePartnerRepository;
@@ -395,7 +408,7 @@ mod tests {
             .unwrap()
             .data;
 
-        assert_eq!(updated.phone().as_str(), "+551432221111");
+        assert_eq!(updated.phone().unwrap().as_str(), "+551432221111");
     }
 
     fn item(phone: &str, is_main: bool) -> PartnerPhoneInput {
@@ -564,6 +577,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_last_phone_can_be_removed_and_a_legacy_phone_then_becomes_the_only_one() {
+        let (company, existing, repository) = setup();
+        let mut clear = empty(existing.id());
+        clear.phones = Some(vec![]);
+        let cleared = update(&repository, &company, clear).await.unwrap();
+        assert!(cleared.phones().is_empty());
+        assert_eq!(repository.stored(existing.id()), Some(cleared));
+
+        let mut legacy = empty(existing.id());
+        legacy.phone = Some("(14) 97777-6666".to_string());
+        let changed = update(&repository, &company, legacy).await.unwrap();
+        assert_eq!(numbers(&changed), ["+5514977776666"]);
+    }
+
+    #[tokio::test]
+    async fn a_blank_phone_alone_clears_the_only_phone_but_is_refused_while_others_remain() {
+        let (company, existing, repository) = setup();
+        let mut blank = empty(existing.id());
+        blank.phone = Some("  ".to_string());
+        // the fixture partner has a single phone
+        let cleared = update(&repository, &company, blank).await.unwrap();
+        assert!(cleared.phones().is_empty());
+
+        let (company, existing, repository) = setup();
+        let mut two = empty(existing.id());
+        two.phones = Some(vec![item("14988887777", true), item("1432221111", false)]);
+        update(&repository, &company, two).await.unwrap();
+        let mut blank = empty(existing.id());
+        blank.phone = Some(String::new());
+        match update(&repository, &company, blank).await {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => {
+                assert_eq!(field, "phone")
+            }
+            other => panic!("{:?}", other.err()),
+        }
+        assert_eq!(
+            repository
+                .stored(existing.id())
+                .unwrap()
+                .phones()
+                .as_slice()
+                .len(),
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn an_empty_phones_list_with_a_phone_is_refused_on_phone() {
+        let (company, existing, repository) = setup();
+        let mut request = empty(existing.id());
+        request.phones = Some(vec![]);
+        request.phone = Some("14988887777".to_string());
+        match update(&repository, &company, request).await {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => {
+                assert_eq!(field, "phone")
+            }
+            other => panic!("{:?}", other.err()),
+        }
+        assert_eq!(repository.stored(existing.id()), Some(existing));
+    }
+
+    #[tokio::test]
     async fn a_legacy_phone_equal_to_another_phone_is_refused() {
         let (company, existing, repository) = setup();
         let mut request = empty(existing.id());
@@ -587,7 +662,6 @@ mod tests {
         let (company, existing, repository) = setup();
         for (list, field) in [
             (vec![item("14988887777", false)], "phones"),
-            (vec![], "phones"),
             (
                 (1..=6)
                     .map(|index| item(&format!("1498888777{index}"), index == 1))
@@ -622,7 +696,7 @@ mod tests {
     async fn the_same_phones_write_nothing() {
         let (company, existing, repository) = setup();
         let mut request = empty(existing.id());
-        request.phones = Some(vec![item(existing.phone().as_str(), true)]);
+        request.phones = Some(vec![item(existing.phone().unwrap().as_str(), true)]);
 
         update(&repository, &company, request).await.unwrap();
 

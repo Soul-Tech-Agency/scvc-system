@@ -6,6 +6,7 @@ pub mod commission;
 pub mod contract;
 pub mod contract_attachment;
 pub mod contract_link;
+pub mod document;
 pub mod employee_payment;
 pub mod fixation;
 pub mod freight;

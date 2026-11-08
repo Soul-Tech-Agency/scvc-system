@@ -1,0 +1,73 @@
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::UseCaseError;
+use shared_kernel::nfe::{CompanyRole, Duplicata};
+use uuid::Uuid;
+
+/// The finance operation a note is linked to in `fiscal.invoice_operations`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteOperationKind {
+    Sale,
+    Purchase,
+    Freight,
+    InputPurchase,
+    /// A manual account (`operation = 'title'`).
+    Title,
+}
+
+/// The note's mark shown next to the installments (ADR 0018 Amendment 1, L6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteMark {
+    /// An XML whose signature and chain were verified.
+    Verified,
+    /// An XML kept without a verified signature ("Assinatura não verificada").
+    SignatureNotVerified,
+    /// Kept from a PDF or typed fields only ("Sem XML").
+    WithoutXml,
+}
+
+impl NoteMark {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NoteMark::Verified => "verified",
+            NoteMark::SignatureNotVerified => "signature_not_verified",
+            NoteMark::WithoutXml => "without_xml",
+        }
+    }
+}
+
+/// A received or issued-elsewhere note as the duplicatas action reads it (ADR 0018 Decision 9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteForTitle {
+    pub invoice_id: Uuid,
+    /// The note's number (`nNF`), for the default description.
+    pub number: String,
+    pub issued_on: NaiveDate,
+    /// The note's total in cents.
+    pub total: i64,
+    /// `Recipient` makes a payable, `Issuer` a receivable.
+    pub company_role: CompanyRole,
+    /// The company's partner, not removed, whose document is the note's counterpart (the issuer
+    /// when the company is the recipient, the recipient otherwise). `app` resolves it from the
+    /// counterpart document through `party` (ADR 0018 S4); `None` answers `partner_missing`.
+    pub partner_id: Option<Uuid>,
+    /// The duplicatas read from the XML (`invoice_duplicatas`), in the XML's order; empty when
+    /// the note has none, was not read, or is not an XML.
+    pub duplicatas: Vec<Duplicata>,
+    pub operation: Option<(NoteOperationKind, Uuid)>,
+    pub mark: NoteMark,
+    /// `false` for a removed note: finance treats it as not found.
+    pub active: bool,
+}
+
+/// The read port finance calls for "Criar conta a pagar/receber a partir das duplicatas";
+/// `app` implements it over a fiscal public query plus `party` (ADR 0018 slice S5).
+#[async_trait]
+pub trait FiscalNoteReader: Send + Sync {
+    /// The note of `invoice_id` in `company_id`, or `None` (unknown, or of another company).
+    async fn note_for_title(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Option<NoteForTitle>, UseCaseError>;
+}

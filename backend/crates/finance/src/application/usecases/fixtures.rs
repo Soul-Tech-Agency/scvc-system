@@ -182,11 +182,11 @@ pub fn assert_typed_text_is_personal(action: &ActionPerformed, typed: &[&str]) {
             .any(|state| {
                 state
                     .pointer(path)
-                    .is_some_and(serde_json::Value::is_string)
+                    .is_some_and(|value| value.is_string() || value.is_number())
             });
         assert!(
             resolves,
-            "{path} marked by {} holds no text in before or after",
+            "{path} marked by {} holds no text or number in before or after",
             action.action
         );
     }
@@ -245,6 +245,10 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         quality_standards: store.clone(),
         harvest_closings: store.clone(),
         partner_contracts: store.clone(),
+        documents: Arc::new(
+            crate::application::repositories::fakes::document_repository::NoDocuments,
+        ),
+        expense_report: store.clone(),
         unit_of_work: store.clone(),
     }
 }
@@ -637,9 +641,35 @@ impl Kit {
         let title = Title::new(TitleDraft {
             company_id: self.company_id,
             kind,
-            partner_id,
+            partner_id: Some(partner_id),
             description: "Conta manual",
             category_id: category.id(),
+            origin: TitleOrigin::Manual,
+            installments: vec![InstallmentDraft {
+                due_on: date(due_on),
+                amount,
+            }],
+        })
+        .unwrap();
+        self.store.seed(|state| state.titles.push(title.clone()));
+        title
+    }
+
+    pub fn payee_less_title(
+        &self,
+        due_on: &str,
+        amount: i64,
+    ) -> crate::enterprise::entities::title::Title {
+        use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+        use crate::enterprise::value_objects::title_kind::TitleKind;
+        use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+        let title = Title::new(TitleDraft {
+            company_id: self.company_id,
+            kind: TitleKind::Payable,
+            partner_id: None,
+            description: "Energia 10/2026",
+            category_id: self.expense().id(),
             origin: TitleOrigin::Manual,
             installments: vec![InstallmentDraft {
                 due_on: date(due_on),

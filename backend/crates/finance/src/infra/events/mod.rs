@@ -1,8 +1,11 @@
 mod company_purged;
+mod fiscal_note_changed;
 mod harvest_surplus_recorded;
 mod harvest_surplus_rejected;
 mod movement_registered;
 mod purchase_rejected;
+mod scheduled_salary_launch_requested;
+mod scheduled_salary_launch_withdrawn;
 
 use std::sync::Arc;
 
@@ -19,16 +22,23 @@ use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::usecases::Ports;
 use crate::application::usecases::company::purge::PurgeCompanyFinanceUseCase;
+use crate::application::usecases::document::fiscal_note::ProjectFiscalNoteUseCase;
+use crate::application::usecases::employee_payment::scheduled_salary::{
+    CancelScheduledSalaryUseCase, RegisterScheduledSalaryUseCase,
+};
 use crate::application::usecases::harvest_closing::apply_surplus_result::ApplyHarvestSurplusResultUseCase;
 use crate::application::usecases::movement::apply::ApplyMovementUseCase;
 use crate::application::usecases::purchase::reject::RejectPurchaseUseCase;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 use crate::infra::database::repositories;
 use company_purged::CompanyPurgedSubscriber;
+use fiscal_note_changed::FiscalNoteChangedSubscriber;
 use harvest_surplus_recorded::HarvestSurplusRecordedSubscriber;
 use harvest_surplus_rejected::HarvestSurplusRejectedSubscriber;
 use movement_registered::MovementRegisteredSubscriber;
 use purchase_rejected::PurchaseRejectedSubscriber;
+use scheduled_salary_launch_requested::EmployeeSalaryLaunchRequestedSubscriber;
+use scheduled_salary_launch_withdrawn::EmployeeSalaryLaunchWithdrawnSubscriber;
 
 #[allow(clippy::too_many_arguments)]
 pub fn subscribers(
@@ -55,7 +65,7 @@ pub fn subscribers(
 
     vec![
         Arc::new(MovementRegisteredSubscriber::new(
-            ApplyMovementUseCase::new(repositories.clone(), ports),
+            ApplyMovementUseCase::new(repositories.clone(), ports.clone()),
         )),
         Arc::new(PurchaseRejectedSubscriber::new(RejectPurchaseUseCase::new(
             repositories.clone(),
@@ -66,6 +76,12 @@ pub fn subscribers(
         Arc::new(HarvestSurplusRejectedSubscriber::new(
             ApplyHarvestSurplusResultUseCase::new(repositories.clone()),
         )),
+        Arc::new(EmployeeSalaryLaunchRequestedSubscriber::new(
+            RegisterScheduledSalaryUseCase::new(repositories.clone(), ports),
+        )),
+        Arc::new(EmployeeSalaryLaunchWithdrawnSubscriber::new(
+            CancelScheduledSalaryUseCase::new(repositories.clone()),
+        )),
         Arc::new(CompanyPurgedSubscriber::new(
             PurgeCompanyFinanceUseCase::new(
                 Arc::new(PgCompanyDataRepository::new(pool)),
@@ -74,6 +90,14 @@ pub fn subscribers(
             ),
         )),
     ]
+}
+
+/// The `FiscalNoteChanged` subscriber (ADR 0016 Decision 6). `app` registers it beside
+/// `subscribers` in slice S3, with the event catalog row and the fiscal publisher.
+pub fn fiscal_note_subscriber(pool: PgPool) -> Arc<dyn EventSubscriber> {
+    Arc::new(FiscalNoteChangedSubscriber::new(
+        ProjectFiscalNoteUseCase::new(repositories(&pool).documents),
+    ))
 }
 
 #[cfg(test)]
@@ -116,6 +140,14 @@ mod tests {
                 ("finance.PurchaseRejected", "PurchaseRejected"),
                 ("finance.HarvestSurplusRecorded", "HarvestSurplusRecorded"),
                 ("finance.HarvestSurplusRejected", "HarvestSurplusRejected"),
+                (
+                    "finance.EmployeeSalaryLaunchRequested",
+                    "EmployeeSalaryLaunchRequested"
+                ),
+                (
+                    "finance.EmployeeSalaryLaunchWithdrawn",
+                    "EmployeeSalaryLaunchWithdrawn"
+                ),
                 ("finance.CompanyPurged", "CompanyPurged"),
             ]
         );

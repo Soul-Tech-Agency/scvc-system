@@ -3,7 +3,7 @@
 import { Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -30,6 +30,7 @@ import {
   BROKERAGE_ORIGIN,
   REMOVED_ACCOUNT_LABEL,
   REMOVED_CATEGORY_LABEL,
+  NO_PAYEE_LABEL,
   REMOVED_PARTNER_LABEL,
   TITLE_KIND_TEXTS,
   WITHHELD_TAX_ORIGIN,
@@ -54,6 +55,9 @@ import {
   titleHref,
   titleListPath,
 } from "../lib/paths";
+import { documentInfoOf } from "../documents/lib/info";
+import { DocumentsSection } from "../documents/components/documents-section";
+import { RECEIPT_COLUMN, SettlementReceiptCell } from "../documents/components/settlement-receipt-cell";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { OffsetBadge, OverdueBadge, SystemCategoryBadge, TitleKindBadge, TitleStatusBadge } from "./finance-badges";
 import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
@@ -199,7 +203,7 @@ function PaymentAccountSection({ title }: { title: TitleWithPaymentAccount }) {
   const canReadPartners = useCan("partner:read");
   const account = title.partner_payment_account;
   if (title.kind !== "payable" || account === undefined || !canReadAccounts) return null;
-  if (account === null && title.partner_name === null) return null;
+  if (title.partner_id === null || (account === null && title.partner_name === null)) return null;
   return (
     <section aria-labelledby="como-pagar" className="flex flex-col gap-3">
       <SectionHeading id="como-pagar">{TITLE_PAGE_TEXTS.howToPay}</SectionHeading>
@@ -231,6 +235,7 @@ function PaymentAccountSection({ title }: { title: TitleWithPaymentAccount }) {
 
 function PartnerValue({ title }: { title: TitleDetail }) {
   const canRead = useCan("partner:read");
+  if (title.partner_id === null) return <span className="text-muted-foreground">{NO_PAYEE_LABEL}</span>;
   if (title.partner_name === null) return <>{REMOVED_PARTNER_LABEL}</>;
   if (!canRead) return <>{title.partner_name}</>;
   return <TextLink href={partnerPath(title.partner_id)}>{title.partner_name}</TextLink>;
@@ -406,8 +411,10 @@ function SettlementsSection({
   headingRef: RefObject<HTMLHeadingElement | null>;
   onReverse: (settlement: Settlement) => void;
 }) {
-  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const isDesktop = useMediaQuery("(min-width: 1280px)", true);
+  const restrictedDocuments = documentInfoOf(title).documents_restricted;
   const moved = TITLE_KIND_TEXTS[kind].moved;
+  const showsReceiptLine = (settlement: Settlement) => !restrictedDocuments && settlement.offset === null;
   const reverseButton = (settlement: Settlement, wide: boolean) =>
     canReverse ? (
       <Button
@@ -429,64 +436,87 @@ function SettlementsSection({
       {title.settlements.length === 0 ? (
         <p className="text-sm text-muted-foreground">{TITLE_PAGE_TEXTS.noSettlements}</p>
       ) : isDesktop ? (
-        <div className="rounded-lg border">
-          <Table>
+        <div
+          role="region"
+          tabIndex={0}
+          aria-label={TITLE_PAGE_TEXTS.settlementsCaption}
+          className="overflow-x-auto rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <table data-slot="table" className="w-full caption-bottom text-sm">
             <caption className="sr-only">{TITLE_PAGE_TEXTS.settlementsCaption}</caption>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead scope="col" className="rounded-tl-lg bg-muted px-3 text-right">
+                <TableHead scope="col" className="rounded-tl-lg bg-muted px-2 text-right">
                   Data
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
+                <TableHead scope="col" className="bg-muted px-2 text-right">
                   Parcela
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3">
+                <TableHead scope="col" className="bg-muted px-2">
                   Conta
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
+                <TableHead scope="col" className="bg-muted px-2 text-right">
                   Valor
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
+                <TableHead scope="col" className="bg-muted px-2 text-right">
                   Juros e multa
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
+                <TableHead scope="col" className="bg-muted px-2 text-right">
                   Desconto
                 </TableHead>
-                <TableHead scope="col" className="bg-muted px-3 text-right">
+                <TableHead scope="col" className="bg-muted px-2 text-right">
                   {moved}
                 </TableHead>
-                <TableHead scope="col" className="rounded-tr-lg bg-muted px-3">
+                <TableHead scope="col" className="rounded-tr-lg bg-muted px-2">
                   <span className="sr-only">Ações</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {title.settlements.map((settlement) => (
-                <TableRow key={settlement.id} className="h-10 hover:bg-transparent">
-                  <TableCell className="px-3 text-right">
+                <Fragment key={settlement.id}>
+                <TableRow className={cn("h-10 hover:bg-transparent", showsReceiptLine(settlement) && "border-b-0")}>
+                  <TableCell className="px-2 text-right">
                     <DateTime value={settlement.settled_on} format="date" />
                   </TableCell>
-                  <TableCell className="px-3 text-right tabular-nums">{settlement.installment_number}</TableCell>
-                  <TableCell className="px-3 whitespace-normal wrap-anywhere">
+                  <TableCell className="px-2 text-right tabular-nums">{settlement.installment_number}</TableCell>
+                  <TableCell className="min-w-24 px-2 whitespace-normal">
                     <AccountName settlement={settlement} kind={kind} />
                   </TableCell>
-                  <TableCell className="px-3 text-right">
+                  <TableCell className="px-2 text-right">
                     <Money value={settlement.amount} />
                   </TableCell>
-                  <TableCell className="px-3 text-right">
+                  <TableCell className="px-2 text-right">
                     <Money value={settlement.interest} />
                   </TableCell>
-                  <TableCell className="px-3 text-right">
+                  <TableCell className="px-2 text-right">
                     <Money value={settlement.discount} />
                   </TableCell>
-                  <TableCell className="px-3 text-right">
+                  <TableCell className="px-2 text-right">
                     <MovedValue settlement={settlement} />
                   </TableCell>
-                  <TableCell className="px-3 text-right">{reverseButton(settlement, false)}</TableCell>
+                  <TableCell className="px-2 text-right">{reverseButton(settlement, false)}</TableCell>
                 </TableRow>
+                {showsReceiptLine(settlement) ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={8} className="px-2 pt-0 pb-3 whitespace-normal">
+                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                        <span className="text-muted-foreground">{RECEIPT_COLUMN}:</span>
+                        <SettlementReceiptCell
+                          settlement={settlement}
+                          titleId={title.id}
+                          titleDescription={title.description}
+                          restricted={restrictedDocuments}
+                          layout="line"
+                        />
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+                </Fragment>
               ))}
             </TableBody>
-          </Table>
+          </table>
         </div>
       ) : (
         <ul aria-label={TITLE_PAGE_TEXTS.settlementsCaption} className="flex flex-col gap-3">
@@ -517,6 +547,20 @@ function SettlementsSection({
                 <dd className="text-right">
                   <MovedValue settlement={settlement} />
                 </dd>
+                {showsReceiptLine(settlement) ? (
+                  <>
+                    <dt className="text-muted-foreground">{RECEIPT_COLUMN}</dt>
+                    <dd className="text-right">
+                      <SettlementReceiptCell
+                        settlement={settlement}
+                        titleId={title.id}
+                        titleDescription={title.description}
+                        restricted={restrictedDocuments}
+                        layout="stack"
+                      />
+                    </dd>
+                  </>
+                ) : null}
               </dl>
               {reverseButton(settlement, true)}
             </li>
@@ -650,6 +694,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
         headingRef={settlementsHeading}
         onReverse={setReversing}
       />
+      <DocumentsSection title={title} />
       {canSeeHistory ? (
         <TextLink href={historyPath("title", title.id)} className="self-start">
           {TITLE_PAGE_TEXTS.history}

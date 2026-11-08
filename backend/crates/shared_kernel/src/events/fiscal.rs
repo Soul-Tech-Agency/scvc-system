@@ -10,7 +10,26 @@ pub struct CertificateExpiryDetected {
     pub days_left: i64,
 }
 
-impl_event!(CertificateExpiryDetected);
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FiscalNoteChanged {
+    pub company_id: Uuid,
+    pub invoice_id: Uuid,
+    pub access_key: Option<String>,
+    pub direction: String,
+    pub status: String,
+    pub operation: Option<String>,
+    pub operation_id: Option<Uuid>,
+    pub version: i64,
+}
+
+impl FiscalNoteChanged {
+    pub const DIRECTIONS: &'static [&'static str] = &["issued", "received"];
+    pub const STATUSES: &'static [&'static str] = &["active", "inactive", "purged"];
+    pub const OPERATIONS: &'static [&'static str] =
+        &["sale", "purchase", "freight", "input_purchase", "title"];
+}
+
+impl_event!(CertificateExpiryDetected, FiscalNoteChanged);
 
 #[cfg(test)]
 mod tests {
@@ -25,5 +44,64 @@ mod tests {
             expires_at: Utc::now(),
             days_left: 15,
         });
+    }
+
+    #[test]
+    fn fiscal_note_changed_round_trips_through_an_envelope() {
+        assert_round_trip(FiscalNoteChanged {
+            company_id: Uuid::now_v7(),
+            invoice_id: Uuid::now_v7(),
+            access_key: Some("35260512345678000199550010000000011123456784".to_string()),
+            direction: "received".to_string(),
+            status: "active".to_string(),
+            operation: Some("title".to_string()),
+            operation_id: Some(Uuid::now_v7()),
+            version: 3,
+        });
+        assert_round_trip(FiscalNoteChanged {
+            company_id: Uuid::now_v7(),
+            invoice_id: Uuid::now_v7(),
+            access_key: None,
+            direction: "issued".to_string(),
+            status: "inactive".to_string(),
+            operation: None,
+            operation_id: None,
+            version: 1,
+        });
+    }
+
+    #[test]
+    fn fiscal_note_changed_has_a_stable_type_and_payload_names() {
+        use crate::events::Event;
+
+        let event = FiscalNoteChanged {
+            company_id: Uuid::nil(),
+            invoice_id: Uuid::nil(),
+            access_key: None,
+            direction: "received".to_string(),
+            status: "purged".to_string(),
+            operation: None,
+            operation_id: None,
+            version: 7,
+        };
+
+        assert_eq!(FiscalNoteChanged::TYPE, "FiscalNoteChanged");
+        const { assert!(!FiscalNoteChanged::SENSITIVE) };
+        assert_eq!(
+            serde_json::to_value(&event).unwrap(),
+            serde_json::json!({
+                "company_id": Uuid::nil(),
+                "invoice_id": Uuid::nil(),
+                "access_key": null,
+                "direction": "received",
+                "status": "purged",
+                "operation": null,
+                "operation_id": null,
+                "version": 7
+            })
+        );
+        assert!(FiscalNoteChanged::STATUSES.contains(&event.status.as_str()));
+        assert!(FiscalNoteChanged::DIRECTIONS.contains(&event.direction.as_str()));
+        assert!(FiscalNoteChanged::OPERATIONS.contains(&"title"));
     }
 }

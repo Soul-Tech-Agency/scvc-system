@@ -327,13 +327,14 @@ describe("InvoicesPage rows", () => {
     expect(within(await screen.findByRole("menu")).queryByRole("menuitem", { name: "Ver a venda" })).toBeNull();
   });
 
-  it("shows a dash in the situation of a received note and in the operation of a loose one", async () => {
+  it("shows a dash in the situation of a received note and the Sem operação badge for a loose one", async () => {
     serveInvoices(() => [{ ...receivedBoth, operation: null, operation_id: null }]);
     renderPage(<InvoicesPage />);
 
     const table = await screen.findByRole("table", { name: "Lista de notas fiscais" });
     const cells = within(within(table).getAllByRole("row")[1]).getAllByRole("cell");
-    expect(cells.filter((cell) => cell.textContent?.startsWith("—")).length).toBeGreaterThanOrEqual(2);
+    expect(cells.filter((cell) => cell.textContent?.startsWith("—")).length).toBeGreaterThanOrEqual(1);
+    expect(cells.some((cell) => cell.textContent === "Sem operação")).toBe(true);
   });
 
   it("shows the production situation without the homologation mark", async () => {
@@ -344,6 +345,19 @@ describe("InvoicesPage rows", () => {
     const row = within(table).getAllByRole("row")[1];
     expect(row).toHaveTextContent("Processando");
     expect(row).not.toHaveTextContent("Homologação");
+  });
+
+  it("shows the marks and Sem operação on a phone row (design import.md 10)", async () => {
+    setViewportWidth(360);
+    serveInvoices(() => [
+      { ...receivedBoth, operation: null, operation_id: null, source: "xml", signature: "invalid" } as typeof receivedBoth,
+    ]);
+    renderPage(<InvoicesPage />);
+
+    const list = await screen.findByRole("list", { name: "Lista de notas fiscais" });
+    const item = within(list).getAllByRole("listitem")[0];
+    expect(item).toHaveTextContent("Assinatura não verificada");
+    expect(item).toHaveTextContent("Sem operação");
   });
 
   it("shows a received note on a phone with its direction and no situation", async () => {

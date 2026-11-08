@@ -1,0 +1,68 @@
+import { z } from "zod";
+
+import type { components } from "@/lib/api/schema";
+
+import { responsibleSchema, summaryRowSchema, type Responsible } from "./people";
+
+
+type TaskData = components["schemas"]["TaskData"];
+type TaskListBody = components["schemas"]["TaskListBody"];
+type SummaryData = components["schemas"]["TaskSummaryData"];
+type ObservationData = components["schemas"]["ObservationData"];
+type ObservationListBody = components["schemas"]["ObservationListBody"];
+type SectorData = components["schemas"]["SectorData"];
+type SectorListBody = components["schemas"]["SectorListBody"];
+type OpenedTaskData = components["schemas"]["OpenedTaskData"];
+
+const taskExtras = z.object({
+  responsibles: z.array(responsibleSchema),
+  caller_is_responsible: z.boolean(),
+});
+
+const openedTaskExtras = taskExtras;
+
+export type Task = Omit<TaskData, "responsibles"> & { responsibles: Responsible[]; caller_is_responsible: boolean };
+export type TaskPage = Omit<TaskListBody, "data"> & { data: Task[] };
+export type OpenedTask = Omit<OpenedTaskData, "responsibles"> & { responsibles: Responsible[]; caller_is_responsible: boolean };
+export type Observation = Omit<ObservationData, "opened_task"> & { opened_task: OpenedTask | null };
+export type ObservationPage = Omit<ObservationListBody, "data"> & { data: Observation[] };
+export type SummaryRow = z.infer<typeof summaryRowSchema> & { figures: SummaryData["responsibles"][number]["figures"] };
+export type TaskSummary = Omit<SummaryData, "responsibles"> & { responsibles: SummaryRow[] };
+
+// ADR 0021 Erratum 2: a sector's caretakers are ResponsibleData (members and employees), like a task's responsibles.
+export type Sector = Omit<SectorData, "caretakers"> & { caretakers: Responsible[] };
+export type SectorPage = Omit<SectorListBody, "data"> & { data: Sector[] };
+
+const sectorExtras = z.object({ caretakers: z.array(responsibleSchema) });
+
+export function toSector(raw: SectorData): Sector {
+  return { ...raw, ...sectorExtras.parse(raw) };
+}
+
+export function toSectorPage(raw: SectorListBody): SectorPage {
+  return { ...raw, data: raw.data.map(toSector) };
+}
+
+export function toTask(raw: TaskData): Task {
+  return { ...raw, ...taskExtras.parse(raw) };
+}
+
+export function toTaskPage(raw: TaskListBody): TaskPage {
+  return { ...raw, data: raw.data.map(toTask) };
+}
+
+export function toTaskSummary(raw: SummaryData): TaskSummary {
+  return {
+    ...raw,
+    responsibles: raw.responsibles.map((row) => ({ ...summaryRowSchema.parse(row), figures: row.figures })),
+  };
+}
+
+export function toObservation(raw: ObservationData): Observation {
+  const opened = raw.opened_task;
+  return { ...raw, opened_task: opened === null ? null : { ...opened, ...openedTaskExtras.parse(opened) } };
+}
+
+export function toObservationPage(raw: ObservationListBody): ObservationPage {
+  return { ...raw, data: raw.data.map(toObservation) };
+}

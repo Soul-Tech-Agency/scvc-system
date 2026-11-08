@@ -7,6 +7,7 @@ use shared_kernel::events::InboxEntry;
 use shared_kernel::storage::{InMemoryFileStorage, MediaType};
 use uuid::Uuid;
 
+use crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::repositories::fakes::store::FakeStore;
 use crate::application::usecases::labels::Lookups;
@@ -17,7 +18,8 @@ use crate::enterprise::entities::sector::{NewSector, Sector};
 use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
-use crate::enterprise::value_objects::people::RESPONSIBLES;
+use crate::enterprise::value_objects::people::{CARETAKERS, RESPONSIBLES};
+use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::record_of::RecordOf;
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
@@ -63,6 +65,7 @@ pub struct World {
     pub company_id: Uuid,
     pub store: Arc<FakeStore>,
     pub members: Arc<FakeMemberDirectory>,
+    pub employees: Arc<FakeEmployeeDirectory>,
     pub storage: Arc<InMemoryFileStorage>,
     pub ana: Uuid,
     pub joao: Uuid,
@@ -75,6 +78,7 @@ impl World {
             company_id: Uuid::now_v7(),
             store: Arc::new(FakeStore::default()),
             members: Arc::new(FakeMemberDirectory::default()),
+            employees: Arc::new(FakeEmployeeDirectory::default()),
             storage: Arc::new(InMemoryFileStorage::default()),
             ana: Uuid::now_v7(),
             joao: Uuid::now_v7(),
@@ -93,6 +97,7 @@ impl World {
             tasks: self.store.clone(),
             attachments: self.store.clone(),
             members: self.members.clone(),
+            employees: self.employees.clone(),
         }
     }
 
@@ -139,11 +144,23 @@ impl World {
         frequency_days: i32,
         caretakers: &[Uuid],
     ) -> Sector {
+        let people: Vec<PersonRef> = caretakers.iter().copied().map(PersonRef::Member).collect();
+        self.sector_of(area, name, frequency_days, &people)
+    }
+
+    pub fn sector_of(
+        &self,
+        area: &Area,
+        name: &str,
+        frequency_days: i32,
+        caretakers: &[PersonRef],
+    ) -> Sector {
         let sector = Sector::new(NewSector {
             company_id: self.company_id,
             area_id: area.id(),
             name,
-            caretaker_ids: caretakers,
+            rules: &CARETAKERS,
+            caretakers,
             what_to_look_at: None,
             frequency_days: Some(frequency_days),
         })
@@ -175,8 +192,8 @@ impl World {
             area_id: area.id(),
             sector_id: None,
             requester_id: self.ana,
-            responsibles: &RESPONSIBLES,
-            responsible_ids: responsibles,
+            rules: &RESPONSIBLES,
+            responsibles: &PersonRef::members(responsibles),
             priority,
             deadline,
             origin: TaskOrigin::Manual,

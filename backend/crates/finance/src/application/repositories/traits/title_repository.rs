@@ -33,6 +33,28 @@ impl std::str::FromStr for TitleStatusFilter {
     }
 }
 
+/// `receipt=with|without` and `invoice=with|without` (ADR 0016 Decision 3, Amendment 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Presence {
+    With,
+    Without,
+}
+
+impl std::str::FromStr for Presence {
+    type Err = DomainError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "with" => Ok(Presence::With),
+            "without" => Ok(Presence::Without),
+            _ => Err(DomainError::Invalid {
+                field: "receipt",
+                message: "Use with ou without.".to_string(),
+            }),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TitleFilter {
     pub kind: Option<TitleKind>,
@@ -43,6 +65,15 @@ pub struct TitleFilter {
     pub origin: Option<TitleOriginKind>,
     pub origin_id: Option<Uuid>,
     pub planting_id: Option<Uuid>,
+    /// Derived from the documents, Folha-restricted ones included (ADR 0016 Decision 9).
+    pub receipt: Option<Presence>,
+    pub invoice: Option<Presence>,
+    pub mismatch: bool,
+    /// `Some(false)` leaves payroll titles out (the "Vincular também a" picker of a member
+    /// without Folha); `Some(true)` keeps only them.
+    pub payroll: Option<bool>,
+    /// Searches the description, case-insensitively (bound as `$14`).
+    pub q: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +89,14 @@ pub trait TitleRepository: Send + Sync {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError>;
 
     async fn find_any(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError>;
+
+    /// The payable of an employee payment, removed ones included (a canceled payment keeps its
+    /// payable's id for the audit and for `staff`'s ledger).
+    async fn find_employee_payment_title_any(
+        &self,
+        company_id: Uuid,
+        payment_id: Uuid,
+    ) -> Result<Option<Title>, RepositoryError>;
 
     async fn by_origins(
         &self,

@@ -2,6 +2,9 @@ use crate::error::DomainError;
 
 const ACTIONS: [&str; 4] = ["create", "read", "update", "delete"];
 
+pub const PAYROLL_READ: &str = "payroll:read";
+pub const PAYROLL_SUMMARY_READ: &str = "payroll_summary:read";
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Permission(String);
 
@@ -61,6 +64,28 @@ mod tests {
             }) => assert_eq!(actual, message, "{value}"),
             other => panic!("{value} should be invalid, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_payroll_permission_has_the_catalog_format() {
+        assert_eq!(PAYROLL_READ, "payroll:read");
+        assert_eq!(
+            Permission::new(PAYROLL_READ, &[PAYROLL_READ])
+                .unwrap()
+                .as_str(),
+            "payroll:read"
+        );
+    }
+
+    #[test]
+    fn the_payroll_summary_permission_has_the_catalog_format() {
+        assert_eq!(PAYROLL_SUMMARY_READ, "payroll_summary:read");
+        assert_eq!(
+            Permission::new(PAYROLL_SUMMARY_READ, &[PAYROLL_SUMMARY_READ])
+                .unwrap()
+                .as_str(),
+            "payroll_summary:read"
+        );
     }
 
     #[test]

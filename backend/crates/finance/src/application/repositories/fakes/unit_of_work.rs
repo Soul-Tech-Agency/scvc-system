@@ -68,7 +68,7 @@ fn plan_months(state: &State, changes: &Changes) -> Result<MonthPlan, Repository
                 let title = Title::new(TitleDraft {
                     company_id: month.company_id(),
                     kind: TitleKind::Payable,
-                    partner_id: month.payee_id(),
+                    partner_id: Some(month.payee_id()),
                     description: &payable.description,
                     category_id: payable.category_id,
                     origin,
@@ -470,6 +470,7 @@ impl UnitOfWork for FakeFinance {
             categories,
             titles,
             purged_titles,
+            purged_title_links: _,
             settlements,
             offsets,
             board_prices,

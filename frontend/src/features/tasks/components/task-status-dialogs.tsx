@@ -23,7 +23,6 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
-import { useMe } from "@/lib/account/queries";
 import { useRefreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { NETWORK_ERROR_CODE, errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
@@ -66,15 +65,15 @@ export function statusAnnouncement(task: Pick<Task, "number">, action: StatusAct
 
 export const FORBIDDEN_TEXT = "Você não tem permissão para esta ação.";
 
-export function isResponsible(task: Pick<Task, "responsibles">, meId: string | null | undefined): boolean {
-  return meId !== null && meId !== undefined && task.responsibles.some((person) => person.user_id === meId);
+export function isResponsible(task: Pick<Task, "caller_is_responsible">): boolean {
+  return task.caller_is_responsible;
 }
 
 export function statusActionsFor(
-  task: Pick<Task, "status" | "responsibles">,
-  { canUpdate, meId }: { canUpdate: boolean; meId: string | null | undefined },
+  task: Pick<Task, "status" | "caller_is_responsible">,
+  { canUpdate }: { canUpdate: boolean },
 ): StatusAction[] {
-  const mover = canUpdate || isResponsible(task, meId);
+  const mover = canUpdate || isResponsible(task);
   const actions: StatusAction[] = [];
   if (mover && task.status === "to_do") actions.push("start");
   if (mover && isOpen(task.status)) actions.push("conclude");
@@ -84,10 +83,9 @@ export function statusActionsFor(
   return actions;
 }
 
-export function useStatusActions(): (task: Pick<Task, "status" | "responsibles">) => StatusAction[] {
+export function useStatusActions(): (task: Pick<Task, "status" | "caller_is_responsible">) => StatusAction[] {
   const canUpdate = useCan("task:update");
-  const meId = useMe().data?.id;
-  return (task) => statusActionsFor(task, { canUpdate, meId });
+  return (task) => statusActionsFor(task, { canUpdate });
 }
 
 type Problem = { message: string; refresh: boolean; close: boolean };

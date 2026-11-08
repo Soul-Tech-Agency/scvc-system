@@ -19,6 +19,19 @@ configure({ asyncUtilTimeout: 5_000 });
 
 type Calls = { partners: Record<string, unknown>[]; patches: Record<string, unknown>[]; employees: Record<string, unknown>[] };
 
+const SALARY_CATEGORY = "01960000-0000-7000-8000-00000000ca01";
+
+function serveSalaryCategories() {
+  server.use(
+    http.get("/categories", ({ response }) =>
+      response(200).json({
+        data: [{ id: SALARY_CATEGORY, name: "Salários", kind: "expense", system_key: null, created_at: "2026-10-01T12:00:00Z", deleted_at: null }],
+        meta: { page: 1, per_page: 100, total: 1 },
+      }),
+    ),
+  );
+}
+
 function servePartnerFlow({
   found = [],
   employeeError,
@@ -27,6 +40,7 @@ function servePartnerFlow({
   employeeError?: () => ReturnType<typeof errorBody> | null;
 } = {}): Calls {
   const calls: Calls = { partners: [], patches: [], employees: [] };
+  serveSalaryCategories();
   server.use(
     http.get("/partners", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
@@ -51,10 +65,10 @@ function servePartnerFlow({
 }
 
 async function fillPerson(user: ReturnType<typeof userEvent.setup>, { withName = true } = {}) {
-  await user.type(await screen.findByLabelText("CPF"), "529.982.247-25");
+  await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
   if (withName) {
     await user.type(screen.getByLabelText("Nome"), "José da Silva");
-    await user.type(screen.getByLabelText("Celular"), "14999999999");
+    await user.type(screen.getByLabelText(/^Celular/), "14999999999");
   }
   await user.click(screen.getByRole("button", { name: "Continuar" }));
 }
@@ -77,6 +91,10 @@ describe("EmployeeCreatePage", () => {
     await fillPerson(user);
     await user.type(await screen.findByLabelText("Função"), "Operador de secador");
     expect(screen.getByLabelText("Admissão")).toHaveValue("16/10/2026");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.click(await screen.findByRole("combobox", { name: /Categoria do salário/ }));
+    await user.click(await screen.findByRole("option", { name: "Salários" }));
     await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios/new-employee"));
@@ -87,7 +105,28 @@ describe("EmployeeCreatePage", () => {
       job_title: "Operador de secador",
       admitted_on: "2026-10-16",
       notes: null,
+      salary: 250000,
+      salary_category_id: SALARY_CATEGORY,
     });
+  });
+
+  it("creates the person without a celular and sends no phone", async () => {
+    const calls = servePartnerFlow();
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
+    await user.type(screen.getByLabelText("Nome"), "José da Silva");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Função"), "Operador de secador");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.click(await screen.findByRole("combobox", { name: /Categoria do salário/ }));
+    await user.click(await screen.findByRole("option", { name: "Salários" }));
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/funcionarios/new-employee"));
+    expect(calls.partners[0]).toEqual({ document: "52998224725", name: "José da Silva", types: ["employee"] });
   });
 
   it("adds the type to a partner found by CPF and changes the words for a diarista", async () => {
@@ -96,7 +135,7 @@ describe("EmployeeCreatePage", () => {
     renderPage(<EmployeeCreatePage />);
     const user = userEvent.setup();
 
-    await user.type(await screen.findByLabelText("CPF"), "529.982.247-25");
+    await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
     expect(await screen.findByText(/Já existe um cadastro com este CPF: João da Silva \(Produtor\)/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     await user.click(await screen.findByRole("radio", { name: "Diarista" }));
@@ -120,7 +159,8 @@ describe("EmployeeCreatePage", () => {
     renderPage(<EmployeeCreatePage />);
     const user = userEvent.setup();
     await fillPerson(user);
-    await user.type(await screen.findByLabelText("Função"), "Operador de secador");
+    await user.click(await screen.findByRole("radio", { name: "Diarista" }));
+    await user.type(await screen.findByLabelText("Função"), "Colheita");
     await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
 
     expect(
@@ -144,9 +184,9 @@ describe("EmployeeCreatePage", () => {
     renderPage(<EmployeeCreatePage />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Continuar" }));
-    expect(await screen.findByText("Informe o CPF.")).toBeInTheDocument();
+    expect(await screen.findByText("Informe o CPF ou CNPJ.")).toBeInTheDocument();
     expect(screen.getByText("Informe o nome.")).toBeInTheDocument();
-    expect(screen.getByText("Informe o celular com DDD.")).toBeInTheDocument();
+    expect(screen.queryByText("Informe o celular com DDD.")).toBeNull();
   });
 });
 

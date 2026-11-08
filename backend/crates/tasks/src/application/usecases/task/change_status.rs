@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::{PERSONAL_FIELDS, labels_of, task_state};
 use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
+use crate::application::usecases::responsibles;
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::task_status::TaskStatus;
@@ -45,11 +46,14 @@ impl ChangeTaskStatusUseCase {
         let company_id = actor.company_id();
         let manager = actor.has("task:update");
         let found = self.lookups.tasks.find(company_id, request.id).await?;
-        let before = match (found, actor.user_id()) {
-            (Some(task), _) if manager => task,
-            (None, _) if manager => return Err(UseCaseError::NotFound("task")),
-            (Some(task), Some(user_id)) if task.is_responsible(user_id) => task,
-            _ => return Err(UseCaseError::Forbidden("task:update")),
+        let before = match found {
+            Some(task) if manager => task,
+            None if manager => return Err(UseCaseError::NotFound("task")),
+            Some(task) => match responsibles::me(&self.lookups, actor, today()).await? {
+                Some(me) if task.is_responsible(&me) => task,
+                _ => return Err(UseCaseError::Forbidden("task:update")),
+            },
+            None => return Err(UseCaseError::Forbidden("task:update")),
         };
         if !manager && before.needs_manager_for(request.status) {
             return Err(UseCaseError::Forbidden("task:update"));
@@ -76,7 +80,7 @@ impl ChangeTaskStatusUseCase {
                 .await?;
         }
 
-        let labels = labels_of(&self.lookups, company_id, std::slice::from_ref(&task)).await?;
+        let labels = labels_of(&self.lookups, actor, std::slice::from_ref(&task)).await?;
         Ok(ChangeTaskStatusResponse { data: task, labels })
     }
 }

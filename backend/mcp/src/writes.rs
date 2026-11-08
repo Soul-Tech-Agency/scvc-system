@@ -47,7 +47,7 @@ membro, nunca inventado. Até 100 itens.",
 pub const TITLES: WriteTool = WriteTool {
     name: "finance_preview_titles",
     description: "Obsoleta, use preview_write. Prévia de lançamento e edição de contas a pagar e a receber lançadas à mão (kind payable ou \
-receivable), com parceiro, categoria, descrição e parcelas (valor em centavos e vencimento). Nunca para \
+receivable), com parceiro (opcional só na conta a pagar; sem parceiro aparece como Sem favorecido), categoria, descrição e parcelas (valor em centavos e vencimento). Nunca para \
 funcionários. Não grava nada: devolve cada item como será salvo (numa edição, o antes e o depois) e uma \
 confirmação válida por 10 minutos. Mostre a prévia ao membro e só depois chame apply_confirmed com o objeto \
 apply, sem mudar nada. Campo que a fonte não mostra é perguntado ao membro, nunca inventado. Para uma conta de \

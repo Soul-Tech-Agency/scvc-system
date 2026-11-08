@@ -1,4 +1,5 @@
 mod contract_attachments;
+mod documents;
 mod labels;
 mod partner_attachments;
 
@@ -138,11 +139,14 @@ async fn tables(
     let mut files = files;
     files.push(contract_attachments::csv(&attachments)?);
     files.push(partner_attachments::csv(&partner_attachments)?);
+    let documents = documents::documents(&mut tx, company_id).await?;
+    files.extend(documents::csvs(&documents)?);
     tx.commit().await?;
     Ok((
         files,
         contract_attachments::has_files(&attachments)
-            || partner_attachments::has_files(&partner_attachments),
+            || partner_attachments::has_files(&partner_attachments)
+            || !documents::files(&documents).is_empty(),
     ))
 }
 
@@ -162,8 +166,10 @@ pub async fn export_company_page(
             let attachments = contract_attachments::attachments(&mut conn, company_id).await?;
             let partner_attachments =
                 partner_attachments::attachments(&mut conn, company_id).await?;
+            let documents = documents::documents(&mut conn, company_id).await?;
             let mut files = contract_attachments::files(&attachments);
             files.extend(partner_attachments::files(&partner_attachments));
+            files.extend(documents::files(&documents));
             let files_page = usize::try_from(page - TABLES_PAGE - 1).unwrap_or(usize::MAX);
             contract_attachments::files_page(files, files_page)
         }
@@ -438,7 +444,7 @@ async fn categories(
 struct TitleRow {
     id: Uuid,
     kind: String,
-    partner_id: Uuid,
+    partner_id: Option<Uuid>,
     description: String,
     category_id: Uuid,
     origin: String,
@@ -478,7 +484,7 @@ async fn titles(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::text(labels::title_kind(kind)),
-                CsvField::uuid(row.partner_id),
+                row.partner_id.map(CsvField::uuid).unwrap_or_default(),
                 CsvField::text(row.description),
                 CsvField::uuid(row.category_id),
                 CsvField::text(labels::title_origin(origin)),
@@ -1202,6 +1208,8 @@ struct EmployeePaymentRow {
     category_id: Uuid,
     notes: Option<String>,
     status: String,
+    automatic: bool,
+    origin_id: Option<Uuid>,
     created_at: DateTime<Utc>,
 }
 
@@ -1221,11 +1229,13 @@ async fn employee_payments(
         "Observações",
         "Situação",
         "Criado em",
+        "Lançado automaticamente",
+        "Id do lançamento",
     ]);
     each_row(
         conn,
         "SELECT id, employee_id, kind, reference_month, amount, half_days, due_on, category_id,
-                notes, status, created_at
+                notes, status, (origin = 'scheduled_salary') AS automatic, origin_id, created_at
          FROM finance.employee_payments
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -1250,6 +1260,8 @@ async fn employee_payments(
                 row.notes.map(CsvField::text).unwrap_or_default(),
                 CsvField::text(labels::employee_payment_status(status)),
                 CsvField::date_time(row.created_at),
+                CsvField::boolean(row.automatic),
+                row.origin_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },

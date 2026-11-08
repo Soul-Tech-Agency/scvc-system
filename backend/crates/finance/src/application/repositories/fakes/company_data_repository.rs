@@ -71,6 +71,7 @@ impl CompanyDataRepository for FakeFinance {
                 .sum(),
             partner_contracts: count!(state.partner_contracts, company_id),
             partner_contract_attachments: count!(state.partner_contract_attachments, company_id),
+            ..CompanyFinanceCounts::default()
         })
     }
 

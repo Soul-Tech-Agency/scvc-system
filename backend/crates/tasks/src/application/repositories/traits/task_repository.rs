@@ -4,6 +4,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::task::Task;
+use crate::enterprise::value_objects::person_ref::{Me, PersonRef};
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::task_situation::TaskSituation;
 use crate::enterprise::value_objects::task_status::TaskStatus;
@@ -15,10 +16,10 @@ pub struct TaskFilter {
     pub situation: Option<TaskSituation>,
     pub area_id: Option<Uuid>,
     pub sector_id: Option<Uuid>,
-    pub responsible_id: Option<Uuid>,
+    pub responsible_of: Option<Vec<PersonRef>>,
     pub requester_id: Option<Uuid>,
     pub priority: Option<Priority>,
-    pub any_responsible_of: Option<Vec<Uuid>>,
+    pub any_responsible_of: Option<Vec<PersonRef>>,
     pub created_from: Option<NaiveDate>,
     pub created_to: Option<NaiveDate>,
     pub search: Option<String>,
@@ -32,7 +33,7 @@ impl TaskFilter {
             situation: None,
             area_id: None,
             sector_id: None,
-            responsible_id: None,
+            responsible_of: None,
             requester_id: None,
             priority: None,
             any_responsible_of: None,
@@ -60,11 +61,11 @@ pub trait TaskRepository: Send + Sync {
     async fn list_mine(
         &self,
         company_id: Uuid,
-        user_id: Uuid,
+        me: &Me,
         page: &PageRequest,
     ) -> Result<Page<Task>, RepositoryError>;
 
-    async fn responsible_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, RepositoryError>;
+    async fn responsibles(&self, company_id: Uuid) -> Result<Vec<PersonRef>, RepositoryError>;
 
     async fn for_month(
         &self,

@@ -305,7 +305,7 @@ mod tests {
     ];
     const COMPANY_PURGE_CONFIRMATION: &str = "auth_login_code_confirm_company_purge";
     const REMOVING_WORDS: [&str; 4] = ["remove", "cancel", "revert", "reverse"];
-    const SENSITIVE: [&str; 14] = [
+    const SENSITIVE: [&str; 15] = [
         "auth_assistant_connection_remove",
         "finance_account_transfer",
         "finance_settings_update",
@@ -314,6 +314,7 @@ mod tests {
         "fiscal_invoice_cancel",
         "fiscal_invoice_issue",
         "fiscal_invoice_retry",
+        "fiscal_invoice_import_confirm",
         "fiscal_profile_set_environment",
         "fiscal_profile_update",
         "party_company_remove",
@@ -750,6 +751,8 @@ mod tests {
             BTreeSet::from(
                 [
                     "auth_assistant_connection_remove",
+                    "fiscal_invoice_import_confirm",
+                    "fiscal_invoice_import_register",
                     "party_company_link_register",
                     "party_user_update",
                     "tasks_attachment_remove",

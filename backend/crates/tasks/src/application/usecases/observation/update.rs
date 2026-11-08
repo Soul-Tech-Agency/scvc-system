@@ -140,12 +140,7 @@ impl UpdateObservationUseCase {
             self.unit_of_work.commit(changes).await?;
         }
 
-        let labels = labels_of(
-            &self.lookups,
-            company_id,
-            std::slice::from_ref(&observation),
-        )
-        .await?;
+        let labels = labels_of(&self.lookups, actor, std::slice::from_ref(&observation)).await?;
         Ok(UpdateObservationResponse {
             data: observation,
             labels,
@@ -180,6 +175,7 @@ mod tests {
     fn action() -> ActionRequest {
         ActionRequest {
             title: "Limpar a calha".to_string(),
+            responsibles: None,
             responsible_ids: None,
             deadline: None,
             priority: Some(Priority::High),

@@ -25,6 +25,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi, ToSchema};
 use uuid::Uuid;
 
+use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::repositories::traits::observation_repository::{
     ObservationRepository, RecordKind,
@@ -39,11 +40,12 @@ use crate::application::usecases::attachment::get_file::GetAttachmentFileUseCase
 use crate::application::usecases::attachment::remove::RemoveAttachmentUseCase;
 use crate::application::usecases::attachment::send::SendAttachmentUseCase;
 use crate::application::usecases::daily_report::get::GetDailyReportUseCase;
-use crate::application::usecases::labels::Labels;
+use crate::application::usecases::labels::{Labels, Responsible};
 use crate::application::usecases::observation::get::GetObservationUseCase;
 use crate::application::usecases::observation::list::ListObservationsUseCase;
 use crate::application::usecases::observation::register::RegisterObservationUseCase;
 use crate::application::usecases::observation::update::UpdateObservationUseCase;
+use crate::application::usecases::people::ListPeopleUseCase;
 use crate::application::usecases::sector::get::GetSectorUseCase;
 use crate::application::usecases::sector::list::ListSectorsUseCase;
 use crate::application::usecases::sector::register::RegisterSectorUseCase;
@@ -59,6 +61,7 @@ use crate::application::usecases::task::update::UpdateTaskUseCase;
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::value_objects::attachment_kind::AttachmentKind;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
+use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::task_situation::TaskSituation;
 use crate::enterprise::value_objects::task_status::TaskStatus;
@@ -133,6 +136,70 @@ impl PersonData {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PersonKindData {
+    Member,
+    Employee,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PersonRefBody {
+    kind: PersonKindData,
+    id: Uuid,
+}
+
+impl From<PersonRefBody> for PersonRef {
+    fn from(body: PersonRefBody) -> Self {
+        match body.kind {
+            PersonKindData::Member => Self::Member(body.id),
+            PersonKindData::Employee => Self::Employee(body.id),
+        }
+    }
+}
+
+fn references(bodies: Option<Vec<PersonRefBody>>) -> Option<Vec<PersonRef>> {
+    bodies.map(|bodies| bodies.into_iter().map(Into::into).collect())
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ResponsibleData {
+    kind: PersonKindData,
+    id: Uuid,
+    /// The member's id; always `null` for an `employee` reference.
+    #[schema(required = true)]
+    user_id: Option<Uuid>,
+    #[schema(required = true, example = "João")]
+    name: Option<String>,
+    member: bool,
+    access: bool,
+    /// `active`, `terminated` or `removed`.
+    #[schema(example = "active")]
+    status: String,
+}
+
+impl ResponsibleData {
+    fn new(responsible: &Responsible) -> Self {
+        Self {
+            kind: match responsible.person {
+                PersonRef::Member(_) => PersonKindData::Member,
+                PersonRef::Employee(_) => PersonKindData::Employee,
+            },
+            id: responsible.person.id(),
+            user_id: responsible.person.user_id(),
+            name: responsible.name.clone(),
+            member: responsible.member,
+            access: responsible.access,
+            status: responsible.status.as_str().to_string(),
+        }
+    }
+
+    fn of(task: &Task, labels: &Labels) -> Vec<Self> {
+        labels.responsibles(task).iter().map(Self::new).collect()
+    }
+}
+
 fn area_ref(area_id: Uuid, labels: &Labels) -> RefData {
     RefData {
         id: area_id,
@@ -161,9 +228,11 @@ pub struct OpenedTaskData {
     status: TaskStatusData,
     #[schema(required = true)]
     situation: Option<TaskSituationData>,
-    responsibles: Vec<PersonData>,
+    responsibles: Vec<ResponsibleData>,
     #[schema(required = true)]
     deadline: Option<NaiveDate>,
+    #[schema(required = true)]
+    caller_is_responsible: bool,
 }
 
 impl OpenedTaskData {
@@ -176,8 +245,9 @@ impl OpenedTaskData {
             situation: task
                 .reading(labels.today())
                 .map(|reading| reading.situation.into()),
-            responsibles: PersonData::all(task.responsible_ids(), labels),
+            responsibles: ResponsibleData::of(task, labels),
             deadline: task.deadline(),
+            caller_is_responsible: labels.caller_is_responsible(task),
         }
     }
 }
@@ -220,6 +290,7 @@ struct UseCases {
     register_task: RegisterTaskUseCase,
     list_tasks: ListTasksUseCase,
     list_my_tasks: ListMyTasksUseCase,
+    list_people: ListPeopleUseCase,
     summarize_tasks: SummarizeTasksUseCase,
     get_task: GetTaskUseCase,
     update_task: UpdateTaskUseCase,
@@ -240,8 +311,9 @@ pub fn router(
     pool: PgPool,
     file_storage: Arc<dyn FileStorage>,
     members: Arc<dyn MemberDirectory>,
+    employees: Arc<dyn EmployeeDirectory>,
 ) -> Router {
-    let lookups = lookups(&pool, members);
+    let lookups = lookups(&pool, members, employees);
     let areas = Arc::new(PgAreaRepository::new(pool.clone()));
     let observations: Arc<dyn ObservationRepository> =
         Arc::new(PgObservationRepository::new(pool.clone()));
@@ -261,6 +333,7 @@ pub fn router(
         register_task: RegisterTaskUseCase::new(lookups.clone(), unit_of_work.clone()),
         list_tasks: ListTasksUseCase::new(lookups.clone()),
         list_my_tasks: ListMyTasksUseCase::new(lookups.clone()),
+        list_people: ListPeopleUseCase::new(lookups.clone()),
         summarize_tasks: SummarizeTasksUseCase::new(lookups.clone()),
         get_task: GetTaskUseCase::new(lookups.clone()),
         update_task: UpdateTaskUseCase::new(lookups.clone(), unit_of_work.clone()),
@@ -306,6 +379,7 @@ pub fn router(
         .route("/tasks", post(task::register).get(task::list))
         .route("/tasks/mine", get(task::list_mine))
         .route("/tasks/summary", get(task::summary))
+        .route("/tasks/people", get(task::people))
         .route("/tasks/{id}", get(task::get).patch(task::update))
         .route("/tasks/{id}/status", post(task::change_status))
         .route(
@@ -349,6 +423,7 @@ pub fn router(
         task::list,
         task::list_mine,
         task::summary,
+        task::people,
         task::get,
         task::update,
         task::change_status,
@@ -371,7 +446,12 @@ pub fn router(
         AttachmentKindData,
         RefData,
         PersonData,
+        PersonKindData,
+        PersonRefBody,
+        ResponsibleData,
         OpenedTaskData,
+        task::PeopleBody,
+        task::PickablePersonData,
         area::RegisterAreaBody,
         area::UpdateAreaBody,
         area::AreaData,

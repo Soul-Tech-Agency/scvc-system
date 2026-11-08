@@ -3,6 +3,7 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::people::PeopleRules;
+use crate::enterprise::value_objects::person_ref::{Me, PersonRef};
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
 use crate::enterprise::value_objects::task_situation::{Reading, TaskSituation};
@@ -30,7 +31,7 @@ pub struct Task {
     area_id: Uuid,
     sector_id: Option<Uuid>,
     requester_id: Uuid,
-    responsible_ids: Vec<Uuid>,
+    responsibles: Vec<PersonRef>,
     priority: Priority,
     deadline: Option<NaiveDate>,
     status: TaskStatus,
@@ -58,8 +59,8 @@ impl UnnumberedTask {
         self.0.origin
     }
 
-    pub fn responsible_ids(&self) -> &[Uuid] {
-        &self.0.responsible_ids
+    pub fn responsibles(&self) -> &[PersonRef] {
+        &self.0.responsibles
     }
 
     pub fn numbered(self, number: i64) -> Task {
@@ -76,8 +77,8 @@ pub struct NewTask<'a> {
     pub area_id: Uuid,
     pub sector_id: Option<Uuid>,
     pub requester_id: Uuid,
-    pub responsibles: &'a PeopleRules,
-    pub responsible_ids: &'a [Uuid],
+    pub rules: &'a PeopleRules,
+    pub responsibles: &'a [PersonRef],
     pub priority: Priority,
     pub deadline: Option<NaiveDate>,
     pub origin: TaskOrigin,
@@ -93,7 +94,7 @@ pub struct TaskRecord {
     pub area_id: Uuid,
     pub sector_id: Option<Uuid>,
     pub requester_id: Uuid,
-    pub responsible_ids: Vec<Uuid>,
+    pub responsibles: Vec<PersonRef>,
     pub priority: Priority,
     pub deadline: Option<NaiveDate>,
     pub status: TaskStatus,
@@ -127,7 +128,7 @@ impl UnnumberedTask {
             area_id: new.area_id,
             sector_id: new.sector_id,
             requester_id: new.requester_id,
-            responsible_ids: new.responsibles.check(new.responsible_ids)?,
+            responsibles: new.rules.check(new.responsibles)?,
             priority: new.priority,
             deadline: new.deadline,
             status: TaskStatus::ToDo,
@@ -158,7 +159,7 @@ impl Task {
             area_id: record.area_id,
             sector_id: record.sector_id,
             requester_id: record.requester_id,
-            responsible_ids: record.responsible_ids,
+            responsibles: record.responsibles,
             priority: record.priority,
             deadline: record.deadline,
             status: record.status,
@@ -206,8 +207,8 @@ impl Task {
         self.requester_id
     }
 
-    pub fn responsible_ids(&self) -> &[Uuid] {
-        &self.responsible_ids
+    pub fn responsibles(&self) -> &[PersonRef] {
+        &self.responsibles
     }
 
     pub fn priority(&self) -> Priority {
@@ -247,8 +248,16 @@ impl Task {
         self.version += 1;
     }
 
-    pub fn is_responsible(&self, user_id: Uuid) -> bool {
-        self.responsible_ids.contains(&user_id)
+    #[cfg(test)]
+    pub fn responsible_ids(&self) -> Vec<Uuid> {
+        self.responsibles
+            .iter()
+            .filter_map(|person| person.user_id())
+            .collect()
+    }
+
+    pub fn is_responsible(&self, me: &Me) -> bool {
+        self.responsibles.iter().any(|person| me.is(*person))
     }
 
     pub fn reading(&self, today: NaiveDate) -> Option<Reading> {
@@ -282,9 +291,9 @@ impl Task {
     pub fn set_responsibles(
         &mut self,
         rules: &PeopleRules,
-        responsible_ids: &[Uuid],
+        responsibles: &[PersonRef],
     ) -> Result<(), DomainError> {
-        self.responsible_ids = rules.check(responsible_ids)?;
+        self.responsibles = rules.check(responsibles)?;
         Ok(())
     }
 
@@ -357,6 +366,17 @@ mod tests {
         NaiveDate::from_ymd_opt(2026, 10, value).unwrap()
     }
 
+    fn members(ids: &[Uuid]) -> Vec<PersonRef> {
+        ids.iter().copied().map(PersonRef::Member).collect()
+    }
+
+    fn me(user_id: Uuid) -> Me {
+        Me {
+            user_id,
+            partner_id: None,
+        }
+    }
+
     fn task(responsibles: &[Uuid]) -> Task {
         UnnumberedTask::new(NewTask {
             company_id: Uuid::now_v7(),
@@ -367,8 +387,8 @@ mod tests {
             area_id: Uuid::now_v7(),
             sector_id: None,
             requester_id: Uuid::now_v7(),
-            responsibles: &RESPONSIBLES,
-            responsible_ids: responsibles,
+            rules: &RESPONSIBLES,
+            responsibles: &members(responsibles),
             priority: Priority::High,
             deadline: Some(day(20)),
             origin: TaskOrigin::Manual,
@@ -388,8 +408,8 @@ mod tests {
             area_id: Uuid::now_v7(),
             sector_id: None,
             requester_id: Uuid::now_v7(),
-            responsibles: &RESPONSIBLES,
-            responsible_ids: &[Uuid::now_v7()],
+            rules: &RESPONSIBLES,
+            responsibles: &[PersonRef::Member(Uuid::now_v7())],
             priority: Priority::Low,
             deadline: None,
             origin: TaskOrigin::Manual,
@@ -419,8 +439,8 @@ mod tests {
         assert_eq!(task.title(), "Trocar lâmpada da moega");
         assert_eq!(task.description(), None);
         assert_eq!(task.notes(), Some("Ligar antes"));
-        assert!(task.is_responsible(joao));
-        assert!(!task.is_responsible(Uuid::now_v7()));
+        assert!(task.is_responsible(&me(joao)));
+        assert!(!task.is_responsible(&me(Uuid::now_v7())));
     }
 
     #[test]
@@ -434,8 +454,8 @@ mod tests {
             area_id: Uuid::now_v7(),
             sector_id: None,
             requester_id: Uuid::now_v7(),
-            responsibles: &RESPONSIBLES,
-            responsible_ids: &[],
+            rules: &RESPONSIBLES,
+            responsibles: &[],
             priority: Priority::Medium,
             deadline: None,
             origin: TaskOrigin::Manual,
@@ -451,7 +471,7 @@ mod tests {
         assert!(matches!(
             UnnumberedTask::new(new),
             Err(DomainError::Invalid {
-                field: "responsible_ids",
+                field: "responsibles",
                 ..
             })
         ));
@@ -463,6 +483,7 @@ mod tests {
         notes: Option<&'a str>,
         responsible_ids: &'a [Uuid],
     ) -> Result<Task, DomainError> {
+        let responsibles = members(responsible_ids);
         UnnumberedTask::new(NewTask {
             company_id: Uuid::now_v7(),
             title: &TASK_TITLE,
@@ -472,8 +493,8 @@ mod tests {
             area_id: Uuid::now_v7(),
             sector_id: None,
             requester_id: Uuid::now_v7(),
-            responsibles: &RESPONSIBLES,
-            responsible_ids,
+            rules: &RESPONSIBLES,
+            responsibles: &responsibles,
             priority: Priority::Medium,
             deadline: None,
             origin: TaskOrigin::Manual,
@@ -518,16 +539,51 @@ mod tests {
         assert!(matches!(
             new_with("Varrer", None, None, &eleven),
             Err(DomainError::Invalid {
-                field: "responsible_ids",
+                field: "responsibles",
                 message
             }) if message == "Escolha no máximo 10 responsáveis."
         ));
         assert_eq!(
             new_with("Varrer", None, None, &ten_with_a_repeat)
                 .unwrap()
-                .responsible_ids()
+                .responsibles()
                 .len(),
             10
+        );
+    }
+
+    #[test]
+    fn an_employee_reference_makes_responsible_the_user_linked_to_his_current_record() {
+        let (luiz, partner) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut task = task(&[Uuid::now_v7()]);
+        task.set_responsibles(&RESPONSIBLES, &[PersonRef::Employee(partner)])
+            .unwrap();
+
+        assert!(task.is_responsible(&Me {
+            user_id: luiz,
+            partner_id: Some(partner),
+        }));
+        assert!(!task.is_responsible(&me(luiz)));
+    }
+
+    #[test]
+    fn the_same_person_named_twice_collapses_keeping_the_first_position() {
+        let (joao, partner) = (Uuid::now_v7(), Uuid::now_v7());
+        let mut task = task(&[joao]);
+
+        task.set_responsibles(
+            &RESPONSIBLES,
+            &[
+                PersonRef::Employee(partner),
+                PersonRef::Member(joao),
+                PersonRef::Employee(partner),
+            ],
+        )
+        .unwrap();
+
+        assert_eq!(
+            task.responsibles(),
+            [PersonRef::Employee(partner), PersonRef::Member(joao)]
         );
     }
 
@@ -701,7 +757,7 @@ mod tests {
                 area_id: task.area_id(),
                 sector_id: None,
                 requester_id: task.requester_id(),
-                responsible_ids: task.responsible_ids().to_vec(),
+                responsibles: task.responsibles().to_vec(),
                 priority: Priority::Low,
                 deadline: None,
                 status: TaskStatus::ToDo,

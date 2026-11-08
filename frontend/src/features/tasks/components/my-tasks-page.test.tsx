@@ -11,7 +11,7 @@ import { restrictedTo } from "@/test/render";
 
 import type { Task } from "../api/tasks";
 import { aTask } from "../test/factories";
-import { errorJson, pageMeta, serveMe } from "../test/helpers";
+import { errorJson, pageMeta, serveMe, wire } from "../test/helpers";
 import { renderPage } from "../test/render-page";
 import { MyTasksPage, groupTasks, openTasksText } from "./my-tasks-page";
 
@@ -29,7 +29,7 @@ function serveMine(pick: () => Task[]) {
     http.get("/tasks/mine", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
       const rows = pick();
-      return response(200).json({ data: rows, meta: pageMeta(query, rows.length) });
+      return response(200).json(wire({ data: rows, meta: pageMeta(query, rows.length) }));
     }),
   );
 }
@@ -64,7 +64,7 @@ describe("MyTasksPage", () => {
         const query = new URL(request.url).searchParams;
         pages.push(query.get("page"));
         expect(query.get("per_page")).toBe("100");
-        return response(200).json({ data: [query.get("page") === "2" ? later : late], meta: pageMeta(query, 150) });
+        return response(200).json(wire({ data: [query.get("page") === "2" ? later : late], meta: pageMeta(query, 150) }));
       }),
     );
     renderPage(<MyTasksPage />, restrictedTo());
@@ -113,7 +113,7 @@ describe("MyTasksPage", () => {
     server.use(
       http.post("/tasks/{id}/status", ({ response }) => {
         current = { ...late, status: "in_progress" };
-        return response(200).json({ data: current });
+        return response(200).json(wire({ data: current }));
       }),
     );
     renderPage(<MyTasksPage />, restrictedTo());
@@ -140,7 +140,7 @@ describe("MyTasksPage", () => {
     server.use(
       http.get("/tasks/mine", ({ request, response }) => {
         if (fail) return response.untyped(Response.json(errorJson("internal", "Erro interno. Tente novamente."), { status: 500 }));
-        return response(200).json({ data: [late], meta: pageMeta(new URL(request.url).searchParams, 1) });
+        return response(200).json(wire({ data: [late], meta: pageMeta(new URL(request.url).searchParams, 1) }));
       }),
     );
     renderPage(<MyTasksPage />, restrictedTo());

@@ -16,7 +16,6 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
-import { useMe } from "@/lib/account/queries";
 import { isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate } from "@/lib/formatters";
 
@@ -32,6 +31,8 @@ import {
 } from "../lib/labels";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { ObservationSituationBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
+import { responsiblesText } from "../lib/person-label";
+import { canOpenTask } from "../lib/task-access";
 import { TextLink } from "@/components/shared/text-link";
 
 export function observationTitle(observation: Pick<Observation, "date">): string {
@@ -56,10 +57,9 @@ function RecordOf({ observation }: { observation: Observation }) {
 function OpenedTask({ observation }: { observation: Observation }) {
   const canReadTasks = useCan("task:read");
   const canUpdate = useCan("observation:update");
-  const meId = useMe().data?.id;
   const task = observation.opened_task;
   if (!task) return null;
-  const canSee = canReadTasks || task.responsibles.some((person) => person.user_id === meId);
+  const canSee = canOpenTask(canReadTasks, task);
   return (
     <section aria-labelledby="tarefa-aberta" className="flex flex-col gap-3">
       <h2 id="tarefa-aberta" className="text-lg font-semibold">
@@ -71,7 +71,7 @@ function OpenedTask({ observation }: { observation: Observation }) {
         <TaskSituationBadge situation={task.situation} daysLate={null} />
       </div>
       <LabeledValueList>
-        <LabeledValue label="Responsáveis" value={task.responsibles.map(personName).join(", ")} />
+        <LabeledValue label="Responsáveis" value={responsiblesText(task.responsibles)} />
         <LabeledValue label="Prazo" value={task.deadline ? formatCalendarDate(task.deadline) : null} />
       </LabeledValueList>
       {canSee ? (

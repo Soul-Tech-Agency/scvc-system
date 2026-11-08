@@ -1026,6 +1026,7 @@ dependencies = [
  "aes-gcm",
  "async-trait",
  "axum",
+ "bytes",
  "cbc",
  "chrono",
  "chrono-tz",
@@ -1033,6 +1034,7 @@ dependencies = [
  "fiscal-core",
  "fiscal-crypto",
  "fiscal-sefaz",
+ "futures-util",
  "krilla",
  "pbkdf2",
  "pkcs12",
@@ -1054,6 +1056,7 @@ dependencies = [
  "uuid",
  "x509-cert",
  "zeroize",
+ "zip",
 ]
 
 [[package]]
@@ -2194,7 +2197,6 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
- "unicode-normalization",
  "utoipa",
  "uuid",
 ]
@@ -3068,21 +3070,31 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "bytes",
  "chrono",
  "chrono-tz",
+ "fiscal-crypto",
  "futures-util",
+ "rand_core 0.6.4",
+ "roxmltree",
+ "rsa",
  "rust_decimal",
  "serde",
  "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
  "shared_kernel",
  "sqlx",
  "thiserror",
  "tokio",
  "tower",
  "tracing",
+ "unicode-normalization",
+ "unicode-properties",
  "utoipa",
  "uuid",
+ "x509-cert",
 ]
 
 [[package]]

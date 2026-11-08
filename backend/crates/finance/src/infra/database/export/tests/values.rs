@@ -960,11 +960,12 @@ async fn writes_the_largest_and_the_smallest_amounts_exactly(pool: PgPool) {
     exec(
         &pool,
         sqlx::query(
-            "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
-             VALUES ($1, 1, '2026-02-01', $2, $2)",
+            "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+             VALUES ($1, $3, 1, '2026-02-01', $2, $2)",
         )
         .bind(title)
-        .bind(i64::MAX),
+        .bind(i64::MAX)
+        .bind(company),
     )
     .await;
     exec(

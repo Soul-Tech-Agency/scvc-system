@@ -13,11 +13,12 @@ const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
 const COMPANY_REMOVE: &str = "party_company_remove";
 const ASSISTANT_UPDATE: &str = "party_company_update_assistant";
 const CONNECTION_REMOVE: &str = "auth_assistant_connection_remove";
+const IMPORT_CONFIRM: &str = "fiscal_invoice_import_confirm";
 pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 
-pub const ENRICHED: [&str; 14] = [
+pub const ENRICHED: [&str; 15] = [
     SETTLEMENT_REGISTER,
     SETTLEMENT_REMOVE,
     ACCOUNT_TRANSFER,
@@ -29,6 +30,7 @@ pub const ENRICHED: [&str; 14] = [
     "fiscal_profile_set_environment",
     ASSISTANT_UPDATE,
     CONNECTION_REMOVE,
+    IMPORT_CONFIRM,
     INVOICE_ISSUE,
     INVOICE_RETRY,
     INVOICE_CANCEL,
@@ -397,8 +399,13 @@ fn cents(value: &Value) -> i64 {
 
 impl Assistant {
     async fn record(&self, identity: &Identity, path: &str) -> Result<Value, ToolFailure> {
+        let operation = if path.starts_with("/titles/") {
+            "finance_title_get"
+        } else {
+            ""
+        };
         let mut body = self.state.api.get_json(identity, path).await?;
-        privacy::apply_full(&mut body).map_err(ToolFailure::new)?;
+        privacy::apply_full(operation, &mut body).map_err(ToolFailure::new)?;
         Ok(body["data"].take())
     }
 
@@ -415,6 +422,7 @@ impl Assistant {
             SETTLEMENT_REMOVE => self.settlement_remove(identity, before).await,
             ACCOUNT_TRANSFER => self.account_transfer(identity, path_args, body).await,
             "party_company_cancel_purge" => self.cancel_purge(identity).await,
+            IMPORT_CONFIRM => self.import_confirm(identity, &path_args["id"], body).await,
             COMPANY_REMOVE => Ok(Enriched {
                 lines: vec![COMPANY_GONE.to_owned()],
                 ..Enriched::default()
@@ -570,7 +578,7 @@ impl Assistant {
         let net = amount
             .saturating_add(cents(&body["interest"]))
             .saturating_sub(cents(&body["discount"]));
-        let partner = title["partner_name"].as_str().unwrap_or("sem parceiro");
+        let partner = title["partner_name"].as_str().unwrap_or("Sem favorecido");
         Ok(Enriched {
             lines: vec![format!(
                 "Dá baixa de {} na parcela {number} de {partner} (em {})",
@@ -609,7 +617,7 @@ impl Assistant {
         let number = settlement["installment_number"]
             .as_i64()
             .unwrap_or_default();
-        let partner = title["partner_name"].as_str().unwrap_or("sem parceiro");
+        let partner = title["partner_name"].as_str().unwrap_or("Sem favorecido");
         let installment = title["installments"]
             .as_array()
             .into_iter()

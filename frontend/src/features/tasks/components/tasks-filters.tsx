@@ -25,12 +25,13 @@ import type { Priority, TaskSituation, TaskStatus } from "../api/tasks";
 import { PRIORITY_LABELS, TASK_SITUATION_LABELS } from "../lib/labels";
 import { areaListQueryOptions, sectorListQueryOptions, AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE } from "../api/areas";
 import { AreaSelect, SectorSelect } from "./area-select";
+import { ResponsibleFilter, FORMER_FILTER_VALUE, responsibleParamsOf, useResponsibleFilterName } from "./responsible-filter";
 
 export const STATUS_FILTERS = ["open", "to_do", "in_progress", "done", "canceled", "all"] as const;
 export type StatusFilter = (typeof STATUS_FILTERS)[number];
 export const SITUATIONS = ["on_schedule", "due_today", "overdue", "on_time", "late"] as const;
 export const PRIORITIES = ["high", "medium", "low"] as const;
-export const FORMER = "ex";
+export const FORMER = FORMER_FILTER_VALUE;
 export const FORMER_LABEL = "Quem saiu da companhia";
 export const FORMER_CHECKBOX = "Só de quem saiu da companhia";
 
@@ -86,11 +87,7 @@ export function taskListParams(
     ...(filters.situacao ? { situation: filters.situacao } : {}),
     ...(filters.area ? { area_id: filters.area } : {}),
     ...(filters.setor ? { sector_id: filters.setor } : {}),
-    ...(filters.responsavel === FORMER
-      ? { former_responsible: true }
-      : filters.responsavel
-        ? { responsible_id: filters.responsavel }
-        : {}),
+    ...responsibleParamsOf(filters.responsavel),
     ...(filters.pediu ? { requester_id: filters.pediu } : {}),
     ...(filters.prioridade ? { priority: filters.prioridade } : {}),
     ...period,
@@ -129,7 +126,8 @@ function useTaskChips(
     ...sectorListQueryOptions({ per_page: SECTORS_PAGE_SIZE, include_removed: true }),
     enabled: values.setor !== null,
   });
-  const memberId = [values.pediu, values.responsavel].find((id) => id !== null && id !== FORMER) ?? null;
+  const memberId = values.pediu;
+  const responsibleName = useResponsibleFilterName(values.responsavel);
   const me = useQuery({ ...meQueryOptions(), enabled: memberId !== null });
   const members = useQuery({
     queryKey: memberNameKeys.list({ per_page: PICKER_PAGE_SIZE }),
@@ -155,7 +153,7 @@ function useTaskChips(
     chips.push(chip("situacao", "Situação", TASK_SITUATION_LABELS[values.situacao], { situacao: null }, "phone"));
   }
   if (values.responsavel && values.responsavel !== FORMER) {
-    chips.push(chip("responsavel", "Responsável", memberName(values.responsavel), { responsavel: null }, "phone"));
+    chips.push(chip("responsavel", "Responsável", responsibleName ?? UNKNOWN_MEMBER_NAME, { responsavel: null }, "phone"));
   }
   if (values.area) {
     const name = areas.data?.data.find((area) => area.id === values.area)?.name ?? values.area;
@@ -246,14 +244,7 @@ export function TasksFilters({
             />
           </FilterField>
           <FilterField kind="combobox">
-            <MemberCombobox
-              variant="filter"
-              label="Responsável"
-              allLabel="Todos"
-              leadingOptions={[{ value: FORMER, label: FORMER_LABEL }]}
-              value={draft.responsavel}
-              onChange={(responsavel) => change({ responsavel })}
-            />
+            <ResponsibleFilter value={draft.responsavel} onChange={(responsavel) => change({ responsavel })} />
           </FilterField>
         </>
       )}

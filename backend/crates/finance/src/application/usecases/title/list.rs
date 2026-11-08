@@ -2,13 +2,19 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use uuid::Uuid;
 
+use std::collections::HashMap;
+
 use super::label_ids;
-use crate::application::repositories::traits::title_repository::TitleFilter;
+
+use crate::application::repositories::traits::title_repository::{Presence, TitleFilter};
+use crate::application::usecases::document::summary::{TitleDocumentsSummary, title_summaries};
+use crate::application::usecases::invalid;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, page, parse};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::period::DatePeriod;
 
+#[derive(Default)]
 pub struct ListTitlesRequest {
     pub page: Option<u32>,
     pub per_page: Option<u32>,
@@ -21,6 +27,11 @@ pub struct ListTitlesRequest {
     pub origin: Option<String>,
     pub origin_id: Option<Uuid>,
     pub planting_id: Option<Uuid>,
+    pub receipt: Option<String>,
+    pub invoice: Option<String>,
+    pub mismatch: Option<bool>,
+    pub payroll: Option<bool>,
+    pub q: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +45,7 @@ pub struct ListTitlesResponse {
     pub meta: PageMeta,
     pub totals: TitleTotals,
     pub labels: Labels,
+    pub documents: HashMap<Uuid, TitleDocumentsSummary>,
 }
 
 pub struct ListTitlesUseCase {
@@ -65,6 +77,12 @@ impl ListTitlesUseCase {
             origin: parse(request.origin.as_deref())?,
             origin_id: request.origin_id,
             planting_id: request.planting_id,
+            receipt: parse::<Presence>(request.receipt.as_deref())?,
+            invoice: parse::<Presence>(request.invoice.as_deref())
+                .map_err(|_| invalid("invoice", "Use with ou without."))?,
+            mismatch: request.mismatch == Some(true),
+            payroll: request.payroll,
+            q: request.q.filter(|q| !q.trim().is_empty()),
         };
 
         let titles = self
@@ -79,6 +97,8 @@ impl ListTitlesUseCase {
             label_ids(titles.items.iter(), &[]),
         )
         .await?;
+        let ids: Vec<Uuid> = titles.items.iter().map(Title::id).collect();
+        let documents = title_summaries(&self.repositories, actor, &ids).await?;
 
         Ok(ListTitlesResponse {
             meta: PageMeta::new(&page, titles.total),
@@ -88,6 +108,7 @@ impl ListTitlesUseCase {
             },
             data: titles.items,
             labels,
+            documents,
         })
     }
 }
@@ -115,6 +136,11 @@ mod tests {
             origin: None,
             origin_id: None,
             planting_id: None,
+            receipt: None,
+            invoice: None,
+            mismatch: None,
+            payroll: None,
+            q: None,
         }
     }
 
@@ -126,7 +152,7 @@ mod tests {
         let mut title = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind,
-            partner_id: kit.supplier,
+            partner_id: Some(kit.supplier),
             description: "Conta",
             category_id: category.id(),
             origin: TitleOrigin::Manual,

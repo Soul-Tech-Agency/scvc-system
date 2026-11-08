@@ -32,6 +32,7 @@ What the company pays each employee, recorded as it is paid. Decided by the user
 | due_on | `NaiveDate` | the payable's due date; with `paid_from`, its `settled_on` |
 | category_id | `Uuid` | an `Expense` category (`category_kind_mismatch`); the screen proposes the company's `Salários`, when it has one |
 | notes | `Option<String>` | |
+| origin | `EmployeePaymentOrigin` | `Manual` (a clerk's `register`) or `ScheduledSalary(launch_id)` (launched by the system for a month of an employee's scheduled salary, ADR 0015). Stored as `origin` (`manual` / `scheduled_salary`) and `origin_id` (`NULL` for `manual`, the launch id otherwise), tied by `employee_payments_origin_check`; `(company_id, origin_id)` is unique where `origin_id IS NOT NULL` |
 | status | `EmployeePaymentStatus` | `Registered` or `Canceled`; it always has its payable while `Registered` (a title with this payment as origin) |
 | version | `i64` | concurrency control |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -41,12 +42,21 @@ What the company pays each employee, recorded as it is paid. Decided by the user
 - `EmployeePaymentKind`: `Salary`, `DailyWage`, `Advance`, `Overtime`, `Vacation`, `ThirteenthSalary`, `Termination`, `Bonus`, or `Other`. Stored as `salary` / `daily_wage` / `advance` / `overtime` / `vacation` / `thirteenth_salary` / `termination` / `bonus` / `other`. Shown as `Salário`, `Diária`, `Adiantamento (vale)`, `Hora extra`, `Férias`, `13º salário`, `Rescisão`, `Prêmio`, `Outros`. In the payable's description: `Salário`, `Diárias` (followed by the days: `Diárias 09/2026 (4,5 dias)`, `(1 dia)` for one, `(0,5 dia)` for a half), `Adiantamento`, `Hora extra`, `Férias`, `13º salário`, `Rescisão`, `Prêmio`, and `Pagamento` for `Other`. A fixed list, decided by the user, so a payroll can use it later.
 - `EmployeePaymentStatus`: `Registered` or `Canceled`. Stored as `registered` / `canceled`.
 
+### Scheduled salary (ADR 0015, backlog #74)
+
+`staff` decides which months to launch and asks `finance` through `EmployeeSalaryLaunchRequested`; `finance` only executes. No `finance` permission is checked: both usecases require the `System` caller (`Forbidden("system")` otherwise) and act in the event's `company_id`.
+
+- **Register** (`RegisterScheduledSalaryUseCase`): validates as `register` does (the partner has the type `Employee` in that company, the category belongs to that company, is not removed and is an `Expense`; the amount is above zero and under the cap) and creates the `Salary` payment (month of reference and due date as the event says, `origin = scheduled_salary`) with its payable, never "já pago". In the same transaction: the audit `finance.employee_payment.register` (`/amount` and `/notes` personal, `read_permission` `employee_payment:read`, as for every employee-payment record) (actor `System`, `origin`/`origin_id` in `after`), the answer event and the inbox entry. A business refusal commits the audit `finance.employee_payment.scheduled_salary_reject` with `ScheduledSalaryRejected`, and creates nothing. Anything else (database, port) returns `Err` for the outbox to retry.
+- **Idempotency:** a request for a launch whose payment exists answers `ScheduledSalaryRegistered` again with the same ids and creates nothing. This holds whatever the payment's status: if a clerk canceled it meanwhile, it answers `ScheduledSalaryRegistered` with the canceled payment's ids (its payable's id too, though removed), and the month is never launched again. Two concurrent first deliveries race on `employee_payments_origin_key`: one fails with a conflict and is redelivered.
+- **Withdraw** (`CancelScheduledSalaryUseCase`): the launch's payment `Registered` is canceled and its payable removed in one transaction (audit `finance.employee_payment.cancel`) and `ScheduledSalaryCanceled` is answered. A payable with settlements is never canceled: nothing changes and `ScheduledSalaryCancelRefused` carries `title_has_settlements`. A payment already canceled, or a launch that has no payment, is answered `ScheduledSalaryCanceled` with no change.
+- **Reading:** `find_scheduled_salary_payments(company_id, launch_ids)` (repository) and the public query `find_scheduled_salary_payment_states(pool, company_id, launch_ids, today)` (the payment with the state of its live payable, for `staff`). The list takes the filter `origin` (`manual` or `scheduled_salary`, 422 `invalid` on another value) and every payment carries `origin`; the data export's `pagamentos_a_funcionarios.csv` has the column `Lançado automaticamente` (`Sim`/`Não`) and `Id do lançamento`. A manual "Salário" for a month that was launched is allowed (several payments per month, as advances are).
+
 ## Usecases
 
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | owner or `employee_payment:create` | see Employee payments and EmployeePayment; the request has either `due_on` or `paid_from` |
-| get / list | owner or `employee_payment:read` | filters: `employee_id`, `kind`, `status`, and a range of months (`from_month`, `to_month`, as `yyyy-mm`); ordered by `reference_month DESC, created_at DESC, id DESC`; `meta.totals.amount` is the sum of the filtered payments `Registered` |
+| get / list | owner or `employee_payment:read` | filters: `employee_id`, `kind`, `status`, `origin`, and a range of months (`from_month`, `to_month`, as `yyyy-mm`); ordered by `reference_month DESC, created_at DESC, id DESC`; `meta.totals.amount` is the sum of the filtered payments `Registered` |
 | summary | owner or `employee_payment:read` | `EmployeePaymentSummaryUseCase`: for a range of months (both required), each employee and month as `{ employee_id, employee_name, month, total, by_kind: { <kind>: amount }, days }`, of the payments `Registered`; `days` is the sum of its `DailyWage` payments' days (a decimal, `0` when none), ordered by month, then name |
 | cancel | owner or `employee_payment:delete` | `CancelEmployeePaymentUseCase`: only while its payable has no settlement (`title_has_settlements`); the payment becomes `Canceled` and its payable is removed, in one transaction |
 | update / remove / purge | — | not exposed: see Employee payments |
@@ -70,4 +80,4 @@ An amount of 0 or less, a missing kind or month, or a month that isn't `yyyy-mm`
 
 | Table | Description |
 |---|---|
-| `finance.employee_payments` | employee payments; with `version`; index on `(company_id, employee_id, reference_month)`; a `CHECK` that `half_days` is set only, and always, for `daily_wage` |
+| `finance.employee_payments` | employee payments; with `version`; `origin` and `origin_id` (named CHECKs `employee_payments_origin_kind_check` and `employee_payments_origin_check`, unique `(company_id, origin_id)` where `origin_id IS NOT NULL`); index on `(company_id, employee_id, reference_month)`; a `CHECK` that `half_days` is set only, and always, for `daily_wage` |

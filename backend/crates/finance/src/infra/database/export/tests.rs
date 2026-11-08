@@ -463,14 +463,16 @@ async fn titles(pool: &PgPool, s: &Ids) {
         exec(
             pool,
             sqlx::query(
-                "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
-                 VALUES ($1, $2, $3, $4, $5)",
+                "INSERT INTO finance.installments
+                   (title_id, company_id, number, due_on, amount, settled)
+                 VALUES ($1, $6, $2, $3, $4, $5)",
             )
             .bind(title_id)
             .bind(number)
             .bind(day(due_on))
             .bind(amount)
-            .bind(settled),
+            .bind(settled)
+            .bind(s.company),
         )
         .await;
     }
@@ -1121,7 +1123,7 @@ async fn partner_contracts(pool: &PgPool, s: &Ids) {
 }
 
 async fn employee_payments(pool: &PgPool, s: &Ids) {
-    for (id, kind, half_days, amount, notes, status) in [
+    for (id, kind, half_days, amount, notes, status, automatic) in [
         (
             s.daily_wage,
             "daily_wage",
@@ -1129,16 +1131,25 @@ async fn employee_payments(pool: &PgPool, s: &Ids) {
             45_000_i64,
             Some("Colheita"),
             "registered",
+            false,
         ),
-        (s.canceled_salary, "salary", None, 250_000, None, "canceled"),
+        (
+            s.canceled_salary,
+            "salary",
+            None,
+            250_000,
+            None,
+            "canceled",
+            true,
+        ),
     ] {
         exec(
             pool,
             sqlx::query(
                 "INSERT INTO finance.employee_payments
                    (id, company_id, employee_id, kind, reference_month, amount, half_days, due_on,
-                    category_id, notes, status, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                    category_id, notes, status, created_at, origin, origin_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
             )
             .bind(id)
             .bind(s.company)
@@ -1151,7 +1162,13 @@ async fn employee_payments(pool: &PgPool, s: &Ids) {
             .bind(s.energy)
             .bind(notes)
             .bind(status)
-            .bind(at("2026-10-01T12:00:00Z")),
+            .bind(at("2026-10-01T12:00:00Z"))
+            .bind(if automatic {
+                "scheduled_salary"
+            } else {
+                "manual"
+            })
+            .bind(automatic.then_some(id)),
         )
         .await;
     }
@@ -1719,7 +1736,8 @@ const QUALITY_STANDARDS_HEADER: &str =
 const CONTRACT_QUALITY_ITEMS_HEADER: &str =
     "Id do contrato;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
 const EMPLOYEE_PAYMENTS_HEADER: &str = "Id;Id do funcionário;Tipo;Mês de referência;Valor;Dias;\
-                                        Vencimento;Id da categoria;Observações;Situação;Criado em";
+                                        Vencimento;Id da categoria;Observações;Situação;Criado em;\
+                                        Lançado automaticamente;Id do lançamento";
 const HARVEST_CLOSINGS_HEADER: &str = "Id do fechamento;Id da safra;Id do produto;Comprado (kg);\
                                        Comprado sem preço (kg);Preço médio de compra por saca;\
                                        Vendido (kg);Vendido sem preço (kg);\
@@ -1741,9 +1759,12 @@ const OFFSETS_HEADER: &str = "Id;Id do contrato;Id da venda;Valor;Data;Criada em
 const CONTRACT_BUYERS_HEADER: &str = "Id do contrato;Id do comprador;Adicionado em";
 const PARTNER_CONTRACTS_HEADER: &str = "Id;Número;Id do vendedor;Id do comprador;Id do produto;Id da safra;Quantidade (kg);Preço por saca;Entrega de;Entrega até;Observações;Encerrado em;Encerrado por;Removido em;Removido por;Criado em;Criado por";
 const PARTNER_ATTACHMENTS_HEADER: &str = "Id;Id do contrato;Tipo do contrato;Número do contrato;Id da carga;Caminho no arquivo;Tipo;Formato;Tamanho em bytes;SHA-256;Enviado por;Enviado em;Removido por;Removido em";
-const CONTRACT_ATTACHMENTS_HEADER: &str = "Id;Id do contrato;Tipo do contrato;Número do contrato;Caminho no arquivo;Tipo;Formato;Tamanho em bytes;SHA-256;Enviado por;Enviado em;Removido por;Removido em";
+const CONTRACT_ATTACHMENTS_HEADER: &str = "Id;Id do contrato;Tipo do contrato;Número do contrato;Caminho no arquivo;Tipo;Formato;Tamanho em bytes;SHA-256;Enviado por;Enviado em;Removido por;Removido em;Nome original";
+const DOCUMENTS_HEADER: &str = "Id;Tipo;Nome do arquivo;Nome original;Foto tirada em;Descrição;Situação;Possível duplicidade;Chave de acesso;Número;Série;CPF/CNPJ do emitente;Emitente;CPF/CNPJ do destinatário;Data de emissão;Total;Assinatura;Linha digitável;Vencimento;Valor;Beneficiário;CPF/CNPJ do beneficiário ou estabelecimento;Data do pagamento;Banco;Identificador da transação;Estabelecimento;Chave da NFC-e;Origem dos campos;Nota fiscal no sistema;Criado por;Criado em;Eliminado em;Caminho no arquivo";
+const DOCUMENT_LINKS_HEADER: &str = "Id;Id do documento;Destino;Id da conta;Id da baixa;Baixa estornada;Vinculado por;Vinculado em;Desvinculado por;Desvinculado em";
+const DOCUMENT_VERSIONS_HEADER: &str = "Id;Id do documento;Número;Atual;Tipo de arquivo;Formato;Tamanho em bytes;SHA-256;Nome original;Foto tirada em;Enviado por;Enviado em;Substituído em;Eliminado em;Caminho no arquivo";
 
-fn headers() -> [(&'static str, &'static str); 38] {
+fn headers() -> [(&'static str, &'static str); 41] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/lancamentos.csv", TRANSACTIONS_HEADER),
@@ -1825,6 +1846,12 @@ fn headers() -> [(&'static str, &'static str); 38] {
             "financeiro/anexos_dos_contratos_de_socios.csv",
             PARTNER_ATTACHMENTS_HEADER,
         ),
+        ("financeiro/documentos.csv", DOCUMENTS_HEADER),
+        ("financeiro/documentos_vinculos.csv", DOCUMENT_LINKS_HEADER),
+        (
+            "financeiro/documentos_versoes.csv",
+            DOCUMENT_VERSIONS_HEADER,
+        ),
     ]
 }
 
@@ -1835,7 +1862,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 38] = [
+    let rows: [Vec<String>; 41] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2128,12 +2155,12 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!(
                 "{};{};Diária;09/2026;450,00;4,5;05/10/2026;{};Colheita;Registrado;\
-                 01/10/2026 09:00",
+                 01/10/2026 09:00;Não;",
                 s.daily_wage, s.employee, s.energy
             ),
             format!(
-                "{};{};Salário;09/2026;2500,00;;05/10/2026;{};;Cancelado;01/10/2026 09:00",
-                s.canceled_salary, s.employee, s.energy
+                "{};{};Salário;09/2026;2500,00;;05/10/2026;{};;Cancelado;01/10/2026 09:00;Sim;{}",
+                s.canceled_salary, s.employee, s.energy, s.canceled_salary
             ),
         ],
         vec![s.producer.to_string()],
@@ -2197,6 +2224,9 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             s.partner_member,
             s.partner_member
         )],
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
         Vec::new(),
         Vec::new(),
     ];

@@ -27,6 +27,7 @@ mod fiscal;
 mod inventory;
 mod party;
 mod procurement;
+mod staff;
 mod weighing;
 
 pub use audit::{ActionPerformed, RequestHandled};
@@ -39,7 +40,7 @@ pub use finance::{
     HarvestClosed, HarvestSurplus, InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered,
     PurchaseRequestExpenseChanged, WithholdingTaxPaymentChanged,
 };
-pub use fiscal::CertificateExpiryDetected;
+pub use fiscal::{CertificateExpiryDetected, FiscalNoteChanged};
 pub use inventory::{
     BalanceChange, FieldApplicationItemCost, FieldApplicationReversalRejected,
     FieldApplicationStockPosted, FieldApplicationStockRejected, FieldApplicationStockReversed,
@@ -53,6 +54,10 @@ pub use party::{
     PartnerPaymentAccountChanged, PartnerPurged, UserPurged, UserRegistered, UserRemoved,
 };
 pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};
+pub use staff::{
+    EmployeeSalaryLaunchRequested, EmployeeSalaryLaunchWithdrawn, ScheduledSalaryCancelRefused,
+    ScheduledSalaryCanceled, ScheduledSalaryRegistered, ScheduledSalaryRejected,
+};
 pub use weighing::{
     AwaitingSummaryReason, MissingProducer, MissingProduct, TicketAwaitingLinkDetected,
     TicketStockRequested, TicketStockReversalRequested, TicketsAwaitingLinkSummarized,

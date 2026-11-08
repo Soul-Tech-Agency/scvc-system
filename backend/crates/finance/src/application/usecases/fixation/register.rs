@@ -240,7 +240,7 @@ mod tests {
             .unwrap();
         assert_eq!(receivable.amount(), 7_800_000);
         assert_eq!(receivable.installments()[0].due_on(), date("2026-04-09"));
-        assert_eq!(receivable.partner_id(), kit.buyer);
+        assert_eq!(receivable.partner_id(), Some(kit.buyer));
         assert_eq!(receivable.description(), "Fixação de Soja em 10/03/2026");
         let sale = kit.store.state().sales[0].clone();
         assert_eq!(sale.status(), CommercialStatus::Priced);

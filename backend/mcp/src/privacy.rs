@@ -170,6 +170,14 @@ pub fn apply(
     if employees.is_one(&body["data"]) {
         return Err(UNAVAILABLE);
     }
+    if operation_id == "tasks_task_people" {
+        drop_employee_items(body);
+    } else if operation_id.starts_with("tasks_") {
+        hide_employee_objects(body);
+        if operation_id == "tasks_task_summary" {
+            hidden_lines_last(body);
+        }
+    }
     employees.redact(body);
     drop_fields(body, is_payment_account);
     if let Some(data) = body.get_mut("data") {
@@ -182,6 +190,7 @@ pub fn apply(
             }
         }
         "party_partner_get" if is_employee(&body["data"]) => return Err(UNAVAILABLE),
+        "finance_title_list" | "finance_title_get" => name_payee_less_titles(operation_id, body),
         _ => {}
     }
     if let Some(items) = body.get_mut("data").and_then(Value::as_array_mut) {
@@ -195,10 +204,102 @@ pub fn apply(
     Ok(())
 }
 
-pub fn apply_full(body: &mut Value) -> Result<(), &'static str> {
+fn name_payee_less_titles(operation_id: &str, body: &mut Value) {
+    match operation_id {
+        "finance_title_list" => {
+            if let Some(items) = body["data"].as_array_mut() {
+                items.iter_mut().for_each(name_missing_payee);
+            }
+        }
+        "finance_title_get" => name_missing_payee(&mut body["data"]),
+        _ => {}
+    }
+}
+
+fn is_hidden_employee(object: &Map<String, Value>) -> bool {
+    object.get("kind").and_then(Value::as_str) == Some("employee")
+}
+
+fn drop_employee_items(body: &mut Value) {
+    if let Some(items) = body.get_mut("data").and_then(Value::as_array_mut) {
+        items.retain(|item| {
+            item.as_object()
+                .is_none_or(|item| !is_hidden_employee(item))
+        });
+    }
+}
+
+/// Every object with `kind == "employee"`, at any depth, becomes a placeholder with no id and no
+/// name. A summary line keeps its counts.
+fn hide_employee_objects(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            if is_hidden_employee(fields) {
+                let figures = fields.remove("figures");
+                fields.clear();
+                fields.insert("kind".to_string(), Value::from("employee"));
+                fields.insert("hidden".to_string(), Value::Bool(true));
+                if let Some(figures) = figures {
+                    fields.insert("figures".to_string(), figures);
+                }
+            } else {
+                fields.values_mut().for_each(hide_employee_objects);
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(hide_employee_objects),
+        _ => {}
+    }
+}
+
+const NO_PAYEE: &str = "Sem favorecido";
+
+fn name_missing_payee(title: &mut Value) {
+    if let Value::Object(fields) = title
+        && fields.get("partner_id").is_some_and(Value::is_null)
+    {
+        fields.insert(
+            "partner_name".to_owned(),
+            Value::String(NO_PAYEE.to_owned()),
+        );
+    }
+}
+
+fn is_hidden_line(line: &Value) -> bool {
+    line["hidden"] == Value::Bool(true)
+}
+
+fn count_of(line: &Value, key: &str) -> i64 {
+    line["figures"][key].as_i64().unwrap_or(0)
+}
+
+/// Hidden lines go after every visible one, ordered by their counts (never by name).
+fn hidden_lines_last(body: &mut Value) {
+    let Some(lines) = body["data"]["responsibles"].as_array_mut() else {
+        return;
+    };
+    let (mut hidden, visible): (Vec<Value>, Vec<Value>) =
+        std::mem::take(lines).into_iter().partition(is_hidden_line);
+    hidden.sort_by_key(|line| {
+        std::cmp::Reverse(
+            [
+                "open",
+                "overdue",
+                "due_today",
+                "created_in_month",
+                "concluded_in_month",
+            ]
+            .map(|key| count_of(line, key)),
+        )
+    });
+    *lines = visible;
+    lines.extend(hidden);
+}
+
+pub fn apply_full(operation_id: &str, body: &mut Value) -> Result<(), &'static str> {
     if let Some(data) = body.get_mut("data") {
         drop_phone_labels(data);
     }
+    name_payee_less_titles(operation_id, body);
     if let Some(items) = body.get_mut("data").and_then(Value::as_array_mut) {
         items
             .iter_mut()
@@ -286,6 +387,161 @@ mod tests {
 
     use super::*;
 
+    fn partner_id() -> &'static str {
+        "0192f0aa-0000-7000-8000-00000000aaaa"
+    }
+
+    fn with_the_employee() -> Employees {
+        let mut employees = Employees::default();
+        employees.add(&[json!({ "id": partner_id(), "name": "Luiz Funcionário" })]);
+        employees
+    }
+
+    fn employee_responsible() -> Value {
+        json!({ "kind": "employee", "id": partner_id(), "user_id": null,
+                "name": "Luiz Funcionário", "member": true, "access": false, "status": "active" })
+    }
+
+    #[test]
+    fn a_task_shows_an_employee_responsible_as_a_placeholder_never_dropped() {
+        let mut body = json!({ "data": { "number": 12, "responsibles": [
+            { "kind": "member", "id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Ana" },
+            employee_responsible(),
+        ] } });
+        apply("tasks_task_get", &mut body, &with_the_employee()).unwrap();
+        assert_eq!(
+            body["data"]["responsibles"],
+            json!([
+                { "kind": "member", "id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Ana" },
+                { "kind": "employee", "hidden": true },
+            ])
+        );
+    }
+
+    #[test]
+    fn a_sector_shows_an_employee_caretaker_as_a_placeholder() {
+        let member = json!({ "kind": "member", "id": "0192f0aa-0000-7000-8000-00000000bbbb",
+            "user_id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Ana", "member": true,
+            "access": true, "status": "active" });
+        let sector = |caretakers: Value| {
+            json!({ "id": "0192f0aa-0000-7000-8000-00000000cccc", "name": "Oficina",
+                "area": { "id": "0192f0aa-0000-7000-8000-00000000dddd", "name": "Barracão" },
+                "caretakers": caretakers })
+        };
+        let mut got = json!({ "data": sector(json!([employee_responsible(), member.clone()])) });
+        let mut listed = json!({ "data": [sector(json!([employee_responsible()]))] });
+
+        apply("tasks_sector_get", &mut got, &with_the_employee()).unwrap();
+        apply("tasks_sector_list", &mut listed, &with_the_employee()).unwrap();
+
+        assert_eq!(
+            got["data"]["caretakers"],
+            json!([{ "kind": "employee", "hidden": true }, member])
+        );
+        assert_eq!(
+            listed["data"][0]["caretakers"],
+            json!([{ "kind": "employee", "hidden": true }])
+        );
+        assert!(!got.to_string().contains("Luiz"));
+        assert!(!got.to_string().contains(partner_id()));
+    }
+
+    #[test]
+    fn only_an_employee_is_left_as_one_placeholder_not_an_empty_list() {
+        let mut body = json!({ "data": [ { "responsibles": [employee_responsible()] } ] });
+        apply("tasks_task_list", &mut body, &with_the_employee()).unwrap();
+        assert_eq!(
+            body["data"][0]["responsibles"],
+            json!([{ "kind": "employee", "hidden": true }])
+        );
+    }
+
+    #[test]
+    fn summary_lines_keep_counts_and_hidden_ones_go_last_ordered_by_counts() {
+        let line = |name: &str, open: i64| json!({ "kind": "member", "id": name, "name": name, "figures": { "open": open } });
+        let hidden = |name: &str, open: i64| {
+            json!({ "kind": "employee", "id": partner_id(), "name": name,
+                    "figures": { "open": open } })
+        };
+        let mut body = json!({ "data": { "responsibles": [
+            line("Ana", 1), hidden("Beto", 5), line("Carlos", 4), hidden("Alex", 2),
+        ] } });
+        apply("tasks_task_summary", &mut body, &with_the_employee()).unwrap();
+        assert_eq!(
+            body["data"]["responsibles"],
+            json!([
+                { "kind": "member", "id": "Ana", "name": "Ana", "figures": { "open": 1 } },
+                { "kind": "member", "id": "Carlos", "name": "Carlos", "figures": { "open": 4 } },
+                { "kind": "employee", "hidden": true, "figures": { "open": 5 } },
+                { "kind": "employee", "hidden": true, "figures": { "open": 2 } },
+            ])
+        );
+    }
+
+    #[test]
+    fn any_tasks_operation_is_covered_even_nested_in_an_observation() {
+        let mut body = json!({ "data": [ { "opened_task": {
+            "responsibles": [employee_responsible()] } } ] });
+        apply("tasks_observation_list", &mut body, &with_the_employee()).unwrap();
+        assert_eq!(
+            body["data"][0]["opened_task"]["responsibles"],
+            json!([{ "kind": "employee", "hidden": true }])
+        );
+    }
+
+    #[test]
+    fn the_people_picker_drops_employees_and_keeps_members() {
+        let mut body = json!({ "data": [
+            { "kind": "member", "id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Ana", "access": true },
+            { "kind": "employee", "id": partner_id(), "name": "Luiz Funcionário", "access": false },
+        ] });
+        apply("tasks_task_people", &mut body, &with_the_employee()).unwrap();
+        assert_eq!(body["data"].as_array().unwrap().len(), 1);
+        assert_eq!(body["data"][0]["kind"], "member");
+    }
+
+    #[test]
+    fn a_full_scope_reads_the_employee_responsible_unchanged() {
+        let task = json!({ "data": { "number": 12, "caller_is_responsible": true,
+            "responsibles": [employee_responsible()] } });
+        let people = json!({ "data": [
+            { "kind": "employee", "id": partner_id(), "name": "Luiz Funcionário", "access": false },
+        ] });
+        for original in [task, people] {
+            let mut body = original.clone();
+            apply_full("", &mut body).unwrap();
+            assert_eq!(body, original);
+        }
+    }
+
+    #[test]
+    fn the_callers_flag_stays_while_the_employee_becomes_a_placeholder() {
+        let mut body = json!({ "data": [{ "opened_task": { "number": 3,
+            "caller_is_responsible": true, "responsibles": [employee_responsible()] } }] });
+        apply("tasks_observation_list", &mut body, &with_the_employee()).unwrap();
+        assert_eq!(
+            body["data"][0]["opened_task"],
+            json!({ "number": 3, "caller_is_responsible": true,
+                "responsibles": [{ "kind": "employee", "hidden": true }] })
+        );
+    }
+
+    #[test]
+    fn i1_a_member_who_was_once_an_employee_keeps_his_user_id_and_loses_his_name() {
+        let former = "0192f0aa-0000-7000-8000-00000000cccc";
+        let mut employees = Employees::default();
+        employees.add(&[json!({ "id": partner_id(), "name": "Carlos Antigo" })]);
+        let mut body = json!({ "data": { "responsibles": [
+            { "kind": "member", "id": former, "user_id": former, "name": "Carlos Antigo",
+              "member": true, "access": true, "status": "active" },
+        ] } });
+        apply("tasks_task_get", &mut body, &employees).unwrap();
+        let line = &body["data"]["responsibles"][0];
+        assert_eq!(line["kind"], "member");
+        assert_eq!(line["user_id"], former);
+        assert!(!body.to_string().contains("Carlos Antigo"), "{body}");
+    }
+
     #[test]
     fn drops_employees_from_partner_lists() {
         let mut body = json!({ "data": [
@@ -365,7 +621,7 @@ mod tests {
                 "phone": "+5514988887777", "phones": phones,
             } });
             if full {
-                apply_full(&mut body).unwrap();
+                apply_full("party_partner_get", &mut body).unwrap();
             } else {
                 apply("party_partner_get", &mut body, &Employees::default()).unwrap();
             }
@@ -448,6 +704,36 @@ mod tests {
             json!({ "id": "t1", "amount": "100.00", "category_name": "Salário" })
         );
         assert_eq!(body["data"][1]["partner_name"], "Produtor");
+    }
+
+    #[test]
+    fn a_title_without_a_payee_is_listed_as_sem_favorecido() {
+        let mut body = json!({ "data": [
+            { "id": "t1", "amount": "850.00", "partner_id": null, "partner_name": null },
+            { "id": "t2", "amount": "50.00", "partner_id": "p1", "partner_name": "Produtor" },
+        ] });
+        apply("finance_title_list", &mut body, &employees()).unwrap();
+        assert_eq!(body["data"][0]["partner_name"], "Sem favorecido");
+        assert_eq!(body["data"][0]["partner_id"], Value::Null);
+        assert_eq!(body["data"][1]["partner_name"], "Produtor");
+
+        let mut one = json!({ "data": { "id": "t1", "partner_id": null, "partner_name": null } });
+        apply("finance_title_get", &mut one, &employees()).unwrap();
+        assert_eq!(one["data"]["partner_name"], "Sem favorecido");
+    }
+
+    #[test]
+    fn a_full_scope_read_also_names_a_title_without_a_payee() {
+        let mut body = json!({ "data": [
+            { "id": "t1", "partner_id": null, "partner_name": null },
+            { "id": "t2", "partner_id": "p1", "partner_name": "Produtor" },
+        ] });
+        apply_full("finance_title_list", &mut body).unwrap();
+        assert_eq!(body["data"][0]["partner_name"], "Sem favorecido");
+        assert_eq!(body["data"][1]["partner_name"], "Produtor");
+        let mut one = json!({ "data": { "id": "t1", "partner_id": null, "partner_name": null } });
+        apply_full("finance_title_get", &mut one).unwrap();
+        assert_eq!(one["data"]["partner_name"], "Sem favorecido");
     }
 
     #[test]

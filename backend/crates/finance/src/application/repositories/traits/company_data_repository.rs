@@ -34,6 +34,12 @@ pub struct CompanyFinanceCounts {
     pub contract_buyers: i64,
     pub partner_contracts: i64,
     pub partner_contract_attachments: i64,
+    pub documents: i64,
+    pub document_versions: i64,
+    pub document_links: i64,
+    pub document_satellites: i64,
+    pub document_idempotency: i64,
+    pub fiscal_notes: i64,
 }
 
 impl CompanyFinanceCounts {

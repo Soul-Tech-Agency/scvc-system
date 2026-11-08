@@ -6,8 +6,10 @@ use super::labels_of;
 use crate::application::repositories::traits::task_repository::TaskFilter;
 use crate::application::usecases::labels::{Labels, Lookups};
 use crate::application::usecases::page_request;
+use crate::application::usecases::responsibles;
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::value_objects::brasilia::today;
+use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::task_situation::TaskSituation;
 use crate::enterprise::value_objects::task_status::TaskStatus;
@@ -21,6 +23,7 @@ pub struct ListTasksRequest {
     pub area_id: Option<Uuid>,
     pub sector_id: Option<Uuid>,
     pub responsible_id: Option<Uuid>,
+    pub responsible_employee: bool,
     pub requester_id: Option<Uuid>,
     pub priority: Option<Priority>,
     pub former_responsible: bool,
@@ -52,41 +55,63 @@ impl ListTasksUseCase {
         actor.require("task:read")?;
 
         let company_id = actor.company_id();
+        let today = today();
         let page = page_request(request.page, request.per_page)?;
         let any_responsible_of = if request.former_responsible {
-            let responsibles = self.lookups.tasks.responsible_ids(company_id).await?;
-            let members = self
+            let named = self.lookups.tasks.responsibles(company_id).await?;
+            let user_ids: Vec<Uuid> = named.iter().filter_map(|p| p.user_id()).collect();
+            let members = self.lookups.members.members(company_id, &user_ids).await?;
+            let current: std::collections::HashSet<Uuid> = self
                 .lookups
-                .members
-                .members(company_id, &responsibles)
-                .await?;
+                .employees
+                .current(company_id, today)
+                .await?
+                .into_iter()
+                .map(|employee| employee.partner_id)
+                .collect();
             Some(
-                responsibles
+                named
                     .into_iter()
-                    .filter(|id| !members.contains(id))
+                    .filter(|person| match person {
+                        PersonRef::Member(id) => !members.contains(id),
+                        PersonRef::Employee(id) => !current.contains(id),
+                    })
                     .collect(),
             )
         } else {
             None
+        };
+        let responsible_of = match request.responsible_id {
+            Some(id) => Some(
+                responsibles::same_person(
+                    &self.lookups,
+                    company_id,
+                    id,
+                    request.responsible_employee,
+                    today,
+                )
+                .await?,
+            ),
+            None => None,
         };
         let filter = TaskFilter {
             statuses: request.statuses,
             situation: request.situation,
             area_id: request.area_id,
             sector_id: request.sector_id,
-            responsible_id: request.responsible_id,
+            responsible_of,
             requester_id: request.requester_id,
             priority: request.priority,
             any_responsible_of,
             created_from: request.from,
             created_to: request.to,
             search: SEARCH.optional(request.search.as_deref())?,
-            ..TaskFilter::on(today())
+            ..TaskFilter::on(today)
         };
 
         let tasks = self.lookups.tasks.list(company_id, &filter, &page).await?;
 
-        let labels = labels_of(&self.lookups, company_id, &tasks.items).await?;
+        let labels = labels_of(&self.lookups, actor, &tasks.items).await?;
         Ok(ListTasksResponse {
             data: tasks.items,
             meta: PageMeta::new(&page, tasks.total),
@@ -110,6 +135,7 @@ mod tests {
             area_id: None,
             sector_id: None,
             responsible_id: None,
+            responsible_employee: false,
             requester_id: None,
             priority: None,
             former_responsible: false,

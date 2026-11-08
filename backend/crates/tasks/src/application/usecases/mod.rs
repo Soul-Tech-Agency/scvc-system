@@ -3,10 +3,16 @@ pub mod attachment;
 pub mod company_data;
 pub mod daily_report;
 #[cfg(test)]
+mod employee_responsibles_tests;
+#[cfg(test)]
 pub mod fixtures;
 pub mod labels;
 pub mod observation;
+pub mod people;
+pub mod responsibles;
 pub mod sector;
+#[cfg(test)]
+mod sector_caretakers_tests;
 pub mod task;
 
 use shared_kernel::{Actor, CallerKind, DomainError, PageRequest, UseCaseError};
@@ -62,12 +68,4 @@ async fn require_members(
     } else {
         Err(not_a_member(field).into())
     }
-}
-
-fn added(before: &[Uuid], after: &[Uuid]) -> Vec<Uuid> {
-    after
-        .iter()
-        .filter(|id| !before.contains(id))
-        .copied()
-        .collect()
 }

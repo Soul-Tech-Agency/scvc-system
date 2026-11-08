@@ -4,47 +4,47 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import { taskKeys, tasksKeys, type MyTaskListParams, type TaskListParams, type TaskSummaryParams } from "./keys";
+import { writeApi, type TaskPatchBody, type TaskWriteBody } from "./write-client";
+import { toTask, toTaskPage, toTaskSummary, type Task, type TaskPage, type TaskSummary } from "./wire";
 
-export type Task = components["schemas"]["TaskData"];
-export type TaskPage = components["schemas"]["TaskListBody"];
+export type { SummaryRow, Task, TaskPage, TaskSummary } from "./wire";
 export type TaskStatus = components["schemas"]["TaskStatusData"];
 export type TaskSituation = components["schemas"]["TaskSituationData"];
 export type Priority = components["schemas"]["PriorityData"];
 export type Person = components["schemas"]["PersonData"];
-export type TaskSummary = components["schemas"]["TaskSummaryData"];
 export type Figures = components["schemas"]["FiguresData"];
-export type RegisterTaskBody = components["schemas"]["RegisterTaskBody"];
-export type UpdateTaskBody = components["schemas"]["UpdateTaskBody"];
+export type RegisterTaskBody = TaskWriteBody;
+export type UpdateTaskBody = TaskPatchBody;
 export type ChangeTaskStatusBody = components["schemas"]["ChangeTaskStatusBody"];
 
 export const MY_TASKS_PAGE_SIZE = 100;
 
 export async function fetchTasks(params: TaskListParams, signal?: AbortSignal): Promise<TaskPage> {
-  return dataOf(await api.GET("/tasks", { params: { query: params }, signal }));
+  return toTaskPage(dataOf(await api.GET("/tasks", { params: { query: params }, signal })));
 }
 
 export async function fetchMyTasks(params: MyTaskListParams, signal?: AbortSignal): Promise<TaskPage> {
-  return dataOf(await api.GET("/tasks/mine", { params: { query: params }, signal }));
+  return toTaskPage(dataOf(await api.GET("/tasks/mine", { params: { query: params }, signal })));
 }
 
 export async function fetchTaskSummary(params: TaskSummaryParams, signal?: AbortSignal): Promise<TaskSummary> {
-  return dataOf(await api.GET("/tasks/summary", { params: { query: params }, signal })).data;
+  return toTaskSummary(dataOf(await api.GET("/tasks/summary", { params: { query: params }, signal })).data);
 }
 
 export async function fetchTask(id: string, signal?: AbortSignal): Promise<Task> {
-  return dataOf(await api.GET("/tasks/{id}", { params: { path: { id } }, signal })).data;
+  return toTask(dataOf(await api.GET("/tasks/{id}", { params: { path: { id } }, signal })).data);
 }
 
 export async function registerTask(body: RegisterTaskBody): Promise<Task> {
-  return dataOf(await api.POST("/tasks", { body })).data;
+  return toTask(dataOf(await writeApi.POST("/tasks", { body })).data);
 }
 
 export async function updateTask(id: string, body: UpdateTaskBody): Promise<Task> {
-  return dataOf(await api.PATCH("/tasks/{id}", { params: { path: { id } }, body })).data;
+  return toTask(dataOf(await writeApi.PATCH("/tasks/{id}", { params: { path: { id } }, body })).data);
 }
 
 export async function changeTaskStatus(id: string, body: ChangeTaskStatusBody): Promise<Task> {
-  return dataOf(await api.POST("/tasks/{id}/status", { params: { path: { id } }, body })).data;
+  return toTask(dataOf(await api.POST("/tasks/{id}/status", { params: { path: { id } }, body })).data);
 }
 
 export function taskListQueryOptions(params: TaskListParams) {

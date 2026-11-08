@@ -229,7 +229,7 @@ Only a step form in `mode="steps"` has a draft: not an edit page (its data is on
 | Stays out | Why | Where today |
 |---|---|---|
 | CPF or CNPJ (`DocumentInput`, any) | the identifier of a person, and the key to fraud | the partner; the issuer and the recipient of a received note; the holder of a payment account |
-| The access key of a nota fiscal (44 digits, `AccessKeyInput`) | positions 7 to 20 hold the CNPJ or CPF of whoever issued the note, so it carries a document inside it | the received note |
+| The access key of a nota fiscal (44 characters, `AccessKeyInput`) | positions 7 to 20 hold the CNPJ or CPF of whoever issued the note, so it carries a document inside it | the received note |
 | A PIX key (of any type) | it sends money to whoever holds it, and the user named it as sensitive | the payment account of a partner |
 | The bank's agência and número da conta | financial data that opens an account (the code of the bank is public and stays) | the conta bancária of the company; the payment account of a partner |
 | A chosen file (`FileInput`) | the browser cannot keep a file | the XML and the PDF of a received note |

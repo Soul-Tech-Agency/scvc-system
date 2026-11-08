@@ -6,12 +6,13 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-shared_kernel = { workspace = true, features = ["export", "http", "postgres"] }
+shared_kernel = { workspace = true, features = ["export", "http", "nfe", "postgres", "storage"] }
 
 aes.workspace = true
 aes-gcm.workspace = true
 async-trait.workspace = true
 axum = { workspace = true, features = ["multipart"] }
+bytes.workspace = true
 cbc.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
@@ -19,6 +20,7 @@ des.workspace = true
 fiscal-core.workspace = true
 fiscal-crypto.workspace = true
 fiscal-sefaz.workspace = true
+futures-util.workspace = true
 krilla.workspace = true
 pbkdf2.workspace = true
 pkcs12.workspace = true
@@ -38,6 +40,7 @@ utoipa.workspace = true
 uuid.workspace = true
 x509-cert.workspace = true
 zeroize.workspace = true
+zip.workspace = true
 
 [features]
 testing = []

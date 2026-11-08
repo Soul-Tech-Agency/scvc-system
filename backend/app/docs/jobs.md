@@ -17,4 +17,5 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Company exports | every minute | `data_export`'s `BuildCompanyExportsUseCase`: builds the .zip of the exports waiting |
 | Expired exports | daily | `data_export`'s `ExpireCompanyExportsUseCase`: deletes the files whose 30 days have passed |
 | Routine runs | every 15 minutes | `tasks`' `CreateRoutineRunsUseCase`: the runs due from 6 days ago up to today that don't exist yet |
+| Salary launch | daily, at 00:05 Brasília time, and once, one minute after startup (a second job with its own lock, `salary_launch_startup`) | `staff`'s `launch_salaries`: requests the scheduled-salary payables of every employee with a salary from `finance` by event (ADR 0015); idempotent, so the two runs never conflict |
 | Daily report | daily, at 18:00 Brasília time | `tasks`' `SendDailyReportsUseCase`: publishes each company's day's report for its recipients |

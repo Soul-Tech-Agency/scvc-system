@@ -1,11 +1,17 @@
 pub mod attach;
 pub mod cancel;
 pub mod check_processing;
+pub mod detail;
 pub mod download;
+pub mod file_content;
 pub mod get;
+pub mod hand_restore;
 pub mod issue;
 pub mod issuing;
 pub mod list;
+pub mod maintenance;
+pub mod partner_draft;
+pub mod payroll;
 pub mod preview;
 pub mod purge;
 pub mod received_xml;
@@ -22,12 +28,14 @@ use uuid::Uuid;
 
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::repositories::traits::invoice_repository::{FileInfo, InvoiceRepository};
+use crate::application::repositories::traits::invoice_repository::{
+    FileInfo, InvoiceRepository, ReceivedDetails,
+};
 use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
 use crate::application::usecases::partner_tax_profile::partners;
 use crate::application::usecases::unique;
 use crate::enterprise::entities::invoice::Invoice;
-use crate::enterprise::value_objects::invoice::InvoiceOperation;
+use crate::enterprise::value_objects::invoice::{InvoiceDirection, InvoiceOperation};
 
 pub const PERSONAL_FIELDS: [&str; 5] = [
     "/issuer_document",
@@ -36,6 +44,19 @@ pub const PERSONAL_FIELDS: [&str; 5] = [
     "/issue/additional_info",
     "/issue/cancellation/reason",
 ];
+
+pub fn today_brasilia() -> chrono::NaiveDate {
+    chrono::Utc::now()
+        .with_timezone(&chrono_tz::America::Sao_Paulo)
+        .date_naive()
+}
+
+pub fn retained_message(until: chrono::NaiveDate) -> String {
+    format!(
+        "Esta nota fica guardada até {} (prazo de guarda). Ela já está removida das telas.",
+        until.format("%d/%m/%Y")
+    )
+}
 
 pub fn invoice_json(invoice: &Invoice) -> Value {
     json!({
@@ -82,6 +103,7 @@ pub struct InvoiceLabels {
     pub tax_rules: HashMap<Uuid, String>,
     pub recipients: HashMap<Uuid, String>,
     pub files: HashMap<Uuid, Vec<FileInfo>>,
+    pub details: HashMap<Uuid, ReceivedDetails>,
 }
 
 impl InvoiceLabels {
@@ -92,6 +114,41 @@ impl InvoiceLabels {
 
     pub fn recipient(&self, invoice: &Invoice) -> Option<&str> {
         self.recipients.get(&invoice.id()).map(String::as_str)
+    }
+
+    pub fn details(&self, invoice: &Invoice) -> Option<&ReceivedDetails> {
+        self.details.get(&invoice.id())
+    }
+
+    pub fn source(&self, invoice: &Invoice) -> Option<&str> {
+        self.details(invoice).map(|details| details.source.as_str())
+    }
+
+    pub fn signature(&self, invoice: &Invoice) -> Option<&str> {
+        match invoice.direction() {
+            InvoiceDirection::Issued => None,
+            InvoiceDirection::Received => Some(
+                self.details(invoice)
+                    .map(|details| details.signature.as_str())
+                    .unwrap_or("not_checked"),
+            ),
+        }
+    }
+
+    pub fn company_role(&self, invoice: &Invoice) -> Option<&str> {
+        self.details(invoice)
+            .map(|details| details.company_role.as_str())
+    }
+
+    pub fn retained_until(&self, invoice: &Invoice) -> Option<chrono::NaiveDate> {
+        invoice
+            .is_received()
+            .then(|| shared_kernel::retention::retained_until(invoice.issued_on()))
+    }
+
+    pub fn retention_ended(&self, invoice: &Invoice) -> Option<bool> {
+        self.retained_until(invoice)
+            .map(|until| until < today_brasilia())
     }
 
     pub fn files(&self, invoice: &Invoice) -> &[FileInfo] {
@@ -119,6 +176,12 @@ pub async fn load_labels(
     }
     let ids: Vec<Uuid> = invoices.iter().map(Invoice::id).collect();
     let files = sources.invoices.files(company_id, &ids).await?;
+    let received: Vec<Uuid> = invoices
+        .iter()
+        .filter(|invoice| invoice.is_received())
+        .map(Invoice::id)
+        .collect();
+    let details = sources.invoices.details(company_id, &received).await?;
 
     let rule_ids = unique(
         invoices
@@ -173,8 +236,12 @@ pub async fn load_labels(
         tax_rules,
         recipients,
         files,
+        details,
     })
 }
+
+#[cfg(test)]
+mod hotfix_xml_qa_tests;
 
 #[cfg(test)]
 mod tests {
@@ -248,3 +315,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod hotfix_xml_qa_tests;

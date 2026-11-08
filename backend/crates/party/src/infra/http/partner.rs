@@ -94,7 +94,8 @@ pub struct RegisterPartnerBody {
     #[schema(example = "(14) 98888-7777")]
     phone: Option<String>,
     #[serde(default)]
-    #[schema(min_items = 1, max_items = 5)]
+    /// Optional; omitted or empty means the partner has no phone.
+    #[schema(max_items = 5)]
     phones: Option<Vec<PartnerPhoneInput>>,
     #[schema(example = "529.982.247-25")]
     document: String,
@@ -111,7 +112,8 @@ pub struct RegisterPartnerBody {
 pub struct UpdatePartnerBody {
     name: Option<String>,
     phone: Option<String>,
-    #[schema(min_items = 1, max_items = 5)]
+    /// Replaces the whole list; an empty list removes every phone.
+    #[schema(max_items = 5)]
     phones: Option<Vec<PartnerPhoneInput>>,
     document: Option<String>,
     types: Option<Vec<PartnerType>>,
@@ -175,9 +177,11 @@ impl From<&PartnerPhone> for PartnerPhoneData {
 pub struct PartnerData {
     id: Uuid,
     name: String,
-    #[schema(example = "+5514988887777")]
-    phone: String,
-    #[schema(min_items = 1, max_items = 5)]
+    /// The principal phone; `null` when the partner has no phone.
+    #[schema(required = true, example = "+5514988887777")]
+    phone: Option<String>,
+    /// Empty when the partner has no phone.
+    #[schema(max_items = 5)]
     phones: Vec<PartnerPhoneData>,
     #[schema(example = "52998224725")]
     document: String,
@@ -196,7 +200,7 @@ impl From<&Partner> for PartnerData {
         Self {
             id: partner.id(),
             name: partner.name().to_string(),
-            phone: partner.phone().as_str().to_string(),
+            phone: partner.phone().map(|phone| phone.as_str().to_string()),
             phones: partner
                 .phones()
                 .as_slice()
@@ -576,6 +580,20 @@ mod tests {
                 { "phone": "+551432221111", "label": null, "is_main": false },
             ])
         );
+    }
+
+    #[test]
+    fn a_partner_without_a_phone_answers_a_null_phone_and_no_phones() {
+        use crate::application::usecases::fixtures::partner;
+        use crate::enterprise::value_objects::partner::phones::PartnerPhones;
+
+        let mut stored = partner(Uuid::now_v7(), "João", "52998224725");
+        stored.change_phones(PartnerPhones::empty());
+
+        let json = serde_json::to_value(PartnerData::from(&stored)).unwrap();
+
+        assert_eq!(json["phone"], serde_json::Value::Null);
+        assert_eq!(json["phones"], serde_json::json!([]));
     }
 
     #[test]

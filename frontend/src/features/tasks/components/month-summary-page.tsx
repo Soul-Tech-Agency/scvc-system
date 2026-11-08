@@ -26,7 +26,10 @@ import { useTaskSummary, type Figures, type TaskSummary } from "../api/tasks";
 import { LINK_CLASS } from "@/components/shared/text-link";
 import { CreateLink } from "@/components/shared/list-parts";
 import { TASK_PAGES, TASK_PAGES_LABEL } from "./tasks-page";
-import { NEW_TASK_PATH, TASKS_PATH, personName } from "../lib/labels";
+import { refKey } from "../api/people";
+import { NEW_TASK_PATH, TASKS_PATH } from "../lib/labels";
+import { personLabel, personSpoken } from "../lib/person-label";
+import { EMPLOYEE_FILTER_PREFIX } from "./responsible-filter";
 
 export const MONTHS_SHOWN = 24;
 export const NOW_NOTE = "Abertas, Atrasadas e Vencem hoje são de agora, qualquer que seja o mês.";
@@ -198,21 +201,28 @@ function isEmpty(summary: TaskSummary): boolean {
   );
 }
 
-function personRow(person: TaskSummary["responsibles"][number]): Row {
+function personRow(person: TaskSummary["responsibles"][number], index: number): Row {
+  const label = personLabel(person);
   const name =
-    person.name === null ? (
+    person.name === null && person.kind === "member" ? (
       <span>
         <span aria-hidden="true">—</span>
         <span className="sr-only">{REMOVED_PERSON}</span>
       </span>
     ) : (
-      personName(person)
+      label
     );
+  const current = person.status === "active" && person.name !== null;
+  const filter = !current
+    ? null
+    : person.kind === "employee"
+      ? `responsavel=${EMPLOYEE_FILTER_PREFIX}${person.id}`
+      : `responsavel=${person.id}`;
   return {
-    id: person.user_id,
+    id: person.id ? refKey(person) : `hidden:${index}`,
     name,
-    spoken: person.name ?? REMOVED_PERSON,
-    filter: person.member && person.name !== null ? `responsavel=${person.user_id}` : null,
+    spoken: personSpoken(person),
+    filter,
     figures: person.figures,
   };
 }

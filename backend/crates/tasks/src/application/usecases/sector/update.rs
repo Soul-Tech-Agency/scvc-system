@@ -7,14 +7,19 @@ use uuid::Uuid;
 use super::{PERSONAL_FIELDS, labels_of, name_in_use, sector_state};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
-use crate::application::usecases::{added, require_active_area, require_members};
+use crate::application::usecases::{require_active_area, responsibles};
 use crate::enterprise::entities::sector::Sector;
-use crate::enterprise::value_objects::people::CARETAKERS;
+use crate::enterprise::value_objects::brasilia::today;
+use crate::enterprise::value_objects::people::{CARETAKER_IDS, CARETAKERS};
+use crate::enterprise::value_objects::person_ref::PersonRef;
 
 pub struct UpdateSectorRequest {
     pub id: Uuid,
     pub area_id: Option<Uuid>,
     pub name: Option<String>,
+    /// `{kind, id}` references; absent = unchanged, `[]` clears.
+    pub caretakers: Option<Vec<PersonRef>>,
+    /// Legacy: member ids. Sending both fields is refused.
     pub caretaker_ids: Option<Vec<Uuid>>,
     pub what_to_look_at: Option<Option<String>>,
     pub frequency_days: Option<i32>,
@@ -57,8 +62,17 @@ impl UpdateSectorUseCase {
         if let Some(name) = request.name.as_deref() {
             sector.rename(name)?;
         }
-        if let Some(caretaker_ids) = request.caretaker_ids.as_deref() {
-            sector.set_caretakers(caretaker_ids)?;
+        let today = today();
+        let mut field = CARETAKERS.field;
+        if let Some(choice) = responsibles::choice(
+            request.caretakers,
+            request.caretaker_ids,
+            &CARETAKERS,
+            &CARETAKER_IDS,
+        )? {
+            field = choice.rules.field;
+            let people = responsibles::chosen(&self.lookups, company_id, &choice, today).await?;
+            sector.set_caretakers(choice.rules, &people)?;
         }
         if let Some(what_to_look_at) = request.what_to_look_at.as_ref() {
             sector.set_what_to_look_at(what_to_look_at.as_deref())?;
@@ -74,11 +88,17 @@ impl UpdateSectorUseCase {
             if sector.area_id() != before.area_id() {
                 require_active_area(&*self.lookups.areas, company_id, sector.area_id()).await?;
             }
-            require_members(
-                &*self.lookups.members,
+            // D-3: a caretaker already on the sector (read-normalized) is kept even if they left;
+            // only the added ones must be current members or employees of the company (C4).
+            let kept =
+                responsibles::canonical(&self.lookups, company_id, before.caretakers(), today)
+                    .await?;
+            responsibles::require_current(
+                &self.lookups,
                 company_id,
-                &added(before.caretaker_ids(), sector.caretaker_ids()),
-                CARETAKERS.field,
+                &responsibles::added(&kept, sector.caretakers()),
+                field,
+                today,
             )
             .await?;
             if self
@@ -127,6 +147,7 @@ mod tests {
             id,
             area_id: None,
             name: None,
+            caretakers: None,
             caretaker_ids: None,
             what_to_look_at: None,
             frequency_days: None,
@@ -155,7 +176,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.data.area_id(), animais.id());
-        assert_eq!(response.data.caretaker_ids(), [world.pedro]);
+        assert_eq!(response.data.caretakers(), [PersonRef::Member(world.pedro)]);
         assert_eq!(response.data.what_to_look_at(), Some("Água e ração"));
         assert_eq!(response.data.frequency_days(), 1);
         let stored = world.store.sector(sector.id()).unwrap();
@@ -163,10 +184,10 @@ mod tests {
         assert_eq!(
             (
                 stored.area_id(),
-                stored.caretaker_ids(),
+                stored.caretakers(),
                 stored.frequency_days()
             ),
-            (animais.id(), &[world.pedro][..], 1)
+            (animais.id(), &[PersonRef::Member(world.pedro)][..], 1)
         );
         assert_eq!(world.store.actions()[0].action, "tasks.sector.update");
     }
@@ -405,8 +426,14 @@ mod tests {
         );
         assert_eq!(before["what_to_look_at"], serde_json::Value::Null);
         assert_eq!(after["what_to_look_at"], "Telhado");
-        assert_eq!(before["caretaker_ids"], serde_json::json!([world.joao]));
-        assert_eq!(after["caretaker_ids"], serde_json::json!([world.pedro]));
+        assert_eq!(
+            before["caretakers"],
+            serde_json::json!([{"kind": "member", "id": world.joao}])
+        );
+        assert_eq!(
+            after["caretakers"],
+            serde_json::json!([{"kind": "member", "id": world.pedro}])
+        );
         assert_eq!(action.personal_fields, ["/what_to_look_at"]);
         assert!(action.subject_ids.is_empty());
     }

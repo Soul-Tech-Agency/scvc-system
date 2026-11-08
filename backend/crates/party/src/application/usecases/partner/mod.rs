@@ -33,7 +33,7 @@ fn partner_json(partner: &Partner) -> serde_json::Value {
         "id": partner.id(),
         "company_id": partner.company_id(),
         "name": partner.name(),
-        "phone": partner.phone().as_str(),
+        "phone": partner.phone().map(Phone::as_str),
         "phones": partner.phones().as_slice().iter().map(|phone| json!({
             "phone": phone.phone().as_str(),
             "label": phone.label().map(PhoneLabel::as_str),
@@ -106,8 +106,8 @@ fn phones(
         return Ok(None);
     };
     let phones = phone_list(list, stored)?;
-    if let Some(phone) = phone
-        && &Phone::new(phone)? != phones.main().phone()
+    if let Some(phone) = phone.filter(|phone| !phone.trim().is_empty())
+        && Some(&Phone::new(phone)?) != phones.main().map(PartnerPhone::phone)
     {
         return Err(DomainError::Invalid {
             field: "phone",
@@ -354,7 +354,7 @@ mod tests {
             ));
         }
         let listed = phone_list(&[item("14988887777", Some("  "), true)], None).unwrap();
-        assert_eq!(listed.main().label(), None);
+        assert_eq!(listed.main().unwrap().label(), None);
     }
 
     #[test]

@@ -17,6 +17,7 @@ export const NETWORK_TEXT = "Sem conexão com o servidor. Confira a internet e t
 
 export const KIND_LABELS: Readonly<Record<EmploymentKind, string>> = {
   registered: "Registrado",
+  contractor: "PJ",
   day_laborer: "Diarista",
 };
 

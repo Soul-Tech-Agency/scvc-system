@@ -8,9 +8,12 @@ use uuid::Uuid;
 use super::{PERSONAL_FIELDS, labels_of, require_sector_of_area, task_state};
 use crate::application::repositories::traits::unit_of_work::{Changes, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
-use crate::application::usecases::{added, require_active_area, require_members};
+use crate::application::usecases::responsibles;
+use crate::application::usecases::{require_active_area, require_members};
 use crate::enterprise::entities::task::Task;
-use crate::enterprise::value_objects::people::RESPONSIBLES;
+use crate::enterprise::value_objects::brasilia::today;
+use crate::enterprise::value_objects::people::{RESPONSIBLE_IDS, RESPONSIBLES};
+use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::priority::Priority;
 
 pub struct UpdateTaskRequest {
@@ -21,6 +24,7 @@ pub struct UpdateTaskRequest {
     pub area_id: Option<Uuid>,
     pub sector_id: Option<Option<Uuid>>,
     pub requester_id: Option<Uuid>,
+    pub responsibles: Option<Vec<PersonRef>>,
     pub responsible_ids: Option<Vec<Uuid>>,
     pub priority: Option<Priority>,
     pub deadline: Option<Option<NaiveDate>>,
@@ -68,8 +72,17 @@ impl UpdateTaskUseCase {
         if let Some(notes) = request.notes.as_ref() {
             task.set_notes(notes.as_deref())?;
         }
-        if let Some(responsible_ids) = request.responsible_ids.as_deref() {
-            task.set_responsibles(&RESPONSIBLES, responsible_ids)?;
+        let today = today();
+        let mut field = RESPONSIBLES.field;
+        if let Some(choice) = responsibles::choice(
+            request.responsibles,
+            request.responsible_ids,
+            &RESPONSIBLES,
+            &RESPONSIBLE_IDS,
+        )? {
+            field = choice.rules.field;
+            let people = responsibles::chosen(&self.lookups, company_id, &choice, today).await?;
+            task.set_responsibles(choice.rules, &people)?;
         }
         if let Some(requester_id) = request.requester_id {
             task.set_requester(requester_id);
@@ -86,6 +99,9 @@ impl UpdateTaskUseCase {
         );
 
         if task != before {
+            let kept =
+                responsibles::canonical(&self.lookups, company_id, before.responsibles(), today)
+                    .await?;
             if task.area_id() != before.area_id() {
                 require_active_area(&*self.lookups.areas, company_id, task.area_id()).await?;
             }
@@ -107,11 +123,12 @@ impl UpdateTaskUseCase {
                 )
                 .await?;
             }
-            require_members(
-                &*self.lookups.members,
+            responsibles::require_current(
+                &self.lookups,
                 company_id,
-                &added(before.responsible_ids(), task.responsible_ids()),
-                RESPONSIBLES.field,
+                &responsibles::added(&kept, task.responsibles()),
+                field,
+                today,
             )
             .await?;
 
@@ -128,7 +145,7 @@ impl UpdateTaskUseCase {
                 .await?;
         }
 
-        let labels = labels_of(&self.lookups, company_id, std::slice::from_ref(&task)).await?;
+        let labels = labels_of(&self.lookups, actor, std::slice::from_ref(&task)).await?;
         Ok(UpdateTaskResponse { data: task, labels })
     }
 }
@@ -156,6 +173,7 @@ mod tests {
             area_id: None,
             sector_id: None,
             requester_id: None,
+            responsibles: None,
             responsible_ids: None,
             priority: None,
             deadline: None,
@@ -277,7 +295,7 @@ mod tests {
         assert!(matches!(
             refused,
             Err(UseCaseError::Domain(DomainError::Invalid { field: "responsible_ids", message }))
-                if message == "Escolha um membro da companhia."
+                if message == "Escolha um membro ou um funcionário atual da companhia."
         ));
     }
 

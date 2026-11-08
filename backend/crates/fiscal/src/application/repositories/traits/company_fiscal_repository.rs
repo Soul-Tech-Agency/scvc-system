@@ -11,6 +11,8 @@ pub struct CompanyFiscalCounts {
     pub partner_tax_profiles: i64,
     pub tax_rules: i64,
     pub invoices: i64,
+    pub invoice_imports: i64,
+    pub invoice_import_idempotency: i64,
 }
 
 impl CompanyFiscalCounts {

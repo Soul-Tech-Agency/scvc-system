@@ -121,6 +121,7 @@ impl Pg {
                 actor,
                 SendContractAttachmentRequest {
                     permit,
+                    original_name: Default::default(),
                     body: futures_util::stream::once(async move { Ok(Bytes::from(bytes)) }).boxed(),
                 },
             )
@@ -195,6 +196,7 @@ async fn twelve_sends_at_once_save_ten_and_leave_no_stray_object(pool: PgPool) {
                     &owner,
                     SendContractAttachmentRequest {
                         permit,
+                        original_name: Default::default(),
                         body: futures_util::stream::once(async move {
                             Ok(Bytes::from(pdf(&index.to_string())))
                         })
@@ -509,15 +511,19 @@ async fn two_numbers_that_read_the_same_in_a_path_are_told_apart(pool: PgPool) {
     let mut expected = vec![
         format!(
             "financeiro/contratos-assinados/compra/contrato-CT-7-1-{}.pdf",
-            &slash.id().to_string()[..8]
+            slash.id()
         ),
         format!(
             "financeiro/contratos-assinados/compra/contrato-CT-7-1-{}.pdf",
-            &space.id().to_string()[..8]
+            space.id()
         ),
     ];
     expected.sort();
     assert_eq!(paths, expected);
+    assert_ne!(
+        paths[0], paths[1],
+        "contracts created together still get distinct paths"
+    );
 }
 
 #[sqlx::test(migrations = false)]

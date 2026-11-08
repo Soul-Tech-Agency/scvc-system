@@ -62,6 +62,7 @@ function partnersApi(overrides: Handlers = {}, companies = [owner]): Handlers {
 async function fillRequired(page: Page, document = "11144477735") {
   await page.getByRole("textbox", { name: "Nome" }).fill("Maria Souza");
   await page.getByRole("textbox", { name: "CPF ou CNPJ" }).fill(document);
+  await page.getByRole("button", { name: "Adicionar telefone" }).click();
   await page.getByRole("textbox", { name: "Telefone" }).fill("14988887777");
   await page.getByRole("checkbox", { name: "Cliente" }).click();
 }
@@ -275,6 +276,7 @@ test.describe("Parceiros: the form", () => {
 
     await page.getByRole("textbox", { name: "Nome" }).fill("Maria Souza");
     await page.getByRole("textbox", { name: "CPF ou CNPJ" }).fill("11144477734");
+    await page.getByRole("button", { name: "Adicionar telefone" }).click();
     await page.getByRole("textbox", { name: "Telefone" }).fill("999");
     await page.getByRole("button", { name: "Cadastrar parceiro" }).click();
 
@@ -306,6 +308,7 @@ test.describe("Parceiros: the form", () => {
     await page.getByRole("textbox", { name: "Nome" }).fill("Transportes Alfa");
     await page.getByRole("textbox", { name: "CPF ou CNPJ" }).pressSequentially("12abc34501de35", { delay: 10 });
     await expect(page.getByRole("textbox", { name: "CPF ou CNPJ" })).toHaveValue("12.ABC.345/01DE-35");
+    await page.getByRole("button", { name: "Adicionar telefone" }).click();
     await page.getByRole("textbox", { name: "Telefone" }).fill("1433332222");
     await expect(page.getByRole("textbox", { name: "Telefone" })).toHaveValue("(14) 3333-2222");
     await page.getByRole("checkbox", { name: "Transportadora" }).click();
@@ -387,8 +390,12 @@ test.describe("Parceiros: the form", () => {
     await expect(page.getByRole("textbox", { name: "CPF ou CNPJ" })).toBeFocused();
     await page.keyboard.type("11144477735");
     await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Adicionar telefone" })).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(page.getByRole("textbox", { name: "Telefone" })).toBeFocused();
     await page.keyboard.type("14988887777");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Remover telefone 1" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Adicionar telefone" })).toBeFocused();
     await page.keyboard.press("Tab");
@@ -493,11 +500,15 @@ test.describe("Parceiros: the form", () => {
     await page.goto("/parceiros/novo");
     await waitForHydration(page);
 
+    await expect(page.getByRole("button", { name: "Adicionar telefone" })).toBeVisible();
+    await page.getByRole("button", { name: "Adicionar telefone" }).click();
     const sizes = await Promise.all(
       [
         page.getByRole("textbox", { name: "Nome" }),
         page.getByRole("textbox", { name: "CPF ou CNPJ" }),
+        page.getByRole("button", { name: "Adicionar telefone" }),
         page.getByRole("textbox", { name: "Telefone" }),
+        page.getByRole("button", { name: "Remover telefone 1" }),
         page.getByRole("button", { name: "Endereço (opcional)" }),
         page.getByRole("button", { name: "Cadastrar parceiro" }),
         page.getByRole("button", { name: "Salvar e cadastrar outro" }),

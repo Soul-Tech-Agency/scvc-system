@@ -54,9 +54,15 @@ async function paste(name: string, text: string) {
   await userEvent.paste(text);
 }
 
+async function addPhone() {
+  await userEvent.click(screen.getByRole("button", { name: "Adicionar telefone" }));
+  await screen.findAllByRole("button", { name: /^Remover telefone/ });
+}
+
 async function fillRequired() {
   await paste("Nome", "João da Silva");
   await paste("CPF ou CNPJ", "52998224725");
+  await addPhone();
   await paste("Telefone", "14999992222");
   await userEvent.click(screen.getByRole("checkbox", { name: "Produtor" }));
 }
@@ -118,7 +124,8 @@ describe("PartnerNewPage", { timeout: 20_000 }, () => {
 
     expect(await screen.findByText("Informe o nome.")).toBeInTheDocument();
     expect(screen.getByText("Informe um CPF ou CNPJ.")).toBeInTheDocument();
-    expect(screen.getByText("Informe o telefone com DDD.")).toBeInTheDocument();
+    expect(screen.queryByText("Informe o telefone com DDD.")).toBeNull();
+    expect(screen.queryByText("Informe pelo menos um telefone.")).toBeNull();
     expect(screen.getByText("Escolha pelo menos um tipo.")).toBeInTheDocument();
     await waitFor(() => expect(field("Nome")).toHaveFocus());
   });

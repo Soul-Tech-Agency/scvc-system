@@ -2,6 +2,7 @@ pub mod company_data_repository;
 pub mod employee_repository;
 pub mod export;
 pub mod queries;
+pub mod salary_ledger_repository;
 pub mod time_punch_repository;
 pub mod time_sheet_closing_repository;
 
@@ -82,6 +83,18 @@ pub(crate) mod testing {
 
     pub fn action(entity_id: Uuid) -> ActionPerformed {
         ActionPerformed::new(&Caller::system(None), "staff.test", "test", entity_id)
+    }
+
+    /// The payloads of the domain events of `event_type` in the outbox, oldest first.
+    pub async fn events(pool: &PgPool, event_type: &str) -> Vec<serde_json::Value> {
+        sqlx::query_scalar(
+            "SELECT payload->'payload' FROM outbox.events WHERE event_type = $1
+             ORDER BY created_at, id",
+        )
+        .bind(event_type)
+        .fetch_all(pool)
+        .await
+        .unwrap()
     }
 
     pub async fn actions(pool: &PgPool, action: &str) -> Vec<serde_json::Value> {

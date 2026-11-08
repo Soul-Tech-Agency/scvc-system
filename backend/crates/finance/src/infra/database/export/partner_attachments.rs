@@ -19,7 +19,6 @@ use crate::infra::database::corrupt;
 const CSV: &str = "financeiro/anexos_dos_contratos_de_socios.csv";
 const FOLDER: &str = "financeiro/contratos-de-socios";
 const KIND_LABEL: &str = "Sócio";
-const ID_PREFIX: usize = 8;
 
 #[derive(sqlx::FromRow)]
 struct AttachmentRow {
@@ -91,6 +90,7 @@ pub async fn attachments(
                     removed_by,
                     removed_at,
                 }),
+            original_name: None,
         })
         .map_err(corrupt)?;
         let attachment = PartnerContractAttachment::new(file, row.withdrawal_id);
@@ -148,9 +148,11 @@ fn paths(
                 .get(&path.to_lowercase())
                 .is_some_and(|ids| ids.len() > 1)
             {
-                let contract_id = item.attachment.partner_contract_id().to_string();
                 let (stem, extension) = path.rsplit_once('.').unwrap_or((path.as_str(), ""));
-                format!("{stem}-{}.{extension}", &contract_id[..ID_PREFIX])
+                format!(
+                    "{stem}-{}.{extension}",
+                    item.attachment.partner_contract_id()
+                )
             } else {
                 path
             }

@@ -10,10 +10,12 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
-    PersonData, PriorityData, RefData, TaskSituationData, TaskStatusData, TasksState, area_ref,
-    bad_query, parsed, parsed_enum, present, sector_ref,
+    PersonData, PersonKindData, PersonRefBody, PriorityData, RefData, ResponsibleData,
+    TaskSituationData, TaskStatusData, TasksState, area_ref, bad_query, parsed, parsed_enum,
+    present, references, sector_ref,
 };
 use crate::application::usecases::labels::Labels;
+use crate::application::usecases::people::{ListPeopleRequest, PickablePerson};
 use crate::application::usecases::task::change_status::ChangeTaskStatusRequest;
 use crate::application::usecases::task::get::GetTaskRequest;
 use crate::application::usecases::task::list::ListTasksRequest;
@@ -35,8 +37,8 @@ pub struct RegisterTaskBody {
     area_id: Uuid,
     sector_id: Option<Uuid>,
     requester_id: Option<Uuid>,
-    #[serde(default)]
-    responsible_ids: Vec<Uuid>,
+    responsibles: Option<Vec<PersonRefBody>>,
+    responsible_ids: Option<Vec<Uuid>>,
     priority: Option<PriorityData>,
     deadline: Option<NaiveDate>,
 }
@@ -56,6 +58,7 @@ pub struct UpdateTaskBody {
     #[schema(value_type = Option<Uuid>)]
     sector_id: Option<Option<Uuid>>,
     requester_id: Option<Uuid>,
+    responsibles: Option<Vec<PersonRefBody>>,
     responsible_ids: Option<Vec<Uuid>>,
     priority: Option<PriorityData>,
     #[serde(default, deserialize_with = "present")]
@@ -93,7 +96,8 @@ pub struct TaskData {
     #[schema(required = true)]
     sector: Option<RefData>,
     requester: PersonData,
-    responsibles: Vec<PersonData>,
+    responsibles: Vec<ResponsibleData>,
+    caller_is_responsible: bool,
     priority: PriorityData,
     #[schema(required = true)]
     deadline: Option<NaiveDate>,
@@ -124,7 +128,8 @@ impl TaskData {
                 .sector_id()
                 .map(|sector_id| sector_ref(sector_id, labels)),
             requester: PersonData::new(task.requester_id(), labels),
-            responsibles: PersonData::all(task.responsible_ids(), labels),
+            responsibles: ResponsibleData::of(task, labels),
+            caller_is_responsible: labels.caller_is_responsible(task),
             priority: task.priority().into(),
             deadline: task.deadline(),
             status: task.status().into(),
@@ -187,6 +192,7 @@ pub struct TaskListQuery {
     situation: Option<TaskSituationData>,
     area_id: Option<Uuid>,
     sector_id: Option<Uuid>,
+    responsible_kind: Option<PersonKindData>,
     responsible_id: Option<Uuid>,
     requester_id: Option<Uuid>,
     priority: Option<PriorityData>,
@@ -211,6 +217,7 @@ impl TaskListQuery {
                 "situation" => query.situation = Some(parsed_enum(&value)?),
                 "area_id" => query.area_id = Some(parsed(&value)?),
                 "sector_id" => query.sector_id = Some(parsed(&value)?),
+                "responsible_kind" => query.responsible_kind = Some(parsed_enum(&value)?),
                 "responsible_id" => query.responsible_id = Some(parsed(&value)?),
                 "requester_id" => query.requester_id = Some(parsed(&value)?),
                 "priority" => query.priority = Some(parsed_enum(&value)?),
@@ -267,10 +274,16 @@ impl From<&Figures> for FiguresData {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ResponsibleFiguresData {
-    user_id: Uuid,
+    kind: PersonKindData,
+    id: Uuid,
+    #[schema(required = true)]
+    user_id: Option<Uuid>,
     #[schema(required = true, example = "João")]
     name: Option<String>,
     member: bool,
+    access: bool,
+    #[schema(example = "active")]
+    status: String,
     figures: FiguresData,
 }
 
@@ -299,12 +312,16 @@ impl TaskSummaryData {
             responsibles: summary
                 .responsibles
                 .iter()
-                .map(|(user_id, figures)| {
-                    let person = PersonData::new(*user_id, labels);
+                .map(|(person, figures)| {
+                    let person = ResponsibleData::new(&labels.responsible(*person));
                     ResponsibleFiguresData {
+                        kind: person.kind,
+                        id: person.id,
                         user_id: person.user_id,
                         name: person.name,
                         member: person.member,
+                        access: person.access,
+                        status: person.status,
                         figures: figures.into(),
                     }
                 })
@@ -363,6 +380,7 @@ pub async fn register(
                 area_id: body.area_id,
                 sector_id: body.sector_id,
                 requester_id: body.requester_id,
+                responsibles: references(body.responsibles),
                 responsible_ids: body.responsible_ids,
                 priority: body.priority.map(Into::into),
                 deadline: body.deadline,
@@ -415,6 +433,7 @@ pub async fn list(
                 area_id: query.area_id,
                 sector_id: query.sector_id,
                 responsible_id: query.responsible_id,
+                responsible_employee: query.responsible_kind == Some(PersonKindData::Employee),
                 requester_id: query.requester_id,
                 priority: query.priority.map(Into::into),
                 former_responsible: query.former_responsible.unwrap_or(false),
@@ -568,6 +587,7 @@ pub async fn update(
                 area_id: body.area_id,
                 sector_id: body.sector_id,
                 requester_id: body.requester_id,
+                responsibles: references(body.responsibles),
                 responsible_ids: body.responsible_ids,
                 priority: body.priority.map(Into::into),
                 deadline: body.deadline,
@@ -618,4 +638,78 @@ pub async fn change_status(
         )
         .await?;
     Ok(Json(TaskBody::new(&response.data, &response.labels)))
+}
+
+#[derive(Debug, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PeopleQuery {
+    #[param(example = "luiz")]
+    search: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PickablePersonData {
+    kind: PersonKindData,
+    id: Uuid,
+    #[schema(example = "Luiz")]
+    name: String,
+    access: bool,
+}
+
+impl From<&PickablePerson> for PickablePersonData {
+    fn from(person: &PickablePerson) -> Self {
+        Self {
+            kind: match person.person {
+                crate::enterprise::value_objects::person_ref::PersonRef::Member(_) => {
+                    PersonKindData::Member
+                }
+                crate::enterprise::value_objects::person_ref::PersonRef::Employee(_) => {
+                    PersonKindData::Employee
+                }
+            },
+            id: person.person.id(),
+            name: person.name.clone(),
+            access: person.access,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PeopleBody {
+    data: Vec<PickablePersonData>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/tasks/people",
+    operation_id = "tasks_task_people",
+    tag = "tasks",
+    security(("session" = [])),
+    params(PeopleQuery),
+    responses(
+        (status = 200, description = "The people who can be named as responsible: the company's members (minus those linked to a current employee) and every current employee, ordered by name; `access` is false for an employee without a login. Only `kind`, `id`, `name` and `access`; any member may read it", body = PeopleBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "An integration key (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid search (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn people(
+    State(usecases): TasksState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<PeopleQuery>,
+) -> Result<Json<PeopleBody>, UseCaseError> {
+    let response = usecases
+        .list_people
+        .handle(
+            &actor,
+            ListPeopleRequest {
+                search: query.search,
+            },
+        )
+        .await?;
+    Ok(Json(PeopleBody {
+        data: response.data.iter().map(Into::into).collect(),
+    }))
 }

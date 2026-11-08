@@ -7,6 +7,7 @@ use crate::application::usecases::labels::{Labels, Lookups, Needs};
 use crate::enterprise::value_objects::brasilia::{brasilia_date, today};
 use crate::enterprise::value_objects::figures::{Figures, TaskFacts};
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::person_ref::PersonRef;
 
 pub struct SummarizeTasksRequest {
     pub month: Option<String>,
@@ -16,7 +17,7 @@ pub struct SummarizeTasksRequest {
 pub struct TaskSummary {
     pub month: Month,
     pub total: Figures,
-    pub responsibles: Vec<(Uuid, Figures)>,
+    pub responsibles: Vec<(PersonRef, Figures)>,
     pub areas: Vec<(Uuid, Figures)>,
 }
 
@@ -63,10 +64,18 @@ impl SummarizeTasksUseCase {
             )
             .await?;
 
-        let mut total = Figures::default();
-        let mut responsibles: BTreeMap<Uuid, Figures> = BTreeMap::new();
-        let mut areas: BTreeMap<Uuid, Figures> = BTreeMap::new();
         let mut needs = Needs::default();
+        for task in &tasks {
+            needs.task(task);
+        }
+        let labels = self
+            .lookups
+            .labels(actor.company_id(), &needs, today)
+            .await?;
+
+        let mut total = Figures::default();
+        let mut responsibles: BTreeMap<PersonRef, Figures> = BTreeMap::new();
+        let mut areas: BTreeMap<Uuid, Figures> = BTreeMap::new();
         for task in &tasks {
             let facts = TaskFacts {
                 status: task.status(),
@@ -79,24 +88,25 @@ impl SummarizeTasksUseCase {
                 .entry(task.area_id())
                 .or_default()
                 .count(&facts, month, today);
-            needs.area(task.area_id());
-            for responsible in task.responsible_ids() {
+            for person in labels.normalized_all(task.responsibles()) {
                 responsibles
-                    .entry(*responsible)
+                    .entry(person)
                     .or_default()
                     .count(&facts, month, today);
-                needs.person(*responsible);
             }
         }
 
-        let labels = self
-            .lookups
-            .labels(actor.company_id(), &needs, today)
-            .await?;
-        let mut responsibles = lines(responsibles);
-        responsibles.sort_by_key(|(id, _)| {
-            let name = labels.person(*id).name;
-            (name.is_none(), name.map(|name| name.to_lowercase()), *id)
+        let mut responsibles: Vec<(PersonRef, Figures)> = responsibles
+            .into_iter()
+            .filter(|(_, figures)| !figures.is_empty())
+            .collect();
+        responsibles.sort_by_key(|(person, _)| {
+            let name = labels.responsible(*person).name;
+            (
+                name.is_none(),
+                name.map(|name| name.to_lowercase()),
+                *person,
+            )
         });
         let mut areas = lines(areas);
         areas.sort_by_key(|(id, _)| (labels.area(*id).map(|area| area.name().to_lowercase()), *id));
@@ -122,6 +132,7 @@ mod tests {
     use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
     use crate::application::usecases::fixtures::{World, days_from_today};
     use crate::enterprise::entities::task::{Task, TaskRecord};
+    use crate::enterprise::value_objects::person_ref::PersonRef;
     use crate::enterprise::value_objects::priority::Priority;
     use crate::enterprise::value_objects::task_origin::TaskOrigin;
     use crate::enterprise::value_objects::task_status::TaskStatus;
@@ -166,7 +177,7 @@ mod tests {
         let lines: Vec<(Uuid, i64)> = summary
             .responsibles
             .iter()
-            .map(|(id, figures)| (*id, figures.open))
+            .filter_map(|(person, figures)| Some((person.user_id()?, figures.open)))
             .collect();
         assert_eq!(lines, [(world.joao, 2), (world.pedro, 1)]);
         assert_eq!(summary.areas, [(area.id(), summary.total)]);
@@ -251,7 +262,7 @@ mod tests {
             area_id: area.id(),
             sector_id: None,
             requester_id: world.ana,
-            responsible_ids: responsibles.to_vec(),
+            responsibles: PersonRef::members(responsibles),
             priority: Priority::Medium,
             deadline,
             status: if concluded_on.is_some() {
@@ -335,7 +346,7 @@ mod tests {
             summary
                 .responsibles
                 .iter()
-                .find(|(id, _)| *id == user)
+                .find(|(person, _)| person.user_id() == Some(user))
                 .map(|(_, figures)| *figures)
                 .unwrap()
         };
@@ -482,7 +493,7 @@ mod tests {
             .data
             .responsibles
             .iter()
-            .map(|(id, _)| *id)
+            .filter_map(|(person, _)| person.user_id())
             .collect();
         let areas: Vec<Uuid> = response.data.areas.iter().map(|(id, _)| *id).collect();
         assert_eq!(people, [world.joao, world.pedro]);

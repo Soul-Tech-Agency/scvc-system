@@ -86,8 +86,8 @@ async fn write_category(
         Stored::New(category) => {
             sqlx::query(
                 "INSERT INTO finance.categories
-                   (id, company_id, name, kind, system_key, created_at, deleted_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                   (id, company_id, name, kind, system_key, created_at, deleted_at, is_payroll)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
             )
             .bind(category.id())
             .bind(category.company_id())
@@ -96,6 +96,7 @@ async fn write_category(
             .bind(category.system_key().map(|key| key.as_str()))
             .bind(category.created_at())
             .bind(category.deleted_at())
+            .bind(category.is_payroll())
             .execute(&mut *conn)
             .await?;
         }
@@ -126,7 +127,8 @@ async fn write_category(
                 }
             }
             sqlx::query(
-                "UPDATE finance.categories SET name = $3, deleted_at = $4, system_key = $5
+                "UPDATE finance.categories
+                 SET name = $3, deleted_at = $4, system_key = $5, is_payroll = $6
                  WHERE id = $1 AND company_id = $2",
             )
             .bind(category.id())
@@ -134,6 +136,7 @@ async fn write_category(
             .bind(category.name())
             .bind(category.deleted_at())
             .bind(category.system_key().map(|key| key.as_str()))
+            .bind(category.is_payroll())
             .execute(&mut *conn)
             .await?;
         }
@@ -353,8 +356,8 @@ async fn insert_installments(
         .map(|installment| installment.settled())
         .collect();
     sqlx::query(
-        "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
-         SELECT $1, number, due_on, amount, settled
+        "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+         SELECT $1, $6, number, due_on, amount, settled
          FROM unnest($2::smallint[], $3::date[], $4::bigint[], $5::bigint[])
            AS installment (number, due_on, amount, settled)",
     )
@@ -363,12 +366,13 @@ async fn insert_installments(
     .bind(&due)
     .bind(&amounts)
     .bind(&settled)
+    .bind(title.company_id())
     .execute(&mut *conn)
     .await?;
     Ok(())
 }
 
-async fn write_title(
+pub(super) async fn write_title(
     conn: &mut PgConnection,
     change: &Stored<Title>,
 ) -> Result<(), RepositoryError> {
@@ -378,8 +382,8 @@ async fn write_title(
             sqlx::query(
                 "INSERT INTO finance.titles
                    (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
-                    version, created_at, deleted_at, planting_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                    version, created_at, deleted_at, planting_id, fiscal_invoice_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
             )
             .bind(title.id())
             .bind(title.company_id())
@@ -393,6 +397,7 @@ async fn write_title(
             .bind(title.created_at())
             .bind(title.deleted_at())
             .bind(title.planting_id())
+            .bind(title.fiscal_invoice_id())
             .execute(&mut *conn)
             .await?;
             insert_installments(conn, title).await
@@ -437,7 +442,18 @@ async fn write_title(
     }
 }
 
-async fn purge_title(conn: &mut PgConnection, title: &Title) -> Result<(), RepositoryError> {
+async fn purge_title(
+    conn: &mut PgConnection,
+    title: &Title,
+    audited_links: &[Uuid],
+) -> Result<(), RepositoryError> {
+    super::document_repository::delete_title_links(
+        conn,
+        title.company_id(),
+        title.id(),
+        audited_links,
+    )
+    .await?;
     let deleted = sqlx::query(
         "DELETE FROM finance.titles t
          WHERE t.id = $1 AND t.company_id = $2
@@ -1136,7 +1152,8 @@ async fn apply_months(
         let delta: i64 = of_month.iter().map(|change| change.delta).sum();
         let rows = sqlx::query_as::<_, TitleRow>(
             "SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
-                    t.origin, t.origin_id, t.planting_id, t.version, t.created_at, t.deleted_at
+                    t.origin, t.origin_id, t.planting_id, t.fiscal_invoice_id, t.version, t.created_at,
+                    t.deleted_at
              FROM finance.titles t
              WHERE t.company_id = $1 AND t.origin = 'monthly_withholding' AND t.origin_id = $2
                AND t.deleted_at IS NULL
@@ -1163,7 +1180,7 @@ async fn apply_months(
                     Title::new(TitleDraft {
                         company_id,
                         kind: TitleKind::Payable,
-                        partner_id: month.payee_id(),
+                        partner_id: Some(month.payee_id()),
                         description: &payable.description,
                         category_id: payable.category_id,
                         origin: TitleOrigin::MonthlyWithholding(month.id()),
@@ -1397,8 +1414,8 @@ async fn write_employee_payment(
             sqlx::query(
                 "INSERT INTO finance.employee_payments
                    (id, company_id, employee_id, kind, reference_month, amount, half_days, due_on,
-                    category_id, notes, status, version, created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                    category_id, notes, status, version, created_at, origin, origin_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
             )
             .bind(payment.id())
             .bind(payment.company_id())
@@ -1413,6 +1430,8 @@ async fn write_employee_payment(
             .bind(payment.status().as_str())
             .bind(payment.version())
             .bind(payment.created_at())
+            .bind(payment.origin().kind().as_str())
+            .bind(payment.origin().id())
             .execute(&mut *conn)
             .await?;
         }
@@ -1838,7 +1857,7 @@ impl UnitOfWork for PgUnitOfWork {
         }
         apply_months(&mut tx, &changes.monthly_withholdings).await?;
         for title in &changes.purged_titles {
-            purge_title(&mut tx, title).await?;
+            purge_title(&mut tx, title, &changes.purged_title_links).await?;
         }
         for change in &changes.offsets {
             write_offset(&mut tx, change).await?;
@@ -1886,7 +1905,7 @@ mod tests {
         let title = Title::new(TitleDraft {
             company_id,
             kind: TitleKind::Payable,
-            partner_id: Uuid::now_v7(),
+            partner_id: Some(Uuid::now_v7()),
             description: "Energia",
             category_id: category.id(),
             origin: TitleOrigin::Manual,

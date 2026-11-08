@@ -14,6 +14,7 @@ pub struct ListEmployeePaymentsRequest {
     pub status: Option<String>,
     pub from_month: Option<String>,
     pub to_month: Option<String>,
+    pub origin: Option<String>,
 }
 
 pub struct ListEmployeePaymentsResponse {
@@ -51,6 +52,7 @@ impl ListEmployeePaymentsUseCase {
             status: parse(request.status.as_deref())?,
             from_month,
             to_month,
+            origin: parse(request.origin.as_deref())?,
         };
 
         let payments = self
@@ -95,6 +97,7 @@ mod tests {
             status: None,
             from_month: None,
             to_month: None,
+            origin: None,
         }
     }
 

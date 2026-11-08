@@ -34,6 +34,7 @@ use crate::application::usecases::company_link::register::RegisterCompanyLinkUse
 use crate::application::usecases::company_link::remove::RemoveCompanyLinkUseCase;
 use crate::application::usecases::member::get::GetMemberUseCase;
 use crate::application::usecases::member::list::ListMembersUseCase;
+use crate::application::usecases::member::list_names::ListMemberNamesUseCase;
 use crate::application::usecases::member::purge::PurgeMemberUseCase;
 use crate::application::usecases::member::register::RegisterMemberUseCase;
 use crate::application::usecases::member::remove::RemoveMemberUseCase;
@@ -83,6 +84,7 @@ struct UseCases {
     remove_company_link: RemoveCompanyLinkUseCase,
     register_member: RegisterMemberUseCase,
     list_members: ListMembersUseCase,
+    list_member_names: ListMemberNamesUseCase,
     get_member: GetMemberUseCase,
     update_member: UpdateMemberUseCase,
     remove_member: RemoveMemberUseCase,
@@ -142,6 +144,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
             permission_catalog.clone(),
         ),
         list_members: ListMembersUseCase::new(members.clone()),
+        list_member_names: ListMemberNamesUseCase::new(members.clone()),
         get_member: GetMemberUseCase::new(members),
         update_member: UpdateMemberUseCase::new(companies.clone(), permission_catalog),
         remove_member: RemoveMemberUseCase::new(companies.clone()),
@@ -212,6 +215,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
                 .delete(member::remove),
         )
         .route("/members/{id}/purge", post(member::purge))
+        .route("/member-names", get(member::list_names))
         .route("/partners", post(partner::register).get(partner::list))
         .route(
             "/partners/{id}",
@@ -257,6 +261,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         company_link::remove,
         member::register,
         member::list,
+        member::list_names,
         member::get,
         member::update,
         member::remove,
@@ -311,6 +316,8 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         member::MemberDetailsData,
         member::MemberDetailsBody,
         member::MemberListBody,
+        member::MemberNameData,
+        member::MemberNameListBody,
         partner::PartnerAddressInput,
         partner::PartnerPhoneInput,
         partner::RegisterPartnerBody,
@@ -342,13 +349,14 @@ pub struct ApiDoc;
 
 const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
 
-const COMPANY_PATHS: [&str; 14] = [
+const COMPANY_PATHS: [&str; 15] = [
     "/company",
     "/company-links",
     "/company-links/{id}",
     "/company/assistant",
     "/company/purge",
     "/company/purge/cancel",
+    "/member-names",
     "/members",
     "/members/{id}",
     "/members/{id}/purge",
@@ -794,6 +802,176 @@ mod tests {
         assert_eq!(list["data"][0]["name"], "Ana");
         assert_eq!(list["data"][0]["email"], "ana@example.com");
         assert_eq!(list["data"][0]["phone"], "+5514999999999");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn member_names_shows_only_user_id_and_name_to_any_member_and_refuses_a_key(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        let outsider = jose();
+        PgUserRepository::new(pool.clone())
+            .register(
+                &outsider,
+                &ActionPerformed::new(&anonymous(), "test", "user", outsider.id()),
+                &[],
+            )
+            .await
+            .unwrap();
+        let elsewhere = Company::new(
+            "Outra",
+            shared_kernel::value_objects::Document::new("11444777000161").unwrap(),
+            company.kind(),
+            outsider.id(),
+        )
+        .unwrap();
+        PgCompanyRepository::new(pool.clone())
+            .register(
+                &elsewhere,
+                &ActionPerformed::new(&anonymous(), "test", "company", elsewhere.id()),
+            )
+            .await
+            .unwrap();
+        let (added, _) = send(
+            &pool,
+            As::Owner(owner.id(), company.id()),
+            Method::POST,
+            "/members",
+            Some(json!({ "contact": "(14) 99999-9999", "role": "restricted" })),
+        )
+        .await;
+        let ana_reads = || As::Member(ana.id(), company.id(), &[]);
+
+        let (status, all) = send(&pool, ana_reads(), Method::GET, "/member-names", None).await;
+        let (_, found) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?search=%20BRUN%C3%93%20",
+            None,
+        )
+        .await;
+        let (_, blank) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?search=...",
+            None,
+        )
+        .await;
+        let (_, paged) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?page=2&per_page=1",
+            None,
+        )
+        .await;
+        let (key, _) = send(
+            &pool,
+            As::Key(Uuid::now_v7(), company.id(), &["member:read"]),
+            Method::GET,
+            "/member-names",
+            None,
+        )
+        .await;
+
+        assert_eq!(added, StatusCode::CREATED);
+        assert_eq!(status, StatusCode::OK, "{all}");
+        assert_eq!(
+            all["data"],
+            json!([
+                { "user_id": ana.id(), "name": "Ana" },
+                { "user_id": owner.id(), "name": "Bruno" }
+            ])
+        );
+        assert_eq!(all["meta"]["total"], 2);
+        assert_eq!(
+            found["data"],
+            json!([{ "user_id": owner.id(), "name": "Bruno" }])
+        );
+        assert_eq!(blank["data"], all["data"]);
+        assert_eq!(
+            paged["data"],
+            json!([{ "user_id": owner.id(), "name": "Bruno" }])
+        );
+        assert_eq!(paged["meta"]["total"], 2);
+        assert_eq!(key, StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn qa_member_names_search_is_accent_and_case_blind_literal_and_validated(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        let ana_reads = || As::Member(ana.id(), company.id(), &[]);
+        let (_, all) = send(&pool, ana_reads(), Method::GET, "/member-names", None).await;
+        let (_, upper_plain) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?search=BRUNO",
+            None,
+        )
+        .await;
+        let (_, wildcard) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?search=%25",
+            None,
+        )
+        .await;
+        let (_, underscore) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?search=_",
+            None,
+        )
+        .await;
+        let (zero, _) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?per_page=0",
+            None,
+        )
+        .await;
+        let (huge, _) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?per_page=100000",
+            None,
+        )
+        .await;
+        let (_, nobody) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?search=zzzz",
+            None,
+        )
+        .await;
+
+        assert_eq!(
+            upper_plain["data"],
+            json!([{ "user_id": owner.id(), "name": "Bruno" }])
+        );
+        // Punctuation normalizes away (blank search lists everyone) or matches nothing; never an error.
+        assert!(
+            wildcard["data"] == all["data"] || wildcard["data"] == json!([]),
+            "{wildcard} vs {all}"
+        );
+        assert!(
+            underscore["data"] == all["data"] || underscore["data"] == json!([]),
+            "{underscore} vs {all}"
+        );
+        assert!(zero.is_client_error(), "{zero}");
+        assert!(huge.is_client_error() || huge == StatusCode::OK, "{huge}");
+        assert_eq!(nobody["data"], json!([]));
+        assert_eq!(nobody["meta"]["total"], 0);
     }
 
     #[sqlx::test(migrations = false)]
@@ -2471,7 +2649,7 @@ mod tests {
     async fn every_documented_operation_is_routed() {
         let operations = documented_operations();
 
-        assert_eq!(operations.len(), 36);
+        assert_eq!(operations.len(), 37);
         for (method, path) in operations {
             let status = status_without_credentials(&method, &path).await;
             assert!(
@@ -4700,3 +4878,6 @@ mod tests {
         assert_eq!(body["error"]["code"], "bad_request");
     }
 }
+
+#[cfg(test)]
+mod qa_phone;

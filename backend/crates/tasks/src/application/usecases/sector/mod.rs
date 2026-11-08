@@ -18,7 +18,11 @@ fn sector_state(sector: &Sector) -> Value {
     json!({
         "area_id": sector.area_id(),
         "name": sector.name(),
-        "caretaker_ids": sector.caretaker_ids(),
+        "caretakers": sector
+            .caretakers()
+            .iter()
+            .map(|person| json!({"kind": person.kind(), "id": person.id()}))
+            .collect::<Vec<_>>(),
         "what_to_look_at": sector.what_to_look_at(),
         "frequency_days": sector.frequency_days(),
         "deleted_at": sector.deleted_at(),

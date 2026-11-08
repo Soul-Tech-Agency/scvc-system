@@ -23,6 +23,8 @@ test("a partner registered, then another: the second form starts empty", async (
 
   await page.getByRole("textbox", { name: "Nome" }).fill("Maria Souza");
   await page.getByRole("textbox", { name: "CPF ou CNPJ" }).fill("11144477735");
+  // AC-48 (contract-and-partner-improvements.md): a new partner starts with no phone row.
+  await page.getByRole("button", { name: "Adicionar telefone" }).click();
   await page.getByRole("textbox", { name: "Telefone" }).fill("14988887777");
   await page.getByRole("checkbox", { name: "Cliente" }).click();
   await page.getByRole("button", { name: "Cadastrar parceiro" }).click();
@@ -34,7 +36,8 @@ test("a partner registered, then another: the second form starts empty", async (
   await expect(page).toHaveURL(/\/parceiros\/novo$/);
   await expect(page.getByRole("textbox", { name: "Nome" })).toHaveValue("");
   await expect(page.getByRole("textbox", { name: "CPF ou CNPJ" })).toHaveValue("");
-  await expect(page.getByRole("textbox", { name: "Telefone" })).toHaveValue("");
+  await expect(page.getByText("Nenhum telefone cadastrado.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Telefone" })).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: "Cliente" })).not.toBeChecked();
 });
 
@@ -92,6 +95,17 @@ test("a task registered in steps, then another: the second starts empty at the f
     }),
     "GET /tasks": () => ({ status: 200, body: pageOf([created], 20) }),
     "POST /tasks": () => ({ status: 201, body: { data: created } }),
+    "GET /tasks/people": () => ({
+      status: 200,
+      body: {
+        data: [
+          { kind: "member", id: ANA.user_id, name: "Ana Souza", access: true },
+          { kind: "member", id: JOAO.user_id, name: "João Silva", access: true },
+          { kind: "employee", id: "01960000-0000-7000-8000-0000000000f1", name: "Luiz Rocha", access: false },
+          { kind: "member", id: PEDRO.user_id, name: "Pedro Lima", access: true },
+        ],
+      },
+    }),
     "GET /tasks/*": () => ({ status: 200, body: { data: created } }),
   });
   await page.goto("/tarefas/nova");

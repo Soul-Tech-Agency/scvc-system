@@ -18,10 +18,11 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 import { useAreas, useSectors, type Area, type Sector } from "../api/areas";
-import { NEW_SECTOR_PATH, OBSERVATIONS_PATH, auditHref, frequencyText, personName, sectorHref } from "../lib/labels";
+import { NEW_SECTOR_PATH, OBSERVATIONS_PATH, auditHref, frequencyText, sectorHref } from "../lib/labels";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { AreaDialog, RemoveAreaDialog, RemoveSectorDialog } from "./area-dialog";
 import { AreaFirstUse } from "./area-first-use";
+import { ResponsibleNames } from "./responsible-names";
 import { TextLink } from "@/components/shared/text-link";
 
 export const AREAS_DESCRIPTION =
@@ -45,8 +46,7 @@ function newSectorHref(areaId?: string): string {
 }
 
 function Caretakers({ sector }: { sector: Sector }) {
-  if (sector.caretakers.length === 0) return <span className="text-muted-foreground">{NO_CARETAKER}</span>;
-  return <>{sector.caretakers.map(personName).join(", ")}</>;
+  return <ResponsibleNames people={sector.caretakers} empty={NO_CARETAKER} />;
 }
 
 function useSectorEntries() {
