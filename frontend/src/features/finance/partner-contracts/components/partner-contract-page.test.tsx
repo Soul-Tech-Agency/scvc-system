@@ -124,6 +124,33 @@ describe("PartnerContractPage", () => {
     expect(screen.getByText(/Nota removida por Ana em 13\/11\/2026/)).toBeInTheDocument();
   });
 
+  it("opens a photo note in the viewer instead of a new tab", async () => {
+    const user = userEvent.setup();
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    servePartnerContract(
+      aPartnerContract({
+        attachments: [anAttachment({ kind: "photo", content_type: "image/jpeg", file_name: "nota-1.jpg" })],
+      }),
+    );
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Abrir nota-1.jpg" }));
+    expect(await screen.findByRole("dialog")).toBeVisible();
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
+
+  it("shows the removal date of a note in Brasília time (not the UTC day)", async () => {
+    servePartnerContract(
+      aPartnerContract({
+        attachments: [
+          anAttachment({ id: "a3", file_name: "late.pdf", removed_at: "2026-11-14T01:30:00Z", removed_by: { id: "u", name: "Ana" } }),
+        ],
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText(/Nota removida por Ana em 13\/11\/2026/)).toBeInTheDocument();
+  });
+
   it("changes the load of a note with PATCH", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];

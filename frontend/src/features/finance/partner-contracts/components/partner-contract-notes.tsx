@@ -8,6 +8,7 @@ import { useRef, useState, type RefObject } from "react";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FileInput } from "@/components/shared/file-input";
+import { MediaViewer, type MediaViewerItem } from "@/components/shared/media-viewer";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatFileSize, saveBlob } from "@/lib/files";
-import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
+import { formatCalendarDate, formatDate, formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 
@@ -346,7 +347,23 @@ export function PartnerContractNotes({
   const full = active.length >= PARTNER_NOTES_LIMIT;
   const seller = contract.seller_name ?? "o sócio";
 
-  const open = async (attachment: PartnerContractAttachment) => {
+  const photos = active.filter((each) => each.kind === "photo");
+  const [viewing, setViewing] = useState<number | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const viewerItems: MediaViewerItem[] = photos.map((photo, position) => ({
+    id: photo.id,
+    alt: `Nota ${position + 1} do contrato ${contract.number}`,
+    caption: `${photo.file_name} · enviado em ${formatDateTime(photo.uploaded_at)}`,
+    load: async (signal) => (await fetchPartnerAttachmentFile(contract.id, photo.id, { signal })).blob,
+    loadPreview: async (signal) => (await fetchPartnerAttachmentFile(contract.id, photo.id, { preview: true, signal })).blob,
+  }));
+
+  const open = async (attachment: PartnerContractAttachment, trigger: HTMLElement | null) => {
+    if (attachment.kind === "photo") {
+      opener.current = trigger;
+      setViewing(photos.findIndex((each) => each.id === attachment.id));
+      return;
+    }
     try {
       const { blob } = await fetchPartnerAttachmentFile(contract.id, attachment.id);
       const url = URL.createObjectURL(blob);
@@ -422,7 +439,7 @@ export function PartnerContractNotes({
               return (
                 <li key={attachment.id} className="flex items-center gap-2 px-4 py-3 text-sm text-muted-foreground">
                   <FileX2 aria-hidden="true" className="size-4 shrink-0" />
-                  {`Nota removida por ${personName(attachment.removed_by)} em ${formatCalendarDate(attachment.removed_at.slice(0, 10))}.`}
+                  {`Nota removida por ${personName(attachment.removed_by)} em ${formatDate(attachment.removed_at)}.`}
                 </li>
               );
             }
@@ -453,7 +470,7 @@ export function PartnerContractNotes({
                     variant="outline"
                     size="sm"
                     aria-label={`Abrir ${attachment.file_name}`}
-                    onClick={() => void open(attachment)}
+                    onClick={(event) => void open(attachment, event.currentTarget)}
                     className="max-md:h-11"
                   >
                     <ExternalLink aria-hidden="true" />
@@ -518,6 +535,18 @@ export function PartnerContractNotes({
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           headingRef.current?.focus();
+        }}
+      />
+      <MediaViewer
+        items={viewerItems}
+        index={viewing}
+        onIndexChange={setViewing}
+        onClose={() => setViewing(null)}
+        onCloseAutoFocus={(event) => {
+          const target = opener.current;
+          if (!target) return;
+          event.preventDefault();
+          target.focus();
         }}
       />
     </section>
