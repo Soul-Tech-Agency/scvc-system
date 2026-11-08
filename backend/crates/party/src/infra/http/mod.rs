@@ -887,9 +887,15 @@ mod tests {
             ])
         );
         assert_eq!(all["meta"]["total"], 2);
-        assert_eq!(found["data"], json!([{ "user_id": owner.id(), "name": "Bruno" }]));
+        assert_eq!(
+            found["data"],
+            json!([{ "user_id": owner.id(), "name": "Bruno" }])
+        );
         assert_eq!(blank["data"], all["data"]);
-        assert_eq!(paged["data"], json!([{ "user_id": owner.id(), "name": "Bruno" }]));
+        assert_eq!(
+            paged["data"],
+            json!([{ "user_id": owner.id(), "name": "Bruno" }])
+        );
         assert_eq!(paged["meta"]["total"], 2);
         assert_eq!(key, StatusCode::FORBIDDEN);
     }

@@ -97,7 +97,7 @@ mod tests {
     fn world() -> World {
         let owner = Uuid::now_v7();
         let mut company = company_owned_by(owner);
-        let mut add = |company: &mut Company| {
+        let add = |company: &mut Company| {
             company
                 .add_member(Uuid::now_v7(), Role::Restricted, BTreeSet::new())
                 .unwrap()
@@ -150,7 +150,10 @@ mod tests {
         let world = world();
 
         let response = ListMemberNamesUseCase::new(world.repository.clone())
-            .handle(&restricted_in(&world.company, world.reader, &[]), request(None))
+            .handle(
+                &restricted_in(&world.company, world.reader, &[]),
+                request(None),
+            )
             .await
             .unwrap();
 
@@ -165,9 +168,15 @@ mod tests {
         let world = world();
 
         assert_eq!(names(&world, Some("joao")).await, ["João da Silva"]);
-        assert_eq!(names(&world, Some("  CONCEIÇÃO ")).await, ["Maria Conceição"]);
+        assert_eq!(
+            names(&world, Some("  CONCEIÇÃO ")).await,
+            ["Maria Conceição"]
+        );
         assert_eq!(names(&world, Some("da-silva")).await, Vec::<String>::new());
-        assert_eq!(names(&world, Some("ão")).await, names(&world, Some("ao")).await);
+        assert_eq!(
+            names(&world, Some("ão")).await,
+            names(&world, Some("ao")).await
+        );
         assert_eq!(names(&world, Some("xyz")).await, Vec::<String>::new());
     }
 
