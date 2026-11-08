@@ -64,6 +64,7 @@ describe("PartnerContractsPage", () => {
     expect(query?.get("seller_id")).toBe("abc");
     expect(query?.get("buyer_id")).toBe("def");
     expect(query?.get("number")).toBe("004/2026");
+    expect((await screen.findAllByText(/Parceiro não encontrado/)).length).toBeGreaterThan(0);
   });
 
   it("explains that no sócio is set when the company has no contracts", async () => {

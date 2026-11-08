@@ -251,17 +251,19 @@ type Dialog =
   | { kind: "reopen"; contract: PartnerContractListItem }
   | { kind: "remove"; contract: PartnerContractListItem };
 
-function useSellerOptions() {
+function useSellerOptions(selected: string | null = null) {
   // Names and "former" come from /sellers alone (is_shareholder); settings only tells whether any sócio is set.
   const settings = useFinanceSettings();
   const sellers = useContractSellers();
   const rows = sellers.data ?? [];
-  const options = rows.map((seller) => ({
+  const listed = rows.map((seller) => ({
     value: seller.partner_id,
     label: seller.is_shareholder
       ? (seller.name ?? "Sócio sem nome visível")
       : `${seller.name ?? "Sócio removido"} (${PARTNER_CONTRACTS_TEXTS.formerShareholder})`,
   }));
+  const unknown = selected !== null && sellers.data !== undefined && !listed.some((option) => option.value === selected);
+  const options = unknown ? [{ value: selected, label: "Parceiro não encontrado" }, ...listed] : listed;
   return {
     options,
     shareholderCount: settings.data ? settings.data.shareholders.length : rows.filter((seller) => seller.is_shareholder).length,
@@ -288,7 +290,7 @@ function PartnerContractsList() {
     ...(filters.produto ? { product_id: filters.produto } : {}),
   };
   const contracts = usePartnerContracts(params);
-  const sellers = useSellerOptions();
+  const sellers = useSellerOptions(filters.socio);
   const buyerChipName = usePartnerChipName(filters.comprador);
   const productChipName = useProductChipName(filters.produto);
   const harvestChipName = useHarvestChipName(harvestId);
