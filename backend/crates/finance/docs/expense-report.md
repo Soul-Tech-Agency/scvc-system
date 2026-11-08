@@ -43,4 +43,4 @@ The release is decoupled (ADR 0020 Delta 5): R1 ships the expand step, the write
 
 | Table | Description |
 |---|---|
-| `finance.installments.company_id` | the title's company, nullable until the contract step; foreign key `installments_title_company_fkey (title_id, company_id)` → `finance.titles (id, company_id)` `ON DELETE NO ACTION NOT VALID`; `finance.titles` gains `UNIQUE (id, company_id)` (`titles_id_company_key`). Migrations `20261107130000` to `20261107130300` |
+| `finance.installments.company_id` | the title's company, nullable until the contract step; foreign key `installments_title_company_fkey (title_id, company_id)` → `finance.titles (id, company_id)` `ON DELETE NO ACTION NOT VALID`; `finance.titles` already has `UNIQUE (id, company_id)` (`titles_id_company_key`, from ADR 0016 `20261105130000`). Migrations `20261107130000` and `20261107130300` |
