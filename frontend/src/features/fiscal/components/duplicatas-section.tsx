@@ -12,6 +12,8 @@ import { noteImportFields, type NoteDuplicatas } from "../lib/note-import-fields
 import { DuplicatasDialog, createLabel, titleHref, type CategoryPickerProps } from "./duplicatas-dialog";
 import { SectionHeading } from "./page-parts";
 
+export const TITLE_LINK_ID = "duplicatas-title-link";
+
 export function useCanCreateTitle(): boolean {
   const isOwner = useIsOwner();
   const canTitle = useCan("title:create");
@@ -34,12 +36,14 @@ export function DuplicatasSection({
   onOpenChange,
   renderCategory,
   onChanged,
+  onCreated,
 }: {
   invoice: Invoice;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   renderCategory: (props: CategoryPickerProps) => ReactNode;
   onChanged: () => void;
+  onCreated: () => void;
 }) {
   const duplicatas = duplicatasOf(invoice);
   const generated = noteImportFields(invoice).title;
@@ -54,11 +58,13 @@ export function DuplicatasSection({
     const title = generated;
     content =
       title.hidden || !title.id ? (
-        <p>Esta nota gerou uma conta.</p>
+        <p id={TITLE_LINK_ID} tabIndex={-1} className="outline-none">
+          Esta nota gerou uma conta.
+        </p>
       ) : (
         <p>
           {"Esta nota gerou a conta "}
-          <Link href={titleHref(title.kind, title.id)} className="underline">
+          <Link id={TITLE_LINK_ID} href={titleHref(title.kind, title.id)} className="underline">
             {title.description ?? "ver a conta"}
           </Link>
         </p>
@@ -91,6 +97,7 @@ export function DuplicatasSection({
           onOpenChange={onOpenChange}
           renderCategory={renderCategory}
           onChanged={onChanged}
+          onCreated={onCreated}
         />
       ) : null}
     </section>

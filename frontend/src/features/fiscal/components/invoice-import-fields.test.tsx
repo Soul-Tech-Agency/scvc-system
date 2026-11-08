@@ -182,6 +182,9 @@ describe("InvoicePage: link suggestion (11.2)", () => {
     await waitFor(() => expect(bodies).toEqual([{ operation: "purchase", operation_id: suggestion.id }]));
     expect(success).toHaveBeenCalledWith("Nota vinculada.");
     await waitFor(() => expect(screen.queryByText("Sugestão de vínculo")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(document.getElementById("invoice-link-value")?.contains(document.activeElement)).toBe(true),
+    );
   });
 
   it("explains invoice_has_title and keeps the alert", async () => {
@@ -276,6 +279,18 @@ describe("InvoicePage: duplicatas (11.3)", () => {
       ),
       rawHttp.post("*/titles/from-fiscal-note", async ({ request }) => {
         bodies.push(await request.json());
+        server.use(
+          http.get("/invoices/{id}", ({ response }) =>
+            response(200).json({
+              data: received({
+                source: "xml",
+                signature: "valid",
+                duplicatas: { state: "read", count: 2, total: 2100000 },
+                title: { id: "t9", kind: "payable", description: "NF-e 4821" },
+              }),
+            }),
+          ),
+        );
         return HttpResponse.json({ created: true, data: { id: "t9" } }, { status: 201 });
       }),
     );
@@ -302,5 +317,6 @@ describe("InvoicePage: duplicatas (11.3)", () => {
     await waitFor(() =>
       expect(bodies).toEqual([{ invoice_id: ID, category_id: "cat-1", draft_sha256: "abc" }]),
     );
+    expect(await screen.findByRole("link", { name: "NF-e 4821" })).toHaveFocus();
   });
 });

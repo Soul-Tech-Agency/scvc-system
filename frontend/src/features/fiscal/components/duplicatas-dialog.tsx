@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 
 import { Form } from "@/components/shared/form";
@@ -145,17 +145,25 @@ export function DuplicatasDialog({
   onOpenChange,
   renderCategory,
   onChanged,
+  onCreated,
 }: {
   invoice: Invoice;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   renderCategory: (props: CategoryPickerProps) => ReactNode;
   onChanged: () => void;
+  /** Called after a 201 or a 200 `created: false`; the page moves the focus to the conta's link (design import.md 11.4). */
+  onCreated: () => void;
 }) {
   const isOwner = useIsOwner();
   const canCreatePartner = useCan("partner:create");
   const queryClient = useQueryClient();
-  const returnFocus = useReturnFocus();
+  const created = useRef(false);
+  const returnFocus = useReturnFocus((event) => {
+    if (!created.current) return;
+    created.current = false;
+    event.preventDefault();
+  });
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
   const draftKey = ["fiscal-note-title-draft", invoice.id] as const;
@@ -200,6 +208,8 @@ export function DuplicatasDialog({
       });
       void queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(invoice.id) });
       notify.success(result.created ? DUPLICATAS_TEXTS.created : DUPLICATAS_TEXTS.alreadyHad);
+      created.current = true;
+      onCreated();
       onChanged();
       onOpenChange(false);
     } catch (error) {

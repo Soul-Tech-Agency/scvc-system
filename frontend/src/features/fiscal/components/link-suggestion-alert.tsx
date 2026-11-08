@@ -42,10 +42,12 @@ function failureOf(error: unknown): Failure {
 export function LinkSuggestionAlert({
   invoice,
   suggestion,
+  onLinked,
   onRefresh,
 }: {
   invoice: Invoice;
   suggestion: ImportLinkSuggestion;
+  onLinked: () => void;
   onRefresh: () => void;
 }) {
   const update = useUpdateInvoice(invoice.id);
@@ -58,6 +60,7 @@ export function LinkSuggestionAlert({
       {
         onSuccess: () => {
           notify.success(LINK_SUGGESTION_TEXTS.done);
+          onLinked();
         },
         onError: (error) => {
           const next = failureOf(error);

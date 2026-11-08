@@ -43,6 +43,8 @@ import { OperationText, useOperationTarget } from "./operation-link";
 import { SectionHeading } from "./page-parts";
 import { TextLink } from "@/components/shared/text-link";
 
+export const LINK_VALUE_ID = "invoice-link-value";
+
 export const DETAIL_TEXTS = {
   note: "A nota",
   answers: "Respostas da SEFAZ",
@@ -196,11 +198,13 @@ export function InvoiceFacts({ invoice }: { invoice: Invoice }) {
         </>
       ) : null}
       <LabeledValue label={DETAIL_TEXTS.operation} value={
-          operationTarget(invoice) || invoice.direction !== "received" ? (
+          <span id={LINK_VALUE_ID} tabIndex={-1} className="outline-none">
+            {operationTarget(invoice) || invoice.direction !== "received" ? (
             <OperationText target={operationTarget(invoice)} />
-          ) : (
-            <NoOperationBadge />
-          )
+            ) : (
+              <NoOperationBadge />
+            )}
+          </span>
         }
       />
     </LabeledValueList>

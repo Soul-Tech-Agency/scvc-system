@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { DownloadButton } from "@/components/shared/download-button";
@@ -71,12 +71,13 @@ import { InvoiceDirectionBadge, InvoiceSituation, NoteMarkBadges } from "./fisca
 import { createLabel, type CategoryPickerProps } from "./duplicatas-dialog";
 import {
   DuplicatasSection,
+  TITLE_LINK_ID,
   canCreateFromDuplicatas,
   useCanCreateTitle,
 } from "./duplicatas-section";
 import { LinkSuggestionAlert } from "./link-suggestion-alert";
 import { useInvoiceDownloads } from "./invoice-actions";
-import { InvoiceFacts, InvoiceFiles, SefazAnswers } from "./invoice-details";
+import { InvoiceFacts, InvoiceFiles, LINK_VALUE_ID, SefazAnswers } from "./invoice-details";
 import { useOperationTarget } from "./operation-link";
 import { AlertButton, ErrorNotice, REFRESH_LABEL, SectionHeading } from "./page-parts";
 import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
@@ -186,7 +187,20 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const menuOpensDialog = useRef(false);
   const [removing, setRemoving] = useState(false);
   const [duplicatasOpen, setDuplicatasOpen] = useState(false);
+  const pendingFocus = useRef<string | null>(null);
   const mayCreateTitle = useCanCreateTitle();
+  const linked = Boolean(invoice?.operation_id);
+  const generatedTitle = invoice ? noteImportFields(invoice).title !== null : false;
+  useEffect(() => {
+    const wanted = pendingFocus.current;
+    if (!wanted) return;
+    if (wanted === LINK_VALUE_ID && !linked) return;
+    if (wanted === TITLE_LINK_ID && !generatedTitle) return;
+    const target = document.getElementById(wanted);
+    if (!target) return;
+    (target.querySelector<HTMLElement>("a") ?? target).focus();
+    pendingFocus.current = null;
+  }, [linked, generatedTitle]);
   const isOwner = useIsOwner();
   const [watched, setWatched] = useState<InvoiceIssueStatus | null>(null);
   const status = invoice ? issueStatusOf(invoice) : null;
@@ -593,7 +607,12 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
         <div className="flex flex-col gap-3">
           <p className="text-muted-foreground">{INVOICE_TEXTS.received}</p>
           {suggestion && !invoice.operation_id ? (
-            <LinkSuggestionAlert invoice={invoice} suggestion={suggestion} onRefresh={refresh} />
+            <LinkSuggestionAlert
+              invoice={invoice}
+              suggestion={suggestion}
+              onLinked={() => pendingFocus.current = LINK_VALUE_ID}
+              onRefresh={refresh}
+            />
           ) : null}
         </div>
       )}
@@ -607,6 +626,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
         onOpenChange={setDuplicatasOpen}
         renderCategory={renderCategory}
         onChanged={refresh}
+        onCreated={() => pendingFocus.current = TITLE_LINK_ID}
       />
       {issued ? <SefazAnswers invoice={invoice} /> : null}
       <InvoiceFiles invoice={invoice} />
