@@ -261,6 +261,7 @@ party_company_update                       write_s    -        Atualizar empresa
 party_company_update_assistant             write_s    -        Ligar ou desligar o assistente da empresa
 party_member_get                           full_read  -        Consultar membro
 party_member_list                          full_read  -        Listar membros
+party_member_list_names                    full_read  -        Listar nomes de membros
 party_member_purge                         purge      physical Excluir membro de vez
 party_member_register                      closed     -        Cadastrar membro
 party_member_remove                        closed     soft     Remover membro
@@ -342,6 +343,7 @@ tasks_task_change_status                   write      -        Mudar situação 
 tasks_task_get                             read       -        Consultar tarefa
 tasks_task_list                            read       -        Listar tarefas
 tasks_task_list_mine                       read       -        Listar minhas tarefas
+tasks_task_people                          read       -        Listar pessoas para tarefas
 tasks_task_register                        write      -        Cadastrar tarefa
 tasks_task_summary                         read       -        Resumo das tarefas
 tasks_task_update                          write      -        Atualizar tarefa
