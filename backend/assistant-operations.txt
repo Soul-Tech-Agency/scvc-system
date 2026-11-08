@@ -197,7 +197,7 @@ fiscal_invoice_cancel                      closed     soft     Cancelar nota fis
 fiscal_invoice_download                    closed     -        -
 fiscal_invoice_download_pdf                closed     -        -
 fiscal_invoice_get                         read       -        Consultar nota fiscal
-fiscal_invoice_import_confirm              closed     -        Importar notas do lote
+fiscal_invoice_import_confirm              write_s    -        Importar notas do lote
 fiscal_invoice_import_discard              closed     soft     -
 fiscal_invoice_import_file_content         closed     -        -
 fiscal_invoice_import_file_discard         closed     soft     -

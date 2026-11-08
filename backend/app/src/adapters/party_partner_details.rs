@@ -59,7 +59,6 @@ mod tests {
     use fiscal::PartnerDirectory;
 
     use super::*;
-    use crate::adapters::fiscal_pending_ports::refused_by;
     use crate::adapters::testing::{company_of, partner_of, sign_up};
 
     #[sqlx::test]
