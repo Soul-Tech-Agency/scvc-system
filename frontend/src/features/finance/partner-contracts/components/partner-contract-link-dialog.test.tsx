@@ -9,12 +9,14 @@ import { renderInCompany } from "@/test/render";
 
 import { SACK, WITHDRAWAL_ID, aLinkable, aLinkableContract } from "../test/factories";
 import { partnerHttp, serveLinkable } from "../test/serve";
-import { PartnerContractLinkDialog, UnlinkPartnerContractDialog } from "./partner-contract-link-dialog";
+import { type CreatePrefill, PartnerContractLinkDialog, UnlinkPartnerContractDialog } from "./partner-contract-link-dialog";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-function open(onDone = vi.fn()) {
-  renderInCompany(<PartnerContractLinkDialog open onOpenChange={vi.fn()} withdrawalId={WITHDRAWAL_ID} onDone={onDone} />);
+function open(prefill?: CreatePrefill, onDone = vi.fn()) {
+  renderInCompany(
+    <PartnerContractLinkDialog open onOpenChange={vi.fn()} withdrawalId={WITHDRAWAL_ID} onDone={onDone} prefill={prefill} />,
+  );
   return onDone;
 }
 
@@ -116,6 +118,16 @@ describe("PartnerContractLinkDialog", () => {
     expect(await screen.findByText(/não tem contrato de sócio aberto de Soja/)).toBeVisible();
     const link = screen.getByRole("link", { name: "Cadastrar contrato de sócio" });
     expect(link.getAttribute("href")).toContain(`safra=${aLinkable().withdrawal.harvest_id}`);
+  });
+
+  it("carries sócio, product and harvest from the caller to the register link and names the sócio", async () => {
+    serveLinkable(aLinkable({ contracts: [] }));
+    open({ socio: "seller-1", produto: "product-1", sellerName: "Marco" });
+    expect(await screen.findByText(/Marco não tem contrato de sócio aberto de Soja/)).toBeVisible();
+    const href = screen.getByRole("link", { name: "Cadastrar contrato de sócio" }).getAttribute("href") ?? "";
+    expect(href).toContain("socio=seller-1");
+    expect(href).toContain("produto=product-1");
+    expect(href).toContain(`safra=${aLinkable().withdrawal.harvest_id}`);
   });
 });
 

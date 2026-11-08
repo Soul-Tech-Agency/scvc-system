@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
-import { FileUser, Info, TriangleAlert, UserRound } from "lucide-react";
+import { CircleDot, Info, Lock, TriangleAlert, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -381,9 +381,9 @@ function ContractView({ contract }: { contract: PartnerContract }) {
           <>
             <StatusBadge variant="outline" icon={UserRound} label={PARTNER_CONTRACT_LABEL} />
             {open ? (
-              <StatusBadge variant="success" icon={FileUser} label="Aberto" />
+              <StatusBadge variant="success" icon={CircleDot} label="Aberto" />
             ) : (
-              <StatusBadge variant="secondary" icon={FileUser} label="Encerrado" />
+              <StatusBadge variant="secondary" icon={Lock} label="Encerrado" />
             )}
           </>
         }
