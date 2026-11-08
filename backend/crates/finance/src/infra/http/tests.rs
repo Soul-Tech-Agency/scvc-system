@@ -1918,7 +1918,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 112);
+    assert_eq!(total, 113);
 }
 
 impl Api {
@@ -2416,6 +2416,12 @@ fn routes() -> Vec<Route> {
             Some("partner_contract:update"),
         ),
         route(
+            Method::GET,
+            "/partner-contracts/linkable?withdrawal_id={a}",
+            None,
+            Some("partner_contract:update"),
+        ),
+        route(
             Method::PUT,
             "/withdrawals/{a}/partner-contract",
             Some(json!({ "partner_contract_id": "{a}", "current_partner_contract_id": null })),
@@ -2442,7 +2448,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 95);
+    assert_eq!(routes.len(), 96);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);

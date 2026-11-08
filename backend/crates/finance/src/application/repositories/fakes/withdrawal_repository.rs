@@ -70,6 +70,9 @@ impl WithdrawalRepository for FakeFinance {
                     && filter
                         .movement_id
                         .is_none_or(|id| withdrawal.movement_id() == id)
+                    && filter
+                        .partner_contract_id
+                        .is_none_or(|id| withdrawal.partner_contract_id() == Some(id))
             })
             .cloned()
             .collect();

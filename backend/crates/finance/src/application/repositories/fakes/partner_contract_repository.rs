@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
@@ -95,6 +95,38 @@ impl PartnerContractRepository for FakeFinance {
             .collect();
         contracts.sort_by_key(|contract| std::cmp::Reverse((contract.created().at, contract.id())));
         Ok(paginate(contracts, page))
+    }
+
+    async fn find_all(
+        &self,
+        company_id: Uuid,
+        filter: &PartnerContractFilter,
+    ) -> Result<Vec<PartnerContract>, RepositoryError> {
+        Ok(self
+            .state()
+            .partner_contracts
+            .iter()
+            .filter(|contract| contract.company_id() == company_id && !contract.is_removed())
+            .filter(|contract| passes(contract, filter))
+            .cloned()
+            .collect())
+    }
+
+    async fn open_pairs(
+        &self,
+        company_id: Uuid,
+        pairs: &[(Uuid, Uuid)],
+    ) -> Result<HashSet<(Uuid, Uuid)>, RepositoryError> {
+        Ok(self
+            .state()
+            .partner_contracts
+            .iter()
+            .filter(|contract| {
+                contract.company_id() == company_id && !contract.is_removed() && contract.is_open()
+            })
+            .map(|contract| (contract.seller_id(), contract.product_id()))
+            .filter(|pair| pairs.contains(pair))
+            .collect())
     }
 
     async fn delivered(

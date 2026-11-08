@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::application::ports::harvest_catalog::HarvestInfo;
 use crate::application::repositories::traits::contract_repository::ContractFilter;
+use crate::application::repositories::traits::partner_contract_repository::PartnerContractFilter;
 use crate::application::repositories::traits::purchase_repository::PurchaseFilter;
 use crate::application::repositories::traits::sale_repository::SaleFilter;
 use crate::application::usecases::{Ports, Repositories, invalid};
@@ -49,7 +50,36 @@ pub struct ProductPosition {
     pub balances: Option<OwnerBalances>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerContractLine {
+    pub id: Uuid,
+    pub number: String,
+    pub open: bool,
+    pub seller_id: Uuid,
+    pub seller_name: Option<String>,
+    pub buyer_id: Uuid,
+    pub buyer_name: Option<String>,
+    pub quantity: i64,
+    pub delivered: i64,
+    pub to_deliver: i64,
+    pub price_per_sack: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerContractsOfProduct {
+    pub product_id: Uuid,
+    pub product_name: Option<String>,
+    pub contracts: Vec<PartnerContractLine>,
+    pub quantity: i64,
+    pub delivered: i64,
+    /// Sums the open contracts only, as the company's figure does.
+    pub to_deliver: i64,
+}
+
 pub struct HarvestPositionResponse {
+    /// `None` unless the caller is the owner or has `partner_contract:read`, and is no assistant
+    /// connection (ADR 0019, Decision 5 and D2-1).
+    pub partner_contracts: Option<Vec<PartnerContractsOfProduct>>,
     pub harvest_id: Uuid,
     pub harvest_name: String,
     pub closing: Option<HarvestClosing>,
@@ -106,6 +136,11 @@ impl HarvestPositionUseCase {
             actor.has("stock_balance:read"),
         )
         .await?;
+        if sees_partner_contracts(actor) {
+            response.partner_contracts = Some(
+                partner_contracts(&self.repositories, &self.ports, company_id, harvest_id).await?,
+            );
+        }
         response.closing = self
             .repositories
             .harvest_closings
@@ -113,6 +148,106 @@ impl HarvestPositionUseCase {
             .await?;
         Ok(response)
     }
+}
+
+fn sees_partner_contracts(actor: &Actor) -> bool {
+    actor.caller().assistant_connection_id().is_none() && actor.has("partner_contract:read")
+}
+
+/// The harvest's partner contracts, never mixed into the company figures above: they come from
+/// their own table and add to no total of the position.
+async fn partner_contracts(
+    repositories: &Repositories,
+    ports: &Ports,
+    company_id: Uuid,
+    harvest_id: Uuid,
+) -> Result<Vec<PartnerContractsOfProduct>, UseCaseError> {
+    let contracts = repositories
+        .partner_contracts
+        .find_all(
+            company_id,
+            &PartnerContractFilter {
+                harvest_id: Some(harvest_id),
+                ..PartnerContractFilter::default()
+            },
+        )
+        .await?;
+    if contracts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<Uuid> = contracts.iter().map(|contract| contract.id()).collect();
+    let delivered = repositories
+        .partner_contracts
+        .delivered(company_id, &ids)
+        .await?;
+    let mut partner_ids: Vec<Uuid> = contracts
+        .iter()
+        .flat_map(|contract| [contract.seller_id(), contract.buyer_id()])
+        .collect();
+    partner_ids.sort();
+    partner_ids.dedup();
+    let names = ports.partners.names(company_id, &partner_ids).await?;
+    let mut product_ids: Vec<Uuid> = contracts
+        .iter()
+        .map(|contract| contract.product_id())
+        .collect();
+    product_ids.sort();
+    product_ids.dedup();
+    let products = ports.products.find(company_id, &product_ids).await?;
+
+    let mut grouped: BTreeMap<Uuid, Vec<PartnerContractLine>> = BTreeMap::new();
+    for contract in &contracts {
+        let delivered = delivered.get(&contract.id()).copied().unwrap_or(0);
+        grouped
+            .entry(contract.product_id())
+            .or_default()
+            .push(PartnerContractLine {
+                id: contract.id(),
+                number: contract.number().as_str().to_string(),
+                open: contract.is_open(),
+                seller_id: contract.seller_id(),
+                seller_name: names.get(&contract.seller_id()).cloned(),
+                buyer_id: contract.buyer_id(),
+                buyer_name: names.get(&contract.buyer_id()).cloned(),
+                quantity: contract.quantity(),
+                delivered,
+                to_deliver: (contract.quantity() - delivered).max(0),
+                price_per_sack: contract.price_per_sack(),
+            });
+    }
+    let mut lines = Vec::new();
+    for (product_id, mut contracts) in grouped {
+        contracts.sort_by(|a, b| a.number.cmp(&b.number).then(a.id.cmp(&b.id)));
+        lines.push(PartnerContractsOfProduct {
+            product_id,
+            product_name: products
+                .iter()
+                .find(|product| product.id == product_id)
+                .map(|product| product.name.clone()),
+            quantity: checked_sum(contracts.iter().map(|line| line.quantity))?,
+            delivered: checked_sum(contracts.iter().map(|line| line.delivered))?,
+            to_deliver: checked_sum(
+                contracts
+                    .iter()
+                    .filter(|line| line.open)
+                    .map(|line| line.to_deliver),
+            )?,
+            contracts,
+        });
+    }
+    lines.sort_by(|a, b| {
+        (
+            a.product_name.is_none(),
+            a.product_name.as_deref().map(str::to_lowercase),
+            a.product_id,
+        )
+            .cmp(&(
+                b.product_name.is_none(),
+                b.product_name.as_deref().map(str::to_lowercase),
+                b.product_id,
+            ))
+    });
+    Ok(lines)
 }
 
 pub async fn compute(
@@ -287,6 +422,7 @@ pub async fn compute(
     });
 
     Ok(HarvestPositionResponse {
+        partner_contracts: None,
         harvest_id,
         harvest_name: harvest.name,
         closing: None,
@@ -864,6 +1000,68 @@ mod tests {
             )
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_partner_contracts_section_shows_to_the_owner_and_partner_contract_read_only() {
+        use crate::application::usecases::partner_contract::fixtures::{link, ready, registered};
+
+        let kit = ready();
+        let open = registered(&kit).await;
+        let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+        link(&kit, &withdrawal, &open);
+        let usecase = HarvestPositionUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let ask = |actor: Actor| {
+            let usecase = &usecase;
+            let harvest_id = kit.harvest.id;
+            async move {
+                usecase
+                    .handle(
+                        &actor,
+                        HarvestPositionRequest {
+                            harvest_id: Some(harvest_id),
+                        },
+                    )
+                    .await
+                    .unwrap()
+            }
+        };
+
+        let owner = ask(kit.owner()).await;
+        let reader = ask(kit.member(&["finance_report:read", "partner_contract:read"])).await;
+        let report_only = ask(kit.member(&["finance_report:read"])).await;
+        let assistant = ask(kit.owner().with_assistant_connection(Uuid::now_v7())).await;
+
+        let section = owner.partner_contracts.clone().unwrap();
+        assert_eq!(reader.partner_contracts, owner.partner_contracts);
+        assert_eq!(section.len(), 1);
+        assert_eq!(section[0].contracts.len(), 1);
+        let line = &section[0].contracts[0];
+        assert_eq!((line.quantity, line.delivered), (sacks(1_000), sacks(300)));
+        assert_eq!(line.to_deliver, sacks(700));
+        assert_eq!(section[0].to_deliver, sacks(700));
+        assert!(report_only.partner_contracts.is_none());
+        assert!(assistant.partner_contracts.is_none());
+    }
+
+    #[tokio::test]
+    async fn partner_contracts_change_no_company_figure() {
+        use crate::application::usecases::partner_contract::fixtures::{link, ready, registered};
+
+        let kit = ready();
+        example(&kit);
+        let without = position_as(&kit, &["finance_report:read", "stock_balance:read"]).await;
+
+        let contract = registered(&kit).await;
+        let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+        link(&kit, &withdrawal, &contract);
+        let with = position_as(&kit, &["finance_report:read", "stock_balance:read"]).await;
+
+        assert_eq!(with.products, without.products);
+        assert_eq!(with.bought, without.bought);
+        assert_eq!(with.sold, without.sold);
+        assert_eq!(with.owing_total, without.owing_total);
+        assert_eq!(with.silo_total, without.silo_total);
     }
 
     #[tokio::test]

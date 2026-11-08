@@ -32,6 +32,7 @@ pub fn withdrawal_json(withdrawal: &Withdrawal) -> serde_json::Value {
 
 pub fn label_ids<'a>(withdrawals: impl Iterator<Item = &'a Withdrawal>) -> LabelIds {
     let mut ids = LabelIds::default();
+    let mut pairs = Vec::new();
     for withdrawal in withdrawals {
         ids.partners.push(withdrawal.producer_id());
         ids.products.push(withdrawal.product_id());
@@ -40,6 +41,8 @@ pub fn label_ids<'a>(withdrawals: impl Iterator<Item = &'a Withdrawal>) -> Label
         ids.titles.push(TitleOrigin::Withdrawal(withdrawal.id()));
         ids.partner_contracts
             .extend(withdrawal.partner_contract_id());
+        pairs.push((withdrawal.producer_id(), withdrawal.product_id()));
     }
+    ids.linkable_pairs = Some(pairs);
     ids
 }

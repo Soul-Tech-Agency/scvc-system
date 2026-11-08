@@ -370,9 +370,18 @@ pub struct Labels {
     members: HashMap<Uuid, String>,
     documents: HashMap<Uuid, String>,
     partner_contracts: HashMap<Uuid, String>,
+    open_pairs: Option<std::collections::HashSet<(Uuid, Uuid)>>,
 }
 
 impl Labels {
+    /// Whether the producer is the seller of an open contract of the product; `None` when the
+    /// read did not ask for it.
+    pub fn has_open_partner_contract(&self, producer_id: Uuid, product_id: Uuid) -> Option<bool> {
+        self.open_pairs
+            .as_ref()
+            .map(|pairs| pairs.contains(&(producer_id, product_id)))
+    }
+
     pub fn partner_contract_number(&self, id: Uuid) -> Option<&str> {
         self.partner_contracts.get(&id).map(String::as_str)
     }
@@ -463,6 +472,9 @@ pub struct LabelIds {
     pub members: Vec<Uuid>,
     pub documents: Vec<Uuid>,
     pub partner_contracts: Vec<Uuid>,
+    /// (producer, product) of the withdrawals whose `partner_contract_linkable` is wanted;
+    /// `None` when it is not asked.
+    pub linkable_pairs: Option<Vec<(Uuid, Uuid)>>,
 }
 
 fn unique(mut ids: Vec<Uuid>) -> Vec<Uuid> {
@@ -503,6 +515,16 @@ pub async fn load_labels(
             .partner_contracts
             .numbers(company_id, &partner_contract_ids)
             .await?;
+    }
+    if let Some(mut pairs) = ids.linkable_pairs {
+        pairs.sort();
+        pairs.dedup();
+        labels.open_pairs = Some(
+            repositories
+                .partner_contracts
+                .open_pairs(company_id, &pairs)
+                .await?,
+        );
     }
     let fixation_ids = unique(std::mem::take(&mut fixations));
     if !fixation_ids.is_empty() {

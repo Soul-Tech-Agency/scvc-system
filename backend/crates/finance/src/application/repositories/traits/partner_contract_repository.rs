@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
@@ -52,6 +52,21 @@ pub trait PartnerContractRepository: Send + Sync {
         filter: &PartnerContractFilter,
         page: &PageRequest,
     ) -> Result<Page<PartnerContract>, RepositoryError>;
+
+    /// Every contract not removed that passes the filter, with no paging (the harvest position
+    /// and the linkable read are bounded by one harvest or one seller and product).
+    async fn find_all(
+        &self,
+        company_id: Uuid,
+        filter: &PartnerContractFilter,
+    ) -> Result<Vec<PartnerContract>, RepositoryError>;
+
+    /// The (seller, product) pairs, among those asked, that have at least one open contract.
+    async fn open_pairs(
+        &self,
+        company_id: Uuid,
+        pairs: &[(Uuid, Uuid)],
+    ) -> Result<HashSet<(Uuid, Uuid)>, RepositoryError>;
 
     async fn delivered(
         &self,

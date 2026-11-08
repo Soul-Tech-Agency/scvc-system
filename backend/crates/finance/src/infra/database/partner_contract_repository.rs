@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -312,6 +312,58 @@ impl PartnerContractRepository for PgPartnerContractRepository {
                 .collect::<Result<_, _>>()?,
             total,
         })
+    }
+
+    async fn find_all(
+        &self,
+        company_id: Uuid,
+        filter: &PartnerContractFilter,
+    ) -> Result<Vec<PartnerContract>, RepositoryError> {
+        let rows: Vec<PartnerContractRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {COLUMNS} FROM finance.partner_contracts
+             WHERE company_id = $1 AND removed_at IS NULL
+               AND ($2::boolean IS NULL OR (closed_at IS NULL) = $2)
+               AND ($3::uuid IS NULL OR seller_id = $3)
+               AND ($4::uuid IS NULL OR buyer_id = $4)
+               AND ($5::uuid IS NULL OR product_id = $5)
+               AND ($6::uuid IS NULL OR harvest_id = $6)
+             ORDER BY created_at DESC, id DESC"
+        )))
+        .bind(company_id)
+        .bind(filter.open)
+        .bind(filter.seller_id)
+        .bind(filter.buyer_id)
+        .bind(filter.product_id)
+        .bind(filter.harvest_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(PartnerContractRow::into_entity)
+            .collect()
+    }
+
+    async fn open_pairs(
+        &self,
+        company_id: Uuid,
+        pairs: &[(Uuid, Uuid)],
+    ) -> Result<HashSet<(Uuid, Uuid)>, RepositoryError> {
+        if pairs.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let (sellers, products): (Vec<Uuid>, Vec<Uuid>) = pairs.iter().copied().unzip();
+        let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT DISTINCT c.seller_id, c.product_id
+             FROM finance.partner_contracts c
+             JOIN unnest($2::uuid[], $3::uuid[]) AS wanted(seller_id, product_id)
+               ON wanted.seller_id = c.seller_id AND wanted.product_id = c.product_id
+             WHERE c.company_id = $1 AND c.removed_at IS NULL AND c.closed_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(sellers)
+        .bind(products)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
     }
 
     async fn delivered(

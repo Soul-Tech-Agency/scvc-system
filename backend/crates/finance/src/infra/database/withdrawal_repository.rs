@@ -35,7 +35,8 @@ macro_rules! filter_withdrawals {
             AND ($6::date IS NULL OR w.withdrawn_on >= $6)
             AND ($7::date IS NULL OR w.withdrawn_on <= $7)
             AND ($8::uuid IS NULL OR w.ticket_id = $8)
-            AND ($9::uuid IS NULL OR w.movement_id = $9)"
+            AND ($9::uuid IS NULL OR w.movement_id = $9)
+            AND ($10::uuid IS NULL OR w.partner_contract_id = $10)"
     };
 }
 
@@ -174,7 +175,7 @@ impl WithdrawalRepository for PgWithdrawalRepository {
         let items = sqlx::query_as::<_, WithdrawalRow>(concat!(
             select_withdrawals!(),
             filter_withdrawals!(),
-            " ORDER BY w.withdrawn_on DESC, w.created_at DESC, w.id DESC LIMIT $10 OFFSET $11"
+            " ORDER BY w.withdrawn_on DESC, w.created_at DESC, w.id DESC LIMIT $11 OFFSET $12"
         ))
         .bind(company_id)
         .bind(filter.producer_id)
@@ -185,6 +186,7 @@ impl WithdrawalRepository for PgWithdrawalRepository {
         .bind(filter.period.to())
         .bind(filter.ticket_id)
         .bind(filter.movement_id)
+        .bind(filter.partner_contract_id)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -205,6 +207,7 @@ impl WithdrawalRepository for PgWithdrawalRepository {
         .bind(filter.period.to())
         .bind(filter.ticket_id)
         .bind(filter.movement_id)
+        .bind(filter.partner_contract_id)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })

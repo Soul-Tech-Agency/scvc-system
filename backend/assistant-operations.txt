@@ -158,6 +158,7 @@ finance_input_purchase_register            write      -        Cadastrar compra 
 finance_partner_contract_close             closed     -        -
 finance_partner_contract_eligible_sellers  closed     -        -
 finance_partner_contract_get               closed     -        -
+finance_partner_contract_linkable          closed     -        -
 finance_partner_contract_list              closed     -        -
 finance_partner_contract_next_number       closed     -        -
 finance_partner_contract_register          closed     -        -

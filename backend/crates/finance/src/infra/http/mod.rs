@@ -169,6 +169,10 @@ pub fn router(
             get(partner_contract::eligible_sellers),
         )
         .route(
+            "/partner-contracts/linkable",
+            get(partner_contract::linkable),
+        )
+        .route(
             "/partner-contracts/seller-balance",
             get(partner_contract::seller_balance),
         )
@@ -327,6 +331,7 @@ pub fn router(
         partner_contract::next_number,
         partner_contract::sellers,
         partner_contract::eligible_sellers,
+        partner_contract::linkable,
         partner_contract::seller_balance,
         partner_contract::get,
         partner_contract::update,
@@ -539,6 +544,14 @@ pub fn router(
         harvest_position::HarvestPositionTotals,
         harvest_position::HarvestPositionData,
         harvest_position::HarvestPositionBody,
+        partner_contract::LinkableBody,
+        partner_contract::LinkableData,
+        partner_contract::LinkableWithdrawalData,
+        partner_contract::LinkableCurrentData,
+        partner_contract::LinkableContractData,
+        harvest_position::PartnerContractPositionProduct,
+        harvest_position::PartnerContractPositionLine,
+        harvest_position::PartnerContractPositionTotals,
         harvest_position::HarvestPositionClosingData,
         harvest_closing::ClosingOwnerData,
         harvest_closing::ClosingTicketData,

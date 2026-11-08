@@ -25,6 +25,7 @@ use crate::application::usecases::withdrawal::update::{
 };
 use crate::enterprise::entities::partner_contract::LABEL;
 use crate::enterprise::entities::withdrawal::Withdrawal;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -103,7 +104,21 @@ pub struct WithdrawalData {
     /// without `partner_contract:read`, `partner_contract:update` or `withdrawal:update`
     #[schema(required = true)]
     partner_contract: Option<WithdrawalPartnerContractData>,
+    /// Whether the load can be linked: its producer is the seller of an open partner contract of
+    /// its product and it was not reverted (from the finance tables only, so an old reversal may
+    /// still show it: the link dialog answers `reversed`). `null` for a caller who cannot link
+    /// (`partner_contract:update` or `withdrawal:update`), for an assistant connection, and where
+    /// the answer does not carry it
+    #[schema(required = true)]
+    partner_contract_linkable: Option<bool>,
     created_at: DateTime<Utc>,
+}
+
+fn can_link(actor: &Actor) -> bool {
+    actor.caller().assistant_connection_id().is_none()
+        && ["partner_contract:update", "withdrawal:update"]
+            .iter()
+            .any(|permission| actor.has(permission))
 }
 
 fn sees_the_link(actor: &Actor) -> bool {
@@ -158,6 +173,15 @@ impl WithdrawalData {
                             label: LABEL,
                         })
                 }),
+            partner_contract_linkable: Some(can_link(actor))
+                .filter(|allowed| *allowed)
+                .and_then(|_| {
+                    labels.has_open_partner_contract(
+                        withdrawal.producer_id(),
+                        withdrawal.product_id(),
+                    )
+                })
+                .map(|open| open && withdrawal.status() != CommercialStatus::Reverted),
             created_at: withdrawal.created_at(),
         }
     }
@@ -192,6 +216,9 @@ pub struct WithdrawalListQuery {
     to: Option<NaiveDate>,
     ticket_id: Option<Uuid>,
     movement_id: Option<Uuid>,
+    /// Only the loads linked to this partner contract; for the owner or `partner_contract:read`
+    /// (403 otherwise)
+    partner_contract_id: Option<Uuid>,
 }
 
 #[utoipa::path(
@@ -205,7 +232,7 @@ pub struct WithdrawalListQuery {
         (status = 200, description = "The company's withdrawals (a producer taking his own grain out), latest first (`withdrawn_on`, `created_at`, then `id`); `from` and `to` are dates on `withdrawn_on`", body = WithdrawalListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `withdrawal:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `withdrawal:read`, or `partner_contract_id` without `partner_contract:read` (`forbidden`)", body = ErrorBody),
         (status = 422, description = "Invalid page, status, or period (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -229,6 +256,7 @@ pub async fn list(
                 to: query.to,
                 ticket_id: query.ticket_id,
                 movement_id: query.movement_id,
+                partner_contract_id: query.partner_contract_id,
             },
         )
         .await?;
