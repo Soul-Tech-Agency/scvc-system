@@ -20131,7 +20131,7 @@
             }
           },
           "409": {
-            "description": "`invoice_import_in_progress`, or the `Idempotency-Key` header (a UUID) was already used with another file or in another batch (`idempotency_key_reused`)",
+            "description": "`invoice_import_in_progress`, or the `Idempotency-Key` header (a UUID) was already used with another file in this batch (`idempotency_key_reused`)",
             "content": {
               "application/json": {
                 "schema": {

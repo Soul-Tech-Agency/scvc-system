@@ -238,11 +238,11 @@ impl UploadImportFileUseCase {
                 let used = self
                     .deps
                     .imports
-                    .idempotency(actor.company_id(), &caller, idempotency_key)
+                    .idempotency(actor.company_id(), batch.id, &caller, idempotency_key)
                     .await?;
                 if used
                     .iter()
-                    .any(|entry| entry.import_id != batch.id || entry.request_hash != sha256)
+                    .any(|entry| entry.import_id == batch.id && entry.request_hash != sha256)
                 {
                     self.forget(&key, file_id).await;
                     return Err(idempotency_reused());

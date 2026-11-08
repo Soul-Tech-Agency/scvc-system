@@ -23,7 +23,7 @@ Members and integration keys import received NF-e by XML, PDF (DANFE) or `.zip` 
 | `GET /invoices/{id}/partner-draft` | the counterpart: the registered partner, or a draft from the stored XML (read again) or from the typed name and document; 422 on an issued note |
 | `POST /invoices` (hand attach) | 201 `{restored: false}`; on a removed key, a member's attach restores it: 200 `{restored: true, ignored}` (A10) |
 
-`Idempotency-Key` (a UUID header) on the upload is kept in `fiscal.invoice_import_idempotency`, keyed by `(company_id, import_id, caller_kind, caller_id, key)` with the file's SHA-256 as `request_hash`. The same key with the same file in the same batch answers that row; the same key with another file, or in another batch, answers 409 `idempotency_key_reused` and never returns a file of another batch.
+`Idempotency-Key` (a UUID header) on the upload is kept in `fiscal.invoice_import_idempotency`, keyed by `(company_id, import_id, caller_kind, caller_id, key)` with the file's SHA-256 as `request_hash`. The same key with the same file in the same batch answers that row; the same key with another file in the same batch answers 409 `idempotency_key_reused`. Keys are per batch (K-I L1, ADR 0018 Note 1): the same key in another batch is a new request, and an answer never returns a file of another batch.
 
 ## Confirm
 

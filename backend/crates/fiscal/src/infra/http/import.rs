@@ -283,7 +283,7 @@ pub async fn get(
         (status = 201, description = "The new row (an XML is analysed at once)", body = ImportBody),
         (status = 200, description = "The same bytes were already in the batch: the existing row", body = ImportBody),
         (status = 202, description = "A .zip, being opened", body = ImportBody),
-        (status = 409, description = "`invoice_import_in_progress`, or the `Idempotency-Key` header (a UUID) was already used with another file or in another batch (`idempotency_key_reused`)", body = ErrorBody),
+        (status = 409, description = "`invoice_import_in_progress`, or the `Idempotency-Key` header (a UUID) was already used with another file in this batch (`idempotency_key_reused`)", body = ErrorBody),
         (status = 422, description = "`invalid` on `file` (type, size, empty), `invoice_import_limit`, `invoice_import_closed`", body = ErrorBody),
     )
 )]

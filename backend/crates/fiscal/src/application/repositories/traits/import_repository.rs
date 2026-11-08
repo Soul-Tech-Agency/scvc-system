@@ -247,9 +247,12 @@ pub trait ImportRepository: Send + Sync {
     /// (0 when the row is no longer expanding).
     async fn expand_failed(&self, company_id: Uuid, file_id: Uuid) -> Result<i16, RepositoryError>;
 
+    /// The caller's use of an `Idempotency-Key` in this batch (K-I L1: keys are per
+    /// batch; the same key in another batch is a new request).
     async fn idempotency(
         &self,
         company_id: Uuid,
+        import_id: Uuid,
         caller: &Creator,
         key: Uuid,
     ) -> Result<Vec<IdempotencyEntry>, RepositoryError>;
