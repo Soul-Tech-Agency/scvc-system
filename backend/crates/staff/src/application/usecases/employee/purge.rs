@@ -9,9 +9,13 @@ use super::{EmployeeLabels, PERSONAL_FIELDS, employee_json};
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::usecases::{rule, subjects, today};
 use crate::enterprise::entities::employee::Employee;
+
+pub const HAS_SALARY_LAUNCHES_MESSAGE: &str =
+    "Remova o funcionário antes: isso cancela os salários lançados ainda não pagos.";
 
 pub struct PurgeEmployeeRequest {
     pub id: Uuid,
@@ -27,6 +31,7 @@ pub struct PurgeEmployeeUseCase {
     time_punch_repository: Arc<dyn TimePunchRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
+    ledger: Arc<dyn SalaryLedgerRepository>,
 }
 
 impl PurgeEmployeeUseCase {
@@ -35,12 +40,14 @@ impl PurgeEmployeeUseCase {
         time_punch_repository: Arc<dyn TimePunchRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
         membership_directory: Arc<dyn MembershipDirectory>,
+        ledger: Arc<dyn SalaryLedgerRepository>,
     ) -> Self {
         Self {
             employee_repository,
             time_punch_repository,
             partner_directory,
             membership_directory,
+            ledger,
         }
     }
 
@@ -63,11 +70,25 @@ impl PurgeEmployeeUseCase {
         {
             return Err(rule("employee_has_records", HAS_RECORDS_MESSAGE));
         }
+        let ledger = self
+            .ledger
+            .summary(actor.company_id(), employee.id())
+            .await?;
+        if ledger.blocking > 0 {
+            return Err(rule(
+                "employee_has_salary_launches",
+                HAS_SALARY_LAUNCHES_MESSAGE,
+            ));
+        }
 
-        let action = ActionPerformed::new(actor, "staff.employee.purge", "employee", employee.id())
-            .before(employee_json(&employee))
-            .personal_fields(PERSONAL_FIELDS)
-            .subject_ids(subjects(&employee));
+        let mut action =
+            ActionPerformed::new(actor, "staff.employee.purge", "employee", employee.id())
+                .before(employee_json(&employee))
+                .personal_fields(PERSONAL_FIELDS)
+                .subject_ids(subjects(&employee));
+        if ledger.rows > 0 {
+            action = action.after(serde_json::json!({ "salary_launches": ledger.rows }));
+        }
         let labels = EmployeeLabels::load(
             self.partner_directory.as_ref(),
             self.membership_directory.as_ref(),
@@ -99,6 +120,7 @@ mod tests {
             world.store.clone(),
             Arc::new(world.partners()),
             Arc::new(world.memberships()),
+            world.store.clone(),
         )
     }
 

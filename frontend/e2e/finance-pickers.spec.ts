@@ -117,7 +117,7 @@ test.describe("Finance pickers", () => {
   test("searches the partners from the picker, as a sheet on a phone", async ({ page }) => {
     await open(page, "/financeiro/contas-a-pagar/nova");
 
-    await page.getByRole("combobox", { name: "Pagar a" }).click();
+    await page.getByRole("combobox", { name: "Pagar a (opcional)" }).click();
     const search = page.getByRole("combobox", { name: "Buscar parceiro" });
     await expect(search).toBeFocused();
     if (isPhone(page)) {
@@ -135,15 +135,15 @@ test.describe("Finance pickers", () => {
     expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("combobox", { name: "Pagar a" })).toContainText("Posto Boa Estrada");
-    await expect(page.getByRole("combobox", { name: "Pagar a" })).toBeFocused();
+    await expect(page.getByRole("combobox", { name: "Pagar a (opcional)" })).toContainText("Posto Boa Estrada");
+    await expect(page.getByRole("combobox", { name: "Pagar a (opcional)" })).toBeFocused();
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   });
 
   test("says when no partner is found and offers to register one", async ({ page }) => {
     await open(page, "/financeiro/contas-a-pagar/nova");
 
-    await page.getByRole("combobox", { name: "Pagar a" }).click();
+    await page.getByRole("combobox", { name: "Pagar a (opcional)" }).click();
     await page.keyboard.type("zzzz");
     await expect(page.getByText("Nenhum parceiro encontrado.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Cadastrar parceiro" })).toBeVisible();
@@ -159,7 +159,7 @@ test.describe("Finance pickers", () => {
           : { status: 200, body: pageOf([posto], 20) },
     });
 
-    await page.getByRole("combobox", { name: "Pagar a" }).click();
+    await page.getByRole("combobox", { name: "Pagar a (opcional)" }).click();
     const retry = page.getByRole("option", { name: "Não foi possível carregar. Tentar de novo." });
     await expect(retry).toBeVisible();
     failing = false;

@@ -1,11 +1,12 @@
 use std::collections::HashSet;
 use std::sync::Mutex;
 
-use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::employee::Employee;
+use crate::enterprise::entities::salary_launch::SalaryLaunch;
 use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::entities::time_punch_adjustment::TimePunchAdjustment;
 use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
@@ -17,6 +18,8 @@ pub struct FakeStore {
     pub(super) punches: Mutex<Vec<TimePunch>>,
     pub(super) adjustments: Mutex<Vec<TimePunchAdjustment>>,
     pub(super) closings: Mutex<Vec<TimeSheetClosing>>,
+    pub(super) launches: Mutex<Vec<SalaryLaunch>>,
+    pub(super) events: Mutex<Vec<EventEnvelope>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
@@ -109,6 +112,28 @@ impl FakeStore {
 
     pub fn closings(&self) -> Vec<TimeSheetClosing> {
         self.closings.lock().unwrap().clone()
+    }
+
+    pub fn launches(&self) -> Vec<SalaryLaunch> {
+        let mut launches = self.launches.lock().unwrap().clone();
+        launches.sort_by_key(|launch| (launch.due_month(), launch.created_at(), launch.id()));
+        launches
+    }
+
+    /// Every domain event enqueued (audit records apart).
+    pub fn events(&self) -> Vec<EventEnvelope> {
+        self.events.lock().unwrap().clone()
+    }
+
+    pub fn events_of(&self, event_type: &str) -> Vec<EventEnvelope> {
+        self.events()
+            .into_iter()
+            .filter(|event| event.event_type == event_type)
+            .collect()
+    }
+
+    pub(super) fn publish(&self, events: &[EventEnvelope]) {
+        self.events.lock().unwrap().extend_from_slice(events);
     }
 
     pub fn actions(&self) -> Vec<ActionPerformed> {

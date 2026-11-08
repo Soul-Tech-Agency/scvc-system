@@ -289,3 +289,7 @@ export function contractBarterSentence(
   if (!contract.barter) return sentence;
   return barterSentence(contract.barter.quantity, contract.quantity - contract.barter.quantity, sentence);
 }
+
+export function additionalBuyerIdsOf(contract: { buyers?: readonly { partner_id: string; principal: boolean }[] | null }): string[] {
+  return (contract.buyers ?? []).filter((buyer) => !buyer.principal).map((buyer) => buyer.partner_id);
+}

@@ -9,6 +9,7 @@ pub mod terminate;
 pub mod update;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use chrono::NaiveDate;
 use serde_json::{Value, json};
@@ -16,14 +17,33 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{conflict, rule, unique};
+use crate::application::ports::clock::Clock;
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
+use crate::application::usecases::salary::access;
 use crate::enterprise::entities::employee::{Employee, PunchSpan};
 use crate::enterprise::value_objects::calendar::date_of;
 
 pub const PERSONAL_FIELDS: [&str; 2] = ["/job_title", "/notes"];
+
+/// What the employee writes need for the salary: the ledger (written in the employee's
+/// transaction), finance's categories, and the clock of "today" (Brasília).
+#[derive(Clone)]
+pub struct SalaryPorts {
+    pub ledger: Arc<dyn SalaryLedgerRepository>,
+    pub finance: Arc<dyn FinanceDirectory>,
+    pub clock: Arc<dyn Clock>,
+}
+
+impl SalaryPorts {
+    pub fn now(&self) -> chrono::DateTime<chrono::Utc> {
+        self.clock.now()
+    }
+}
 const EMPLOYEE_EXISTS: &str = "Esta pessoa já é funcionário ativo desta companhia.";
 const ACCOUNT_IN_USE: &str = "Esta conta já está ligada a outro funcionário.";
 
@@ -33,6 +53,8 @@ pub struct EmployeeLabels {
     phones: HashMap<Uuid, String>,
     today: NaiveDate,
     personal_hidden: bool,
+    salary_visible: bool,
+    categories: HashMap<Uuid, String>,
 }
 
 impl EmployeeLabels {
@@ -60,7 +82,45 @@ impl EmployeeLabels {
             phones,
             today,
             personal_hidden: false,
+            salary_visible: false,
+            categories: HashMap::new(),
         })
+    }
+
+    /// Shows the salary fields to a caller who may read them (Decision 7), with the
+    /// names of the salary categories; without it they stay `null`.
+    pub async fn with_salary(
+        mut self,
+        finance: &dyn FinanceDirectory,
+        actor: &Actor,
+        employees: &[&Employee],
+    ) -> Result<Self, UseCaseError> {
+        self.salary_visible = access::can_read(actor);
+        if !self.salary_visible {
+            return Ok(self);
+        }
+        let ids = unique(
+            employees
+                .iter()
+                .filter_map(|employee| employee.salary().map(|terms| terms.category_id())),
+        );
+        if !ids.is_empty() {
+            self.categories = finance
+                .categories(actor.company_id(), &ids)
+                .await?
+                .into_iter()
+                .map(|(id, category)| (id, category.name))
+                .collect();
+        }
+        Ok(self)
+    }
+
+    pub fn salary_visible(&self) -> bool {
+        self.salary_visible
+    }
+
+    pub fn category_name(&self, category_id: Uuid) -> Option<&str> {
+        self.categories.get(&category_id).map(String::as_str)
     }
 
     pub fn for_actor(mut self, actor: &Actor) -> Self {

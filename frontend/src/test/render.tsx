@@ -42,18 +42,20 @@ export function renderInCompany(
     company = aCompany(),
     membership = { member_id: "01960000-0000-7000-8000-0000000000a1", role: "owner", permissions: [] },
     queryClient = createTestQueryClient(),
+    userId,
     ...options
   }: RenderOptions & {
     company?: CompanyData;
     membership?: ActiveCompany["membership"];
     queryClient?: QueryClient;
+    userId?: string;
   } = {},
 ) {
   function Providers({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <ActiveCompanyProvider value={{ company, membership }}>{children}</ActiveCompanyProvider>
+          <ActiveCompanyProvider value={{ company, membership, ...(userId ? { userId } : {}) }}>{children}</ActiveCompanyProvider>
         </TooltipProvider>
       </QueryClientProvider>
     );

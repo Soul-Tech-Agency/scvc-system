@@ -34,7 +34,7 @@ describe("Resumo, the contracts without a signed copy", () => {
     expect(query.get("per_page")).toBe("1");
     expect(screen.getByRole("link", { name: "Ver contratos" })).toHaveAttribute(
       "href",
-      "/comercial/contratos?assinado=nao",
+      "/comercial/contratos?assinado=nao&safra=todas",
     );
     expect(screen.queryByText("redirecionando")).not.toBeInTheDocument();
   });

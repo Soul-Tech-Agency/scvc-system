@@ -61,16 +61,19 @@ impl GetTitleUseCase {
             label_ids(std::iter::once(&title), &settlements),
         )
         .await?;
-        let partner_payment_account =
-            if title.kind() == TitleKind::Payable && actor.has("partner_payment_account:read") {
+        let partner_payment_account = match title.partner_id() {
+            Some(partner_id)
+                if title.kind() == TitleKind::Payable
+                    && actor.has("partner_payment_account:read") =>
+            {
                 self.ports
                     .partners
-                    .primary_payment_accounts(actor.company_id(), &[title.partner_id()])
+                    .primary_payment_accounts(actor.company_id(), &[partner_id])
                     .await?
-                    .remove(&title.partner_id())
-            } else {
-                None
-            };
+                    .remove(&partner_id)
+            }
+            _ => None,
+        };
 
         let documents = title_summaries(&self.repositories, actor, &[title.id()])
             .await?
@@ -110,7 +113,7 @@ mod tests {
         let title = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.supplier,
+            partner_id: Some(kit.supplier),
             description: "Energia",
             category_id: kit.expense().id(),
             origin: TitleOrigin::Manual,
@@ -231,7 +234,7 @@ mod tests {
         let receivable = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Receivable,
-            partner_id: kit.buyer,
+            partner_id: Some(kit.buyer),
             description: "Venda de milho",
             category_id: kit.income().id(),
             origin: TitleOrigin::Manual,

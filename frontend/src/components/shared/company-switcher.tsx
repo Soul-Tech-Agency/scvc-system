@@ -73,7 +73,7 @@ export function CompanySwitcher({
             type="button"
             variant="outline"
             title={active.name}
-            className="min-w-0 max-w-full justify-between gap-2"
+            className="min-w-0 max-w-full shrink justify-between gap-2"
           >
             <span className="max-w-60 truncate">{active.name}</span>{" "}
             <CompanyKindBadge kind={active.kind} className="max-md:hidden" />

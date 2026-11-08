@@ -6,7 +6,7 @@ use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 use crate::enterprise::value_objects::money::cents;
 use crate::enterprise::value_objects::text::DESCRIPTION;
 use crate::enterprise::value_objects::title_kind::TitleKind;
-use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Installment {
@@ -87,7 +87,7 @@ pub struct Title {
     id: Uuid,
     company_id: Uuid,
     kind: TitleKind,
-    partner_id: Uuid,
+    partner_id: Option<Uuid>,
     description: String,
     category_id: Uuid,
     origin: TitleOrigin,
@@ -102,7 +102,7 @@ pub struct Title {
 pub struct TitleDraft<'a> {
     pub company_id: Uuid,
     pub kind: TitleKind,
-    pub partner_id: Uuid,
+    pub partner_id: Option<Uuid>,
     pub description: &'a str,
     pub category_id: Uuid,
     pub origin: TitleOrigin,
@@ -113,7 +113,7 @@ pub struct TitleRecord {
     pub id: Uuid,
     pub company_id: Uuid,
     pub kind: TitleKind,
-    pub partner_id: Uuid,
+    pub partner_id: Option<Uuid>,
     pub description: String,
     pub category_id: Uuid,
     pub origin: TitleOrigin,
@@ -165,6 +165,17 @@ pub fn title_has_settlements() -> DomainError {
     }
 }
 
+pub fn partner_required() -> DomainError {
+    DomainError::Invalid {
+        field: "partner_id",
+        message: "Informe o parceiro.".to_string(),
+    }
+}
+
+pub fn payee_optional(kind: TitleKind, origin: TitleOrigin) -> bool {
+    kind == TitleKind::Payable && origin.kind() == TitleOriginKind::Manual
+}
+
 pub fn fiscal_invoice_not_allowed() -> DomainError {
     DomainError::Invalid {
         field: "fiscal_invoice_id",
@@ -181,6 +192,9 @@ pub fn planting_not_allowed() -> DomainError {
 
 impl Title {
     pub fn new(draft: TitleDraft<'_>) -> Result<Self, DomainError> {
+        if draft.partner_id.is_none() && !payee_optional(draft.kind, draft.origin) {
+            return Err(partner_required());
+        }
         Ok(Self {
             id: Uuid::now_v7(),
             company_id: draft.company_id,
@@ -201,6 +215,9 @@ impl Title {
     pub fn restore(record: TitleRecord) -> Result<Self, DomainError> {
         if record.installments.is_empty() {
             return Err(invalid_installments("Informe ao menos uma parcela."));
+        }
+        if record.partner_id.is_none() && !payee_optional(record.kind, record.origin) {
+            return Err(partner_required());
         }
         Ok(Self {
             id: record.id,
@@ -231,7 +248,7 @@ impl Title {
         self.kind
     }
 
-    pub fn partner_id(&self) -> Uuid {
+    pub fn partner_id(&self) -> Option<Uuid> {
         self.partner_id
     }
 
@@ -352,8 +369,30 @@ impl Title {
     }
 
     pub fn reassign(&mut self, partner_id: Uuid) -> Result<(), DomainError> {
-        if partner_id != self.partner_id && self.has_settlements() {
+        if Some(partner_id) != self.partner_id && self.has_settlements() {
             return Err(title_has_settlements());
+        }
+        self.partner_id = Some(partner_id);
+        Ok(())
+    }
+
+    pub fn set_payee(&mut self, partner_id: Option<Uuid>) -> Result<(), DomainError> {
+        if partner_id == self.partner_id {
+            return Ok(());
+        }
+        if !payee_optional(self.kind, self.origin) {
+            return Err(DomainError::Invalid {
+                field: "partner_id",
+                message: "O parceiro desta conta não pode ser alterado.".to_string(),
+            });
+        }
+        if self.partner_id.is_some() && self.has_settlements() {
+            return Err(DomainError::Invalid {
+                field: "partner_id",
+                message:
+                    "Esta conta já tem baixas: o favorecido não pode ser alterado ou removido."
+                        .to_string(),
+            });
         }
         self.partner_id = partner_id;
         Ok(())
@@ -510,7 +549,7 @@ mod tests {
         Title::new(TitleDraft {
             company_id: Uuid::now_v7(),
             kind: TitleKind::Payable,
-            partner_id: Uuid::now_v7(),
+            partner_id: Some(Uuid::now_v7()),
             description: "Energia de março",
             category_id: Uuid::now_v7(),
             origin,
@@ -585,7 +624,7 @@ mod tests {
                 Title::new(TitleDraft {
                     company_id: Uuid::now_v7(),
                     kind: TitleKind::Payable,
-                    partner_id: Uuid::now_v7(),
+                    partner_id: Some(Uuid::now_v7()),
                     description: "Luz",
                     category_id: Uuid::now_v7(),
                     origin: TitleOrigin::Manual,
@@ -688,7 +727,7 @@ mod tests {
         let carrier = Uuid::now_v7();
 
         title.reassign(carrier).unwrap();
-        assert_eq!(title.partner_id(), carrier);
+        assert_eq!(title.partner_id(), Some(carrier));
         title.settle(1, 1).unwrap();
         assert!(title.reassign(Uuid::now_v7()).is_err());
     }
@@ -869,7 +908,7 @@ mod tests {
         let mut receivable = Title::new(TitleDraft {
             company_id: Uuid::now_v7(),
             kind: TitleKind::Receivable,
-            partner_id: Uuid::now_v7(),
+            partner_id: Some(Uuid::now_v7()),
             description: "Venda",
             category_id: Uuid::now_v7(),
             origin: TitleOrigin::Manual,
@@ -886,6 +925,104 @@ mod tests {
             ));
             assert_eq!(title.planting_id(), None);
             title.plant(None).unwrap();
+        }
+    }
+
+    fn draft(
+        kind: TitleKind,
+        partner_id: Option<Uuid>,
+        origin: TitleOrigin,
+    ) -> Result<Title, DomainError> {
+        Title::new(TitleDraft {
+            company_id: Uuid::now_v7(),
+            kind,
+            partner_id,
+            description: "Energia 10/2026",
+            category_id: Uuid::now_v7(),
+            origin,
+            installments: vec![installment("2026-04-10", 85_000)],
+        })
+    }
+
+    #[test]
+    fn only_a_manual_payable_may_have_no_payee() {
+        assert!(draft(TitleKind::Payable, None, TitleOrigin::Manual).is_ok());
+        let refused = [
+            (TitleKind::Receivable, TitleOrigin::Manual),
+            (TitleKind::Payable, TitleOrigin::Purchase(Uuid::now_v7())),
+            (
+                TitleKind::Payable,
+                TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            ),
+            (
+                TitleKind::Payable,
+                TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
+            ),
+            (TitleKind::Receivable, TitleOrigin::Sale(Uuid::now_v7())),
+        ];
+        for (kind, origin) in refused {
+            assert!(matches!(
+                draft(kind, None, origin),
+                Err(DomainError::Invalid {
+                    field: "partner_id",
+                    ..
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn the_payee_of_a_manual_payable_is_set_and_cleared_until_it_has_settlements() {
+        let partner = Uuid::now_v7();
+        let mut title = draft(TitleKind::Payable, None, TitleOrigin::Manual).unwrap();
+
+        title.set_payee(Some(partner)).unwrap();
+        assert_eq!(title.partner_id(), Some(partner));
+        title.set_payee(None).unwrap();
+        assert_eq!(title.partner_id(), None);
+
+        title.set_payee(Some(partner)).unwrap();
+        title.settle(1, 1).unwrap();
+        assert!(matches!(
+            title.set_payee(None),
+            Err(DomainError::Invalid {
+                field: "partner_id",
+                ..
+            })
+        ));
+        assert!(matches!(
+            title.set_payee(Some(Uuid::now_v7())),
+            Err(DomainError::Invalid {
+                field: "partner_id",
+                ..
+            })
+        ));
+        title.set_payee(Some(partner)).unwrap();
+    }
+
+    #[test]
+    fn a_receivable_and_a_generated_title_keep_their_partner() {
+        let partner = Uuid::now_v7();
+        let mut receivable =
+            draft(TitleKind::Receivable, Some(partner), TitleOrigin::Manual).unwrap();
+        let mut generated = draft(
+            TitleKind::Payable,
+            Some(partner),
+            TitleOrigin::Purchase(Uuid::now_v7()),
+        )
+        .unwrap();
+        for title in [&mut receivable, &mut generated] {
+            for wanted in [None, Some(Uuid::now_v7())] {
+                assert!(matches!(
+                    title.set_payee(wanted),
+                    Err(DomainError::Invalid {
+                        field: "partner_id",
+                        ..
+                    })
+                ));
+            }
+            title.set_payee(Some(partner)).unwrap();
+            assert_eq!(title.partner_id(), Some(partner));
         }
     }
 }

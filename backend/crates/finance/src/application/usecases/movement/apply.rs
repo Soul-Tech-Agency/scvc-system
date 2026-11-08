@@ -767,7 +767,7 @@ mod tests {
         let mut payable = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.producer,
+            partner_id: Some(kit.producer),
             description: "Compra",
             category_id: kit.category("Compra de grão").id(),
             origin: TitleOrigin::Purchase(purchase.id()),
@@ -826,6 +826,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
                     harvest_id: Some(kit.harvest.id),
@@ -898,6 +899,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    confirm_negative_balance: false,
                     producer_id: kit.producer,
                     product_id: kit.soybean.id,
                     harvest_id: Some(kit.harvest.id),
@@ -1700,6 +1702,7 @@ mod tests {
                         .handle(
                             &kit.owner(),
                             RegisterPurchaseRequest {
+                                confirm_negative_balance: false,
                                 producer_id: kit.producer,
                                 product_id: kit.soybean.id,
                                 harvest_id: Some(kit.harvest.id),
@@ -1848,7 +1851,7 @@ mod tests {
         let payable = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.buyer,
+            partner_id: Some(kit.buyer),
             description: "Compra de insumos",
             category_id: category.id(),
             origin: TitleOrigin::InputPurchase(purchase.id()),
@@ -1937,7 +1940,7 @@ mod tests {
         let payable = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.buyer,
+            partner_id: Some(kit.buyer),
             description: "Compra de insumos",
             category_id: category.id(),
             origin: TitleOrigin::InputPurchase(purchase.id()),

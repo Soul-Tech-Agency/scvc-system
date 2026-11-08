@@ -1,0 +1,579 @@
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::DomainError;
+use uuid::Uuid;
+
+use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary::{PlannedMonth, SalaryTerms};
+
+/// The life of one launched month in `staff.salary_launches` (ADR 0015, Decisions 1, 6).
+///
+/// `Requested` → `Launched` | `Rejected` (finance's answer); `Rejected` → `Requested`
+/// (retry); `Launched` → `Withdrawing` → `Withdrawn` | `Kept` (termination or removal,
+/// then finance's answer). Every status but `Withdrawn` holds the month's key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SalaryLaunchStatus {
+    Requested,
+    Launched,
+    Rejected,
+    Withdrawing,
+    Withdrawn,
+    Kept,
+}
+
+impl SalaryLaunchStatus {
+    pub fn parse(value: &str) -> Result<Self, DomainError> {
+        match value {
+            "requested" => Ok(Self::Requested),
+            "launched" => Ok(Self::Launched),
+            "rejected" => Ok(Self::Rejected),
+            "withdrawing" => Ok(Self::Withdrawing),
+            "withdrawn" => Ok(Self::Withdrawn),
+            "kept" => Ok(Self::Kept),
+            _ => Err(DomainError::Invalid {
+                field: "status",
+                message: "Situação do lançamento inválida.".to_string(),
+            }),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Requested => "requested",
+            Self::Launched => "launched",
+            Self::Rejected => "rejected",
+            Self::Withdrawing => "withdrawing",
+            Self::Withdrawn => "withdrawn",
+            Self::Kept => "kept",
+        }
+    }
+
+    /// A purge waits for these (E1-M2): finance may still hold an open payable. The SQL
+    /// of the purge and of the ledger summary repeats this list as literals (E1-L3).
+    #[cfg(test)]
+    pub fn blocks_purge(self) -> bool {
+        matches!(self, Self::Requested | Self::Launched | Self::Withdrawing)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WithdrawalReason {
+    Terminated,
+    Removed,
+}
+
+impl WithdrawalReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Terminated => "terminated",
+            Self::Removed => "removed",
+        }
+    }
+}
+
+/// What a withdrawal did to a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Withdrawal {
+    /// Nothing to do: already withdrawing, withdrawn or kept, or already pending.
+    None,
+    /// `Launched` → `Withdrawing`: ask finance to cancel the payable.
+    Started,
+    /// `Requested`: finance hasn't answered; the answer decides (Decision 6).
+    Pending,
+    /// `Rejected` → `Withdrawn`: there is no payable.
+    Done,
+}
+
+/// What a `ScheduledSalaryRegistered` did to a row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Registration {
+    Ignored,
+    Launched,
+    /// The withdrawal asked meanwhile starts now.
+    Withdrawing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SalaryLaunch {
+    id: Uuid,
+    company_id: Uuid,
+    employee_id: Uuid,
+    due_month: Month,
+    reference_month: Month,
+    amount: i64,
+    due_on: NaiveDate,
+    category_id: Uuid,
+    status: SalaryLaunchStatus,
+    rejection_code: Option<String>,
+    employee_payment_id: Option<Uuid>,
+    title_id: Option<Uuid>,
+    attempts: i32,
+    last_requested_at: DateTime<Utc>,
+    withdrawal_requested_at: Option<DateTime<Utc>>,
+    version: i64,
+    created_at: DateTime<Utc>,
+}
+
+pub struct SalaryLaunchRecord {
+    pub id: Uuid,
+    pub company_id: Uuid,
+    pub employee_id: Uuid,
+    pub due_month: NaiveDate,
+    pub reference_month: NaiveDate,
+    pub amount: i64,
+    pub due_on: NaiveDate,
+    pub category_id: Uuid,
+    pub status: String,
+    pub rejection_code: Option<String>,
+    pub employee_payment_id: Option<Uuid>,
+    pub title_id: Option<Uuid>,
+    pub attempts: i32,
+    pub last_requested_at: DateTime<Utc>,
+    pub withdrawal_requested_at: Option<DateTime<Utc>>,
+    pub version: i64,
+    pub created_at: DateTime<Utc>,
+}
+
+fn corrupt(message: &str) -> DomainError {
+    DomainError::Invalid {
+        field: "salary_launch",
+        message: message.to_string(),
+    }
+}
+
+impl SalaryLaunch {
+    pub fn new(
+        company_id: Uuid,
+        employee_id: Uuid,
+        terms: &SalaryTerms,
+        planned: PlannedMonth,
+        now: DateTime<Utc>,
+    ) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            company_id,
+            employee_id,
+            due_month: planned.due_month,
+            reference_month: planned.reference_month,
+            amount: terms.amount(),
+            due_on: planned.due_on,
+            category_id: terms.category_id(),
+            status: SalaryLaunchStatus::Requested,
+            rejection_code: None,
+            employee_payment_id: None,
+            title_id: None,
+            attempts: 1,
+            last_requested_at: now,
+            withdrawal_requested_at: None,
+            version: 1,
+            created_at: now,
+        }
+    }
+
+    pub fn restore(record: SalaryLaunchRecord) -> Result<Self, DomainError> {
+        let status = SalaryLaunchStatus::parse(&record.status)?;
+        if Month::of(record.due_on).first_day() != record.due_month {
+            return Err(corrupt("due_month is not the month of due_on"));
+        }
+        if status == SalaryLaunchStatus::Rejected && record.rejection_code.is_none() {
+            return Err(corrupt("a rejected launch has no code"));
+        }
+        if record.employee_payment_id.is_some() != record.title_id.is_some() {
+            return Err(corrupt("payment and title ids go together"));
+        }
+        if matches!(
+            status,
+            SalaryLaunchStatus::Launched
+                | SalaryLaunchStatus::Withdrawing
+                | SalaryLaunchStatus::Kept
+        ) && record.employee_payment_id.is_none()
+        {
+            return Err(corrupt("a launched month has a payment"));
+        }
+        Ok(Self {
+            id: record.id,
+            company_id: record.company_id,
+            employee_id: record.employee_id,
+            due_month: Month::restore(record.due_month)?,
+            reference_month: Month::restore(record.reference_month)?,
+            amount: record.amount,
+            due_on: record.due_on,
+            category_id: record.category_id,
+            status,
+            rejection_code: record.rejection_code,
+            employee_payment_id: record.employee_payment_id,
+            title_id: record.title_id,
+            attempts: record.attempts,
+            last_requested_at: record.last_requested_at,
+            withdrawal_requested_at: record.withdrawal_requested_at,
+            version: record.version,
+            created_at: record.created_at,
+        })
+    }
+
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub fn company_id(&self) -> Uuid {
+        self.company_id
+    }
+
+    pub fn employee_id(&self) -> Uuid {
+        self.employee_id
+    }
+
+    pub fn due_month(&self) -> Month {
+        self.due_month
+    }
+
+    pub fn reference_month(&self) -> Month {
+        self.reference_month
+    }
+
+    pub fn amount(&self) -> i64 {
+        self.amount
+    }
+
+    pub fn due_on(&self) -> NaiveDate {
+        self.due_on
+    }
+
+    pub fn category_id(&self) -> Uuid {
+        self.category_id
+    }
+
+    pub fn status(&self) -> SalaryLaunchStatus {
+        self.status
+    }
+
+    pub fn rejection_code(&self) -> Option<&str> {
+        self.rejection_code.as_deref()
+    }
+
+    pub fn employee_payment_id(&self) -> Option<Uuid> {
+        self.employee_payment_id
+    }
+
+    pub fn title_id(&self) -> Option<Uuid> {
+        self.title_id
+    }
+
+    pub fn attempts(&self) -> i32 {
+        self.attempts
+    }
+
+    pub fn last_requested_at(&self) -> DateTime<Utc> {
+        self.last_requested_at
+    }
+
+    pub fn withdrawal_requested_at(&self) -> Option<DateTime<Utc>> {
+        self.withdrawal_requested_at
+    }
+
+    pub fn version(&self) -> i64 {
+        self.version
+    }
+
+    pub fn created_at(&self) -> DateTime<Utc> {
+        self.created_at
+    }
+
+    /// After a write, in the fake store (E1-M1: every write bumps the version).
+    #[cfg(test)]
+    pub fn mark_saved(&mut self) {
+        self.version += 1;
+    }
+
+    pub fn holds_the_month(&self) -> bool {
+        self.status != SalaryLaunchStatus::Withdrawn
+    }
+
+    pub fn awaits_withdrawal(&self) -> bool {
+        self.status == SalaryLaunchStatus::Requested && self.withdrawal_requested_at.is_some()
+    }
+
+    /// Stop this month (termination after it, or removal).
+    pub fn withdraw(&mut self, now: DateTime<Utc>) -> Withdrawal {
+        match self.status {
+            SalaryLaunchStatus::Launched => {
+                self.status = SalaryLaunchStatus::Withdrawing;
+                self.withdrawal_requested_at = Some(now);
+                Withdrawal::Started
+            }
+            SalaryLaunchStatus::Requested if self.withdrawal_requested_at.is_none() => {
+                self.withdrawal_requested_at = Some(now);
+                Withdrawal::Pending
+            }
+            SalaryLaunchStatus::Rejected => {
+                self.status = SalaryLaunchStatus::Withdrawn;
+                self.withdrawal_requested_at = Some(now);
+                Withdrawal::Done
+            }
+            _ => Withdrawal::None,
+        }
+    }
+
+    /// A termination undone before finance answered: the month stays.
+    pub fn keep_requested(&mut self) -> bool {
+        if self.awaits_withdrawal() {
+            self.withdrawal_requested_at = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Ask again: a `Rejected` month with the current terms (Decision 4), or a month
+    /// still `Requested` with the same content (E1-L4). `false` for any other status.
+    pub fn request_again(
+        &mut self,
+        terms: &SalaryTerms,
+        due_on: NaiveDate,
+        now: DateTime<Utc>,
+    ) -> bool {
+        match self.status {
+            SalaryLaunchStatus::Rejected => {
+                self.status = SalaryLaunchStatus::Requested;
+                self.amount = terms.amount();
+                self.category_id = terms.category_id();
+                self.due_on = due_on;
+            }
+            SalaryLaunchStatus::Requested => {}
+            _ => return false,
+        }
+        self.attempts += 1;
+        self.last_requested_at = now;
+        true
+    }
+
+    /// Re-send a month still `requested` with the same content (E1-L4), whatever the
+    /// employee's state: removed, terminated, without terms. Never a withdrawal (E2-3).
+    pub fn resend(&mut self, now: DateTime<Utc>) -> bool {
+        if self.status != SalaryLaunchStatus::Requested {
+            return false;
+        }
+        self.attempts += 1;
+        self.last_requested_at = now;
+        true
+    }
+
+    pub fn registered(&mut self, employee_payment_id: Uuid, title_id: Uuid) -> Registration {
+        if self.status != SalaryLaunchStatus::Requested {
+            return Registration::Ignored;
+        }
+        self.employee_payment_id = Some(employee_payment_id);
+        self.title_id = Some(title_id);
+        if self.withdrawal_requested_at.is_some() {
+            self.status = SalaryLaunchStatus::Withdrawing;
+            Registration::Withdrawing
+        } else {
+            self.status = SalaryLaunchStatus::Launched;
+            Registration::Launched
+        }
+    }
+
+    /// `true` when the row changed; a month awaiting its withdrawal ends `Withdrawn`.
+    ///
+    /// Ignored unless the row is `requested`, and when the refusal was answered before
+    /// the row was last asked (a late copy of an earlier attempt's answer, CR L1): the
+    /// current attempt gets its own answer.
+    pub fn rejected(&mut self, code: &str, answered_at: DateTime<Utc>) -> bool {
+        if self.status != SalaryLaunchStatus::Requested || answered_at < self.last_requested_at {
+            return false;
+        }
+        self.rejection_code = Some(code.to_string());
+        self.status = if self.withdrawal_requested_at.is_some() {
+            SalaryLaunchStatus::Withdrawn
+        } else {
+            SalaryLaunchStatus::Rejected
+        };
+        true
+    }
+
+    #[cfg(test)]
+    pub fn rejected_now(&mut self, code: &str) -> bool {
+        self.rejected(code, Utc::now() + chrono::Duration::days(36_500))
+    }
+
+    pub fn canceled(&mut self) -> bool {
+        self.finish_withdrawal(SalaryLaunchStatus::Withdrawn)
+    }
+
+    /// Finance kept the payable (it has settlements, AC-16).
+    pub fn cancel_refused(&mut self) -> bool {
+        self.finish_withdrawal(SalaryLaunchStatus::Kept)
+    }
+
+    fn finish_withdrawal(&mut self, status: SalaryLaunchStatus) -> bool {
+        if self.status != SalaryLaunchStatus::Withdrawing {
+            return false;
+        }
+        self.status = status;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::enterprise::value_objects::employment_kind::EmploymentKind;
+    use crate::enterprise::value_objects::salary::{SalaryChange, planned_months, salary_window};
+
+    fn terms(amount: i64) -> SalaryTerms {
+        SalaryTerms::apply(
+            EmploymentKind::Registered,
+            None,
+            &SalaryChange {
+                amount: Some(Some(amount)),
+                pay_day: None,
+                category_id: Some(Some(Uuid::now_v7())),
+            },
+            true,
+            Month::parse("2026-11").unwrap(),
+        )
+        .unwrap()
+        .unwrap()
+    }
+
+    fn december() -> SalaryLaunch {
+        let terms = terms(250_000);
+        let planned = planned_months(
+            terms.due_rule(),
+            salary_window(
+                terms.starts_month(),
+                "2026-11-01".parse().unwrap(),
+                None,
+                "2026-11-04".parse().unwrap(),
+            ),
+        )
+        .unwrap()[0];
+        SalaryLaunch::new(Uuid::now_v7(), Uuid::now_v7(), &terms, planned, Utc::now())
+    }
+
+    #[test]
+    fn a_new_month_is_requested_once_with_the_terms() {
+        let launch = december();
+
+        assert_eq!(launch.status(), SalaryLaunchStatus::Requested);
+        assert_eq!(launch.amount(), 250_000);
+        assert_eq!(launch.due_on(), "2026-12-05".parse::<NaiveDate>().unwrap());
+        assert_eq!(launch.attempts(), 1);
+        assert_eq!(launch.version(), 1);
+        assert!(launch.holds_the_month());
+    }
+
+    #[test]
+    fn a_registered_month_is_launched_then_withdrawn_or_kept() {
+        let mut launch = december();
+        let (payment, title) = (Uuid::now_v7(), Uuid::now_v7());
+
+        assert_eq!(launch.registered(payment, title), Registration::Launched);
+        assert_eq!(launch.registered(payment, title), Registration::Ignored);
+        assert_eq!(launch.withdraw(Utc::now()), Withdrawal::Started);
+        assert_eq!(launch.withdraw(Utc::now()), Withdrawal::None);
+        let mut kept = launch.clone();
+        assert!(launch.canceled());
+        assert!(!launch.canceled());
+        assert_eq!(launch.status(), SalaryLaunchStatus::Withdrawn);
+        assert!(!launch.holds_the_month());
+        assert!(kept.cancel_refused());
+        assert_eq!(kept.status(), SalaryLaunchStatus::Kept);
+        assert!(kept.holds_the_month());
+    }
+
+    #[test]
+    fn a_withdrawal_asked_before_the_answer_is_decided_by_the_answer() {
+        let mut registered = december();
+        assert_eq!(registered.withdraw(Utc::now()), Withdrawal::Pending);
+        assert_eq!(registered.withdraw(Utc::now()), Withdrawal::None);
+        assert_eq!(
+            registered.registered(Uuid::now_v7(), Uuid::now_v7()),
+            Registration::Withdrawing
+        );
+
+        let mut rejected = december();
+        rejected.withdraw(Utc::now());
+        assert!(rejected.rejected_now("not_found"));
+        assert_eq!(rejected.status(), SalaryLaunchStatus::Withdrawn);
+        assert_eq!(rejected.rejection_code(), Some("not_found"));
+
+        let mut undone = december();
+        undone.withdraw(Utc::now());
+        assert!(undone.keep_requested());
+        assert_eq!(
+            undone.registered(Uuid::now_v7(), Uuid::now_v7()),
+            Registration::Launched
+        );
+    }
+
+    #[test]
+    fn a_rejected_month_is_asked_again_with_the_current_terms_and_keeps_its_code() {
+        let mut launch = december();
+        assert!(launch.rejected_now("category_kind_mismatch"));
+        assert!(!launch.rejected_now("invalid"));
+        let raised = terms(270_000);
+
+        assert!(launch.request_again(&raised, launch.due_on(), Utc::now()));
+
+        assert_eq!(launch.status(), SalaryLaunchStatus::Requested);
+        assert_eq!(launch.amount(), 270_000);
+        assert_eq!(launch.category_id(), raised.category_id());
+        assert_eq!(launch.attempts(), 2);
+        assert_eq!(launch.rejection_code(), Some("category_kind_mismatch"));
+    }
+
+    #[test]
+    fn a_stuck_request_is_asked_again_unchanged_and_others_never() {
+        let mut stuck = december();
+        let amount = stuck.amount();
+        assert!(stuck.request_again(&terms(999), stuck.due_on(), Utc::now()));
+        assert_eq!(stuck.amount(), amount);
+        assert_eq!(stuck.attempts(), 2);
+
+        let mut launched = december();
+        launched.registered(Uuid::now_v7(), Uuid::now_v7());
+        assert!(!launched.request_again(&terms(1), launched.due_on(), Utc::now()));
+    }
+
+    #[test]
+    fn a_rejected_month_withdrawn_frees_its_key_and_blocks_no_purge() {
+        let mut launch = december();
+        launch.rejected_now("not_found");
+        assert!(!launch.status().blocks_purge());
+        assert_eq!(launch.withdraw(Utc::now()), Withdrawal::Done);
+        assert!(!launch.holds_the_month());
+        assert!(SalaryLaunchStatus::Requested.blocks_purge());
+        assert!(SalaryLaunchStatus::Launched.blocks_purge());
+        assert!(SalaryLaunchStatus::Withdrawing.blocks_purge());
+        assert!(!SalaryLaunchStatus::Kept.blocks_purge());
+    }
+
+    #[test]
+    fn a_refusal_answered_before_the_last_request_is_ignored() {
+        let mut launch = december();
+        let asked = launch.last_requested_at();
+        launch.rejected_now("not_found");
+        let retried_at = asked + chrono::Duration::days(1);
+        launch.request_again(&terms(1), launch.due_on(), retried_at);
+
+        assert!(!launch.rejected("not_found", asked + chrono::Duration::hours(1)));
+        assert_eq!(launch.status(), SalaryLaunchStatus::Requested);
+        assert!(launch.rejected("not_found", retried_at));
+        assert_eq!(launch.status(), SalaryLaunchStatus::Rejected);
+    }
+
+    #[test]
+    fn statuses_round_trip() {
+        for status in [
+            SalaryLaunchStatus::Requested,
+            SalaryLaunchStatus::Launched,
+            SalaryLaunchStatus::Rejected,
+            SalaryLaunchStatus::Withdrawing,
+            SalaryLaunchStatus::Withdrawn,
+            SalaryLaunchStatus::Kept,
+        ] {
+            assert_eq!(SalaryLaunchStatus::parse(status.as_str()).unwrap(), status);
+        }
+        assert!(SalaryLaunchStatus::parse("paid").is_err());
+    }
+}

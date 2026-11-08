@@ -141,7 +141,7 @@ describe("InputPurchasePage: the estorno", () => {
       ),
       http.post("/movements/{id}/reverse", ({ response }) => {
         reversed = true;
-        return response(200).json({ data: aMovement({ kind: "exit", origin: "reversal" }) });
+        return response(200).json({ negative_balances: [], data: aMovement({ kind: "exit", origin: "reversal" }) });
       }),
     );
     const success = vi.spyOn(notify, "success");

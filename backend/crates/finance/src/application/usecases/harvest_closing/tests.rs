@@ -371,6 +371,39 @@ async fn the_closing_keeps_the_figures_of_the_harvest_and_its_sobra() {
 }
 
 #[tokio::test]
+async fn the_closing_keeps_a_negative_producer_balance_as_history() {
+    let example = example();
+    let kit = &example.kit;
+    kit.stock.set(
+        kit.company_id,
+        kit.soybean.id,
+        Some(example.pedro),
+        Some(kit.harvest.id),
+        -sacks(300),
+    );
+
+    let view = close(kit, &example.owner, priced(kit, 12_000))
+        .await
+        .unwrap();
+
+    let owners = view.owners.as_ref().unwrap();
+    let pedro = owners
+        .iter()
+        .find(|owner| owner.owner.owner_id == Some(example.pedro))
+        .unwrap();
+    assert_eq!(pedro.owner.quantity, -sacks(300));
+    assert_eq!(pedro.owner.group, OwnerGroup::ThirdParty);
+    let silo: i64 = owners.iter().map(|owner| owner.owner.quantity).sum();
+    assert_eq!(silo, sacks(37_561 - 1_200 - 300));
+    assert_eq!(
+        view.closing.products()[0].surplus.quantity,
+        21_399_000,
+        "a negative producer balance is not part of the sobra"
+    );
+    assert_eq!(kit.store.state().harvest_closings.len(), 1);
+}
+
+#[tokio::test]
 async fn the_closing_asks_the_stock_for_the_sobra_with_its_tickets() {
     let example = example();
     let kit = &example.kit;

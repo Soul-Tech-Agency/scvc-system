@@ -8,6 +8,7 @@ pub mod purge;
 pub mod register;
 pub mod remove;
 pub mod repost;
+pub mod repost_due;
 pub mod repost_surplus;
 pub mod request_stock;
 pub mod revert;
@@ -233,7 +234,16 @@ impl TicketLabels {
         let harvest_ids = unique(
             tickets
                 .iter()
-                .filter_map(|ticket| ticket.stock().harvest_id()),
+                .flat_map(|ticket| {
+                    [
+                        ticket.stock().harvest_id(),
+                        ticket
+                            .stock()
+                            .negative_balance()
+                            .and_then(|balance| balance.harvest_id()),
+                    ]
+                })
+                .flatten(),
         );
         let user_ids = unique(
             tickets
@@ -353,6 +363,10 @@ pub fn ticket_json(ticket: &Ticket) -> Value {
     })
 }
 
+pub fn sees_balance_quantity(actor: &Actor) -> bool {
+    actor.has("stock_balance:read")
+}
+
 pub fn stock_json(ticket: &Ticket) -> Value {
     let stock = ticket.stock();
     json!({
@@ -362,6 +376,10 @@ pub fn stock_json(ticket: &Ticket) -> Value {
         "harvest_id": stock.harvest_id(),
         "stock_weight_kg": stock.weight_kg().map(|kg| kg.to_string()),
         "alerted_at": stock.alerted_at(),
+        "negative_balance": stock.negative_balance().is_some(),
+        "negative_balance_harvest_id": stock
+            .negative_balance()
+            .and_then(|balance| balance.harvest_id()),
     })
 }
 
@@ -1244,6 +1262,8 @@ mod tests {
         let stock_keys: BTreeSet<&str> = [
             "alerted_at",
             "harvest_id",
+            "negative_balance",
+            "negative_balance_harvest_id",
             "stock_movement_id",
             "stock_rejection",
             "stock_status",

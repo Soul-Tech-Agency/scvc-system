@@ -15,7 +15,10 @@ auth_assistant_authorization_consent       closed     -        -
 auth_assistant_authorization_deny          closed     -        -
 auth_assistant_authorization_get           closed     -        -
 auth_assistant_authorize                   closed     -        -
+auth_assistant_confirmation_approve        closed     -        -
+auth_assistant_confirmation_get            closed     -        -
 auth_assistant_confirmation_register       internal   -        -
+auth_assistant_confirmation_refuse         closed     -        -
 auth_assistant_connection_company_remove   closed     soft     -
 auth_assistant_connection_list             full_read  -        Listar conexões do assistente
 auth_assistant_connection_remove           write_s    soft     Encerrar conexão do assistente
@@ -193,15 +196,17 @@ finance_withholding_tax_register           write      -        Cadastrar imposto
 finance_withholding_tax_remove             write      soft     Remover imposto retido
 finance_withholding_tax_update             write      -        Atualizar imposto retido
 fiscal_invoice_attach                      closed     -        -
-fiscal_invoice_cancel                      closed     soft     Cancelar nota fiscal
+fiscal_invoice_cancel                      write_s    soft     Cancelar nota fiscal
 fiscal_invoice_download                    closed     -        -
 fiscal_invoice_download_pdf                closed     -        -
 fiscal_invoice_get                         read       -        Consultar nota fiscal
-fiscal_invoice_issue                       closed     -        Emitir nota fiscal
+fiscal_invoice_issue                       write_s    -        Emitir nota fiscal
+fiscal_invoice_issue_preview               full_read  -        Prévia da emissão de nota fiscal
 fiscal_invoice_list                        read       -        Listar notas fiscais
 fiscal_invoice_purge                       purge      physical Excluir nota fiscal de vez
 fiscal_invoice_remove                      write      soft     Remover nota fiscal
-fiscal_invoice_retry                       closed     -        Reenviar nota fiscal rejeitada
+fiscal_invoice_retry                       write_s    -        Reenviar nota fiscal rejeitada
+fiscal_invoice_retry_preview               full_read  -        Prévia do reenvio de nota fiscal rejeitada
 fiscal_invoice_update                      write      -        Atualizar nota fiscal
 fiscal_partner_tax_profile_get             read       -        Consultar perfil fiscal do parceiro
 fiscal_partner_tax_profile_list            read       -        Listar perfis fiscais dos parceiros
@@ -301,6 +306,8 @@ staff_employee_list                        full_read  -        Listar funcionár
 staff_employee_purge                       purge      physical Excluir funcionário de vez
 staff_employee_register                    write      -        Cadastrar funcionário
 staff_employee_remove                      write      soft     Remover funcionário
+staff_employee_salary_launches             closed     -        -
+staff_employee_salary_preview              closed     -        -
 staff_employee_terminate                   write      -        Desligar funcionário
 staff_employee_update                      write      -        Atualizar funcionário
 staff_time_punch_add                       write      -        Adicionar ponto ao funcionário

@@ -4,9 +4,45 @@ use uuid::Uuid;
 
 use crate::enterprise::value_objects::calendar::{first_of_month, format_month};
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+use crate::enterprise::value_objects::employee_payment_origin_kind::EmployeePaymentOriginKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 use crate::enterprise::value_objects::paid_days::{PaidDays, invalid_days};
 use crate::enterprise::value_objects::text::NOTES;
+
+/// Who created the payment: a clerk, or the system for a month of an employee's scheduled
+/// salary (ADR 0015), identified by the launch id `staff` sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EmployeePaymentOrigin {
+    Manual,
+    ScheduledSalary(Uuid),
+}
+
+impl EmployeePaymentOrigin {
+    pub fn kind(self) -> EmployeePaymentOriginKind {
+        match self {
+            Self::Manual => EmployeePaymentOriginKind::Manual,
+            Self::ScheduledSalary(_) => EmployeePaymentOriginKind::ScheduledSalary,
+        }
+    }
+
+    pub fn id(self) -> Option<Uuid> {
+        match self {
+            Self::Manual => None,
+            Self::ScheduledSalary(id) => Some(id),
+        }
+    }
+
+    pub fn restore(origin: &str, origin_id: Option<Uuid>) -> Result<Self, DomainError> {
+        match (origin, origin_id) {
+            ("manual", None) => Ok(Self::Manual),
+            ("scheduled_salary", Some(id)) => Ok(Self::ScheduledSalary(id)),
+            _ => Err(DomainError::Invalid {
+                field: "origin",
+                message: "Origem inválida.".to_string(),
+            }),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmployeePayment {
@@ -20,6 +56,7 @@ pub struct EmployeePayment {
     due_on: NaiveDate,
     category_id: Uuid,
     notes: Option<String>,
+    origin: EmployeePaymentOrigin,
     status: EmployeePaymentStatus,
     version: i64,
     created_at: DateTime<Utc>,
@@ -35,6 +72,7 @@ pub struct EmployeePaymentDraft<'a> {
     pub due_on: NaiveDate,
     pub category_id: Uuid,
     pub notes: Option<&'a str>,
+    pub origin: EmployeePaymentOrigin,
 }
 
 pub struct EmployeePaymentRecord {
@@ -48,6 +86,8 @@ pub struct EmployeePaymentRecord {
     pub due_on: NaiveDate,
     pub category_id: Uuid,
     pub notes: Option<String>,
+    pub origin: String,
+    pub origin_id: Option<Uuid>,
     pub status: EmployeePaymentStatus,
     pub version: i64,
     pub created_at: DateTime<Utc>,
@@ -84,6 +124,7 @@ impl EmployeePayment {
             due_on: draft.due_on,
             category_id: draft.category_id,
             notes: NOTES.optional(draft.notes)?,
+            origin: draft.origin,
             status: EmployeePaymentStatus::Registered,
             version: 0,
             created_at: Utc::now(),
@@ -104,6 +145,7 @@ impl EmployeePayment {
             due_on: record.due_on,
             category_id: record.category_id,
             notes: NOTES.optional(record.notes.as_deref())?,
+            origin: EmployeePaymentOrigin::restore(&record.origin, record.origin_id)?,
             status: record.status,
             version: record.version,
             created_at: record.created_at,
@@ -148,6 +190,10 @@ impl EmployeePayment {
 
     pub fn notes(&self) -> Option<&str> {
         self.notes.as_deref()
+    }
+
+    pub fn origin(&self) -> EmployeePaymentOrigin {
+        self.origin
     }
 
     pub fn status(&self) -> EmployeePaymentStatus {
@@ -219,6 +265,7 @@ mod tests {
             due_on: date("2026-10-05"),
             category_id: Uuid::now_v7(),
             notes: Some("  pago no balcão "),
+            origin: EmployeePaymentOrigin::Manual,
         }
     }
 

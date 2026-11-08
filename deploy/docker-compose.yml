@@ -1,6 +1,8 @@
 # SCVC production stack for EasyPanel (Compose service, Git source).
 # Every ${VAR:?} is required and has no default: set it in the service's Environment tab.
 # Nothing is published on the host: EasyPanel's proxy reaches web (3000), api (8080) and mcp (8081) by domain.
+# backup and backup-files send an encrypted daily copy of postgres and of the files bucket to Cloudflare R2;
+# backup-role keeps the read-only role backup that the dump uses (docs/deploy/easypanel.md, "Backups").
 name: scvc
 
 x-restart: &restart
@@ -87,6 +89,12 @@ services:
       ASSISTANT_MULTI_COMPANY: ${ASSISTANT_MULTI_COMPANY:-false}
       SCALE_APP_DOWNLOAD_BASE_URL: ${SCALE_APP_DOWNLOAD_BASE_URL:-}
       AWAITING_ALERT_MODE: ${AWAITING_ALERT_MODE:-hourly}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET}
+      BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-scvc}
+      BACKUP_FILES_S3_PREFIX: ${BACKUP_FILES_S3_PREFIX:-files}
+      BACKUP_STATUS_ACCESS_KEY_ID: ${BACKUP_STATUS_ACCESS_KEY_ID:-}
+      BACKUP_STATUS_SECRET_ACCESS_KEY: ${BACKUP_STATUS_SECRET_ACCESS_KEY:-}
     expose:
       - "8080"
     healthcheck:
@@ -185,6 +193,451 @@ services:
       RCLONE_CONFIG_LOCAL_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY (openssl rand -hex 16)}
       RCLONE_CONFIG_LOCAL_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY (openssl rand -hex 32)}
     command: ["mkdir", "local:${S3_BUCKET}"]
+
+  backup-role:
+    <<: *hardening
+    image: postgres:16-bookworm
+    restart: "no"
+    user: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    configs:
+      - source: backup-role-sql
+        target: /backup-role.sql
+    entrypoint: ["psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-f", "/backup-role.sql"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: scvc
+      PGDATABASE: scvc
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_POSTGRES_PASSWORD: ${BACKUP_POSTGRES_PASSWORD:?set BACKUP_POSTGRES_PASSWORD (openssl rand -hex 24, the password of the read-only role backup)}
+
+  backup:
+    <<: [*restart, *hardening]
+    container_name: scvc-backup
+    image: itbm/postgres-backup-s3:1.4.0@sha256:5665479ff0a96cb25669f2a54268da28adcc1544b046b7b7caeecc08d1d60ab3
+    entrypoint: ["/bin/sh", "/backup-db.sh"]
+    command: ["schedule"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backup-role:
+        condition: service_completed_successfully
+    configs:
+      - source: backup-db-script
+        target: /backup-db.sh
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DATABASE: scvc
+      POSTGRES_USER: backup
+      POSTGRES_PASSWORD: ${BACKUP_POSTGRES_PASSWORD:?set BACKUP_POSTGRES_PASSWORD (openssl rand -hex 24, the password of the read-only role backup)}
+      S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:?set BACKUP_S3_ENDPOINT (https://<account id>.r2.cloudflarestorage.com)}
+      S3_REGION: auto
+      S3_BUCKET: ${BACKUP_S3_BUCKET:?set BACKUP_S3_BUCKET (the private R2 bucket for backups)}
+      S3_PREFIX: ${BACKUP_S3_PREFIX:-scvc}
+      S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?set BACKUP_S3_ACCESS_KEY_ID (R2 API token restricted to the backup bucket)}
+      S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?set BACKUP_S3_SECRET_ACCESS_KEY}
+      ENCRYPTION_PASSWORD: ${BACKUP_ENCRYPTION_PASSPHRASE:?set BACKUP_ENCRYPTION_PASSPHRASE (openssl rand -base64 48, keep it in the password vault)}
+      SCHEDULE: ${BACKUP_SCHEDULE:-0 6 * * *}
+      KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+      KEEP_MIN: ${BACKUP_KEEP_MIN:-7}
+      MIN_SIZE_PERCENT: ${BACKUP_MIN_SIZE_PERCENT:-50}
+      HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
+      USE_CUSTOM_FORMAT: "no"
+    stop_grace_period: 60s
+
+  backup-files:
+    <<: [*restart, *hardening]
+    container_name: scvc-backup-files
+    image: rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5
+    entrypoint: ["/bin/sh", "/backup-files.sh"]
+    command: ["schedule"]
+    depends_on:
+      rustfs:
+        condition: service_healthy
+        required: false
+    configs:
+      - source: backup-files-script
+        target: /backup-files.sh
+    environment:
+      RCLONE_CONFIG: /notfound
+      RCLONE_CONFIG_SOURCE_TYPE: s3
+      RCLONE_CONFIG_SOURCE_PROVIDER: Other
+      RCLONE_CONFIG_SOURCE_ENDPOINT: ${BACKUP_FILES_SOURCE_ENDPOINT:-http://rustfs:9000}
+      RCLONE_CONFIG_SOURCE_REGION: ${S3_REGION:?set S3_REGION}
+      RCLONE_CONFIG_SOURCE_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID}
+      RCLONE_CONFIG_SOURCE_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY}
+      RCLONE_CONFIG_SOURCE_FORCE_PATH_STYLE: "true"
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ENDPOINT: ${BACKUP_S3_ENDPOINT:?set BACKUP_S3_ENDPOINT (https://<account id>.r2.cloudflarestorage.com)}
+      RCLONE_CONFIG_R2_REGION: auto
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?set BACKUP_S3_ACCESS_KEY_ID (R2 API token restricted to the backup bucket)}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?set BACKUP_S3_SECRET_ACCESS_KEY}
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+      RCLONE_CONFIG_ENC_TYPE: crypt
+      RCLONE_CONFIG_ENC_REMOTE: r2:${BACKUP_S3_BUCKET:?set BACKUP_S3_BUCKET (the private R2 bucket for backups)}/${BACKUP_FILES_S3_PREFIX:-files}
+      RCLONE_CONFIG_ENC_FILENAME_ENCRYPTION: "off"
+      RCLONE_CONFIG_ENC_DIRECTORY_NAME_ENCRYPTION: "false"
+      SOURCE_BUCKET: ${S3_BUCKET:?set S3_BUCKET}
+      BACKUP_BUCKET: ${BACKUP_S3_BUCKET}
+      BACKUP_PREFIX: ${BACKUP_FILES_S3_PREFIX:-files}
+      ENCRYPTION_PASSPHRASE: ${BACKUP_FILES_ENCRYPTION_PASSPHRASE:?set BACKUP_FILES_ENCRYPTION_PASSPHRASE (openssl rand -base64 48, keep it in the password vault)}
+      BACKUP_TIME: ${BACKUP_FILES_TIME:-06:30}
+      KEEP_DAYS: ${BACKUP_FILES_KEEP_DAYS:-30}
+      MAX_DELETE_PERCENT: ${BACKUP_FILES_MAX_DELETE_PERCENT:-10}
+      HEARTBEAT_URL: ${BACKUP_FILES_HEARTBEAT_URL:-}
+    stop_grace_period: 30s
+
+configs:
+  backup-role-sql:
+    content: |
+      SET client_min_messages = warning;
+      SET log_statement = 'none';
+      SET log_min_error_statement = 'panic';
+      \getenv backup_password BACKUP_POSTGRES_PASSWORD
+      SELECT 'CREATE ROLE backup' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'backup') \gexec
+      ALTER ROLE backup WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD :'backup_password';
+      GRANT pg_read_all_data TO backup;
+      ALTER ROLE backup SET default_transaction_read_only = on;
+
+  backup-db-script:
+    content: |
+      set -eu
+      image_dir=$${BACKUP_IMAGE_DIR:-/}
+      db=$$POSTGRES_DATABASE
+      prefix="s3://$$S3_BUCKET/$$S3_PREFIX"
+      work=$${BACKUP_TMP:-/tmp}/backup-db
+      lock=$${BACKUP_TMP:-/tmp}/backup-db.lock
+      dump_re="^$${db}_[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z[.]sql[.]gz[.]enc$$"
+      export AWS_ACCESS_KEY_ID="$$S3_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$$S3_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION="$$S3_REGION"
+      export AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+
+      s3() { aws --endpoint-url "$$S3_ENDPOINT" s3 "$$@"; }
+
+      older() { [ "$$1" != "$$2" ] && [ "$$(printf '%s\n%s\n' "$$1" "$$2" | sort | head -n 1)" = "$$1" ]; }
+
+      heartbeat() {
+        [ -n "$${HEARTBEAT_URL:-}" ] || return 0
+        curl -fsS -m 15 -o /dev/null "$$HEARTBEAT_URL$$1" || echo "heartbeat to the monitor failed"
+      }
+
+      take_lock() {
+        if ! mkdir "$$lock" 2>/dev/null; then
+          other=$$(cat "$$lock/pid" 2>/dev/null || true)
+          if [ -n "$$other" ] && [ "$$other" != $$$$ ] && kill -0 "$$other" 2>/dev/null; then
+            echo "another backup or restore is running (pid $$other): try again when it ends"
+            return 1
+          fi
+          rm -rf "$$lock"
+          mkdir "$$lock"
+        fi
+        echo $$$$ > "$$lock/pid"
+        rm -rf "$$work"
+        mkdir -p "$$work"
+        trap 'rm -rf "$$work" "$$lock"' EXIT
+        trap 'exit 1' TERM INT
+      }
+
+      list_dumps() {
+        s3 ls "$$prefix/" > "$$work/listing" || return 1
+        awk -v re="$$dump_re" '$$4 ~ re { print $$3, $$4 }' "$$work/listing" | sort -k2,2
+      }
+
+      backup_once() {
+        if ! take_lock; then
+          heartbeat /fail
+          return 4
+        fi
+        status=ok
+        if ! DELETE_OLDER_THAN='**None**' sh "$${image_dir}backup.sh"; then
+          echo "postgres backup: the dump or the upload failed"
+          heartbeat /fail
+          return 1
+        fi
+        if ! list_dumps > "$$work/dumps" || [ ! -s "$$work/dumps" ]; then
+          echo "postgres backup: could not list $$prefix/ after the upload: nothing was deleted"
+          heartbeat /fail
+          return 1
+        fi
+        total=$$(wc -l < "$$work/dumps")
+        newest=$$(tail -n 1 "$$work/dumps" | cut -d ' ' -f 1)
+        if [ "$$total" -ge 2 ]; then
+          previous=$$(tail -n 2 "$$work/dumps" | head -n 1 | cut -d ' ' -f 1)
+          if [ $$(( newest * 100 )) -lt $$(( previous * MIN_SIZE_PERCENT )) ] && [ "$$force" != force ]; then
+            echo "postgres backup: the new dump ($$newest bytes) is under $$MIN_SIZE_PERCENT% of the previous one ($$previous bytes): check the database; nothing was deleted"
+            heartbeat /fail
+            return 1
+          fi
+        fi
+        cutoff=$$(date -u -d "@$$(( $$(date -u +%s) - KEEP_DAYS * 86400 ))" +%Y-%m-%dT%H:%M:%SZ)
+        if [ "$$total" -gt "$$KEEP_MIN" ]; then
+          head -n $$(( total - KEEP_MIN )) "$$work/dumps" > "$$work/candidates"
+        else
+          : > "$$work/candidates"
+        fi
+        while read -r size name; do
+          stamp=$${name#"$${db}_"}
+          stamp=$${stamp%.sql.gz.enc}
+          older "$$stamp" "$$cutoff" || continue
+          if [ $$(( size * MIN_SIZE_PERCENT )) -gt $$(( newest * 100 )) ] && [ "$$force" != force ]; then
+            echo "postgres backup: kept $$name: the newest dump is under $$MIN_SIZE_PERCENT% of its size"
+            status=failed
+            continue
+          fi
+          echo "removing $$name"
+          if ! s3 rm "$$prefix/$$name" > /dev/null; then
+            echo "postgres backup: could not delete $$name (bucket lock longer than BACKUP_KEEP_DAYS?)"
+            status=failed
+          fi
+        done < "$$work/candidates"
+        echo "postgres backup: $$status"
+        if [ "$$status" = ok ]; then heartbeat ""; else heartbeat /fail; fi
+        [ "$$status" = ok ]
+      }
+
+      restore() {
+        name=$${1##*/}
+        target=$$2
+        if ! printf '%s\n' "$$name" | grep -Eq "$$dump_re"; then
+          echo "restore: $$1 is not a dump name like $${db}_AAAA-MM-DDTHH:MM:SSZ.sql.gz.enc"
+          return 2
+        fi
+        if ! printf '%s\n' "$$target" | grep -Eq '^[a-z_][a-z0-9_]{0,40}$$'; then
+          echo "restore: the database name must be lowercase letters, digits and _"
+          return 2
+        fi
+        case "$$target" in
+          postgres|template0|template1|*_restoring|*_replaced)
+            echo "restore: $$target cannot be a restore target"
+            return 2 ;;
+        esac
+        if [ -z "$${RESTORE_POSTGRES_PASSWORD:-}" ]; then
+          echo "restore: pass the password of the database owner with -e RESTORE_POSTGRES_PASSWORD (see docs/deploy/easypanel.md)"
+          return 2
+        fi
+        take_lock || return 4
+        export PGHOST="$$POSTGRES_HOST" PGPORT="$$POSTGRES_PORT" PGUSER="$${RESTORE_POSTGRES_USER:-scvc}" PGPASSWORD="$$RESTORE_POSTGRES_PASSWORD"
+        exists=$$(psql -X -At -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '$$target'")
+        if [ -n "$$exists" ] && [ "$$mode" != replace ]; then
+          echo "restore: the database $$target already exists: pick a new name (a test restore) or, on a new server only, add replace"
+          return 2
+        fi
+        if [ "$$mode" = replace ] && [ "$${CONFIRM_REPLACE:-}" != "$$target" ]; then
+          echo "restore: replace drops $$target: pass -e CONFIRM_REPLACE=$$target to confirm"
+          return 2
+        fi
+        staging="$${target}_restoring"
+        replaced="$${target}_replaced"
+        left=$$(psql -X -At -d postgres -c "SELECT 1 FROM pg_database WHERE datname = '$$replaced'")
+        if [ -n "$$left" ]; then
+          if [ -n "$$exists" ]; then
+            echo "restore: $$replaced is left from an earlier replace and $$target exists: check $$target, then drop $$replaced (dropdb $$replaced) and run again"
+          else
+            echo "restore: an earlier replace stopped halfway: $$target is missing and the old data is in $$replaced; put it back with ALTER DATABASE $$replaced RENAME TO $$target and run again"
+          fi
+          return 1
+        fi
+        echo "restore: downloading $$name"
+        s3 cp "$$prefix/$$name" "$$work/dump.enc" --only-show-errors
+        openssl enc -aes-256-cbc -d -pbkdf2 -iter 100000 -in "$$work/dump.enc" -out "$$work/dump.sql.gz" -pass env:ENCRYPTION_PASSWORD
+        rm -f "$$work/dump.enc"
+        gunzip -t "$$work/dump.sql.gz"
+        psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "DROP DATABASE IF EXISTS \"$$staging\" WITH (FORCE)" -c "CREATE DATABASE \"$$staging\""
+        echo "restore: loading into $$staging (stops at the first error)"
+        if ! gunzip -c "$$work/dump.sql.gz" | sed '1,60{/^SET transaction_timeout = /d;}' | psql -X -q -v ON_ERROR_STOP=1 --single-transaction -d "$$staging" > /dev/null; then
+          psql -X -q -d postgres -c "DROP DATABASE IF EXISTS \"$$staging\" WITH (FORCE)" || true
+          echo "restore: FAILED; nothing was changed in $$target"
+          return 1
+        fi
+        if [ -n "$$exists" ]; then
+          psql -X -q -v ON_ERROR_STOP=1 -d postgres \
+            -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '$$target' AND pid <> pg_backend_pid()" \
+            -c "ALTER DATABASE \"$$target\" RENAME TO \"$$replaced\"" > /dev/null
+        fi
+        if ! psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE \"$$staging\" RENAME TO \"$$target\""; then
+          if [ -n "$$exists" ] && psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "ALTER DATABASE \"$$replaced\" RENAME TO \"$$target\""; then
+            echo "restore: FAILED to switch databases; $$target is back as it was and the restored copy is in $$staging"
+          else
+            echo "restore: FAILED to switch databases; the restored copy is in $$staging and the old data in $$replaced"
+          fi
+          return 1
+        fi
+        if [ -n "$$exists" ]; then
+          psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "DROP DATABASE \"$$replaced\" WITH (FORCE)" || echo "restore: the old database is still in $$replaced: drop it with dropdb $$replaced"
+        fi
+        echo "restore: ok, $$name is now the database $$target"
+        counts "$$target"
+      }
+
+      counts() {
+        if ! printf '%s\n' "$$1" | grep -Eq '^[a-z_][a-z0-9_]{0,40}$$'; then
+          echo "counts: invalid database name"
+          return 2
+        fi
+        PGHOST="$${PGHOST:-$$POSTGRES_HOST}" PGPORT="$${PGPORT:-$$POSTGRES_PORT}" PGUSER="$${PGUSER:-$$POSTGRES_USER}" PGPASSWORD="$${PGPASSWORD:-$$POSTGRES_PASSWORD}" \
+          psql -X -At -F ' ' -v ON_ERROR_STOP=1 -d "$$1" <<'SQL'
+      SELECT format('SELECT %L, count(*) FROM %I.%I', table_schema || '.' || table_name, table_schema, table_name)
+      FROM information_schema.tables
+      WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema')
+      ORDER BY table_schema, table_name \gexec
+      SQL
+      }
+
+      force=
+      mode=
+      case "$${1:-schedule}" in
+        schedule) exec go-cron "$$SCHEDULE" /bin/sh /backup-db.sh once ;;
+        once) force=$${2:-}; backup_once ;;
+        restore) [ $$# -ge 3 ] || { echo "usage: backup-db.sh restore <dump name> <database> [replace]"; exit 2; }; mode=$${4:-}; restore "$$2" "$$3" ;;
+        counts) [ $$# -ge 2 ] || { echo "usage: backup-db.sh counts <database>"; exit 2; }; counts "$$2" ;;
+        list) s3 ls "$$prefix/" ;;
+        *) echo "usage: backup-db.sh [schedule|once [force]|list|restore <dump> <database> [replace]|counts <database>]"; exit 2 ;;
+      esac
+
+  backup-files-script:
+    content: |
+      set -eu
+      RCLONE_CONFIG_ENC_PASSWORD="$$(printf '%s' "$$ENCRYPTION_PASSPHRASE" | rclone obscure -)"
+      export RCLONE_CONFIG_ENC_PASSWORD
+      root="r2:$$BACKUP_BUCKET/$$BACKUP_PREFIX"
+      work=$${BACKUP_TMP:-/tmp}/backup-files
+      lock=$${BACKUP_TMP:-/tmp}/backup-files.lock
+      stamp_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z$$'
+
+      stamp() { date -u -d "@$$1" +%Y-%m-%dT%H%M%SZ; }
+
+      older() { [ "$$1" != "$$2" ] && [ "$$(printf '%s\n%s\n' "$$1" "$$2" | sort | head -n 1)" = "$$1" ]; }
+
+      is_stamp() { printf '%s\n' "$$1" | grep -Eq "$$stamp_re"; }
+
+      heartbeat() {
+        [ -n "$${HEARTBEAT_URL:-}" ] || return 0
+        wget -q -T 15 -O /dev/null "$$HEARTBEAT_URL$$1" || echo "heartbeat to the monitor failed"
+      }
+
+      take_lock() {
+        if ! mkdir "$$lock" 2>/dev/null; then
+          other=$$(cat "$$lock/pid" 2>/dev/null || true)
+          if [ -n "$$other" ] && [ "$$other" != $$$$ ] && kill -0 "$$other" 2>/dev/null; then
+            echo "another files backup is running (pid $$other): try again when it ends"
+            return 1
+          fi
+          rm -rf "$$lock"
+          mkdir "$$lock"
+        fi
+        echo $$$$ > "$$lock/pid"
+        rm -rf "$$work"
+        mkdir -p "$$work"
+      }
+
+      list_backup() {
+        out=$$1
+        shift
+        rc=0
+        rclone lsf "$$@" > "$$out" 2> "$$out.err" || rc=$$?
+        [ "$$rc" = 0 ] && return 0
+        [ "$$rc" = 3 ] && : > "$$out" && return 0
+        cat "$$out.err"
+        return 1
+      }
+
+      drop_lock() { [ "$$(cat "$$lock/pid" 2>/dev/null || true)" != "$$$$" ] || rm -rf "$$work" "$$lock"; }
+
+      prune() {
+        cutoff=$$(stamp $$(( $$(date -u +%s) - KEEP_DAYS * 86400 )))
+        list_backup "$$work/deleted" --dirs-only "$$root/deleted/" || return 1
+        list_backup "$$work/runs" --files-only "$$root/runs/" || return 1
+        failed=0
+        while IFS= read -r name; do
+          name=$${name%/}
+          is_stamp "$$name" || { echo "skipping deleted/$$name: not a run name"; continue; }
+          if older "$$name" "$$cutoff"; then
+            echo "removing deleted/$$name"
+            rclone purge "$$root/deleted/$$name" || failed=1
+          fi
+        done < "$$work/deleted"
+        while IFS= read -r name; do
+          case "$$name" in *.ok|*.failed|*.locked) ;; *) echo "skipping runs/$$name: not a run marker"; continue ;; esac
+          is_stamp "$${name%.*}" || { echo "skipping runs/$$name: not a run marker"; continue; }
+          if older "$${name%.*}" "$$cutoff"; then
+            rclone deletefile "$$root/runs/$$name" || failed=1
+          fi
+        done < "$$work/runs"
+        [ "$$failed" = 0 ]
+      }
+
+      guard() {
+        if ! rclone lsf -R --files-only "source:$$SOURCE_BUCKET" > "$$work/source"; then
+          echo "could not list the source bucket $$SOURCE_BUCKET (RustFS down or wrong key?): nothing was changed"
+          return 1
+        fi
+        if ! list_backup "$$work/current" -R --files-only enc:current; then
+          echo "could not list the backup copy: nothing was changed"
+          return 1
+        fi
+        have=$$(wc -l < "$$work/current")
+        [ "$$have" -gt 0 ] || return 0
+        if [ ! -s "$$work/source" ]; then
+          echo "the source bucket $$SOURCE_BUCKET is empty but the backup is not: nothing was changed"
+          return 1
+        fi
+        gone=$$(grep -cvxFf "$$work/source" "$$work/current" || true)
+        if [ "$$gone" -gt 10 ] && [ $$(( gone * 100 )) -gt $$(( have * MAX_DELETE_PERCENT )) ] && [ "$$force" != force ]; then
+          echo "$$gone of the $$have files in the backup are gone from $$SOURCE_BUCKET (over $$MAX_DELETE_PERCENT%): nothing was changed; if this is expected, run once force"
+          return 1
+        fi
+      }
+
+      run_once() {
+        started=$$(stamp "$$(date -u +%s)")
+        status=ok
+        echo "files backup $$started: start"
+        if ! take_lock; then
+          printf 'started=%s\nfinished=%s\nstatus=locked\n' "$$started" "$$(stamp "$$(date -u +%s)")" | rclone rcat "$$root/runs/$$started.locked" || true
+          echo "files backup $$started: locked"
+          heartbeat /fail
+          return 1
+        fi
+        if ! guard; then
+          status=failed
+        elif ! rclone sync "source:$$SOURCE_BUCKET" enc:current --fast-list --backup-dir "enc:deleted/$$started" --stats 0 --stats-one-line -v; then
+          status=failed
+        elif ! prune; then
+          echo "files backup $$started: the copy is done but removing old versions failed"
+          status=failed
+        fi
+        printf 'started=%s\nfinished=%s\nstatus=%s\n' "$$started" "$$(stamp "$$(date -u +%s)")" "$$status" | rclone rcat "$$root/runs/$$started.$$status" || status=failed
+        drop_lock
+        echo "files backup $$started: $$status"
+        if [ "$$status" = ok ]; then heartbeat ""; else heartbeat /fail; fi
+        [ "$$status" = ok ]
+      }
+
+      schedule() {
+        rm -rf "$$lock" "$$work"
+        trap 'drop_lock; exit 0' TERM INT
+        while :; do
+          now=$$(date -u +%s)
+          next=$$(date -u -d "$$(date -u +%Y-%m-%d) $$BACKUP_TIME" +%s)
+          [ "$$next" -gt "$$now" ] || next=$$(( next + 86400 ))
+          echo "next files backup at $$(stamp "$$next")"
+          sleep $$(( next - now )) &
+          wait $$!
+          run_once || true
+        done
+      }
+
+      force=
+      case "$${1:-schedule}" in
+        schedule) schedule ;;
+        once) force=$${2:-}; trap 'drop_lock; exit 1' TERM INT; run_once ;;
+        rclone) shift; exec rclone "$$@" ;;
+        *) echo "usage: backup-files.sh [schedule|once [force]|rclone <args>]"; exit 2 ;;
+      esac
 
 volumes:
   pgdata:
