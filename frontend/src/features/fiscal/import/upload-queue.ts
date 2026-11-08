@@ -109,6 +109,13 @@ export function createUploadQueue(batchId: string, send: Sender = uploadFile): U
     publish();
   };
 
+  const failQueued = (message: string) => {
+    items = items.map((item) =>
+      item.status === "queued" ? { ...item, status: "refused", message, retryable: false } : item,
+    );
+    publish();
+  };
+
   const pump = () => {
     if (blocked) return;
     let sending = items.filter((item) => item.status === "sending").length;
@@ -146,10 +153,12 @@ export function createUploadQueue(batchId: string, send: Sender = uploadFile): U
       } else if (isApiError(error) && error.status === 401) {
         blocked = error.message;
         patch(item.localId, { status: "failed", message: error.message, retryable: false });
+        failQueued(error.message);
         events.onSessionEnded?.();
       } else if (isApiError(error) && (error.code === "invoice_import_closed" || error.code === "invoice_import_in_progress")) {
         blocked = error.message;
         patch(item.localId, { status: "refused", message: error.message, retryable: false });
+        failQueued(error.message);
         events.onBatchClosed?.();
       } else if (isApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) {
         patch(item.localId, { status: "refused", message: error.message, retryable: false });
@@ -181,6 +190,7 @@ export function createUploadQueue(batchId: string, send: Sender = uploadFile): U
           retryable: false,
         };
       });
+      blocked = null;
       items = [...items, ...added];
       publish();
       pump();

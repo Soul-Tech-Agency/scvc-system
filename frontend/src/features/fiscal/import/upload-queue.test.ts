@@ -194,4 +194,25 @@ describe("upload errors", () => {
       expect(item).toMatchObject({ status: "failed", retryable: true, message: QUEUE_TEXTS.failed });
     }
   });
+
+  it.each([
+    ["401", new ApiError({ status: 401, code: "unauthenticated", message: "Sua sessão terminou.", field: null })],
+    ["409 closed", new ApiError({ status: 409, code: "invoice_import_closed", message: "Este lote já foi fechado.", field: null })],
+  ])("%s with several files: nothing stays queued and a new add() sends again", async (_name, error) => {
+    const send = vi.fn().mockRejectedValueOnce(error).mockRejectedValueOnce(error).mockResolvedValue(ok);
+    const queue = createUploadQueue("b1", send as unknown as Send);
+    queue.add([file("a.xml"), file("b.xml"), file("c.xml"), file("d.xml")]);
+    await vi.waitFor(() => expect(queue.getSnapshot().running).toBe(false));
+    const stopped = queue.getSnapshot();
+    expect(stopped.blocked).toBe(error.message);
+    expect(stopped.items).toHaveLength(4);
+    expect(stopped.items.every((item) => item.status !== "queued" && !item.retryable)).toBe(true);
+    expect(send).toHaveBeenCalledTimes(2);
+
+    queue.add([file("e.xml")]);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(queue.getSnapshot().running).toBe(false));
+    expect(queue.getSnapshot().blocked).toBeNull();
+    expect(queue.getSnapshot().items.some((item) => item.file.name === "e.xml")).toBe(false);
+  });
 });
