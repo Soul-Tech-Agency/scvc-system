@@ -111,6 +111,48 @@ describe("InvoicePage: imported received note", () => {
   });
 });
 
+describe("InvoicePage: contract shapes (ADR 0018 A7)", () => {
+  it("reads the protocol as { status, number }", async () => {
+    serve(received({ source: "xml", signature: "valid", protocol: { status: 100, number: "135261000000001" } }));
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(
+      await screen.findByText("Protocolo informado no arquivo (não consultado na SEFAZ): 135261000000001"),
+    ).toBeInTheDocument();
+  });
+
+  it("does not claim who kept an unverified signature when nobody did", async () => {
+    serve(received({ source: "xml", signature: "absent", signature_problem: "absent", signature_kept_by_name: null, signature_kept_at: null }));
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(await screen.findByText("Não verificada")).toBeInTheDocument();
+    expect(screen.queryByText(/mantida por/)).not.toBeInTheDocument();
+  });
+
+  it("names the keeper when the API sends one", async () => {
+    serve(received({ source: "xml", signature: "invalid", signature_problem: "digest_mismatch", signature_kept_by_name: "Ana Souza", signature_kept_at: "2026-11-02T10:00:00Z" }));
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(await screen.findByText(/Não verificada: mantida por Ana Souza em/)).toBeInTheDocument();
+  });
+
+  it("keeps the dash for an issued note without operation", async () => {
+    serve({ ...received(), direction: "issued", operation: null, operation_id: null });
+    renderPage(<InvoicePage id={ID} />);
+
+    await screen.findByText("Vínculo");
+    expect(screen.queryByText("Sem operação")).not.toBeInTheDocument();
+  });
+
+  it("hides the create action once the note has a title, even a hidden one", async () => {
+    serve(received({ source: "xml", signature: "valid", duplicatas: { state: "read", count: 2, total: 1 }, title: { hidden: true } }));
+    renderPage(<InvoicePage id={ID} />);
+
+    expect(await screen.findByText("Esta nota gerou uma conta.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Criar conta/ })).not.toBeInTheDocument();
+  });
+});
+
 describe("InvoicePage: link suggestion (11.2)", () => {
   const suggestion = {
     kind: "purchase",
@@ -188,12 +230,8 @@ describe("InvoicePage: duplicatas (11.3)", () => {
       received({
         source: "xml",
         signature: "valid",
-        duplicatas: {
-          state: "read",
-          count: 2,
-          total: 2100000,
-          title: { id: "t1", kind: "payable", description: "NF-e 4821", hidden: false },
-        },
+        duplicatas: { state: "read", count: 2, total: 2100000 },
+        title: { id: "t1", kind: "payable", description: "NF-e 4821" },
       }),
     );
     renderPage(<InvoicePage id={ID} />);
@@ -210,7 +248,8 @@ describe("InvoicePage: duplicatas (11.3)", () => {
       received({
         source: "xml",
         signature: "valid",
-        duplicatas: { state: "read", count: 2, total: 2100000, title: null },
+        duplicatas: { state: "read", count: 2, total: 2100000 },
+        title: null,
       }),
     );
     server.use(

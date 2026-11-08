@@ -13,7 +13,6 @@ export type NoteDuplicatas =
       state: "read";
       count: number;
       total: number;
-      title: NoteDuplicatasTitle | null;
     };
 
 export type NoteDuplicatasTitle = {
@@ -29,7 +28,9 @@ export type NoteImportFields = {
   signatureProblem: string | null;
   signatureKeptByName: string | null;
   signatureKeptAt: string | null;
+  /** The number of a protocol the file carries with status 100; null when there is none. */
   protocol: string | null;
+  title: NoteDuplicatasTitle | null;
   companyRole: string | null;
   linkSuggestion: ImportLinkSuggestion | null;
   duplicatas: NoteDuplicatas;
@@ -63,22 +64,30 @@ function signatureOf(value: unknown): NoteSignature | null {
 function duplicatasOf(value: unknown): NoteDuplicatas {
   const raw = record(value);
   if (raw.state === "read") {
-    const title = record(raw.title);
-    const kind = title.kind === "receivable" ? "receivable" : title.kind === "payable" ? "payable" : null;
     return {
       state: "read",
       count: typeof raw.count === "number" ? raw.count : 0,
       total: typeof raw.total === "number" ? raw.total : 0,
-      title:
-        kind && typeof title.id === "string"
-          ? { id: title.id, kind, description: text(title.description), hidden: title.hidden === true }
-          : kind && title.hidden === true
-            ? { id: "", kind, description: null, hidden: true }
-            : null,
     };
   }
   if (raw.state === "none" || raw.state === "unreadable") return { state: raw.state };
   return { state: "not_checked" };
+}
+
+/** The title the note generated: top-level `title` of the detail (`{ id, kind, description }` or `{ hidden: true }`). */
+function titleOf(value: unknown): NoteDuplicatasTitle | null {
+  const raw = record(value);
+  const kind = raw.kind === "receivable" ? "receivable" : raw.kind === "payable" ? "payable" : null;
+  if (typeof raw.id === "string" && kind) {
+    return { id: raw.id, kind, description: text(raw.description), hidden: false };
+  }
+  if (raw.hidden === true) return { id: "", kind: kind ?? "payable", description: null, hidden: true };
+  return null;
+}
+
+function protocolOf(value: unknown): string | null {
+  const raw = record(value);
+  return raw.status === 100 && typeof raw.number === "string" && raw.number !== "" ? raw.number : null;
 }
 
 function suggestionOf(value: unknown): ImportLinkSuggestion | null {
@@ -104,7 +113,8 @@ export function noteImportFields(invoice: Invoice): NoteImportFields {
     signatureProblem: text(raw.signature_problem),
     signatureKeptByName: text(raw.signature_kept_by_name),
     signatureKeptAt: text(raw.signature_kept_at),
-    protocol: text(raw.protocol),
+    protocol: protocolOf(raw.protocol),
+    title: titleOf(raw.title),
     companyRole: text(raw.company_role),
     linkSuggestion: suggestionOf(raw.link_suggestion),
     duplicatas: duplicatasOf(raw.duplicatas),

@@ -24,8 +24,8 @@ export function duplicatasOf(invoice: Invoice): NoteDuplicatas {
   return invoice.direction === "received" ? noteImportFields(invoice).duplicatas : { state: "none" };
 }
 
-export function canCreateFromDuplicatas(duplicatas: NoteDuplicatas): boolean {
-  return duplicatas.state === "read" && duplicatas.title === null;
+export function canCreateFromDuplicatas(invoice: Invoice): boolean {
+  return duplicatasOf(invoice).state === "read" && noteImportFields(invoice).title === null;
 }
 
 export function DuplicatasSection({
@@ -42,6 +42,7 @@ export function DuplicatasSection({
   onChanged: () => void;
 }) {
   const duplicatas = duplicatasOf(invoice);
+  const generated = noteImportFields(invoice).title;
   const mayCreate = useCanCreateTitle();
   const kind = noteImportFields(invoice).companyRole === "issuer" ? "receivable" : "payable";
   if (duplicatas.state === "none" || duplicatas.state === "not_checked") return null;
@@ -49,8 +50,8 @@ export function DuplicatasSection({
   let content: ReactNode;
   if (duplicatas.state === "unreadable") {
     content = <p>As duplicatas desta nota não puderam ser lidas.</p>;
-  } else if (duplicatas.title) {
-    const { title } = duplicatas;
+  } else if (generated) {
+    const title = generated;
     content =
       title.hidden || !title.id ? (
         <p>Esta nota gerou uma conta.</p>
@@ -83,7 +84,7 @@ export function DuplicatasSection({
     <section aria-labelledby="duplicatas" className="flex flex-col gap-3">
       <SectionHeading id="duplicatas">Duplicatas</SectionHeading>
       {content}
-      {mayCreate && duplicatas.state === "read" && !duplicatas.title ? (
+      {mayCreate && duplicatas.state === "read" && !generated ? (
         <DuplicatasDialog
           invoice={invoice}
           open={open}

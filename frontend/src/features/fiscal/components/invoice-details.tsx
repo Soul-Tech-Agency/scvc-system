@@ -90,11 +90,12 @@ function signatureValue(fields: NoteImportFields): ReactNode {
     case null:
       return null;
     default: {
+      const kept = fields.signatureKeptByName !== null || fields.signatureKeptAt !== null;
       const who = fields.signatureKeptByName ?? "um membro";
       const when = fields.signatureKeptAt ? ` em ${formatCalendarDate(fields.signatureKeptAt.slice(0, 10))}` : "";
       return (
         <span className="flex flex-col gap-1">
-          <span>{`Não verificada: mantida por ${who}${when}`}</span>
+          <span>{kept ? `Não verificada: mantida por ${who}${when}` : "Não verificada"}</span>
           <span className="text-muted-foreground">
             {signatureText({ signature: fields.signature, signature_problem: fields.signatureProblem })}
           </span>
@@ -195,7 +196,11 @@ export function InvoiceFacts({ invoice }: { invoice: Invoice }) {
         </>
       ) : null}
       <LabeledValue label={DETAIL_TEXTS.operation} value={
-          operationTarget(invoice) ? <OperationText target={operationTarget(invoice)} /> : <NoOperationBadge />
+          operationTarget(invoice) || invoice.direction !== "received" ? (
+            <OperationText target={operationTarget(invoice)} />
+          ) : (
+            <NoOperationBadge />
+          )
         }
       />
     </LabeledValueList>

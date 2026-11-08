@@ -206,7 +206,7 @@ function NoteCell({ invoice }: { invoice: Invoice }) {
         <InvoiceKindBadge kind={invoice.kind} />
         <InvoiceDirectionBadge direction={invoice.direction} />
         <NoteMarkBadges invoice={invoice} />
-        {invoice.operation ? null : (
+        {invoice.operation || invoice.direction !== "received" ? null : (
           <span className="lg:hidden">
             <NoOperationBadge />
           </span>
@@ -359,7 +359,7 @@ function InvoicesList() {
       meta: { className: "max-lg:hidden" },
       cell: (info) => {
         const target = operationTarget(info.row.original);
-        return target ? <OperationText target={target} /> : <NoOperationBadge />;
+        return target || info.row.original.direction !== "received" ? <OperationText target={target} /> : <NoOperationBadge />;
       },
     }),
     helper.display({

@@ -72,7 +72,6 @@ import { createLabel, type CategoryPickerProps } from "./duplicatas-dialog";
 import {
   DuplicatasSection,
   canCreateFromDuplicatas,
-  duplicatasOf,
   useCanCreateTitle,
 } from "./duplicatas-section";
 import { LinkSuggestionAlert } from "./link-suggestion-alert";
@@ -338,7 +337,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const canEdit = !issued && canUpdate;
   const canRemove = !issued && canDelete;
   const hasEnd = canCancel || canEdit || canRemove;
-  const duplicatasAction = !issued && mayCreateTitle && canCreateFromDuplicatas(duplicatasOf(invoice));
+  const duplicatasAction = !issued && mayCreateTitle && canCreateFromDuplicatas(invoice);
   const hasMenu = duplicatasAction || menuDownloads.length > 0 || Boolean(target?.href) || canSeeHistory || hasEnd;
 
   const menu = hasMenu ? (
