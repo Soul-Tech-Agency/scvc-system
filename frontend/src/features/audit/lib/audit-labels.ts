@@ -33,6 +33,7 @@ export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   freight: "Frete",
   board_price: "Lousa",
   category: "Categoria",
+  partner_contract_attachment: "Nota do contrato de sócio",
   settings: "Configurações do financeiro",
   user: "Conta de acesso",
 };
@@ -73,6 +74,7 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "finance.contract.close": "Encerramento de contrato",
   "finance.sale.cancel": "Cancelamento de venda",
   "finance.withdrawal.cancel": "Não cobrança de retirada",
+  "finance.partner_contract_attachment.update": "Mudança da carga de uma nota do contrato de sócio",
   "finance.settings.update": "Alteração das configurações do financeiro",
 };
 
@@ -112,6 +114,7 @@ const KNOWN_ACTIONS: readonly (readonly [string, string, readonly string[]])[] =
   ["finance", "freight", ["register", "update", "remove"]],
   ["finance", "board_price", ["register", "remove"]],
   ["finance", "category", ["register", "update", "remove"]],
+  ["finance", "partner_contract_attachment", ["update"]],
   ["finance", "settings", ["update"]],
   ["audit", "records", ["anonymize"]],
 ];

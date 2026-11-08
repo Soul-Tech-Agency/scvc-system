@@ -25,9 +25,9 @@ export type PartnerContractAttachment = {
   withdrawal_id: string | null;
   withdrawal_ticket_scale_code: string | null;
   withdrawal_linked: boolean | null;
-  uploaded_by: { id: string; name: string | null } | null;
+  uploaded_by: { user_id: string; name: string | null };
   uploaded_at: string;
-  removed_by: { id: string; name: string | null } | null;
+  removed_by: { user_id: string; name: string | null } | null;
   removed_at: string | null;
 };
 

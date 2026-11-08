@@ -36,6 +36,12 @@ describe("audit labels", () => {
     expect(actionLabel("audit.records.anonymize")).toBe("Anonimização de dados pessoais");
   });
 
+  it("names the partner contract attachment load change (ADR 0019 Note 4, S1c-5)", () => {
+    expect(actionLabel("finance.partner_contract_attachment.update")).toBe("Mudança da carga de uma nota do contrato de sócio");
+    expect(entityLabel("partner_contract_attachment")).toBe("Nota do contrato de sócio");
+    expect(actionFitsEntity("finance.partner_contract_attachment.update", "partner_contract_attachment")).toBe(true);
+  });
+
   it("shows an unknown action as it came", () => {
     expect(actionLabel("weighing.partner_purged")).toBe("weighing.partner_purged");
     expect(actionLabel("fiscal.invoice.register")).toBe("fiscal.invoice.register");

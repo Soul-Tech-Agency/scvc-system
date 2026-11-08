@@ -113,7 +113,7 @@ describe("PartnerContractPage", () => {
         loads: [aLoad()],
         attachments: [
           anAttachment({ withdrawal_id: "w1", withdrawal_ticket_scale_code: "48213", withdrawal_linked: false }),
-          anAttachment({ id: "a2", file_name: "gone.pdf", removed_at: "2026-11-13T10:00:00-03:00", removed_by: { id: "u", name: "Ana" } }),
+          anAttachment({ id: "a2", file_name: "gone.pdf", removed_at: "2026-11-13T10:00:00-03:00", removed_by: { user_id: "u", name: "Ana" } }),
         ],
       }),
     );
@@ -143,7 +143,7 @@ describe("PartnerContractPage", () => {
     servePartnerContract(
       aPartnerContract({
         attachments: [
-          anAttachment({ id: "a3", file_name: "late.pdf", removed_at: "2026-11-14T01:30:00Z", removed_by: { id: "u", name: "Ana" } }),
+          anAttachment({ id: "a3", file_name: "late.pdf", removed_at: "2026-11-14T01:30:00Z", removed_by: { user_id: "u", name: "Ana" } }),
         ],
       }),
     );

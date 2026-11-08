@@ -82,7 +82,7 @@ export function anAttachment(overrides: Partial<PartnerContractAttachment> = {})
     withdrawal_id: null,
     withdrawal_ticket_scale_code: null,
     withdrawal_linked: null,
-    uploaded_by: { id: "01960000-0000-7000-8000-0000000000a1", name: "Ana" },
+    uploaded_by: { user_id: "01960000-0000-7000-8000-0000000000a1", name: "Ana" },
     uploaded_at: "2026-11-12T10:00:00-03:00",
     removed_by: null,
     removed_at: null,
