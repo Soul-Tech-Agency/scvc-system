@@ -220,6 +220,7 @@ fn received(receiver: mpsc::Receiver<Result<Bytes, UseCaseError>>) -> ByteStream
     futures_util::stream::unfold(receiver, |mut receiver| async move {
         receiver.recv().await.map(|item| (item, receiver))
     })
+    .fuse()
     .boxed()
 }
 
