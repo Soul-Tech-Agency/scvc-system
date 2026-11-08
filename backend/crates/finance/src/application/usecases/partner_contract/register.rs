@@ -251,13 +251,9 @@ mod tests {
     #[tokio::test]
     async fn an_integration_key_cannot_register_even_with_the_permission() {
         let kit = ready();
-        let key = shared_kernel::Actor::integration(
-            Some(uuid::Uuid::now_v7()),
-            uuid::Uuid::now_v7(),
-            kit.company_id,
-            ["partner_contract:create".to_string()]
-                .into_iter()
-                .collect(),
+        let key = crate::application::usecases::partner_contract::fixtures::key(
+            &kit,
+            &["partner_contract:create"],
         );
 
         let refused = usecase(&kit).handle(&key, request(&kit)).await;

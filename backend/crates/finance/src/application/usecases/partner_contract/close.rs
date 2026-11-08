@@ -179,4 +179,60 @@ mod tests {
             Err(UseCaseError::Repository(_))
         ));
     }
+
+    #[tokio::test]
+    async fn an_integration_key_cannot_close_even_with_the_permission() {
+        let kit = ready();
+        let contract = registered(&kit).await;
+        let key = crate::application::usecases::partner_contract::fixtures::key(
+            &kit,
+            &["partner_contract:update"],
+        );
+
+        let refused = close(&kit)
+            .handle(
+                &key,
+                ClosePartnerContractRequest {
+                    id: contract.id(),
+                    version: 0,
+                },
+            )
+            .await;
+
+        assert!(matches!(refused, Err(UseCaseError::Forbidden("user"))));
+        assert!(stored(&kit, contract.id()).is_open());
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_with_the_permission_can_reopen() {
+        let kit = ready();
+        let contract = registered(&kit).await;
+        close(&kit)
+            .handle(
+                &kit.member(&["partner_contract:update"]),
+                ClosePartnerContractRequest {
+                    id: contract.id(),
+                    version: 0,
+                },
+            )
+            .await
+            .unwrap();
+        let key = crate::application::usecases::partner_contract::fixtures::key(
+            &kit,
+            &["partner_contract:update"],
+        );
+
+        ReopenPartnerContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &key,
+                ReopenPartnerContractRequest {
+                    id: contract.id(),
+                    version: 1,
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(stored(&kit, contract.id()).is_open());
+    }
 }

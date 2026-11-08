@@ -300,4 +300,30 @@ mod tests {
             Err(UseCaseError::Forbidden("partner_contract:update"))
         ));
     }
+
+    #[tokio::test]
+    async fn an_integration_key_with_the_permission_can_update() {
+        let kit = ready();
+        let contract = registered(&kit).await;
+        let key = crate::application::usecases::partner_contract::fixtures::key(
+            &kit,
+            &["partner_contract:update"],
+        );
+
+        usecase(&kit)
+            .handle(
+                &key,
+                UpdatePartnerContractRequest {
+                    notes: Some(Some("Entrega em duas cargas".to_string())),
+                    ..request(&contract)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            stored(&kit, contract.id()).notes(),
+            Some("Entrega em duas cargas")
+        );
+    }
 }

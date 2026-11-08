@@ -3356,7 +3356,7 @@ async fn a_rejection_and_a_company_purge_delivered_twice_act_once(pool: PgPool) 
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_partner_contract_patch_naming_the_seller_answers_422_invalid_on_seller_id(pool: PgPool) {
+async fn a_partner_contract_patch_naming_the_seller_answers_400_bad_request(pool: PgPool) {
     let api = api(&pool).await;
 
     let (status, body) = api
@@ -3367,9 +3367,8 @@ async fn a_partner_contract_patch_naming_the_seller_answers_422_invalid_on_selle
         )
         .await;
 
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(body["error"]["code"], "invalid");
-    assert_eq!(body["error"]["field"], "seller_id");
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], "bad_request");
 }
 
 #[sqlx::test(migrations = false)]

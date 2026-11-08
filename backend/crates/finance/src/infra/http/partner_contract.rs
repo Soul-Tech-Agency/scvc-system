@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
-use shared_kernel::{Actor, DomainError, PageMeta, UseCaseError};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -70,10 +70,6 @@ pub struct RegisterPartnerContractBody {
 #[serde(deny_unknown_fields)]
 pub struct UpdatePartnerContractBody {
     version: i64,
-    /// Never accepted: the seller does not change. Declared only so the answer is `invalid` on
-    /// `seller_id` (ADR 0019, Decision 1) rather than `bad_request` for an unknown field.
-    #[schema(ignore)]
-    seller_id: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>, example = "CT-7781")]
     number: Option<Option<String>>,
@@ -606,13 +602,6 @@ pub async fn update(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdatePartnerContractBody>,
 ) -> Result<Json<PartnerContractBody>, UseCaseError> {
-    if body.seller_id.is_some() {
-        return Err(DomainError::Invalid {
-            field: "seller_id",
-            message: "O vendedor do contrato não pode ser alterado.".to_string(),
-        }
-        .into());
-    }
     let response =
         UpdatePartnerContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(

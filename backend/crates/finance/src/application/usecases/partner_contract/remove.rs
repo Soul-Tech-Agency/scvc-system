@@ -160,4 +160,27 @@ mod tests {
             Err(UseCaseError::Forbidden("partner_contract:update"))
         ));
     }
+
+    #[tokio::test]
+    async fn an_integration_key_cannot_remove_even_with_the_permission() {
+        let kit = ready();
+        let contract = registered(&kit).await;
+        let key = crate::application::usecases::partner_contract::fixtures::key(
+            &kit,
+            &["partner_contract:update"],
+        );
+
+        let refused = usecase(&kit)
+            .handle(
+                &key,
+                RemovePartnerContractRequest {
+                    id: contract.id(),
+                    version: 0,
+                },
+            )
+            .await;
+
+        assert!(matches!(refused, Err(UseCaseError::Forbidden("user"))));
+        assert!(!stored(&kit, contract.id()).is_removed());
+    }
 }

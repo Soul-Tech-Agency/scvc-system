@@ -89,3 +89,12 @@ pub fn withdrawal_with_ticket(kit: &Kit, ticket_id: Uuid, sacks_count: i64) -> W
         .seed(|state| state.withdrawals.push(withdrawal.clone()));
     withdrawal
 }
+
+pub fn key(kit: &Kit, granted: &[&str]) -> shared_kernel::Actor {
+    shared_kernel::Actor::integration(
+        Some(uuid::Uuid::now_v7()),
+        uuid::Uuid::now_v7(),
+        kit.company_id,
+        granted.iter().map(|value| value.to_string()).collect(),
+    )
+}
