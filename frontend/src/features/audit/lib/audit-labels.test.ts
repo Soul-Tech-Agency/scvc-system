@@ -37,8 +37,15 @@ describe("audit labels", () => {
   });
 
   it("names the partner contract attachment load change (ADR 0019 Note 4, S1c-5)", () => {
-    expect(actionLabel("finance.partner_contract_attachment.update")).toBe("Mudança da carga de uma nota do contrato de sócio");
-    expect(entityLabel("partner_contract_attachment")).toBe("Nota do contrato de sócio");
+    expect(actionLabel("finance.partner_contract_attachment.update")).toBe("Alteração de anexo do contrato de sócio");
+    expect(actionLabel("finance.partner_contract_attachment.create")).toBe("Envio de anexo do contrato de sócio");
+    expect(actionLabel("finance.partner_contract_attachment.remove")).toBe("Remoção de anexo do contrato de sócio");
+    expect(actionOptions("partner_contract_attachment").map((option) => option.value)).toEqual([
+      "finance.partner_contract_attachment.create",
+      "finance.partner_contract_attachment.update",
+      "finance.partner_contract_attachment.remove",
+    ]);
+    expect(entityLabel("partner_contract_attachment")).toBe("Anexo do contrato de sócio");
     expect(actionFitsEntity("finance.partner_contract_attachment.update", "partner_contract_attachment")).toBe(true);
   });
 
