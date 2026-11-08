@@ -25,6 +25,8 @@ use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::value_objects::brasilia::brasilia_date;
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::person_ref::Me;
+use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::record_of::RecordOf;
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
 use crate::enterprise::value_objects::task_status::TaskStatus;
@@ -494,19 +496,22 @@ fn matches_task(task: &Task, filter: &TaskFilter) -> bool {
         && filter
             .sector_id
             .is_none_or(|id| task.sector_id() == Some(id))
-        && filter
-            .responsible_id
-            .is_none_or(|id| task.is_responsible(id))
+        && filter.responsible_of.as_ref().is_none_or(|people| {
+            task.responsibles()
+                .iter()
+                .any(|person| people.contains(person))
+        })
         && filter
             .requester_id
             .is_none_or(|id| task.requester_id() == id)
         && filter
             .priority
             .is_none_or(|priority| task.priority() == priority)
-        && filter
-            .any_responsible_of
-            .as_ref()
-            .is_none_or(|ids| ids.iter().any(|id| task.is_responsible(*id)))
+        && filter.any_responsible_of.as_ref().is_none_or(|people| {
+            task.responsibles()
+                .iter()
+                .any(|person| people.contains(person))
+        })
         && filter.created_from.is_none_or(|from| created_on >= from)
         && filter.created_to.is_none_or(|to| created_on <= to)
         && filter.search.as_deref().is_none_or(|search| {
@@ -551,7 +556,7 @@ impl TaskRepository for FakeStore {
     async fn list_mine(
         &self,
         company_id: Uuid,
-        user_id: Uuid,
+        me: &Me,
         page: &PageRequest,
     ) -> Result<Page<Task>, RepositoryError> {
         let mut tasks: Vec<Task> = self
@@ -560,7 +565,7 @@ impl TaskRepository for FakeStore {
             .filter(|task| {
                 task.company_id() == company_id
                     && task.status().is_open()
-                    && task.is_responsible(user_id)
+                    && task.is_responsible(me)
             })
             .collect();
         tasks.sort_by_key(|task| {
@@ -574,12 +579,12 @@ impl TaskRepository for FakeStore {
         Ok(page_of(tasks, page))
     }
 
-    async fn responsible_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, RepositoryError> {
-        let mut ids: Vec<Uuid> = self
+    async fn responsibles(&self, company_id: Uuid) -> Result<Vec<PersonRef>, RepositoryError> {
+        let mut ids: Vec<PersonRef> = self
             .tasks()
             .iter()
             .filter(|task| task.company_id() == company_id)
-            .flat_map(|task| task.responsible_ids().to_vec())
+            .flat_map(|task| task.responsibles().to_vec())
             .collect();
         ids.sort();
         ids.dedup();
@@ -913,8 +918,8 @@ mod tests {
             area_id: Uuid::now_v7(),
             sector_id: None,
             requester_id: world.ana,
-            responsibles: &RESPONSIBLES,
-            responsible_ids: &[world.joao],
+            rules: &RESPONSIBLES,
+            responsibles: &PersonRef::members(&[world.joao]),
             priority: Priority::High,
             deadline: None,
             origin,

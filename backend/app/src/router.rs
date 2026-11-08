@@ -17,7 +17,7 @@ use crate::adapters::{
     FinanceSalaryDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
     PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
-    PartyUserDirectory, WeighingTicketDirectory, fiscal_ports,
+    PartyUserDirectory, StaffEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment};
 use crate::gateways::Gateways;
@@ -298,6 +298,7 @@ fn api_routes(
                 pool.clone(),
                 gateways.file_storage.clone(),
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(StaffEmployeeDirectory::new(pool.clone())),
             ),
             tasks::COMPANY_KINDS,
         ))
@@ -1300,6 +1301,71 @@ mod tests {
         assert_eq!(records.len(), 2);
         assert_eq!(records[0]["company_id"], company.as_str());
         assert_eq!(records[1]["params"]["query"]["search"], "[anonymized]");
+    }
+
+    async fn audited_search(api: &Running, route: &str) -> Vec<Value> {
+        sqlx::query_scalar(
+            "SELECT payload->'payload'->'params'->'query' FROM outbox.events
+             WHERE event_type = 'RequestHandled' AND payload->'payload'->>'route' = $1
+             ORDER BY created_at, id",
+        )
+        .bind(route)
+        .fetch_all(&api.pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test]
+    async fn the_tasks_people_picker_records_its_search_anonymized(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+
+        let (status, _, people) = api
+            .call(
+                "GET",
+                "/tasks/people?search=Jo%C3%A3o",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{people}");
+        assert_eq!(
+            audited_search(&api, "/tasks/people").await,
+            [json!({ "search": "[anonymized]" })]
+        );
+    }
+
+    #[sqlx::test]
+    async fn member_names_answers_through_the_app_and_records_its_search_anonymized(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+
+        let (status, _, names) = api
+            .call(
+                "GET",
+                "/member-names?search=Jo%C3%A3o",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        let (all_status, _, all) = api
+            .call("GET", "/member-names", Some(&token), Some(&company), None)
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{names}");
+        assert_eq!(all_status, StatusCode::OK, "{all}");
+        assert_eq!(all["meta"]["total"], 1);
+        let keys: Vec<&String> = all["data"][0].as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["name", "user_id"]);
+        assert_eq!(
+            audited_search(&api, "/member-names").await,
+            [json!({ "search": "[anonymized]" }), json!({})]
+        );
     }
 
     #[sqlx::test]

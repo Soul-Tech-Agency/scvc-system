@@ -11,8 +11,8 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::sector_repository::SectorRepository;
-use crate::application::repositories::traits::task_repository::TaskRepository;
 use crate::application::usecases::labels::{Labels, Lookups, Needs};
+use crate::application::usecases::responsibles;
 use crate::enterprise::entities::task::Task;
 use crate::enterprise::value_objects::brasilia::today;
 
@@ -27,7 +27,7 @@ pub fn task_state(task: &Task) -> Value {
         "area_id": task.area_id(),
         "sector_id": task.sector_id(),
         "requester_id": task.requester_id(),
-        "responsible_ids": task.responsible_ids(),
+        "responsibles": task.responsibles().iter().map(|person| json!({"kind": person.kind(), "id": person.id()})).collect::<Vec<_>>(),
         "priority": task.priority().as_str(),
         "deadline": task.deadline(),
         "status": task.status().as_str(),
@@ -65,26 +65,31 @@ async fn require_sector_of_area(
 }
 
 pub async fn visible_task(
-    tasks: &dyn TaskRepository,
+    lookups: &Lookups,
     actor: &Actor,
     id: Uuid,
 ) -> Result<Task, UseCaseError> {
-    let task = tasks.find(actor.company_id(), id).await?;
+    let task = lookups.tasks.find(actor.company_id(), id).await?;
     if actor.has("task:read") {
         return task.ok_or(UseCaseError::NotFound("task"));
     }
-    match (task, actor.user_id()) {
-        (Some(task), Some(user_id)) if task.is_responsible(user_id) => Ok(task),
+    let Some(task) = task else {
+        return Err(UseCaseError::Forbidden("task:read"));
+    };
+    match responsibles::me(lookups, actor, today()).await? {
+        Some(me) if task.is_responsible(&me) => Ok(task),
         _ => Err(UseCaseError::Forbidden("task:read")),
     }
 }
 
 async fn labels_of(
     lookups: &Lookups,
-    company_id: Uuid,
+    actor: &Actor,
     tasks: &[Task],
 ) -> Result<Labels, UseCaseError> {
+    let company_id = actor.company_id();
     let mut needs = Needs::default();
+    needs.caller(actor.user_id());
     for task in tasks {
         needs.task(task);
     }

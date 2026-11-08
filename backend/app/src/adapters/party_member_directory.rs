@@ -46,6 +46,14 @@ impl tasks::MemberDirectory for PartyMemberDirectory {
             .collect())
     }
 
+    async fn all(&self, company_id: Uuid) -> Result<Vec<(Uuid, String)>, UseCaseError> {
+        Ok(party::find_member_contacts(&self.pool, company_id)
+            .await?
+            .into_iter()
+            .map(|member| (member.user_id, member.name))
+            .collect())
+    }
+
     async fn people(
         &self,
         company_id: Uuid,

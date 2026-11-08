@@ -18,6 +18,8 @@ pub trait MemberDirectory: Send + Sync {
         user_ids: &[Uuid],
     ) -> Result<HashSet<Uuid>, UseCaseError>;
 
+    async fn all(&self, company_id: Uuid) -> Result<Vec<(Uuid, String)>, UseCaseError>;
+
     async fn people(
         &self,
         company_id: Uuid,

@@ -28,14 +28,9 @@ impl GetTaskUseCase {
         actor: &Actor,
         request: GetTaskRequest,
     ) -> Result<GetTaskResponse, UseCaseError> {
-        let task = visible_task(&*self.lookups.tasks, actor, request.id).await?;
+        let task = visible_task(&self.lookups, actor, request.id).await?;
 
-        let labels = labels_of(
-            &self.lookups,
-            actor.company_id(),
-            std::slice::from_ref(&task),
-        )
-        .await?;
+        let labels = labels_of(&self.lookups, actor, std::slice::from_ref(&task)).await?;
         Ok(GetTaskResponse { data: task, labels })
     }
 }

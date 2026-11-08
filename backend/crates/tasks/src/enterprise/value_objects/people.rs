@@ -1,9 +1,10 @@
 use std::collections::HashSet;
+use std::hash::Hash;
 
 use shared_kernel::DomainError;
-use uuid::Uuid;
 
 pub const NOT_A_MEMBER: &str = "Escolha um membro da companhia.";
+pub const NOT_A_CURRENT_PERSON: &str = "Escolha um membro ou um funcionário atual da companhia.";
 const MAX_ENTRIES: usize = 100;
 
 pub struct PeopleRules {
@@ -15,14 +16,24 @@ pub struct PeopleRules {
 }
 
 pub const RESPONSIBLES: PeopleRules = PeopleRules {
-    field: "responsible_ids",
+    field: "responsibles",
     min: 1,
     max: 10,
     too_few: "Escolha pelo menos um responsável.",
     too_many: "Escolha no máximo 10 responsáveis.",
 };
 
+pub const RESPONSIBLE_IDS: PeopleRules = PeopleRules {
+    field: "responsible_ids",
+    ..RESPONSIBLES
+};
+
 pub const ACTION_RESPONSIBLES: PeopleRules = PeopleRules {
+    field: "action.responsibles",
+    ..RESPONSIBLES
+};
+
+pub const ACTION_RESPONSIBLE_IDS: PeopleRules = PeopleRules {
     field: "action.responsible_ids",
     ..RESPONSIBLES
 };
@@ -43,12 +54,17 @@ impl PeopleRules {
         }
     }
 
-    pub fn check(&self, ids: &[Uuid]) -> Result<Vec<Uuid>, DomainError> {
-        if ids.len() > MAX_ENTRIES {
+    pub fn guard(&self, entries: usize) -> Result<(), DomainError> {
+        if entries > MAX_ENTRIES {
             return Err(self.error(self.too_many));
         }
+        Ok(())
+    }
+
+    pub fn check<T: Copy + Eq + Hash>(&self, ids: &[T]) -> Result<Vec<T>, DomainError> {
+        self.guard(ids.len())?;
         let mut seen = HashSet::with_capacity(ids.len());
-        let mut people: Vec<Uuid> = Vec::with_capacity(self.max);
+        let mut people: Vec<T> = Vec::with_capacity(self.max);
         for id in ids {
             if seen.insert(*id) {
                 if people.len() == self.max {
@@ -71,8 +87,17 @@ pub fn not_a_member(field: &'static str) -> DomainError {
     }
 }
 
+pub fn not_a_current_person(field: &'static str) -> DomainError {
+    DomainError::Invalid {
+        field,
+        message: NOT_A_CURRENT_PERSON.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use uuid::Uuid;
+
     use super::*;
 
     fn message_of(result: Result<Vec<Uuid>, DomainError>) -> (&'static str, String) {
@@ -93,7 +118,7 @@ mod tests {
         assert_eq!(
             message_of(RESPONSIBLES.check(&with_repeats)),
             (
-                "responsible_ids",
+                "responsibles",
                 "Escolha no máximo 10 responsáveis.".to_string()
             )
         );
@@ -107,7 +132,7 @@ mod tests {
         assert_eq!(
             message_of(RESPONSIBLES.check(&vec![joao; 101])),
             (
-                "responsible_ids",
+                "responsibles",
                 "Escolha no máximo 10 responsáveis.".to_string()
             )
         );
@@ -128,16 +153,16 @@ mod tests {
         let eleven: Vec<Uuid> = (0..11).map(|_| Uuid::now_v7()).collect();
 
         assert_eq!(
-            message_of(RESPONSIBLES.check(&[])),
+            message_of(RESPONSIBLES.check::<Uuid>(&[])),
             (
-                "responsible_ids",
+                "responsibles",
                 "Escolha pelo menos um responsável.".to_string()
             )
         );
         assert_eq!(
             message_of(RESPONSIBLES.check(&eleven)),
             (
-                "responsible_ids",
+                "responsibles",
                 "Escolha no máximo 10 responsáveis.".to_string()
             )
         );
@@ -148,7 +173,7 @@ mod tests {
     fn a_sector_takes_no_caretaker_up_to_three() {
         let four: Vec<Uuid> = (0..4).map(|_| Uuid::now_v7()).collect();
 
-        assert!(CARETAKERS.check(&[]).unwrap().is_empty());
+        assert!(CARETAKERS.check::<Uuid>(&[]).unwrap().is_empty());
         assert!(CARETAKERS.check(&four[..3]).is_ok());
         assert_eq!(
             message_of(CARETAKERS.check(&four)),
@@ -162,8 +187,16 @@ mod tests {
     #[test]
     fn an_action_answers_on_its_own_field() {
         assert_eq!(
-            message_of(ACTION_RESPONSIBLES.check(&[])).0,
+            message_of(ACTION_RESPONSIBLES.check::<Uuid>(&[])).0,
+            "action.responsibles"
+        );
+        assert_eq!(
+            message_of(ACTION_RESPONSIBLE_IDS.check::<Uuid>(&[])).0,
             "action.responsible_ids"
+        );
+        assert_eq!(
+            message_of(RESPONSIBLE_IDS.check::<Uuid>(&[])).0,
+            "responsible_ids"
         );
     }
 }

@@ -3,9 +3,13 @@ pub mod attachment;
 pub mod company_data;
 pub mod daily_report;
 #[cfg(test)]
+mod employee_responsibles_tests;
+#[cfg(test)]
 pub mod fixtures;
 pub mod labels;
 pub mod observation;
+pub mod people;
+pub mod responsibles;
 pub mod sector;
 pub mod task;
 

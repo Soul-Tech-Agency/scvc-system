@@ -141,6 +141,7 @@ impl GetDailyReportUseCase {
         for sector in &not_visited {
             needs.sector_id(sector.sector_id);
         }
+        needs.caller(actor.user_id());
         let labels = self.lookups.labels(company_id, &needs, today).await?;
 
         let mut inspected_by: Vec<Uuid> = observations.iter().map(Observation::author_id).collect();

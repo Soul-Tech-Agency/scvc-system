@@ -36,7 +36,7 @@ What someone saw or did, where, and how serious it is: the inspection sheet's ro
 
 ## A finding opens a task
 
-`register` and `update` take an optional `action: { title, responsible_ids, deadline, priority }`, which opens a task in the same transaction:
+`register` and `update` take an optional `action: { title, responsibles | responsible_ids, deadline, priority }` (`responsibles` is `[{ kind, id }]` as in `docs/tasks.md`; sending both is `invalid` on `action.responsibles`), which opens a task in the same transaction:
 
 - Only a Leve, Média, or Grave observation takes one (`invalid` on `action`, "Só uma observação leve, média ou grave abre uma tarefa."). A Grave one must have one, unless it already opened a task (`invalid` on `action`, "Uma observação grave precisa de uma ação.").
 - The task: its title is `action.title` (required, `invalid` on `action.title`, "Informe a ação."); its area is the sector's (on a task or run without a sector, that task's or routine's area); its sector is the observation's; its requester is the author; its responsibles are `action.responsible_ids` or, when not sent, the sector's caretakers still members, skipping those who left (none left is `invalid` on `action.responsible_ids`, "Escolha pelo menos um responsável."); its priority is `action.priority` or Grave → Alta, Média → Média, Leve → Baixa; its deadline is `action.deadline` (optional); its origin is this observation; it gets the company's next number (see `docs/tasks.md`).

@@ -27,7 +27,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | Business term (pt-BR) | Code name |
 |---|---|
 | Tarefa / número da tarefa | `Task` / `number` |
-| Quem pediu / responsáveis | `requester_id` / `responsible_ids` |
+| Quem pediu / responsáveis | `requester_id` / `responsibles` (`PersonRef`: member or employee; `responsible_ids` still accepted) |
 | Prioridade (Alta, Média, Baixa) | `Priority::High` / `Medium` / `Low` |
 | Prazo / concluída em | `deadline` / `concluded_on` |
 | Status (A fazer, Em andamento, Concluída, Cancelada) | `TaskStatus::ToDo` / `InProgress` / `Done` / `Canceled` |
@@ -75,5 +75,5 @@ routine:create routine:read   routine:update  routine:delete
 
 ## Pending (do not implement until defined)
 
-1. **Employees without access as responsibles:** decided "not now": only members. Revisit with #34 (`staff`), when employees without an account exist.
+1. **Employees without access as responsibles:** ~~not now~~ **decided 2026-11-07 (#77, user "todas a" Q-1..Q-5):** current employees without login may be responsibles of tasks and routines and sector caretakers. Rules: spec `docs/product/features/tasks-employees.md` (AC-1 to AC-15); design: ADR 0021 (accepted, build/arch-tasks-employees 3ce5fec3, with Deltas 1 to 3: DBA conditions C1–C4 and the QA Security E2 conditions are binding). Implement per ADR 0021 slices (slice 1, tasks, is built; routines and sector caretakers are slice 2). "Quem pediu" and observation authors stay members.
 2. **Messages to a responsible** when a task is given to him or becomes overdue: decided "not now"; revisit after a month of use.

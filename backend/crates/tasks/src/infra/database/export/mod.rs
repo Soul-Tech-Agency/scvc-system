@@ -206,15 +206,16 @@ async fn responsibles(
     conn: &mut PgConnection,
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
-    let rows: Vec<(String, Uuid, Uuid)> = sqlx::query_as(
-        "SELECT record, record_id, user_id FROM (
+    let rows: Vec<(String, Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT record, record_id, user_id, partner_id FROM (
            SELECT 'sector' AS record, 0 AS kind, c.sector_id AS record_id, c.user_id,
+                  NULL::uuid AS partner_id,
                   s.created_at, c.position
            FROM tasks.sector_caretakers c
            JOIN tasks.sectors s ON s.id = c.sector_id
            WHERE s.company_id = $1
            UNION ALL
-           SELECT 'task', 1, r.task_id, r.user_id, t.created_at, r.position
+           SELECT 'task', 1, r.task_id, r.user_id, r.partner_id, t.created_at, r.position
            FROM tasks.task_responsibles r
            JOIN tasks.tasks t ON t.id = r.task_id
            WHERE t.company_id = $1
@@ -225,12 +226,24 @@ async fn responsibles(
     .fetch_all(&mut *conn)
     .await?;
 
-    let mut csv = CsvWriter::new(["Registro", "Id do registro", "Id do usuário"]);
-    for (record, record_id, user_id) in rows {
+    let mut csv = CsvWriter::new([
+        "Registro",
+        "Id do registro",
+        "Id do usuário",
+        "Tipo",
+        "Id do funcionário",
+    ]);
+    for (record, record_id, user_id, partner_id) in rows {
         csv.row([
             CsvField::text(record_of_label(&record)),
             CsvField::uuid(record_id),
-            CsvField::uuid(user_id),
+            user_id.map_or_else(CsvField::empty, CsvField::uuid),
+            CsvField::text(if partner_id.is_some() {
+                "funcionário"
+            } else {
+                "membro"
+            }),
+            partner_id.map_or_else(CsvField::empty, CsvField::uuid),
         ]);
     }
     csv.finish(RESPONSIBLES).map_err(corrupt)

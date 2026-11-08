@@ -6,14 +6,15 @@ use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::value_objects::Permission;
 use shared_kernel::{Actor, PageMeta, UseCaseError};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::PartyState;
 use super::common::{MemberRole, PageQuery};
-use crate::application::repositories::traits::member_repository::MemberDetails;
+use crate::application::repositories::traits::member_repository::{MemberDetails, MemberName};
 use crate::application::usecases::member::get::GetMemberRequest;
 use crate::application::usecases::member::list::ListMembersRequest;
+use crate::application::usecases::member::list_names::ListMemberNamesRequest;
 use crate::application::usecases::member::purge::PurgeMemberRequest;
 use crate::application::usecases::member::register::RegisterMemberRequest;
 use crate::application::usecases::member::remove::RemoveMemberRequest;
@@ -75,6 +76,40 @@ pub struct MemberDetailsBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MemberListBody {
     data: Vec<MemberDetailsData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MemberNameListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    #[param(example = "joao")]
+    search: Option<String>,
+}
+
+/// Only the user id and the name: no member id, role, permissions, e-mail or phone.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MemberNameData {
+    user_id: Uuid,
+    #[schema(example = "João da Silva")]
+    name: String,
+}
+
+impl From<&MemberName> for MemberNameData {
+    fn from(member: &MemberName) -> Self {
+        Self {
+            user_id: member.user_id,
+            name: member.name.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MemberNameListBody {
+    data: Vec<MemberNameData>,
     meta: PageMeta,
 }
 
@@ -195,6 +230,46 @@ pub async fn list(
 
     Ok(Json(MemberListBody {
         data: response.data.iter().map(MemberDetailsData::from).collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/member-names",
+    operation_id = "party_member_list_names",
+    tag = "party",
+    security(("session" = [])),
+    params(MemberNameListQuery),
+    responses(
+        (status = 200, description = "The `user_id` and `name` of the company's members, for other modules' pickers, ordered by name, then `user_id`; `search` finds the names that contain it, without case, accents or punctuation, and a blank `search` lists every member. Any member may read it; it needs no permission", body = MemberNameListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "An integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company does not exist (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list_names(
+    State(usecases): PartyState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<MemberNameListQuery>,
+) -> Result<Json<MemberNameListBody>, UseCaseError> {
+    let response = usecases
+        .list_member_names
+        .handle(
+            &actor,
+            ListMemberNamesRequest {
+                search: query.search,
+                page: query.page,
+                per_page: query.per_page,
+            },
+        )
+        .await?;
+
+    Ok(Json(MemberNameListBody {
+        data: response.data.iter().map(MemberNameData::from).collect(),
         meta: response.meta,
     }))
 }

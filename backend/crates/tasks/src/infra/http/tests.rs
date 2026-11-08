@@ -8,6 +8,7 @@ use shared_kernel::{Actor, Caller, CallerKind};
 use tower::ServiceExt;
 
 use super::*;
+use crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::enterprise::value_objects::brasilia::today;
 use crate::infra::database::testing::{actions, migrate};
@@ -27,6 +28,7 @@ struct Api {
     router: Router,
     company_id: Uuid,
     members: Arc<FakeMemberDirectory>,
+    employees: Arc<FakeEmployeeDirectory>,
     storage: Arc<shared_kernel::storage::InMemoryFileStorage>,
     ana: Uuid,
     joao: Uuid,
@@ -52,6 +54,7 @@ impl Api {
     async fn new(pool: &PgPool) -> Self {
         migrate(pool).await;
         let members = Arc::new(FakeMemberDirectory::default());
+        let employees = Arc::new(FakeEmployeeDirectory::default());
         let company_id = Uuid::now_v7();
         let (ana, joao, pedro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         members.add(company_id, ana, "Ana");
@@ -59,9 +62,15 @@ impl Api {
         members.add(company_id, pedro, "Pedro");
         let storage = Arc::new(shared_kernel::storage::InMemoryFileStorage::default());
         Self {
-            router: router(pool.clone(), storage.clone(), members.clone()),
+            router: router(
+                pool.clone(),
+                storage.clone(),
+                members.clone(),
+                employees.clone(),
+            ),
             company_id,
             members,
+            employees,
             storage,
             ana,
             joao,
@@ -289,7 +298,10 @@ async fn ac2_a_task_without_title_responsibles_members_or_an_active_area_is_inva
         ),
         (
             body("Varrer", &area, vec![Uuid::now_v7()]),
-            ("responsible_ids", "Escolha um membro da companhia."),
+            (
+                "responsible_ids",
+                "Escolha um membro ou um funcionário atual da companhia.",
+            ),
         ),
         (
             body("Varrer", &removed, vec![api.joao]),
@@ -625,13 +637,17 @@ async fn ac8_a_member_who_left_stays_on_his_tasks_is_listed_as_former_and_never_
 
     assert_eq!(
         task["data"]["responsibles"],
-        json!([{ "user_id": api.pedro, "name": "Pedro", "member": false }])
+        json!([{ "kind": "member", "id": api.pedro, "user_id": api.pedro, "name": "Pedro",
+            "member": false, "access": false, "status": "removed" }])
     );
     assert_eq!(ids(&former), [his["id"].as_str().unwrap()]);
     assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         error_of(&answer),
-        ("responsible_ids", "Escolha um membro da companhia.")
+        (
+            "responsible_ids",
+            "Escolha um membro ou um funcionário atual da companhia."
+        )
     );
     assert_eq!(purged["data"]["responsibles"][0]["name"], Value::Null);
 }
@@ -1556,7 +1572,7 @@ fn every_operation_has_a_unique_tasks_id_the_company_header_and_a_500() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 26);
+    assert_eq!(ids.len(), 27);
 }
 
 #[test]
@@ -1588,4 +1604,269 @@ fn always_present_nullable_fields_are_required() {
             assert!(required.contains(&json!(field)), "{schema}.{field}");
         }
     }
+}
+
+const NOT_CURRENT: &str = "Escolha um membro ou um funcionário atual da companhia.";
+
+impl Api {
+    fn hire(&self, name: &str, account: Option<Uuid>) -> Uuid {
+        let partner_id = Uuid::now_v7();
+        self.employees
+            .hire(self.company_id, partner_id, name, day(-30), account);
+        partner_id
+    }
+
+    async fn task_of(&self, area: &Value, responsibles: Value) -> (StatusCode, Value) {
+        self.owner(
+            Method::POST,
+            "/tasks",
+            Some(json!({
+                "title": "Limpar a moega",
+                "area_id": area["id"],
+                "responsibles": responsibles
+            })),
+        )
+        .await
+    }
+}
+
+fn keys(object: &Value) -> BTreeSet<String> {
+    object.as_object().unwrap().keys().cloned().collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn e2_an_employee_responsible_has_the_pinned_key_set_and_no_user_id(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Moega").await;
+    let account = Uuid::now_v7();
+    api.members.add(api.company_id, account, "Luiz");
+    let luiz = api.hire("Luiz", Some(account));
+    let pedro = api.hire("Pedro Silva", None);
+
+    let (status, created) = api
+        .task_of(
+            &area,
+            json!([{ "kind": "employee", "id": pedro }, { "kind": "member", "id": account }]),
+        )
+        .await;
+    let (_, read) = api
+        .owner(
+            Method::GET,
+            &format!("/tasks/{}", created["data"]["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let responsibles = read["data"]["responsibles"].as_array().unwrap();
+    for responsible in responsibles {
+        assert_eq!(
+            keys(responsible),
+            [
+                "access", "id", "kind", "member", "name", "status", "user_id"
+            ]
+            .map(String::from)
+            .into(),
+        );
+    }
+    assert_eq!(
+        responsibles[0],
+        json!({ "kind": "employee", "id": pedro, "user_id": null, "name": "Pedro Silva",
+            "member": true, "access": false, "status": "active" })
+    );
+    // the member linked to Luiz's current record is stored as Luiz (canonical form)
+    assert_eq!(responsibles[1]["kind"], "employee");
+    assert_eq!(responsibles[1]["id"], json!(luiz));
+    assert_eq!(responsibles[1]["user_id"], Value::Null);
+    assert_eq!(responsibles[1]["access"], true);
+    assert_eq!(read["data"]["caller_is_responsible"], false);
+}
+
+#[sqlx::test(migrations = false)]
+async fn e2_another_companys_employee_is_refused_on_write_and_invisible_on_read(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Moega").await;
+    let theirs = Uuid::now_v7();
+    api.employees
+        .hire(Uuid::now_v7(), theirs, "Carlos de Fora", day(-30), None);
+    api.task_of(&area, json!([{ "kind": "member", "id": api.joao }]))
+        .await;
+
+    let (status, refused) = api
+        .task_of(&area, json!([{ "kind": "employee", "id": theirs }]))
+        .await;
+    let (_, filtered) = api
+        .owner(
+            Method::GET,
+            &format!("/tasks?responsible_kind=employee&responsible_id={theirs}"),
+            None,
+        )
+        .await;
+    let (_, unknown) = api
+        .owner(
+            Method::GET,
+            &format!(
+                "/tasks?responsible_kind=employee&responsible_id={}",
+                Uuid::now_v7()
+            ),
+            None,
+        )
+        .await;
+    let (_, people) = api.owner(Method::GET, "/tasks/people", None).await;
+    let (_, all) = api.owner(Method::GET, "/tasks", None).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error_of(&refused), ("responsibles", NOT_CURRENT));
+    assert_eq!(all["data"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["data"], json!([]));
+    assert_eq!(filtered["data"], unknown["data"]);
+    assert!(
+        !people.to_string().contains(&theirs.to_string()),
+        "{people}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn e2_the_people_picker_has_the_pinned_key_set_and_refuses_an_integration_key(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let account = Uuid::now_v7();
+    api.members.add(api.company_id, account, "Luiz");
+    let luiz = api.hire("Luiz", Some(account));
+    let gone = api.hire("Zé Antigo", None);
+    api.employees.terminate(api.company_id, gone, day(-1));
+
+    let (status, people) = api
+        .call(
+            As::Member(api.joao, &[]),
+            Method::GET,
+            "/tasks/people",
+            None,
+        )
+        .await;
+    let (key_status, _) = api
+        .call(
+            As::Key(&["task:read", "task:create"]),
+            Method::GET,
+            "/tasks/people",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{people}");
+    let items = people["data"].as_array().unwrap();
+    for item in items {
+        assert_eq!(
+            keys(item),
+            ["access", "id", "kind", "name"].map(String::from).into()
+        );
+    }
+    let luizes: Vec<&Value> = items.iter().filter(|item| item["name"] == "Luiz").collect();
+    assert_eq!(
+        luizes,
+        [&json!({ "kind": "employee", "id": luiz, "name": "Luiz", "access": true })]
+    );
+    assert!(!people.to_string().contains(&gone.to_string()));
+    assert_eq!(key_status, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
+async fn e2_opened_task_says_whether_the_caller_is_responsible_through_his_linked_employee(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Silos").await;
+    let silo = api.sector(&area, "Silo 1", 1, vec![api.pedro]).await;
+    let account = Uuid::now_v7();
+    api.members.add(api.company_id, account, "Luiz");
+    let luiz = api.hire("Luiz", Some(account));
+    let observation = api
+        .observe(
+            &silo,
+            "severe",
+            Some(json!({ "title": "Fixar a escada", "responsibles": [{ "kind": "employee", "id": luiz }] })),
+        )
+        .await;
+    let uri = format!("/observations/{}", observation["id"].as_str().unwrap());
+    let reader = As::Member(account, &["observation:read"]);
+
+    let (_, linked) = api.call(reader, Method::GET, &uri, None).await;
+    let (_, key) = api
+        .call(As::Key(&["observation:read"]), Method::GET, &uri, None)
+        .await;
+    api.employees.link(api.company_id, luiz, None);
+    let (_, unlinked) = api.call(reader, Method::GET, &uri, None).await;
+
+    assert_eq!(
+        observation["opened_task"]["responsibles"][0]["id"],
+        json!(luiz)
+    );
+    assert_eq!(linked["data"]["opened_task"]["caller_is_responsible"], true);
+    assert_eq!(key["data"]["opened_task"]["caller_is_responsible"], false);
+    assert_eq!(
+        unlinked["data"]["opened_task"]["caller_is_responsible"],
+        false
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn e2_a_findings_action_takes_responsibles_or_responsible_ids_never_both(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Silos").await;
+    let silo = api.sector(&area, "Silo 1", 1, vec![api.pedro]).await;
+    let pedro = api.hire("Pedro Silva", None);
+    let gone = api.hire("Zé Antigo", None);
+    api.employees.terminate(api.company_id, gone, day(-1));
+    let finding = |action: Value| json!({ "sector_id": silo["id"], "text": "Correia solta", "situation": "moderate", "action": action });
+
+    let (both, both_body) = api
+        .owner(
+            Method::POST,
+            "/observations",
+            Some(finding(
+                json!({ "title": "Trocar", "responsibles": [{ "kind": "employee", "id": pedro }],
+                "responsible_ids": [api.joao] }),
+            )),
+        )
+        .await;
+    let (left, left_body) = api
+        .owner(
+            Method::POST,
+            "/observations",
+            Some(finding(
+                json!({ "title": "Trocar", "responsibles": [{ "kind": "employee", "id": gone }] }),
+            )),
+        )
+        .await;
+    let (_, before) = api.owner(Method::GET, "/tasks", None).await;
+    let with_employee = api
+        .observe(
+            &silo,
+            "moderate",
+            Some(
+                json!({ "title": "Trocar", "responsibles": [{ "kind": "employee", "id": pedro }] }),
+            ),
+        )
+        .await;
+    let with_ids = api
+        .observe(
+            &silo,
+            "moderate",
+            Some(json!({ "title": "Apertar", "responsible_ids": [api.joao] })),
+        )
+        .await;
+
+    assert_eq!(both, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error_of(&both_body).0, "action.responsibles");
+    assert_eq!(left, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error_of(&left_body), ("action.responsibles", NOT_CURRENT));
+    assert_eq!(before["data"], json!([]));
+    assert_eq!(
+        with_employee["opened_task"]["responsibles"][0]["kind"],
+        "employee"
+    );
+    assert_eq!(
+        with_ids["opened_task"]["responsibles"][0],
+        json!({ "kind": "member", "id": api.joao, "user_id": api.joao, "name": "João",
+            "member": true, "access": true, "status": "active" })
+    );
 }

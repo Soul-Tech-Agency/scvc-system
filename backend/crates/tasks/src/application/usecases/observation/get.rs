@@ -43,12 +43,7 @@ impl GetObservationUseCase {
         )
         .await?;
 
-        let labels = labels_of(
-            &self.lookups,
-            actor.company_id(),
-            std::slice::from_ref(&observation),
-        )
-        .await?;
+        let labels = labels_of(&self.lookups, actor, std::slice::from_ref(&observation)).await?;
         Ok(GetObservationResponse {
             data: observation,
             labels,

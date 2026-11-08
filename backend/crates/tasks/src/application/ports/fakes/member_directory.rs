@@ -56,6 +56,15 @@ impl MemberDirectory for FakeMemberDirectory {
             .collect())
     }
 
+    async fn all(&self, company_id: Uuid) -> Result<Vec<(Uuid, String)>, UseCaseError> {
+        let people = self.people.lock().unwrap();
+        Ok(people
+            .iter()
+            .filter(|((company, _), person)| *company == company_id && person.member)
+            .filter_map(|((_, id), person)| person.name.clone().map(|name| (*id, name)))
+            .collect())
+    }
+
     async fn people(
         &self,
         company_id: Uuid,
