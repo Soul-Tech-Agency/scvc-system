@@ -595,3 +595,50 @@ Inputs: the QA [Security] design review of 9ca8111a, changes required (0 critica
 **L1. `seller_id` on `update`: the code stands, and this ADR changes.** `seller_id` is not a field of the `PATCH /partner-contracts/{id}` body. The body keeps `deny_unknown_fields`, as the other bodies do (ADR 0004, ADR 0012), so a body with `seller_id` answers 400 `bad_request`, like any other unknown field. The `update` row of Decision 1 now reads "The seller is never changed: `seller_id` is not in the body". The rule is the same: the seller cannot change. No special case for one unknown field. The frontend's edit form does not send `seller_id`. One test sends `seller_id` and gets 400 with the contract unchanged.
 
 **L2. Writes that record a member: members only, as built.** `register`, `close` and `remove` record the member who acted (`created_by`, `closed_by`, `removed_by`), as contract attachments and harvest closing do. So they need a user: `require_user()` after the permission check, and an integration key answers 403. This is intended, not a gap. `update` and `reopen` record no member, so a key holding `partner_contract:update` may call them (the audit names the key). Reads (`get`, `list`, `next_number`, `seller_balance`, the sellers lists) keep accepting a key that holds the permission. An assistant connection stays excluded (D2-1, D2-4). Test: an integration key holding `partner_contract:create` gets 403 on `register` and nothing is stored.
+
+## Erratum 1 (2026-11-08): link and unlink check the current link, not the withdrawal's `version` (frontend code review M1, `build/fe-partner-contracts` @ 676a3dcb, report `lupa-cr-fe-partner-contracts-676a3dcb.md`)
+
+**Problem.** Decision 3 makes the link `PUT` and the unlink `DELETE` take the withdrawal's `version`. No withdrawal answer exposes it: `WithdrawalData` has no `version`, `PATCH /withdrawals/{id}` takes none, and Decision 4's `linkable.withdrawal` key set has none. The frontend could only send 0, so every link would answer 409.
+
+**Options.**
+- (a) Expose `version` on every withdrawal answer and on `linkable.withdrawal`, and send it. Rejected. It adds a field to a shared schema only for this. The version also moves on changes that have nothing to do with the link (fee, status, reversal), so a member gets a 409 for a change that does not touch what they decided. And each screen that links (withdrawal page, list, ticket page, contract page) must carry a fresh version.
+- (b) **Chosen.** Compare-and-set on the link itself. The client sends the link it saw. The frontend already has it: `withdrawal.partner_contract` and `linkable.withdrawal.partner_contract`, or the contract it is on when it unlinks from the contract page.
+
+**Contract (replaces the `version` lines of Decision 3 and of the API sketch):**
+```
+PUT    /withdrawals/{id}/partner-contract   { partner_contract_id, current_partner_contract_id: uuid | null }   200 Withdrawal
+DELETE /withdrawals/{id}/partner-contract?partner_contract_id=<the link being removed>                       200 Withdrawal
+```
+- Under the withdrawal's `FOR UPDATE` lock (D1-4 lock order unchanged), the usecase reads the stored link, then decides:
+  - **`PUT`:**
+    - stored = `partner_contract_id`: 200, no change, no audit. This is the replay and the "already done by someone else" case.
+    - stored = `current_partner_contract_id` (`null` = not linked): it runs the checks of Decision 3, links or replaces, and bumps the contract version(s) as before.
+    - otherwise: 409 `conflict`. The client refetches and shows the new link.
+  - **`DELETE`:**
+    - stored is empty: 200, no audit (idempotent, as before).
+    - stored = `partner_contract_id`: unlinks (the closed-contract 422 still applies).
+    - otherwise: 409 `conflict`.
+- `current_partner_contract_id` is required in the body (`deny_unknown_fields`; a missing field is 400). `partner_contract_id` is required on `DELETE` (missing → 400).
+- The withdrawal's `version` is still bumped on a link change, as an internal counter. It is not exposed and no route takes it.
+- The `System` unlink on reversal is unchanged.
+- **Why this is enough.** Every check that matters (the contract is open, the seller, the product, not reversed) is read under the locks at write time, whatever the client saw. The only thing the client can be stale about is the link it is replacing, and the compare-and-set covers that. A fee change or a ticket edit made at the same time no longer blocks the link.
+
+**Owners.**
+- **Elo (backend S1b):**
+  - Build the routes with this body and query, and remove `version` from both.
+  - OpenAPI: `LinkPartnerContractBody { partner_contract_id, current_partner_contract_id }`, plus the `DELETE` query param.
+  - Tests:
+    - link from `null`;
+    - replace A→B with current A;
+    - stale current → 409 with nothing changed;
+    - `PUT` replay (already B) → 200 with no audit;
+    - unlink with the right id;
+    - unlink with the wrong id → 409;
+    - unlink when empty → 200;
+    - missing field → 400.
+- **Plaina (frontend):**
+  - Drop every `version ?? 0`.
+  - Ligar sends `current_partner_contract_id: null`. Trocar sends the shown link. Desligar sends the shown link (on the contract page, the page's contract id).
+  - On 409: refetch, then show the stale state.
+  - Remove the extra `useLinkable` call in the link row that existed only to get the version.
+  - `linkable.withdrawal.seller_name`/`product_name` are not in Decision 4. Use the contract's `seller_name`/`product_name`, which `linkable.contracts[]` and the contract already carry, and do not type them on the withdrawal.
