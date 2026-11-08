@@ -35,6 +35,7 @@ import { historyPath } from "../../lib/paths";
 import { RowActions, type RowAction } from "../../components/row-actions";
 import { TextLink } from "@/components/shared/text-link";
 import { DateTime, Money } from "@/components/shared/formatted-values";
+import { useFinanceSettings } from "../../api/settings";
 import { useContractSellers, usePartnerContracts } from "../api/partner-contracts";
 import type { PartnerContractListItem, PartnerContractListParams } from "../api/types";
 import {
@@ -251,6 +252,8 @@ type Dialog =
   | { kind: "remove"; contract: PartnerContractListItem };
 
 function useSellerOptions() {
+  // Names and "former" come from /sellers alone (is_shareholder); settings only tells whether any sócio is set.
+  const settings = useFinanceSettings();
   const sellers = useContractSellers();
   const rows = sellers.data ?? [];
   const options = rows.map((seller) => ({
@@ -261,8 +264,8 @@ function useSellerOptions() {
   }));
   return {
     options,
-    shareholderCount: rows.filter((seller) => seller.is_shareholder).length,
-    settingsPending: sellers.isPending,
+    shareholderCount: settings.data ? settings.data.shareholders.length : rows.filter((seller) => seller.is_shareholder).length,
+    settingsPending: settings.isPending,
   };
 }
 

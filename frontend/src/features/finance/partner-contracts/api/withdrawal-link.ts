@@ -6,7 +6,8 @@ import { dataOf } from "@/lib/api/client";
 import { partnerApi } from "./client";
 import { partnerContractKeys } from "./keys";
 
-type Target = { withdrawalId: string; version: number };
+type Target = { withdrawalId: string; partnerContractId: string };
+type LinkTarget = { withdrawalId: string; partnerContractId: string; currentPartnerContractId: string | null };
 
 export function useRefreshAfterLink() {
   const queryClient = useQueryClient();
@@ -22,11 +23,11 @@ export function useLinkWithdrawal() {
   const queryClient = useQueryClient();
   const refresh = useRefreshAfterLink();
   return useMutation({
-    mutationFn: async ({ withdrawalId, version, partnerContractId }: Target & { partnerContractId: string }) =>
+    mutationFn: async ({ withdrawalId, partnerContractId, currentPartnerContractId }: LinkTarget) =>
       dataOf(
         await partnerApi.PUT("/withdrawals/{id}/partner-contract", {
           params: { path: { id: withdrawalId } },
-          body: { partner_contract_id: partnerContractId, version },
+          body: { partner_contract_id: partnerContractId, current_partner_contract_id: currentPartnerContractId },
         }),
       ).data,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
@@ -38,10 +39,10 @@ export function useUnlinkWithdrawal() {
   const queryClient = useQueryClient();
   const refresh = useRefreshAfterLink();
   return useMutation({
-    mutationFn: async ({ withdrawalId, version }: Target) =>
+    mutationFn: async ({ withdrawalId, partnerContractId }: Target) =>
       dataOf(
         await partnerApi.DELETE("/withdrawals/{id}/partner-contract", {
-          params: { path: { id: withdrawalId }, query: { version } },
+          params: { path: { id: withdrawalId }, query: { partner_contract_id: partnerContractId } },
         }),
       ).data,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),

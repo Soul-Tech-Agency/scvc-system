@@ -58,7 +58,7 @@ export interface PartnerPaths {
     get: Op<never, AttachmentPath, never, { 200: Blobbed }>;
   };
   "/withdrawals/{id}/partner-contract": {
-    put: Op<never, IdPath, { partner_contract_id: string; version: number }, Data<unknown>>;
-    delete: Op<{ version: number }, IdPath, never, Data<unknown>>;
+    put: Op<never, IdPath, { partner_contract_id: string; current_partner_contract_id: string | null }, Data<unknown>>;
+    delete: Op<{ partner_contract_id: string }, IdPath, never, Data<unknown>>;
   };
 }

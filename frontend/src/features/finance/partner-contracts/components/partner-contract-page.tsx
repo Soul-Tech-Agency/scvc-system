@@ -23,7 +23,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
-import { dataOf } from "@/lib/api/client";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -31,11 +30,11 @@ import { todayInBrasilia } from "@/lib/period";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { brasiliaParts } from "../../lib/moment";
-import { partnerApi } from "../api/client";
 import { partnerContractKeys } from "../api/keys";
 import { usePartnerContract } from "../api/partner-contracts";
 import type { PartnerContract, PartnerContractLoad } from "../api/types";
 import { useUnlinkWithdrawal } from "../api/withdrawal-link";
+import { LINK_TEXTS } from "./partner-contract-link-dialog";
 import {
   PARTNER_CONTRACTS_PATH,
   PARTNER_CONTRACT_LABEL,
@@ -346,10 +345,15 @@ function ContractView({ contract }: { contract: PartnerContract }) {
 
   const confirmUnlink = async () => {
     if (!unlinking) return;
-    const { withdrawal } = dataOf(
-      await partnerApi.GET("/partner-contracts/linkable", { params: { query: { withdrawal_id: unlinking.withdrawal_id } } }),
-    ).data;
-    await unlink.mutateAsync({ withdrawalId: unlinking.withdrawal_id, version: withdrawal.version ?? 0 });
+    try {
+      await unlink.mutateAsync({ withdrawalId: unlinking.withdrawal_id, partnerContractId: contract.id });
+    } catch (caught) {
+      if (isApiError(caught) && caught.code === "conflict") {
+        refresh();
+        throw new Error(LINK_TEXTS.changed);
+      }
+      throw caught;
+    }
     notify.success(PAGE_TEXTS.unlinked);
   };
 

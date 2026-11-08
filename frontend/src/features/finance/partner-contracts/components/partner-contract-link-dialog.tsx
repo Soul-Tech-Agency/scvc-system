@@ -38,7 +38,7 @@ export const LINK_TEXTS = {
   reversed: "Esta carga foi estornada e não pode ser ligada.",
   loadError: "Não foi possível buscar os contratos.",
   retry: "Tentar de novo",
-  refresh: "Atualizar",
+  changed: "O vínculo desta carga mudou. Conferimos de novo: veja a situação atual e tente outra vez.",
   forbidden: "Você não tem permissão para ligar esta carga.",
   unlinked: "Carga desligada do contrato.",
   unlink: "Desligar",
@@ -67,9 +67,10 @@ function optionLine(contract: LinkableContract): string {
 
 function describe(linkable: Linkable): string {
   const { withdrawal } = linkable;
+  const first = linkable.contracts[0];
   return [
-    withdrawal.seller_name ?? "Sócio removido",
-    `${sacks(withdrawal.quantity)}${withdrawal.product_name ? ` de ${withdrawal.product_name}` : ""}`,
+    first?.seller_name ?? "Sócio",
+    `${sacks(withdrawal.quantity)}${first?.product_name ? ` de ${first.product_name}` : ""}`,
     formatCalendarDate(withdrawal.withdrawn_on),
     origin(withdrawal.ticket_scale_code),
   ].join(" · ");
@@ -110,7 +111,7 @@ function LinkBody({ linkable, onClose, onDone }: { linkable: Linkable; onClose: 
   if (contracts.length === 0) {
     return (
       <>
-        <p className="text-sm">{`${withdrawal.seller_name ?? "O sócio"} não tem contrato de sócio aberto${withdrawal.product_name ? ` de ${withdrawal.product_name}` : ""}.`}</p>
+        <p className="text-sm">{"O sócio desta carga não tem contrato de sócio aberto do produto."}</p>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
             {CLOSE_LABEL}
@@ -134,10 +135,16 @@ function LinkBody({ linkable, onClose, onDone }: { linkable: Linkable; onClose: 
     try {
       await link.mutateAsync({
         withdrawalId: withdrawal.id,
-        version: withdrawal.version ?? 0,
         partnerContractId: chosen.id,
+        currentPartnerContractId: current,
       });
     } catch (caught) {
+      if (isApiError(caught) && (caught.code === "conflict" || caught.code === "withdrawal_reversed")) {
+        // The link changed meanwhile (Erratum 1): read it again; the body remounts on the new data.
+        void refreshAfterLink();
+        notify.info(LINK_TEXTS.changed);
+        return;
+      }
       setError(caught);
       return;
     }
@@ -147,7 +154,6 @@ function LinkBody({ linkable, onClose, onDone }: { linkable: Linkable; onClose: 
 
   const differs = chosen !== null && (chosen.harvest_name ?? "") !== (withdrawal.harvest_name ?? "");
   const over = chosen !== null && chosen.id !== current && withdrawal.quantity > chosen.to_deliver ? withdrawal.quantity - chosen.to_deliver : 0;
-  const stale = isApiError(error) && (error.code === "conflict" || error.code === "withdrawal_reversed");
 
   return (
     <>
@@ -198,19 +204,6 @@ function LinkBody({ linkable, onClose, onDone }: { linkable: Linkable; onClose: 
             <p>
               {isApiError(error) && error.status === 403 ? LINK_TEXTS.forbidden : errorMessage(error)}
             </p>
-            {stale ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  void refreshAfterLink();
-                  onDone();
-                }}
-              >
-                {LINK_TEXTS.refresh}
-              </Button>
-            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -288,7 +281,7 @@ export function UnlinkPartnerContractDialog({
   withdrawalId,
   number,
   sellerName,
-  version,
+  partnerContractId,
   onDone,
 }: {
   open: boolean;
@@ -296,10 +289,11 @@ export function UnlinkPartnerContractDialog({
   withdrawalId: string;
   number: string;
   sellerName: string | null;
-  version: number;
+  partnerContractId: string;
   onDone?: () => void;
 }) {
   const unlink = useUnlinkWithdrawal();
+  const refreshAfterLink = useRefreshAfterLink();
   return (
     <ConfirmDialog
       open={open}
@@ -310,7 +304,15 @@ export function UnlinkPartnerContractDialog({
       pendingLabel={LINK_TEXTS.unlinking}
       variant="default"
       onConfirm={async () => {
-        await unlink.mutateAsync({ withdrawalId, version });
+        try {
+          await unlink.mutateAsync({ withdrawalId, partnerContractId });
+        } catch (caught) {
+          if (isApiError(caught) && caught.code === "conflict") {
+            void refreshAfterLink();
+            throw new Error(LINK_TEXTS.changed);
+          }
+          throw caught;
+        }
         notify.success(LINK_TEXTS.unlinked);
         onDone?.();
       }}

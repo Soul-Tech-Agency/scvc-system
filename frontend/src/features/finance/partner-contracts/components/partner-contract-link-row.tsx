@@ -7,9 +7,8 @@ import { TextLink } from "@/components/shared/text-link";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 
-import { useLinkable } from "../api/withdrawal-link";
 import { PARTNER_CONTRACT_LABEL, partnerContractPath } from "../lib/names";
-import { isLinkable, partnerContractOf, withdrawalVersion } from "../lib/withdrawal-fields";
+import { isLinkable, partnerContractOf } from "../lib/withdrawal-fields";
 import { PartnerContractLinkDialog, UnlinkPartnerContractDialog } from "./partner-contract-link-dialog";
 
 export function useCanLinkPartnerContract(): boolean {
@@ -26,7 +25,6 @@ export function PartnerContractLinkRow({ withdrawal }: { withdrawal: Withdrawal 
   const canRead = useCan("partner_contract:read");
   const contract = partnerContractOf(withdrawal);
   const [dialog, setDialog] = useState<"link" | "unlink" | null>(null);
-  const linkable = useLinkable(canLink && contract ? withdrawal.id : null);
 
   if (!contract && !(canLink && isLinkable(withdrawal))) return null;
 
@@ -80,7 +78,7 @@ export function PartnerContractLinkRow({ withdrawal }: { withdrawal: Withdrawal 
           withdrawalId={withdrawal.id}
           number={contract.number}
           sellerName={seller}
-          version={withdrawalVersion(withdrawal) ?? linkable.data?.withdrawal.version ?? 0}
+          partnerContractId={contract.id}
         />
       ) : null}
     </>

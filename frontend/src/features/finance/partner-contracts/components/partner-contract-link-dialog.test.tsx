@@ -32,7 +32,7 @@ describe("PartnerContractLinkDialog", () => {
     expect(screen.getByRole("radio", { name: /Contrato de sócio 004\/2026 · Trading Y/ })).toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "Ligar" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(bodies).toEqual([{ partner_contract_id: aLinkableContract().id, version: 1 }]);
+    expect(bodies).toEqual([{ partner_contract_id: aLinkableContract().id, current_partner_contract_id: null }]);
   });
 
   it("does not warn about going above the contract when re-picking the current one", async () => {
@@ -49,6 +49,26 @@ describe("PartnerContractLinkDialog", () => {
     open();
     expect(await screen.findByRole("radio", { name: /004\/2026/ })).toBeChecked();
     expect(screen.queryByText(/acima do combinado/)).toBeNull();
+  });
+
+  it("sends the shown link and reads again on a 409", async () => {
+    let reads = 0;
+    const bodies: unknown[] = [];
+    server.use(
+      partnerHttp.get("/partner-contracts/linkable", ({ response }) => {
+        reads += 1;
+        return response(200).json({ data: aLinkable() });
+      }),
+      partnerHttp.put("/withdrawals/{id}/partner-contract", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(409).json(errorBody("conflict", "Registro alterado."));
+      }),
+    );
+    const onDone = open();
+    await userEvent.click(await screen.findByRole("button", { name: "Ligar" }));
+    await waitFor(() => expect(reads).toBeGreaterThan(1));
+    expect(bodies).toEqual([{ partner_contract_id: aLinkableContract().id, current_partner_contract_id: null }]);
+    expect(onDone).not.toHaveBeenCalled();
   });
 
   it("asks for a choice when there are several", async () => {
@@ -97,15 +117,7 @@ describe("PartnerContractLinkDialog", () => {
 });
 
 describe("UnlinkPartnerContractDialog", () => {
-  it("unlinks with the version", async () => {
-    const versions: (string | null)[] = [];
-    server.use(
-      partnerHttp.delete("/withdrawals/{id}/partner-contract", ({ request, response }) => {
-        versions.push(new URL(request.url).searchParams.get("version"));
-        return response(200).json({ data: {} });
-      }),
-    );
-    const onDone = vi.fn();
+  function renderUnlink(onDone = vi.fn()) {
     renderInCompany(
       <UnlinkPartnerContractDialog
         open
@@ -113,13 +125,37 @@ describe("UnlinkPartnerContractDialog", () => {
         withdrawalId={WITHDRAWAL_ID}
         number="004/2026"
         sellerName="Marco"
-        version={3}
+        partnerContractId="pc-1"
         onDone={onDone}
       />,
     );
+    return onDone;
+  }
+
+  it("unlinks naming the contract it is linked to", async () => {
+    const ids: (string | null)[] = [];
+    server.use(
+      partnerHttp.delete("/withdrawals/{id}/partner-contract", ({ request, response }) => {
+        ids.push(new URL(request.url).searchParams.get("partner_contract_id"));
+        return response(200).json({ data: {} });
+      }),
+    );
+    const onDone = renderUnlink();
     expect(await screen.findByText("Desligar a carga do contrato de sócio 004/2026?")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Desligar" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(versions).toEqual(["3"]);
+    expect(ids).toEqual(["pc-1"]);
+  });
+
+  it("says the link changed on a 409 and does not finish", async () => {
+    server.use(
+      partnerHttp.delete("/withdrawals/{id}/partner-contract", ({ response }) =>
+        response(409).json(errorBody("conflict", "Registro alterado.")),
+      ),
+    );
+    const onDone = renderUnlink();
+    await userEvent.click(await screen.findByRole("button", { name: "Desligar" }));
+    expect(await screen.findByText(/O vínculo desta carga mudou/)).toBeVisible();
+    expect(onDone).not.toHaveBeenCalled();
   });
 });

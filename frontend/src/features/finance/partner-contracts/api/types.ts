@@ -122,8 +122,6 @@ export type LinkableWithdrawal = {
   harvest_name: string | null;
   partner_contract: { id: string; number: string; label: string } | null;
   product_name?: string | null;
-  seller_name?: string | null;
-  version?: number;
 };
 
 export type LinkableContract = {

@@ -6,7 +6,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { PARTNER_CONTRACT_ID, SACK, aLinkable, aLoad, aPartnerContract, anAttachment } from "../test/factories";
+import { PARTNER_CONTRACT_ID, SACK, aLoad, aPartnerContract, anAttachment } from "../test/factories";
 import { partnerHttp, servePartnerContract } from "../test/serve";
 import { PartnerContractPage } from "./partner-contract-page";
 
@@ -63,14 +63,13 @@ describe("PartnerContractPage", () => {
     expect(within(loads).queryByText(/R\$/)).not.toBeInTheDocument();
   });
 
-  it("unlinks a load after reading the withdrawal version", async () => {
+  it("unlinks a load naming the contract it is linked to", async () => {
     const user = userEvent.setup();
     const deleted: string[] = [];
     servePartnerContract(aPartnerContract({ loads: [aLoad()] }));
     server.use(
-      partnerHttp.get("/partner-contracts/linkable", ({ response }) => response(200).json({ data: aLinkable() })),
       partnerHttp.delete("/withdrawals/{id}/partner-contract", ({ request, response }) => {
-        deleted.push(new URL(request.url).searchParams.get("version") ?? "");
+        deleted.push(new URL(request.url).searchParams.get("partner_contract_id") ?? "");
         return response(200).json({ data: {} });
       }),
     );
@@ -78,7 +77,7 @@ describe("PartnerContractPage", () => {
     await user.click(await screen.findByRole("button", { name: "Ações da carga de 12/11/2026" }));
     await user.click(await screen.findByRole("menuitem", { name: "Desligar do contrato" }));
     await user.click(await screen.findByRole("button", { name: "Desligar" }));
-    await waitFor(() => expect(deleted).toEqual(["1"]));
+    await waitFor(() => expect(deleted).toEqual([aPartnerContract().id]));
   });
 
   it("disables Remover when a load is linked", async () => {
