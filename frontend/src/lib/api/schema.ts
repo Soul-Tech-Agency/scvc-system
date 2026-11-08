@@ -1492,6 +1492,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/finance/reports/expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_expense_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/finance/reports/harvest-position": {
         parameters: {
             query?: never;
@@ -1908,6 +1924,118 @@ export interface paths {
         patch: operations["auth_integration_key_update"];
         trace?: never;
     };
+    "/invoice-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_invoice_import_list"];
+        put?: never;
+        post: operations["fiscal_invoice_import_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoice-imports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_invoice_import_get"];
+        put?: never;
+        post?: never;
+        delete: operations["fiscal_invoice_import_discard"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoice-imports/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fiscal_invoice_import_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoice-imports/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fiscal_invoice_import_file_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoice-imports/{id}/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["fiscal_invoice_import_file_discard"];
+        options?: never;
+        head?: never;
+        patch: operations["fiscal_invoice_import_file_update"];
+        trace?: never;
+    };
+    "/invoice-imports/{id}/files/{file_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_invoice_import_file_content"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoice-imports/{id}/summary.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_invoice_import_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoices": {
         parameters: {
             query?: never;
@@ -1982,6 +2110,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["fiscal_invoice_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoices/{id}/partner-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_invoice_partner_draft"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2110,6 +2254,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["party_user_purge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/member-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["party_member_list_names"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3364,6 +3524,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_task_people"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/summary": {
         parameters: {
             query?: never;
@@ -3796,22 +3972,6 @@ export interface paths {
         patch: operations["finance_withholding_tax_update"];
         trace?: never;
     };
-    "/finance/reports/expenses": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["finance_expense_report_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3861,6 +4021,7 @@ export interface components {
             deadline?: string | null;
             priority?: components["schemas"]["PriorityData"] | null;
             responsible_ids?: string[] | null;
+            responsibles?: components["schemas"]["PersonRefBody"][] | null;
             /** @example Fixar a escada */
             title?: string;
         };
@@ -4097,12 +4258,24 @@ export interface components {
         AssistantEmployeesBody: {
             data: components["schemas"]["AssistantEmployee"][];
         };
+        AttachInvoiceBody: {
+            data: components["schemas"]["InvoiceData"];
+            /**
+             * @example [
+             *       "fields"
+             *     ]
+             */
+            ignored: string[];
+            restored: boolean;
+        };
         AttachInvoiceForm: {
             access_key?: string | null;
             /** Format: date */
             issued_on?: string | null;
             issuer_document?: string | null;
             issuer_name?: string | null;
+            /** @example false */
+            keep_unverified_signature?: boolean | null;
             /** @example nfe */
             kind?: string | null;
             number?: string | null;
@@ -4387,6 +4560,7 @@ export interface components {
             deleted_at: string | null;
             /** Format: uuid */
             id: string;
+            is_payroll: boolean;
             /** @example expense */
             kind: string;
             name: string;
@@ -4904,6 +5078,19 @@ export interface components {
             /** @example nova@example.com */
             email: string;
         };
+        ConfirmImportBody: {
+            analysis_sha256: string;
+            items: components["schemas"]["ConfirmItemBody"][];
+        };
+        ConfirmItemBody: {
+            /** @example import */
+            action: string;
+            /** Format: uuid */
+            file_id: string;
+            keep_unverified_signature?: boolean;
+            restore?: boolean;
+            upgrade?: boolean;
+        };
         ConfirmPhoneBody: {
             /** @example 012345 */
             code: string;
@@ -5039,6 +5226,11 @@ export interface components {
             id: string;
             /** @example document */
             kind: string;
+            /**
+             * @description The name the sent file had (ADR 0016 D14): new uploads only, `null` for older ones and
+             *     once removed; never in a header
+             */
+            original_name: string | null;
             /** Format: date-time */
             removed_at: string | null;
             removed_by: components["schemas"]["AttachmentMemberData"] | null;
@@ -5434,6 +5626,25 @@ export interface components {
             /** Format: uuid */
             punch_id: string;
         };
+        DraftAddressData: {
+            city: string | null;
+            /** @example 4106902 */
+            city_code: string | null;
+            complement: string | null;
+            district: string | null;
+            number: string | null;
+            /** @example PR */
+            state: string | null;
+            street: string | null;
+            /** @example 80000000 */
+            zip: string | null;
+        };
+        DraftPartnerData: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            removed: boolean;
+        };
         DryerBody: {
             data: components["schemas"]["DryerData"];
         };
@@ -5621,6 +5832,42 @@ export interface components {
             code: string;
             field?: string | null;
             message: string;
+            reason?: string | null;
+        };
+        /** @description Cents. `offset_paid` is the part of `paid` that came from barter offsets. */
+        ExpenseAmountsData: {
+            /**
+             * Format: int64
+             * @example 19200000
+             */
+            due: number;
+            /** Format: int64 */
+            offset_paid: number;
+            /**
+             * Format: int64
+             * @example 18540000
+             */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+            /** Format: int64 */
+            year_before_paid: number;
+        };
+        ExpenseCategoryData: {
+            /** Format: uuid */
+            category_id: string;
+            category_name: string;
+            /** Format: int64 */
+            due: number;
+            /** Format: int64 */
+            offset_paid: number;
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+            removed: boolean;
+            /** Format: int64 */
+            year_before_paid: number;
         };
         ExpenseData: {
             /**
@@ -5633,6 +5880,46 @@ export interface components {
             /** Format: uuid */
             origin_id: string;
             recorded: boolean;
+        };
+        ExpenseOutsideData: {
+            grain_purchase: components["schemas"]["ExpenseOutsideLineData"] | null;
+            withheld_taxes: components["schemas"]["ExpenseOutsideLineData"] | null;
+        };
+        ExpenseOutsideLineData: {
+            /** Format: int64 */
+            due: number;
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+            /** Format: int64 */
+            year_before_paid: number;
+        };
+        ExpenseRangeData: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+        };
+        ExpenseReportBody: {
+            data: components["schemas"]["ExpenseReportData"];
+        };
+        ExpenseReportData: {
+            categories: components["schemas"]["ExpenseCategoryData"][];
+            /** Format: date */
+            compared_until: string | null;
+            outside: components["schemas"]["ExpenseOutsideData"];
+            period: components["schemas"]["ExpenseRangeData"];
+            personnel: components["schemas"]["ExpenseAmountsData"] | null;
+            previous: components["schemas"]["ExpenseRangeData"];
+            suppliers: components["schemas"]["ExpenseSuppliersData"] | null;
+            total: components["schemas"]["ExpenseAmountsData"];
+            year_before: components["schemas"]["ExpenseRangeData"];
+        };
+        ExpenseSuppliersData: {
+            none: components["schemas"]["NoPayeeData"] | null;
+            others: components["schemas"]["OtherSuppliersData"] | null;
+            top: components["schemas"]["TopSupplierData"][];
         };
         FieldBody: {
             data: components["schemas"]["FieldData"];
@@ -5998,6 +6285,23 @@ export interface components {
             /** @example ok */
             status: string;
         };
+        ImportBody: {
+            data: Record<string, never>;
+        };
+        ImportFileForm: {
+            /** Format: binary */
+            file: string;
+        };
+        ImportListBody: {
+            data: Record<string, never>[];
+            meta: components["schemas"]["PageMeta"];
+        };
+        ImportSummaryBody: {
+            data: components["schemas"]["ImportSummaryData"];
+        };
+        ImportSummaryData: {
+            summary: Record<string, never>[];
+        };
         ImportedCodeBody: {
             /** @example 3 */
             external_id?: string | null;
@@ -6181,6 +6485,8 @@ export interface components {
         };
         InvoiceData: {
             access_key: string | null;
+            /** @example recipient */
+            company_role: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -6205,12 +6511,51 @@ export interface components {
             recipient_document: string | null;
             /** @example João da Silva */
             recipient_name: string | null;
+            /** Format: date */
+            retained_until: string | null;
+            retention_ended: boolean | null;
             series: string | null;
+            /** @example valid */
+            signature: string | null;
+            /** @example xml */
+            source: string | null;
             /**
              * Format: int64
              * @example 6500000
              */
             total: number;
+        };
+        InvoiceDetailBody: {
+            data: components["schemas"]["InvoiceDetailData"];
+        };
+        InvoiceDetailData: components["schemas"]["InvoiceData"] & {
+            duplicatas: components["schemas"]["InvoiceDuplicatasData"] | null;
+            link_suggestion: components["schemas"]["LinkSuggestionData"] | null;
+            protocol: components["schemas"]["InvoiceProtocolData"] | null;
+            purge_on_removal: boolean;
+            /** Format: date-time */
+            signature_kept_at: string | null;
+            /** Format: uuid */
+            signature_kept_by: string | null;
+            /** @example Ana Souza */
+            signature_kept_by_name: string | null;
+            /** @example digest_mismatch */
+            signature_problem: string | null;
+            title: components["schemas"]["InvoiceTitleData"] | null;
+        };
+        InvoiceDuplicatasData: {
+            /**
+             * Format: int64
+             * @example 2
+             */
+            count: number | null;
+            /** @example read */
+            state: string;
+            /**
+             * Format: int64
+             * @example 2196000
+             */
+            total: number | null;
         };
         InvoiceFileData: {
             /** @example application/xml */
@@ -6260,6 +6605,24 @@ export interface components {
             /** @example Venda a produtor rural dentro do estado */
             name: string;
         };
+        InvoiceProtocolData: {
+            /** @example 135261000000001 */
+            number: string;
+            /**
+             * Format: int32
+             * @example 100
+             */
+            status: number;
+        };
+        InvoiceTitleData: {
+            description: string;
+            /** Format: uuid */
+            id: string;
+            /** @example payable */
+            kind: string;
+        } | {
+            hidden: boolean;
+        };
         IssueConfirmationBody: {
             items: components["schemas"]["ConfirmationItemBody"][];
             /** @example party_preview_partners */
@@ -6305,6 +6668,15 @@ export interface components {
              */
             reference_month: string;
             status: components["schemas"]["SalaryLaunchStatusData"];
+        };
+        LinkSuggestionData: {
+            /** Format: date */
+            date: string;
+            /** Format: uuid */
+            id: string;
+            /** @example purchase */
+            kind: string;
+            label: string;
         };
         LinkedContractData: {
             /** Format: int64 */
@@ -6364,6 +6736,17 @@ export interface components {
         };
         MemberListBody: {
             data: components["schemas"]["MemberDetailsData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        /** @description Only the user id and the name: no member id, role, permissions, e-mail or phone. */
+        MemberNameData: {
+            /** @example João da Silva */
+            name: string;
+            /** Format: uuid */
+            user_id: string;
+        };
+        MemberNameListBody: {
+            data: components["schemas"]["MemberNameData"][];
             meta: components["schemas"]["PageMeta"];
         };
         /** @enum {string} */
@@ -6507,6 +6890,12 @@ export interface components {
             /** @example (14) 97777-6666 */
             phone: string;
         };
+        NoPayeeData: {
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+        };
         NotVisitedData: {
             area: components["schemas"]["RefData"];
             /** Format: date */
@@ -6551,16 +6940,25 @@ export interface components {
         /** @enum {string} */
         ObservationSituationData: "ok" | "done" | "minor" | "moderate" | "severe";
         OpenedTaskData: {
+            caller_is_responsible: boolean;
             /** Format: date */
             deadline: string | null;
             /** Format: uuid */
             id: string;
             /** Format: int64 */
             number: number;
-            responsibles: components["schemas"]["PersonData"][];
+            responsibles: components["schemas"]["ResponsibleData"][];
             situation: components["schemas"]["TaskSituationData"] | null;
             status: components["schemas"]["TaskStatusData"];
             title: string;
+        };
+        OtherSuppliersData: {
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
         };
         OwnerBalanceData: {
             /** @example house */
@@ -6712,6 +7110,28 @@ export interface components {
             state_registration: string | null;
             types: components["schemas"]["PartnerType"][];
         };
+        PartnerDraftBody: {
+            data: components["schemas"]["PartnerDraftData"];
+        };
+        PartnerDraftData: {
+            partner: components["schemas"]["DraftPartnerData"] | null;
+            partner_draft: components["schemas"]["PartnerDraftFieldsData"] | null;
+        };
+        PartnerDraftFieldsData: {
+            address: components["schemas"]["DraftAddressData"] | null;
+            /** @example 45723174000110 */
+            document: string;
+            /** @example Agropecuária São João Ltda */
+            name: string | null;
+            phone: string | null;
+            state_registration: string | null;
+            /**
+             * @example [
+             *       "supplier"
+             *     ]
+             */
+            types: string[];
+        };
         PartnerListBody: {
             data: components["schemas"]["PartnerData"][];
             meta: components["schemas"]["PageMeta"];
@@ -6772,6 +7192,9 @@ export interface components {
         };
         /** @enum {string} */
         PartnerType: "customer" | "producer" | "carrier" | "grain_merchant" | "driver" | "broker" | "employee" | "supplier";
+        PatchImportFileBody: {
+            fields: components["schemas"]["PdfFieldsBody"];
+        };
         PaymentAccountBody: {
             data: components["schemas"]["PaymentAccountData"];
         };
@@ -6828,6 +7251,18 @@ export interface components {
              */
             slack_days: number;
         };
+        PdfFieldsBody: {
+            access_key?: string | null;
+            /** Format: date */
+            issued_on?: string | null;
+            issuer_document?: string | null;
+            issuer_name?: string | null;
+            number?: string | null;
+            recipient_document?: string | null;
+            series?: string | null;
+            /** Format: int64 */
+            total?: number | null;
+        };
         PendingConfirmationBody: {
             data: components["schemas"]["PendingConfirmationData"];
         };
@@ -6854,6 +7289,9 @@ export interface components {
              */
             summary: string[][];
         };
+        PeopleBody: {
+            data: components["schemas"]["PickablePersonData"][];
+        };
         PermissionsBody: {
             /**
              * @example [
@@ -6869,6 +7307,21 @@ export interface components {
             name: string | null;
             /** Format: uuid */
             user_id: string;
+        };
+        /** @enum {string} */
+        PersonKindData: "member" | "employee";
+        PersonRefBody: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PersonKindData"];
+        };
+        PickablePersonData: {
+            access: boolean;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PersonKindData"];
+            /** @example Luiz */
+            name: string;
         };
         PlantingBody: {
             data: components["schemas"]["PlantingData"];
@@ -8166,7 +8619,10 @@ export interface components {
         RegisterSectorBody: {
             /** Format: uuid */
             area_id: string;
-            caretaker_ids?: string[];
+            /** @description Legacy: member ids, read as `member` references. Do not send with `caretakers`. */
+            caretaker_ids?: string[] | null;
+            /** @description 0 to 3 people, `{kind, id}` (ADR 0021 Erratum 2); absent = none. */
+            caretakers?: components["schemas"]["PersonRefBody"][] | null;
             /**
              * Format: int32
              * @example 7
@@ -8251,7 +8707,8 @@ export interface components {
             priority?: components["schemas"]["PriorityData"] | null;
             /** Format: uuid */
             requester_id?: string | null;
-            responsible_ids?: string[];
+            responsible_ids?: string[] | null;
+            responsibles?: components["schemas"]["PersonRefBody"][] | null;
             /** Format: uuid */
             sector_id?: string | null;
             /** @example Trocar lâmpada da moega */
@@ -8588,13 +9045,38 @@ export interface components {
              */
             status: number;
         };
-        ResponsibleFiguresData: {
-            figures: components["schemas"]["FiguresData"];
+        ResponsibleData: {
+            access: boolean;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["PersonKindData"];
             member: boolean;
             /** @example João */
             name: string | null;
+            /**
+             * @description `active`, `terminated` or `removed`.
+             * @example active
+             */
+            status: string;
+            /**
+             * Format: uuid
+             * @description The member's id; always `null` for an `employee` reference.
+             */
+            user_id: string | null;
+        };
+        ResponsibleFiguresData: {
+            access: boolean;
+            figures: components["schemas"]["FiguresData"];
             /** Format: uuid */
-            user_id: string;
+            id: string;
+            kind: components["schemas"]["PersonKindData"];
+            member: boolean;
+            /** @example João */
+            name: string | null;
+            /** @example active */
+            status: string;
+            /** Format: uuid */
+            user_id: string | null;
         };
         RetryInvoiceBody: {
             additional_info?: string | null;
@@ -8793,7 +9275,8 @@ export interface components {
         };
         SectorData: {
             area: components["schemas"]["RefData"];
-            caretakers: components["schemas"]["PersonData"][];
+            /** @description Read-normalized, in stored order: one person once. */
+            caretakers: components["schemas"]["ResponsibleData"][];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -9101,6 +9584,7 @@ export interface components {
         };
         TaskData: {
             area: components["schemas"]["RefData"];
+            caller_is_responsible: boolean;
             cancel_reason: string | null;
             /** Format: date */
             concluded_on: string | null;
@@ -9119,7 +9603,7 @@ export interface components {
             origin: components["schemas"]["TaskOriginData"];
             priority: components["schemas"]["PriorityData"];
             requester: components["schemas"]["PersonData"];
-            responsibles: components["schemas"]["PersonData"][];
+            responsibles: components["schemas"]["ResponsibleData"][];
             sector: components["schemas"]["RefData"] | null;
             situation: components["schemas"]["TaskSituationData"] | null;
             status: components["schemas"]["TaskStatusData"];
@@ -9438,7 +9922,7 @@ export interface components {
         TitleBody: {
             data: components["schemas"]["TitleDetailData"];
         };
-        TitleData: {
+        TitleData: (components["schemas"]["TitleDocumentsData"] | null) & {
             /** Format: int64 */
             amount: number;
             /** Format: uuid */
@@ -9484,7 +9968,32 @@ export interface components {
             version: number;
         };
         TitleDetailData: components["schemas"]["TitleData"] & {
-            settlements: components["schemas"]["SettlementData"][];
+            settlements: components["schemas"]["TitleSettlementData"][];
+        };
+        /** @description What a title in the list and the get carries about its documents (ADR 0016). */
+        TitleDocumentsData: {
+            /**
+             * Format: int64
+             * @description Documents on the title and its settlements; `null` when `documents_restricted`
+             */
+            documents_count: number | null;
+            /**
+             * @description The caller may not see some of its documents (no Folha): the count and the settlements'
+             *     blocks are `null`, the indicators stay correct
+             */
+            documents_restricted: boolean;
+            indicators: components["schemas"]["TitleIndicatorsData"];
+            /** @description A payroll title: its documents follow the Folha permission */
+            payroll: boolean;
+        };
+        /** @description ADR 0016 Decision 3: derived, computed over every document (Folha-restricted included). */
+        TitleIndicatorsData: {
+            /** @description "Sem nota fiscal": no nota fiscal attached, issued or imported for it */
+            missing_invoice: boolean;
+            /** @description "Sem comprovante": an active payment has no receipt */
+            missing_receipt: boolean;
+            /** @description "Divergência": a receipt's amount differs from what its active payments total */
+            receipt_mismatch: boolean;
         };
         TitleListBody: {
             data: components["schemas"]["TitleData"][];
@@ -9529,6 +10038,16 @@ export interface components {
             key: string;
             /** @example document */
             key_type: string;
+        };
+        TitleSettlementData: components["schemas"]["SettlementData"] & {
+            /**
+             * Format: int64
+             * @description Only in `GET /titles/{id}`: the documents on this settlement; `null` when the title's
+             *     documents are restricted for the caller or it lacks `settlement:read`
+             */
+            documents_count?: number | null;
+            /** @description Only in `GET /titles/{id}`: an active payment with no receipt; `null` as above */
+            receipt_missing?: boolean | null;
         };
         TitleSummaryData: {
             /** Format: int64 */
@@ -9586,6 +10105,15 @@ export interface components {
             redirect_uri?: string | null;
             refresh_token?: string | null;
             resource?: string | null;
+        };
+        TopSupplierData: {
+            /** Format: int64 */
+            paid: number;
+            /** Format: uuid */
+            payee_id: string;
+            payee_name: string | null;
+            /** Format: int64 */
+            previous_paid: number;
         };
         TotalsBasisData: {
             /**
@@ -9737,6 +10265,11 @@ export interface components {
             name?: string | null;
         };
         UpdateCategoryBody: {
+            /**
+             * @description "Categoria de folha": its accounts' documents follow the Folha permission; only the
+             *     owner changes it, only on an expense category
+             */
+            is_payroll?: boolean | null;
             name?: string | null;
         };
         UpdateCompanyAssistantBody: {
@@ -10068,7 +10601,10 @@ export interface components {
         UpdateSectorBody: {
             /** Format: uuid */
             area_id?: string | null;
+            /** @description Legacy: member ids, read as `member` references. Do not send with `caretakers`. */
             caretaker_ids?: string[] | null;
+            /** @description 0 to 3 people, `{kind, id}`; absent = unchanged, `[]` clears. */
+            caretakers?: components["schemas"]["PersonRefBody"][] | null;
             /** Format: int32 */
             frequency_days?: number | null;
             name?: string | null;
@@ -10119,6 +10655,7 @@ export interface components {
             /** Format: uuid */
             requester_id?: string | null;
             responsible_ids?: string[] | null;
+            responsibles?: components["schemas"]["PersonRefBody"][] | null;
             /** Format: uuid */
             sector_id?: string | null;
             title?: string | null;
@@ -10364,104 +10901,6 @@ export interface components {
         WithholdingTaxListBody: {
             data: components["schemas"]["WithholdingTaxData"][];
             meta: components["schemas"]["PageMeta"];
-        };
-        ExpenseSuppliersData: {
-            none: components["schemas"]["NoPayeeData"] | null;
-            others: components["schemas"]["OtherSuppliersData"] | null;
-            top: components["schemas"]["TopSupplierData"][];
-        };
-        ExpenseReportBody: {
-            data: components["schemas"]["ExpenseReportData"];
-        };
-        ExpenseOutsideData: {
-            grain_purchase: components["schemas"]["ExpenseOutsideLineData"] | null;
-            withheld_taxes: components["schemas"]["ExpenseOutsideLineData"] | null;
-        };
-        ExpenseRangeData: {
-            /** Format: date */
-            from: string;
-            /** Format: date */
-            to: string;
-        };
-        NoPayeeData: {
-            /** Format: int64 */
-            paid: number;
-            /** Format: int64 */
-            previous_paid: number;
-        };
-        ExpenseCategoryData: {
-            /** Format: uuid */
-            category_id: string;
-            category_name: string;
-            /** Format: int64 */
-            due: number;
-            /** Format: int64 */
-            offset_paid: number;
-            /** Format: int64 */
-            paid: number;
-            /** Format: int64 */
-            previous_paid: number;
-            removed: boolean;
-            /** Format: int64 */
-            year_before_paid: number;
-        };
-        /** @description Cents. `offset_paid` is the part of `paid` that came from barter offsets. */
-        ExpenseAmountsData: {
-            /**
-             * Format: int64
-             * @example 19200000
-             */
-            due: number;
-            /** Format: int64 */
-            offset_paid: number;
-            /**
-             * Format: int64
-             * @example 18540000
-             */
-            paid: number;
-            /** Format: int64 */
-            previous_paid: number;
-            /** Format: int64 */
-            year_before_paid: number;
-        };
-        TopSupplierData: {
-            /** Format: int64 */
-            paid: number;
-            /** Format: uuid */
-            payee_id: string;
-            payee_name: string | null;
-            /** Format: int64 */
-            previous_paid: number;
-        };
-        ExpenseOutsideLineData: {
-            /** Format: int64 */
-            due: number;
-            /** Format: int64 */
-            paid: number;
-            /** Format: int64 */
-            previous_paid: number;
-            /** Format: int64 */
-            year_before_paid: number;
-        };
-        OtherSuppliersData: {
-            /** Format: int64 */
-            count: number;
-            /** Format: int64 */
-            paid: number;
-            /** Format: int64 */
-            previous_paid: number;
-        };
-        ExpenseReportData: {
-            categories: components["schemas"]["ExpenseCategoryData"][];
-            /** Format: date */
-            compared_until: string | null;
-            outside: components["schemas"]["ExpenseOutsideData"];
-            period: components["schemas"]["ExpenseRangeData"];
-            personnel: components["schemas"]["ExpenseAmountsData"] | null;
-            previous: components["schemas"]["ExpenseRangeData"];
-            suppliers: components["schemas"]["ExpenseSuppliersData"] | null;
-            total: components["schemas"]["ExpenseAmountsData"];
-            year_before: components["schemas"]["ExpenseRangeData"];
         };
     };
     responses: {
@@ -13737,7 +14176,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the name changes; any other field answers 400 */
+        /** @description Only the name and, for the owner, `is_payroll` (an expense category only) change; any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateCategoryBody"];
@@ -16315,7 +16754,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name and type are ignored and never kept. One file per request */
+        /** @description One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its sent type is ignored, and its name is kept only as `original_name` (never in a key, a path, a header, or a log). One file per request */
         requestBody: {
             content: {
                 "multipart/form-data": components["schemas"]["SendContractAttachmentForm"];
@@ -21556,6 +21995,80 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_expense_report_get: {
+        parameters: {
+            query: {
+                /** @example 2026-10-01 */
+                from: string;
+                /** @example 2026-10-31 */
+                to: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, plus manual outgoing lançamentos), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseReportBody"];
+                };
+            };
+            /** @description Malformed query or a missing date (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `finance_report:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The period ends before it starts, or is longer than 366 days (`invalid` on `to`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_harvest_position: {
         parameters: {
             query: {
@@ -25193,6 +25706,838 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    fiscal_invoice_import_list: {
+        parameters: {
+            query?: {
+                status?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's own batches */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportListBody"];
+                };
+            };
+            /** @description A malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` or `invoice_import:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page or status (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_import_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The batch, open for 24 hours, with the upload page */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBody"];
+                };
+            };
+            /** @description A malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` or `invoice_import:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invoice_import_limit`: 3 open batches per member, 10 per company */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_import_get: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The batch with progress, counts, `analysis_sha256` and one row per file (100 per page) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBody"];
+                };
+            };
+            /** @description A malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` or `invoice_import:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the caller's batch */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_import_discard: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Discarded (also when it already was) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` or `invoice_import:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the caller's batch */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invoice_import_in_progress` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invoice_import_closed` (confirmed or expired) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_import_confirm: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmImportBody"];
+            };
+        };
+        responses: {
+            /** @description The final row of every file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportSummaryBody"];
+                };
+            };
+            /** @description A malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` or `invoice_import:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the caller's batch */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invoice_import_changed` (the rows changed since `analysis_sha256`), `invoice_import_in_progress` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `items`, `invoice_import_closed` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_import_file_upload: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional; the same key and file in the same batch answers the same row */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description One `file` part: an NF-e XML (1 MB), a PDF (5 MB) or a .zip (50 MB) */
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImportFileForm"];
+            };
+        };
+        responses: {
+            /** @description The same bytes were already in the batch: the existing row */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBody"];
+                };
+            };
+            /** @description The new row (an XML is analysed at once) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBody"];
+                };
+            };
+            /** @description A .zip, being opened */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBody"];
+                };
+            };
+            /** @description A malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` or `invoice_import:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the caller's batch */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invoice_import_in_progress`, or the `Idempotency-Key` header (a UUID) was already used with another file in this batch (`idempotency_key_reused`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `file` (type, size, empty), `invoice_import_limit`, `invoice_import_closed` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_import_file_discard: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The row left the batch (also when it already had) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` or `invoice_import:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the caller's batch or file */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invoice_import_in_progress`, or `invoice_import_changed` after one retry */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invoice_import_closed` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_import_file_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchImportFileBody"];
+            };
+        };
+        responses: {
+            /** @description The PDF row after its key (or its typed fields) was checked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBody"];
+                };
+            };
+            /** @description A malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` or `invoice_import:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the caller's batch or file */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invoice_import_in_progress` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `fields.*`, `invoice_import_closed` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_import_file_content: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The staged XML or PDF, as an attachment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` or `invoice_import:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the caller's batch or file, or no longer kept */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_import_summary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One line per file, in CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description A malformed request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:create` or `invoice_import:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the caller's batch */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An unexpected error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     fiscal_invoice_list: {
         parameters: {
             query?: {
@@ -25306,13 +26651,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The received note */
+            /** @description A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachInvoiceBody"];
+                };
+            };
+            /** @description The received note, with `restored: false` */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvoiceBody"];
+                    "application/json": components["schemas"]["AttachInvoiceBody"];
                 };
             };
             /** @description Not a multipart form, an unknown part, a malformed `operation_id` (`bad_request`), or no active company (`company_required`) */
@@ -25333,7 +26687,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `invoice:create` (`forbidden`) */
+            /** @description Missing `invoice:create` or `invoice_import:create` (`forbidden`), or `operation_id` sent by a caller who may only import (`invoice_link_not_allowed` on `operation_id`; nothing is stored) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -25351,7 +26705,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A note with this access key is already kept (`conflict`) */
+            /** @description A note with this access key is already kept (`conflict`), the XML differs from the removed note's (`conflicting_content` on `xml`; nothing is restored), or an integration key sent the key of a removed note (`removed_note_needs_member`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -25360,7 +26714,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, or invalid data (`invalid`, with `field`) */
+            /** @description No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -25598,13 +26952,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The note, an issued one with its answers and cancellation */
+            /** @description The note, an issued one with its answers and cancellation; a received one with its signature, protocol, duplicatas, title and link suggestion */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InvoiceBody"];
+                    "application/json": components["schemas"]["InvoiceDetailBody"];
                 };
             };
             /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
@@ -25950,6 +27304,96 @@ export interface operations {
                 };
             };
             /** @description SEFAZ could not be reached (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_partner_draft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The note's counterpart: the partner already registered with its document, or a draft for the partner form (from the stored XML, or the typed name and document) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerDraftBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company, or hidden by the payroll rule (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An issued note (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description party or finance could not be read (`gateway_error`) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -26767,6 +28211,91 @@ export interface operations {
                 };
             };
             /** @description The user is the only owner of a company (`last_owner`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_member_list_names: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /** @example joao */
+                search?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The `user_id` and `name` of the company's members, for other modules' pickers, ordered by name, then `user_id`; `search` finds the names that contain it, without case, accents or punctuation, and a blank `search` lists every member. Any member may read it; it needs no permission */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberNameListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company does not exist (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -28025,7 +29554,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsible_ids`) */
+            /** @description Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -35758,7 +37287,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`): no active area, a 4th caretaker, a caretaker who isn't a member, or a frequency outside 1 to 365 */
+            /** @description Invalid data (`invalid`, with `field`): no active area, both `caretakers` and `caretaker_ids`, a 4th caretaker, a caretaker who isn't a current member or employee of the company, or a frequency outside 1 to 365 */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -35997,7 +37526,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`) */
+            /** @description Invalid data (`invalid`, with `field`): both `caretakers` and `caretaker_ids`, a 4th caretaker, an added caretaker who isn't a current member or employee of the company (a kept one may have left) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -36952,6 +38481,7 @@ export interface operations {
                 situation?: components["schemas"]["TaskSituationData"];
                 area_id?: string;
                 sector_id?: string;
+                responsible_kind?: components["schemas"]["PersonKindData"];
                 responsible_id?: string;
                 requester_id?: string;
                 priority?: components["schemas"]["PriorityData"];
@@ -37163,6 +38693,78 @@ export interface operations {
                 };
             };
             /** @description Invalid page (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_task_people: {
+        parameters: {
+            query?: {
+                /** @example luiz */
+                search?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The people who can be named as responsible: the company's members (minus those linked to a current employee) and every current employee, ordered by name; `access` is false for an employee without a login. Only `kind`, `id`, `name` and `access`; any member may read it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid search (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -39504,6 +41106,26 @@ export interface operations {
                 origin?: string;
                 origin_id?: string;
                 planting_id?: string;
+                /**
+                 * @description `with`: every active payment has a receipt; `without`: some active payment has none
+                 *     (a title without payments is in neither)
+                 * @example without
+                 */
+                receipt?: string;
+                /**
+                 * @description `with` or `without` a nota fiscal (attached, issued for the sale, or imported)
+                 * @example without
+                 */
+                invoice?: string;
+                /** @description `true`: a receipt's amount differs from its active payments */
+                mismatch?: boolean;
+                /** @description `false` leaves payroll accounts out (the documents' target picker without Folha) */
+                payroll?: boolean;
+                /**
+                 * @description Searches the description, case-insensitively
+                 * @example energia
+                 */
+                q?: string;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -41179,80 +42801,6 @@ export interface operations {
                 };
             };
             /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, or `due_day`) */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unexpected error (`internal`) */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            503: components["responses"]["Timeout"];
-        };
-    };
-    finance_expense_report_get: {
-        parameters: {
-            query: {
-                /** @example 2026-10-01 */
-                from: string;
-                /** @example 2026-10-31 */
-                to: string;
-            };
-            header?: {
-                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
-                "X-Company-Id"?: components["parameters"]["XCompanyId"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, plus manual outgoing lançamentos), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExpenseReportBody"];
-                };
-            };
-            /** @description Malformed query or a missing date (`bad_request`), or no active company (`company_required`) */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not logged in (`unauthenticated`) */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Missing `finance_report:read` (`forbidden`) */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description The period ends before it starts, or is longer than 366 days (`invalid` on `to`) */
             422: {
                 headers: {
                     [name: string]: unknown;
