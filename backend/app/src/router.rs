@@ -1327,9 +1327,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn member_names_answers_through_the_app_and_records_its_search_anonymized(
-        pool: PgPool,
-    ) {
+    async fn member_names_answers_through_the_app_and_records_its_search_anonymized(pool: PgPool) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
         let company = api.company_of(&token).await;

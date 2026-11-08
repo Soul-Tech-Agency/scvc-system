@@ -19,6 +19,7 @@ impl PersonRef {
         }
     }
 
+    #[cfg(test)]
     pub fn members(user_ids: &[Uuid]) -> Vec<Self> {
         user_ids.iter().copied().map(Self::Member).collect()
     }

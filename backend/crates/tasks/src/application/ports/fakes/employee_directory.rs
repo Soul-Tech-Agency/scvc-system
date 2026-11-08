@@ -126,7 +126,7 @@ impl EmployeeDirectory for FakeEmployeeDirectory {
             .filter(|((company, _), _)| *company == company_id)
             .filter_map(|((_, partner_id), partner)| {
                 let person = Self::person(partner, today);
-                person.current.then(|| CurrentEmployee {
+                person.current.then_some(CurrentEmployee {
                     partner_id: *partner_id,
                     user_id: person.user_id,
                     name: person.name,

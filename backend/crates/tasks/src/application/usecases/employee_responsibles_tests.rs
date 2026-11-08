@@ -465,3 +465,44 @@ async fn caller_is_responsible_is_false_for_an_integration_key_and_for_an_unlink
     assert!(!unlinked.labels.caller_is_responsible(&unlinked.data));
     assert!(linked.labels.caller_is_responsible(&linked.data));
 }
+
+#[tokio::test]
+async fn d4_ac9_status_is_terminated_for_a_removed_record_and_removed_for_a_purged_partner() {
+    let world = World::new();
+    let area = world.area("Geral");
+    let (left, removed, purged) = (
+        hire(&world, "Zé Desligado", None),
+        hire(&world, "Rui Removido", None),
+        hire(&world, "Edu Expurgado", None),
+    );
+    let active = hire(&world, "Pedro Peão", None);
+    let people = [left, removed, purged, active].map(PersonRef::Employee);
+    let task = task_of(&world, &area, &people);
+    world
+        .employees
+        .terminate(world.company_id, left, days_from_today(-1));
+    world.employees.remove(world.company_id, removed);
+    world.employees.purge(world.company_id, purged);
+
+    let shown = GetTaskUseCase::new(world.lookups())
+        .handle(
+            &world.member(world.ana, &["task:read"]),
+            GetTaskRequest { id: task.id() },
+        )
+        .await
+        .unwrap();
+
+    let lines = shown.labels.responsibles(&shown.data);
+    let statuses: Vec<ResponsibleStatus> = lines.iter().map(|line| line.status).collect();
+    assert_eq!(
+        statuses,
+        [
+            ResponsibleStatus::Terminated,
+            ResponsibleStatus::Terminated,
+            ResponsibleStatus::Removed,
+            ResponsibleStatus::Active,
+        ]
+    );
+    assert_eq!(lines[1].name.as_deref(), Some("Rui Removido"));
+    assert_eq!(lines[2].name, None);
+}

@@ -1540,11 +1540,15 @@ async fn the_export_names_the_kind_and_the_partner_of_an_employee_responsible(po
 
     let text = text_of(&entries, "tarefas/responsaveis.csv");
     assert!(text.contains("Tipo") && text.contains("Id do funcionário"));
-    assert!(text.contains(&format!("membro")));
-    assert!(
-        text.contains(&format!("funcionário;{partner}")) || text.contains(&partner.to_string())
-    );
-    assert!(text.contains(&joao.to_string()));
+    let line_of = |id: Uuid| {
+        text.lines()
+            .find(|line| line.contains(&id.to_string()))
+            .unwrap_or_else(|| panic!("no line for {id} in {text}"))
+            .to_string()
+    };
+    let (member, employee) = (line_of(joao), line_of(partner));
+    assert!(member.contains("membro") && !member.contains(&partner.to_string()));
+    assert!(employee.contains("funcionário") && !employee.contains(&joao.to_string()));
 }
 
 #[sqlx::test(migrations = false)]

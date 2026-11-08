@@ -174,7 +174,7 @@ mod tests {
     fn the_only_filter_never_exceeds_its_cap_and_repeats_collapse() {
         let one = Uuid::now_v7();
         assert_eq!(unique(&[one, one]), [one]);
-        assert!(MAX_ONLY <= 500);
+        const { assert!(MAX_ONLY <= 500) };
     }
 
     #[sqlx::test]

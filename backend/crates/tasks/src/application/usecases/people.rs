@@ -173,15 +173,22 @@ mod tests {
     #[tokio::test]
     async fn search_ignores_case_accents_and_punctuation_like_member_names() {
         let world = World::new();
-        world
-            .employees
-            .hire(world.company_id, Uuid::now_v7(), "João Conceição", today(), None);
+        world.employees.hire(
+            world.company_id,
+            Uuid::now_v7(),
+            "João Conceição",
+            today(),
+            None,
+        );
         world
             .employees
             .hire(world.company_id, Uuid::now_v7(), "Marcos", today(), None);
 
         let found = usecase(&world)
-            .handle(&world.member(world.ana, &[]), search(Some("  JOAO  conceicao ")))
+            .handle(
+                &world.member(world.ana, &[]),
+                search(Some("  JOAO  conceicao ")),
+            )
             .await
             .unwrap();
         let everyone = usecase(&world)

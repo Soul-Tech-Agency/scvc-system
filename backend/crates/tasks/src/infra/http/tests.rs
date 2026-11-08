@@ -1662,9 +1662,11 @@ async fn e2_an_employee_responsible_has_the_pinned_key_set_and_no_user_id(pool: 
     for responsible in responsibles {
         assert_eq!(
             keys(responsible),
-            ["access", "id", "kind", "member", "name", "status", "user_id"]
-                .map(String::from)
-                .into(),
+            [
+                "access", "id", "kind", "member", "name", "status", "user_id"
+            ]
+            .map(String::from)
+            .into(),
         );
     }
     assert_eq!(
@@ -1725,9 +1727,7 @@ async fn e2_another_companys_employee_is_refused_on_write_and_invisible_on_read(
 }
 
 #[sqlx::test(migrations = false)]
-async fn e2_the_people_picker_has_the_pinned_key_set_and_refuses_an_integration_key(
-    pool: PgPool,
-) {
+async fn e2_the_people_picker_has_the_pinned_key_set_and_refuses_an_integration_key(pool: PgPool) {
     let api = Api::new(&pool).await;
     let account = Uuid::now_v7();
     api.members.add(api.company_id, account, "Luiz");
@@ -1736,7 +1736,12 @@ async fn e2_the_people_picker_has_the_pinned_key_set_and_refuses_an_integration_
     api.employees.terminate(api.company_id, gone, day(-1));
 
     let (status, people) = api
-        .call(As::Member(api.joao, &[]), Method::GET, "/tasks/people", None)
+        .call(
+            As::Member(api.joao, &[]),
+            Method::GET,
+            "/tasks/people",
+            None,
+        )
         .await;
     let (key_status, _) = api
         .call(
@@ -1811,16 +1816,16 @@ async fn e2_a_findings_action_takes_responsibles_or_responsible_ids_never_both(p
     let pedro = api.hire("Pedro Silva", None);
     let gone = api.hire("Zé Antigo", None);
     api.employees.terminate(api.company_id, gone, day(-1));
-    let finding = |action: Value| {
-        json!({ "sector_id": silo["id"], "text": "Correia solta", "situation": "moderate", "action": action })
-    };
+    let finding = |action: Value| json!({ "sector_id": silo["id"], "text": "Correia solta", "situation": "moderate", "action": action });
 
     let (both, both_body) = api
         .owner(
             Method::POST,
             "/observations",
-            Some(finding(json!({ "title": "Trocar", "responsibles": [{ "kind": "employee", "id": pedro }],
-                "responsible_ids": [api.joao] }))),
+            Some(finding(
+                json!({ "title": "Trocar", "responsibles": [{ "kind": "employee", "id": pedro }],
+                "responsible_ids": [api.joao] }),
+            )),
         )
         .await;
     let (left, left_body) = api

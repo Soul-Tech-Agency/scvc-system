@@ -2,7 +2,6 @@ use std::collections::HashSet;
 use std::hash::Hash;
 
 use shared_kernel::DomainError;
-use uuid::Uuid;
 
 pub const NOT_A_MEMBER: &str = "Escolha um membro da companhia.";
 pub const NOT_A_CURRENT_PERSON: &str = "Escolha um membro ou um funcionário atual da companhia.";
@@ -97,6 +96,8 @@ pub fn not_a_current_person(field: &'static str) -> DomainError {
 
 #[cfg(test)]
 mod tests {
+    use uuid::Uuid;
+
     use super::*;
 
     fn message_of(result: Result<Vec<Uuid>, DomainError>) -> (&'static str, String) {
