@@ -1913,7 +1913,7 @@ async fn a_key_hand_attach_of_a_new_note_with_a_valid_signature_is_kept(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
-async fn an_idempotency_key_answers_its_own_file_and_never_one_of_another_batch(pool: PgPool) {
+async fn an_idempotency_key_is_per_batch_and_never_answers_a_file_of_another_batch(pool: PgPool) {
     let world = world(&pool).await;
     let id = world.batch().await;
     let key = Uuid::now_v7();
@@ -1930,34 +1930,35 @@ async fn an_idempotency_key_answers_its_own_file_and_never_one_of_another_batch(
         .upload_keyed(id, "b.xml", received_xml(62).1, Some(key))
         .await;
     let next = world.batch().await;
-    let other_batch = world
+    let (in_next, next_row) = world
         .upload_keyed(next, "a.xml", received_xml(61).1, Some(key))
-        .await;
+        .await
+        .unwrap();
 
     assert_eq!(again, UploadAnswer::SameBytes);
     assert_eq!(repeated["id"], first["id"]);
-    for refused in [other_file, other_batch] {
-        assert!(matches!(
-            refused,
-            Err(UseCaseError::Conflict {
-                code: "idempotency_key_reused",
-                ..
-            })
-        ));
-    }
+    assert!(matches!(
+        other_file,
+        Err(UseCaseError::Conflict {
+            code: "idempotency_key_reused",
+            ..
+        })
+    ));
+    assert_ne!(in_next, UploadAnswer::SameBytes);
+    assert_ne!(next_row["id"], first["id"]);
     assert_eq!(
         world
             .scalar("SELECT count(*) FROM fiscal.invoice_import_idempotency")
             .await,
-        1
+        2
     );
     assert_eq!(
         world
             .scalar("SELECT count(*) FROM fiscal.invoice_import_files")
             .await,
-        1
+        2
     );
-    assert_eq!(world.storage.keys().len(), 1);
+    assert_eq!(world.storage.keys().len(), 2);
 }
 
 #[sqlx::test(migrations = false)]

@@ -758,14 +758,17 @@ impl ImportRepository for PgImportRepository {
     async fn idempotency(
         &self,
         company_id: Uuid,
+        import_id: Uuid,
         caller: &Creator,
         key: Uuid,
     ) -> Result<Vec<IdempotencyEntry>, RepositoryError> {
         let rows: Vec<(Uuid, String, Uuid)> = sqlx::query_as(
             "SELECT import_id, request_hash, file_id FROM fiscal.invoice_import_idempotency
-             WHERE company_id = $1 AND caller_kind = $2 AND caller_id = $3 AND key = $4",
+             WHERE company_id = $1 AND import_id = $2 AND caller_kind = $3 AND caller_id = $4
+               AND key = $5",
         )
         .bind(company_id)
+        .bind(import_id)
         .bind(caller.kind.as_str())
         .bind(caller.id)
         .bind(key)
