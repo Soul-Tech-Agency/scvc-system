@@ -112,6 +112,11 @@ impl Api {
                     .map(|permission| permission.to_string())
                     .collect::<BTreeSet<_>>(),
             ));
+        } else {
+            // The auth middleware marks a request without credentials as anonymous.
+            request
+                .extensions_mut()
+                .insert(Caller::new(None, CallerKind::Anonymous));
         }
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status();
