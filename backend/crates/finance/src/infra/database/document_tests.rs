@@ -3608,3 +3608,55 @@ async fn a_hard_title_purge_locks_the_documents_before_the_title(pool: PgPool) {
     purge.await.unwrap();
     assert_eq!(live_links(&pool, attached.view.document.id()).await, 0);
 }
+
+async fn proof_paid_on(docs: &Docs, settlement: &Settlement, marker: &str) -> DocumentAnswer {
+    docs.attach(
+        CreateForm {
+            fields: fields(&[("amount", "10000"), ("paid_on", "2026-10-12")]),
+            ..form(
+                DocType::Comprovante,
+                &[LinkTarget::Settlement(settlement.id())],
+            )
+        },
+        pdf(marker),
+    )
+    .await
+}
+
+#[sqlx::test(migrations = false)]
+async fn documents_created_together_whose_names_collide_get_distinct_export_paths(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let title = docs.title().await;
+    let settlement = docs.settle(&title, 50_000, 0, 0).await;
+    let first = proof_paid_on(&docs, &settlement, "first").await;
+    let second = proof_paid_on(&docs, &settlement, "second").await;
+    assert_eq!(first.file_name, second.file_name, "the names collide");
+
+    let (files, _) =
+        crate::infra::database::export::export_company_page(&pool, docs.company_id(), 2)
+            .await
+            .unwrap();
+    let mut paths: Vec<String> = files
+        .iter()
+        .map(|entry| entry.path().to_string())
+        .filter(|path| path.starts_with("financeiro/documentos/"))
+        .collect();
+    paths.sort();
+    let (stem, extension) = first.file_name.rsplit_once('.').unwrap();
+    let folder = DocType::Comprovante.file_prefix();
+    let mut expected: Vec<String> = [&first, &second]
+        .iter()
+        .map(|answer| {
+            format!(
+                "financeiro/documentos/{folder}/{stem}-{}.{extension}",
+                answer.view.current.id
+            )
+        })
+        .collect();
+    expected.sort();
+    assert_eq!(paths, expected);
+    assert_ne!(
+        paths[0], paths[1],
+        "documents created together still get distinct paths"
+    );
+}
