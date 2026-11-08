@@ -186,6 +186,8 @@ fn rich(kit: &Kit) {
     books.spend(&old_salaries, 600, "2026-03-07");
     books.spend(&old, 250, "2026-03-08");
     books.spend(&fuel, 75, "2026-03-31");
+    let nameless = books.payable_to(&fuel, None, TitleOrigin::Manual, &[("2026-03-20", 640)]);
+    books.pay(&nameless, 400, 0, 0, "2026-03-20");
     let gone = books.payable(&energy, shop, TitleOrigin::Manual, &[("2026-03-10", 999)]);
     books.pay(&gone, 999, 0, 0, "2026-03-10");
     books.remove_title(&gone);
@@ -442,7 +444,7 @@ async fn stored_title(repositories: &Repositories, company_id: Uuid, category_id
     let title = Title::new(TitleDraft {
         company_id,
         kind: TitleKind::Payable,
-        partner_id: Uuid::now_v7(),
+        partner_id: Some(Uuid::now_v7()),
         description: "Conta",
         category_id,
         origin: TitleOrigin::Manual,
@@ -763,7 +765,7 @@ async fn the_expand_keeps_old_installments_and_adds_a_valid_index_and_an_uncheck
 fn every_installment_insert_names_company_id() {
     let backend = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let old_shape: &[(&str, usize)] = &[
-        ("crates/finance/src/infra/database/tests.rs", 2),
+        ("crates/finance/src/infra/database/tests.rs", 3),
         (
             "crates/finance/src/infra/database/expense_report_tests.rs",
             1,

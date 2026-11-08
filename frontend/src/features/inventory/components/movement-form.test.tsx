@@ -80,7 +80,7 @@ function serveCatalog() {
     http.get("/companies", ({ response }) => response(200).json(pageOf([aCompany()]))),
     http.post("/movements", async ({ request, response }) => {
       bodies.push(await request.json());
-      return response(201).json({ data: aMovement() });
+      return response(201).json({ negative_balances: [], data: aMovement() });
     }),
   );
   servePartners([joao]);

@@ -73,6 +73,7 @@ function contractInput(overrides: Partial<ContractFormInput> = {}): ContractForm
     qualityItems: [],
     qualityTouched: false,
     barter: [],
+    buyers: [],
     ...overrides,
   };
 }

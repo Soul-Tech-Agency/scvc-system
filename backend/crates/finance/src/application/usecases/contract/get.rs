@@ -1,8 +1,8 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::detail_label_ids;
 use super::figures::{ContractView, owe, view};
-use super::label_ids;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 
 pub struct GetContractRequest {
@@ -46,7 +46,7 @@ impl GetContractUseCase {
             &self.repositories,
             &self.ports,
             actor.company_id(),
-            label_ids(std::iter::once(&view)),
+            detail_label_ids(actor, &view),
         )
         .await?;
 
@@ -220,7 +220,7 @@ mod tests {
             let payable = Title::new(TitleDraft {
                 company_id: kit.company_id,
                 kind: TitleKind::Payable,
-                partner_id: kit.broker,
+                partner_id: Some(kit.broker),
                 description: "Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)",
                 category_id: kit.expense().id(),
                 origin: TitleOrigin::Brokerage(brokerage.id()),

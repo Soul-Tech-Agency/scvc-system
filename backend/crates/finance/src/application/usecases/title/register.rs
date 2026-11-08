@@ -13,7 +13,7 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct RegisterTitleRequest {
     pub kind: String,
-    pub partner_id: Uuid,
+    pub partner_id: Option<Uuid>,
     pub description: String,
     pub category_id: Uuid,
     pub installments: Vec<InstallmentInput>,
@@ -57,7 +57,9 @@ impl RegisterTitleUseCase {
             installments: drafts(&request.installments),
         })?;
         title.plant(request.planting_id)?;
-        require_partner(&self.ports, actor.company_id(), request.partner_id).await?;
+        if let Some(partner_id) = request.partner_id {
+            require_partner(&self.ports, actor.company_id(), partner_id).await?;
+        }
         let category = self
             .repositories
             .categories
@@ -70,7 +72,7 @@ impl RegisterTitleUseCase {
         let action = ActionPerformed::new(actor, "finance.title.register", "title", title.id())
             .after(title_json(&title))
             .personal_fields(["/description"])
-            .subject_ids([title.partner_id()]);
+            .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         changes.titles.push(Stored::New(title.clone()));
         self.repositories.unit_of_work.commit(changes).await?;
@@ -102,7 +104,7 @@ mod tests {
     fn request(kind: &str, partner_id: Uuid, category_id: Uuid) -> RegisterTitleRequest {
         RegisterTitleRequest {
             kind: kind.to_string(),
-            partner_id,
+            partner_id: Some(partner_id),
             description: "Energia de março".to_string(),
             category_id,
             installments: vec![
@@ -179,6 +181,78 @@ mod tests {
                 .await,
             Err(UseCaseError::NotFound("category"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_manual_payable_is_saved_without_a_payee() {
+        let kit = Kit::new();
+
+        let response = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterTitleRequest {
+                    partner_id: None,
+                    ..request("payable", kit.supplier, kit.expense().id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let title = &response.data.title;
+        assert_eq!(title.partner_id(), None);
+        assert_eq!(title.amount(), 50_000);
+        assert_eq!(kit.store.live_titles().len(), 1);
+        assert_eq!(kit.store.live_titles()[0].partner_id(), None);
+    }
+
+    #[tokio::test]
+    async fn a_receivable_without_a_partner_is_refused() {
+        let kit = Kit::new();
+
+        let error = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterTitleRequest {
+                    partner_id: None,
+                    ..request("receivable", kit.buyer, kit.income().id())
+                },
+            )
+            .await
+            .err()
+            .unwrap();
+
+        assert!(matches!(
+            error,
+            UseCaseError::Domain(DomainError::Invalid {
+                field: "partner_id",
+                ..
+            })
+        ));
+        assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_audit_of_a_payee_less_title_records_the_partner_as_null_and_no_subject() {
+        let kit = Kit::new();
+
+        RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterTitleRequest {
+                    partner_id: None,
+                    ..request("payable", kit.supplier, kit.expense().id())
+                },
+            )
+            .await
+            .unwrap();
+
+        let action = &kit.store.actions()[0];
+        assert_eq!(
+            action.after.as_ref().unwrap()["partner_id"],
+            serde_json::Value::Null
+        );
+        assert!(action.subject_ids.is_empty());
+        assert_eq!(action.personal_fields, ["/description"]);
     }
 
     #[tokio::test]

@@ -63,7 +63,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 - Stock is kept per company (the location), product, and owner, and grain also per harvest (see `docs/products-and-harvests.md`). A movement happens in the active company; only a transfer between companies also reaches another one (see `docs/transfers-and-reversals.md`).
 - The owner is a `party` partner (`owner_id`). `None` means the company's own stock.
 - `inventory` stores only partner ids and never reads `party`'s tables. A movement checks its owners through the `PartnerDirectory` port (see `docs/integration.md`), and the stock responses embed the partners' names through the same port (see Routes in `docs/stock-balances.md`).
-- The balance of a product for an owner is never negative. A movement that would make it negative is rejected, and nothing is written.
+- A balance is never negative, except a partner's `Grain` balance (ADR 0013, `docs/adr/0013-negative-producer-balance.md` at the repository root): a ticket `Exit`, a manual `Exit` (withdrawal), and a `Purchase` transfer's origin line may take it below zero (`enterprise::stock_policy::may_go_negative`, the only place this is decided; the repository calls it for every line). Any other movement that would make a balance negative (the company's own stock, a product outside `Grain`, a loss, an adjustment, a `Correction` or `Sale` origin, any reversal) is rejected with `insufficient_stock`, and nothing is written. See `docs/stock-balances.md`.
 
 ## This module's permissions
 

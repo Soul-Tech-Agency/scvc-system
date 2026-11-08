@@ -60,6 +60,17 @@ impl<'a> Books<'a> {
         origin: TitleOrigin,
         due: &[(&str, i64)],
     ) -> Title {
+        self.payable_to(category, Some(payee), origin, due)
+    }
+
+    /// A payable with an optional payee (#73: a payable may have none).
+    pub(crate) fn payable_to(
+        &self,
+        category: &Category,
+        payee: Option<Uuid>,
+        origin: TitleOrigin,
+        due: &[(&str, i64)],
+    ) -> Title {
         let title = Title::new(TitleDraft {
             company_id: self.kit.company_id,
             kind: TitleKind::Payable,
@@ -766,6 +777,36 @@ async fn suppliers_are_the_top_ten_then_no_payee_then_the_others() {
         .await
         .unwrap();
     assert_eq!(none.suppliers, None, "AC-12");
+}
+
+#[tokio::test]
+async fn a_payable_without_a_payee_counts_under_no_payee() {
+    let kit = Kit::new();
+    let books = Books::new(&kit);
+    let energy = books.system("Energia");
+    let shop = books.payee("Loja");
+    let named = books.payable(&energy, shop, TitleOrigin::Manual, &[("2026-03-10", 1_000)]);
+    books.pay(&named, 1_000, 0, 0, "2026-03-10");
+    let nameless = books.payable_to(&energy, None, TitleOrigin::Manual, &[("2026-03-11", 300)]);
+    books.pay(&nameless, 300, 0, 0, "2026-03-11");
+    let earlier = books.payable_to(&energy, None, TitleOrigin::Manual, &[("2026-02-11", 20)]);
+    books.pay(&earlier, 20, 0, 0, "2026-02-11");
+    books.spend(&energy, 50, "2026-03-12");
+
+    let report = report(&kit, &reader(&kit, &["title:read"])).await;
+    let suppliers = report.suppliers.unwrap();
+
+    assert_eq!(suppliers.top.len(), 1);
+    assert_eq!(suppliers.top[0].payee_id, shop);
+    assert_eq!(
+        suppliers.none,
+        Some(NoPayee {
+            paid: 300 + 50,
+            previous_paid: 20
+        })
+    );
+    assert_eq!(suppliers.others, None);
+    assert_eq!(report.total.paid, 1_000 + 300 + 50);
 }
 
 #[tokio::test]

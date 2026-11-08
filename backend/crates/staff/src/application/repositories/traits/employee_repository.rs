@@ -65,12 +65,16 @@ pub trait EmployeeRepository: Send + Sync {
         except: Uuid,
     ) -> Result<bool, RepositoryError>;
 
+    /// Without the salary ledger: test seeding only (writes go through
+    /// `SalaryLedgerRepository`).
+    #[cfg(test)]
     async fn register(
         &self,
         employee: &Employee,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
+    #[cfg(test)]
     async fn save(
         &self,
         employee: &Employee,

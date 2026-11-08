@@ -5,8 +5,10 @@ mod certificate_expiry;
 mod company_exports;
 mod expired_exports;
 mod notes_in_processing;
+mod salary_launch;
 mod scheduled_company_purges;
 mod ticket_alerts;
+mod ticket_reposts;
 mod ticket_stock;
 mod unconfirmed_users;
 
@@ -36,6 +38,8 @@ pub struct Job {
     name: &'static str,
     first_run_after: Duration,
     every: Duration,
+    /// Runs once after `first_run_after` and is not rescheduled.
+    once: bool,
     run: Run,
 }
 
@@ -57,8 +61,14 @@ impl Job {
             name,
             first_run_after,
             every,
+            once: false,
             run: Arc::new(run),
         }
+    }
+
+    fn once(mut self) -> Self {
+        self.once = true;
+        self
     }
 
     fn lock_key(&self) -> i64 {
@@ -84,6 +94,7 @@ pub fn all(gateways: &Gateways, awaiting_alert_mode: weighing::AwaitingAlertMode
         unconfirmed_users::job(),
         auth_clean_up::job(),
         ticket_stock::job(),
+        ticket_reposts::job(),
         match awaiting_alert_mode {
             weighing::AwaitingAlertMode::Hourly => ticket_alerts::job(),
             weighing::AwaitingAlertMode::Immediate => awaiting_alerts::job(),
@@ -92,6 +103,8 @@ pub fn all(gateways: &Gateways, awaiting_alert_mode: weighing::AwaitingAlertMode
         scheduled_company_purges::job(),
         company_exports::job(gateways.file_storage.clone()),
         expired_exports::job(gateways.file_storage.clone()),
+        salary_launch::daily(chrono::Utc::now()),
+        salary_launch::at_startup(),
     ];
     if let Some(fiscal) = &gateways.fiscal {
         jobs.push(notes_in_processing::job(fiscal.clone()));
@@ -113,6 +126,9 @@ async fn schedule(pool: PgPool, job: Job, shutdown: CancellationToken) {
             _ = tokio::time::sleep(wait) => {}
         }
         run_once(&pool, &job).await;
+        if job.once {
+            break;
+        }
         wait = job.every;
     }
     tracing::info!(job = job.name, "job stopped");
@@ -247,11 +263,14 @@ mod tests {
                 ("unconfirmed_users", DAY),
                 ("auth_clean_up", DAY),
                 ("ticket_stock", MINUTE),
+                ("ticket_reposts", MINUTE),
                 ("ticket_alerts", HOUR),
                 ("certificate_expiry", DAY),
                 ("scheduled_company_purges", MINUTE),
                 ("company_exports", MINUTE),
                 ("expired_exports", DAY),
+                ("salary_launch", DAY),
+                ("salary_launch_startup", DAY),
             ]
         );
     }
@@ -269,12 +288,15 @@ mod tests {
     }
 
     #[test]
-    fn the_audit_partitions_run_at_startup_and_the_others_one_minute_after_except_the_certificates()
-    {
+    fn the_audit_partitions_run_at_startup_the_rollout_reposts_after_five_minutes_and_the_others_after_one()
+     {
         for job in all(&gateways(), HOURLY) {
             match job.name {
                 "audit_partitions" => assert_eq!(job.first_run_after, Duration::ZERO),
-                "certificate_expiry" => assert!(job.first_run_after <= DAY),
+                "certificate_expiry" | "salary_launch" => assert!(job.first_run_after <= DAY),
+                "ticket_reposts" => {
+                    assert_eq!(job.first_run_after, Duration::from_secs(5 * 60))
+                }
                 name => assert_eq!(job.first_run_after, Duration::from_secs(60), "{name}"),
             }
         }
@@ -298,6 +320,7 @@ mod tests {
         inventory::migrate(&pool).await.unwrap();
         weighing::migrate(&pool).await.unwrap();
         finance::migrate(&pool).await.unwrap();
+        staff::migrate(&pool).await.unwrap();
         fiscal::migrate(&pool).await.unwrap();
         data_export::migrate(&pool).await.unwrap();
 

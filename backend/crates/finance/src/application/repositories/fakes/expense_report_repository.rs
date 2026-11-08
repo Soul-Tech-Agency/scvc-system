@@ -42,7 +42,7 @@ impl ExpenseReportRepository for FakeFinance {
             }
             let payroll =
                 matches!(title.origin(), TitleOrigin::EmployeePayment(_)) || category.is_payroll();
-            let key = (category.id(), payroll, Some(title.partner_id()));
+            let key = (category.id(), payroll, title.partner_id());
             if with_due {
                 let due: i64 = title
                     .installments()

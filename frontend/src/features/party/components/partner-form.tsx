@@ -23,7 +23,6 @@ import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-valu
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
-import { PhoneInput } from "@/components/shared/phone-input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,6 +51,7 @@ import {
   useRegisterPartner,
   useRemovePartner,
   useUpdatePartner,
+  type PartnerPhoneInput,
   type RegisterPartnerBody,
   type UpdatePartnerBody,
 } from "../api/partners";
@@ -64,6 +64,7 @@ import {
 } from "../schemas/partner-schema";
 import { READ_ONLY_TEXT } from "./member-form";
 import { PARTNERS_PATH, newPaymentAccountPath } from "./partner-labels";
+import { PHONE_LABEL_ENABLED, PartnerPhonesField } from "./partner-phones-field";
 import { PartnerSectionNav } from "./partner-section-nav";
 import { NEW_PAYMENT_ACCOUNT_LABEL } from "./payment-account-labels";
 
@@ -98,7 +99,9 @@ function defaultsOf(partner: Partner | null): PartnerInput {
   return {
     name: partner?.name ?? "",
     document: partner?.document ?? "",
-    phone: partner?.phone ?? "",
+    phones: partner
+      ? partner.phones.map((row) => ({ phone: row.phone, label: row.label, is_main: row.is_main }))
+      : [],
     types: partner ? [...partner.types] : [],
     state_registration: registration,
     exempt: registration === STATE_REGISTRATION_EXEMPT,
@@ -106,11 +109,31 @@ function defaultsOf(partner: Partner | null): PartnerInput {
   };
 }
 
+function phoneBody(rows: PartnerValues["phones"]): PartnerPhoneInput[] {
+  return rows.map((row) => ({ phone: row.phone, label: cleanLabel(row.label), is_main: row.is_main }));
+}
+
+function cleanLabel(label: string | null | undefined): string | null {
+  return label?.trim() ? label.trim() : null;
+}
+
+function samePhones(next: PartnerPhoneInput[], current: Partner["phones"]): boolean {
+  return (
+    next.length === current.length &&
+    next.every(
+      (row, index) =>
+        row.phone === current[index]?.phone &&
+        row.is_main === current[index]?.is_main &&
+        cleanLabel(row.label) === cleanLabel(current[index]?.label),
+    )
+  );
+}
+
 function registerBody(values: PartnerValues): RegisterPartnerBody {
   return {
     name: values.name,
     document: values.document,
-    phone: values.phone,
+    phones: phoneBody(values.phones),
     types: values.types,
     ...(values.state_registration ? { state_registration: values.state_registration } : {}),
     ...(values.address ? { address: values.address } : {}),
@@ -139,7 +162,8 @@ function updateBody(base: Partner, values: PartnerValues): UpdatePartnerBody {
   const body: UpdatePartnerBody = {};
   if (values.name !== base.name) body.name = values.name;
   if (values.document !== base.document) body.document = values.document;
-  if (values.phone !== base.phone) body.phone = values.phone;
+  const phones = phoneBody(values.phones);
+  if (!samePhones(phones, base.phones)) body.phones = phones;
   if (!sameTypes(values.types, base.types)) body.types = values.types;
   if (values.state_registration !== base.state_registration) {
     body.state_registration = values.state_registration;
@@ -404,20 +428,14 @@ function PartnerForm({
             <Input {...controlProps} {...field} autoComplete="off" autoFocus={!partner} />
           )}
         />
-        <div className="grid gap-8 md:grid-cols-2">
-          <FormField
-            control={form.control}
-            name="document"
-            label="CPF ou CNPJ"
-            render={({ field, controlProps }) => <DocumentInput {...controlProps} {...field} />}
-          />
-          <FormField
-            control={form.control}
-            name="phone"
-            label="Telefone"
-            render={({ field, controlProps }) => <PhoneInput {...controlProps} {...field} />}
-          />
-        </div>
+        <FormField
+          control={form.control}
+          name="document"
+          label="CPF ou CNPJ"
+          className="md:max-w-sm"
+          render={({ field, controlProps }) => <DocumentInput {...controlProps} {...field} />}
+        />
+        <PartnerPhonesField />
         <TypesField form={form} />
         <StateRegistrationField form={form} />
         <AddressSection key={round} form={form} initiallyOpen={Boolean(partner?.address)} />
@@ -461,7 +479,26 @@ function ReadOnlyPartner({ partner }: { partner: Partner }) {
       <LabeledValueList>
         <LabeledValue label="Nome" value={partner.name} />
         <LabeledValue label="CPF ou CNPJ" value={<Document value={partner.document} />} />
-        <LabeledValue label="Telefone" value={<Phone value={partner.phone} />} />
+        <LabeledValue
+          label={partner.phones.length === 1 ? "Telefone" : "Telefones"}
+          value={
+            partner.phones.length === 0 ? (
+              <span className="text-muted-foreground">Nenhum telefone cadastrado.</span>
+            ) : (
+            <ul className="flex flex-col gap-1">
+              {partner.phones.map((row) => (
+                <li key={row.phone} className="flex flex-wrap items-center gap-2">
+                  <Phone value={row.phone} />
+                  {row.is_main && partner.phones.length > 1 ? <Badge variant="outline">Principal</Badge> : null}
+                  {PHONE_LABEL_ENABLED && row.label ? (
+                    <span className="text-muted-foreground">{`· ${row.label}`}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            )
+          }
+        />
         <LabeledValue
           label="Tipo de parceiro"
           value={

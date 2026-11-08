@@ -15,6 +15,7 @@ pub struct StockBalanceFilter {
     pub category: Option<String>,
     pub subcategory: Option<String>,
     pub include_zero: bool,
+    pub negative: bool,
 }
 
 #[async_trait]

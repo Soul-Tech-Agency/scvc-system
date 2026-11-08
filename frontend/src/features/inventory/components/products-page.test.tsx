@@ -136,7 +136,7 @@ describe("ProductsPage", () => {
     ]);
     expect(within(menu).getByRole("menuitem", { name: "Ver movimentos" })).toHaveAttribute(
       "href",
-      "/estoque/movimentos?produto=p1",
+      "/estoque/movimentos?produto=p1&safra=todas",
     );
   });
 
@@ -190,7 +190,7 @@ describe("ProductsPage", () => {
     expect(dialog).toHaveTextContent("Zere o estoque do produto com uma saída, uma perda ou um ajuste, e tente de novo.");
     expect(within(dialog).getByRole("link", { name: "Ver saldos do produto" })).toHaveAttribute(
       "href",
-      "/estoque/saldos?produto=p1",
+      "/estoque/saldos?produto=p1&safra=todas",
     );
   });
 

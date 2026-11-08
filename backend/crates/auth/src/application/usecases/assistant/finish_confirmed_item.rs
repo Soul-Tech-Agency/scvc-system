@@ -74,9 +74,11 @@ mod tests {
             method: "POST".to_string(),
             path: "/titles".to_string(),
             body: json!({}),
+            summary: None,
         };
         let (_, mut confirmation) =
-            AssistantConfirmation::issue(owner, "tool", &[item], &secret(1), Utc::now()).unwrap();
+            AssistantConfirmation::issue(owner, "tool", &[item], false, &secret(1), Utc::now())
+                .unwrap();
         confirmation.items[0].state = ItemState::Running {
             started_at: DateTime::UNIX_EPOCH,
         };

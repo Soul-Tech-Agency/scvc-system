@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
@@ -21,6 +22,7 @@ import { ProductCombobox } from "@/components/shared/product-combobox";
 import { CLEAR_SEARCH_LABEL } from "@/components/shared/search-input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
@@ -62,12 +64,12 @@ import { ContractsTotalsPanel } from "./contracts-totals-panel";
 import { ContractLinkDialog } from "./contract-link-dialog";
 import {
   ContractPrice,
-  CoverageText,
   DeliveredText,
   MarginCell,
   ProgressBar,
   sacks,
 } from "./contract-parts";
+import { ContractCoverage } from "./contract-coverage";
 import { ContractKindBadge, ContractStatusBadge } from "./finance-badges";
 import { isSigned, signedQuery } from "../api/contract-attachments-contract";
 import { SignedBadge } from "./signed-badge";
@@ -210,6 +212,22 @@ function ContractName({ contract, className }: { contract: Contract; className?:
   );
 }
 
+function BuyersBadge({ contract }: { contract: Pick<Contract, "additional_buyers_count"> }) {
+  const count = contract.additional_buyers_count;
+  if (count <= 0) return null;
+  return (
+    <Badge variant="outline">
+      <span aria-hidden="true">{`+${count}`}</span>
+      <span className="sr-only">{`e mais ${count === 1 ? "1 comprador" : `${count} compradores`}`}</span>
+    </Badge>
+  );
+}
+
+function IncludesLine({ contract, filterId, filterName }: { contract: Pick<Contract, "partner_id">; filterId: string | null; filterName: string | null }) {
+  if (!filterId || !filterName || contract.partner_id === filterId) return null;
+  return <span className="text-sm text-muted-foreground">{`Inclui ${filterName}`}</span>;
+}
+
 function BrokerLine({ contract }: { contract: Contract }) {
   if (!contract.brokerage) return null;
   return (
@@ -334,13 +352,17 @@ function ContractsList() {
   const listFilters = useListFilters(contractFilters);
   const { setFilters, clearFilters } = listFilters;
   const filters = isFarm ? { ...listFilters.filters, tipo: null } : listFilters.filters;
-  const activeKeys = isFarm ? listFilters.activeKeys.filter((key) => key !== "tipo") : listFilters.activeKeys;
+  const harvest = useHarvestFilter(filters.safra);
+  const harvestId = harvest.harvestId;
+  const activeKeys = harvest.activeKeys(
+    isFarm ? listFilters.activeKeys.filter((key) => key !== "tipo") : listFilters.activeKeys,
+  );
   const filterParams: ContractsTotalsParams = {
     ...statusParam(filters.situacao),
     ...signedQuery(filters.assinado === null ? null : filters.assinado === "sim"),
     ...(filters.numero ? { number: filters.numero } : {}),
     ...(isFarm ? { kind: "sale" as const } : filters.tipo ? { kind: filters.tipo } : {}),
-    ...(filters.safra ? { harvest_id: filters.safra } : {}),
+    ...(harvestId ? { harvest_id: harvestId } : {}),
     ...(filters.produto ? { product_id: filters.produto } : {}),
     ...(filters.parceiro ? { partner_id: filters.parceiro } : {}),
     ...(filters.corretor ? { broker_id: filters.corretor } : {}),
@@ -351,7 +373,7 @@ function ContractsList() {
   const partnerMissing = useMissingPartner(filters.parceiro);
   const brokerMissing = useMissingPartner(filters.corretor);
   const productMissing = useMissingProduct(filters.produto);
-  const harvestMissing = useMissingHarvest(filters.safra);
+  const harvestMissing = useMissingHarvest(harvestId);
 
   useEffect(() => {
     if (harvestMissing) setFilters({ safra: null });
@@ -359,7 +381,7 @@ function ContractsList() {
   const partnerChipName = usePartnerChipName(filters.parceiro);
   const brokerChipName = usePartnerChipName(filters.corretor);
   const productChipName = useProductChipName(filters.produto);
-  const harvestChipName = useHarvestChipName(filters.safra);
+  const harvestChipName = useHarvestChipName(harvestId);
   const otherFilters = activeKeys.filter((key) => key !== "situacao");
   const defaultView = activeKeys.length === 0;
   const emptyDefault = defaultView && contracts.data?.meta.total === 0;
@@ -403,7 +425,11 @@ function ContractsList() {
       meta: { className: "whitespace-normal wrap-anywhere" },
       cell: (info) => (
         <span className="flex flex-col items-start gap-1">
-          <ContractName contract={info.row.original} className="wrap-anywhere" />
+          <span className="flex flex-wrap items-center gap-1.5">
+            <ContractName contract={info.row.original} className="wrap-anywhere" />
+            <BuyersBadge contract={info.row.original} />
+          </span>
+          <IncludesLine contract={info.row.original} filterId={filters.parceiro} filterName={partnerChipName} />
           <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
             {isFarm ? null : <ContractKindBadge kind={info.row.original.kind} />}
             {info.row.original.number ? null : <span>{NO_NUMBER_TEXT}</span>}
@@ -443,7 +469,11 @@ function ContractsList() {
           meta: { align: "right", className: "whitespace-normal" },
           cell: (info) => (
             <span className="flex flex-col items-end gap-2">
-              <CoverageText contract={info.row.original} />
+              <ContractCoverage
+                covered={info.row.original.covered}
+                quantity={info.row.original.quantity}
+                kind={kindOfContract(info.row.original.kind)}
+              />
               <span className="xl:hidden">
                 <MarginCell contract={info.row.original} />
               </span>
@@ -476,9 +506,11 @@ function ContractsList() {
     }),
   ]);
 
+  const clearAll = () => clearWithHarvest(harvest, clearFilters, setFilters);
+
   let empty: ReactNode;
   if (filters.numero) {
-    empty = <FilteredEmpty description={numberNotFoundText(filters.numero)} onClear={clearFilters} />;
+    empty = <FilteredEmpty description={numberNotFoundText(filters.numero)} onClear={clearAll} />;
   } else if (filters.assinado === "nao" && otherFilters.length === 1 && !contracts.isPending) {
     empty = (
       <EmptyState
@@ -486,14 +518,14 @@ function ContractsList() {
         title="Nada encontrado"
         description="Todos os contratos desta lista têm via assinada."
         action={
-          <Button type="button" variant="outline" onClick={clearFilters}>
+          <Button type="button" variant="outline" onClick={clearAll}>
             {CLEAR_FILTERS_LABEL}
           </Button>
         }
       />
     );
   } else if (otherFilters.length > 0 || filters.situacao === "closed") {
-    empty = <FilteredEmpty description={CONTRACTS_TEXTS.filteredText} onClear={clearFilters} />;
+    empty = <FilteredEmpty description={CONTRACTS_TEXTS.filteredText} onClear={clearAll} />;
   } else if (emptyDefault && anyContract.isPending) {
     empty = <LoadingState rows={3} mobileRows={3} />;
   } else if (filters.situacao === "todos" || (emptyDefault && anyContract.data?.meta.total === 0)) {
@@ -536,7 +568,7 @@ function ContractsList() {
         key: "safra",
         label: "Safra",
         value: harvestChipName,
-        onRemove: () => setFilters({ safra: null }),
+        onRemove: () => setFilters({ safra: harvest.clearedParam }),
       },
     ]),
     ...hiddenChips([
@@ -555,7 +587,7 @@ function ContractsList() {
   const moreActiveCount = (["tipo", "produto", "parceiro", "corretor", "pagamento"] as const).filter((key) =>
     activeKeys.includes(key),
   ).length;
-  const sheetActiveCount = moreActiveCount + (activeKeys.includes("safra") ? 1 : 0);
+  const sheetActiveCount = moreActiveCount + (harvestId !== null ? 1 : 0);
 
   const search = (
     <NumberSearch
@@ -598,8 +630,8 @@ function ContractsList() {
                 label="Safra"
                 allLabel="Todas"
                 allOptionLabel="Todas as safras"
-                value={draft.safra}
-                onChange={(safra) => change({ safra })}
+                value={harvest.shown(draft.safra)}
+                onChange={(safra) => change({ safra: harvest.toParam(safra) })}
               />
             </FilterField>
           </>
@@ -666,7 +698,7 @@ function ContractsList() {
         activeCount={activeKeys.filter((key) => key !== "numero").length}
         sheetActiveCount={sheetActiveCount}
         isFiltered={isFiltered}
-        onClear={clearFilters}
+        onClear={clearAll}
       />
     </div>
   );
@@ -691,7 +723,12 @@ function ContractsList() {
         description={CONTRACTS_TEXTS.description}
         primaryAction={createLink}
       />
-      <div className="mb-4">{filterArea}</div>
+      <div className="mb-4">
+        {filterArea}
+        {filters.parceiro && partnerChipName ? (
+          <p className="mt-2 text-sm text-muted-foreground">{`Mostra os contratos em que ${partnerChipName} é o comprador ou um dos outros compradores.`}</p>
+        ) : null}
+      </div>
       {emptyDefault ? null : <ContractsTotalsPanel params={filterParams} />}
       <DataTable<Contract>
         caption={CONTRACTS_TEXTS.caption}
@@ -713,9 +750,13 @@ function ContractsList() {
         mobileRow={(contract) => (
           <div className="flex flex-col gap-1">
             <div className="flex items-start justify-between gap-2">
-              <ContractName contract={contract} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere" />
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <ContractName contract={contract} className="min-h-11 min-w-0 pt-2.5 wrap-anywhere" />
+                <BuyersBadge contract={contract} />
+              </span>
               <RowActions label={menuLabel(contract)} actions={actions(contract)} />
             </div>
+            <IncludesLine contract={contract} filterId={filters.parceiro} filterName={partnerChipName} />
             <span className="flex flex-wrap gap-1">
               {isFarm ? null : <ContractKindBadge kind={contract.kind} />}
               <ContractStatusBadge status={contract.status} />
@@ -736,9 +777,13 @@ function ContractsList() {
             </span>
             {isFarm ? null : (
               <>
-                <span className="text-sm tabular-nums">
-                  {`${CONTRACT_KIND_TEXTS[kindOfContract(contract.kind)].covered} ${sacks(contract.covered)}`}
-                </span>
+                <span className="mt-1 text-sm text-muted-foreground">Cobertura</span>
+                <ContractCoverage
+                  covered={contract.covered}
+                  quantity={contract.quantity}
+                  kind={kindOfContract(contract.kind)}
+                  align="start"
+                />
                 <span className="flex flex-wrap items-center gap-1.5 text-sm">
                   {"Margem "}
                   <MarginCell contract={contract} align="start" />

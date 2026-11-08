@@ -9,6 +9,7 @@ import type { Company } from "./queries";
 export type ActiveCompany = {
   company: Company;
   membership: Membership & { member_id: string | null };
+  userId?: string;
 };
 
 const ActiveCompanyContext = createContext<ActiveCompany | null>(null);

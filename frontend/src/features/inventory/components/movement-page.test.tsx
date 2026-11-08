@@ -85,7 +85,7 @@ describe("MovementPage", () => {
     serveMovement(purchase);
     const reversed = aMovement({ id: "m1", reversed_by_id: "m9" });
     server.use(
-      http.post("/movements/{id}/reverse", ({ response }) => response(200).json({ data: reversed })),
+      http.post("/movements/{id}/reverse", ({ response }) => response(200).json({ negative_balances: [], data: reversed })),
     );
     const success = vi.spyOn(notify, "success");
     renderPage(<MovementPage id="m1" />);

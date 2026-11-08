@@ -320,7 +320,7 @@ impl Docs {
         let title = Title::new(TitleDraft {
             company_id: self.company_id(),
             kind,
-            partner_id: self.kit.supplier,
+            partner_id: Some(self.kit.supplier),
             description: "Conta",
             category_id: category.id(),
             origin,

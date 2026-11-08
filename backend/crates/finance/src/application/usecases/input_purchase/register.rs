@@ -268,7 +268,7 @@ mod tests {
             title.description(),
             "Compra de insumos (NF 4521) em 10/03/2026"
         );
-        assert_eq!(title.partner_id(), kit.supplier);
+        assert_eq!(title.partner_id(), Some(kit.supplier));
         let event: InputPurchaseRegistered = decode(&kit.store.events()[0]);
         assert_eq!(event.items[0].cost, 1_200_000);
         assert_eq!(event.input_purchase_id, purchase.id());

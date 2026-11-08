@@ -80,7 +80,7 @@ describe("ReverseMovementDialog", () => {
   it("reverses with no body, toasts, refreshes the stock, and gives the page the reversed movement", async () => {
     const reversed = aMovement({ reversed_by_id: "01960000-0000-7000-8000-000000000102" });
     server.use(
-      http.post("/movements/{id}/reverse", ({ response }) => response(200).json({ data: reversed })),
+      http.post("/movements/{id}/reverse", ({ response }) => response(200).json({ negative_balances: [], data: reversed })),
     );
     const success = vi.spyOn(notify, "success");
     const onReversed = vi.fn();
@@ -101,7 +101,7 @@ describe("ReverseMovementDialog", () => {
     server.use(
       http.post("/movements/{id}/reverse", async ({ response }) => {
         await new Promise((resolve) => setTimeout(resolve, 50));
-        return response(200).json({ data: movement });
+        return response(200).json({ negative_balances: [], data: movement });
       }),
     );
     renderInCompany(<Harness />);

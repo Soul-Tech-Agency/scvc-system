@@ -127,9 +127,28 @@ pub struct ClosingProductData {
     house_total: Option<i64>,
     #[schema(required = true)]
     third_party_total: Option<i64>,
+    #[schema(required = true, example = -3_600_000)]
+    owing_total: Option<i64>,
     #[schema(required = true)]
     silo_total: Option<i64>,
     tickets: Vec<ClosingTicketData>,
+}
+
+#[derive(Clone, Copy)]
+enum Sign {
+    Positive,
+    Negative,
+    Any,
+}
+
+impl Sign {
+    fn keeps(self, quantity: i64) -> bool {
+        match self {
+            Self::Positive => quantity > 0,
+            Self::Negative => quantity < 0,
+            Self::Any => true,
+        }
+    }
 }
 
 impl ClosingProductData {
@@ -144,13 +163,14 @@ impl ClosingProductData {
                 .map(Into::into)
                 .collect()
         });
-        let total = |group: Option<OwnerGroup>| {
+        let total = |group: Option<OwnerGroup>, sign: Sign| {
             closing.owners.as_ref().map(|owners| {
                 owners
                     .iter()
                     .filter(|owner| {
                         owner.owner.product_id == product.product_id
                             && group.is_none_or(|group| owner.owner.group == group)
+                            && sign.keeps(owner.owner.quantity)
                     })
                     .map(|owner| owner.owner.quantity)
                     .sum()
@@ -180,9 +200,10 @@ impl ClosingProductData {
             surplus_movement_id: surplus.movement_id,
             surplus_rejection_code: surplus.rejection_code.clone(),
             owners,
-            house_total: total(Some(OwnerGroup::House)),
-            third_party_total: total(Some(OwnerGroup::ThirdParty)),
-            silo_total: total(None),
+            house_total: total(Some(OwnerGroup::House), Sign::Positive),
+            third_party_total: total(Some(OwnerGroup::ThirdParty), Sign::Positive),
+            owing_total: total(None, Sign::Negative),
+            silo_total: total(None, Sign::Any),
             tickets: closing
                 .tickets
                 .iter()
@@ -198,6 +219,8 @@ pub struct ClosingTotals {
     bought: i64,
     sold: i64,
     #[schema(required = true)]
+    owing_total: Option<i64>,
+    #[schema(required = true)]
     silo_total: Option<i64>,
     #[schema(required = true, example = 6_179_800)]
     total_result: Option<i64>,
@@ -208,6 +231,13 @@ fn totals(view: &ClosingView) -> ClosingTotals {
     ClosingTotals {
         bought: products.iter().map(|product| product.figures.bought).sum(),
         sold: products.iter().map(|product| product.figures.sold).sum(),
+        owing_total: view.owners.as_ref().map(|owners| {
+            owners
+                .iter()
+                .map(|owner| owner.owner.quantity)
+                .filter(|quantity| *quantity < 0)
+                .sum()
+        }),
         silo_total: view
             .owners
             .as_ref()

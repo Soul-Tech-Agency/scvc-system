@@ -34,7 +34,7 @@ pub async fn audit_purged_links(
         changes.actions.push(
             ActionPerformed::new(actor, "finance.document.unlink", "document_link", link.id)
                 .before(document_link_json(&link))
-                .subject_ids([title.partner_id()])
+                .subject_ids(title.partner_id())
                 .read_permission(if payroll {
                     shared_kernel::value_objects::PAYROLL_READ
                 } else {
@@ -80,7 +80,7 @@ impl PurgeTitleUseCase {
         let action = ActionPerformed::new(actor, "finance.title.purge", "title", title.id())
             .before(title_json(&title))
             .personal_fields(["/description"])
-            .subject_ids([title.partner_id()]);
+            .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         audit_purged_links(&self.repositories, actor, &title, &mut changes).await?;
         changes.purged_titles.push(title.clone());

@@ -1,5 +1,6 @@
 import {
   BadgeCheck,
+  Briefcase,
   CheckCircle2,
   CircleSlash,
   ClockAlert,
@@ -20,7 +21,7 @@ import { KIND_LABELS } from "../lib/labels";
 import type { Mark } from "../lib/time";
 
 export function KindBadge({ kind }: { kind: EmploymentKind }) {
-  return <StatusBadge variant="outline" icon={kind === "day_laborer" ? Sun : BadgeCheck} label={KIND_LABELS[kind]} />;
+  return <StatusBadge variant="outline" icon={kind === "day_laborer" ? Sun : kind === "contractor" ? Briefcase : BadgeCheck} label={KIND_LABELS[kind]} />;
 }
 
 export function situationText(employee: Pick<Employee, "status" | "terminated_on">): string {

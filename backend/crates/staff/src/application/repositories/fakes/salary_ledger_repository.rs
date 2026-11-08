@@ -1,0 +1,277 @@
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{Actor, Page, PageRequest, RepositoryError, UseCaseError};
+use uuid::Uuid;
+
+use super::employee_repository::clashes;
+use super::store::{FakeStore, conflict, paginate};
+use crate::application::repositories::traits::salary_ledger_repository::{
+    LedgerSummary, SalaryLedgerRepository,
+};
+use crate::enterprise::entities::employee::Employee;
+use crate::enterprise::entities::salary_launch::SalaryLaunch;
+use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects, decide};
+use crate::enterprise::value_objects::month::Month;
+
+fn open_for_retry(launch: &SalaryLaunch) -> bool {
+    matches!(
+        launch.status(),
+        crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Requested
+            | crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Rejected
+    )
+}
+
+pub(super) fn into_repository(error: UseCaseError) -> RepositoryError {
+    match error {
+        UseCaseError::Repository(error) => error,
+        other => RepositoryError::Unexpected(Box::new(other)),
+    }
+}
+
+impl FakeStore {
+    fn rows_of(&self, employee_id: Uuid) -> Vec<SalaryLaunch> {
+        self.launches()
+            .into_iter()
+            .filter(|launch| launch.employee_id() == employee_id)
+            .collect()
+    }
+
+    pub(super) fn run(
+        &self,
+        employee: &Employee,
+        actions: &[ActionPerformed],
+        command: &LedgerCommand,
+        origin: &Actor,
+        now: DateTime<Utc>,
+    ) -> Result<LedgerEffects, UseCaseError> {
+        let effects = decide(employee, &self.rows_of(employee.id()), command, origin, now)?;
+        let mut launches = self.launches.lock().unwrap();
+        for launch in &effects.inserted {
+            if launches.iter().any(|stored| {
+                stored.company_id() == launch.company_id()
+                    && stored.employee_id() == launch.employee_id()
+                    && stored.due_month() == launch.due_month()
+                    && stored.holds_the_month()
+            }) {
+                return Err(conflict("salary_launches_month_key").into());
+            }
+        }
+        for changed in &effects.changed {
+            let Some(stored) = launches.iter_mut().find(|stored| {
+                stored.id() == changed.id()
+                    && stored.company_id() == changed.company_id()
+                    && stored.version() == changed.version()
+            }) else {
+                return Err(conflict("staff.salary_launches").into());
+            };
+            *stored = changed.clone();
+            stored.mark_saved();
+        }
+        launches.extend(effects.inserted.iter().cloned());
+        drop(launches);
+        for action in actions.iter().chain(&effects.actions) {
+            self.record(action);
+        }
+        self.publish(&effects.events);
+        Ok(effects)
+    }
+}
+
+#[async_trait]
+impl SalaryLedgerRepository for FakeStore {
+    async fn register(
+        &self,
+        employee: &Employee,
+        actions: &[ActionPerformed],
+        command: &LedgerCommand,
+        origin: &Actor,
+        now: DateTime<Utc>,
+    ) -> Result<LedgerEffects, UseCaseError> {
+        {
+            let mut employees = self.employees.lock().unwrap();
+            if employees
+                .iter()
+                .any(|stored| stored.id() == employee.id() || clashes(stored, employee))
+            {
+                return Err(conflict("staff.employees").into());
+            }
+            employees.push(employee.clone());
+        }
+        self.run(employee, actions, command, origin, now)
+    }
+
+    async fn save(
+        &self,
+        employee: &Employee,
+        actions: &[ActionPerformed],
+        command: &LedgerCommand,
+        origin: &Actor,
+        now: DateTime<Utc>,
+    ) -> Result<LedgerEffects, UseCaseError> {
+        let saved = {
+            let mut employees = self.employees.lock().unwrap();
+            if employees.iter().any(|stored| clashes(stored, employee)) {
+                return Err(conflict("staff.employees").into());
+            }
+            let Some(index) = employees.iter().position(|stored| {
+                stored.id() == employee.id()
+                    && stored.company_id() == employee.company_id()
+                    && stored.version() == employee.version()
+            }) else {
+                return Err(conflict("staff.employees").into());
+            };
+            let mut saved = employee.clone();
+            saved.mark_saved();
+            employees[index] = saved.clone();
+            saved
+        };
+        self.run(&saved, actions, command, origin, now)
+    }
+
+    async fn apply(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        command: &LedgerCommand,
+        origin: &Actor,
+        now: DateTime<Utc>,
+    ) -> Result<Option<LedgerEffects>, RepositoryError> {
+        let Some(employee) = self
+            .employee(employee_id)
+            .filter(|employee| employee.company_id() == company_id)
+        else {
+            return Ok(None);
+        };
+        self.run(&employee, &[], command, origin, now)
+            .map(Some)
+            .map_err(into_repository)
+    }
+
+    async fn answer(
+        &self,
+        company_id: Uuid,
+        command: &LedgerCommand,
+        origin: &Actor,
+        now: DateTime<Utc>,
+        inbox: &InboxEntry,
+    ) -> Result<bool, RepositoryError> {
+        if !self.first_entry(inbox) {
+            return Ok(false);
+        }
+        let Some(launch) = self.launches().into_iter().find(|launch| {
+            Some(launch.id()) == command.launch_id() && launch.company_id() == company_id
+        }) else {
+            return Ok(false);
+        };
+        let Some(employee) = self
+            .employee(launch.employee_id())
+            .filter(|employee| employee.company_id() == company_id)
+        else {
+            return Ok(false);
+        };
+        Ok(!self
+            .run(&employee, &[], command, origin, now)
+            .map_err(into_repository)?
+            .is_empty())
+    }
+
+    async fn launches(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        page: &PageRequest,
+    ) -> Result<Page<SalaryLaunch>, RepositoryError> {
+        let mut rows: Vec<SalaryLaunch> = self
+            .rows_of(employee_id)
+            .into_iter()
+            .filter(|launch| launch.company_id() == company_id)
+            .collect();
+        rows.reverse();
+        Ok(paginate(rows, page))
+    }
+
+    async fn held_months(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<Vec<Month>, RepositoryError> {
+        Ok(self
+            .rows_of(employee_id)
+            .into_iter()
+            .filter(|launch| launch.company_id() == company_id && launch.holds_the_month())
+            .map(|launch| launch.due_month())
+            .collect())
+    }
+
+    async fn summary(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<LedgerSummary, RepositoryError> {
+        let rows: Vec<SalaryLaunch> = self
+            .rows_of(employee_id)
+            .into_iter()
+            .filter(|launch| launch.company_id() == company_id)
+            .collect();
+        Ok(LedgerSummary {
+            rows: rows.len() as i64,
+            blocking: rows
+                .iter()
+                .filter(|launch| launch.status().blocks_purge())
+                .count() as i64,
+        })
+    }
+
+    async fn companies(&self) -> Result<Vec<Uuid>, RepositoryError> {
+        let mut companies: Vec<Uuid> = self
+            .employees()
+            .iter()
+            .filter(|employee| employee.salary().is_some())
+            .map(Employee::company_id)
+            .chain(
+                self.launches()
+                    .iter()
+                    .filter(|launch| open_for_retry(launch))
+                    .map(SalaryLaunch::company_id),
+            )
+            .collect();
+        companies.sort();
+        companies.dedup();
+        Ok(companies)
+    }
+
+    async fn employees_to_launch(
+        &self,
+        company_id: Uuid,
+        current_month: Month,
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        let mut ids: Vec<Uuid> = self
+            .employees()
+            .iter()
+            .filter(|employee| {
+                employee.company_id() == company_id
+                    && employee.salary().is_some()
+                    && !employee.is_removed()
+                    && employee
+                        .terminated_on()
+                        .is_none_or(|day| day >= current_month.previous().first_day())
+            })
+            .map(Employee::id)
+            .chain(
+                self.launches()
+                    .iter()
+                    .filter(|launch| launch.company_id() == company_id && open_for_retry(launch))
+                    .map(SalaryLaunch::employee_id),
+            )
+            .collect();
+        ids.sort();
+        ids.dedup();
+        Ok(ids)
+    }
+
+    async fn record_run(&self, action: &ActionPerformed) -> Result<(), RepositoryError> {
+        self.record(action);
+        Ok(())
+    }
+}

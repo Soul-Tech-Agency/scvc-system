@@ -126,6 +126,7 @@ mod tests {
                 amount: 6_625_000,
             }],
             freight,
+            contract_buyer_ids: Vec::new(),
         }
     }
 

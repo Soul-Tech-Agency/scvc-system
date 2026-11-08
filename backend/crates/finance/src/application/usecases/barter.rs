@@ -287,7 +287,7 @@ async fn reverse(
             }
         };
         title.unsettle(settlement.installment_number(), settlement.amount())?;
-        partner_ids.push(title.partner_id());
+        partner_ids.extend(title.partner_id());
         settlement.remove();
         removed.push(settlement);
     }
@@ -436,7 +436,7 @@ mod tests {
         let payable = Title::new(TitleDraft {
             company_id,
             kind: TitleKind::Payable,
-            partner_id: supplier_id,
+            partner_id: Some(supplier_id),
             description: "Compra de insumos",
             category_id: category.id(),
             origin: TitleOrigin::InputPurchase(purchase.id()),
@@ -482,6 +482,7 @@ mod tests {
             quality_items: None,
             brokerage: None,
             barter_purchase_ids: Some(ids),
+            additional_buyer_ids: None,
         }
     }
 
@@ -634,6 +635,7 @@ mod tests {
                 UpdateContractRequest {
                     quantity: Some(sacks(999)),
                     barter_purchase_ids: None,
+                    additional_buyer_ids: None,
                     ..barter(contract.id(), Vec::new())
                 },
             )
@@ -833,6 +835,7 @@ mod tests {
             quality_items: None,
             brokerage: None,
             barter_purchase_ids: Some(ids),
+            additional_buyer_ids: None,
         }
     }
 
