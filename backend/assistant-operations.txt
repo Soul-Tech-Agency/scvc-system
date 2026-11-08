@@ -200,6 +200,8 @@ finance_transaction_remove                 write      soft     Remover lançamen
 finance_withdrawal_cancel                  write      soft     Cancelar retirada
 finance_withdrawal_get                     read       -        Consultar retirada
 finance_withdrawal_list                    read       -        Listar retiradas
+finance_withdrawal_partner_contract_link   closed     -        -
+finance_withdrawal_partner_contract_unlink closed     soft     -
 finance_withdrawal_update                  write      -        Atualizar retirada
 finance_withholding_tax_get                read       -        Consultar imposto retido
 finance_withholding_tax_list               read       -        Listar impostos retidos

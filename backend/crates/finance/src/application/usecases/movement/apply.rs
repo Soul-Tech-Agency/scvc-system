@@ -429,6 +429,19 @@ impl ApplyMovementUseCase {
         {
             let linked = stored.partner_contract_id();
             if stored.is_undone() && linked.is_none() {
+                // Nothing to undo, but the write bumps the version: a link that read this
+                // withdrawal before the reversal is applied then answers 409 on commit and the
+                // retry finds the load reversed (ADR 0019, Decision 3: safe in both orders).
+                changes.actions.push(
+                    ActionPerformed::new(actor, ACTION_WITHDRAWAL, "withdrawal", stored.id())
+                        .before(withdrawal_json(&stored))
+                        .after(json!({
+                            "withdrawal": withdrawal_json(&stored),
+                            "reason": "already_undone",
+                        }))
+                        .subject_ids([stored.producer_id()]),
+                );
+                changes.withdrawals.push(Stored::Changed(stored));
                 return Ok(MovementOutcome::Ignored);
             }
             let mut withdrawal = stored.clone();
@@ -1462,6 +1475,25 @@ mod tests {
                 .version(),
             2
         );
+    }
+
+    #[tokio::test]
+    async fn a_reversal_of_an_already_undone_unlinked_withdrawal_still_bumps_its_version() {
+        let kit = Kit::new();
+        let exit = movement(
+            &kit,
+            MovementKind::Exit,
+            None,
+            vec![change(&kit, Some(kit.producer), -sacks(100))],
+        );
+        apply(&kit, exit.clone()).await.unwrap();
+        apply(&kit, reversal_of(&exit)).await.unwrap();
+        let version = kit.store.state().withdrawals[0].version();
+
+        let again = apply(&kit, reversal_of(&exit)).await.unwrap();
+
+        assert_eq!(again, MovementOutcome::Ignored);
+        assert_eq!(kit.store.state().withdrawals[0].version(), version + 1);
     }
 
     #[tokio::test]
