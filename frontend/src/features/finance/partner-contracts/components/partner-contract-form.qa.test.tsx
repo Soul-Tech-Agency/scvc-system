@@ -8,7 +8,6 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { someSettings } from "../../test/factories";
 import { serveHarvests, servePartners, serveProducts, renderPage } from "../../test/helpers";
 import {
   BUYER_ID,
@@ -30,7 +29,8 @@ const MARCO = { partner_id: SELLER_ID, partner_name: "Marco" };
 const CREATE = restrictedTo("partner_contract:create", "partner:read", "product:read", "harvest:read");
 
 function serveSettings(shareholders: { partner_id: string; partner_name: string | null }[] = [MARCO]) {
-  server.use(http.get("/finance/settings", ({ response }) => response(200).json({ data: someSettings({ shareholders }) })));
+  // The form reads the purpose-built eligible-sellers endpoint (ADR 0019 D2-6), not /finance/settings.
+  serveEligibleSellers(shareholders.map((s) => ({ partner_id: s.partner_id, name: s.partner_name ?? "" })));
 }
 
 function serveLookups() {

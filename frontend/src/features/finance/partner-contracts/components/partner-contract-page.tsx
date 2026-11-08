@@ -6,6 +6,7 @@ import { FileUser, Info, TriangleAlert, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
 
+import { GrainMerchantOnly } from "@/components/shared/grain-merchant-only";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -56,8 +57,8 @@ import { PartnerContractNotes } from "./partner-contract-notes";
 export const PAGE_TEXTS = {
   list: "Contratos de sócios",
   listLower: "contratos de sócios",
-  always:
-    "Este contrato é do sócio. A venda e o dinheiro são dele: nada entra nas vendas, nas contas nem no resultado da empresa. Cada carga é uma retirada do sócio, com a taxa de secagem e limpeza, como sempre.",
+  always: (seller: string) =>
+    `Este contrato é do sócio. A venda e o dinheiro são dele: nada entra nas vendas, nas contas nem no resultado da empresa. Cada carga é uma retirada de ${seller}, com a taxa de secagem e limpeza, como sempre.`,
   hasLoads: "Tem cargas ligadas. Encerre o contrato.",
   loadsHelp: (seller: string) => `As cargas são ligadas na retirada ou no ticket de saída de ${seller}.`,
   noLoads: "Nenhuma carga ligada ainda.",
@@ -84,7 +85,7 @@ function Notices({ contract, canUpdate, onReopen }: { contract: PartnerContract;
     <div className="flex flex-col gap-3">
       <Alert variant="info" role="status">
         <Info aria-hidden="true" />
-        <AlertDescription>{PAGE_TEXTS.always}</AlertDescription>
+        <AlertDescription>{PAGE_TEXTS.always(seller)}</AlertDescription>
       </Alert>
       {contract.status === "closed" ? (
         <Alert variant="info" role="status">
@@ -516,5 +517,10 @@ function PartnerContractLoader({ id }: { id: string }) {
 
 export function PartnerContractPage({ id }: { id: string }) {
   const canRead = useCan("partner_contract:read");
-  return canRead ? <PartnerContractLoader id={id} /> : <ForbiddenState />;
+  if (!canRead) return <ForbiddenState />;
+  return (
+    <GrainMerchantOnly>
+      <PartnerContractLoader id={id} />
+    </GrainMerchantOnly>
+  );
 }
