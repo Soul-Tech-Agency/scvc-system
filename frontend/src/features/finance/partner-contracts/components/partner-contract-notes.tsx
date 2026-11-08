@@ -23,6 +23,7 @@ import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import {
+  LoadNotSetError,
   PARTNER_NOTES_LIMIT,
   fetchPartnerAttachmentFile,
   refreshAfterNoteChange,
@@ -168,6 +169,7 @@ function NotesSheet({
         patch(item.key, { status: "sent", percent: 100 });
       } catch (error) {
         patch(item.key, { status: "failed", message: errorMessage(error) });
+        if (error instanceof LoadNotSetError) await refreshAfterNoteChange(queryClient, contract.id);
       }
     }
     setBusy(false);

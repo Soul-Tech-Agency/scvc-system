@@ -35,6 +35,22 @@ describe("PartnerContractLinkDialog", () => {
     expect(bodies).toEqual([{ partner_contract_id: aLinkableContract().id, version: 1 }]);
   });
 
+  it("does not warn about going above the contract when re-picking the current one", async () => {
+    const base = aLinkable();
+    serveLinkable(
+      aLinkable({
+        withdrawal: {
+          ...base.withdrawal,
+          partner_contract: { id: aLinkableContract().id, number: "004/2026" } as never,
+        },
+        contracts: [aLinkableContract({ to_deliver: 100 * SACK })],
+      }),
+    );
+    open();
+    expect(await screen.findByRole("radio", { name: /004\/2026/ })).toBeChecked();
+    expect(screen.queryByText(/acima do combinado/)).toBeNull();
+  });
+
   it("asks for a choice when there are several", async () => {
     serveLinkable(aLinkable({ contracts: [aLinkableContract(), aLinkableContract({ id: "other", number: "006/2026" })] }));
     open();

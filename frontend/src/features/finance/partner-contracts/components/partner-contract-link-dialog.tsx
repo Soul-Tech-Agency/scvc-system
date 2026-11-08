@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Info, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
@@ -116,7 +117,7 @@ function LinkBody({ linkable, onClose, onDone }: { linkable: Linkable; onClose: 
           </Button>
           {canCreate ? (
             <Button asChild className="max-sm:h-11">
-              <a href={newPartnerContractPath({})}>Cadastrar contrato de sócio</a>
+              <Link href={newPartnerContractPath({})}>Cadastrar contrato de sócio</Link>
             </Button>
           ) : null}
         </DialogFooter>
@@ -145,7 +146,7 @@ function LinkBody({ linkable, onClose, onDone }: { linkable: Linkable; onClose: 
   };
 
   const differs = chosen !== null && (chosen.harvest_name ?? "") !== (withdrawal.harvest_name ?? "");
-  const over = chosen !== null && withdrawal.quantity > chosen.to_deliver ? withdrawal.quantity - chosen.to_deliver : 0;
+  const over = chosen !== null && chosen.id !== current && withdrawal.quantity > chosen.to_deliver ? withdrawal.quantity - chosen.to_deliver : 0;
   const stale = isApiError(error) && (error.code === "conflict" || error.code === "withdrawal_reversed");
 
   return (

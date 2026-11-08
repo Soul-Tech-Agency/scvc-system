@@ -28,7 +28,6 @@ import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { SEARCH_MAX_LENGTH, cleanSearch } from "@/lib/normalize-search";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 
-import { useFinanceSettings } from "../../api/settings";
 import { useHarvestChipName, usePartnerChipName, useProductChipName } from "../../lib/filter-names";
 import { isForbidden } from "../../lib/page-errors";
 import { hiddenChips, phoneChips } from "../../lib/phone-chips";
@@ -252,20 +251,19 @@ type Dialog =
   | { kind: "remove"; contract: PartnerContractListItem };
 
 function useSellerOptions() {
-  const settings = useFinanceSettings();
   const sellers = useContractSellers();
-  const current = (settings.data?.shareholders ?? []).map((shareholder) => ({
-    value: shareholder.partner_id,
-    label: shareholder.partner_name ?? "Sócio sem nome visível",
+  const rows = sellers.data ?? [];
+  const options = rows.map((seller) => ({
+    value: seller.partner_id,
+    label: seller.is_shareholder
+      ? (seller.name ?? "Sócio sem nome visível")
+      : `${seller.name ?? "Sócio removido"} (${PARTNER_CONTRACTS_TEXTS.formerShareholder})`,
   }));
-  const currentIds = new Set(current.map((option) => option.value));
-  const former = (sellers.data ?? [])
-    .filter((seller) => !seller.is_shareholder && !currentIds.has(seller.partner_id))
-    .map((seller) => ({
-      value: seller.partner_id,
-      label: `${seller.name ?? "Sócio removido"} (${PARTNER_CONTRACTS_TEXTS.formerShareholder})`,
-    }));
-  return { options: [...current, ...former], shareholderCount: current.length, settingsPending: settings.isPending };
+  return {
+    options,
+    shareholderCount: rows.filter((seller) => seller.is_shareholder).length,
+    settingsPending: sellers.isPending,
+  };
 }
 
 function PartnerContractsList() {

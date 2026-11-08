@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { FileUser, Info, TriangleAlert, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -226,12 +227,12 @@ function LoadActions({
       <DropdownMenuContent align="end">
         {canWithdrawal ? (
           <DropdownMenuItem asChild>
-            <a href={`/comercial/retiradas/${load.withdrawal_id}`}>Ver retirada</a>
+            <Link href={`/comercial/retiradas/${load.withdrawal_id}`}>Ver retirada</Link>
           </DropdownMenuItem>
         ) : null}
         {canTicket && load.ticket_id ? (
           <DropdownMenuItem asChild>
-            <a href={`/balanca/tickets/${load.ticket_id}`}>Ver ticket</a>
+            <Link href={`/balanca/tickets/${load.ticket_id}`}>Ver ticket</Link>
           </DropdownMenuItem>
         ) : null}
         {canUnlink ? (
@@ -402,12 +403,12 @@ function ContractView({ contract }: { contract: PartnerContract }) {
                   ) : null}
                   {canWithdrawals ? (
                     <DropdownMenuItem asChild>
-                      <a href={withdrawalsLink(contract)}>{`Ver retiradas de ${sellerOf(contract)}`}</a>
+                      <Link href={withdrawalsLink(contract)}>{`Ver retiradas de ${sellerOf(contract)}`}</Link>
                     </DropdownMenuItem>
                   ) : null}
                   {canHistory ? (
                     <DropdownMenuItem asChild>
-                      <a href={`/auditoria/alteracoes?entidade=partner_contract&registro=${contract.id}`}>Ver histórico</a>
+                      <Link href={`/auditoria/alteracoes?entidade=partner_contract&registro=${contract.id}`}>Ver histórico</Link>
                     </DropdownMenuItem>
                   ) : null}
                   {canUpdate ? (

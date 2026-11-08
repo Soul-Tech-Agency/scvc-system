@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { FileUser } from "lucide-react";
@@ -40,7 +41,6 @@ import { todayInBrasilia } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { productKeys } from "@/lib/records/products";
 
-import { useFinanceSettings } from "../../api/settings";
 import {
   useEligibleSellers,
   useNextPartnerContractNumber,
@@ -132,22 +132,17 @@ const API_ERRORS: ApiErrorOptions<PartnerContractFormInput> = {
 
 type SellerOption = { id: string; name: string };
 
-/** The sócios of the finance settings; falls back to the eligible-sellers read when settings are not readable. */
+/** The sócios the caller may register a contract for: the purpose-built eligible-sellers read (ADR 0019 D2-6). */
 function useSellerOptions(enabled: boolean) {
-  const settings = useFinanceSettings();
-  const fallback = useEligibleSellers({ enabled: enabled && settings.isError });
-  if (settings.data) {
-    const options: SellerOption[] = settings.data.shareholders.map((shareholder) => ({
-      id: shareholder.partner_id,
-      name: shareholder.partner_name ?? PARTNER_FORM_TEXTS.sellerNoName,
+  const eligible = useEligibleSellers({ enabled });
+  if (eligible.data) {
+    const options: SellerOption[] = eligible.data.map((seller) => ({
+      id: seller.partner_id,
+      name: seller.name ?? PARTNER_FORM_TEXTS.sellerNoName,
     }));
     return { options, isPending: false, error: null as unknown };
   }
-  if (settings.isError && fallback.data) {
-    const options = fallback.data.map((seller) => ({ id: seller.partner_id, name: seller.name ?? PARTNER_FORM_TEXTS.sellerNoName }));
-    return { options, isPending: false, error: null as unknown };
-  }
-  return { options: [] as SellerOption[], isPending: settings.isPending || fallback.isPending, error: fallback.error ?? settings.error };
+  return { options: [] as SellerOption[], isPending: eligible.isPending && enabled, error: eligible.error as unknown };
 }
 
 function sellerName(options: readonly SellerOption[], id: string | null): string {
@@ -571,7 +566,7 @@ function NoShareholders() {
       action={
         isOwner ? (
           <Button asChild>
-            <a href={SETTINGS_SHAREHOLDERS_PATH}>{PARTNER_FORM_TEXTS.noShareholderOwner}</a>
+            <Link href={SETTINGS_SHAREHOLDERS_PATH}>{PARTNER_FORM_TEXTS.noShareholderOwner}</Link>
           </Button>
         ) : undefined
       }
@@ -618,7 +613,7 @@ function ClosedContract({ contract }: { contract: PartnerContract }) {
           <p>{PARTNER_FORM_TEXTS.closed}</p>
           {canUpdate ? (
             <Button asChild variant="outline">
-              <a href={partnerContractPath(contract.id)}>Reabrir contrato</a>
+              <Link href={partnerContractPath(contract.id)}>Reabrir contrato</Link>
             </Button>
           ) : null}
         </AlertDescription>
