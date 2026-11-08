@@ -33,6 +33,17 @@ impl PartyMemberDirectory {
 }
 
 #[async_trait]
+impl fiscal::MemberDirectory for PartyMemberDirectory {
+    async fn names(
+        &self,
+        company_id: Uuid,
+        user_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        self.names_of_members(company_id, user_ids).await
+    }
+}
+
+#[async_trait]
 impl tasks::MemberDirectory for PartyMemberDirectory {
     async fn members(
         &self,
@@ -87,6 +98,28 @@ mod tests {
 
     use super::*;
     use crate::adapters::testing::{add_member, company_of, sign_up};
+
+    #[sqlx::test]
+    async fn fiscal_names_only_the_members_of_the_company_it_receives(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let carla = sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let other_company = company_of(&pool, carla, "11.444.777/0001-61").await;
+        let directory = PartyMemberDirectory::new(pool);
+
+        let names = fiscal::MemberDirectory::names(&directory, company_id, &[ana, carla])
+            .await
+            .unwrap();
+        assert_eq!(names.len(), 1);
+        assert!(names.contains_key(&ana));
+        assert!(
+            fiscal::MemberDirectory::names(&directory, other_company, &[ana])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
 
     #[sqlx::test]
     async fn answers_only_the_members_of_the_company_it_receives(pool: PgPool) {

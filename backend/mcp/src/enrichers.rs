@@ -13,11 +13,12 @@ const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
 const COMPANY_REMOVE: &str = "party_company_remove";
 const ASSISTANT_UPDATE: &str = "party_company_update_assistant";
 const CONNECTION_REMOVE: &str = "auth_assistant_connection_remove";
+const IMPORT_CONFIRM: &str = "fiscal_invoice_import_confirm";
 pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 
-pub const ENRICHED: [&str; 14] = [
+pub const ENRICHED: [&str; 15] = [
     SETTLEMENT_REGISTER,
     SETTLEMENT_REMOVE,
     ACCOUNT_TRANSFER,
@@ -29,6 +30,7 @@ pub const ENRICHED: [&str; 14] = [
     "fiscal_profile_set_environment",
     ASSISTANT_UPDATE,
     CONNECTION_REMOVE,
+    IMPORT_CONFIRM,
     INVOICE_ISSUE,
     INVOICE_RETRY,
     INVOICE_CANCEL,
@@ -420,6 +422,7 @@ impl Assistant {
             SETTLEMENT_REMOVE => self.settlement_remove(identity, before).await,
             ACCOUNT_TRANSFER => self.account_transfer(identity, path_args, body).await,
             "party_company_cancel_purge" => self.cancel_purge(identity).await,
+            IMPORT_CONFIRM => self.import_confirm(identity, &path_args["id"], body).await,
             COMPANY_REMOVE => Ok(Enriched {
                 lines: vec![COMPANY_GONE.to_owned()],
                 ..Enriched::default()

@@ -4,6 +4,7 @@ mod config;
 mod enrichers;
 mod generic;
 mod http;
+mod import_confirm;
 mod limits;
 mod operations;
 mod privacy;

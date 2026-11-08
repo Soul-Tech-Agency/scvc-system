@@ -110,7 +110,11 @@ async fn serve() -> Result<(), BoxError> {
     );
     let jobs = jobs::start(
         pool.clone(),
-        jobs::all(&gateways, config.awaiting_alert_mode),
+        jobs::all(
+            &gateways,
+            config.awaiting_alert_mode,
+            config.fiscal_retention_purge_enabled,
+        ),
         shutdown.clone(),
     );
 
