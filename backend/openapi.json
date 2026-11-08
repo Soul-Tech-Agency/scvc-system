@@ -15155,6 +15155,112 @@
         ]
       }
     },
+    "/finance/reports/expenses": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_expense_report_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-31"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, plus manual outgoing lançamentos), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpenseReportBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `finance_report:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The period ends before it starts, or is longer than 366 days (`invalid` on `to`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/finance/reports/harvest-position": {
       "get": {
         "tags": [
@@ -48007,6 +48113,86 @@
           }
         }
       },
+      "ExpenseAmountsData": {
+        "type": "object",
+        "description": "Cents. `offset_paid` is the part of `paid` that came from barter offsets.",
+        "required": [
+          "paid",
+          "due",
+          "previous_paid",
+          "year_before_paid",
+          "offset_paid"
+        ],
+        "properties": {
+          "due": {
+            "type": "integer",
+            "format": "int64",
+            "example": 19200000
+          },
+          "offset_paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paid": {
+            "type": "integer",
+            "format": "int64",
+            "example": 18540000
+          },
+          "previous_paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "year_before_paid": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ExpenseCategoryData": {
+        "type": "object",
+        "required": [
+          "category_id",
+          "category_name",
+          "removed",
+          "paid",
+          "due",
+          "previous_paid",
+          "year_before_paid",
+          "offset_paid"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "category_name": {
+            "type": "string"
+          },
+          "due": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "offset_paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "previous_paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "removed": {
+            "type": "boolean"
+          },
+          "year_before_paid": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ExpenseData": {
         "type": "object",
         "required": [
@@ -48031,6 +48217,190 @@
           },
           "recorded": {
             "type": "boolean"
+          }
+        }
+      },
+      "ExpenseOutsideData": {
+        "type": "object",
+        "required": [
+          "grain_purchase",
+          "withheld_taxes"
+        ],
+        "properties": {
+          "grain_purchase": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseOutsideLineData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "withheld_taxes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseOutsideLineData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ExpenseOutsideLineData": {
+        "type": "object",
+        "required": [
+          "paid",
+          "due",
+          "previous_paid",
+          "year_before_paid"
+        ],
+        "properties": {
+          "due": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "previous_paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "year_before_paid": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ExpenseRangeData": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "ExpenseReportBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ExpenseReportData"
+          }
+        }
+      },
+      "ExpenseReportData": {
+        "type": "object",
+        "required": [
+          "period",
+          "previous",
+          "year_before",
+          "compared_until",
+          "total",
+          "categories",
+          "personnel",
+          "outside",
+          "suppliers"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExpenseCategoryData"
+            }
+          },
+          "compared_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "outside": {
+            "$ref": "#/components/schemas/ExpenseOutsideData"
+          },
+          "period": {
+            "$ref": "#/components/schemas/ExpenseRangeData"
+          },
+          "personnel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseAmountsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous": {
+            "$ref": "#/components/schemas/ExpenseRangeData"
+          },
+          "suppliers": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseSuppliersData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "$ref": "#/components/schemas/ExpenseAmountsData"
+          },
+          "year_before": {
+            "$ref": "#/components/schemas/ExpenseRangeData"
+          }
+        }
+      },
+      "ExpenseSuppliersData": {
+        "type": "object",
+        "required": [
+          "top",
+          "none",
+          "others"
+        ],
+        "properties": {
+          "none": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NoPayeeData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "others": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OtherSuppliersData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "top": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TopSupplierData"
+            }
           }
         }
       },
@@ -50817,6 +51187,23 @@
         },
         "additionalProperties": false
       },
+      "NoPayeeData": {
+        "type": "object",
+        "required": [
+          "paid",
+          "previous_paid"
+        ],
+        "properties": {
+          "paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "previous_paid": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "NotVisitedData": {
         "type": "object",
         "required": [
@@ -51038,6 +51425,28 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "OtherSuppliersData": {
+        "type": "object",
+        "required": [
+          "count",
+          "paid",
+          "previous_paid"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "previous_paid": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -60546,6 +60955,35 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "TopSupplierData": {
+        "type": "object",
+        "required": [
+          "payee_id",
+          "payee_name",
+          "paid",
+          "previous_paid"
+        ],
+        "properties": {
+          "paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payee_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "previous_paid": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
