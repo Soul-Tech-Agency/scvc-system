@@ -207,7 +207,9 @@ impl SendAttachmentUseCase {
             observation,
             uploaded_by,
         } = request.permit;
-        let mut body = request.body;
+        // Fused: a body shorter than the head ends inside the loop below, and
+        // `chain` polls it again; adapter streams (`unfold`) panic on that.
+        let mut body = request.body.fuse();
         let mut head = BytesMut::new();
         while head.len() < SNIFF_BYTES {
             match body.next().await {
@@ -300,12 +302,17 @@ mod tests {
         SendAttachmentUseCase::new(world.lookups(), world.store.clone(), world.storage.clone())
     }
 
+    /// Feeds the body as an `unfold`, like the HTTP adapter (`received`): an
+    /// `unfold` panics when polled again after its end, unlike `stream::iter`.
     fn chunks(bytes: &[u8], size: usize) -> ByteStream {
-        let chunks: Vec<Result<Bytes, UseCaseError>> = bytes
+        let chunks: std::collections::VecDeque<Result<Bytes, UseCaseError>> = bytes
             .chunks(size)
             .map(|chunk| Ok(Bytes::copy_from_slice(chunk)))
             .collect();
-        futures_util::stream::iter(chunks).boxed()
+        futures_util::stream::unfold(chunks, |mut chunks| async move {
+            chunks.pop_front().map(|chunk| (chunk, chunks))
+        })
+        .boxed()
     }
 
     fn video(size: usize) -> Vec<u8> {
@@ -359,6 +366,41 @@ mod tests {
             Err(other) => panic!("expected attachment_limit, got {other:?}"),
             Ok(_) => panic!("expected attachment_limit, got the attachment"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_file_shorter_than_the_sniffed_head_is_stored_whole() {
+        let world = World::new();
+        let observation = inspection(&world);
+        let bytes = video(SNIFF_BYTES - 24);
+
+        let attachment = send(&world, &world.owner(), &observation, &bytes)
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(world.storage.object(&attachment.key()).unwrap(), bytes);
+        assert_eq!(attachment.size_bytes(), bytes.len() as i64);
+    }
+
+    #[tokio::test]
+    async fn a_one_byte_file_is_refused_and_a_1_kb_video_is_stored() {
+        let world = World::new();
+        let observation = inspection(&world);
+        let kilobyte = video(1024);
+
+        let one_byte = send(&world, &world.owner(), &observation, b"x").await;
+        let attachment = send(&world, &world.owner(), &observation, &kilobyte)
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            invalid_file(one_byte),
+            "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+        );
+        assert_eq!(world.storage.object(&attachment.key()).unwrap(), kilobyte);
+        assert_eq!(world.store.attachments().len(), 1);
     }
 
     #[tokio::test]
