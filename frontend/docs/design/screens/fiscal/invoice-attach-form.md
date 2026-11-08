@@ -63,7 +63,7 @@ Attach, with only a PDF chosen (desktop):
 
 `max-w-2xl`. With an XML chosen, the section "Dados da nota" is replaced by the line "Vamos ler os dados da nota no XML. Se houver diferença com o que está no sistema, avisamos." — it shows no field. The attach route opened from an operation (the purchase's page, for example) starts with the link already chosen and shown as text ("Compra de Soja · Ana · 12/10/2026") with the link "Trocar".
 
-Edit mode (`/fiscal/notas/{id}/editar`): the title is "Editar a nota {número}"; the files are listed read-only with their download buttons and the line "Os arquivos não mudam. Para trocar um arquivo, remova a nota e anexe de novo."; the section "Dados da nota" appears only when the note has no XML (the module lets the typed fields change only then); the link is always editable.
+Edit mode (`/fiscal/notas/{id}/editar`): the title is "Editar a nota {número}"; the files are listed read-only with their download buttons and the line "Os arquivos não mudam. Para incluir ou confirmar o XML, use Importar notas. Se é a nota errada, remova-a e anexe a certa." (AC-38; "Importar notas" is a link to `/fiscal/importar`, and its sentence shows only to the owner or `invoice:create`); the section "Dados da nota" appears only when the note has no XML (the module lets the typed fields change only then); the link is always editable.
 
 Phone (360 px): one column, every field full width at 44 px; the pairs stack; `FormActions` is the sticky bottom bar.
 
@@ -78,7 +78,7 @@ Phone (360 px): one column, every field full width at 44 px; the pairs stack; `F
 | XML da nota (opcional) | `FileInput`, `accept=".xml"`, up to 1 MB | one of XML or PDF | empty | "Envie o XML, o PDF ou os dois." · "Use o arquivo XML da nota, com final .xml." · "O XML passa de 1 MB. Escolha um arquivo menor." | `xml` (multipart) |
 | PDF da nota (opcional) | `FileInput`, `accept=".pdf"`, up to 5 MB | one of XML or PDF | empty | "Use o arquivo PDF da nota, com final .pdf." · "O PDF passa de 5 MB. Escolha um arquivo menor." | `pdf` (multipart) |
 | Espécie | `RadioGroup`: NF-e (`nfe`), CT-e (`cte`), Outra (`other`); only without an XML | yes | NF-e | "Escolha a espécie da nota." | `kind` |
-| Chave de acesso | `AccessKeyInput` (7.11): 44 digits shown in groups of four; only without an XML; "(opcional)" when the species is Outra | yes for NF-e and CT-e | empty | "Informe a chave de acesso." · "A chave de acesso tem 44 números." · "Chave de acesso inválida. Confira os números." (the check digit of the module's rule) | `access_key` |
+| Chave de acesso | `AccessKeyInput` (7.11): 44 characters, which may include letters, shown in groups of four; only without an XML; "(opcional)" when the species is Outra | yes for NF-e and CT-e | empty | "Informe a chave de acesso." · "A chave de acesso tem 44 caracteres." · "Chave de acesso inválida. Confira os caracteres." (the check digit of the module's rule) | `access_key` |
 | Número | text, `inputMode="numeric"`; only without an XML | yes | empty | "Informe o número da nota." | `number` |
 | Série (opcional) | text, `max-w-32`; only without an XML | no | empty | — | `series` |
 | Nome de quem emitiu | text; only without an XML | yes | empty | "Informe o nome de quem emitiu a nota." | `issuer_name` |
@@ -90,9 +90,43 @@ Phone (360 px): one column, every field full width at 44 px; the pairs stack; `F
 
 - **With an XML,** none of the typed fields is sent. The module reads the note from the XML and, if the user also sent fields, they must match; the form sends no fields, so the XML is the only source. An XML the module cannot read (not an NF-e or CT-e, too deeply nested, with a document type declaration, or with open markup) comes back as a 422 `invalid` on `xml`, shown under the XML field.
 - **The request** is `multipart/form-data` with only these parts, named as the API names them: `xml`, `pdf`, `kind`, `access_key`, `number`, `series`, `issuer_name`, `issuer_document`, `recipient_document`, `issued_on`, `total`, `operation`, and `operation_id`. A part that is empty is left out; any other part, or a malformed `operation_id`, is a 400. With only a PDF, `kind`, `number`, `issuer_name`, `issuer_document`, `issued_on`, and `total` are required, and `access_key` for an NF-e or a CT-e.
-- **The access key is checked** with the module's rule (44 digits, the last is a check digit, modulo 11 of the first 43), so a typo is found before sending. A paste with spaces or dots is accepted and cleaned.
+- **The access key is checked** with the module's rule (44 characters, `[0-9]{6}[0-9A-Z]{12}[0-9]{26}`; the last is a check digit, modulo 11 of the first 43, each valued at its ASCII code minus 48; ADR 0018 Amendment 2 M9), so a typo is found before sending. A paste with spaces or dots is accepted and cleaned, and lower case becomes upper case.
 - **Dates and totals** of a typed note are the note's own, not today's.
 - **The link** can point to a sale too, as the module allows; the picker lists the four kinds it accepts.
+
+## A removed key (`POST /invoices`, ADR 0018 Amendment 3)
+
+Attaching a key that belongs to a removed note **restores that note** (AC-38), in one transaction; there is no second record. The form looks the same until the answer.
+
+| Sent in the form | The note has | What happens |
+|---|---|---|
+| XML | an XML with the same signed digest | the note keeps its file |
+| XML | an XML with a different signed digest | 409 `conflicting_content`; nothing is restored (the error below) |
+| XML | no XML | added; fields re-read from it and locked. A signature that does not verify needs the checkbox below, otherwise 422 `signature_not_verified` and nothing is restored |
+| PDF | a PDF | the note keeps its PDF (U-3) |
+| PDF | no PDF | added |
+| Typed fields | any | ignored: changing them is "Editar" |
+| The link | none: removal took it away | applied, with the checks of an edit (`invoice_has_title` and the rest show as in an edit). A refused link fails the request and nothing is restored |
+
+**Success (200, `restored: true`): the notice stays until it is closed.** A toast would vanish with lines the member must read, and the destination may be any operation's page, so the form opens **`RestoredNoteDialog`** instead: a `Dialog` (`sm:max-w-lg`, `grid-cols-[minmax(0,1fr)]`) that the form owns. It is used for every restore, so there is one path.
+
+- **Title:** "Nota restaurada". **Text:** the lines below, in this order, tied to the dialog with `aria-describedby`; opening it announces them.
+- **Buttons:** "Ver a nota" (`default`). With `retorno`, also "Voltar" (`outline`), which goes there. **Esc and `X` go where the form would have gone:** `retorno`, or the note. Focus starts on the first button.
+- The note is already saved: the leave guard is off, the form's fields are disabled, and pressing again is impossible.
+
+| Line (AC-38) | Shown when |
+|---|---|
+| "A nota {número} estava removida e voltou para a lista com os arquivos que já tinha." | always, when no file was added |
+| "A nota {número} estava removida e voltou para a lista." | always, when a file was added |
+| "O PDF enviado foi adicionado à nota." | a PDF was sent and `pdf` is not in `ignored` |
+| "O XML enviado foi adicionado à nota, e os dados agora vêm dele." | an XML was sent and `xml` is not in `ignored` |
+| "O XML enviado tem o mesmo conteúdo do que a nota já tinha." | `xml` in `ignored` |
+| "O PDF enviado não foi usado: a nota continua com o PDF que já tinha." | `pdf` in `ignored` |
+| "Os dados digitados não foram usados. Para mudá-los, use Editar." | `fields` in `ignored`, and the note has no XML |
+| "Os dados digitados não foram usados: os dados desta nota vêm do XML." | `fields` in `ignored`, and the note has an XML (the answer's `files`) |
+| "Ela voltou sem vínculo." | no link was chosen in the form, whether or not the note ever had one |
+
+**A signature that does not verify** (422 `signature_not_verified` on `xml`): under the XML field, the verdict's text of AC-35, which is the error's `message` (`reason` carries the verdict's code; addition 4), then the checkbox "Manter esta nota marcada como "Assinatura não verificada"" with the help "Só anexe se você conhece quem enviou o arquivo." It goes as `keep_unverified_signature=true` on the next submit. Nothing is restored until then.
 
 ## The operation picker
 
@@ -108,7 +142,7 @@ Phone (360 px): one column, every field full width at 44 px; the pairs stack; `F
 
 | Action | What it does | Call |
 |---|---|---|
-| Anexar nota (submit; Enter) | sends the files and the fields as `multipart/form-data`. On 201: toast "Nota anexada." and the user goes to `retorno` (the operation's page) or, without it, to the note (`/fiscal/notas/{id}`) | `POST /invoices` (`fiscal_invoice_attach`) |
+| Anexar nota (submit; Enter) | sends the files and the fields as `multipart/form-data`. On 201 (`restored: false`): toast "Nota anexada.". On 200 (`restored: true`, a removed key): see "A removed key" above. Either way, after the notice when there is one, the user goes to `retorno` (the operation's page) or, without it, to the note (`/fiscal/notas/{id}`) | `POST /invoices` (`fiscal_invoice_attach`) |
 | Salvar (edit) | sends only what changed: the link (`operation` and `operation_id`; `null` for both unlinks it) and, without an XML, the typed fields (`kind`, `access_key`, `number`, `series`, `issuer_name`, `issuer_document`, `recipient_document`, `issued_on`, `total`). Toast "Alterações salvas." and back to the note | `PATCH /invoices/{id}` (`fiscal_invoice_update`); any other field is a 400 |
 | Trocar (the preset link) | turns the text back into the picker | none |
 | Cancelar | back to `retorno` or to the list; a dirty form asks "Descartar as alterações?" (6.3) | none |
@@ -122,7 +156,9 @@ Phone (360 px): one column, every field full width at 44 px; the pairs stack; `F
 | 422 `invalid` | the API's message under the field in `field` (`xml`, `access_key`, `number`...); a field not in the form goes to an `Alert` at the top |
 | 409 `conflict` (the access key is already attached, or on an edit the note changed at the same time) | the module answers the kernel's generic `conflict` here, with no specific code: under "Chave de acesso" when typed, or an `Alert` at the top when it came from the XML, with the API's message and the fallback "Já existe uma nota com esta chave de acesso." and the link "Procurar na lista de notas" (`/fiscal/notas`); on an edit, the `Alert` also has "Atualizar" |
 | 404 `not_found` (the operation was removed) | the API answers with no `field`: an `Alert` at the top with the API's message, and the picker is refreshed (section 9) |
-| 422 `invoice_read_from_xml` ("Os dados desta nota vieram do XML e não mudam. Para trocar, remova a nota e anexe de novo.") and `invoice_issued` | `Alert` destructive at the top with the API's message; not expected, since the form shows no typed field for a note with an XML and redirects an issued note |
+| 409 `conflicting_content` on `xml` (a removed key whose XML differs) | under the XML field: "Conteúdo diferente da nota removida com esta chave. A nota não foi restaurada." (AC-38). The form stays |
+| 422 `signature_not_verified` on `xml` | under the XML field: the verdict's text and the checkbox of "A removed key" above. Nothing is restored until it is checked and sent again |
+| 422 `invoice_read_from_xml` ("Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa.", AC-38) and `invoice_issued` | `Alert` destructive at the top with the API's message; not expected, since the form shows no typed field for a note with an XML and redirects an issued note |
 | 502 `gateway_error` (`finance` could not be read to check the link) | toast with the API's message; the person tries again |
 | Not found (edit) | `Not found` state (6.7): "Voltar para notas" |
 | Read-only (edit without `invoice:update`) | the files as fixed text, the fields as `LabeledValue`s (the link is labelled "A que a nota se refere"), the `Alert` info "Você pode ver estes dados, mas não pode alterá-los.", and one `outline` button "Voltar" (to the note; full width on a phone) in place of the form's buttons |
@@ -161,7 +197,7 @@ With only a PDF the form has 12 questions (the two files, nine typed fields, and
 - **Opening.** The files are empty, so step 1 fails and the form opens on it, with or without a preset. A restored draft says "Por segurança, não guardamos os arquivos. Escolha de novo." (the component's text), and "Por segurança, não guardamos: Chave de acesso, CPF ou CNPJ de quem emitiu, CPF ou CNPJ do destinatário. Preencha de novo." when those had a value (only the ones that had one are named, in the order of the steps).
 - **Sensitive:** the two files, the access key, and the two documents above. The access key is out of the draft because its positions 7 to 20 are the CNPJ or CPF of whoever issued the note; a restored draft asks for it again in step 2 (the `sensitive` entry is `{ name: "access_key", label: "Chave de acesso" }`). The number, the series, the name of the issuer, the date, the total, and the link are kept.
 - **`apiErrors`.** A 422 `invalid` goes to the field the API names (`xml`, `access_key`, `number`, and the rest keep the names of the form), so the form goes back to its step. `conflict` (an access key already attached) goes to `access_key` when the note was typed (step 2), and to `"alert"` when it came from the XML, where the screen's own `Alert` with "Procurar na lista de notas" is rendered at the top of the last step (`vinculo`); build the options from whether an XML is chosen, as the page does today. `not_found` (the operation was removed; the picker is refreshed), `invoice_read_from_xml`, and `invoice_issued` are `"alert"`, and `gateway_error` is `"toast"`. The screen's own top `Alert` (the duplicate, with its link or its "Atualizar") is rendered at the top of `vinculo`, because a save happens only there.
-- **Edit (`/fiscal/notas/{id}/editar`)**: `mode="page"` with sections "Arquivos" (read-only: the files listed with "Baixar XML" and "Baixar PDF" and the line "Os arquivos não mudam. Para trocar um arquivo, remova a nota e anexe de novo."; `fields: []`), "A nota" and "Emitente e valor" (only when the note has no XML: `appliesWhen: !note.xml`, since the module lets the typed fields change only then), and "A que se refere (opcional)". The buttons are "Cancelar" and "Salvar", sending only what changed, as today. No draft in page mode. The redirect of an issued note and the read-only view do not change.
+- **Edit (`/fiscal/notas/{id}/editar`)**: `mode="page"` with sections "Arquivos" (read-only: the files listed with "Baixar XML" and "Baixar PDF" and the line of the edit mode above; `fields: []`), "A nota" and "Emitente e valor" (only when the note has no XML: `appliesWhen: !note.xml`, since the module lets the typed fields change only then), and "A que se refere (opcional)". The buttons are "Cancelar" and "Salvar", sending only what changed, as today. No draft in page mode. The redirect of an issued note and the read-only view do not change.
 
 ## Open points
 

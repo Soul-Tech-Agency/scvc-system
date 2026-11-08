@@ -25,7 +25,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { isInvalidNumber } from "@/lib/form-schemas";
@@ -113,6 +113,7 @@ function attachApiErrors(withXml: boolean): ApiErrorOptions<InvoiceNoteInput> {
       not_found: "alert",
       invoice_read_from_xml: "alert",
       invoice_issued: "alert",
+      invoice_link_not_allowed: "alert",
       gateway_error: "toast",
     },
   };
@@ -331,7 +332,8 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
   const queryClient = useQueryClient();
   const attach = useAttachInvoice();
   const filesHelpId = useId();
-  const presetOperation = asInvoiceOperation(operation);
+  const canLink = useCan("invoice:create");
+  const presetOperation = canLink ? asInvoiceOperation(operation) : null;
   const preset = presetOperation !== null && operationId !== null;
   const [hasPreset] = useState(operation !== null || operationId !== null);
   const form = useForm<InvoiceNoteInput, unknown, InvoiceNoteValues>({
@@ -353,7 +355,7 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
     setDuplicate(null);
     const fields: Record<string, string> = {
       ...typedParts(values.typed),
-      ...(values.operation && values.operation_id
+      ...(canLink && values.operation && values.operation_id
         ? { operation: values.operation, operation_id: values.operation_id }
         : {}),
     };
@@ -434,20 +436,24 @@ function AttachForm({ operation, operationId, returnPath }: { operation: string 
       ),
     },
     ...typedSteps(form.control, (values) => !chosenXml(values.xml)),
-    {
-      id: "vinculo",
-      title: ATTACH_TEXTS.link,
-      optional: true,
-      fields: ["operation", "operation_id"],
-      render: () => (
-        <>
-          {duplicate ? (
-            <TopAlertView alert={{ message: duplicate, search: true, refresh: false }} onRefresh={() => setDuplicate(null)} />
-          ) : null}
-          <OperationPicker preset={preset} />
-        </>
-      ),
-    },
+    ...(canLink
+      ? [
+          {
+            id: "vinculo",
+            title: ATTACH_TEXTS.link,
+            optional: true,
+            fields: ["operation", "operation_id"] as ("operation" | "operation_id")[],
+            render: () => (
+              <>
+                {duplicate ? (
+                  <TopAlertView alert={{ message: duplicate, search: true, refresh: false }} onRefresh={() => setDuplicate(null)} />
+                ) : null}
+                <OperationPicker preset={preset} />
+              </>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -709,7 +715,7 @@ export function InvoiceAttachPage({
   operationId?: string | null;
   returnPath?: string | null;
 }) {
-  const canCreate = useCan("invoice:create");
+  const canCreate = useCanAny(["invoice:create", "invoice_import:create"]);
   return canCreate ? (
     <AttachForm
       operation={operation ?? null}
