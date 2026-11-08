@@ -296,14 +296,14 @@ async fn the_unique_index_answers_the_existing_title_and_a_removal_frees_the_not
     let case = Case::new(&pool).await;
     let invoice_id = Uuid::now_v7();
     let mut first = manual_payable(&case);
-    first.from_fiscal_note(invoice_id).unwrap();
+    first.name_fiscal_invoice(invoice_id).unwrap();
     commit_title(&case, Stored::New(first.clone())).await;
     let titles = PgFiscalNoteTitles::new(pool.clone());
     let action = ActionPerformed::new(&Caller::system(None), "finance.test", "title", invoice_id);
 
     // Past the live check (a race): the index catches it, nothing is written.
     let mut second = manual_payable(&case);
-    second.from_fiscal_note(invoice_id).unwrap();
+    second.name_fiscal_invoice(invoice_id).unwrap();
     let lock = titles.lock(case.company_id(), invoice_id).await.unwrap();
     assert_eq!(
         lock.create(&second, &action).await.unwrap(),
@@ -349,7 +349,7 @@ async fn an_update_keeps_the_note_of_the_title(pool: PgPool) {
     let case = Case::new(&pool).await;
     let invoice_id = Uuid::now_v7();
     let mut title = manual_payable(&case);
-    title.from_fiscal_note(invoice_id).unwrap();
+    title.name_fiscal_invoice(invoice_id).unwrap();
     commit_title(&case, Stored::New(title.clone())).await;
 
     title.describe("Outra descrição").unwrap();
@@ -422,7 +422,7 @@ async fn a_title_made_from_an_active_note_has_its_nota_fiscal(pool: PgPool) {
     let company_id = case.company_id();
     let invoice_id = Uuid::now_v7();
     let mut title = manual_payable(&case);
-    title.from_fiscal_note(invoice_id).unwrap();
+    title.name_fiscal_invoice(invoice_id).unwrap();
     commit_title(&case, Stored::New(title.clone())).await;
     let plain = manual_payable(&case);
     commit_title(&case, Stored::New(plain.clone())).await;
@@ -476,7 +476,7 @@ async fn title_by_fiscal_invoice_reads_the_live_title_of_the_company_only(pool: 
     let mut payroll = manual_payable(&case);
     payroll.categorize(case.docs.payroll.id());
     let invoice_id = Uuid::now_v7();
-    payroll.from_fiscal_note(invoice_id).unwrap();
+    payroll.name_fiscal_invoice(invoice_id).unwrap();
     commit_title(&case, Stored::New(payroll)).await;
     assert!(
         find_title_by_fiscal_invoice(&pool, case.company_id(), invoice_id)

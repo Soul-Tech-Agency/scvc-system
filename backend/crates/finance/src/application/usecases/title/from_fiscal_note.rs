@@ -373,7 +373,7 @@ impl CreateTitleFromFiscalNoteUseCase {
             origin: TitleOrigin::Manual,
             installments: drafts(&inputs),
         })?;
-        title.from_fiscal_note(request.invoice_id)?;
+        title.name_fiscal_invoice(request.invoice_id)?;
 
         let mut after = title_json(&title);
         after["fiscal_invoice_id"] = serde_json::json!(request.invoice_id);
@@ -679,7 +679,7 @@ mod tests {
         assert_eq!(title.amount(), 300_000);
         assert_eq!(title.description(), "NF-e 1234 – Posto Estrada");
         assert_eq!(title.installments()[0].due_on(), date("2026-11-30"));
-        assert_eq!(case.kit.store.live_titles(), [title.clone()]);
+        assert_eq!(case.kit.store.live_titles(), std::slice::from_ref(&title));
         assert_eq!(
             case.kit.store.action_names(),
             ["finance.title.register_from_fiscal_note"]
@@ -831,7 +831,8 @@ mod tests {
     #[tokio::test]
     async fn a_note_without_duplicatas_or_with_an_operation_makes_no_title() {
         let case = Case::new();
-        let cases: [(fn(&mut NoteForTitle), &str); 3] = [
+        type NoteChange = fn(&mut NoteForTitle);
+        let cases: [(NoteChange, &str); 3] = [
             (
                 |note| note.duplicatas.clear(),
                 "fiscal_note_without_duplicatas",

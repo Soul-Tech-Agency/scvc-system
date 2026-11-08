@@ -5,7 +5,7 @@
 ## The title
 
 - An ordinary **manual** title (`origin = manual`, editable and removable as any other) with `fiscal_invoice_id` naming the note. No `TitleOrigin` variant is added.
-- `Title::from_fiscal_note(invoice_id)` sets it: only on a manual title (`invalid`, field `fiscal_invoice_id`), and never to another note. Only this usecase sets it; `update` keeps it.
+- `Title::name_fiscal_invoice(invoice_id)` sets it: only on a manual title (`invalid`, field `fiscal_invoice_id`), and never to another note. Only this usecase sets it; `update` keeps it.
 - Kind: `Payable` when the company is the note's recipient, `Receivable` when it is the issuer. Partner: the company's partner with the note's counterpart document (`FiscalNoteReader`). Installments: the duplicatas sorted by due date, numbered 1..n, with their amounts. Description: the one sent, or "NF-e {número} – {parceiro}".
 - One live title per note and company: `UNIQUE (company_id, fiscal_invoice_id) WHERE fiscal_invoice_id IS NOT NULL AND deleted_at IS NULL` (`titles_fiscal_invoice_key`). A removed title frees the note and keeps its `fiscal_invoice_id` as history.
 - "Sem nota fiscal" is false for a title whose note is active in `finance.fiscal_notes` (see `docs/documents.md`).

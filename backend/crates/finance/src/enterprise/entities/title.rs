@@ -265,7 +265,7 @@ impl Title {
     }
 
     /// Names the note the title was made from; only a manual title, and only once.
-    pub fn from_fiscal_note(&mut self, invoice_id: Uuid) -> Result<(), DomainError> {
+    pub fn name_fiscal_invoice(&mut self, invoice_id: Uuid) -> Result<(), DomainError> {
         if self.is_generated() || self.fiscal_invoice_id.is_some_and(|id| id != invoice_id) {
             return Err(fiscal_invoice_not_allowed());
         }
@@ -523,11 +523,11 @@ mod tests {
     fn only_a_manual_title_is_made_from_a_fiscal_note_and_keeps_it() {
         let note = Uuid::now_v7();
         let mut manual = title(TitleOrigin::Manual, vec![installment("2026-04-10", 200)]);
-        manual.from_fiscal_note(note).unwrap();
-        manual.from_fiscal_note(note).unwrap();
+        manual.name_fiscal_invoice(note).unwrap();
+        manual.name_fiscal_invoice(note).unwrap();
         assert_eq!(manual.fiscal_invoice_id(), Some(note));
         assert!(matches!(
-            manual.from_fiscal_note(Uuid::now_v7()),
+            manual.name_fiscal_invoice(Uuid::now_v7()),
             Err(DomainError::Invalid {
                 field: "fiscal_invoice_id",
                 ..
@@ -540,7 +540,7 @@ mod tests {
             vec![installment("2026-04-10", 200)],
         );
         assert!(matches!(
-            generated.from_fiscal_note(note),
+            generated.name_fiscal_invoice(note),
             Err(DomainError::Invalid {
                 field: "fiscal_invoice_id",
                 ..
