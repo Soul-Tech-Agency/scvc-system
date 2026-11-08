@@ -125,28 +125,18 @@ async fn open_task(
         &ACTION_RESPONSIBLE_IDS,
     )?;
     let chosen = choice.is_some();
-    let rules = if opening.action.responsibles.is_some() {
-        &ACTION_RESPONSIBLES
-    } else {
+    // The default (no responsibles sent) answers on `action.responsibles` (ADR 0021 Erratum 2).
+    let rules = if opening.action.responsibles.is_none() && opening.action.responsible_ids.is_some()
+    {
         &ACTION_RESPONSIBLE_IDS
+    } else {
+        &ACTION_RESPONSIBLES
     };
     let people = match choice {
         Some(choice) => responsibles::chosen(lookups, company_id, &choice, today).await?,
         None => {
-            let caretakers = opening
-                .sector
-                .map(|sector| sector.caretaker_ids().to_vec())
-                .unwrap_or_default();
-            let members = if caretakers.is_empty() {
-                Default::default()
-            } else {
-                lookups.members.members(company_id, &caretakers).await?
-            };
-            caretakers
-                .into_iter()
-                .filter(|id| members.contains(id))
-                .map(PersonRef::Member)
-                .collect()
+            let caretakers = opening.sector.map_or(&[][..], Sector::caretakers);
+            responsibles::active(lookups, company_id, caretakers, today).await?
         }
     };
     let task = UnnumberedTask::new(NewTask {

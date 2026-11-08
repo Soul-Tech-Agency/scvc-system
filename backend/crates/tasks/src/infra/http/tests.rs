@@ -763,7 +763,10 @@ async fn ac13_sector_names_caretakers_and_frequency_are_checked_and_an_area_with
     assert_eq!(sector["area"]["name"], "Barracão");
     assert_eq!(
         sector["caretakers"],
-        json!([{ "user_id": api.joao, "name": "João", "member": true }])
+        json!([{
+            "kind": "member", "id": api.joao, "user_id": api.joao, "name": "João",
+            "member": true, "access": true, "status": "active"
+        }])
     );
     assert_eq!(repeated, StatusCode::CONFLICT);
     assert_eq!(name_in_use["error"]["code"], "sector_name_in_use");
@@ -1868,5 +1871,418 @@ async fn e2_a_findings_action_takes_responsibles_or_responsible_ids_never_both(p
         with_ids["opened_task"]["responsibles"][0],
         json!({ "kind": "member", "id": api.joao, "user_id": api.joao, "name": "João",
             "member": true, "access": true, "status": "active" })
+    );
+}
+
+// ADR 0021 Erratum 2 (E4): sector caretakers and a finding's default responsibles.
+
+impl Api {
+    async fn sector_with(&self, area: &Value, name: &str, body: Value) -> (StatusCode, Value) {
+        let mut request = json!({ "area_id": area["id"], "name": name, "frequency_days": 7 });
+        for (key, value) in body.as_object().unwrap() {
+            request[key] = value.clone();
+        }
+        self.owner(Method::POST, "/sectors", Some(request)).await
+    }
+
+    async fn patch_sector(&self, sector: &Value, body: Value) -> (StatusCode, Value) {
+        let uri = format!("/sectors/{}", sector["id"].as_str().unwrap());
+        self.owner(Method::PATCH, &uri, Some(body)).await
+    }
+
+    async fn stored_caretakers(&self, sector: &Value) -> Vec<Value> {
+        let uri = format!("/sectors/{}", sector["id"].as_str().unwrap());
+        let (status, read) = self.owner(Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{read}");
+        read["data"]["caretakers"].as_array().unwrap().clone()
+    }
+}
+
+fn person_ref(caretaker: &Value) -> (String, String) {
+    (
+        caretaker["kind"].as_str().unwrap().to_string(),
+        caretaker["id"].as_str().unwrap().to_string(),
+    )
+}
+
+fn member(id: Uuid) -> (String, String) {
+    ("member".to_string(), id.to_string())
+}
+
+fn employee(id: Uuid) -> (String, String) {
+    ("employee".to_string(), id.to_string())
+}
+
+#[sqlx::test(migrations = false)]
+async fn e4_caretakers_are_stored_canonical_and_read_with_the_responsible_key_set(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Barracão").await;
+    let account = Uuid::now_v7();
+    api.members.add(api.company_id, account, "Luiz");
+    let luiz = api.hire("Luiz", Some(account));
+    let pedro = api.hire("Pedro Peão", None);
+
+    let (status, created) = api
+        .sector_with(
+            &area,
+            "Oficina",
+            json!({ "caretakers": [
+                { "kind": "member", "id": api.joao },
+                { "kind": "employee", "id": pedro },
+                { "kind": "member", "id": account }
+            ] }),
+        )
+        .await;
+    let (legacy, by_ids) = api
+        .sector_with(&area, "Depósito", json!({ "caretaker_ids": [api.ana] }))
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let caretakers = api.stored_caretakers(&created["data"]).await;
+    assert_eq!(
+        caretakers.iter().map(person_ref).collect::<Vec<_>>(),
+        [member(api.joao), employee(pedro), employee(luiz)]
+    );
+    for caretaker in &caretakers {
+        assert_eq!(
+            keys(caretaker),
+            [
+                "access", "id", "kind", "member", "name", "status", "user_id"
+            ]
+            .map(String::from)
+            .into(),
+        );
+    }
+    assert_eq!(
+        caretakers[1],
+        json!({ "kind": "employee", "id": pedro, "user_id": null, "name": "Pedro Peão",
+            "member": true, "access": false, "status": "active" })
+    );
+    assert_eq!(caretakers[2]["user_id"], Value::Null);
+    assert_eq!(caretakers[2]["access"], true);
+    assert_eq!(created["data"]["caretakers"], json!(caretakers));
+    assert_eq!(legacy, StatusCode::CREATED, "{by_ids}");
+    assert_eq!(
+        api.stored_caretakers(&by_ids["data"])
+            .await
+            .iter()
+            .map(person_ref)
+            .collect::<Vec<_>>(),
+        [member(api.ana)]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn e4_both_fields_a_fourth_caretaker_and_a_bad_reference_are_refused(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Barracão").await;
+    let four: Vec<Value> = (0..4)
+        .map(|i| json!({ "kind": "employee", "id": api.hire(&format!("Peão {i}"), None) }))
+        .collect();
+
+    let (both, both_body) = api
+        .sector_with(
+            &area,
+            "Oficina",
+            json!({ "caretakers": [], "caretaker_ids": [api.joao] }),
+        )
+        .await;
+    let (fourth, fourth_body) = api
+        .sector_with(&area, "Oficina", json!({ "caretakers": four }))
+        .await;
+    let (unknown_kind, _) = api
+        .sector_with(
+            &area,
+            "Oficina",
+            json!({ "caretakers": [{ "kind": "visitor", "id": api.joao }] }),
+        )
+        .await;
+    let (extra_key, _) = api
+        .sector_with(
+            &area,
+            "Oficina",
+            json!({ "caretakers": [{ "kind": "member", "id": api.joao, "name": "João" }] }),
+        )
+        .await;
+
+    assert_eq!(both, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        error_of(&both_body),
+        ("caretakers", "Envie os responsáveis em um só campo.")
+    );
+    assert_eq!(fourth, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        error_of(&fourth_body),
+        ("caretakers", "Escolha no máximo 3 responsáveis pelo setor.")
+    );
+    assert_eq!(unknown_kind, StatusCode::BAD_REQUEST);
+    assert_eq!(extra_key, StatusCode::BAD_REQUEST);
+    let (_, sectors) = api.owner(Method::GET, "/sectors", None).await;
+    assert!(sectors["data"].as_array().unwrap().is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn e4_another_companys_partner_is_refused_with_the_ac3_message_and_nothing_is_stored(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Barracão").await;
+    let theirs = Uuid::now_v7();
+    api.employees
+        .hire(Uuid::now_v7(), theirs, "Carlos de Fora", day(-30), None);
+    let (_, kept) = api
+        .sector_with(
+            &area,
+            "Oficina",
+            json!({ "caretakers": [{ "kind": "member", "id": api.joao }] }),
+        )
+        .await;
+
+    let (created, created_body) = api
+        .sector_with(
+            &area,
+            "Depósito",
+            json!({ "caretakers": [{ "kind": "employee", "id": theirs }] }),
+        )
+        .await;
+    let (patched, patched_body) = api
+        .patch_sector(
+            &kept["data"],
+            json!({ "caretakers": [
+                { "kind": "member", "id": api.joao },
+                { "kind": "employee", "id": theirs }
+            ] }),
+        )
+        .await;
+
+    assert_eq!(created, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error_of(&created_body), ("caretakers", NOT_CURRENT));
+    assert_eq!(patched, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error_of(&patched_body), ("caretakers", NOT_CURRENT));
+    let (_, sectors) = api.owner(Method::GET, "/sectors", None).await;
+    assert_eq!(ids(&sectors), [kept["data"]["id"].as_str().unwrap()]);
+    assert_eq!(
+        api.stored_caretakers(&kept["data"])
+            .await
+            .iter()
+            .map(person_ref)
+            .collect::<Vec<_>>(),
+        [member(api.joao)]
+    );
+    let stored: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM tasks.sector_caretakers WHERE partner_id = $1")
+            .bind(theirs)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn e4_a_terminated_or_removed_employee_is_refused_when_added_and_kept_when_already_there(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Barracão").await;
+    let gone = api.hire("Zé Desligado", None);
+    let removed = api.hire("Tião Removido", None);
+    let (_, sector) = api
+        .sector_with(
+            &area,
+            "Oficina",
+            json!({ "caretakers": [{ "kind": "employee", "id": gone }] }),
+        )
+        .await;
+    api.employees.terminate(api.company_id, gone, day(-1));
+    api.employees.remove(api.company_id, removed);
+
+    let (kept, kept_body) = api
+        .patch_sector(
+            &sector["data"],
+            json!({ "caretakers": [
+                { "kind": "employee", "id": gone },
+                { "kind": "member", "id": api.pedro }
+            ] }),
+        )
+        .await;
+    let (added_removed, removed_body) = api
+        .patch_sector(
+            &sector["data"],
+            json!({ "caretakers": [{ "kind": "employee", "id": removed }] }),
+        )
+        .await;
+    let (added_gone, gone_body) = api
+        .sector_with(
+            &area,
+            "Depósito",
+            json!({ "caretakers": [{ "kind": "employee", "id": gone }] }),
+        )
+        .await;
+
+    assert_eq!(kept, StatusCode::OK, "{kept_body}");
+    assert_eq!(kept_body["data"]["caretakers"][0]["status"], "terminated");
+    assert_eq!(kept_body["data"]["caretakers"][0]["member"], false);
+    assert_eq!(added_removed, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error_of(&removed_body), ("caretakers", NOT_CURRENT));
+    assert_eq!(added_gone, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error_of(&gone_body), ("caretakers", NOT_CURRENT));
+}
+
+#[sqlx::test(migrations = false)]
+async fn e4_the_audit_records_caretakers_as_kind_and_id_without_names(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Barracão").await;
+    let pedro = api.hire("Pedro Peão", None);
+
+    let (_, sector) = api
+        .sector_with(
+            &area,
+            "Oficina",
+            json!({ "caretakers": [{ "kind": "employee", "id": pedro }] }),
+        )
+        .await;
+
+    let recorded = actions(&pool).await;
+    let register = recorded
+        .iter()
+        .find(|action| action.action == "tasks.sector.register")
+        .unwrap();
+    assert_eq!(
+        register.entity_id.to_string(),
+        sector["data"]["id"].as_str().unwrap()
+    );
+    let after = register.after.clone().unwrap();
+    assert_eq!(
+        after["caretakers"],
+        json!([{ "kind": "employee", "id": pedro }])
+    );
+    assert!(!after.to_string().contains("Pedro"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn e4_a_findings_default_takes_the_active_caretakers_in_order(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Silos").await;
+    let left = Uuid::now_v7();
+    api.members.add(api.company_id, left, "Saiu");
+    let gone = api.hire("Zé Desligado", None);
+    let pedro = api.hire("Pedro Peão", None);
+    let (_, silo) = api
+        .sector_with(
+            &area,
+            "Silo 2",
+            json!({ "caretakers": [
+                { "kind": "member", "id": left },
+                { "kind": "employee", "id": gone },
+                { "kind": "employee", "id": pedro }
+            ] }),
+        )
+        .await;
+    // At most 3 caretakers: the "member still in" case is on the second sector below.
+    api.members.leave(api.company_id, left);
+    api.employees.terminate(api.company_id, gone, day(-1));
+    let action = json!({ "title": "Fixar a correia", "deadline": day(1) });
+
+    let observation = api
+        .observe(&silo["data"], "severe", Some(action.clone()))
+        .await;
+
+    assert_eq!(
+        observation["opened_task"]["responsibles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(person_ref)
+            .collect::<Vec<_>>(),
+        [employee(pedro)]
+    );
+
+    let (_, mixed) = api
+        .sector_with(
+            &area,
+            "Silo 3",
+            json!({ "caretakers": [
+                { "kind": "employee", "id": pedro },
+                { "kind": "member", "id": api.joao }
+            ] }),
+        )
+        .await;
+    let mixed_observation = api
+        .observe(&mixed["data"], "severe", Some(action.clone()))
+        .await;
+    assert_eq!(
+        mixed_observation["opened_task"]["responsibles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(person_ref)
+            .collect::<Vec<_>>(),
+        [employee(pedro), member(api.joao)]
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn e4_no_active_caretaker_left_answers_on_action_responsibles(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Silos").await;
+    let gone = api.hire("Zé Desligado", None);
+    let (_, silo) = api
+        .sector_with(
+            &area,
+            "Silo 2",
+            json!({ "caretakers": [{ "kind": "employee", "id": gone }] }),
+        )
+        .await;
+    api.employees.terminate(api.company_id, gone, day(-1));
+
+    let (status, refused) = api
+        .owner(
+            Method::POST,
+            "/observations",
+            Some(json!({
+                "sector_id": silo["data"]["id"],
+                "text": "Correia solta",
+                "situation": "severe",
+                "action": { "title": "Fixar a correia" }
+            })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        error_of(&refused),
+        ("action.responsibles", "Escolha pelo menos um responsável.")
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn e4_a_legacy_member_caretaker_now_linked_to_an_employee_is_stored_as_the_employee(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Silos").await;
+    let silo = api.sector(&area, "Silo 2", 1, vec![api.joao]).await;
+    let joao_employee = api.hire("João", Some(api.joao));
+
+    let observation = api
+        .observe(&silo, "severe", Some(json!({ "title": "Fixar a correia" })))
+        .await;
+    let task_id = observation["opened_task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let stored: Vec<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT user_id, partner_id FROM tasks.task_responsibles WHERE task_id = $1::uuid",
+    )
+    .bind(&task_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(stored, [(None, Some(joao_employee))]);
+    assert_eq!(
+        api.stored_caretakers(&silo).await[0]["kind"],
+        "employee",
+        "read normalization shows the legacy member as the employee"
     );
 }

@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::{PersonData, RefData, TasksState, area_ref, present};
+use super::{PersonRefBody, RefData, ResponsibleData, TasksState, area_ref, present, references};
 use crate::application::usecases::labels::Labels;
 use crate::application::usecases::sector::get::GetSectorRequest;
 use crate::application::usecases::sector::list::ListSectorsRequest;
@@ -23,8 +23,10 @@ pub struct RegisterSectorBody {
     #[serde(default)]
     #[schema(example = "Barracão")]
     name: String,
-    #[serde(default)]
-    caretaker_ids: Vec<Uuid>,
+    /// 0 to 3 people, `{kind, id}` (ADR 0021 Erratum 2); absent = none.
+    caretakers: Option<Vec<PersonRefBody>>,
+    /// Legacy: member ids, read as `member` references. Do not send with `caretakers`.
+    caretaker_ids: Option<Vec<Uuid>>,
     #[schema(example = "Telhado, goteiras e sacos de adubo")]
     what_to_look_at: Option<String>,
     #[schema(minimum = 1, maximum = 365, example = 7)]
@@ -36,6 +38,9 @@ pub struct RegisterSectorBody {
 pub struct UpdateSectorBody {
     area_id: Option<Uuid>,
     name: Option<String>,
+    /// 0 to 3 people, `{kind, id}`; absent = unchanged, `[]` clears.
+    caretakers: Option<Vec<PersonRefBody>>,
+    /// Legacy: member ids, read as `member` references. Do not send with `caretakers`.
     caretaker_ids: Option<Vec<Uuid>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
@@ -50,7 +55,8 @@ pub struct SectorData {
     area: RefData,
     #[schema(example = "Barracão")]
     name: String,
-    caretakers: Vec<PersonData>,
+    /// Read-normalized, in stored order: one person once.
+    caretakers: Vec<ResponsibleData>,
     #[schema(required = true)]
     what_to_look_at: Option<String>,
     frequency_days: i32,
@@ -65,7 +71,11 @@ impl SectorData {
             id: sector.id(),
             area: area_ref(sector.area_id(), labels),
             name: sector.name().to_string(),
-            caretakers: PersonData::all(sector.caretaker_ids(), labels),
+            caretakers: labels
+                .caretakers(sector)
+                .iter()
+                .map(ResponsibleData::new)
+                .collect(),
             what_to_look_at: sector.what_to_look_at().map(str::to_string),
             frequency_days: sector.frequency_days(),
             created_at: sector.created_at(),
@@ -119,7 +129,7 @@ pub struct SectorListQuery {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `sector:create` (`forbidden`)", body = ErrorBody),
         (status = 409, description = "Another sector of the company has this name, in any case (`sector_name_in_use`), or its area was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`): no active area, a 4th caretaker, a caretaker who isn't a member, or a frequency outside 1 to 365", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`): no active area, both `caretakers` and `caretaker_ids`, a 4th caretaker, a caretaker who isn't a current member or employee of the company, or a frequency outside 1 to 365", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -135,6 +145,7 @@ pub async fn register(
             RegisterSectorRequest {
                 area_id: body.area_id,
                 name: body.name,
+                caretakers: references(body.caretakers),
                 caretaker_ids: body.caretaker_ids,
                 what_to_look_at: body.what_to_look_at,
                 frequency_days: body.frequency_days,
@@ -235,7 +246,7 @@ pub async fn get(
         (status = 403, description = "Missing `sector:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such sector in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another sector of the company has this name (`sector_name_in_use`), or its area was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`): both `caretakers` and `caretaker_ids`, a 4th caretaker, an added caretaker who isn't a current member or employee of the company (a kept one may have left)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -253,6 +264,7 @@ pub async fn update(
                 id,
                 area_id: body.area_id,
                 name: body.name,
+                caretakers: references(body.caretakers),
                 caretaker_ids: body.caretaker_ids,
                 what_to_look_at: body.what_to_look_at,
                 frequency_days: body.frequency_days,

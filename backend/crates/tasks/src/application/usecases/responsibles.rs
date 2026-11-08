@@ -63,6 +63,49 @@ pub async fn canonical(
         .collect())
 }
 
+/// The people still active among `people`, read-normalized, in order, one person once: a member
+/// still in the company, or an employee with a current record (with or without login).
+pub async fn active(
+    lookups: &Lookups,
+    company_id: Uuid,
+    people: &[PersonRef],
+    today: NaiveDate,
+) -> Result<Vec<PersonRef>, UseCaseError> {
+    if people.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut seen = HashSet::with_capacity(people.len());
+    let people: Vec<PersonRef> = canonical(lookups, company_id, people, today)
+        .await?
+        .into_iter()
+        .filter(|person| seen.insert(*person))
+        .collect();
+    let user_ids: Vec<Uuid> = people.iter().filter_map(|p| p.user_id()).collect();
+    let partner_ids: Vec<Uuid> = people.iter().filter_map(|p| p.partner_id()).collect();
+    let members = if user_ids.is_empty() {
+        HashSet::new()
+    } else {
+        lookups.members.members(company_id, &user_ids).await?
+    };
+    let employees = if partner_ids.is_empty() {
+        Default::default()
+    } else {
+        lookups
+            .employees
+            .people(company_id, &partner_ids, today)
+            .await?
+    };
+    Ok(people
+        .into_iter()
+        .filter(|person| match person {
+            PersonRef::Member(user_id) => members.contains(user_id),
+            PersonRef::Employee(partner_id) => employees
+                .get(partner_id)
+                .is_some_and(|employee| employee.current),
+        })
+        .collect())
+}
+
 pub async fn chosen(
     lookups: &Lookups,
     company_id: Uuid,

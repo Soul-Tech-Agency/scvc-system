@@ -53,7 +53,10 @@ mod tests {
             company_id,
             area_id: area.id(),
             name: "Oficina",
-            caretaker_ids: &[Uuid::now_v7()],
+            rules: &crate::enterprise::value_objects::people::CARETAKERS,
+            caretakers: &[
+                crate::enterprise::value_objects::person_ref::PersonRef::Member(Uuid::now_v7()),
+            ],
             what_to_look_at: None,
             frequency_days: Some(7),
         })

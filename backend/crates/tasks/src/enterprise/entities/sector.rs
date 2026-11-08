@@ -3,7 +3,8 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::brasilia::brasilia_date;
-use crate::enterprise::value_objects::people::CARETAKERS;
+use crate::enterprise::value_objects::people::PeopleRules;
+use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::text::{SECTOR_NAME, WHAT_TO_LOOK_AT};
 
 const FREQUENCY_MESSAGE: &str = "Informe de quantos em quantos dias o setor é vistoriado.";
@@ -14,7 +15,7 @@ pub struct Sector {
     company_id: Uuid,
     area_id: Uuid,
     name: String,
-    caretaker_ids: Vec<Uuid>,
+    caretakers: Vec<PersonRef>,
     what_to_look_at: Option<String>,
     frequency_days: i32,
     version: i64,
@@ -26,7 +27,8 @@ pub struct NewSector<'a> {
     pub company_id: Uuid,
     pub area_id: Uuid,
     pub name: &'a str,
-    pub caretaker_ids: &'a [Uuid],
+    pub rules: &'a PeopleRules,
+    pub caretakers: &'a [PersonRef],
     pub what_to_look_at: Option<&'a str>,
     pub frequency_days: Option<i32>,
 }
@@ -36,7 +38,7 @@ pub struct SectorRecord {
     pub company_id: Uuid,
     pub area_id: Uuid,
     pub name: String,
-    pub caretaker_ids: Vec<Uuid>,
+    pub caretakers: Vec<PersonRef>,
     pub what_to_look_at: Option<String>,
     pub frequency_days: i32,
     pub version: i64,
@@ -59,7 +61,7 @@ impl Sector {
             company_id: new.company_id,
             area_id: new.area_id,
             name: SECTOR_NAME.required(new.name)?,
-            caretaker_ids: CARETAKERS.check(new.caretaker_ids)?,
+            caretakers: new.rules.check(new.caretakers)?,
             what_to_look_at: WHAT_TO_LOOK_AT.optional(new.what_to_look_at)?,
             frequency_days: frequency(new.frequency_days)?,
             version: 0,
@@ -74,7 +76,7 @@ impl Sector {
             company_id: record.company_id,
             area_id: record.area_id,
             name: SECTOR_NAME.required(&record.name)?,
-            caretaker_ids: record.caretaker_ids,
+            caretakers: record.caretakers,
             what_to_look_at: record.what_to_look_at,
             frequency_days: frequency(Some(record.frequency_days))?,
             version: record.version,
@@ -99,8 +101,9 @@ impl Sector {
         &self.name
     }
 
-    pub fn caretaker_ids(&self) -> &[Uuid] {
-        &self.caretaker_ids
+    /// The stored references, in order; read normalization is the caller's (`Labels`).
+    pub fn caretakers(&self) -> &[PersonRef] {
+        &self.caretakers
     }
 
     pub fn what_to_look_at(&self) -> Option<&str> {
@@ -141,8 +144,12 @@ impl Sector {
         Ok(())
     }
 
-    pub fn set_caretakers(&mut self, caretaker_ids: &[Uuid]) -> Result<(), DomainError> {
-        self.caretaker_ids = CARETAKERS.check(caretaker_ids)?;
+    pub fn set_caretakers(
+        &mut self,
+        rules: &PeopleRules,
+        caretakers: &[PersonRef],
+    ) -> Result<(), DomainError> {
+        self.caretakers = rules.check(caretakers)?;
         Ok(())
     }
 
@@ -173,6 +180,7 @@ impl Sector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::enterprise::value_objects::people::CARETAKERS;
 
     fn day(value: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 10, value).unwrap()
@@ -184,7 +192,7 @@ mod tests {
             company_id: Uuid::now_v7(),
             area_id: Uuid::now_v7(),
             name: "Galinheiro".to_string(),
-            caretaker_ids: Vec::new(),
+            caretakers: Vec::new(),
             what_to_look_at: None,
             frequency_days,
             version: 0,
@@ -196,12 +204,13 @@ mod tests {
         .unwrap()
     }
 
-    fn new_sector<'a>(caretakers: &'a [Uuid], frequency_days: Option<i32>) -> NewSector<'a> {
+    fn new_sector<'a>(caretakers: &'a [PersonRef], frequency_days: Option<i32>) -> NewSector<'a> {
         NewSector {
             company_id: Uuid::now_v7(),
             area_id: Uuid::now_v7(),
             name: " Barracão ",
-            caretaker_ids: caretakers,
+            rules: &CARETAKERS,
+            caretakers,
             what_to_look_at: Some(" Telhado, goteiras\nsacos de adubo "),
             frequency_days,
         }
@@ -209,26 +218,29 @@ mod tests {
 
     #[test]
     fn new_trims_its_texts_and_keeps_its_caretakers() {
-        let joao = Uuid::now_v7();
+        let joao = PersonRef::Member(Uuid::now_v7());
+        let luiz = PersonRef::Employee(Uuid::now_v7());
 
-        let sector = Sector::new(new_sector(&[joao], Some(7))).unwrap();
+        let sector = Sector::new(new_sector(&[joao, luiz, joao], Some(7))).unwrap();
 
         assert_eq!(sector.name(), "Barracão");
         assert_eq!(
             sector.what_to_look_at(),
             Some("Telhado, goteiras\nsacos de adubo")
         );
-        assert_eq!(sector.caretaker_ids(), [joao]);
+        assert_eq!(sector.caretakers(), [joao, luiz]);
         assert_eq!(sector.frequency_days(), 7);
     }
 
     #[test]
     fn a_fourth_caretaker_is_invalid() {
-        let four: Vec<Uuid> = (0..4).map(|_| Uuid::now_v7()).collect();
+        let four: Vec<PersonRef> = (0..4)
+            .map(|_| PersonRef::Employee(Uuid::now_v7()))
+            .collect();
 
         assert!(matches!(
             Sector::new(new_sector(&four, Some(1))),
-            Err(DomainError::Invalid { field: "caretaker_ids", message })
+            Err(DomainError::Invalid { field: "caretakers", message })
                 if message == "Escolha no máximo 3 responsáveis pelo setor."
         ));
     }
@@ -269,7 +281,7 @@ mod tests {
             company_id: Uuid::now_v7(),
             area_id: Uuid::now_v7(),
             name: "Galinheiro".to_string(),
-            caretaker_ids: Vec::new(),
+            caretakers: Vec::new(),
             what_to_look_at: None,
             frequency_days,
             version: 0,

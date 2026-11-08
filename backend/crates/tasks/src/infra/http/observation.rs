@@ -244,7 +244,7 @@ impl ObservationListQuery {
         (status = 403, description = "Missing `observation:create` and, on a task, not its responsible, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such task or sector in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another task took the number at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsible_ids`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

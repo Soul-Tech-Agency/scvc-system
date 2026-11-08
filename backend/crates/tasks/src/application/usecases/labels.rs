@@ -148,7 +148,16 @@ impl Labels {
     }
 
     pub fn responsibles(&self, task: &Task) -> Vec<Responsible> {
-        self.normalized_all(task.responsibles())
+        self.people_of(task.responsibles())
+    }
+
+    /// A sector's caretakers, read-normalized and in stored order (ADR 0021 Erratum 2).
+    pub fn caretakers(&self, sector: &Sector) -> Vec<Responsible> {
+        self.people_of(sector.caretakers())
+    }
+
+    fn people_of(&self, people: &[PersonRef]) -> Vec<Responsible> {
+        self.normalized_all(people)
             .into_iter()
             .map(|person| self.responsible(person))
             .collect()
@@ -220,7 +229,9 @@ impl Needs {
     pub fn sector(&mut self, sector: &Sector) -> &mut Self {
         self.sectors.insert(sector.id());
         self.areas.insert(sector.area_id());
-        self.people.extend(sector.caretaker_ids());
+        for person in sector.caretakers() {
+            self.responsible(*person);
+        }
         self
     }
 
