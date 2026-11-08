@@ -1599,3 +1599,28 @@ async fn the_responsibles_migration_goes_up_down_up_and_down_refuses_employee_ro
         .unwrap();
     assert!(count >= 1);
 }
+
+/// DBA F1 (ADR 0021 E2): with the primary key gone, a lookup of a task's responsibles by
+/// `task_id` alone (the task select, the rewrite's DELETE, the cascade) still has an index.
+#[sqlx::test(migrations = false)]
+async fn a_tasks_responsibles_are_found_by_task_id_through_an_index(pool: PgPool) {
+    migrate(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    for setting in ["SET enable_seqscan = off", "SET jit = off"] {
+        sqlx::query(setting).execute(&mut *conn).await.unwrap();
+    }
+
+    let plan: Vec<String> = sqlx::query_scalar(
+        "EXPLAIN SELECT user_id, partner_id FROM tasks.task_responsibles
+         WHERE task_id = '00000000-0000-0000-0000-000000000001'::uuid ORDER BY position",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+
+    let plan = plan.join("\n");
+    assert!(
+        plan.contains("task_responsibles_task_user_key"),
+        "no index on task_id:\n{plan}"
+    );
+}
