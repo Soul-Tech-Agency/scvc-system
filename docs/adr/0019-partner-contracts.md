@@ -740,3 +740,30 @@ Each deviation that Elo declared is ruled on below. The facts were checked at 1f
   - the files, stored at `financeiro/contratos-de-socios/<file_name>`.
 - Without them, the export silently lacks the sócio's notes. The export is the company's full copy of its data (and the export test with a second company must cover the new entries).
 - **Owner:** Elo, as an S1c delta on the same branch. It also updates `contents-and-format.md` (owned by `data_export`, through the Maestro if that is a shared file). The gates may review 1f4da172 now. **Integration waits for the export delta**, and its own CR/QA checks are on that delta only.
+
+## Note 5 (2026-11-08): partner-contract attachments keep no original name (S1c sync, `build/be-partner-contracts-sync` @ 939ca67b, merge 7756770b; QA [Security] I1, report `lince-sec-be-partner-contracts-sync-939ca67b.md`)
+
+**The deviation.** Since int-1107, ADR 0016 Decision 14 applies to signed copies: they keep a sanitised `original_name`, which is a personal field and an export column ("Nome original"). Decision 6 ("whichever lands second carries it"), Decision 9 and D2-2 said partner-contract attachments would get it too. The S1c sync does not do this. The multipart handler drops the client's file name (`discarded_name`, `infra/http/partner_contract_attachment.rs`), `finance.partner_contract_attachments` has no `original_name` column, and the export sets `original_name: None`. The facts were checked at 40fabcc0.
+
+**Ruling: accepted. Partner-contract attachments keep no original name.**
+- **Why.** A file name chosen on a phone or PC often contains a person's name, a CPF or a free-text label. Not storing it means less personal data: there is nothing to audit, export, clear on removal or purge. QA [Security] rates this the safer choice.
+- **Nothing is lost.** Users identify a partner contract's note by the contract, its position, the load (`withdrawal_id`) and the upload metadata. ADR 0016 Decision 14 already uses the system's standard name for downloads, so the original name was never what the user saw on a download.
+- **Corrections:**
+  - Decision 6's "That includes ADR 0016 Decision 14's `original_name` when S1 lands; whichever lands second carries it" is **withdrawn**.
+  - Decision 9's personal fields, and D2-2's, are `/notes`, `/price_per_sack` and `/quantity` for `finance.partner_contract.*`. The attachment events (`finance.partner_contract_attachment.*`) have no `/original_name`.
+
+**What the export shows instead (Decision 9 corrected):**
+- `financeiro/anexos_dos_contratos_de_socios.csv` has **no** "Nome original" column, not an empty one. Its columns are those of `anexos_dos_contratos.csv` **without** "Nome original" and **with** "Id da carga" (`withdrawal_id`). In order: Id, Id do contrato, Tipo do contrato, Número do contrato, Id da carga, Caminho no arquivo, Tipo, Formato, Tamanho em bytes, SHA-256, Enviado por, Enviado em, Removido por, Removido em.
+- The files are at `financeiro/contratos-de-socios/contrato-socio-<número>-<n>.<ext>`:
+  - `<n>` is the attachment's position in its contract, and removed attachments count too;
+  - `<ext>` comes from the sniffed type;
+  - if two contracts' paths collide when lowercased, each one gets `-<full contract id>` added before the extension (939ca67b).
+- "Caminho no arquivo" links each CSV row to its file. A removed attachment has an empty path and no file.
+- **Follow-up (owner Elo, through the Maestro for `data_export`):** `backend/crates/data_export/docs/contents-and-format.md` (40fabcc0) says "the columns of `anexos_dos_contratos.csv` plus the load id". It must also say "without the original name".
+
+**If the original name is ever added**, it needs a new ADR delta and the same handling as signed copies:
+- a nullable column (old rows stay `NULL`; there is no backfill, because the names were never stored);
+- `/original_name` in `personal_fields`;
+- a "Nome original" export column;
+- `original_name = NULL` when the attachment is removed;
+- coverage by the company purge.
