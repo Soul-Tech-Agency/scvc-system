@@ -10171,68 +10171,83 @@ export interface components {
             data: components["schemas"]["WithholdingTaxData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        ExpenseSuppliersData: {
+            none: components["schemas"]["NoPayeeData"] | null;
+            others: components["schemas"]["OtherSuppliersData"] | null;
+            top: components["schemas"]["TopSupplierData"][];
+        };
+        ExpenseReportBody: {
+            data: components["schemas"]["ExpenseReportData"];
+        };
+        ExpenseOutsideData: {
+            grain_purchase: components["schemas"]["ExpenseOutsideLineData"] | null;
+            withheld_taxes: components["schemas"]["ExpenseOutsideLineData"] | null;
+        };
         ExpenseRangeData: {
             /** Format: date */
             from: string;
             /** Format: date */
             to: string;
         };
-        ExpenseAmountsData: {
-            /** Format: int64 */
-            paid: number;
-            /** Format: int64 */
-            due: number;
-            /** Format: int64 */
-            previous_paid: number;
-            /** Format: int64 */
-            year_before_paid: number;
-            /** Format: int64 */
-            offset_paid: number;
-        };
-        ExpenseCategoryData: {
-            /** Format: uuid */
-            category_id: string;
-            category_name: string;
-            removed: boolean;
-            /** Format: int64 */
-            paid: number;
-            /** Format: int64 */
-            due: number;
-            /** Format: int64 */
-            previous_paid: number;
-            /** Format: int64 */
-            year_before_paid: number;
-            /** Format: int64 */
-            offset_paid: number;
-        };
-        ExpenseOutsideLineData: {
-            /** Format: int64 */
-            paid: number;
-            /** Format: int64 */
-            due: number;
-            /** Format: int64 */
-            previous_paid: number;
-            /** Format: int64 */
-            year_before_paid: number;
-        };
-        ExpenseOutsideData: {
-            grain_purchase: null | components["schemas"]["ExpenseOutsideLineData"];
-            withheld_taxes: null | components["schemas"]["ExpenseOutsideLineData"];
-        };
-        TopSupplierData: {
-            /** Format: uuid */
-            payee_id: string;
-            payee_name: string | null;
-            /** Format: int64 */
-            paid: number;
-            /** Format: int64 */
-            previous_paid: number;
-        };
         NoPayeeData: {
             /** Format: int64 */
             paid: number;
             /** Format: int64 */
             previous_paid: number;
+        };
+        ExpenseCategoryData: {
+            /** Format: uuid */
+            category_id: string;
+            category_name: string;
+            /** Format: int64 */
+            due: number;
+            /** Format: int64 */
+            offset_paid: number;
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+            removed: boolean;
+            /** Format: int64 */
+            year_before_paid: number;
+        };
+        /** @description Cents. `offset_paid` is the part of `paid` that came from barter offsets. */
+        ExpenseAmountsData: {
+            /**
+             * Format: int64
+             * @example 19200000
+             */
+            due: number;
+            /** Format: int64 */
+            offset_paid: number;
+            /**
+             * Format: int64
+             * @example 18540000
+             */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+            /** Format: int64 */
+            year_before_paid: number;
+        };
+        TopSupplierData: {
+            /** Format: int64 */
+            paid: number;
+            /** Format: uuid */
+            payee_id: string;
+            payee_name: string | null;
+            /** Format: int64 */
+            previous_paid: number;
+        };
+        ExpenseOutsideLineData: {
+            /** Format: int64 */
+            due: number;
+            /** Format: int64 */
+            paid: number;
+            /** Format: int64 */
+            previous_paid: number;
+            /** Format: int64 */
+            year_before_paid: number;
         };
         OtherSuppliersData: {
             /** Format: int64 */
@@ -10242,25 +10257,17 @@ export interface components {
             /** Format: int64 */
             previous_paid: number;
         };
-        ExpenseSuppliersData: {
-            top: components["schemas"]["TopSupplierData"][];
-            none: null | components["schemas"]["NoPayeeData"];
-            others: null | components["schemas"]["OtherSuppliersData"];
-        };
         ExpenseReportData: {
-            period: components["schemas"]["ExpenseRangeData"];
-            previous: components["schemas"]["ExpenseRangeData"];
-            year_before: components["schemas"]["ExpenseRangeData"];
+            categories: components["schemas"]["ExpenseCategoryData"][];
             /** Format: date */
             compared_until: string | null;
-            total: components["schemas"]["ExpenseAmountsData"];
-            categories: components["schemas"]["ExpenseCategoryData"][];
-            personnel: null | components["schemas"]["ExpenseAmountsData"];
             outside: components["schemas"]["ExpenseOutsideData"];
-            suppliers: null | components["schemas"]["ExpenseSuppliersData"];
-        };
-        ExpenseReportBody: {
-            data: components["schemas"]["ExpenseReportData"];
+            period: components["schemas"]["ExpenseRangeData"];
+            personnel: components["schemas"]["ExpenseAmountsData"] | null;
+            previous: components["schemas"]["ExpenseRangeData"];
+            suppliers: components["schemas"]["ExpenseSuppliersData"] | null;
+            total: components["schemas"]["ExpenseAmountsData"];
+            year_before: components["schemas"]["ExpenseRangeData"];
         };
     };
     responses: {
@@ -40818,7 +40825,9 @@ export interface operations {
     finance_expense_report_get: {
         parameters: {
             query: {
+                /** @example 2026-10-01 */
                 from: string;
+                /** @example 2026-10-31 */
                 to: string;
             };
             header?: {
@@ -40830,7 +40839,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Expense report (ADR 0020) */
+            /** @description The company's expenses in the period (ADR 0020), in cents: `paid` (settlements by `settled_on`, amount + interest − discount, barter offsets included and also in `offset_paid`, plus manual outgoing lançamentos), `due` (installments by `due_on`), and `paid` in the previous period and a year before (`previous`, `year_before`; cut to the same days when the period includes today, then `compared_until` is today in Brasília). `categories` are the expense categories with any amount, removed ones included, by `paid` descending then name, without payroll and without the outside categories. `personnel` is every payroll amount, `null` without `payroll_summary:read` or `payroll:read` (then `total` leaves it out). `outside` (grain purchases, withheld taxes) is never in `total`, and each is `null` at zero. `suppliers` (top 10 payees by `paid`, then no payee, which holds every manual lançamento, then the others) is `null` without `title:read`; payroll payees are never there */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -40866,7 +40875,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `to` before `from`, or more than 366 days (`invalid` on `to`) */
+            /** @description The period ends before it starts, or is longer than 366 days (`invalid` on `to`) */
             422: {
                 headers: {
                     [name: string]: unknown;
