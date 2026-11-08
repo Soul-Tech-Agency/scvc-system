@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileUser } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -16,7 +16,7 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
-import { HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
+import { HARVEST_PAGE_SIZE, HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { MoneyInput } from "@/components/shared/money-input";
 import { NotAvailableState } from "@/components/shared/not-available-state";
@@ -39,7 +39,8 @@ import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
-import { productKeys } from "@/lib/records/products";
+import { harvestListQueryOptions } from "@/lib/records/harvests";
+import { productKeys, productQueryOptions } from "@/lib/records/products";
 
 import {
   useEligibleSellers,
@@ -214,6 +215,32 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
   const quantity = typeof values.quantity === "number" ? values.quantity : null;
   const seller = values.seller ?? null;
   const [chosenHarvestName, setChosenHarvestName] = useState<string | null>(null);
+  const [today] = useState(() => todayInBrasilia());
+  const productId = values.product ?? null;
+  const productQuery = useQuery({
+    ...productQueryOptions(productId ?? ""),
+    enabled: !editing && productId !== null && canReadProducts,
+    retry: false,
+  });
+  const crop = productQuery.data?.subcategory ?? null;
+  const harvestsQuery = useQuery({
+    ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE, crop: crop ?? "" }),
+    enabled: !editing && crop !== null && canReadHarvests,
+  });
+  const inProgressNow = (harvestsQuery.data?.data ?? []).filter(
+    (harvest) => harvest.starts_on <= today && today <= harvest.ends_on,
+  );
+  const suggestedHarvest = inProgressNow.length === 1 ? (inProgressNow[0] ?? null) : null;
+  const suggestedFor = useRef<string | null>(!editing && values.harvest ? (values.product ?? "") : null);
+
+  useEffect(() => {
+    if (editing || !suggestedHarvest || productId === null || suggestedFor.current === productId) return;
+    if (harvestsQuery.isPending) return;
+    suggestedFor.current = productId;
+    if (form.getValues("harvest") !== null) return;
+    form.setValue("harvest", suggestedHarvest.id);
+    if (!form.getFieldState("deliveryUntil").isDirty) form.setValue("deliveryUntil", suggestedHarvest.ends_on);
+  }, [editing, suggestedHarvest, productId, harvestsQuery.isPending, form]);
   const suggestion = next.data ?? "";
 
   const numberHelp = editing
@@ -347,12 +374,20 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
                 control={form.control}
                 name="harvest"
                 label={PARTNER_FORM_TEXTS.harvest}
-                description={!canReadHarvests ? HARVESTS_NO_PERMISSION : values.product ? undefined : PARTNER_FORM_TEXTS.firstProduct}
+                description={
+                  !canReadHarvests
+                    ? HARVESTS_NO_PERMISSION
+                    : !values.product
+                      ? PARTNER_FORM_TEXTS.firstProduct
+                      : suggestedHarvest && values.harvest === suggestedHarvest.id
+                        ? "Sugerida"
+                        : undefined
+                }
                 render={({ field, controlProps }) => (
                   <HarvestSelect
                     {...controlProps}
                     ref={field.ref}
-                    crop={null}
+                    crop={crop}
                     value={field.value}
                     disabled={!values.product && !values.harvest}
                     onChange={(id, harvest) => {
@@ -409,7 +444,7 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
           sellerName={editing ? (contract.seller_name ?? PARTNER_FORM_TEXTS.sellerNoName) : sellerName(sellers, seller)}
           productId={editing ? contract.product_id : (values.product ?? null)}
           harvestId={editing ? contract.harvest_id : (values.harvest ?? null)}
-          harvestName={editing ? contract.harvest_name : (chosenHarvestName ?? "a safra escolhida")}
+          harvestName={editing ? contract.harvest_name : (chosenHarvestName ?? (suggestedHarvest && values.harvest === suggestedHarvest.id ? suggestedHarvest.name : "a safra escolhida"))}
           quantity={quantity}
           {...(editing ? { excludeId: contract.id, savedQuantity: contract.quantity } : {})}
         />
