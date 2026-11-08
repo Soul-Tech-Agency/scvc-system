@@ -347,6 +347,19 @@ describe("InvoicesPage rows", () => {
     expect(row).not.toHaveTextContent("Homologação");
   });
 
+  it("shows the marks and Sem operação on a phone row (design import.md 10)", async () => {
+    setViewportWidth(360);
+    serveInvoices(() => [
+      { ...receivedBoth, operation: null, operation_id: null, source: "xml", signature: "invalid" } as typeof receivedBoth,
+    ]);
+    renderPage(<InvoicesPage />);
+
+    const list = await screen.findByRole("list", { name: "Lista de notas fiscais" });
+    const item = within(list).getAllByRole("listitem")[0];
+    expect(item).toHaveTextContent("Assinatura não verificada");
+    expect(item).toHaveTextContent("Sem operação");
+  });
+
   it("shows a received note on a phone with its direction and no situation", async () => {
     setViewportWidth(360);
     serveInvoices(() => [receivedBoth]);

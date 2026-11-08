@@ -531,6 +531,8 @@ function InvoicesList() {
                 <span className="flex flex-wrap gap-1">
                   <InvoiceKindBadge kind={invoice.kind} />
                   <InvoiceDirectionBadge direction={invoice.direction} />
+                  <NoteMarkBadges invoice={invoice} />
+                  {invoice.direction === "received" && !invoice.operation ? <NoOperationBadge /> : null}
                 </span>
                 {isIssued(invoice) ? <InvoiceSituation invoice={invoice} /> : null}
               </div>
