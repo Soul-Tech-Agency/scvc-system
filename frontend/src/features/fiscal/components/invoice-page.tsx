@@ -63,10 +63,12 @@ import {
   invoiceTitle,
   isIssued,
 } from "../lib/invoice-view";
+import { noteImportFields } from "../lib/note-import-fields";
 import { OPERATION_SEE_LABELS } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { CancelInvoiceDialog } from "./cancel-invoice-dialog";
-import { InvoiceDirectionBadge, InvoiceSituation } from "./fiscal-badges";
+import { InvoiceDirectionBadge, InvoiceSituation, NoteMarkBadges } from "./fiscal-badges";
+import { LinkSuggestionAlert } from "./link-suggestion-alert";
 import { useInvoiceDownloads } from "./invoice-actions";
 import { InvoiceFacts, InvoiceFiles, SefazAnswers } from "./invoice-details";
 import { useOperationTarget } from "./operation-link";
@@ -292,6 +294,7 @@ function InvoiceDetail({ id }: { id: string }) {
     </DownloadButton>
   );
 
+  const suggestion = canUpdate || isOwner ? noteImportFields(invoice).linkSuggestion : null;
   const wide = "max-sm:h-11 max-sm:w-full";
   let primary: ReactNode = null;
   let primaryKind: "danfe" | "xml" | "pdf" | null = null;
@@ -527,6 +530,7 @@ function InvoiceDetail({ id }: { id: string }) {
           <>
             <InvoiceDirectionBadge direction={invoice.direction} />
             {issued ? <InvoiceSituation invoice={invoice} /> : null}
+            <NoteMarkBadges invoice={invoice} />
           </>
         }
         description={descriptionOf(invoice)}
@@ -565,7 +569,12 @@ function InvoiceDetail({ id }: { id: string }) {
           ) : null}
         </div>
       ) : (
-        <p className="text-muted-foreground">{INVOICE_TEXTS.received}</p>
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground">{INVOICE_TEXTS.received}</p>
+          {suggestion && !invoice.operation_id ? (
+            <LinkSuggestionAlert invoice={invoice} suggestion={suggestion} onRefresh={refresh} />
+          ) : null}
+        </div>
       )}
       <section aria-labelledby="a-nota" className="flex flex-col gap-4">
         <SectionHeading id="a-nota">A nota</SectionHeading>

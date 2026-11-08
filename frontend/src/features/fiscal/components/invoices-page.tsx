@@ -44,7 +44,7 @@ import {
 import { counterpartyOf, invoiceHref, invoiceLinkName, isIssued } from "../lib/invoice-view";
 import { isForbidden } from "../lib/page-errors";
 import { hiddenChips, phoneChips } from "@/lib/filter-chip-sources";
-import { InvoiceDirectionBadge, InvoiceKindBadge, InvoiceSituation, NoOperationBadge } from "./fiscal-badges";
+import { InvoiceDirectionBadge, InvoiceKindBadge, InvoiceSituation, NoOperationBadge, NoteMarkBadges } from "./fiscal-badges";
 import { InvoiceRowActions } from "./invoice-actions";
 import { OperationText, useOperationTarget } from "./operation-link";
 import { CreateLink, FilteredEmpty, ListCount } from "./page-parts";
@@ -205,6 +205,7 @@ function NoteCell({ invoice }: { invoice: Invoice }) {
       <span className="flex flex-wrap gap-1">
         <InvoiceKindBadge kind={invoice.kind} />
         <InvoiceDirectionBadge direction={invoice.direction} />
+        <NoteMarkBadges invoice={invoice} />
         {invoice.operation ? null : (
           <span className="lg:hidden">
             <NoOperationBadge />

@@ -36,6 +36,9 @@ import {
   asInvoiceKind,
   asSefazStep,
 } from "../lib/labels";
+import { signatureText } from "../import/row-model";
+import { noteImportFields, type NoteImportFields } from "../lib/note-import-fields";
+import { NoOperationBadge } from "./fiscal-badges";
 import { OperationText, useOperationTarget } from "./operation-link";
 import { SectionHeading } from "./page-parts";
 import { TextLink } from "@/components/shared/text-link";
@@ -76,6 +79,63 @@ function NameAndDocument({ name, document }: { name: string | null; document: st
   );
 }
 
+function signatureValue(fields: NoteImportFields): ReactNode {
+  switch (fields.signature) {
+    case "valid":
+      return "Verificada";
+    case "valid_legacy_chain":
+      return "Verificada (cadeia ICP-Brasil antiga)";
+    case "not_checked":
+      return "Não conferida";
+    case null:
+      return null;
+    default: {
+      const who = fields.signatureKeptByName ?? "um membro";
+      const when = fields.signatureKeptAt ? ` em ${formatCalendarDate(fields.signatureKeptAt.slice(0, 10))}` : "";
+      return (
+        <span className="flex flex-col gap-1">
+          <span>{`Não verificada: mantida por ${who}${when}`}</span>
+          <span className="text-muted-foreground">
+            {signatureText({ signature: fields.signature, signature_problem: fields.signatureProblem })}
+          </span>
+        </span>
+      );
+    }
+  }
+}
+
+function ImportedFacts({ invoice }: { invoice: Invoice }) {
+  if (invoice.direction !== "received") return null;
+  const fields = noteImportFields(invoice);
+  const typed = fields.source === "pdf_typed";
+  return (
+    <>
+      {fields.source ? (
+        <LabeledValue
+          label="Origem dos dados"
+          value={typed ? "Digitados: sem XML" : "Lidos do XML"}
+        />
+      ) : null}
+      {fields.source && !typed ? (
+        <LabeledValue label="Assinatura digital" value={signatureValue(fields)} />
+      ) : null}
+      {fields.source === "xml" ? (
+        <LabeledValue
+          label="Protocolo no arquivo"
+          value={
+            fields.protocol
+              ? `Protocolo informado no arquivo (não consultado na SEFAZ): ${fields.protocol}`
+              : "Sem protocolo no arquivo"
+          }
+        />
+      ) : null}
+      {invoice.direction === "received" && fields.companyRole === "issuer" ? (
+        <LabeledValue label="Quem é a empresa" value="Emitida por esta empresa" />
+      ) : null}
+    </>
+  );
+}
+
 export function InvoiceFacts({ invoice }: { invoice: Invoice }) {
   const canReadRules = useCan("tax_rule:read");
   const operationTarget = useOperationTarget();
@@ -113,6 +173,7 @@ export function InvoiceFacts({ invoice }: { invoice: Invoice }) {
         }
       />
       <LabeledValue label={DETAIL_TEXTS.total} value={<Money value={invoice.total} />} />
+      <ImportedFacts invoice={invoice} />
       {issue ? (
         <>
           <LabeledValue
@@ -133,7 +194,10 @@ export function InvoiceFacts({ invoice }: { invoice: Invoice }) {
           />
         </>
       ) : null}
-      <LabeledValue label={DETAIL_TEXTS.operation} value={<OperationText target={operationTarget(invoice)} />} />
+      <LabeledValue label={DETAIL_TEXTS.operation} value={
+          operationTarget(invoice) ? <OperationText target={operationTarget(invoice)} /> : <NoOperationBadge />
+        }
+      />
     </LabeledValueList>
   );
 }
