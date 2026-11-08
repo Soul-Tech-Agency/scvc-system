@@ -13,7 +13,7 @@ use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePay
 macro_rules! select_employee_payments {
     () => {
         "SELECT p.id, p.company_id, p.employee_id, p.kind, p.reference_month, p.amount,
-                p.half_days, p.due_on, p.category_id, p.notes, p.status, p.version, p.created_at
+                p.half_days, p.due_on, p.category_id, p.notes, p.origin, p.origin_id, p.status, p.version, p.created_at
          FROM finance.employee_payments p"
     };
 }
@@ -25,7 +25,8 @@ macro_rules! filter_employee_payments {
             AND ($3::text IS NULL OR p.kind = $3)
             AND ($4::text IS NULL OR p.status = $4)
             AND ($5::date IS NULL OR p.reference_month >= $5)
-            AND ($6::date IS NULL OR p.reference_month <= $6)"
+            AND ($6::date IS NULL OR p.reference_month <= $6)
+            AND ($7::text IS NULL OR p.origin = $7)"
     };
 }
 
@@ -41,6 +42,8 @@ struct EmployeePaymentRow {
     due_on: NaiveDate,
     category_id: Uuid,
     notes: Option<String>,
+    origin: String,
+    origin_id: Option<Uuid>,
     status: String,
     version: i64,
     created_at: DateTime<Utc>,
@@ -58,6 +61,8 @@ fn restore(row: EmployeePaymentRow) -> Result<EmployeePayment, RepositoryError> 
         due_on: row.due_on,
         category_id: row.category_id,
         notes: row.notes,
+        origin: row.origin,
+        origin_id: row.origin_id,
         status: row.status.parse().map_err(corrupt)?,
         version: row.version,
         created_at: row.created_at,
@@ -102,10 +107,11 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
     ) -> Result<EmployeePaymentPage, RepositoryError> {
         let kind = filter.kind.map(|kind| kind.as_str());
         let status = filter.status.map(|status| status.as_str());
+        let origin = filter.origin.map(|origin| origin.as_str());
         let rows = sqlx::query_as::<_, EmployeePaymentRow>(concat!(
             select_employee_payments!(),
             filter_employee_payments!(),
-            " ORDER BY p.reference_month DESC, p.created_at DESC, p.id DESC LIMIT $7 OFFSET $8"
+            " ORDER BY p.reference_month DESC, p.created_at DESC, p.id DESC LIMIT $8 OFFSET $9"
         ))
         .bind(company_id)
         .bind(filter.employee_id)
@@ -113,6 +119,7 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
         .bind(status)
         .bind(filter.from_month)
         .bind(filter.to_month)
+        .bind(origin)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -128,6 +135,7 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
         .bind(status)
         .bind(filter.from_month)
         .bind(filter.to_month)
+        .bind(origin)
         .fetch_one(&self.pool)
         .await?;
         Ok(EmployeePaymentPage {
@@ -135,6 +143,25 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
             total,
             amount,
         })
+    }
+
+    async fn find_scheduled_salary_payments(
+        &self,
+        company_id: Uuid,
+        launch_ids: &[Uuid],
+    ) -> Result<Vec<EmployeePayment>, RepositoryError> {
+        sqlx::query_as::<_, EmployeePaymentRow>(concat!(
+            select_employee_payments!(),
+            " WHERE p.company_id = $1 AND p.origin_id = ANY($2)
+              ORDER BY p.id"
+        ))
+        .bind(company_id)
+        .bind(launch_ids)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(restore)
+        .collect()
     }
 
     async fn registered_between(

@@ -319,17 +319,17 @@ mod tests {
                 .store
                 .update_ticket(ticket.id(), |ticket| match status {
                     StockStatus::Posted => {
-                        ticket.record_posted(Uuid::now_v7());
+                        ticket.record_posted(Uuid::now_v7(), None);
                     }
                     StockStatus::Rejected => {
                         ticket.record_rejected("insufficient_stock");
                     }
                     StockStatus::ReversalRequested => {
-                        ticket.record_posted(Uuid::now_v7());
+                        ticket.record_posted(Uuid::now_v7(), None);
                         ticket.revert().unwrap();
                     }
                     StockStatus::Reverted => {
-                        ticket.record_posted(Uuid::now_v7());
+                        ticket.record_posted(Uuid::now_v7(), None);
                         ticket.revert().unwrap();
                         ticket.record_reversed();
                     }

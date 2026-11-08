@@ -1,0 +1,314 @@
+use axum::Json;
+use axum::extract::State;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::StaffState;
+use super::error::StaffError;
+use crate::application::ports::finance_directory::DirectorySalaryPayment;
+use crate::application::usecases::salary::launches::{ListSalaryLaunchesRequest, failure_message};
+use crate::application::usecases::salary::preview::SalaryPreviewRequest;
+use crate::enterprise::entities::salary_launch::{SalaryLaunch, SalaryLaunchStatus};
+use crate::enterprise::value_objects::salary::SalaryDueRule;
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SalaryDueRuleData {
+    /// Registrado: the 5th business day (Monday to Saturday, no national holidays).
+    FifthBusinessDay,
+    /// PJ: `pay_day` of each month, kept as is.
+    FixedDay,
+}
+
+impl From<SalaryDueRule> for SalaryDueRuleData {
+    fn from(rule: SalaryDueRule) -> Self {
+        match rule {
+            SalaryDueRule::FifthBusinessDay => Self::FifthBusinessDay,
+            SalaryDueRule::FixedDay(_) => Self::FixedDay,
+        }
+    }
+}
+
+/// `pending` = requested (also while a withdrawal waits for finance's answer),
+/// `failed` = rejected, `canceling` = withdrawing, `canceled` = withdrawn,
+/// `kept` = the cancellation was refused (paid).
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SalaryLaunchStatusData {
+    Pending,
+    Launched,
+    Failed,
+    Canceling,
+    Canceled,
+    Kept,
+}
+
+impl From<SalaryLaunchStatus> for SalaryLaunchStatusData {
+    fn from(status: SalaryLaunchStatus) -> Self {
+        match status {
+            SalaryLaunchStatus::Requested => Self::Pending,
+            SalaryLaunchStatus::Launched => Self::Launched,
+            SalaryLaunchStatus::Rejected => Self::Failed,
+            SalaryLaunchStatus::Withdrawing => Self::Canceling,
+            SalaryLaunchStatus::Withdrawn => Self::Canceled,
+            SalaryLaunchStatus::Kept => Self::Kept,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LaunchedMonthData {
+    /// `yyyy-mm`: the month the payable is due in.
+    #[schema(example = "2026-11")]
+    due_month: String,
+    /// `yyyy-mm`: the month the salary is of (the month before the due month).
+    #[schema(example = "2026-10")]
+    reference_month: String,
+    due_on: NaiveDate,
+    status: SalaryLaunchStatusData,
+}
+
+impl LaunchedMonthData {
+    pub fn new(launch: &SalaryLaunch) -> Self {
+        Self {
+            due_month: launch.due_month().label(),
+            reference_month: launch.reference_month().label(),
+            due_on: launch.due_on(),
+            status: launch.status().into(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SalaryLaunchData {
+    id: Uuid,
+    #[schema(example = "2026-11")]
+    due_month: String,
+    #[schema(example = "2026-10")]
+    reference_month: String,
+    #[schema(example = 250_000)]
+    amount: i64,
+    due_on: NaiveDate,
+    category_id: Uuid,
+    status: SalaryLaunchStatusData,
+    /// While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`.
+    #[schema(required = true)]
+    failure_code: Option<String>,
+    #[schema(required = true)]
+    failure_message: Option<String>,
+    /// `terminated` or `removed`, once a withdrawal was asked.
+    #[schema(required = true, example = "terminated")]
+    cancel_reason: Option<String>,
+    #[schema(required = true)]
+    employee_payment_id: Option<Uuid>,
+    /// `registered` or `canceled` (a clerk may cancel it in finance).
+    #[schema(required = true)]
+    payment_status: Option<String>,
+    #[schema(required = true)]
+    title_id: Option<Uuid>,
+    /// As finance's titles: `open`, `partial`, `settled`.
+    #[schema(required = true)]
+    title_status: Option<String>,
+    #[schema(required = true)]
+    open_amount: Option<i64>,
+    #[schema(required = true)]
+    title_next_due_on: Option<NaiveDate>,
+    #[schema(required = true)]
+    title_overdue: Option<bool>,
+    attempts: i32,
+    created_at: DateTime<Utc>,
+}
+
+impl SalaryLaunchData {
+    fn new(launch: &SalaryLaunch, payment: Option<&DirectorySalaryPayment>) -> Self {
+        let failure_code = launch
+            .rejection_code()
+            .filter(|_| launch.status() == SalaryLaunchStatus::Rejected);
+        // The employee is visible (not removed), so a withdrawal came from a termination.
+        let cancel_reason = launch
+            .withdrawal_requested_at()
+            .map(|_| "terminated".to_string());
+        Self {
+            id: launch.id(),
+            due_month: launch.due_month().label(),
+            reference_month: launch.reference_month().label(),
+            amount: launch.amount(),
+            due_on: launch.due_on(),
+            category_id: launch.category_id(),
+            status: launch.status().into(),
+            failure_code: failure_code.map(str::to_string),
+            failure_message: failure_code.map(|code| failure_message(code).to_string()),
+            cancel_reason,
+            employee_payment_id: launch.employee_payment_id(),
+            payment_status: payment.map(|payment| payment.payment_status.clone()),
+            title_id: launch.title_id(),
+            title_status: payment.and_then(|payment| payment.title_status.clone()),
+            open_amount: payment.and_then(|payment| payment.open_amount),
+            title_next_due_on: payment.and_then(|payment| payment.title_next_due_on),
+            title_overdue: payment.and_then(|payment| payment.title_overdue),
+            attempts: launch.attempts(),
+            created_at: launch.created_at(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SalaryLaunchListBody {
+    data: Vec<SalaryLaunchData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct SalaryLaunchListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/employees/{id}/salary-launches",
+    operation_id = "staff_employee_salary_launches",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The employee's id"), SalaryLaunchListQuery),
+    responses(
+        (status = 200, description = "The employee's launched salary months, newest due month first, with the payment and payable finance holds for each", body = SalaryLaunchListBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:read` or `employee_payment:read` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company, or removed; also to an employee without `employee:read` (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Invalid page (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn launches(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<SalaryLaunchListQuery>,
+) -> Result<Json<SalaryLaunchListBody>, StaffError> {
+    let response = usecases
+        .list_salary_launches
+        .handle(
+            &actor,
+            ListSalaryLaunchesRequest {
+                employee_id: id,
+                page: query.page,
+                per_page: query.per_page,
+            },
+        )
+        .await?;
+    Ok(Json(SalaryLaunchListBody {
+        data: response
+            .data
+            .iter()
+            .map(|launch| SalaryLaunchData::new(launch, response.payments.get(&launch.id())))
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct SalaryPreviewQuery {
+    /// `registered`, `contractor` or `day_laborer` (no months).
+    #[param(example = "registered")]
+    kind: Option<String>,
+    /// Required for `contractor`.
+    #[param(minimum = 1, maximum = 28)]
+    pay_day: Option<i64>,
+    #[param(example = "2026-11-04")]
+    admitted_on: Option<NaiveDate>,
+    /// On the edit page: keeps his salary start and leaves out the months already launched.
+    employee_id: Option<Uuid>,
+    /// On register: the person, so a reference month finance already paid moves the start
+    /// to next month (Erratum 4).
+    partner_id: Option<Uuid>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PreviewMonthData {
+    #[schema(example = "2026-11")]
+    due_month: String,
+    #[schema(example = "2026-10")]
+    reference_month: String,
+    due_on: NaiveDate,
+    overdue: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SalaryPreviewData {
+    today: NaiveDate,
+    months: Vec<PreviewMonthData>,
+    /// `yyyy-mm`: the salary already paid in finance, so the launches start next month
+    /// ("11/2026 já pago manualmente"); `null` otherwise.
+    #[schema(required = true, example = "2026-10")]
+    paid_reference_month: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SalaryPreviewBody {
+    data: SalaryPreviewData,
+}
+
+#[utoipa::path(
+    get,
+    path = "/employees/salary-preview",
+    operation_id = "staff_employee_salary_preview",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(SalaryPreviewQuery),
+    responses(
+        (status = 200, description = "The months the salary would launch now, with their due dates (Brasília's today); nothing is saved", body = SalaryPreviewBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:create` or `employee:update`, or `employee_payment:read` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
+        (status = 404, description = "No such `employee_id` in the company (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Invalid `kind`, `pay_day` or `admitted_on` (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn preview(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<SalaryPreviewQuery>,
+) -> Result<Json<SalaryPreviewBody>, StaffError> {
+    let response = usecases
+        .salary_preview
+        .handle(
+            &actor,
+            SalaryPreviewRequest {
+                kind: query.kind,
+                pay_day: query.pay_day,
+                admitted_on: query.admitted_on,
+                employee_id: query.employee_id,
+                partner_id: query.partner_id,
+            },
+        )
+        .await?;
+    let today = response.today;
+    let paid_reference_month = response.paid_reference_month.map(|month| month.label());
+    Ok(Json(SalaryPreviewBody {
+        data: SalaryPreviewData {
+            today,
+            months: response
+                .months
+                .into_iter()
+                .map(|month| PreviewMonthData {
+                    due_month: month.due_month.label(),
+                    reference_month: month.reference_month.label(),
+                    due_on: month.due_on,
+                    overdue: month.due_on < today,
+                })
+                .collect(),
+            paid_reference_month,
+        },
+    }))
+}

@@ -93,7 +93,7 @@ function setup({
     http.post("/purchases", async ({ request }) => {
       bodies.push(await request.clone().json());
       if (post) return post();
-      return HttpResponse.json({ data: aPurchase() }, { status: 201 });
+      return HttpResponse.json({ negative_balances: [], data: aPurchase() }, { status: 201 });
     }),
   );
   return { bodies, producer };

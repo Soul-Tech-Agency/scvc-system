@@ -94,6 +94,7 @@ test.describe("Parceiros", () => {
     await waitForHydration(page);
     await page.getByRole("textbox", { name: "Nome" }).fill("Maria Souza");
     await page.getByRole("textbox", { name: "CPF ou CNPJ" }).fill("11144477735");
+    await page.getByRole("button", { name: "Adicionar telefone" }).click();
     await page.getByRole("textbox", { name: "Telefone" }).fill("14988887777");
     await page.getByRole("checkbox", { name: "Cliente" }).click();
     await page.getByRole("button", { name: "Endereço (opcional)" }).click();

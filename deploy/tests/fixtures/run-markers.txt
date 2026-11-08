@@ -1,0 +1,7 @@
+# Run markers of the files backup (service backup-files), shared by deploy/tests/backup-scripts.sh and the Rust tests.
+# Key: <BACKUP_FILES_S3_PREFIX>/runs/<started>.<suffix>, where <started> is the UTC start stamp AAAA-MM-DDTHHMMSSZ.
+# Body: three lines, started=<started>, finished=<stamp at the end>, status=<suffix>, each ending in a newline.
+# One line per marker below: <suffix> <meaning>. The prune keeps any other suffix.
+ok the run copied the source bucket and pruned old versions
+failed a real failure: listing, guard, sync, prune or marker upload
+locked refused because another run held the lock: nothing was copied or changed

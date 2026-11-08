@@ -89,7 +89,7 @@ impl RemoveSettlementUseCase {
             "settlement": settlement_json(&settlement),
             "transaction_id": transaction.as_ref().map(|transaction| transaction.id()),
         }))
-        .subject_ids([title.partner_id()]);
+        .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         changes.titles.push(Stored::Changed(title));
         changes

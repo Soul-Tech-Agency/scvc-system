@@ -1,5 +1,6 @@
 mod company_purged;
 mod partner_purged;
+mod scheduled_salary;
 
 use std::sync::Arc;
 
@@ -8,21 +9,32 @@ use sqlx::PgPool;
 
 use crate::application::usecases::company_data::purge::PurgeCompanyDataUseCase;
 use crate::application::usecases::employee::clear_purged_partner::ClearPurgedPartnerUseCase;
+use crate::application::usecases::salary::answer::RecordSalaryAnswerUseCase;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+use crate::infra::database::salary_ledger_repository::PgSalaryLedgerRepository;
 use company_purged::CompanyPurgedSubscriber;
 use partner_purged::PartnerPurgedSubscriber;
+use scheduled_salary::{Answer, ScheduledSalarySubscriber};
 
 pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
-    let company_data = Arc::new(PgCompanyDataRepository::new(pool));
+    let company_data = Arc::new(PgCompanyDataRepository::new(pool.clone()));
+    let ledger = Arc::new(PgSalaryLedgerRepository::new(pool));
 
-    vec![
+    let mut subscribers: Vec<Arc<dyn EventSubscriber>> = vec![
         Arc::new(PartnerPurgedSubscriber::new(
             ClearPurgedPartnerUseCase::new(company_data.clone()),
         )),
         Arc::new(CompanyPurgedSubscriber::new(PurgeCompanyDataUseCase::new(
             company_data,
         ))),
-    ]
+    ];
+    for answer in Answer::ALL {
+        subscribers.push(Arc::new(ScheduledSalarySubscriber::new(
+            answer,
+            RecordSalaryAnswerUseCase::new(ledger.clone()),
+        )));
+    }
+    subscribers
 }
 
 #[cfg(test)]
@@ -45,6 +57,16 @@ mod tests {
             [
                 ("staff.PartnerPurged", "PartnerPurged"),
                 ("staff.CompanyPurged", "CompanyPurged"),
+                (
+                    "staff.ScheduledSalaryRegistered",
+                    "ScheduledSalaryRegistered"
+                ),
+                ("staff.ScheduledSalaryRejected", "ScheduledSalaryRejected"),
+                ("staff.ScheduledSalaryCanceled", "ScheduledSalaryCanceled"),
+                (
+                    "staff.ScheduledSalaryCancelRefused",
+                    "ScheduledSalaryCancelRefused"
+                ),
             ]
         );
     }

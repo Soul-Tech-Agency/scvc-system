@@ -424,7 +424,7 @@ impl Book {
                     self.removed_payable = Some(payable);
                     return Ok(None);
                 }
-                if payable.partner_id() != broker_id {
+                if payable.partner_id() != Some(broker_id) {
                     payable.reassign(broker_id)?;
                 }
                 let delta = target - payable.amount();

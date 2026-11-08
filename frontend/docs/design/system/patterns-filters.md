@@ -49,6 +49,18 @@ Filtros aplicados: chips, wrapping
 
 One button for the whole bar, `ghost`, last in the row, only when the search or any filter is different from the screen's default. It clears the search, the main filters, and the hidden ones, going back to the defaults the spec names (the contracts list goes back to "Abertos"). Focus goes to the search box. This is the 6.2 button, unchanged; the sheet's "Limpar" does the same and closes the sheet.
 
+## Safra padrão (the platform's default harvest)
+
+The member may choose a default safra next to the company (`app-shell.md` 3.3). Every list with a safra filter starts with it, through `useHarvestFilter` (`lib/harvest-filter.ts`); no screen reads the stored choice by itself.
+
+- The URL parameter `safra` keeps three states: absent (the default: the platform's safra, or the screen's own default when the platform's is "Todas"), `todas` (all safras, chosen on that screen), or a safra id (or `sem-safra` on the stock screens). An explicit value in the URL always wins.
+- Choosing the default safra on a screen leaves `safra` out of the URL; choosing "Todas" writes `safra=todas` only when the default is a safra. A change on a screen never changes the default.
+- The default counts as an active filter, because it narrows the list: a hidden Safra shows its chip and counts in "Mais filtros"/"Filtros (n)", and the filtered empty state is shown when the list is empty. "Limpar filtros" (the bar and the empty state, on every screen, through one shared helper, `clearWithHarvest`) clears the other filters and goes to "Todas" (`safra=todas`); afterwards the bar shows no clear button, and `safra=todas` is not counted. Removing the Safra chip does the same for that filter alone. Exception: Aplicações and Colheitas show the safra as a main select that is always visible, with the screen's own default (the safra in progress or the platform's), so their "Limpar" goes back to that default as in 6.2.
+- Known limit: the menu and the stored default read the first 100 safras (`per_page: 100`), newest first (`starts_on` descending). A stored safra beyond that is treated as removed and shown as "Todas" (the stored value is kept).
+- Changing the default updates the open list at once (also from another tab) and goes back to page 1 when the list follows the default.
+- A list opened from a record link (contrato, ticket, movimento, origem) ignores the default. Links that mean "everything of this product" (Ver saldos, Ver movimentos of a product or an input balance, the unsigned contracts card) carry `safra=todas`.
+- Screens that need one safra (Posição da safra, Comparativo de safras) start with the default when it is in the list; with "Todas" they keep their own choice (the newest, or the one in progress). Farming lists (Aplicações, Colheitas) start with the default, else the safra in progress. The home card "Contratos: compra e venda" shows only the default safra.
+
 ## The component
 
 Evolve `components/shared/filter-bar.tsx` (the `FilterBar` of 6.2, which also owns the sheet, the draft, and `useInsideFilterSheet`). Backwards compatible: a screen that passes no `renderMore` and no `chips` keeps working as today until it is migrated.

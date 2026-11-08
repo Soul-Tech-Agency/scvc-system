@@ -14,6 +14,7 @@ use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::period::DatePeriod;
 
+#[derive(Default)]
 pub struct ListTitlesRequest {
     pub page: Option<u32>,
     pub per_page: Option<u32>,
@@ -151,7 +152,7 @@ mod tests {
         let mut title = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind,
-            partner_id: kit.supplier,
+            partner_id: Some(kit.supplier),
             description: "Conta",
             category_id: category.id(),
             origin: TitleOrigin::Manual,

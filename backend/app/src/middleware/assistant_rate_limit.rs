@@ -9,6 +9,7 @@ use shared_kernel::Actor;
 use shared_kernel::http::error_response;
 use uuid::Uuid;
 
+use crate::middleware::caller::AssistantCall;
 use crate::middleware::rate_limit::RateLimiter;
 
 pub const TOO_MANY: &str = "Muitas solicitações do assistente. Tente novamente em instantes.";
@@ -72,7 +73,10 @@ pub async fn limit(
     let allowed = match assistant_of(&request) {
         Some((company_id, user_id)) if request.uri().path() != EMPLOYEES_PATH => {
             let now = Instant::now();
-            let writes = !matches!(*request.method(), Method::GET | Method::HEAD);
+            let writes = match request.extensions().get::<AssistantCall>() {
+                Some(call) => crate::assistant_gate::is_write(call.operation.class),
+                None => !matches!(*request.method(), Method::GET | Method::HEAD),
+            };
             rate_limit.members.allow((company_id, user_id), now)
                 && rate_limit.companies.allow(company_id, now)
                 && (!writes
@@ -244,6 +248,54 @@ mod tests {
             send("POST", "/things", bruno).await,
             StatusCode::TOO_MANY_REQUESTS
         );
+    }
+
+    #[tokio::test]
+    async fn the_write_budget_follows_the_operation_s_class_not_the_method() {
+        use crate::assistant_gate::Scope;
+        use crate::assistant_operations::{Class, Delete, Operation, Requirement};
+
+        let mut rate_limit = AssistantRateLimit::new();
+        rate_limit.member_writes = RateLimiter::shared(1, WRITE_WINDOW);
+        let router = Router::new()
+            .route("/things", post(|| async { "ok" }))
+            .layer(axum::middleware::from_fn_with_state(rate_limit, limit));
+        let ana = actor(Uuid::now_v7(), Uuid::now_v7(), true);
+        let send = |class: Class| {
+            let (router, ana) = (router.clone(), ana.clone());
+            async move {
+                let call = AssistantCall {
+                    scope: Scope::Full,
+                    operation: Arc::new(Operation {
+                        id: "x".to_string(),
+                        class,
+                        delete: Delete::None,
+                        takes_body: true,
+                        requires: Requirement::Nothing,
+                    }),
+                    parameters: Default::default(),
+                };
+                router
+                    .oneshot(
+                        Request::post("/things")
+                            .extension(ana)
+                            .extension(call)
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap()
+                    .status()
+            }
+        };
+
+        for _ in 0..3 {
+            assert_eq!(send(Class::FullRead).await, StatusCode::OK);
+            assert_eq!(send(Class::Internal).await, StatusCode::OK);
+        }
+        assert_eq!(send(Class::WriteS).await, StatusCode::OK);
+        assert_eq!(send(Class::Write).await, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(send(Class::FullRead).await, StatusCode::OK);
     }
 
     #[test]

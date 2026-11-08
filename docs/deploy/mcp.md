@@ -88,3 +88,9 @@ The member sees and revokes their connections in "Assistentes conectados"; the o
 - `curl -i https://mcp.<domain>/mcp -X POST` answers 401 with `WWW-Authenticate: Bearer resource_metadata="..."`.
 - A test connection reads something, then revoking it on "Assistentes conectados" makes the next question in Claude ask to reconnect.
 - The audit shows the reads with "via assistente".
+
+## Funcionários e salários (ADR 0015, Erratum 3)
+
+- Nos escopos `read` e `partners_titles`, `/employees*` e `/employee-payments*` continuam inalcançáveis.
+- No escopo `full`, o assistente lê funcionários (`staff_employee_get` e `_list`) e essas leituras mostram salário, dia do pagamento, categoria, meses lançados e cancelados a um membro com `employee_payment:read` (I-1).
+- No escopo `full`, o assistente não lança nem altera salário: cadastro ou atualização com `salary`, `pay_day` ou `salary_category_id` (mesmo `null`) e atualização, desligamento ou remoção de funcionário que tem salário são recusados já na prévia, com "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários."

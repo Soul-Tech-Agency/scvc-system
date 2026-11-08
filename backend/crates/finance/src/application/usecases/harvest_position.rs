@@ -35,6 +35,9 @@ pub struct OwnerBalances {
     pub owners: Vec<OwnerBalance>,
     pub house_total: i64,
     pub third_party_total: i64,
+    /// Sum of the negative balances (zero or less): grain that left beyond a producer's balance.
+    pub owing_total: i64,
+    /// Net: `house_total + third_party_total + owing_total`.
     pub silo_total: i64,
 }
 
@@ -53,6 +56,7 @@ pub struct HarvestPositionResponse {
     pub products: Vec<ProductPosition>,
     pub bought: i64,
     pub sold: i64,
+    pub owing_total: Option<i64>,
     pub silo_total: Option<i64>,
 }
 
@@ -167,7 +171,7 @@ pub async fn compute(
     let mut per_product: HashMap<Uuid, Vec<(Option<Uuid>, i64)>> = HashMap::new();
     for balance in balances
         .iter()
-        .filter(|balance| balance.harvest_id == Some(harvest_id) && balance.quantity > 0)
+        .filter(|balance| balance.harvest_id == Some(harvest_id) && balance.quantity != 0)
     {
         positions.entry(balance.product_id).or_default();
         per_product
@@ -246,17 +250,24 @@ pub async fn compute(
                     checked_sum(
                         owners
                             .iter()
-                            .filter(|owner| owner.group == group)
+                            .filter(|owner| owner.group == group && owner.quantity > 0)
                             .map(|owner| owner.quantity),
                     )
                 };
                 let (house_total, third_party_total) =
                     (total(OwnerGroup::House)?, total(OwnerGroup::ThirdParty)?);
+                let owing_total = checked_sum(
+                    owners
+                        .iter()
+                        .filter(|owner| owner.quantity < 0)
+                        .map(|owner| owner.quantity),
+                )?;
                 Some(OwnerBalances {
                     owners,
                     house_total,
                     third_party_total,
-                    silo_total: checked_sum([house_total, third_party_total])?,
+                    owing_total,
+                    silo_total: checked_sum([house_total, third_party_total, owing_total])?,
                 })
             }
         };
@@ -281,6 +292,17 @@ pub async fn compute(
         closing: None,
         bought: checked_sum(lines.iter().map(|line| line.position.bought.quantity()))?,
         sold: checked_sum(lines.iter().map(|line| line.position.sold.quantity()))?,
+        owing_total: settings
+            .as_ref()
+            .map(|_| {
+                checked_sum(
+                    lines
+                        .iter()
+                        .filter_map(|line| line.balances.as_ref())
+                        .map(|balances| balances.owing_total),
+                )
+            })
+            .transpose()?,
         silo_total: settings
             .as_ref()
             .map(|_| {
@@ -873,6 +895,70 @@ mod tests {
         assert_eq!(balances.third_party_total, sacks(2_000));
         assert_eq!(balances.silo_total, sacks(38_561));
         assert_eq!(response.silo_total, Some(sacks(38_561)));
+    }
+
+    #[tokio::test]
+    async fn a_negative_balance_enters_the_owners_as_owing_and_the_silo_is_net() {
+        let kit = Kit::new();
+        let (marco, _carlito, pedro) = owners_example(&kit);
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            Some(pedro),
+            Some(kit.harvest.id),
+            -sacks(300),
+        );
+        let ana = Uuid::now_v7();
+        kit.partners.set(kit.company_id, ana, "Ana");
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            Some(ana),
+            Some(kit.harvest.id),
+            -sacks(50),
+        );
+
+        let response = position_as(&kit, &["finance_report:read", "stock_balance:read"]).await;
+
+        let balances = response.products[0].balances.clone().unwrap();
+        let negatives: Vec<_> = balances
+            .owners
+            .iter()
+            .filter(|owner| owner.quantity < 0)
+            .map(|owner| (owner.owner_id, owner.group, owner.quantity))
+            .collect();
+        assert_eq!(
+            negatives,
+            [
+                (Some(ana), OwnerGroup::ThirdParty, -sacks(50)),
+                (Some(pedro), OwnerGroup::ThirdParty, -sacks(300)),
+            ]
+        );
+        assert!(
+            balances
+                .owners
+                .iter()
+                .any(|owner| owner.owner_id == Some(marco))
+        );
+        assert_eq!(balances.house_total, sacks(36_561));
+        assert_eq!(balances.third_party_total, sacks(800));
+        assert_eq!(balances.owing_total, -sacks(350));
+        assert_eq!(balances.silo_total, sacks(37_011));
+        assert_eq!(response.owing_total, Some(-sacks(350)));
+        assert_eq!(response.silo_total, Some(sacks(37_011)));
+    }
+
+    #[tokio::test]
+    async fn without_owing_the_total_is_zero_and_without_stock_balance_read_it_is_hidden() {
+        let kit = Kit::new();
+        owners_example(&kit);
+
+        let with = position_as(&kit, &["finance_report:read", "stock_balance:read"]).await;
+        let without = position_as(&kit, &["finance_report:read"]).await;
+
+        assert_eq!(with.owing_total, Some(0));
+        assert_eq!(with.products[0].balances.as_ref().unwrap().owing_total, 0);
+        assert_eq!(without.owing_total, None);
     }
 
     #[tokio::test]

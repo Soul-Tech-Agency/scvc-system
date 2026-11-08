@@ -259,7 +259,7 @@ mod tests {
         let title = &kit.store.titles()[0];
         assert_eq!(title.origin(), TitleOrigin::Sale(sale.id()));
         assert_eq!(title.amount(), 650_000);
-        assert_eq!(title.partner_id(), kit.buyer);
+        assert_eq!(title.partner_id(), Some(kit.buyer));
         assert_eq!(title.installments()[0].due_on(), date("2026-03-10"));
         assert_eq!(title.description(), "Venda de Soja em 10/03/2026");
     }
@@ -541,7 +541,7 @@ mod tests {
             let payable = kit.broker_payable(brokerage.id()).unwrap();
             assert_eq!(payable.amount(), 9_575);
             assert_eq!(payable.kind(), TitleKind::Payable);
-            assert_eq!(payable.partner_id(), kit.broker);
+            assert_eq!(payable.partner_id(), Some(kit.broker));
             assert_eq!(
                 payable.description(),
                 "Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)"

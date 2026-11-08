@@ -3,6 +3,7 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::employment_kind::{EmploymentKind, EmploymentStatus};
+use crate::enterprise::value_objects::salary::SalaryTerms;
 use crate::enterprise::value_objects::text::{JOB_TITLE, NOTES};
 
 pub const TERMINATION_MESSAGE: &str =
@@ -24,6 +25,7 @@ pub struct Employee {
     admitted_on: NaiveDate,
     terminated_on: Option<NaiveDate>,
     notes: Option<String>,
+    salary: Option<SalaryTerms>,
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -49,6 +51,7 @@ pub struct EmployeeRecord {
     pub admitted_on: NaiveDate,
     pub terminated_on: Option<NaiveDate>,
     pub notes: Option<String>,
+    pub salary: Option<SalaryTerms>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
@@ -65,7 +68,10 @@ impl Employee {
     pub fn new(input: NewEmployee<'_>) -> Result<Self, DomainError> {
         let kind = input.kind.map(str::trim).filter(|kind| !kind.is_empty());
         let kind = EmploymentKind::parse(kind.ok_or_else(|| {
-            invalid("kind", "Informe se o funcionário é Registrado ou Diarista.")
+            invalid(
+                "kind",
+                "Informe se o funcionário é Registrado, PJ ou Diarista.",
+            )
         })?)?;
         let job_title = JOB_TITLE.required(input.job_title)?;
         let admitted_on = input
@@ -81,6 +87,7 @@ impl Employee {
             admitted_on,
             terminated_on: None,
             notes: NOTES.optional(input.notes)?,
+            salary: None,
             version: 1,
             created_at: Utc::now(),
             deleted_at: None,
@@ -104,6 +111,7 @@ impl Employee {
             admitted_on: record.admitted_on,
             terminated_on: record.terminated_on,
             notes: record.notes,
+            salary: record.salary.filter(|_| record.kind.has_fixed_salary()),
             version: record.version,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
@@ -146,6 +154,16 @@ impl Employee {
         self.notes.as_deref()
     }
 
+    /// The fixed salary (Registrado and PJ only); `None` for a Diarista and for
+    /// employees registered before the salary existed (AC-26).
+    pub fn salary(&self) -> Option<&SalaryTerms> {
+        self.salary.as_ref()
+    }
+
+    pub fn set_salary(&mut self, salary: Option<SalaryTerms>) {
+        self.salary = salary.filter(|_| self.kind.has_fixed_salary());
+    }
+
     pub fn version(&self) -> i64 {
         self.version
     }
@@ -156,6 +174,17 @@ impl Employee {
 
     pub fn deleted_at(&self) -> Option<DateTime<Utc>> {
         self.deleted_at
+    }
+
+    /// The people an audit record about him concerns: his partner and his linked user.
+    pub fn subject_ids(&self) -> Vec<Uuid> {
+        let mut ids: Vec<Uuid> = [Some(self.partner_id), self.user_id]
+            .into_iter()
+            .flatten()
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
     }
 
     pub fn is_removed(&self) -> bool {
@@ -543,6 +572,7 @@ mod tests {
             admitted_on: date("2024-03-01"),
             terminated_on: Some(date("2024-02-01")),
             notes: None,
+            salary: None,
             version: 1,
             created_at: employee.created_at(),
             deleted_at: None,

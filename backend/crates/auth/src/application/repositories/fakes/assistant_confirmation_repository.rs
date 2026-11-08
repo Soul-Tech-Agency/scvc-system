@@ -5,6 +5,8 @@ use chrono::{DateTime, Utc};
 use shared_kernel::RepositoryError;
 use uuid::Uuid;
 
+use shared_kernel::events::ActionPerformed;
+
 use crate::application::repositories::traits::assistant_confirmation_repository::AssistantConfirmationRepository;
 use crate::enterprise::entities::assistant_confirmation::{AssistantConfirmation, ItemState};
 use crate::enterprise::value_objects::secret::SecretHash;
@@ -12,6 +14,7 @@ use crate::enterprise::value_objects::secret::SecretHash;
 #[derive(Default)]
 pub struct FakeAssistantConfirmationRepository {
     pub confirmations: Mutex<Vec<AssistantConfirmation>>,
+    pub actions: Mutex<Vec<ActionPerformed>>,
 }
 
 impl FakeAssistantConfirmationRepository {
@@ -94,5 +97,38 @@ impl AssistantConfirmationRepository for FakeAssistantConfirmationRepository {
     ) -> Result<(), RepositoryError> {
         self.update(confirmation_id, index, "running", state.clone());
         Ok(())
+    }
+
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<AssistantConfirmation>, RepositoryError> {
+        Ok(self
+            .confirmations
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|confirmation| confirmation.id == id)
+            .cloned())
+    }
+
+    async fn client_name(&self, _connection_id: Uuid) -> Result<Option<String>, RepositoryError> {
+        Ok(Some("Claude".to_string()))
+    }
+
+    async fn decide(
+        &self,
+        confirmation: &AssistantConfirmation,
+        action: &ActionPerformed,
+    ) -> Result<bool, RepositoryError> {
+        let mut confirmations = self.confirmations.lock().unwrap();
+        let Some(stored) = confirmations.iter_mut().find(|stored| {
+            stored.id == confirmation.id
+                && stored.approval
+                    == Some(crate::enterprise::entities::assistant_confirmation::Approval::Required)
+        }) else {
+            return Ok(false);
+        };
+        stored.approval = confirmation.approval;
+        stored.decided_at = confirmation.decided_at;
+        self.actions.lock().unwrap().push(action.clone());
+        Ok(true)
     }
 }

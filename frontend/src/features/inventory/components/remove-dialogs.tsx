@@ -8,6 +8,7 @@ import { useRemoveHarvest } from "../api/harvests";
 import { useRemoveProduct } from "../api/products";
 import { isNotFound } from "../lib/page-errors";
 import { TextLink } from "@/components/shared/text-link";
+import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
 
 type Target = { id: string; name: string };
 
@@ -56,7 +57,7 @@ export function RemoveProductDialog({
         product_has_stock: (
           <StockHint
             text="Zere o estoque do produto com uma saída, uma perda ou um ajuste, e tente de novo."
-            href={`/estoque/saldos?produto=${target?.id ?? ""}`}
+            href={`/estoque/saldos?produto=${target?.id ?? ""}&safra=${ALL_HARVESTS_PARAM}`}
             linkLabel="Ver saldos do produto"
           />
         ),

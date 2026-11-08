@@ -72,6 +72,8 @@ pub struct EmployeePaymentData {
     notes: Option<String>,
     #[schema(example = "registered")]
     status: String,
+    #[schema(example = "manual")]
+    origin: String,
     #[schema(required = true)]
     open_amount: Option<i64>,
     #[serde(flatten)]
@@ -101,6 +103,7 @@ impl EmployeePaymentData {
                 .map(|category| category.name().to_string()),
             notes: payment.notes().map(str::to_string),
             status: payment.status().as_str().to_string(),
+            origin: payment.origin().kind().as_str().to_string(),
             open_amount: title.map(|title| title.open_amount()),
             title: TitleSummaryData::of(title),
             created_at: payment.created_at(),
@@ -148,6 +151,8 @@ pub struct EmployeePaymentListQuery {
     from_month: Option<String>,
     #[param(example = "2026-10")]
     to_month: Option<String>,
+    #[param(value_type = Option<String>, example = "scheduled_salary")]
+    origin: Option<String>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -257,11 +262,11 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(EmployeePaymentListQuery),
     responses(
-        (status = 200, description = "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled", body = EmployeePaymentListBody),
+        (status = 200, description = "The company's payments to employees, latest month first (`reference_month`, `created_at`, then `id`); `from_month` and `to_month` (`yyyy-mm`) bound the month of reference; `origin` (`manual` or `scheduled_salary`) filters who created the payment, and every item carries its `origin`; each one carries its payable (`title_id`, `title_status`, `open_amount`, `title_next_due_on`, `title_overdue`, all `null` once canceled); `meta.totals.amount` sums the filtered payments not canceled", body = EmployeePaymentListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee_payment:read` (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "Invalid page, kind, status, or months (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, kind, status, origin, or months (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -282,6 +287,7 @@ pub async fn list(
                     status: query.status,
                     from_month: query.from_month,
                     to_month: query.to_month,
+                    origin: query.origin,
                 },
             )
             .await?;

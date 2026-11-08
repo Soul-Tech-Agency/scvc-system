@@ -261,6 +261,7 @@ pub fn router(
         ticket::TicketParticipantData,
         ticket::TicketDiscountData,
         ticket::TicketCorrectionData,
+        ticket::TicketNegativeBalanceData,
         ticket::TicketData,
         ticket::TicketBody,
         ticket::TicketListBody,
@@ -1006,6 +1007,7 @@ mod tests {
                 ticket_id: id,
                 company_id: api.world.company_id,
                 movement_id: Uuid::now_v7(),
+                negative_balance: None,
             },
         ))
         .await;
@@ -1040,6 +1042,95 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_ticket_that_left_the_producer_negative_shows_the_balance_only_to_who_reads_balances(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut ticket = api.ticket();
+        ticket["direction"] = json!("outbound");
+        let (_, first) = api.send(&scale["id"], ticket).await;
+        api.link(&first).await;
+        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
+            .await
+            .unwrap();
+        let id: Uuid = first["data"]["id"].as_str().unwrap().parse().unwrap();
+        let mut other = api.ticket();
+        other["external_id"] = json!("9002");
+        api.send(&scale["id"], other).await;
+        let subscriber = crate::infra::events::subscribers(pool.clone())
+            .into_iter()
+            .find(|subscriber| subscriber.event_type() == "TicketStockPosted")
+            .unwrap();
+        subscriber
+            .handle(&EventEnvelope::new(
+                &Caller::system(None),
+                &TicketStockPosted {
+                    ticket_id: id,
+                    company_id: api.world.company_id,
+                    movement_id: Uuid::now_v7(),
+                    negative_balance: Some(shared_kernel::events::TicketNegativeBalance {
+                        harvest_id: Some(api.world.harvest),
+                        quantity: -2_540_500,
+                    }),
+                },
+            ))
+            .await
+            .unwrap();
+        let uri = format!("/tickets/{id}");
+
+        let (_, by_owner) = api.owner(Method::GET, &uri, None).await;
+        let (_, by_stock_reader) = api
+            .call(
+                As::Member(&["ticket:read", "stock_balance:read"]),
+                Method::GET,
+                &uri,
+                None,
+            )
+            .await;
+        let (_, by_ticket_reader) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, &uri, None)
+            .await;
+        let (_, negative) = api
+            .call(
+                As::Member(&["ticket:read"]),
+                Method::GET,
+                "/tickets?negative_balance=true",
+                None,
+            )
+            .await;
+        let (_, others) = api
+            .owner(Method::GET, "/tickets?negative_balance=false", None)
+            .await;
+
+        let shown = json!({
+            "harvest_id": api.world.harvest,
+            "harvest_name": "Soja 2025/26",
+            "quantity_kg": "-2540.5",
+        });
+        assert_eq!(by_owner["data"]["stock_status"], "posted");
+        assert_eq!(by_owner["data"]["stock_negative_balance"], shown);
+        assert_eq!(by_stock_reader["data"]["stock_negative_balance"], shown);
+        assert_eq!(
+            by_ticket_reader["data"]["stock_negative_balance"],
+            json!({
+                "harvest_id": api.world.harvest,
+                "harvest_name": "Soja 2025/26",
+                "quantity_kg": null,
+            })
+        );
+        assert_eq!(negative["meta"]["total"], 1);
+        assert_eq!(negative["data"][0]["id"], id.to_string());
+        assert_eq!(
+            negative["data"][0]["stock_negative_balance"]["quantity_kg"],
+            Value::Null
+        );
+        assert_eq!(others["meta"]["total"], 1);
+        assert_eq!(others["data"][0]["external_id"], "9002");
+        assert_eq!(others["data"][0]["stock_negative_balance"], Value::Null);
     }
 
     #[sqlx::test(migrations = false)]

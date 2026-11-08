@@ -30,6 +30,7 @@ export function anEmployeePayment(overrides: Partial<EmployeePaymentData> = {}):
     category_name: "Salários",
     notes: null,
     status: "registered",
+    origin: "manual",
     open_amount: 250_000,
     created_at: "2026-10-05T12:00:00Z",
     title_id: TITLE_ID,
@@ -92,7 +93,7 @@ export function aProductPosition(overrides: Partial<ProductPositionData> = {}): 
     owners: null,
     house_total: null,
     third_party_total: null,
-    silo_total: null,
+    owing_total: null, silo_total: null,
     ...overrides,
   };
 }
@@ -103,7 +104,7 @@ export function aHarvestPosition(overrides: Partial<HarvestPositionData> = {}): 
     harvest_name: "Soja 2025/26",
     closing: null,
     products: [aProductPosition()],
-    totals: { bought: 240_000_000, sold: 180_000_000, silo_total: null },
+    totals: { bought: 240_000_000, sold: 180_000_000, owing_total: null, silo_total: null },
     ...overrides,
   };
 }
@@ -193,6 +194,12 @@ export function serveEmploymentKind(kindOf: (partnerId: string) => "registered" 
               user_id: null,
               user_is_member: null,
               user_phone: null,
+              pay_day: null,
+              salary: null,
+              salary_category_id: null,
+              salary_category_name: null,
+              salary_due_rule: null,
+              salary_starts_month: null,
               version: 1,
               created_at: "2026-01-05T12:00:00Z",
               deleted_at: null,

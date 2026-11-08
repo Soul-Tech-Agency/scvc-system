@@ -119,6 +119,8 @@ fn conflict(table: &str) -> RepositoryError {
 #[cfg(test)]
 mod contract_attachment_tests;
 #[cfg(test)]
+mod contract_buyer_tests;
+#[cfg(test)]
 mod document_explain_tests;
 #[cfg(test)]
 pub(crate) mod document_tests;

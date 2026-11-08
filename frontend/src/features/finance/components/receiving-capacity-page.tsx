@@ -25,6 +25,7 @@ import { useReceivingCapacity, type ReceivingCapacity } from "../api/receiving-c
 import { isForbidden } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, FINANCE_PATHS } from "../lib/paths";
 import { TextLink } from "@/components/shared/text-link";
+import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
 
 export const RECEIVING_CAPACITY_TEXTS = {
   title: "Capacidade de recebimento",
@@ -318,7 +319,7 @@ function Account({ data }: { data: ReceivingCapacity }) {
                 key={row.product_id}
                 label={
                   <>
-                    <MaybeLink href={canReadBalances ? `/estoque/saldos?produto=${row.product_id}` : null}>
+                    <MaybeLink href={canReadBalances ? `/estoque/saldos?produto=${row.product_id}&safra=${ALL_HARVESTS_PARAM}` : null}>
                       {row.product_name ?? "Produto"}
                     </MaybeLink>{" "}
                     {row.price_per_sack === null

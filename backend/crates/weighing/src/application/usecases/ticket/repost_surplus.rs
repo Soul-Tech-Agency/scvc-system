@@ -108,7 +108,7 @@ mod tests {
                     ticket.record_rejected("insufficient_stock");
                 }
                 StockStatus::Posted => {
-                    ticket.record_posted(Uuid::now_v7());
+                    ticket.record_posted(Uuid::now_v7(), None);
                 }
                 _ => {}
             });
