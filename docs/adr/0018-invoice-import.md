@@ -2044,3 +2044,28 @@ This section rules over G-7's table shape.
 - **Code (Bigorna, S3).**
   - `from_fiscal_note.rs` uses the action `finance.title.register`.
   - Update the doc `finance/docs/titles-from-fiscal-notes.md` §Audit and the two test assertions.
+
+## Note 3 (2026-11-08): the import right is the same for every check, by caller kind (S5 part 1 @ 0dcdedea: QA [Security] SEC-L2, Code Review M1)
+
+**Question.** The routes and G-2 accept `invoice:create` **or** `invoice_import:create`. The S5 key adapter (`AuthIntegrationKeyDirectory::is_active`, G-4) accepts only `invoice_import:create`. So the batch of a key that holds only `invoice:create` is created and filled, and the next hourly expiry or resume then discards it. QA [Security] (`lince-sec-be-invoice-import-s5-0dcdedea.md`) and Code Review (`lupa-cr-be-invoice-import-s5-0dcdedea.md`) flagged this from opposite sides.
+
+**Ruling: one import right, "`invoice:create` or `invoice_import:create`", at every check. G-4's "still holds the import right" means exactly that right. The adapter is corrected; the routes do not change.**
+
+| Caller | Starts a batch, uploads, confirms (G-2) | Liveness during expiry/resume (G-4) |
+|---|---|---|
+| **Member** (session) | owner, or `invoice:create`, or `invoice_import:create` (`fiscal::may_import`) | unchanged. A member's batch is not checked through `IntegrationKeyDirectory`. |
+| **Integration key** | `invoice:create` or `invoice_import:create` in the key's permissions. The owner does not apply, because a key is not the owner. | `is_active(company_id, key_id)` is true when the key is of that company, `revoked_at IS NULL`, **and** it holds `invoice:create` **or** `invoice_import:create` |
+
+**Why not "keys need `invoice_import:create`":**
+- K-2 (a) **created** the narrow right, and the guide tells the user to give the PC's key only that one (A4 table, Guide row). It did not forbid the broad one. G-2 "Key form" says it plainly: "A user may still give a key `invoice:create`, knowingly". Its Migration list says: "A key with `invoice:create` still issues, as today, and gains import".
+- So refusing such a key at batch creation would change the user's decision. Discarding its batch an hour later is worse still: the work is accepted first and then thrown away.
+- The issuing risk of a key with `invoice:create` exists whether or not it imports. The key-form warning is the user's control over it, and the guide recommends the narrow right.
+
+**Fix (Torno, S5 delta):**
+- `IMPORT_RIGHT` in `auth_integration_key_directory.rs` becomes both rights. Use `fiscal::PERMISSION` and `fiscal::IMPORT_PERMISSION`; never copy the strings, so the two checks cannot drift apart again.
+- `auth::is_integration_key_active` takes a slice of permissions and tests `permissions && $3::text[]` (any of them). Company, id and `revoked_at IS NULL` are unchanged, so it still fails closed for an unknown key or another company's key.
+- **Tests:**
+  - adapter: a key with only `invoice:create` → true, a key with only `invoice_import:create` → true, neither → false, revoked → false, another company → false, unknown → false;
+  - the job test also covers an `invoice:create`-only key, whose open batch stays `open`;
+  - Torno's assertion `without_right = ["invoice:create"] -> false` is inverted.
+- Nothing changes in routes, OpenAPI, the catalogue, the frontend or the migrations.
