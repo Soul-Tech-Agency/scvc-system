@@ -764,3 +764,41 @@ async fn up_down_up_keeps_the_expanding_queue_index_and_column(pool: PgPool) {
     assert!(def.contains("(expand_attempts, created_at, id)"), "{def}");
     assert!(def.contains("expanding"), "{def}");
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_caller_idempotency_index_is_gone_and_the_primary_key_serves_the_batch_lookup(
+    pool: PgPool,
+) {
+    // ADR 0018 Note 1: M1 edited in place; the per-caller index must not exist.
+    up(&pool).await;
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT indexname FROM pg_indexes
+         WHERE schemaname = 'fiscal' AND tablename = 'invoice_import_idempotency'
+         ORDER BY indexname",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert!(
+        !indexes
+            .iter()
+            .any(|n| n == "invoice_import_idempotency_caller_idx"),
+        "removed index is back: {indexes:?}"
+    );
+    assert!(
+        indexes.iter().any(|n| n.ends_with("_pkey")),
+        "the primary key must remain: {indexes:?}"
+    );
+    // down then up again keeps the same shape
+    down(&pool).await.unwrap();
+    up(&pool).await;
+    let again: Vec<String> = sqlx::query_scalar(
+        "SELECT indexname FROM pg_indexes
+         WHERE schemaname = 'fiscal' AND tablename = 'invoice_import_idempotency'
+         ORDER BY indexname",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(indexes, again);
+}
