@@ -55,8 +55,8 @@ export const apiMiddleware: Middleware = {
   },
 };
 
-export function createApiClient(baseUrl: string) {
-  const client = createClient<paths>({ baseUrl, credentials: "include" });
+export function createApiClient<TPaths extends object = paths>(baseUrl: string) {
+  const client = createClient<TPaths>({ baseUrl, credentials: "include" });
   client.use(apiMiddleware);
   return client;
 }

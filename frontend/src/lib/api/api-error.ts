@@ -43,6 +43,7 @@ type ApiErrorInit = {
   message: string;
   field?: string | null;
   reason?: string | null;
+  details?: Record<string, unknown>;
 };
 
 export class ApiError extends Error {
@@ -50,14 +51,16 @@ export class ApiError extends Error {
   readonly code: string;
   readonly field: string | null;
   readonly reason: string | null;
+  readonly details: Record<string, unknown>;
 
-  constructor({ status, code, message, field = null, reason = null }: ApiErrorInit) {
+  constructor({ status, code, message, field = null, reason = null, details = {} }: ApiErrorInit) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.field = field;
     this.reason = reason;
+    this.details = details;
   }
 }
 
@@ -77,6 +80,13 @@ function readErrorDetail(body: unknown): ErrorDetail | null {
   };
 }
 
+function extrasOf(body: unknown): Record<string, unknown> {
+  if (!isRecord(body) || !isRecord(body.error)) return {};
+  const extras: Record<string, unknown> = { ...body, ...body.error };
+  for (const key of ["error", "code", "message", "field"]) delete extras[key];
+  return extras;
+}
+
 export async function apiErrorFromResponse(
   response: Response,
 ): Promise<ApiError> {
@@ -86,7 +96,7 @@ export async function apiErrorFromResponse(
     .catch(() => null);
   const detail = readErrorDetail(body);
   if (detail) {
-    return new ApiError({ status: response.status, ...detail });
+    return new ApiError({ status: response.status, ...detail, details: extrasOf(body) });
   }
   return new ApiError({
     status: response.status,

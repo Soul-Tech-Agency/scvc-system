@@ -59,6 +59,13 @@ describe("security headers in next.config", () => {
     expect(headers.get("Permissions-Policy")).toContain("camera=()");
   });
 
+  it("allows workers from the page itself and from blob URLs, only for the HEIC decoder, and leaves script-src as it is", async () => {
+    const csp = await policyFor({ NODE_ENV: "production" });
+
+    expect(csp.get("worker-src")).toEqual(["'self'", "blob:"]);
+    expect(csp.get("script-src")).toEqual(["'self'", "'unsafe-inline'"]);
+  });
+
   it("lets the page connect only to itself when no API URL is set", async () => {
     const csp = await policyFor({ NODE_ENV: "production", NEXT_PUBLIC_API_URL: undefined });
 

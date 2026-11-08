@@ -173,6 +173,8 @@ test.describe("The session and the active company", () => {
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("menuitem", { name: "Minhas sessões" })).toBeFocused();
     await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("menuitem", { name: "Licenças de terceiros" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("menuitem", { name: "Sair" })).toBeFocused();
     await page.keyboard.press("Enter");
 

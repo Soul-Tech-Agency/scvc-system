@@ -38,6 +38,9 @@ import { useCategoryChipName, usePartnerChipName, usePlantingChipName } from "..
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
 import { historyPath, newTitlePath, originPath, titleEditPath, titleHref } from "../lib/paths";
+import { TitleDocumentMarkers } from "../documents/components/document-indicators";
+import { DOCUMENT_FILTER_TEXTS, documentFilterChips, documentFilterEmpty, documentFilterParams } from "../documents/lib/filters";
+import { documentInfoOf } from "../documents/lib/info";
 import { CategorySelect } from "./category-select";
 import { TitleBadges } from "./finance-badges";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
@@ -126,6 +129,9 @@ const titleFilters = {
   origem: parseAsString,
   origem_id: parseAsString,
   plantio: parseAsString,
+  comprovante: parseAsStringLiteral(["sem", "com"] as const),
+  nota: parseAsStringLiteral(["sem", "com"] as const),
+  divergencia: parseAsStringLiteral(["com"] as const),
 };
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
@@ -137,6 +143,9 @@ type FilterValues = {
   categoria: string | null;
   origem: string | null;
   plantio: string | null;
+  comprovante: "sem" | "com" | null;
+  nota: "sem" | "com" | null;
+  divergencia: "com" | null;
 };
 
 function nextInstallment(title: Title) {
@@ -259,6 +268,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
     ...(filters.origem ? { origin: filters.origem } : {}),
     ...(filters.origem && filters.origem_id ? { origin_id: filters.origem_id } : {}),
     ...(plantingFilter ? { planting_id: plantingFilter } : {}),
+    ...documentFilterParams(filters),
   };
   const titles = useTitles(params);
   const overdue = useOverdueTitles(kind);
@@ -369,6 +379,11 @@ function TitlesList({ kind }: { kind: TitleKind }) {
       ),
     }),
     helper.display({
+      id: "documents",
+      header: "Documentos",
+      cell: (info) => <TitleDocumentMarkers info={documentInfoOf(info.row.original)} />,
+    }),
+    helper.display({
       id: "origin",
       header: "Origem",
       meta: { className: "max-xl:hidden" },
@@ -387,7 +402,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
   const createLink = canCreate ? <CreateLink href={newTitlePath(kind)}>{texts.newLabel}</CreateLink> : null;
   const neverHad = anyTitles.data?.meta.total === 0;
   const empty = isFiltered ? (
-    <FilteredEmpty description={TITLES_COMMON_TEXTS.filteredText} onClear={clearAll} />
+    <FilteredEmpty description={documentFilterEmpty(filters) ?? TITLES_COMMON_TEXTS.filteredText} onClear={clearAll} />
   ) : (
     <EmptyState
       icon={texts.icon}
@@ -404,6 +419,9 @@ function TitlesList({ kind }: { kind: TitleKind }) {
     categoria: filters.categoria,
     origem: filters.origem,
     plantio: plantingFilter,
+    comprovante: filters.comprovante,
+    nota: filters.nota,
+    divergencia: filters.divergencia,
   };
 
   const apply = ({ period: nextPeriod, ...rest }: FilterValues) => {
@@ -476,9 +494,11 @@ function TitlesList({ kind }: { kind: TitleKind }) {
         onRemove: () => setFilters({ plantio: null }),
       },
     ]),
+    ...documentFilterChips(filters, setFilters),
   ];
   const moreActiveCount =
-    (filters.categoria ? 1 : 0) + (filters.origem ? 1 : 0) + (plantingFilter ? 1 : 0);
+    (filters.categoria ? 1 : 0) + (filters.origem ? 1 : 0) + (plantingFilter ? 1 : 0) +
+    (filters.comprovante ? 1 : 0) + (filters.nota ? 1 : 0) + (filters.divergencia ? 1 : 0);
 
   const filterArea: ReactNode = (
     <FilterBar<FilterValues>
@@ -545,11 +565,38 @@ function TitlesList({ kind }: { kind: TitleKind }) {
               <PlantingFilter value={draft.plantio} onChange={(plantio) => change({ plantio })} />
             </FilterField>
           ) : null}
+          <FilterField kind="select">
+            <FilterSelect
+              label={DOCUMENT_FILTER_TEXTS.receipt.label}
+              allLabel={DOCUMENT_FILTER_TEXTS.receipt.all}
+              options={DOCUMENT_FILTER_TEXTS.receipt.options}
+              value={draft.comprovante}
+              onChange={(next) => change({ comprovante: next === "sem" || next === "com" ? next : null })}
+            />
+          </FilterField>
+          <FilterField kind="select">
+            <FilterSelect
+              label={DOCUMENT_FILTER_TEXTS.invoice.label}
+              allLabel={DOCUMENT_FILTER_TEXTS.invoice.all}
+              options={DOCUMENT_FILTER_TEXTS.invoice.options}
+              value={draft.nota}
+              onChange={(next) => change({ nota: next === "sem" || next === "com" ? next : null })}
+            />
+          </FilterField>
+          <FilterField kind="select" className="sm:col-span-2">
+            <FilterSelect
+              label={DOCUMENT_FILTER_TEXTS.mismatch.label}
+              allLabel={DOCUMENT_FILTER_TEXTS.mismatch.all}
+              options={DOCUMENT_FILTER_TEXTS.mismatch.options}
+              value={draft.divergencia}
+              onChange={(next) => change({ divergencia: next === "com" ? next : null })}
+            />
+          </FilterField>
         </>
       )}
       moreActiveCount={moreActiveCount}
       chips={[...linkChips, ...filterChips]}
-      filterCount={5 + (withPlanting ? 1 : 0)}
+      filterCount={8 + (withPlanting ? 1 : 0)}
       activeCount={activeKeys.filter((key) => key !== "origem_id").length + (periodChanged ? 1 : 0)}
       isFiltered={isFiltered}
       onClear={clearAll}
@@ -632,6 +679,7 @@ function TitlesList({ kind }: { kind: TitleKind }) {
                 overdue={title.overdue}
                 reverted={title.origin_status === "reverted"}
               />
+              <TitleDocumentMarkers info={documentInfoOf(title)} />
             </div>
           );
         }}
