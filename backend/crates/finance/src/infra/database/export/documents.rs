@@ -17,7 +17,6 @@ const DOCUMENTS_CSV: &str = "financeiro/documentos.csv";
 const LINKS_CSV: &str = "financeiro/documentos_vinculos.csv";
 const VERSIONS_CSV: &str = "financeiro/documentos_versoes.csv";
 const FOLDER: &str = "financeiro/documentos";
-const ID_PREFIX: usize = 8;
 
 pub struct ExportedDocuments {
     views: Vec<DocumentView>,
@@ -69,7 +68,8 @@ pub async fn documents(
 }
 
 /// One path per stored version of a document not purged; a name shared by two documents
-/// takes the version id's first characters.
+/// takes the full version id (a UUIDv7's first characters are its creation time, alike for
+/// documents made together).
 fn paths(views: &[DocumentView], versions: &[DocumentVersion]) -> HashMap<Uuid, String> {
     let by_id: HashMap<Uuid, &DocumentView> = views
         .iter()
@@ -104,10 +104,7 @@ fn paths(views: &[DocumentView], versions: &[DocumentVersion]) -> HashMap<Uuid, 
         .map(|(id, path)| {
             if counts.get(&path.to_lowercase()).copied().unwrap_or(0) > 1 {
                 let (stem, extension) = path.rsplit_once('.').unwrap_or((path.as_str(), ""));
-                (
-                    id,
-                    format!("{stem}-{}.{extension}", &id.to_string()[..ID_PREFIX]),
-                )
+                (id, format!("{stem}-{id}.{extension}"))
             } else {
                 (id, path)
             }
