@@ -51,7 +51,7 @@ async function chooseXml(name = "nf.xml") {
 
 beforeEach(() => {
   resetNavigation();
-  server.use(http.post("/invoices", ({ response }) => response(201).json({ data: attached })));
+  server.use(http.post("/invoices", ({ response }) => response(201).json({ data: attached, ignored: [], restored: false })));
 });
 
 describe("InvoiceAttachPage moving between the steps", () => {

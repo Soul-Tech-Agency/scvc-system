@@ -173,7 +173,7 @@ describe("invoice hooks", () => {
         form.forEach((value, key) => {
           parts[key] = typeof value === "string" ? value : "file";
         });
-        return response(201).json({ data: anInvoice({ direction: "received", issue: null }) });
+        return response(201).json({ data: anInvoice({ direction: "received", issue: null }), ignored: [], restored: false });
       }),
     );
     const { wrapper } = setup();
