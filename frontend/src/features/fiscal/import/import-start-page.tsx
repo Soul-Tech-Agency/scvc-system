@@ -35,16 +35,17 @@ export function ImportStartPage() {
   const focusAfterDiscard = useRef<{ gone: string; next: string | null } | null>(null);
 
   const batches = open.data ?? [];
+  const loaded = open.data;
 
   useEffect(() => {
     const pending = focusAfterDiscard.current;
-    if (!pending || batches.some((batch) => batch.id === pending.gone)) return;
+    if (!pending || (loaded ?? []).some((batch) => batch.id === pending.gone)) return;
     focusAfterDiscard.current = null;
     const target = pending.next
       ? heading.current?.querySelector<HTMLElement>(`[data-open-batch="${pending.next}"]`)
       : heading.current?.querySelector<HTMLElement>('input[type="file"]');
     target?.focus();
-  }, [batches]);
+  }, [loaded]);
 
   if (!canCreate) return <ForbiddenState />;
 
