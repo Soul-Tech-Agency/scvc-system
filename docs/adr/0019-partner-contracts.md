@@ -642,3 +642,16 @@ DELETE /withdrawals/{id}/partner-contract?partner_contract_id=<the link being re
   - On 409: refetch, then show the stale state.
   - Remove the extra `useLinkable` call in the link row that existed only to get the version.
   - `linkable.withdrawal.seller_name`/`product_name` are not in Decision 4. Use the contract's `seller_name`/`product_name`, which `linkable.contracts[]` and the contract already carry, and do not type them on the withdrawal.
+
+## Note 2 (2026-11-08): the unlink `DELETE` is `soft` in `assistant-operations.txt` (changes D2-4; QA [Security] I1 on `build/be-partner-contracts` @ 18d8a493)
+
+**Question.** D2-4 said `-` for the link `DELETE`, "which only clears a column". The fail-closed gate (`app` `assistant_operations.rs`, `every_removal_names_how_it_removes`) requires a delete kind on **every** `DELETE` (ADR 0004 Decision 1: "filled for every `DELETE`…"). So `finance_withdrawal_partner_contract_unlink` cannot carry `-`, and S1b put `soft`.
+
+**Ruling: `soft` is correct. D2-4's `-` was wrong for a `DELETE`.**
+- ADR 0004 has two kinds:
+  - `soft`: the record stays and is not destroyed;
+  - `physical`: the row is gone, and the preview says "Este registro não poderá ser recuperado.".
+- The unlink deletes no row. The withdrawal stays, the attachment keeps its ticket (D1-2), the audit records the old link, and a new link restores it. So it is not `physical`, and `soft` is the only kind that fits.
+- The line stays `finance_withdrawal_partner_contract_unlink closed soft -`. For a `closed` operation the delete kind has no runtime effect, so there is no code change and no new test: the gate test already pins it.
+- **If the operation is ever opened to the assistant** (a later ADR, because D2-1 keeps partner contracts out of the assistant), the generic soft preview "fica registrado, mas não volta para as telas" would be untrue. Like ADR 0004's step-back rule, it would then get a fixed note instead, for example "Desfaz a ligação da carga com o contrato; a carga continua.".
+- D2-4 is amended for that one operation. The link `PUT` stays `-`, and the other kinds in D2-4 are unchanged.
