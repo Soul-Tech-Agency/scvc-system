@@ -154,6 +154,39 @@ async fn a_video_has_no_preview(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn small_files_never_crash_the_upload(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let observation = api.inspection().await;
+    let tiny = mp4()[..40].to_vec();
+    let kilobyte = mp4()[..1024].to_vec();
+
+    let (one_status, one) = api.upload(As::Owner, &observation, b"x").await;
+    let (tiny_status, tiny_sent) = api.upload(As::Owner, &observation, &tiny).await;
+    let (kilobyte_status, kilobyte_sent) = api.upload(As::Owner, &observation, &kilobyte).await;
+    let (_, _, tiny_stored) = api
+        .fetch(As::Owner, &file_uri(&observation, &tiny_sent["data"]))
+        .await;
+    let (_, _, kilobyte_stored) = api
+        .fetch(As::Owner, &file_uri(&observation, &kilobyte_sent["data"]))
+        .await;
+
+    assert_eq!(one_status, StatusCode::UNPROCESSABLE_ENTITY, "{one}");
+    assert_eq!(
+        error_of(&one),
+        (
+            "file",
+            "Envie uma foto (JPG, PNG ou WEBP) ou um vídeo (MP4, MOV ou WEBM)."
+        )
+    );
+    assert_eq!(tiny_status, StatusCode::CREATED, "{tiny_sent}");
+    assert_eq!(tiny_sent["data"]["size_bytes"], 40);
+    assert_eq!(tiny_stored, tiny);
+    assert_eq!(kilobyte_status, StatusCode::CREATED, "{kilobyte_sent}");
+    assert_eq!(kilobyte_sent["data"]["size_bytes"], 1024);
+    assert_eq!(kilobyte_stored, kilobyte);
+}
+
+#[sqlx::test(migrations = false)]
 async fn refuses_other_files_unknown_parts_and_bodies_that_are_not_multipart(pool: PgPool) {
     let api = Api::new(&pool).await;
     let observation = api.inspection().await;
