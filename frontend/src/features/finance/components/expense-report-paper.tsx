@@ -22,6 +22,7 @@ import {
 
 export const PAPER_CLASS = "expense-report-paper";
 const FRAME_CLASS = "expense-report-frame";
+const SCROLL_CLASS = "expense-report-scroll";
 export const PAID_BASIS = "Valores pagos";
 export const IN_PROGRESS_MARK = "(em andamento)";
 
@@ -30,6 +31,8 @@ export const PRINT_CSS = `@page { size: A4 portrait; margin: 15mm; @bottom-right
   body * { visibility: hidden; }
   .${PAPER_CLASS}, .${PAPER_CLASS} * { visibility: visible; }
   .${PAPER_CLASS} { position: absolute; inset: 0 auto auto 0; width: 100%; max-width: none; border: 0; padding: 0; font-size: 10pt; color-scheme: light; }
+  .${PAPER_CLASS} .${FRAME_CLASS} { table-layout: auto; }
+  .${PAPER_CLASS} .${SCROLL_CLASS} { overflow: visible; }
   .${PAPER_CLASS} tr { break-inside: avoid; }
   .${PAPER_CLASS} thead { display: table-header-group; }
   .${PAPER_CLASS} .${FRAME_CLASS} > tfoot { display: table-footer-group; }
@@ -172,6 +175,14 @@ function SupplierPrintTable({ report, names, periodName }: { report: ExpenseRepo
   );
 }
 
+function ScreenScroll({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div role="region" aria-label={label} tabIndex={0} className={`${SCROLL_CLASS} max-w-full overflow-x-auto`}>
+      {children}
+    </div>
+  );
+}
+
 function Section({ heading, children }: { heading: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
@@ -198,7 +209,7 @@ export function ExpenseReportPaper({
       aria-label={`Relatório de gastos de ${context.periodName}`}
       className={`${PAPER_CLASS} mx-auto w-full max-w-[180mm] border bg-background p-6 text-sm text-foreground`}
     >
-      <table role="presentation" className={`${FRAME_CLASS} w-full border-collapse`}>
+      <table role="presentation" className={`${FRAME_CLASS} w-full table-fixed border-collapse`}>
         <thead>
           <tr>
             <td className="border-b pb-2">
@@ -222,11 +233,15 @@ export function ExpenseReportPaper({
               <div className="mt-8 flex flex-col gap-6 break-before-page">
                 <Section heading={CATEGORY_TABLE_HEADING}>
                   {report.compared_until ? <ComparedUntil date={report.compared_until} variant="print" /> : null}
-                  <CategoryPrintTable report={report} names={names} periodName={context.periodName} />
+                  <ScreenScroll label={CATEGORY_TABLE_HEADING}>
+                    <CategoryPrintTable report={report} names={names} periodName={context.periodName} />
+                  </ScreenScroll>
                   <p className="break-inside-avoid text-[9pt] text-muted-foreground">{AMOUNTS_EXPLANATION}</p>
                 </Section>
                 <Section heading={SUPPLIERS_HEADING}>
-                  <SupplierPrintTable report={report} names={names} periodName={context.periodName} />
+                  <ScreenScroll label={SUPPLIERS_HEADING}>
+                    <SupplierPrintTable report={report} names={names} periodName={context.periodName} />
+                  </ScreenScroll>
                 </Section>
               </div>
             </td>

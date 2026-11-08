@@ -4,7 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { anExpenseCategory, anExpenseReport, sumOf } from "@/features/finance/test/expense-report";
 
-import { mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+import { wcagViolations } from "./support/axe";
+import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
 const PDF_DIR = process.env.E2E_PDF_DIR;
 
@@ -71,4 +72,28 @@ test.describe("expense report print (A4)", () => {
     expect(pages).toBeGreaterThanOrEqual(3);
     expect(pages).toBeLessThanOrEqual(4);
   });
+});
+
+test.describe("expense report print page on a phone", () => {
+  test.skip(() => test.info().project.name !== "desktop", "sets its own phone widths");
+
+  for (const width of [360, 320]) {
+    test(`at ${width} px the page does not scroll sideways; the tables scroll in their own region`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await storeActiveCompany(page, owner.id);
+      await mockApi(page, {
+        ...signedIn(),
+        "GET /finance/reports/expenses": () => ({ status: 200, body: { data: anExpenseReport() } }),
+      });
+      await page.goto("/financeiro/relatorio-de-gastos/imprimir?periodo=mes&mes=2026-10");
+      await expect(page.getByRole("button", { name: "Imprimir" })).toBeEnabled({ timeout: 120_000 });
+
+      expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+      const categories = page.getByRole("region", { name: "Gastos por categoria" });
+      await categories.focus();
+      await expect(categories).toBeFocused();
+      expect(await categories.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      expect(await wcagViolations(page)).toEqual([]);
+    });
+  }
 });

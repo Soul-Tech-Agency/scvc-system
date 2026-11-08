@@ -80,6 +80,21 @@ describe("ExpenseReportPrintPage", () => {
     ]);
   });
 
+  it("keeps each table in its own keyboard-scrollable region on screen and lets it print whole", async () => {
+    serveExpenseReport();
+    renderPage(<ExpenseReportPrintPage />, { searchParams: "?periodo=mes&mes=2026-10" });
+
+    const paper = await screen.findByRole("article", { name: "Relatório de gastos de outubro de 2026" });
+    for (const name of ["Gastos por categoria", "Maiores fornecedores"]) {
+      const region = within(paper).getByRole("region", { name });
+      expect(region).toHaveAttribute("tabindex", "0");
+      expect(within(region).getByRole("table")).toBeInTheDocument();
+    }
+    const css = document.querySelector("style")?.textContent ?? "";
+    expect(css).toMatch(/@media print[^]*\.expense-report-frame \{ table-layout: auto; \}/);
+    expect(css).toMatch(/@media print[^]*\.expense-report-scroll \{ overflow: visible; \}/);
+  });
+
   it("prints only what the member sees, in words", async () => {
     serveExpenseReport(anExpenseReport({ personnel: null, suppliers: null }));
     renderPage(<ExpenseReportPrintPage />, {
