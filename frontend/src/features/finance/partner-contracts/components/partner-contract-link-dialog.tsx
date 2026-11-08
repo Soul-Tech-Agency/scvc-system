@@ -118,7 +118,7 @@ function LinkBody({ linkable, onClose, onDone }: { linkable: Linkable; onClose: 
           </Button>
           {canCreate ? (
             <Button asChild className="max-sm:h-11">
-              <Link href={newPartnerContractPath({})}>Cadastrar contrato de sócio</Link>
+              <Link href={newPartnerContractPath({ safra: withdrawal.harvest_id ?? undefined })}>Cadastrar contrato de sócio</Link>
             </Button>
           ) : null}
         </DialogFooter>

@@ -339,6 +339,7 @@ function ContractView({ contract }: { contract: PartnerContract }) {
   const [dialog, setDialog] = useState<"close" | "reopen" | "remove" | null>(null);
   const [unlinking, setUnlinking] = useState<PartnerContractLoad | null>(null);
   const notesHeading = useRef<HTMLHeadingElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const unlink = useUnlinkWithdrawal();
   const title = fullName(contract);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: partnerContractKeys.all });
@@ -362,9 +363,10 @@ function ContractView({ contract }: { contract: PartnerContract }) {
   const change = (next: boolean) => {
     if (!next) setDialog(null);
   };
-  const focusHeading = (event: Event) => {
+  const focusMenu = (event: Event) => {
     event.preventDefault();
-    focusPageHeading();
+    if (menuTrigger.current) menuTrigger.current.focus();
+    else focusPageHeading();
   };
 
   const removeDisabled = hasLoads;
@@ -396,7 +398,7 @@ function ContractView({ contract }: { contract: PartnerContract }) {
               ) : null}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button type="button" variant="outline" className="max-sm:h-11">
+                  <Button ref={menuTrigger} type="button" variant="outline" className="max-sm:h-11">
                     Mais ações
                   </Button>
                 </DropdownMenuTrigger>
@@ -458,7 +460,8 @@ function ContractView({ contract }: { contract: PartnerContract }) {
         onOpenChange={change}
         onDone={() => undefined}
         onGone={refresh}
-        onCloseAutoFocus={focusHeading}
+        onRefresh={refresh}
+        onCloseAutoFocus={focusMenu}
       />
       <ReopenPartnerContractDialog
         target={dialogOpen("reopen") ? contract : null}
@@ -466,7 +469,8 @@ function ContractView({ contract }: { contract: PartnerContract }) {
         onOpenChange={change}
         onDone={() => undefined}
         onGone={refresh}
-        onCloseAutoFocus={focusHeading}
+        onRefresh={refresh}
+        onCloseAutoFocus={focusMenu}
       />
       <RemovePartnerContractDialog
         target={dialogOpen("remove") ? contract : null}
@@ -474,6 +478,7 @@ function ContractView({ contract }: { contract: PartnerContract }) {
         onOpenChange={change}
         onDone={() => router.push(PARTNER_CONTRACTS_PATH)}
         onGone={() => router.push(PARTNER_CONTRACTS_PATH)}
+        onRefresh={refresh}
       />
       <ConfirmDialog
         open={unlinking !== null}

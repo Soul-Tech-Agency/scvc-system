@@ -600,6 +600,7 @@ function PartnerContractsList() {
         onOpenChange={closeDialog}
         onDone={done}
         onGone={gone}
+        onRefresh={gone}
         onCloseAutoFocus={focusHeadingAfter}
       />
       <ReopenPartnerContractDialog
@@ -608,6 +609,7 @@ function PartnerContractsList() {
         onOpenChange={closeDialog}
         onDone={done}
         onGone={gone}
+        onRefresh={gone}
         onCloseAutoFocus={focusHeadingAfter}
       />
       <RemovePartnerContractDialog
@@ -616,6 +618,7 @@ function PartnerContractsList() {
         onOpenChange={closeDialog}
         onDone={done}
         onGone={gone}
+        onRefresh={gone}
         onCloseAutoFocus={focusHeadingAfter}
       />
     </div>

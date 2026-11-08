@@ -213,6 +213,7 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
   const numberTouched = values.numberTouched ?? false;
   const quantity = typeof values.quantity === "number" ? values.quantity : null;
   const seller = values.seller ?? null;
+  const [chosenHarvestName, setChosenHarvestName] = useState<string | null>(null);
   const suggestion = next.data ?? "";
 
   const numberHelp = editing
@@ -332,7 +333,10 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
                     value={field.value}
                     onChange={(id, record) => {
                       if (record) queryClient.setQueryData(productKeys.detail(record.id), record);
-                      if (id !== field.value) form.setValue("harvest", null);
+                      if (id !== field.value) {
+                        form.setValue("harvest", null);
+                        setChosenHarvestName(null);
+                      }
                       field.onChange(id);
                     }}
                     onBlur={field.onBlur}
@@ -353,6 +357,7 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
                     disabled={!values.product}
                     onChange={(id, harvest) => {
                       field.onChange(id);
+                      setChosenHarvestName(harvest?.name ?? null);
                       if (harvest && !form.getFieldState("deliveryUntil").isDirty) {
                         form.setValue("deliveryUntil", harvest.ends_on);
                       }
@@ -404,7 +409,7 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
           sellerName={editing ? (contract.seller_name ?? PARTNER_FORM_TEXTS.sellerNoName) : sellerName(sellers, seller)}
           productId={editing ? contract.product_id : (values.product ?? null)}
           harvestId={editing ? contract.harvest_id : (values.harvest ?? null)}
-          harvestName={editing ? contract.harvest_name : "a safra escolhida"}
+          harvestName={editing ? contract.harvest_name : (chosenHarvestName ?? "a safra escolhida")}
           quantity={quantity}
           {...(editing ? { excludeId: contract.id, savedQuantity: contract.quantity } : {})}
         />

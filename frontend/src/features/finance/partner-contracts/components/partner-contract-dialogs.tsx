@@ -1,6 +1,7 @@
 "use client";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 
 import {
@@ -50,12 +51,19 @@ type DialogBase = {
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
   onGone: () => void;
+  /** Re-reads the screen when the API refused because the contract changed (conflict, has loads). */
+  onRefresh?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 };
 
 const CONFLICT_CODES = ["conflict"] as const;
+const REFUSAL_CODES: readonly string[] = ["conflict", "partner_contract_has_loads"];
 
-export function ClosePartnerContractDialog({ target, open, onOpenChange, onDone, onGone, onCloseAutoFocus }: DialogBase) {
+function isRefusal(error: unknown): boolean {
+  return isApiError(error) && REFUSAL_CODES.includes(error.code);
+}
+
+export function ClosePartnerContractDialog({ target, open, onOpenChange, onDone, onGone, onRefresh, onCloseAutoFocus }: DialogBase) {
   const close = useClosePartnerContract();
   return (
     <ConfirmDialog
@@ -72,7 +80,10 @@ export function ClosePartnerContractDialog({ target, open, onOpenChange, onDone,
         try {
           await close.mutateAsync({ id: target.id, version: target.version });
         } catch (error) {
-          if (!isNotFound(error)) throw error;
+          if (!isNotFound(error)) {
+            if (isRefusal(error)) onRefresh?.();
+            throw error;
+          }
           onGone();
           return;
         }
@@ -84,7 +95,7 @@ export function ClosePartnerContractDialog({ target, open, onOpenChange, onDone,
   );
 }
 
-export function ReopenPartnerContractDialog({ target, open, onOpenChange, onDone, onGone, onCloseAutoFocus }: DialogBase) {
+export function ReopenPartnerContractDialog({ target, open, onOpenChange, onDone, onGone, onRefresh, onCloseAutoFocus }: DialogBase) {
   const reopen = useReopenPartnerContract();
   return (
     <ConfirmDialog
@@ -101,7 +112,10 @@ export function ReopenPartnerContractDialog({ target, open, onOpenChange, onDone
         try {
           await reopen.mutateAsync({ id: target.id, version: target.version });
         } catch (error) {
-          if (!isNotFound(error)) throw error;
+          if (!isNotFound(error)) {
+            if (isRefusal(error)) onRefresh?.();
+            throw error;
+          }
           onGone();
           return;
         }
@@ -113,7 +127,7 @@ export function ReopenPartnerContractDialog({ target, open, onOpenChange, onDone
   );
 }
 
-export function RemovePartnerContractDialog({ target, open, onOpenChange, onDone, onGone, onCloseAutoFocus }: DialogBase) {
+export function RemovePartnerContractDialog({ target, open, onOpenChange, onDone, onGone, onRefresh, onCloseAutoFocus }: DialogBase) {
   const remove = useRemovePartnerContract();
   return (
     <ConfirmDialog
@@ -129,7 +143,10 @@ export function RemovePartnerContractDialog({ target, open, onOpenChange, onDone
         try {
           await remove.mutateAsync({ id: target.id, version: target.version });
         } catch (error) {
-          if (!isNotFound(error)) throw error;
+          if (!isNotFound(error)) {
+            if (isRefusal(error)) onRefresh?.();
+            throw error;
+          }
           onGone();
           return;
         }
