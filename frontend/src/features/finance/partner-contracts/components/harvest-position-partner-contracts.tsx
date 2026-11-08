@@ -22,7 +22,6 @@ export const PARTNER_SECTION_TEXTS = {
   closedTitle: "Encerrado: não entra no total a entregar.",
 };
 
-/** `partner_contracts` is not in the generated schema yet: read it defensively from the position. */
 export function partnerContractsOf(position: object): HarvestPositionPartnerProduct[] | null {
   const value = (position as { partner_contracts?: unknown }).partner_contracts;
   return Array.isArray(value) ? (value as HarvestPositionPartnerProduct[]) : null;
@@ -89,7 +88,6 @@ function Pair({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** Phone: one block per contract with labelled pairs, the total as the last block. */
 function ProductBlocks({ product, canOpen }: { product: HarvestPositionPartnerProduct; canOpen: boolean }) {
   return (
     <ul className="flex flex-col gap-3">
@@ -194,7 +192,6 @@ function ProductTable({
   );
 }
 
-/** Section "Contratos de sócios" of the harvest position (AC-26 to AC-29). `null` draws nothing at all. */
 export function HarvestPositionPartnerContracts({
   products,
   harvestName,

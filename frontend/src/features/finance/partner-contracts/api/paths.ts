@@ -29,7 +29,6 @@ type IdPath = { id: string };
 type AttachmentPath = { id: string; attachment_id: string };
 type Data<T> = { 200: Json<{ data: T }> };
 
-/** Hand-written `paths` for the partner contract routes (ADR 0019 API sketch). */
 export interface PartnerPaths {
   "/partner-contracts": {
     get: Op<PartnerContractListParams, never, never, { 200: Json<PartnerContractList> }>;

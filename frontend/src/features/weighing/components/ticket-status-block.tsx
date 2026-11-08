@@ -375,7 +375,6 @@ export function TicketStatusBlock({
   refreshing: boolean;
   urgent: boolean;
   headingRef?: RefObject<HTMLHeadingElement | null>;
-  /** Content composed by the route under the status sentence (e.g. the partner contract line). */
   extra?: ReactNode;
 }) {
   const canRepost = useCan("ticket:update");

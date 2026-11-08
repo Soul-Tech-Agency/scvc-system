@@ -34,17 +34,14 @@ export function buyerOf(contract: Pick<Named, "buyer_name">): string {
   return contract.buyer_name ?? REMOVED_BUYER_LABEL;
 }
 
-/** "Marco para Trading Y" */
 export function partiesText(contract: Named): string {
   return `${sellerOf(contract)} para ${buyerOf(contract)}`;
 }
 
-/** "Contrato de sócio 004/2026 · Marco para Trading Y" */
 export function fullName(contract: Named): string {
   return `${PARTNER_CONTRACT_LABEL} ${contract.number} · ${partiesText(contract)}`;
 }
 
-/** "o contrato de sócio 004/2026, de Marco para Trading Y" */
 export function inSentence(contract: Named): string {
   return `o contrato de sócio ${contract.number}, de ${partiesText(contract)}`;
 }

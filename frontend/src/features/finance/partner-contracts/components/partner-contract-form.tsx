@@ -133,7 +133,6 @@ const API_ERRORS: ApiErrorOptions<PartnerContractFormInput> = {
 
 type SellerOption = { id: string; name: string };
 
-/** The sócios the caller may register a contract for: the purpose-built eligible-sellers read (ADR 0019 D2-6). */
 function useSellerOptions(enabled: boolean) {
   const eligible = useEligibleSellers({ enabled });
   if (eligible.data) {

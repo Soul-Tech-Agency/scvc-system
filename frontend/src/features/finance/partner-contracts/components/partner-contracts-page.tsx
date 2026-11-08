@@ -252,7 +252,6 @@ type Dialog =
   | { kind: "remove"; contract: PartnerContractListItem };
 
 function useSellerOptions(selected: string | null = null) {
-  // Names and "former" come from /sellers alone (is_shareholder); settings only tells whether any sócio is set.
   const settings = useFinanceSettings();
   const sellers = useContractSellers();
   const rows = sellers.data ?? [];

@@ -23,7 +23,6 @@ export const TICKET_LINK_TEXTS = {
   unlink: "Desligar",
 } as const;
 
-/** Under the status sentence of an outbound ticket already in stock: the withdrawal's partner contract line and buttons. */
 export function TicketPartnerContract({ ticket }: { ticket: TicketRef }) {
   const canReadWithdrawals = useCan("withdrawal:read");
   const applies = ticket.direction === "outbound" && ticket.stock_status === "posted";
