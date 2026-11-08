@@ -23824,7 +23824,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsible_ids`)",
+            "description": "Invalid data (`invalid`, with `field`): no text, no situation, a future date, an inspection without sector, a removed sector, or an action not allowed or incomplete (`action`, `action.title`, `action.responsibles` — also when no responsible is sent and the sector has no active caretaker — or `action.responsible_ids`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -34622,7 +34622,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`): no active area, a 4th caretaker, a caretaker who isn't a member, or a frequency outside 1 to 365",
+            "description": "Invalid data (`invalid`, with `field`): no active area, both `caretakers` and `caretaker_ids`, a 4th caretaker, a caretaker who isn't a current member or employee of the company, or a frequency outside 1 to 365",
             "content": {
               "application/json": {
                 "schema": {
@@ -34937,7 +34937,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`)",
+            "description": "Invalid data (`invalid`, with `field`): both `caretakers` and `caretaker_ids`, a 4th caretaker, an added caretaker who isn't a current member or employee of the company (a kept one may have left)",
             "content": {
               "application/json": {
                 "schema": {
@@ -55672,11 +55672,25 @@
             "format": "uuid"
           },
           "caretaker_ids": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Legacy: member ids, read as `member` references. Do not send with `caretakers`."
+          },
+          "caretakers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PersonRefBody"
+            },
+            "description": "0 to 3 people, `{kind, id}` (ADR 0021 Erratum 2); absent = none."
           },
           "frequency_days": {
             "type": [
@@ -57471,8 +57485,9 @@
           "caretakers": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PersonData"
-            }
+              "$ref": "#/components/schemas/ResponsibleData"
+            },
+            "description": "Read-normalized, in stored order: one person once."
           },
           "created_at": {
             "type": "string",
@@ -61856,7 +61871,18 @@
             "items": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Legacy: member ids, read as `member` references. Do not send with `caretakers`."
+          },
+          "caretakers": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PersonRefBody"
+            },
+            "description": "0 to 3 people, `{kind, id}`; absent = unchanged, `[]` clears."
           },
           "frequency_days": {
             "type": [
