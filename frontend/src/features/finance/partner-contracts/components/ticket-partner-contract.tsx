@@ -45,7 +45,7 @@ function TicketPartnerContractLine({ ticketId }: { ticketId: string }) {
 
   const seller = withdrawal.producer_name ?? "sócio";
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["finance", "withdrawals"] });
-  const target = { id: withdrawal.id, producer_name: withdrawal.producer_name };
+  const target = withdrawal;
   return (
     <div className="flex flex-col gap-2">
       <p ref={heading} tabIndex={-1}>

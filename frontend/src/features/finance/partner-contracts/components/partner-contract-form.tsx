@@ -333,7 +333,7 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
                     value={field.value}
                     onChange={(id, record) => {
                       if (record) queryClient.setQueryData(productKeys.detail(record.id), record);
-                      if (id !== field.value) {
+                      if (id !== field.value && field.value !== null) {
                         form.setValue("harvest", null);
                         setChosenHarvestName(null);
                       }
@@ -354,7 +354,7 @@ function PartnerContractFields({ form, contract, sellers, announce }: FieldsProp
                     ref={field.ref}
                     crop={null}
                     value={field.value}
-                    disabled={!values.product}
+                    disabled={!values.product && !values.harvest}
                     onChange={(id, harvest) => {
                       field.onChange(id);
                       setChosenHarvestName(harvest?.name ?? null);
@@ -474,14 +474,14 @@ function FormSkeleton() {
   );
 }
 
-function prefillOf(search: URLSearchParams): Partial<PartnerContractFormInput> {
+export function prefillOf(search: URLSearchParams): Partial<PartnerContractFormInput> {
   const prefill: Partial<PartnerContractFormInput> = {};
   const seller = search.get("socio");
   const product = search.get("produto");
   const harvest = search.get("safra");
   if (seller) prefill.seller = seller;
   if (product) prefill.product = product;
-  if (product && harvest) prefill.harvest = harvest;
+  if (harvest) prefill.harvest = harvest;
   return prefill;
 }
 

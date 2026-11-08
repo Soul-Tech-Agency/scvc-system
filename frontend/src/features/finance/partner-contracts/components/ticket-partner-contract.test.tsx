@@ -1,4 +1,5 @@
 import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { pageOf } from "@/test/factories";
@@ -39,6 +40,20 @@ describe("TicketPartnerContract", () => {
     expect(await screen.findByText(/Carga do contrato de sócio/)).toHaveTextContent("Carga do contrato de sócio 004/2026.");
     expect(screen.getByRole("button", { name: "Trocar o contrato de sócio da carga de Marco" })).toBeVisible();
     expect(screen.getByRole("button", { name: /^Desligar a carga de Marco/ })).toBeVisible();
+  });
+
+  it("opens the unlink confirmation naming the contract (R-1)", async () => {
+    serveWithdrawals({ partner_contract: { id: "pc1", number: "004/2026", label: "Contrato de sócio" } });
+    renderInCompany(<TicketPartnerContract ticket={POSTED_OUT} />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Desligar a carga de Marco/ }));
+    expect(await screen.findByText("Desligar a carga do contrato de sócio 004/2026?")).toBeVisible();
+  });
+
+  it("opens the link dialog from Trocar", async () => {
+    serveWithdrawals({ partner_contract: { id: "pc1", number: "004/2026", label: "Contrato de sócio" } });
+    renderInCompany(<TicketPartnerContract ticket={POSTED_OUT} />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Trocar o contrato de sócio/ }));
+    expect(await screen.findByRole("dialog")).toBeVisible();
   });
 
   it("reads nothing for an inbound ticket", () => {

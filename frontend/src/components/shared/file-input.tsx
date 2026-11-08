@@ -217,7 +217,7 @@ export type DocumentsFileInputProps = {
   onFiles: (files: File[]) => void;
   messages: { limit: string; overflow: string };
   /** Optional overrides of DOCUMENTS_INPUT_TEXTS (defaults unchanged). */
-  texts?: Partial<typeof DOCUMENTS_INPUT_TEXTS>;
+  texts?: Partial<Record<keyof typeof DOCUMENTS_INPUT_TEXTS, string>>;
   accept?: string;
   disabled?: boolean;
   className?: string;

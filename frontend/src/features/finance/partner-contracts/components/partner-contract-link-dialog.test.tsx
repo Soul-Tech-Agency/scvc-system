@@ -110,10 +110,12 @@ describe("PartnerContractLinkDialog", () => {
     expect(screen.queryByRole("button", { name: "Ligar" })).toBeNull();
   });
 
-  it("says when the sócio has no open contract", async () => {
+  it("says when the sócio has no open contract and carries the harvest to the register link", async () => {
     serveLinkable(aLinkable({ contracts: [] }));
     open();
     expect(await screen.findByText(/não tem contrato de sócio aberto de Soja/)).toBeVisible();
+    const link = screen.getByRole("link", { name: "Cadastrar contrato de sócio" });
+    expect(link.getAttribute("href")).toContain(`safra=${aLinkable().withdrawal.harvest_id}`);
   });
 });
 
