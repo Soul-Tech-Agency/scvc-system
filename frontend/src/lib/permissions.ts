@@ -59,6 +59,7 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   commission: "Comissões dos corretores",
   quality_standard: "Padrões de classificação",
   invoice: "Notas fiscais",
+  invoice_import: "Notas fiscais: importar notas recebidas",
   tax_rule: "Regras fiscais",
   tax_profile: "Perfis fiscais de cliente",
   partner_tax_profile: "Perfis fiscais dos parceiros",
@@ -96,6 +97,8 @@ export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
   purchase_request: "Pedir e acompanhar. Remover cancela o pedido. Não mostra preços.",
   quote: "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
   purchase_approval: "Criar aprova ou não aprova a compra.",
+  finance_report:
+    "Inclui o Resumo por categoria e o Relatório de gastos, com os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
 };
 
 export function resourceHint(
@@ -214,6 +217,7 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   commission: "finance",
   quality_standard: "finance",
   invoice: "fiscal",
+  invoice_import: "fiscal",
   tax_rule: "fiscal",
   tax_profile: "fiscal",
   partner_tax_profile: "fiscal",

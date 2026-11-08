@@ -1,6 +1,30 @@
+use chrono::NaiveDate;
 use shared_kernel::RepositoryError;
 use sqlx::PgPool;
 use uuid::Uuid;
+
+/// Which partners `find_employee_people` reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmployeePartners<'a> {
+    /// Every partner with an employee record in the company.
+    All,
+    /// Only these partners; ids without a record in the company are left out.
+    Only(&'a [Uuid]),
+}
+
+/// A person who has, or had, an employee record in the company (ADR 0021, Decision 3).
+///
+/// Carries the identity only: no name (that is `party`'s), no CPF, phone, function, or dates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmployeePerson {
+    pub partner_id: Uuid,
+    /// Has a current record on `today`: not removed, admitted on or before it, and not
+    /// terminated before it.
+    pub current: bool,
+    /// The account linked to the current record; `None` when there is no current record,
+    /// whatever older or future records hold.
+    pub user_id: Option<Uuid>,
+}
 
 pub async fn find_employee_partner_ids(
     pool: &PgPool,
@@ -32,6 +56,51 @@ pub async fn find_employee_salary_flags(
     .bind(ids)
     .fetch_all(pool)
     .await?)
+}
+
+/// The partners with an employee record in `company_id` (removed and terminated ones
+/// included), each with whether he is current on `today` and the account linked to that
+/// current record. Ordered by `partner_id`.
+pub async fn find_employee_people(
+    pool: &PgPool,
+    company_id: Uuid,
+    partners: EmployeePartners<'_>,
+    today: NaiveDate,
+) -> Result<Vec<EmployeePerson>, RepositoryError> {
+    let only = match partners {
+        EmployeePartners::All => None,
+        EmployeePartners::Only([]) => return Ok(Vec::new()),
+        EmployeePartners::Only(ids) => Some(ids),
+    };
+    let rows: Vec<(Uuid, bool, Option<Uuid>)> = sqlx::query_as(
+        "WITH records AS (
+           SELECT partner_id, user_id, admitted_on,
+                  deleted_at IS NULL AND admitted_on <= $2
+                    AND (terminated_on IS NULL OR terminated_on >= $2) AS current
+           FROM staff.employees
+           WHERE company_id = $1 AND ($3::uuid[] IS NULL OR partner_id = ANY($3))
+         )
+         SELECT partner_id,
+                bool_or(current),
+                (array_agg(user_id ORDER BY admitted_on DESC)
+                   FILTER (WHERE current AND user_id IS NOT NULL))[1]
+         FROM records
+         GROUP BY partner_id
+         ORDER BY partner_id",
+    )
+    .bind(company_id)
+    .bind(today)
+    .bind(only)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(partner_id, current, user_id)| EmployeePerson {
+            partner_id,
+            current,
+            user_id,
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -124,6 +193,253 @@ mod tests {
                 .await
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    struct Record {
+        company_id: Uuid,
+        partner_id: Uuid,
+        user_id: Option<Uuid>,
+        admitted_on: &'static str,
+        terminated_on: Option<&'static str>,
+        removed: bool,
+    }
+
+    impl Record {
+        fn new(company_id: Uuid, partner_id: Uuid) -> Self {
+            Self {
+                company_id,
+                partner_id,
+                user_id: None,
+                admitted_on: "2025-01-01",
+                terminated_on: None,
+                removed: false,
+            }
+        }
+
+        fn user(mut self, user_id: Uuid) -> Self {
+            self.user_id = Some(user_id);
+            self
+        }
+
+        fn period(
+            mut self,
+            admitted_on: &'static str,
+            terminated_on: Option<&'static str>,
+        ) -> Self {
+            self.admitted_on = admitted_on;
+            self.terminated_on = terminated_on;
+            self
+        }
+
+        fn removed(mut self) -> Self {
+            self.removed = true;
+            self
+        }
+
+        async fn insert(self, pool: &PgPool) {
+            sqlx::query(
+                "INSERT INTO staff.employees
+                   (id, company_id, partner_id, kind, user_id, job_title, admitted_on,
+                    terminated_on, version, created_at, deleted_at)
+                 VALUES ($1, $2, $3, 'registered', $4, 'Operador', $5::date, $6::date, 1, $7, $8)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(self.company_id)
+            .bind(self.partner_id)
+            .bind(self.user_id)
+            .bind(self.admitted_on)
+            .bind(self.terminated_on)
+            .bind(Utc::now())
+            .bind(self.removed.then(Utc::now))
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    fn today() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 11, 7).unwrap()
+    }
+
+    fn person(partner_id: Uuid, current: bool, user_id: Option<Uuid>) -> EmployeePerson {
+        EmployeePerson {
+            partner_id,
+            current,
+            user_id,
+        }
+    }
+
+    fn sorted(mut people: Vec<EmployeePerson>) -> Vec<EmployeePerson> {
+        people.sort_by_key(|person| person.partner_id);
+        people
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn reads_each_partner_once_with_the_account_of_his_current_record_only(pool: PgPool) {
+        migrate(&pool).await;
+        let company = Uuid::now_v7();
+        let ids: Vec<Uuid> = (0..9).map(|_| Uuid::now_v7()).collect();
+        let users: Vec<Uuid> = (0..9).map(|_| Uuid::now_v7()).collect();
+        // 0: current with login; 1: current without login.
+        Record::new(company, ids[0])
+            .user(users[0])
+            .insert(&pool)
+            .await;
+        Record::new(company, ids[1]).insert(&pool).await;
+        // 2: terminated yesterday, still linked (the owner with a terminated record).
+        Record::new(company, ids[2])
+            .user(users[2])
+            .period("2025-01-01", Some("2026-11-06"))
+            .insert(&pool)
+            .await;
+        // 3: terminated today: still current that day.
+        Record::new(company, ids[3])
+            .user(users[3])
+            .period("2025-01-01", Some("2026-11-07"))
+            .insert(&pool)
+            .await;
+        // 4: admitted in the future.
+        Record::new(company, ids[4])
+            .user(users[4])
+            .period("2026-11-08", None)
+            .insert(&pool)
+            .await;
+        // 5: admitted today.
+        Record::new(company, ids[5])
+            .user(users[5])
+            .period("2026-11-07", None)
+            .insert(&pool)
+            .await;
+        // 6: only record removed (D-4).
+        Record::new(company, ids[6])
+            .user(users[6])
+            .removed()
+            .insert(&pool)
+            .await;
+        // 7: rehired: the old record linked to another account, the current one linked.
+        Record::new(company, ids[7])
+            .user(users[8])
+            .period("2024-01-01", Some("2024-12-31"))
+            .insert(&pool)
+            .await;
+        Record::new(company, ids[7])
+            .user(users[7])
+            .period("2025-02-01", None)
+            .insert(&pool)
+            .await;
+        // 8: rehired without login on the current record, the old one linked.
+        Record::new(company, ids[8])
+            .user(Uuid::now_v7())
+            .period("2024-01-01", Some("2024-12-31"))
+            .insert(&pool)
+            .await;
+        Record::new(company, ids[8])
+            .period("2025-02-01", None)
+            .insert(&pool)
+            .await;
+
+        let expected = sorted(vec![
+            person(ids[0], true, Some(users[0])),
+            person(ids[1], true, None),
+            person(ids[2], false, None),
+            person(ids[3], true, Some(users[3])),
+            person(ids[4], false, None),
+            person(ids[5], true, Some(users[5])),
+            person(ids[6], false, None),
+            person(ids[7], true, Some(users[7])),
+            person(ids[8], true, None),
+        ]);
+
+        assert_eq!(
+            find_employee_people(&pool, company, EmployeePartners::All, today())
+                .await
+                .unwrap(),
+            expected
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_future_admission_becomes_current_on_its_day(pool: PgPool) {
+        migrate(&pool).await;
+        let (company, partner, user) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        Record::new(company, partner)
+            .user(user)
+            .period("2026-11-08", None)
+            .insert(&pool)
+            .await;
+        let on = |date: NaiveDate| {
+            let pool = pool.clone();
+            async move {
+                find_employee_people(&pool, company, EmployeePartners::Only(&[partner]), date)
+                    .await
+                    .unwrap()
+            }
+        };
+
+        assert_eq!(on(today()).await, [person(partner, false, None)]);
+        assert_eq!(
+            on(today().succ_opt().unwrap()).await,
+            [person(partner, true, Some(user))]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn never_reads_the_employees_of_another_company(pool: PgPool) {
+        migrate(&pool).await;
+        let (company, elsewhere) = (Uuid::now_v7(), Uuid::now_v7());
+        let (ours, theirs, user) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        Record::new(company, ours).insert(&pool).await;
+        // The same account is linked to a current employee of the other company only.
+        Record::new(elsewhere, theirs)
+            .user(user)
+            .insert(&pool)
+            .await;
+
+        assert_eq!(
+            find_employee_people(&pool, company, EmployeePartners::All, today())
+                .await
+                .unwrap(),
+            [person(ours, true, None)]
+        );
+        assert_eq!(
+            find_employee_people(&pool, company, EmployeePartners::Only(&[theirs]), today())
+                .await
+                .unwrap(),
+            []
+        );
+        assert_eq!(
+            find_employee_people(&pool, elsewhere, EmployeePartners::All, today())
+                .await
+                .unwrap(),
+            [person(theirs, true, Some(user))]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn reads_only_the_partners_asked_for(pool: PgPool) {
+        migrate(&pool).await;
+        let company = Uuid::now_v7();
+        let (first, second, unknown) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        Record::new(company, first).insert(&pool).await;
+        Record::new(company, second).insert(&pool).await;
+
+        assert_eq!(
+            find_employee_people(
+                &pool,
+                company,
+                EmployeePartners::Only(&[second, unknown]),
+                today()
+            )
+            .await
+            .unwrap(),
+            [person(second, true, None)]
+        );
+        assert_eq!(
+            find_employee_people(&pool, company, EmployeePartners::Only(&[]), today())
+                .await
+                .unwrap(),
+            []
         );
     }
 }
