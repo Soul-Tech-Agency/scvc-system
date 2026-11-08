@@ -24,11 +24,16 @@ pub fn job(now: DateTime<Utc>) -> Job {
 }
 
 fn until_next(now: DateTime<Utc>, hour: u32) -> Duration {
+    until_next_at(now, hour, 0)
+}
+
+/// The time until the next `hour:minute` in Brasília.
+pub(super) fn until_next_at(now: DateTime<Utc>, hour: u32, minute: u32) -> Duration {
     let today = now.with_timezone(&Sao_Paulo).date_naive();
     [Some(today), today.checked_add_days(Days::new(1))]
         .into_iter()
         .flatten()
-        .filter_map(|date| date.and_hms_opt(hour, 0, 0))
+        .filter_map(|date| date.and_hms_opt(hour, minute, 0))
         .filter_map(|time| Sao_Paulo.from_local_datetime(&time).earliest())
         .map(|time| time.with_timezone(&Utc))
         .find(|time| *time > now)

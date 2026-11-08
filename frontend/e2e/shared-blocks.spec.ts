@@ -86,7 +86,7 @@ test.describe("shared blocks of the new modules", () => {
     await amount.click();
     await page.keyboard.insertText("99999999999999999");
     await page.getByRole("button", { name: "Salvar" }).click();
-    await expect(amount).toHaveAccessibleDescription("Valor grande demais. Confira o número.");
+    await expect(amount).toHaveAccessibleDescription("Informe um valor de até R$ 100.000.000.000,00.");
     await expect(amount).toBeFocused();
 
     await amount.fill("");

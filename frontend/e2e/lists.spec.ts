@@ -48,8 +48,13 @@ test.describe("list: the state lives in the URL", () => {
     await open(page, "?pagina=3");
     await expect(page.getByRole("link", { name: "Parceiro 41", exact: true })).toBeVisible();
     const before = (await requests(page)).length;
+    await page.clock.install();
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
 
     await page.getByRole("textbox", { name: "Buscar parceiros" }).pressSequentially("Parceiro 12", { delay: 40 });
+    expect(await requests(page)).toHaveLength(before);
+    await page.clock.runFor(1_000);
+    await page.clock.resume();
 
     await expect.poll(() => urlParams(page)).toEqual({ busca: "Parceiro 12" });
     await expect(page.getByRole("link", { name: "Parceiro 12", exact: true })).toBeVisible();

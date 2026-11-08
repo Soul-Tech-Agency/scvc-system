@@ -95,7 +95,7 @@ pub fn generated(title: GeneratedTitle<'_>) -> Result<Title, DomainError> {
     Title::new(TitleDraft {
         company_id: title.company_id,
         kind: title.kind,
-        partner_id: title.partner_id,
+        partner_id: Some(title.partner_id),
         description: title.description,
         category_id: title.category_id,
         origin: title.origin,
@@ -631,7 +631,9 @@ pub async fn price_purchase(
 
 pub fn check_sale_contract(sale: &Sale, contract: &Contract) -> Result<(), UseCaseError> {
     if contract.kind() != ContractKind::Sale
-        || Some(contract.partner_id()) != sale.buyer_id()
+        || !sale
+            .buyer_id()
+            .is_some_and(|buyer| contract.is_buyer(buyer))
         || contract.product_id() != sale.product_id()
     {
         return Err(rule("contract_mismatch", CONTRACT_MISMATCH));

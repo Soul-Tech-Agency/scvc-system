@@ -1,3 +1,4 @@
+pub mod approval;
 pub mod claim_confirmed_item;
 pub mod clean_up;
 pub mod decide;

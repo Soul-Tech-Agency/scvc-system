@@ -4,6 +4,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::EmployeeLabels;
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
@@ -23,6 +24,7 @@ pub struct GetEmployeeUseCase {
     employee_repository: Arc<dyn EmployeeRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
+    finance_directory: Arc<dyn FinanceDirectory>,
 }
 
 impl GetEmployeeUseCase {
@@ -30,11 +32,13 @@ impl GetEmployeeUseCase {
         employee_repository: Arc<dyn EmployeeRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
         membership_directory: Arc<dyn MembershipDirectory>,
+        finance_directory: Arc<dyn FinanceDirectory>,
     ) -> Self {
         Self {
             employee_repository,
             partner_directory,
             membership_directory,
+            finance_directory,
         }
     }
 
@@ -64,6 +68,8 @@ impl GetEmployeeUseCase {
             &[&employee],
             today,
         )
+        .await?
+        .with_salary(self.finance_directory.as_ref(), actor, &[&employee])
         .await?;
         Ok(GetEmployeeResponse {
             data: employee,
@@ -82,6 +88,7 @@ mod tests {
             world.store.clone(),
             Arc::new(world.partners()),
             Arc::new(world.memberships()),
+            Arc::new(world.finance()),
         )
     }
 

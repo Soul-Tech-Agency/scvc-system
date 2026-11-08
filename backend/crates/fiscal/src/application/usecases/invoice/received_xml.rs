@@ -164,6 +164,58 @@ pub(crate) mod tests {
         ));
     }
 
+    #[test]
+    fn namespace_attribute_and_element_floods_are_refused_fast() {
+        use crate::application::usecases::invoice::attach::MAX_XML_BYTES;
+
+        let per_element = format!(
+            "<r{}/>",
+            (0..5)
+                .map(|index| format!(" xmlns:n{index}=\"urn:{index}\""))
+                .collect::<String>()
+        );
+        let mut per_document = String::from("<r>");
+        let mut index = 0usize;
+        while per_document.len() < MAX_XML_BYTES - 64 {
+            per_document.push_str(&format!("<c xmlns:n=\"urn:{index}\"/>"));
+            index += 1;
+        }
+        per_document.push_str("</r>");
+        let elements = format!("<r>{}</r>", "<i/>".repeat((MAX_XML_BYTES - 16) / 4));
+        let deep = format!("{}{}", "<a>".repeat(65), "</a>".repeat(65));
+        let mut attributes = String::from("<r");
+        let mut index = 0usize;
+        while attributes.len() < MAX_XML_BYTES - 32 {
+            attributes.push_str(&format!(" a{index}=\"\""));
+            index += 1;
+        }
+        attributes.push_str("/>");
+        assert!(index > 100_000);
+
+        for hostile in [per_element, per_document, elements, deep, attributes] {
+            assert!(hostile.len() <= MAX_XML_BYTES);
+            let started = std::time::Instant::now();
+            assert!(matches!(
+                read(hostile.as_bytes()),
+                Err(DomainError::Invalid { field: "xml", .. })
+            ));
+            assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        }
+    }
+
+    #[test]
+    fn a_valid_nfe_with_its_usual_namespaces_still_reads() {
+        let key = access_key(11);
+        let xml = nfe_xml(key.as_str())
+            .replace("<NFe>", "<NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\">")
+            .replace(
+                "</infNFe>",
+                "</infNFe><Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\"><SignedInfo/></Signature>",
+            );
+
+        assert!(read(xml.as_bytes()).is_ok());
+    }
+
     fn wrong_check_digit(key: &str) -> String {
         let last = key
             .chars()

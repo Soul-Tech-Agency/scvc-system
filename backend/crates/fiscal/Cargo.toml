@@ -42,6 +42,9 @@ x509-cert.workspace = true
 zeroize.workspace = true
 zip.workspace = true
 
+[features]
+testing = []
+
 [dev-dependencies]
 tower.workspace = true
 

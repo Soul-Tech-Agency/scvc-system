@@ -8,7 +8,7 @@ use sqlx::{Acquire, Postgres};
 pub use application::queries::company::{AssistantCompany, CompanyLinkSummary, CompanySummary};
 pub use application::queries::member::{MemberContact, MembershipSummary};
 pub use application::queries::partner::{
-    EmployeePartner, PartnerDetails, PartnerRef, PartnerSummary,
+    EmployeePartner, PartnerDetails, PartnerDocument, PartnerRef, PartnerSummary,
 };
 pub use application::queries::payment_account::PaymentAccountSummary;
 pub use application::queries::user::{UserContact, UserSummary};
@@ -17,8 +17,8 @@ pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     find_assistant_companies, find_companies, find_company_document, find_company_links_of_farm,
     find_employee_partners, find_member_contacts, find_membership, find_owner_contacts,
-    find_partner_details, find_partners, find_partners_by_document, find_primary_payment_accounts,
-    find_user_by_contact, find_user_contacts,
+    find_partner_details, find_partner_documents, find_partners, find_partners_by_document,
+    find_primary_payment_accounts, find_user_by_contact, find_user_contacts,
 };
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router};

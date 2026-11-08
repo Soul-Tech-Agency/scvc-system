@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany } from "@/lib/account/active-company-context";
+import { useDefaultHarvest } from "@/lib/harvest-filter";
 import { cn } from "@/lib/utils";
 
 import { useContractsTotals, type TotalsGroup, type TotalsProduct } from "../api/contracts-totals";
@@ -91,7 +92,8 @@ function Row({ row, farm }: { row: CardRow; farm: boolean }) {
 
 export function ContractsTotalsCard({ className }: { className?: string }) {
   const company = useActiveCompany();
-  const totals = useContractsTotals(CARD_PARAMS);
+  const platform = useDefaultHarvest();
+  const totals = useContractsTotals(platform.id ? { ...CARD_PARAMS, harvest_id: platform.id } : CARD_PARAMS);
   const farm = (totals.data?.company_kind ?? company?.company.kind) === "farm";
   const busy = totals.isFetching && !totals.isPending;
   const rows = totals.data ? cardRows(totals.data.groups) : [];

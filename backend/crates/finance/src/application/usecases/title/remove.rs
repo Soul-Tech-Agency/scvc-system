@@ -45,7 +45,7 @@ impl RemoveTitleUseCase {
             .before(title_json(&stored))
             .after(title_json(&title))
             .personal_fields(["/description"])
-            .subject_ids([title.partner_id()]);
+            .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         changes.titles.push(Stored::Changed(title.clone()));
         self.repositories.unit_of_work.commit(changes).await?;

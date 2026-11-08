@@ -74,13 +74,13 @@ describe("ContractsPage", () => {
     expect(plain(sale)).toContain("R$ 65,00 / sc");
     expect(plain(sale)).toContain("A prazo · 30 dias");
     expect(plain(sale)).toContain("0,00 de 10.000,00 sc");
-    expect(plain(sale)).toContain("Coberto 500,00 sc de 10.000,00 sc");
+    expect(plain(sale)).toContain("500,00 de 10.000,00 sc · 5%");
     expect(plain(sale)).toContain("R$ 5,00 / sc");
     expect(plain(sale)).toContain("R$ 2.500,00 no total");
     expect(plain(sale)).toContain("Aberto");
 
     const bought = rowOf("Produtor A");
-    expect(plain(bought)).toContain("Com destino 500,00 sc de 500,00 sc");
+    expect(plain(bought)).toContain("Com destino · 500,00 sc");
     expect(plain(bought)).toContain("Sobre rodas");
     expect(within(bought).getAllByText("Parcial")[0]).toHaveAttribute("title", "A margem usa só a parte que já tem preço.");
     expect(within(bought).getAllByText("Valor muito grande").length).toBeGreaterThan(0);

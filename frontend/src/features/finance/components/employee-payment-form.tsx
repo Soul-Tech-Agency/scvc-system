@@ -18,6 +18,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { StepForm, type StepDefinition, type StepSubmitContext } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { formatYearMonth } from "@/lib/month";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -34,7 +35,7 @@ import { isCalendarDate } from "@/lib/validators";
 
 import { useAccounts } from "../api/accounts";
 import { CATEGORY_PAGE_SIZE, useCategories } from "../api/categories";
-import { useEmploymentKind, useRegisterEmployeePayment } from "../api/employee-payments";
+import { useEmploymentKind, useRegisterEmployeePayment, useScheduledSalaryLaunched } from "../api/employee-payments";
 import { categoryKeys, financeAccountKeys } from "../api/keys";
 import {
   EMPLOYEE_PAYMENT_KINDS,
@@ -223,6 +224,12 @@ function PaymentStep({
   const days = useWatch({ control: form.control, name: "days" });
   const amount = useWatch({ control: form.control, name: "amount" });
   const daily = kind === "daily_wage";
+  const employeeId = useWatch({ control: form.control, name: "employee" });
+  const monthValue = useWatch({ control: form.control, name: "month" });
+  const launched = useScheduledSalaryLaunched(
+    kind === "salary" ? (employeeId ?? null) : null,
+    typeof monthValue === "string" ? monthValue : null,
+  );
   const halves = daily ? parseHalfDays(days) : null;
   const perDay = halves !== null && typeof amount === "number" && amount > 0 ? perDayAmount(amount, halves) : null;
 
@@ -308,6 +315,11 @@ function PaymentStep({
           />
         )}
       />
+      {launched.data === true ? (
+        <Alert variant="warning" role="status">
+          <AlertDescription>{`Já existe um salário lançado para ${formatYearMonth(monthValue)}.`}</AlertDescription>
+        </Alert>
+      ) : null}
       <div className="flex flex-col gap-1">
         <FormField
           control={form.control}

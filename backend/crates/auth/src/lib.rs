@@ -31,6 +31,7 @@ pub use infra::database::queries::{
 };
 pub use infra::events::subscribers;
 pub use infra::gateways::client_metadata::HttpClientMetadataGateway;
+pub use infra::http::ApprovalRequired;
 pub use infra::http::{ApiDoc, ClientIp, CurrentSession, assistant_router, router};
 pub use infra::jobs::{clean_up, remove_assistant_connection_company};
 pub use infra::{AssistantSettings, Settings};

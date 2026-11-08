@@ -156,12 +156,15 @@ impl World {
         idempotency_key: Option<Uuid>,
     ) -> Result<(UploadAnswer, Value), UseCaseError> {
         let length = bytes.len() as u64;
-        let body = stream::iter(
-            bytes
-                .chunks(7000)
-                .map(|chunk| Ok::<Bytes, UseCaseError>(Bytes::copy_from_slice(chunk)))
-                .collect::<Vec<_>>(),
-        )
+        let chunks = bytes
+            .chunks(7000)
+            .map(|chunk| Ok::<Bytes, UseCaseError>(Bytes::copy_from_slice(chunk)))
+            .collect::<Vec<_>>();
+        // An `unfold`, like the real multipart body: it panics when polled after its end, which a
+        // file shorter than the sniffed prefix would do without the use case fusing it (QA H-1).
+        let body = stream::unfold(chunks.into_iter(), |mut rest| async move {
+            rest.next().map(|chunk| (chunk, rest))
+        })
         .boxed();
         UploadImportFileUseCase::new(self.deps.clone())
             .handle(
@@ -1934,9 +1937,16 @@ async fn an_idempotency_key_is_per_batch_and_never_answers_a_file_of_another_bat
         .upload_keyed(next, "a.xml", received_xml(61).1, Some(key))
         .await
         .unwrap();
+    let (replay_next, replayed_next) = world
+        .upload_keyed(next, "a.xml", received_xml(61).1, Some(key))
+        .await
+        .unwrap();
 
     assert_eq!(again, UploadAnswer::SameBytes);
     assert_eq!(repeated["id"], first["id"]);
+    assert_eq!(replay_next, UploadAnswer::SameBytes);
+    assert_eq!(replayed_next["id"], next_row["id"]);
+    assert_ne!(replayed_next["id"], first["id"]);
     assert!(matches!(
         other_file,
         Err(UseCaseError::Conflict {
@@ -2016,4 +2026,71 @@ async fn a_key_with_only_the_import_right_imports_a_batch(pool: PgPool) {
             .await,
         Err(UseCaseError::Forbidden("invoice:create"))
     ));
+}
+
+// QA BE (Gabarito), Lince's note on d99002c3: the replay of the same key must work in the 2nd batch too.
+#[sqlx::test(migrations = false)]
+async fn qa_the_same_key_replays_inside_the_second_batch_without_touching_the_first(pool: PgPool) {
+    let world = world(&pool).await;
+    let first_batch = world.batch().await;
+    let key = Uuid::now_v7();
+    let (_, first_row) = world
+        .upload_keyed(first_batch, "a.xml", received_xml(61).1, Some(key))
+        .await
+        .unwrap();
+
+    let second_batch = world.batch().await;
+    let (stored, second_row) = world
+        .upload_keyed(second_batch, "a.xml", received_xml(61).1, Some(key))
+        .await
+        .unwrap();
+    assert_ne!(
+        stored,
+        UploadAnswer::SameBytes,
+        "a key of another batch is a new request"
+    );
+
+    // replay in the 2nd batch: same bytes, same row as the 2nd upload, never the first batch's file
+    let (replay, replay_row) = world
+        .upload_keyed(second_batch, "a.xml", received_xml(61).1, Some(key))
+        .await
+        .unwrap();
+    assert_eq!(replay, UploadAnswer::SameBytes);
+    assert_eq!(replay_row["id"], second_row["id"]);
+    assert_ne!(replay_row["id"], first_row["id"]);
+
+    // same key, other file, in the 2nd batch: 409 scoped to that batch
+    let other = world
+        .upload_keyed(second_batch, "b.xml", received_xml(62).1, Some(key))
+        .await;
+    assert!(matches!(
+        other,
+        Err(UseCaseError::Conflict {
+            code: "idempotency_key_reused",
+            ..
+        })
+    ));
+
+    // the first batch still replays to its own file
+    let (back, back_row) = world
+        .upload_keyed(first_batch, "a.xml", received_xml(61).1, Some(key))
+        .await
+        .unwrap();
+    assert_eq!(back, UploadAnswer::SameBytes);
+    assert_eq!(back_row["id"], first_row["id"]);
+
+    // nothing was duplicated by the replays
+    assert_eq!(
+        world
+            .scalar("SELECT count(*) FROM fiscal.invoice_import_idempotency")
+            .await,
+        2
+    );
+    assert_eq!(
+        world
+            .scalar("SELECT count(*) FROM fiscal.invoice_import_files")
+            .await,
+        2
+    );
+    assert_eq!(world.storage.keys().len(), 2);
 }

@@ -6,17 +6,20 @@ use uuid::Uuid;
 
 use super::invoice_json;
 use super::issuing::{
-    IssuingDeps, PrepareInput, already_invoiced, changed_action, prepare, priced_sale,
-    ready_profile, sale_conflict, sign_and_send_detached, today,
+    Fingerprinted, IssuingDeps, PrepareInput, PrepareMode, PreviewOperation, already_invoiced,
+    changed_action, prepare, preview_document, priced_sale, read_fingerprint, ready_profile,
+    sale_conflict, same_as_preview, sign_and_send_detached, today,
 };
 use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
 use crate::enterprise::value_objects::invoice::{InvoiceOperation, IssueStatus};
+use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::text::ADDITIONAL_INFO;
 
 pub struct RetryInvoiceRequest {
     pub id: Uuid,
     pub additional_info: Option<String>,
+    pub document_sha256: Option<String>,
 }
 
 pub struct RetryInvoiceResponse {
@@ -27,11 +30,55 @@ pub struct RetryInvoiceUseCase {
     deps: Arc<IssuingDeps>,
 }
 
-fn not_rejected() -> UseCaseError {
+pub(super) fn not_rejected() -> UseCaseError {
     rule(
         "invoice_not_rejected",
         "Só uma nota rejeitada pela SEFAZ pode ser enviada de novo. Uma nota denegada mantém o número e não é reenviada.",
     )
+}
+
+pub(super) struct RejectedNote {
+    pub invoice: Invoice,
+    pub sale_id: Uuid,
+    pub number: i64,
+    pub series: i32,
+    pub environment: NfeEnvironment,
+    pub stored_info: Option<String>,
+}
+
+pub(super) async fn rejected_note(
+    deps: &IssuingDeps,
+    company_id: Uuid,
+    id: Uuid,
+) -> Result<RejectedNote, UseCaseError> {
+    let invoice = deps
+        .invoices
+        .find_by_id(company_id, id)
+        .await?
+        .ok_or(UseCaseError::NotFound("invoice"))?;
+    if invoice.status() != Some(IssueStatus::Rejected) {
+        return Err(not_rejected());
+    }
+    let Some(InvoiceOperation::Sale(sale_id)) = invoice.operation() else {
+        return Err(not_rejected());
+    };
+    let number: i64 = invoice.number().parse().map_err(|_| not_rejected())?;
+    let series: i32 = invoice
+        .series()
+        .and_then(|series| series.parse().ok())
+        .ok_or_else(not_rejected)?;
+    let (environment, stored_info) = invoice
+        .issue()
+        .map(|issue| (issue.environment, issue.additional_info.clone()))
+        .ok_or_else(not_rejected)?;
+    Ok(RejectedNote {
+        invoice,
+        sale_id,
+        number,
+        series,
+        environment,
+        stored_info,
+    })
 }
 
 impl RetryInvoiceUseCase {
@@ -46,29 +93,18 @@ impl RetryInvoiceUseCase {
     ) -> Result<RetryInvoiceResponse, UseCaseError> {
         actor.require("invoice:create")?;
         let user_info = ADDITIONAL_INFO.optional(request.additional_info.as_deref())?;
+        let expected = read_fingerprint(request.document_sha256)?;
         let deps = self.deps.as_ref();
         let company_id = actor.company_id();
 
-        let mut invoice = deps
-            .invoices
-            .find_by_id(company_id, request.id)
-            .await?
-            .ok_or(UseCaseError::NotFound("invoice"))?;
-        if invoice.status() != Some(IssueStatus::Rejected) {
-            return Err(not_rejected());
-        }
-        let Some(InvoiceOperation::Sale(sale_id)) = invoice.operation() else {
-            return Err(not_rejected());
-        };
-        let number: i64 = invoice.number().parse().map_err(|_| not_rejected())?;
-        let series: i32 = invoice
-            .series()
-            .and_then(|series| series.parse().ok())
-            .ok_or_else(not_rejected)?;
-        let (environment, stored_info) = invoice
-            .issue()
-            .map(|issue| (issue.environment, issue.additional_info.clone()))
-            .ok_or_else(not_rejected)?;
+        let RejectedNote {
+            mut invoice,
+            sale_id,
+            number,
+            series,
+            environment,
+            stored_info,
+        } = rejected_note(deps, company_id, request.id).await?;
         let additional_info = user_info.or(stored_info);
 
         let now = Utc::now();
@@ -79,6 +115,7 @@ impl RetryInvoiceUseCase {
             deps,
             actor,
             PrepareInput {
+                mode: PrepareMode::Issue,
                 profile,
                 sale,
                 number,
@@ -91,6 +128,17 @@ impl RetryInvoiceUseCase {
         .await?;
         prepared.document.series = series;
         deps.gateway.validate(&prepared.document).await?;
+        same_as_preview(
+            expected.as_deref(),
+            Fingerprinted {
+                company_id,
+                operation: PreviewOperation::Retry,
+                sale_id,
+                invoice_id: Some(invoice.id()),
+                tax_rule_id: prepared.rule.id(),
+                document: &preview_document(&prepared.document),
+            },
+        )?;
 
         let previous = invoice.status();
         let before = invoice_json(&invoice);
@@ -175,6 +223,7 @@ mod tests {
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
                     additional_info: None,
+                    document_sha256: None,
                 },
             )
             .await
@@ -189,6 +238,7 @@ mod tests {
                 RetryInvoiceRequest {
                     id,
                     additional_info: None,
+                    document_sha256: None,
                 },
             )
             .await
@@ -333,6 +383,7 @@ mod tests {
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
                     additional_info: None,
+                    document_sha256: None,
                 },
             )
             .await;
@@ -451,6 +502,7 @@ mod tests {
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
                     additional_info: Some("Pedido 123".to_string()),
+                    document_sha256: None,
                 },
             )
             .await
@@ -465,6 +517,7 @@ mod tests {
                 RetryInvoiceRequest {
                     id: rejected.id(),
                     additional_info: Some("Pedido 456".to_string()),
+                    document_sha256: None,
                 },
             )
             .await
@@ -559,7 +612,8 @@ mod tests {
                     &member(world.company_id, &["invoice:read"]),
                     RetryInvoiceRequest {
                         id: note.id(),
-                        additional_info: None
+                        additional_info: None,
+                        document_sha256: None,
                     }
                 )
                 .await,
@@ -571,7 +625,8 @@ mod tests {
                     &member(world.company_id, &["invoice_import:create"]),
                     RetryInvoiceRequest {
                         id: note.id(),
-                        additional_info: None
+                        additional_info: None,
+                        document_sha256: None,
                     }
                 )
                 .await,
@@ -583,7 +638,8 @@ mod tests {
                     &member(Uuid::now_v7(), &["invoice:create"]),
                     RetryInvoiceRequest {
                         id: note.id(),
-                        additional_info: None
+                        additional_info: None,
+                        document_sha256: None,
                     }
                 )
                 .await,

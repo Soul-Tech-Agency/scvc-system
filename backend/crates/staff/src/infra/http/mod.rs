@@ -1,4 +1,6 @@
 mod employee;
+mod error;
+mod salary;
 mod time_punch;
 mod time_sheet;
 
@@ -12,11 +14,14 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
+use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
+use crate::application::usecases::employee::SalaryPorts;
 use crate::application::usecases::employee::get::GetEmployeeUseCase;
 use crate::application::usecases::employee::get_own::GetOwnEmployeeUseCase;
 use crate::application::usecases::employee::list::ListEmployeesUseCase;
@@ -25,6 +30,8 @@ use crate::application::usecases::employee::register::RegisterEmployeeUseCase;
 use crate::application::usecases::employee::remove::RemoveEmployeeUseCase;
 use crate::application::usecases::employee::terminate::TerminateEmployeeUseCase;
 use crate::application::usecases::employee::update::UpdateEmployeeUseCase;
+use crate::application::usecases::salary::launches::ListSalaryLaunchesUseCase;
+use crate::application::usecases::salary::preview::SalaryPreviewUseCase;
 use crate::application::usecases::time_punch::add::AddPunchUseCase;
 use crate::application::usecases::time_punch::change::ChangePunchUseCase;
 use crate::application::usecases::time_punch::disregard::DisregardPunchUseCase;
@@ -39,6 +46,7 @@ use crate::application::usecases::time_sheet::get_own::GetOwnTimeSheetUseCase;
 use crate::application::usecases::time_sheet::reopen::ReopenTimeSheetUseCase;
 use crate::infra::clock::SystemClock;
 use crate::infra::database::employee_repository::PgEmployeeRepository;
+use crate::infra::database::salary_ledger_repository::PgSalaryLedgerRepository;
 use crate::infra::database::time_punch_repository::PgTimePunchRepository;
 use crate::infra::database::time_sheet_closing_repository::PgTimeSheetClosingRepository;
 
@@ -51,6 +59,8 @@ struct UseCases {
     terminate_employee: TerminateEmployeeUseCase,
     remove_employee: RemoveEmployeeUseCase,
     purge_employee: PurgeEmployeeUseCase,
+    salary_preview: SalaryPreviewUseCase,
+    list_salary_launches: ListSalaryLaunchesUseCase,
     register_own_punch: RegisterOwnPunchUseCase,
     add_punch: AddPunchUseCase,
     change_punch: ChangePunchUseCase,
@@ -74,12 +84,20 @@ where
     T::deserialize(deserializer).map(Some)
 }
 
-pub fn router(
+pub fn router_with_finance(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
     memberships: Arc<dyn MembershipDirectory>,
     companies: Arc<dyn CompanyDirectory>,
+    finance: Arc<dyn FinanceDirectory>,
 ) -> Router {
+    let ledger: Arc<dyn SalaryLedgerRepository> =
+        Arc::new(PgSalaryLedgerRepository::new(pool.clone()));
+    let salary = SalaryPorts {
+        ledger: ledger.clone(),
+        finance: finance.clone(),
+        clock: Arc::new(SystemClock),
+    };
     let employees: Arc<dyn EmployeeRepository> = Arc::new(PgEmployeeRepository::new(pool.clone()));
     let punches: Arc<dyn TimePunchRepository> = Arc::new(PgTimePunchRepository::new(pool.clone()));
     let closings: Arc<dyn TimeSheetClosingRepository> =
@@ -97,16 +115,19 @@ pub fn router(
             employees.clone(),
             partners.clone(),
             memberships.clone(),
+            salary.clone(),
         ),
         list_employees: ListEmployeesUseCase::new(
             employees.clone(),
             partners.clone(),
             memberships.clone(),
+            finance.clone(),
         ),
         get_employee: GetEmployeeUseCase::new(
             employees.clone(),
             partners.clone(),
             memberships.clone(),
+            finance.clone(),
         ),
         get_own_employee: GetOwnEmployeeUseCase::new(
             employees.clone(),
@@ -118,25 +139,36 @@ pub fn router(
             punches.clone(),
             partners.clone(),
             memberships.clone(),
+            salary.clone(),
         ),
         terminate_employee: TerminateEmployeeUseCase::new(
             employees.clone(),
             punches.clone(),
             partners.clone(),
             memberships.clone(),
+            salary.clone(),
         ),
         remove_employee: RemoveEmployeeUseCase::new(
             employees.clone(),
             punches.clone(),
             partners.clone(),
             memberships.clone(),
+            salary.clone(),
         ),
         purge_employee: PurgeEmployeeUseCase::new(
             employees.clone(),
             punches.clone(),
             partners,
             memberships.clone(),
+            ledger.clone(),
         ),
+        salary_preview: SalaryPreviewUseCase::new(
+            employees.clone(),
+            ledger.clone(),
+            finance.clone(),
+            Arc::new(SystemClock),
+        ),
+        list_salary_launches: ListSalaryLaunchesUseCase::new(employees.clone(), ledger, finance),
         register_own_punch: RegisterOwnPunchUseCase::new(
             employees.clone(),
             punches.clone(),
@@ -181,6 +213,7 @@ pub fn router(
     Router::new()
         .route("/employees", post(employee::register).get(employee::list))
         .route("/employees/me", get(employee::get_own))
+        .route("/employees/salary-preview", get(salary::preview))
         .route("/employees/me/time-punches", get(time_punch::list_own))
         .route(
             "/employees/me/time-sheets/{month}",
@@ -194,6 +227,7 @@ pub fn router(
         )
         .route("/employees/{id}/purge", post(employee::purge))
         .route("/employees/{id}/terminate", post(employee::terminate))
+        .route("/employees/{id}/salary-launches", get(salary::launches))
         .route("/employees/{id}/time-punches", post(time_punch::add))
         .route("/employees/{id}/time-sheets/{month}", get(time_sheet::get))
         .route(
@@ -228,6 +262,8 @@ pub fn router(
         employee::terminate,
         employee::remove,
         employee::purge,
+        salary::preview,
+        salary::launches,
         time_punch::register_own,
         time_punch::list,
         time_punch::list_own,
@@ -249,6 +285,14 @@ pub fn router(
         employee::EmployeeData,
         employee::EmployeeBody,
         employee::EmployeeListBody,
+        salary::SalaryDueRuleData,
+        salary::SalaryLaunchStatusData,
+        salary::LaunchedMonthData,
+        salary::SalaryLaunchData,
+        salary::SalaryLaunchListBody,
+        salary::PreviewMonthData,
+        salary::SalaryPreviewData,
+        salary::SalaryPreviewBody,
         time_punch::PunchRoleData,
         time_punch::PunchOriginData,
         time_punch::AdjustmentKindData,

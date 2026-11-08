@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use chrono::Utc;
+use futures_util::stream::Fuse;
 use futures_util::{StreamExt, stream};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -134,7 +135,9 @@ struct Tally {
     over: bool,
 }
 
-async fn first_bytes(body: &mut ByteStream) -> Result<Vec<u8>, UseCaseError> {
+/// Reads up to `SNIFF_BYTES`; a shorter file is read to its end, so `body` must be fused: it is
+/// chained after the prefix and polled again.
+async fn first_bytes(body: &mut Fuse<ByteStream>) -> Result<Vec<u8>, UseCaseError> {
     let mut prefix = Vec::new();
     while prefix.len() < SNIFF_BYTES {
         match body.next().await {
@@ -167,7 +170,7 @@ impl UploadImportFileUseCase {
             .unwrap_or(0);
         check_room(&rows, 1, declared, 0)?;
 
-        let mut body = request.body;
+        let mut body = request.body.fuse();
         let prefix = first_bytes(&mut body).await?;
         let sniffed =
             MediaType::sniff_for(&prefix, &IMPORT_POLICY).map_err(|error| match error {

@@ -74,6 +74,7 @@ pub mod contract_number;
 pub mod doc_type;
 pub mod document_media;
 pub mod employee_payment_kind;
+pub mod employee_payment_origin_kind;
 pub mod employee_payment_status;
 pub mod freight_method;
 pub mod freight_terms;

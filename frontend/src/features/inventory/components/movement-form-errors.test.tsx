@@ -322,7 +322,7 @@ describe("MovementFormPage API errors", () => {
       http.post("/movements", async ({ response }) => {
         calls += 1;
         await delay(400);
-        return response(201).json({ data: aMovement() });
+        return response(201).json({ negative_balances: [], data: aMovement() });
       }),
     );
     renderPage(<MovementFormPage />, { searchParams: "?tipo=exit&produto=d1" });

@@ -1,18 +1,22 @@
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Extension, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use shared_kernel::http::{ApiJson, ErrorBody};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::http::{ApiJson, ApiPath, ErrorBody};
+use shared_kernel::{Actor, Caller, UseCaseError};
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use super::NO_STORE;
 use super::assistant::AssistantUseCases;
+use crate::application::usecases::assistant::approval::{
+    ConfirmationView, DecideConfirmationRequest, GetConfirmationRequest, approval_url,
+};
 use crate::application::usecases::assistant::issue_confirmation::IssueConfirmationRequest;
 use crate::enterprise::entities::assistant_confirmation::ItemInput;
 
@@ -26,6 +30,8 @@ pub struct ConfirmationItemBody {
     #[serde(default)]
     #[schema(value_type = Object)]
     body: Value,
+    #[schema(example = json!(["Empresa: Fazenda Boa", "Emitir nota fiscal da venda para João da Silva"]))]
+    summary: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -43,12 +49,26 @@ pub struct ConfirmationItemData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct ConfirmationApprovalData {
+    required: bool,
+    #[schema(
+        example = "https://app.example.com/assistente/aprovar?c=0190a8a8-7b1c-7c3e-8f00-000000000001"
+    )]
+    url: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct ConfirmationData {
     confirmation: String,
     expires_at: DateTime<Utc>,
     batch_sha256: String,
     items: Vec<ConfirmationItemData>,
+    #[schema(required = true)]
+    approval: Option<ConfirmationApprovalData>,
 }
+
+#[derive(Debug, Clone, Copy)]
+pub struct ApprovalRequired;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ConfirmationBody {
@@ -80,6 +100,7 @@ pub struct ConfirmationBody {
 pub async fn register(
     State(usecases): State<Arc<AssistantUseCases>>,
     actor: Actor,
+    approval: Option<Extension<ApprovalRequired>>,
     ApiJson(body): ApiJson<IssueConfirmationBody>,
 ) -> Result<impl IntoResponse, UseCaseError> {
     let response = usecases
@@ -95,8 +116,10 @@ pub async fn register(
                         method: item.method,
                         path: item.path,
                         body: item.body,
+                        summary: item.summary,
                     })
                     .collect(),
+                approval_required: approval.is_some(),
             },
         )
         .await?
@@ -115,9 +138,166 @@ pub async fn register(
                     .enumerate()
                     .map(|(index, item_sha256)| ConfirmationItemData { index, item_sha256 })
                     .collect(),
+                approval: response
+                    .approval_required
+                    .then(|| ConfirmationApprovalData {
+                        required: true,
+                        url: approval_url(&usecases.policy.app_url, response.id),
+                    }),
             },
         }),
     ))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PendingConfirmationData {
+    id: Uuid,
+    #[schema(required = true, example = "Fazenda Boa")]
+    company_name: Option<String>,
+    #[schema(required = true, example = "Claude")]
+    client_name: Option<String>,
+    created_at: DateTime<Utc>,
+    expires_at: DateTime<Utc>,
+    #[schema(example = "awaiting")]
+    state: &'static str,
+    #[schema(example = json!([["Empresa: Fazenda Boa", "Emitir nota fiscal da venda para João da Silva"]]))]
+    summary: Vec<Vec<String>>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PendingConfirmationBody {
+    data: PendingConfirmationData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DecidedConfirmationData {
+    id: Uuid,
+    #[schema(example = "approved")]
+    state: &'static str,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DecidedConfirmationBody {
+    data: DecidedConfirmationData,
+}
+
+impl From<ConfirmationView> for PendingConfirmationData {
+    fn from(view: ConfirmationView) -> Self {
+        Self {
+            id: view.id,
+            company_name: view.company_name,
+            client_name: view.client_name,
+            created_at: view.created_at,
+            expires_at: view.expires_at,
+            state: view.state.as_str(),
+            summary: view.summary,
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/assistant/confirmations/{id}",
+    operation_id = "auth_assistant_confirmation_get",
+    tag = "auth",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The confirmation id from the approval link (`/assistente/aprovar?c=`)")),
+    responses(
+        (status = 200, description = "A confirmation that needs the member's approval (a production NF-e asked by the assistant): the company, the assistant's client, when it was asked and when it expires (10 minutes), its state (`awaiting`, `approved`, `refused`, `expired`, or `used`), and the summary the member saw, one list of text lines per item (plain text, never HTML)", body = PendingConfirmationBody,
+            headers(
+                ("Cache-Control" = String, description = "`no-store`"),
+                ("Pragma" = String, description = "`no-cache`")
+            )),
+        (status = 400, description = "Malformed id (`bad_request`); `X-Company-Id` is not needed, the company is the confirmation's", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a member's session (an integration key or the assistant) (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such confirmation needing approval for this member, or the member is no longer in its company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(usecases): State<Arc<AssistantUseCases>>,
+    caller: Caller,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<impl IntoResponse, UseCaseError> {
+    let view = usecases
+        .get_confirmation
+        .handle(&caller, GetConfirmationRequest { id })
+        .await?
+        .data;
+    Ok((
+        NO_STORE,
+        Json(PendingConfirmationBody { data: view.into() }),
+    ))
+}
+
+async fn decide(
+    usecases: &AssistantUseCases,
+    caller: &Caller,
+    id: Uuid,
+    approve: bool,
+) -> Result<Json<DecidedConfirmationBody>, UseCaseError> {
+    let state = usecases
+        .decide_confirmation
+        .handle(caller, DecideConfirmationRequest { id, approve })
+        .await?
+        .data;
+    Ok(Json(DecidedConfirmationBody {
+        data: DecidedConfirmationData {
+            id,
+            state: state.as_str(),
+        },
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/assistant/confirmations/{id}/approve",
+    operation_id = "auth_assistant_confirmation_approve",
+    tag = "auth",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The confirmation id")),
+    responses(
+        (status = 200, description = "Approved: the assistant's next apply runs the write; approving runs nothing by itself", body = DecidedConfirmationBody),
+        (status = 400, description = "Malformed id (`bad_request`); `X-Company-Id` is not needed, the company is the confirmation's", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a member's session, or a cookie request without an allowed `Origin` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such confirmation needing approval for this member, or the member is no longer in its company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Already approved or refused, used, or expired (`confirmation_not_awaiting`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn approve(
+    State(usecases): State<Arc<AssistantUseCases>>,
+    caller: Caller,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<DecidedConfirmationBody>, UseCaseError> {
+    decide(&usecases, &caller, id, true).await
+}
+
+#[utoipa::path(
+    post,
+    path = "/assistant/confirmations/{id}/refuse",
+    operation_id = "auth_assistant_confirmation_refuse",
+    tag = "auth",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The confirmation id")),
+    responses(
+        (status = 200, description = "Refused: the assistant's apply answers `confirmation_refused` and nothing is sent", body = DecidedConfirmationBody),
+        (status = 400, description = "Malformed id (`bad_request`); `X-Company-Id` is not needed, the company is the confirmation's", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not a member's session, or a cookie request without an allowed `Origin` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such confirmation needing approval for this member, or the member is no longer in its company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "Already approved or refused, used, or expired (`confirmation_not_awaiting`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn refuse(
+    State(usecases): State<Arc<AssistantUseCases>>,
+    caller: Caller,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<DecidedConfirmationBody>, UseCaseError> {
+    decide(&usecases, &caller, id, false).await
 }
 
 #[cfg(test)]
@@ -209,6 +389,7 @@ mod tests {
             async move {
                 claim_confirmed_item(
                     &pool,
+                    "https://app.example.com",
                     &actor,
                     Some(&header),
                     "POST",

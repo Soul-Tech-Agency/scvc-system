@@ -44,7 +44,7 @@ import { TextLink } from "@/components/shared/text-link";
 
 const PAGE_SIZES = [EMPLOYEES_PAGE_SIZE] as const;
 const STATUSES = ["active", "terminated", "all"] as const;
-const KINDS = ["registered", "day_laborer"] as const;
+const KINDS = ["registered", "contractor", "day_laborer"] as const;
 
 const filters = {
   situacao: parseAsStringLiteral(STATUSES).withDefault("active"),
@@ -246,6 +246,7 @@ function EmployeesList() {
                   allOptionLabel="Todos os tipos"
                   options={[
                     { value: "registered", label: "Registrado" },
+                    { value: "contractor", label: "PJ" },
                     { value: "day_laborer", label: "Diarista" },
                   ]}
                 />

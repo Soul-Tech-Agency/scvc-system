@@ -71,7 +71,7 @@ describe("TitleCreatePage", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveFocus());
     await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
     expect(await screen.findByText("Informe a descrição.")).toBeInTheDocument();
-    expect(screen.getByText("Escolha o parceiro.")).toBeInTheDocument();
+    expect(screen.queryByText("Escolha o parceiro.")).not.toBeInTheDocument();
     expect(screen.getByText("Escolha a categoria.")).toBeInTheDocument();
     expect(screen.getByText("Informe o valor total.")).toBeInTheDocument();
     expect(screen.getByText("Informe o valor da parcela 1.")).toBeInTheDocument();
@@ -81,7 +81,7 @@ describe("TitleCreatePage", () => {
     const bodies = setup();
     const success = vi.spyOn(notify, "success");
     renderPage(<TitleCreatePage kind="payable" />, { searchParams: `?parceiro=${PARTNER_ID}` });
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a" })).toHaveTextContent("CPFL"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
 
     await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Energia de setembro");
     await choose("Categoria", "Energia");
@@ -105,7 +105,7 @@ describe("TitleCreatePage", () => {
   it("registers another, keeping the category and moving the focus to the description", async () => {
     const bodies = setup();
     renderPage(<TitleCreatePage kind="payable" />, { searchParams: `?parceiro=${PARTNER_ID}` });
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a" })).toHaveTextContent("CPFL"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
     await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Energia de setembro");
     await choose("Categoria", "Energia");
     await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "184000");
@@ -142,11 +142,40 @@ describe("TitleCreatePage", () => {
     expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveAttribute("aria-invalid", "true");
   });
 
-  it("keeps the button disabled without permission to read the partners", () => {
+  it("keeps the receivable button disabled without permission to read the partners", () => {
+    setup();
+    renderPage(<TitleCreatePage kind="receivable" />, { membership: restrictedTo("title:create", "category:read") });
+    expect(screen.getAllByText("Você não tem permissão para ver os parceiros.").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Registrar conta a receber" })).toBeDisabled();
+  });
+
+  it("marks the payee optional (not required) on a payable and required on a receivable", async () => {
+    setup();
+    const { unmount } = renderPage(<TitleCreatePage kind="payable" />);
+    expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).not.toHaveAttribute("aria-required", "true");
+    unmount();
+    renderPage(<TitleCreatePage kind="receivable" />);
+    expect(screen.getByRole("combobox", { name: "Receber de" })).toHaveAttribute("aria-required", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a receber" }));
+    expect(await screen.findByText("Escolha o parceiro.")).toBeInTheDocument();
+  });
+
+  it("does not block a payable without permission to read the partners", () => {
     setup();
     renderPage(<TitleCreatePage kind="payable" />, { membership: restrictedTo("title:create", "category:read") });
-    expect(screen.getAllByText("Você não tem permissão para ver os parceiros.").length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Registrar conta a pagar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Registrar conta a pagar" })).toBeEnabled();
+  });
+
+  it("registers a payable without a payee, sending no partner_id", async () => {
+    const bodies = setup();
+    renderPage(<TitleCreatePage kind="payable" />);
+    expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("Sem favorecido");
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Energia 10/2026");
+    await choose("Categoria", "Energia");
+    await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "85000");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty("partner_id");
   });
 });
 
@@ -159,7 +188,7 @@ describe("TitleEditPage", () => {
     serveTitle(() => aTitle());
     renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
     expect(await screen.findByRole("heading", { level: 1, name: "Energia de setembro" })).toBeInTheDocument();
-    expect(screen.getByText("CPFL")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveTextContent("Energia"));
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
@@ -176,6 +205,16 @@ describe("TitleEditPage", () => {
     await userEvent.type(description, "Energia de outubro");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(bodies).toEqual([{ description: "Energia de outubro", version: 3 }]));
+  });
+
+  it("clears the payee of a manual payable with 'Limpar favorecido' and sends partner_id null", async () => {
+    const bodies = setup();
+    serveTitle(() => aTitle());
+    renderPage(<TitleEditPage id={TITLE_ID} kind="payable" />);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
+    await userEvent.click(screen.getByRole("button", { name: "Limpar favorecido" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(bodies).toEqual([{ partner_id: null, version: 3 }]));
   });
 
   it("locks the parcelas of a conta with a baixa", async () => {
@@ -265,7 +304,7 @@ describe("the field Talhão of a manual conta a pagar", () => {
   }
 
   async function fillTitle() {
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a" })).toHaveTextContent("CPFL"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
     await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Pulverização aérea");
     await choose("Categoria", "Energia");
     await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "184000");

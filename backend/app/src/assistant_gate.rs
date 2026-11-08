@@ -17,7 +17,11 @@ const OTHER_CONNECTION_MESSAGE: &str =
 const ENABLE_MESSAGE: &str = "O assistente não pode ativar o assistente da empresa.";
 const GRANT_MESSAGE: &str =
     "O assistente não torna ninguém dono nem dá permissão para gerenciar membros.";
+const SALARY_MESSAGE: &str = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
 const BODY_MESSAGE: &str = "Esta operação não recebe corpo.";
+const PREVIEW_MESSAGE: &str = "Gere a prévia da nota antes de emitir.";
+const PRODUCTION_MESSAGE: &str =
+    "O ambiente de produção só pode ser ativado na tela Perfil fiscal, pelo próprio usuário.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -59,6 +63,9 @@ pub enum Refusal {
     EnablesTheAssistant,
     GrantsOwnerOrMembers,
     BodyNotTaken,
+    EmployeeSalary,
+    PreviewRequired,
+    SwitchesToProduction,
     NotAllowed,
     TooManyItems,
 }
@@ -72,6 +79,9 @@ impl IntoResponse for Refusal {
             Self::OtherConnection => forbidden(OTHER_CONNECTION_MESSAGE),
             Self::EnablesTheAssistant => forbidden(ENABLE_MESSAGE),
             Self::GrantsOwnerOrMembers => forbidden(GRANT_MESSAGE),
+            Self::EmployeeSalary => forbidden(SALARY_MESSAGE),
+            Self::PreviewRequired => forbidden(PREVIEW_MESSAGE),
+            Self::SwitchesToProduction => forbidden(PRODUCTION_MESSAGE),
             Self::TooManyItems => error_response(
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_requests",
@@ -146,9 +156,58 @@ pub fn check_write(
         "auth_integration_key_register" | "auth_integration_key_update" if grants_members(body) => {
             return Err(Refusal::GrantsOwnerOrMembers);
         }
+        "staff_employee_register" | "staff_employee_update" if carries_salary(body) => {
+            return Err(Refusal::EmployeeSalary);
+        }
+        "fiscal_invoice_issue" | "fiscal_invoice_retry" if !previewed(body) => {
+            return Err(Refusal::PreviewRequired);
+        }
+        "fiscal_profile_set_environment"
+            if body.get("environment").and_then(Value::as_str) != Some("homologation") =>
+        {
+            return Err(Refusal::SwitchesToProduction);
+        }
         _ => {}
     }
     Ok(())
+}
+
+/// A body that names a salary field, even with `null` (ADR 0015, Erratum 3).
+fn carries_salary(body: &Value) -> bool {
+    ["salary", "pay_day", "salary_category_id"]
+        .iter()
+        .any(|field| body.get(field).is_some())
+}
+
+/// The employee a staff write targets, for the operations the salary gate checks against the
+/// employee's terms (update, terminate, remove). `Ok(None)` for any other operation; a target
+/// whose id cannot be read is refused (fail closed).
+pub fn employee_of_salary_target(
+    operation: &Operation,
+    parameters: &Parameters,
+) -> Result<Option<Uuid>, Refusal> {
+    if !matches!(
+        operation.id.as_str(),
+        "staff_employee_update" | "staff_employee_terminate" | "staff_employee_remove"
+    ) {
+        return Ok(None);
+    }
+    parameters
+        .get("id")
+        .and_then(|id| Uuid::parse_str(id).ok())
+        .map(Some)
+        .ok_or(Refusal::EmployeeSalary)
+}
+
+fn previewed(body: &Value) -> bool {
+    body.get("document_sha256")
+        .and_then(Value::as_str)
+        .is_some_and(|hash| {
+            hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
 }
 
 fn grants_owner(body: &Value) -> bool {
@@ -386,6 +445,59 @@ mod tests {
     }
 
     #[test]
+    fn the_assistant_issues_or_retries_a_note_only_with_its_preview_s_hash() {
+        let hash = "0123456789abcdef".repeat(4);
+        for id in ["fiscal_invoice_issue", "fiscal_invoice_retry"] {
+            assert!(
+                write(
+                    id,
+                    &json!({ "sale_id": Uuid::now_v7(), "document_sha256": hash })
+                )
+                .is_ok(),
+                "{id}"
+            );
+            for body in [
+                Value::Null,
+                json!({}),
+                json!({ "sale_id": Uuid::now_v7() }),
+                json!({ "document_sha256": null }),
+                json!({ "document_sha256": 7 }),
+                json!({ "document_sha256": hash.to_uppercase() }),
+                json!({ "document_sha256": &hash[1..] }),
+                json!({ "document_sha256": format!("{hash}0") }),
+                json!({ "document_sha256": hash.replace('a', "g") }),
+            ] {
+                assert_eq!(
+                    write(id, &body),
+                    Err(Refusal::PreviewRequired),
+                    "{id} {body}"
+                );
+            }
+        }
+        assert!(write("fiscal_invoice_cancel", &json!({ "reason": "x" })).is_ok());
+    }
+
+    #[test]
+    fn the_assistant_never_switches_the_fiscal_environment_to_production() {
+        let id = "fiscal_profile_set_environment";
+        assert!(write(id, &json!({ "environment": "homologation" })).is_ok());
+        for body in [
+            json!({ "environment": "production" }),
+            json!({ "environment": "Homologation" }),
+            json!({ "environment": " homologation" }),
+            json!({ "environment": null }),
+            json!({}),
+            Value::Null,
+        ] {
+            assert_eq!(
+                write(id, &body),
+                Err(Refusal::SwitchesToProduction),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
     fn the_assistant_never_makes_an_owner_nor_grants_member_management() {
         for id in ["party_member_register", "party_member_update"] {
             for body in [
@@ -423,5 +535,51 @@ mod tests {
             );
             assert!(write(id, &json!({ "name": "k", "permissions": ["ticket:read"] })).is_ok());
         }
+    }
+
+    #[test]
+    fn a_salary_field_in_an_employee_body_is_refused_even_when_null() {
+        for id in ["staff_employee_register", "staff_employee_update"] {
+            for body in [
+                json!({ "salary": 300000 }),
+                json!({ "pay_day": 10 }),
+                json!({ "salary_category_id": null }),
+                json!({ "job_title": "Operador", "salary": null }),
+            ] {
+                assert_eq!(
+                    write(id, &body),
+                    Err(Refusal::EmployeeSalary),
+                    "{id} {body}"
+                );
+            }
+            assert!(
+                write(id, &json!({ "job_title": "Operador" })).is_ok(),
+                "{id}"
+            );
+        }
+        assert!(write("staff_employee_terminate", &json!({ "salary": 1 })).is_ok());
+    }
+
+    #[test]
+    fn the_salary_gate_looks_up_the_employee_of_update_terminate_and_remove() {
+        let id = Uuid::now_v7();
+        let parameters = Parameters::from([("id".to_string(), id.to_string())]);
+        for operation_id in [
+            "staff_employee_update",
+            "staff_employee_terminate",
+            "staff_employee_remove",
+        ] {
+            let operation = operation(operation_id, Class::Write, true);
+            assert_eq!(
+                employee_of_salary_target(&operation, &parameters),
+                Ok(Some(id))
+            );
+            assert_eq!(
+                employee_of_salary_target(&operation, &Parameters::new()),
+                Err(Refusal::EmployeeSalary)
+            );
+        }
+        let register = operation("staff_employee_register", Class::Write, true);
+        assert_eq!(employee_of_salary_target(&register, &parameters), Ok(None));
     }
 }

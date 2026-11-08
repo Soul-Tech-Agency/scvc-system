@@ -19,7 +19,9 @@ use uuid::Uuid;
 
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
-use crate::application::repositories::traits::movement_repository::Registration;
+use crate::application::repositories::traits::movement_repository::{
+    NegativeBalance, Registration,
+};
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::{LabelIds, Labels, load_labels, rule};
 use crate::enterprise::entities::movement::Movement;
@@ -31,6 +33,7 @@ pub const OWNER_NOT_FOUND: &str = "owner_not_found";
 pub const HARVEST_NOT_FOUND: &str = "harvest_not_found";
 pub const MOVEMENT_NOT_FOUND: &str = "movement_not_found";
 pub const INSUFFICIENT_STOCK: &str = "insufficient_stock";
+pub const NEGATIVE_BALANCE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
 pub const INVALID: &str = "invalid";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,14 +68,39 @@ fn movement_json(movement: &Movement) -> serde_json::Value {
     })
 }
 
-fn movement_action(actor: &Actor, usecase: &str, movement: &Movement) -> ActionPerformed {
+fn negative_balances_json(negatives: &[NegativeBalance]) -> serde_json::Value {
+    serde_json::Value::Array(
+        negatives
+            .iter()
+            .map(|negative| {
+                json!({
+                    "company_id": negative.company_id,
+                    "product_id": negative.product_id,
+                    "owner_id": negative.owner_id,
+                    "harvest_id": negative.harvest_id,
+                    "quantity": negative.quantity,
+                })
+            })
+            .collect(),
+    )
+}
+
+fn movement_action(
+    actor: &Actor,
+    usecase: &str,
+    movement: &Movement,
+    negatives: &[NegativeBalance],
+) -> ActionPerformed {
+    let mut after = movement_json(movement);
+    after["negative_balances"] =
+        negative_balances_json(&NegativeBalance::of(negatives, movement.id()));
     ActionPerformed::new(
         actor,
         &format!("inventory.movement.{usecase}"),
         "movement",
         movement.id(),
     )
-    .after(movement_json(movement))
+    .after(after)
     .personal_fields(["/reason"])
     .subject_ids(movement.partner_ids())
 }
@@ -155,9 +183,11 @@ fn balance_overflow(line: usize) -> UseCaseError {
     })
 }
 
-fn registered(registration: Registration) -> Result<Vec<Movement>, UseCaseError> {
+fn registered(
+    registration: Registration,
+) -> Result<(Vec<Movement>, Vec<NegativeBalance>), UseCaseError> {
     match registration {
-        Registration::Registered(movements) => Ok(movements),
+        Registration::Registered(movements, negatives) => Ok((movements, negatives)),
         Registration::InsufficientStock => Err(insufficient_stock()),
         Registration::Overflow(line) => Err(balance_overflow(line)),
         Registration::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),

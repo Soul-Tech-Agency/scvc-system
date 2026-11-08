@@ -90,6 +90,7 @@ impl PurgeCompanyFinanceUseCase {
             "offsets": counts.offsets,
             "barter_purchases": counts.barter_purchases,
             "contract_attachments": counts.contract_attachments,
+            "contract_buyers": counts.contract_buyers,
         }));
         let purged = self
             .company_data

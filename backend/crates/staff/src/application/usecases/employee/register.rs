@@ -6,12 +6,23 @@ use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{EmployeeLabels, PERSONAL_FIELDS, check_account, employee_exists, employee_json};
+use super::{
+    EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, check_account, employee_exists, employee_json,
+};
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
-use crate::application::usecases::{rule, subjects, today};
+use crate::application::usecases::salary::{
+    access, check_category, first_starts_month, salary_set_action,
+};
+use crate::application::usecases::{rule, subjects};
 use crate::enterprise::entities::employee::{Employee, NewEmployee};
+use crate::enterprise::entities::salary_launch::SalaryLaunch;
+use crate::enterprise::services::salary_ledger::LedgerCommand;
+use crate::enterprise::value_objects::calendar::date_of;
+use crate::enterprise::value_objects::employment_kind::EmploymentKind;
+use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary::{SalaryChange, SalaryTerms};
 
 pub struct RegisterEmployeeRequest {
     pub partner_id: Uuid,
@@ -20,17 +31,25 @@ pub struct RegisterEmployeeRequest {
     pub job_title: Option<String>,
     pub admitted_on: Option<NaiveDate>,
     pub notes: Option<String>,
+    /// Cents; required for a Registrado or PJ (AC-18), refused for a Diarista.
+    pub salary: Option<i64>,
+    /// PJ only, 1 to 28.
+    pub pay_day: Option<i64>,
+    pub salary_category_id: Option<Uuid>,
 }
 
 pub struct RegisterEmployeeResponse {
     pub data: Employee,
     pub labels: EmployeeLabels,
+    /// The months requested with the register (normally the current and the next).
+    pub launched: Vec<SalaryLaunch>,
 }
 
 pub struct RegisterEmployeeUseCase {
     employee_repository: Arc<dyn EmployeeRepository>,
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
+    salary: SalaryPorts,
 }
 
 impl RegisterEmployeeUseCase {
@@ -38,11 +57,13 @@ impl RegisterEmployeeUseCase {
         employee_repository: Arc<dyn EmployeeRepository>,
         partner_directory: Arc<dyn PartnerDirectory>,
         membership_directory: Arc<dyn MembershipDirectory>,
+        salary: SalaryPorts,
     ) -> Self {
         Self {
             employee_repository,
             partner_directory,
             membership_directory,
+            salary,
         }
     }
 
@@ -55,8 +76,18 @@ impl RegisterEmployeeUseCase {
         if request.user_id.is_some() {
             actor.require("time_punch:update")?;
         }
+        let kind = request
+            .kind
+            .as_deref()
+            .map(str::trim)
+            .and_then(|kind| EmploymentKind::parse(kind).ok());
+        if kind.is_some_and(EmploymentKind::has_fixed_salary) {
+            access::require_write(actor)?;
+        }
 
-        let employee = Employee::new(NewEmployee {
+        let now = self.salary.now();
+        let today = date_of(now);
+        let mut employee = Employee::new(NewEmployee {
             company_id: actor.company_id(),
             partner_id: request.partner_id,
             kind: request.kind.as_deref(),
@@ -65,6 +96,17 @@ impl RegisterEmployeeUseCase {
             admitted_on: request.admitted_on,
             notes: request.notes.as_deref(),
         })?;
+        employee.set_salary(SalaryTerms::apply(
+            employee.kind(),
+            None,
+            &SalaryChange {
+                amount: request.salary.map(Some),
+                pay_day: request.pay_day.map(Some),
+                category_id: request.salary_category_id.map(Some),
+            },
+            true,
+            Month::of(today),
+        )?);
         let partners = self
             .partner_directory
             .find(actor.company_id(), &[employee.partner_id()])
@@ -95,14 +137,46 @@ impl RegisterEmployeeUseCase {
             )
             .await?;
         }
+        if let Some(terms) = employee.salary().copied() {
+            let (starts_month, _) = first_starts_month(
+                self.salary.finance.as_ref(),
+                actor.company_id(),
+                employee.partner_id(),
+                employee.admitted_on(),
+                Month::of(today),
+            )
+            .await?;
+            employee.set_salary(Some(terms.starting(starts_month)));
+            check_category(
+                self.salary.finance.as_ref(),
+                actor.company_id(),
+                terms.category_id(),
+            )
+            .await?;
+        }
 
-        let action =
+        let mut actions = vec![
             ActionPerformed::new(actor, "staff.employee.register", "employee", employee.id())
                 .after(employee_json(&employee))
                 .personal_fields(PERSONAL_FIELDS)
-                .subject_ids(subjects(&employee));
-        self.employee_repository
-            .register(&employee, &action)
+                .subject_ids(subjects(&employee)),
+        ];
+        if employee.salary().is_some() {
+            actions.push(salary_set_action(actor, None, &employee));
+        }
+        let effects = self
+            .salary
+            .ledger
+            .register(
+                &employee,
+                &actions,
+                &LedgerCommand::Reconcile {
+                    today,
+                    retry_rejected: false,
+                },
+                actor,
+                now,
+            )
             .await?;
 
         let labels = EmployeeLabels::load(
@@ -110,13 +184,16 @@ impl RegisterEmployeeUseCase {
             self.membership_directory.as_ref(),
             actor.company_id(),
             &[&employee],
-            today(),
+            today,
         )
         .await?
-        .for_actor(actor);
+        .for_actor(actor)
+        .with_salary(self.salary.finance.as_ref(), actor, &[&employee])
+        .await?;
         Ok(RegisterEmployeeResponse {
             data: employee,
             labels,
+            launched: effects.inserted,
         })
     }
 }
@@ -127,24 +204,48 @@ mod tests {
     use crate::application::usecases::fixtures::{
         World, conflict_code, date, invalid_field, member, owner, rule_code, user,
     };
+    use crate::enterprise::entities::salary_launch::SalaryLaunchStatus;
     use crate::enterprise::value_objects::employment_kind::{EmploymentKind, EmploymentStatus};
 
-    fn usecase(world: &World) -> RegisterEmployeeUseCase {
+    const SALARY_WRITE: [&str; 3] = [
+        "employee:create",
+        "employee_payment:read",
+        "employee_payment:create",
+    ];
+
+    fn usecase_on(world: &World, today: &str) -> RegisterEmployeeUseCase {
         RegisterEmployeeUseCase::new(
             world.store.clone(),
             Arc::new(world.partners()),
             Arc::new(world.memberships()),
+            world.salary_ports(today),
         )
+    }
+
+    fn usecase(world: &World) -> RegisterEmployeeUseCase {
+        usecase_on(world, "2026-11-04")
+    }
+
+    fn salaried(world: &World, partner_id: Uuid) -> RegisterEmployeeRequest {
+        RegisterEmployeeRequest {
+            kind: Some("registered".to_string()),
+            salary: Some(250_000),
+            salary_category_id: Some(world.salary_category),
+            ..request(partner_id)
+        }
     }
 
     fn request(partner_id: Uuid) -> RegisterEmployeeRequest {
         RegisterEmployeeRequest {
             partner_id,
-            kind: Some("registered".to_string()),
+            kind: Some("day_laborer".to_string()),
             user_id: None,
             job_title: Some("Operador de secador".to_string()),
             admitted_on: Some(date("2024-03-01")),
             notes: None,
+            salary: None,
+            pay_day: None,
+            salary_category_id: None,
         }
     }
 
@@ -154,8 +255,8 @@ mod tests {
 
         let response = usecase(&world)
             .handle(
-                &member(world.company_id, &["employee:create"]),
-                request(world.carlos_partner),
+                &member(world.company_id, &SALARY_WRITE),
+                salaried(&world, world.carlos_partner),
             )
             .await
             .unwrap();
@@ -174,6 +275,263 @@ mod tests {
         assert_eq!(action.action, "staff.employee.register");
         assert_eq!(action.personal_fields, ["/job_title", "/notes"]);
         assert_eq!(action.subject_ids, [world.carlos_partner]);
+        assert!(action.after.as_ref().unwrap().get("salary").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_registered_on_04_11_launches_november_on_07_11_and_december_on_05_12() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                salaried(&world, world.carlos_partner),
+            )
+            .await
+            .unwrap();
+
+        let launched: Vec<(String, NaiveDate, i64, SalaryLaunchStatus)> = response
+            .launched
+            .iter()
+            .map(|launch| {
+                (
+                    launch.due_month().label(),
+                    launch.due_on(),
+                    launch.amount(),
+                    launch.status(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            launched,
+            [
+                (
+                    "2026-11".to_string(),
+                    date("2026-11-07"),
+                    250_000,
+                    SalaryLaunchStatus::Requested
+                ),
+                (
+                    "2026-12".to_string(),
+                    date("2026-12-05"),
+                    250_000,
+                    SalaryLaunchStatus::Requested
+                ),
+            ]
+        );
+        assert_eq!(world.store.launches().len(), 2);
+        let requests = world.store.events_of("EmployeeSalaryLaunchRequested");
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            requests[0].payload["partner_id"],
+            serde_json::json!(world.carlos_partner)
+        );
+        assert_eq!(requests[0].payload["reference_month"], "2026-10-01");
+        assert_eq!(requests[0].payload["due_on"], "2026-11-07");
+        assert_eq!(requests[0].payload["amount"], 250_000);
+        assert_eq!(
+            requests[0].payload["category_id"],
+            serde_json::json!(world.salary_category)
+        );
+        let actions = world.store.actions();
+        assert_eq!(actions[1].action, "staff.employee.salary_set");
+        assert_eq!(
+            actions[1].read_permission.as_deref(),
+            Some("employee_payment:read")
+        );
+        assert_eq!(actions[1].personal_fields, ["/amount", "/pay_day"]);
+        assert_eq!(actions[1].after.as_ref().unwrap()["amount"], 250_000);
+        assert_eq!(
+            response.labels.category_name(world.salary_category),
+            Some("Salários")
+        );
+    }
+
+    #[tokio::test]
+    async fn the_current_month_already_past_is_launched_overdue_with_its_date() {
+        let world = World::new();
+
+        let response = usecase_on(&world, "2026-11-20")
+            .handle(
+                &owner(world.company_id),
+                salaried(&world, world.carlos_partner),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.launched[0].due_on(), date("2026-11-07"));
+        assert_eq!(response.launched[1].due_on(), date("2026-12-05"));
+    }
+
+    #[tokio::test]
+    async fn a_pj_is_registered_with_his_pay_day() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                RegisterEmployeeRequest {
+                    kind: Some("contractor".to_string()),
+                    salary: Some(400_000),
+                    pay_day: Some(10),
+                    admitted_on: Some(date("2026-11-01")),
+                    ..salaried(&world, world.carlos_partner)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.kind(), EmploymentKind::Contractor);
+        assert_eq!(response.data.salary().unwrap().pay_day(), Some(10));
+        // Admitted in November: November's salary is due on 10/12, December's on 10/01.
+        assert_eq!(response.launched[0].due_on(), date("2026-12-10"));
+        assert_eq!(response.launched[0].reference_month().label(), "2026-11");
+        assert_eq!(response.launched[1].due_on(), date("2027-01-10"));
+    }
+
+    #[tokio::test]
+    async fn the_salary_fields_are_checked_by_kind() {
+        let world = World::new();
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+        let cases = [
+            (
+                RegisterEmployeeRequest {
+                    salary: None,
+                    ..salaried(&world, world.carlos_partner)
+                },
+                "salary",
+            ),
+            (
+                RegisterEmployeeRequest {
+                    salary: Some(0),
+                    ..salaried(&world, world.carlos_partner)
+                },
+                "salary",
+            ),
+            (
+                RegisterEmployeeRequest {
+                    kind: Some("contractor".to_string()),
+                    ..salaried(&world, world.carlos_partner)
+                },
+                "pay_day",
+            ),
+            (
+                RegisterEmployeeRequest {
+                    kind: Some("contractor".to_string()),
+                    pay_day: Some(29),
+                    ..salaried(&world, world.carlos_partner)
+                },
+                "pay_day",
+            ),
+            (
+                RegisterEmployeeRequest {
+                    pay_day: Some(5),
+                    ..salaried(&world, world.carlos_partner)
+                },
+                "pay_day",
+            ),
+            (
+                RegisterEmployeeRequest {
+                    kind: Some("day_laborer".to_string()),
+                    ..salaried(&world, world.carlos_partner)
+                },
+                "salary",
+            ),
+            (
+                RegisterEmployeeRequest {
+                    salary_category_id: None,
+                    ..salaried(&world, world.carlos_partner)
+                },
+                "salary_category_id",
+            ),
+            (
+                RegisterEmployeeRequest {
+                    salary_category_id: Some(Uuid::now_v7()),
+                    ..salaried(&world, world.carlos_partner)
+                },
+                "salary_category_id",
+            ),
+        ];
+        for (request, field) in cases {
+            assert_eq!(invalid_field(usecase.handle(&actor, request).await), field);
+        }
+        assert_eq!(
+            rule_code(
+                usecase
+                    .handle(
+                        &actor,
+                        RegisterEmployeeRequest {
+                            salary_category_id: Some(world.income_category),
+                            ..salaried(&world, world.carlos_partner)
+                        },
+                    )
+                    .await
+            ),
+            "category_kind_mismatch"
+        );
+        assert!(world.store.launches().is_empty());
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_registered_or_pj_needs_employee_payment_read_and_create() {
+        let world = World::new();
+        let usecase = usecase(&world);
+
+        for granted in [
+            &["employee:create"][..],
+            &["employee:create", "employee_payment:read"][..],
+            &["employee:create", "employee_payment:create"][..],
+        ] {
+            for kind in ["registered", "contractor"] {
+                assert!(matches!(
+                    usecase
+                        .handle(
+                            &member(world.company_id, granted),
+                            RegisterEmployeeRequest {
+                                kind: Some(kind.to_string()),
+                                pay_day: (kind == "contractor").then_some(10),
+                                ..salaried(&world, world.carlos_partner)
+                            },
+                        )
+                        .await,
+                    Err(UseCaseError::Forbidden(_))
+                ));
+            }
+        }
+        assert!(
+            usecase
+                .handle(
+                    &member(world.company_id, &["employee:create"]),
+                    request(world.carlos_partner),
+                )
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_answer_hides_the_salary_without_employee_payment_read() {
+        let world = World::new();
+
+        let response = usecase(&world)
+            .handle(
+                &member(world.company_id, &["employee:create"]),
+                request(world.carlos_partner),
+            )
+            .await
+            .unwrap();
+        let shown = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                salaried(&world, world.pedro_partner),
+            )
+            .await;
+
+        assert!(!response.labels.salary_visible());
+        assert!(response.launched.is_empty());
+        assert_eq!(rule_code(shown), "partner_not_employee");
     }
 
     #[tokio::test]
@@ -184,7 +542,6 @@ mod tests {
             .handle(
                 &owner(world.company_id),
                 RegisterEmployeeRequest {
-                    kind: Some("day_laborer".to_string()),
                     job_title: Some("Colheita".to_string()),
                     ..request(world.carlos_partner)
                 },

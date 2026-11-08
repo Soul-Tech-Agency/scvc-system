@@ -65,6 +65,13 @@ export const EMPLOYEE_PAYMENTS_TEXTS = {
   changePeriod: "Mudar o período",
 };
 
+const ORIGIN_VALUES = ["manual", "scheduled_salary"] as const;
+const ORIGIN_OPTIONS = [
+  { value: "scheduled_salary", label: "Lançado automaticamente" },
+  { value: "manual", label: "Manual" },
+] as const;
+export const AUTO_LAUNCH_TEXT = "Lançado automaticamente";
+
 const STATUS_VALUES = ["canceled", "todas"] as const;
 type StatusFilter = (typeof STATUS_VALUES)[number];
 
@@ -79,6 +86,7 @@ const paymentFilters = {
   funcionario: parseAsString,
   tipo: parseAsStringLiteral(EMPLOYEE_PAYMENT_KINDS),
   situacao: parseAsStringLiteral(STATUS_VALUES),
+  origem: parseAsStringLiteral(ORIGIN_VALUES),
 };
 
 type FilterValues = {
@@ -86,6 +94,7 @@ type FilterValues = {
   funcionario: string | null;
   tipo: EmployeePaymentKind | null;
   situacao: StatusFilter | null;
+  origem: (typeof ORIGIN_VALUES)[number] | null;
 };
 
 export function totalLineText(amount: number, count: number | null): string {
@@ -188,6 +197,7 @@ function EmployeePaymentsList() {
     ...(filters.funcionario ? { employee_id: filters.funcionario } : {}),
     ...(filters.tipo ? { kind: filters.tipo } : {}),
     ...(status ? { status } : {}),
+    ...(filters.origem ? { origin: filters.origem } : {}),
   };
   const payments = useEmployeePayments(params);
   const actionsFor = useEmployeePaymentActions();
@@ -240,6 +250,9 @@ function EmployeePaymentsList() {
           <span className="text-sm text-muted-foreground">
             {paymentKindLine(info.row.original.kind, info.row.original.days)}
           </span>
+          {info.row.original.origin === "scheduled_salary" ? (
+            <span className="text-sm text-muted-foreground">{AUTO_LAUNCH_TEXT}</span>
+          ) : null}
           <span className="text-sm text-muted-foreground tabular-nums lg:hidden">
             {formatYearMonth(info.row.original.reference_month)}
           </span>
@@ -302,6 +315,7 @@ function EmployeePaymentsList() {
     funcionario: filters.funcionario,
     tipo: filters.tipo,
     situacao: filters.situacao,
+    origem: filters.origem,
   };
 
   const apply = ({ months: nextMonths, ...rest }: FilterValues) => {
@@ -333,6 +347,12 @@ function EmployeePaymentsList() {
       label: "Situação",
       value: filters.situacao === "todas" ? "Todos" : filters.situacao === "canceled" ? "Cancelados" : null,
       onRemove: () => setFilters({ situacao: null }),
+    },
+    {
+      key: "origem",
+      label: "Origem",
+      value: ORIGIN_OPTIONS.find((option) => option.value === filters.origem)?.label ?? null,
+      onRemove: () => setFilters({ origem: null }),
     },
   ]);
 
@@ -386,10 +406,20 @@ function EmployeePaymentsList() {
                 }
               />
             </FilterField>
+            <FilterField kind="select">
+              <FilterSelect
+                label="Origem"
+                allLabel="Todas"
+                allOptionLabel="Todas as origens"
+                options={ORIGIN_OPTIONS}
+                value={draft.origem}
+                onChange={(next) => change({ origem: ORIGIN_VALUES.find((origin) => origin === next) ?? null })}
+              />
+            </FilterField>
           </>
         )}
         chips={filterChips}
-        filterCount={4}
+        filterCount={5}
         activeCount={activeKeys.length + (monthsChanged ? 1 : 0)}
         isFiltered={isFiltered}
         onClear={clearAll}
@@ -443,6 +473,9 @@ function EmployeePaymentsList() {
             <span className="text-sm text-muted-foreground">
               {`${paymentKindLine(payment.kind, payment.days)} · ${formatYearMonth(payment.reference_month)}`}
             </span>
+            {payment.origin === "scheduled_salary" ? (
+              <span className="text-sm text-muted-foreground">{AUTO_LAUNCH_TEXT}</span>
+            ) : null}
             <span className="self-start text-sm">
               <PaymentValue payment={payment} />
             </span>

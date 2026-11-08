@@ -24,6 +24,7 @@ pub struct ListStockBalancesRequest {
     pub category: Option<String>,
     pub subcategory: Option<String>,
     pub include_zero: bool,
+    pub negative: bool,
 }
 
 pub struct ListStockBalancesResponse {
@@ -70,6 +71,7 @@ impl ListStockBalancesUseCase {
             category: categories.category,
             subcategory: categories.subcategory,
             include_zero: request.include_zero,
+            negative: request.negative,
         };
 
         let balances = self
@@ -147,7 +149,9 @@ mod tests {
             .with_balance((company_id, soybean.id(), None, None), 3_000_000, 0)
             .with_balance((company_id, diesel.id(), None, None), 3_000_000, 1_830_000)
             .with_balance((company_id, diesel.id(), Some(joao), None), 0, 0)
-            .with_balance((Uuid::now_v7(), diesel.id(), None, None), 5, 5);
+            .with_balance((company_id, soybean.id(), Some(joao), None), -400_000, 0)
+            .with_balance((Uuid::now_v7(), diesel.id(), None, None), 5, 5)
+            .with_balance((Uuid::now_v7(), soybean.id(), Some(joao), None), -7, 0);
         let usecase = ListStockBalancesUseCase::new(
             Arc::new(balances),
             Arc::new(FakeProductRepository::with(vec![
@@ -179,6 +183,7 @@ mod tests {
             category: None,
             subcategory: None,
             include_zero: false,
+            negative: false,
         }
     }
 
@@ -196,8 +201,8 @@ mod tests {
 
         let response = list(&stock, request()).await;
 
-        assert_eq!(response.meta.total, 3);
-        assert!(response.data.iter().all(|balance| balance.quantity() > 0));
+        assert_eq!(response.meta.total, 4);
+        assert!(response.data.iter().all(|balance| balance.quantity() != 0));
         assert_eq!(response.labels.partner(stock.joao), Some("João da Silva"));
         assert_eq!(
             response.labels.product(stock.diesel.id()).unwrap().name(),
@@ -207,6 +212,35 @@ mod tests {
             response.labels.harvest(stock.harvest.id()).unwrap().name(),
             "Soja 2025/26"
         );
+    }
+
+    #[tokio::test]
+    async fn the_negative_filter_keeps_only_the_companys_balances_below_zero() {
+        let stock = stock();
+
+        let negative = list(
+            &stock,
+            ListStockBalancesRequest {
+                negative: true,
+                ..request()
+            },
+        )
+        .await;
+        let own = list(
+            &stock,
+            ListStockBalancesRequest {
+                negative: true,
+                company_stock: true,
+                ..request()
+            },
+        )
+        .await;
+
+        assert_eq!(negative.meta.total, 1);
+        assert_eq!(negative.data[0].quantity(), -400_000);
+        assert!(negative.data[0].is_negative());
+        assert_eq!(negative.data[0].company_id(), stock.company_id);
+        assert_eq!(own.meta.total, 0);
     }
 
     #[tokio::test]
@@ -222,7 +256,7 @@ mod tests {
         )
         .await;
 
-        assert_eq!(response.meta.total, 4);
+        assert_eq!(response.meta.total, 5);
     }
 
     #[tokio::test]
@@ -254,7 +288,7 @@ mod tests {
                 .iter()
                 .all(|balance| balance.harvest_id().is_none())
         );
-        assert_eq!(without.meta.total, 2);
+        assert_eq!(without.meta.total, 3);
     }
 
     #[tokio::test]
@@ -294,9 +328,9 @@ mod tests {
         )
         .await;
 
-        assert_eq!(by_owner.meta.total, 1);
+        assert_eq!(by_owner.meta.total, 2);
         assert_eq!(by_harvest.meta.total, 1);
-        assert_eq!(by_product.meta.total, 2);
+        assert_eq!(by_product.meta.total, 3);
         assert_eq!(by_category.data[0].product_id(), stock.diesel.id());
         assert_eq!(by_category.meta.total, 1);
     }

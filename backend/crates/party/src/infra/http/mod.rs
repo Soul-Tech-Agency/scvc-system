@@ -4700,3 +4700,6 @@ mod tests {
         assert_eq!(body["error"]["code"], "bad_request");
     }
 }
+
+#[cfg(test)]
+mod qa_phone;

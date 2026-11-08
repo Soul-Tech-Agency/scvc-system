@@ -24,6 +24,7 @@ fn json(body: &[u8]) -> Option<Value> {
 
 pub async fn claim_confirmed_item(
     pool: &PgPool,
+    app_url: &str,
     actor: &Actor,
     header: Option<&str>,
     method: &str,
@@ -35,6 +36,7 @@ pub async fn claim_confirmed_item(
         .handle(
             actor,
             ClaimConfirmedItemRequest {
+                app_url: app_url.to_string(),
                 header: header.map(str::to_string),
                 method: method.to_string(),
                 path: path.to_string(),

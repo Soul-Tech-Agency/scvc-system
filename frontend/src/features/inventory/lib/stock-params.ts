@@ -1,3 +1,4 @@
+import { ALL_HARVESTS_PARAM } from "@/lib/default-harvest";
 import { isGrain } from "@/lib/product-categories";
 
 export const COMPANY_OWNER = "companhia";
@@ -44,7 +45,7 @@ export function balanceQuery(balance: BalanceKey): string {
     produto: balance.product_id,
     dono: ownerParam(balance.owner_id),
   });
-  if (isGrain(balance.category)) params.set("safra", harvestParam(balance.harvest_id));
+  params.set("safra", isGrain(balance.category) ? harvestParam(balance.harvest_id) : ALL_HARVESTS_PARAM);
   return params.toString();
 }
 

@@ -12,6 +12,7 @@ pub mod list;
 pub mod maintenance;
 pub mod partner_draft;
 pub mod payroll;
+pub mod preview;
 pub mod purge;
 pub mod received_xml;
 pub mod remove;
@@ -311,3 +312,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod hotfix_xml_qa_tests;

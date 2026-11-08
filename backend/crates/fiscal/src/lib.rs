@@ -5,6 +5,8 @@ mod infra;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+#[cfg(feature = "testing")]
+pub use application::gateways::fakes::nfe_gateway::FakeNfeGateway;
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::document_directory::{
     AttachedDocument, AttachedTitle, DocumentDirectory,
@@ -22,6 +24,8 @@ pub use application::usecases::import::{
     IMPORT_PERMISSION, PERMISSION as INVOICE_CREATE_PERMISSION,
 };
 pub use enterprise::value_objects::invoice::OperationKind;
+pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
+pub use infra::assistant::{assistant_write_environment, sends_to_sefaz};
 pub use infra::database::export::export_company_page;
 pub use infra::database::public_queries::{
     DuplicataRef, FiscalNoteRef, NoteForTitle, find_fiscal_notes_by_access_key, find_note_for_title,

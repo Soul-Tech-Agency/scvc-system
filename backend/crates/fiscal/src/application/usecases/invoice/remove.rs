@@ -94,6 +94,7 @@ mod tests {
                 IssueInvoiceRequest {
                     sale_id: world.sale_id,
                     additional_info: None,
+                    document_sha256: None,
                 },
             )
             .await

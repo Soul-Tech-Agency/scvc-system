@@ -49,6 +49,13 @@ pub fn batch_sha256<'a>(item_hashes: impl IntoIterator<Item = &'a str>) -> Strin
     ))
 }
 
+pub fn batch_sha256_with_summary(item_hashes: &[String], summary: &[Vec<String>]) -> String {
+    sha256(&json!({ "items": item_hashes, "summary": summary }))
+}
+
+pub const MAX_SUMMARY_LINES: usize = 40;
+pub const MAX_SUMMARY_BYTES: usize = 8 * 1024;
+
 const WRITE_METHODS: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
 
 pub fn answer_summary(response: &Value) -> Value {
@@ -71,9 +78,22 @@ pub struct ItemInput {
     pub method: String,
     pub path: String,
     pub body: Value,
+    pub summary: Option<Vec<String>>,
 }
 
 impl ItemInput {
+    fn checked_summary(&self) -> Result<Vec<String>, DomainError> {
+        let lines = self.summary.clone().unwrap_or_default();
+        let bytes: usize = lines.iter().map(String::len).sum();
+        if lines.len() > MAX_SUMMARY_LINES || bytes > MAX_SUMMARY_BYTES {
+            return Err(invalid(
+                "summary",
+                "O resumo de cada item tem até 40 linhas e 8 KiB.",
+            ));
+        }
+        Ok(lines)
+    }
+
     fn sha256(&self) -> Result<String, DomainError> {
         let method = self.method.to_ascii_uppercase();
         if !WRITE_METHODS.contains(&method.as_str()) {
@@ -136,6 +156,53 @@ pub struct ConfirmationItem {
     pub state: ItemState,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Approval {
+    Required,
+    Approved,
+    Refused,
+}
+
+impl Approval {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Required => "required",
+            Self::Approved => "approved",
+            Self::Refused => "refused",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "required" => Self::Required,
+            "approved" => Self::Approved,
+            "refused" => Self::Refused,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalState {
+    Awaiting,
+    Approved,
+    Refused,
+    Expired,
+    Used,
+}
+
+impl ApprovalState {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Awaiting => "awaiting",
+            Self::Approved => "approved",
+            Self::Refused => "refused",
+            Self::Expired => "expired",
+            Self::Used => "used",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct AssistantConfirmation {
     pub id: Uuid,
@@ -144,6 +211,9 @@ pub struct AssistantConfirmation {
     pub owner: ConfirmationOwner,
     pub tool: String,
     pub items: Vec<ConfirmationItem>,
+    pub summary: Option<Vec<Vec<String>>>,
+    pub approval: Option<Approval>,
+    pub decided_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
 }
@@ -156,6 +226,14 @@ pub enum Refusal {
     Used,
     Running,
     Unconfirmed,
+    AwaitingApproval,
+    Refused,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecisionRefusal {
+    NotFound,
+    NotAwaiting,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -175,6 +253,7 @@ impl AssistantConfirmation {
         owner: ConfirmationOwner,
         tool: &str,
         items: &[ItemInput],
+        approval_required: bool,
         secret: &Secret,
         now: DateTime<Utc>,
     ) -> Result<(String, Self), DomainError> {
@@ -189,11 +268,35 @@ impl AssistantConfirmation {
             .iter()
             .map(ItemInput::sha256)
             .collect::<Result<Vec<_>, _>>()?;
+        if approval_required
+            && items
+                .iter()
+                .any(|item| item.summary.as_ref().is_none_or(|lines| lines.is_empty()))
+        {
+            return Err(invalid(
+                "summary",
+                "Uma confirmação que o membro aprova na tela precisa do resumo de cada item.",
+            ));
+        }
+        let summary = if items.iter().any(|item| item.summary.is_some()) {
+            Some(
+                items
+                    .iter()
+                    .map(ItemInput::checked_summary)
+                    .collect::<Result<Vec<_>, _>>()?,
+            )
+        } else {
+            None
+        };
+        let batch = match &summary {
+            Some(summary) => batch_sha256_with_summary(&hashes, summary),
+            None => batch_sha256(hashes.iter().map(String::as_str)),
+        };
         let token = format!("{TOKEN_PREFIX}{}", secret.as_str());
         let confirmation = Self {
             id: Uuid::now_v7(),
             token_hash: SecretHash::of(&token),
-            batch_sha256: batch_sha256(hashes.iter().map(String::as_str)),
+            batch_sha256: batch,
             owner,
             tool: tool.to_string(),
             items: hashes
@@ -205,10 +308,55 @@ impl AssistantConfirmation {
                     state: ItemState::Pending,
                 })
                 .collect(),
+            summary,
+            approval: approval_required.then_some(Approval::Required),
+            decided_at: None,
             created_at: now,
             expires_at: now + LIFETIME,
         };
         Ok((token, confirmation))
+    }
+
+    pub fn used(&self) -> bool {
+        self.items.iter().all(|item| item.state.finished())
+    }
+
+    pub fn approval_state(&self, now: DateTime<Utc>) -> Option<ApprovalState> {
+        Some(match self.approval? {
+            Approval::Refused => ApprovalState::Refused,
+            _ if self.used() => ApprovalState::Used,
+            Approval::Approved => ApprovalState::Approved,
+            Approval::Required if now >= self.expires_at => ApprovalState::Expired,
+            Approval::Required => ApprovalState::Awaiting,
+        })
+    }
+
+    pub fn viewable_by(&self, user_id: Uuid, company_id: Uuid) -> bool {
+        self.approval.is_some()
+            && self.owner.user_id == user_id
+            && self.owner.company_id == company_id
+    }
+
+    pub fn decide(
+        &mut self,
+        user_id: Uuid,
+        company_id: Uuid,
+        approve: bool,
+        now: DateTime<Utc>,
+    ) -> Result<(), DecisionRefusal> {
+        if !self.viewable_by(user_id, company_id) {
+            return Err(DecisionRefusal::NotFound);
+        }
+        if self.approval_state(now) != Some(ApprovalState::Awaiting) {
+            return Err(DecisionRefusal::NotAwaiting);
+        }
+        self.approval = Some(if approve {
+            Approval::Approved
+        } else {
+            Approval::Refused
+        });
+        self.decided_at = Some(now);
+        Ok(())
     }
 
     pub fn claim(
@@ -223,7 +371,10 @@ impl AssistantConfirmation {
         if now >= self.expires_at {
             return Err(Refusal::Expired);
         }
-        if self.items.iter().all(|item| item.state.finished()) {
+        if self.approval == Some(Approval::Refused) {
+            return Err(Refusal::Refused);
+        }
+        if self.used() {
             return Err(Refusal::Used);
         }
         let item = self
@@ -234,6 +385,9 @@ impl AssistantConfirmation {
                 request.batch_sha256 == self.batch_sha256 && request.item_sha256 == item.item_sha256
             })
             .ok_or(Refusal::Changed)?;
+        if self.approval == Some(Approval::Required) {
+            return Err(Refusal::AwaitingApproval);
+        }
         match &item.state {
             ItemState::Pending => Ok(Claim::Run),
             ItemState::Running { started_at } if now - *started_at >= RUNNING_LEASE => {
@@ -277,13 +431,21 @@ mod tests {
             method: "post".to_string(),
             path: "/partners".to_string(),
             body: json!({ "name": name, "types": ["producer"] }),
+            summary: None,
         }
     }
 
     fn issued(items: &[ItemInput]) -> AssistantConfirmation {
-        AssistantConfirmation::issue(owner(), "party_preview_partners", items, &secret(), now())
-            .unwrap()
-            .1
+        AssistantConfirmation::issue(
+            owner(),
+            "party_preview_partners",
+            items,
+            false,
+            &secret(),
+            now(),
+        )
+        .unwrap()
+        .1
     }
 
     fn now() -> DateTime<Utc> {
@@ -363,6 +525,7 @@ mod tests {
             owner(),
             "party_preview_partners",
             &[item("Ana"), item("Bia")],
+            false,
             &secret(),
             now(),
         )
@@ -387,7 +550,7 @@ mod tests {
     #[test]
     fn refuses_an_empty_or_oversized_batch_and_reads() {
         let issue = |items: &[ItemInput]| {
-            AssistantConfirmation::issue(owner(), "tool", items, &secret(), now())
+            AssistantConfirmation::issue(owner(), "tool", items, false, &secret(), now())
         };
         assert!(issue(&[]).is_err());
         assert!(issue(&vec![item("Ana"); 101]).is_err());
@@ -405,7 +568,7 @@ mod tests {
         let issue = |method: &str| {
             let mut write = item("Ana");
             write.method = method.to_string();
-            AssistantConfirmation::issue(owner(), "tool", &[write], &secret(), now())
+            AssistantConfirmation::issue(owner(), "tool", &[write], false, &secret(), now())
         };
         for method in ["POST", "put", "PATCH", "delete"] {
             assert!(issue(method).is_ok(), "{method}");
@@ -523,6 +686,220 @@ mod tests {
         assert_eq!(
             confirmation.claim(owner(), &claim_of(&confirmation, 0), now()),
             Err(Refusal::Used)
+        );
+    }
+
+    fn summarized(name: &str, lines: &[&str]) -> ItemInput {
+        ItemInput {
+            summary: Some(lines.iter().map(|line| line.to_string()).collect()),
+            ..item(name)
+        }
+    }
+
+    fn approval(items: &[ItemInput]) -> AssistantConfirmation {
+        let items: Vec<ItemInput> = items
+            .iter()
+            .map(|item| ItemInput {
+                summary: Some(vec!["Emitir nota fiscal".to_string()]),
+                ..item.clone()
+            })
+            .collect();
+        AssistantConfirmation::issue(owner(), "preview_write", &items, true, &secret(), now())
+            .unwrap()
+            .1
+    }
+
+    #[test]
+    fn a_confirmation_the_member_approves_needs_every_item_s_summary() {
+        let issue = |items: &[ItemInput]| {
+            AssistantConfirmation::issue(owner(), "preview_write", items, true, &secret(), now())
+        };
+        for items in [
+            vec![item("Ana")],
+            vec![summarized("Ana", &[])],
+            vec![summarized("Ana", &["Emitir"]), item("Bia")],
+        ] {
+            assert!(
+                matches!(
+                    issue(&items),
+                    Err(DomainError::Invalid {
+                        field: "summary",
+                        ..
+                    })
+                ),
+                "{items:?}"
+            );
+        }
+        assert!(issue(&[summarized("Ana", &["Emitir"])]).is_ok());
+        assert!(
+            AssistantConfirmation::issue(owner(), "tool", &[item("Ana")], false, &secret(), now())
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_summary_enters_the_batch_hash_and_without_one_the_hash_is_unchanged() {
+        let plain = issued(&[item("Ana")]);
+        let hashes: Vec<String> = plain
+            .items
+            .iter()
+            .map(|item| item.item_sha256.clone())
+            .collect();
+        assert_eq!(
+            plain.batch_sha256,
+            batch_sha256(hashes.iter().map(String::as_str))
+        );
+        assert_eq!(plain.summary, None);
+
+        let with = issued(&[
+            summarized("Ana", &["Empresa: X", "Cadastrar Ana"]),
+            item("Bia"),
+        ]);
+        let hashes: Vec<String> = with
+            .items
+            .iter()
+            .map(|item| item.item_sha256.clone())
+            .collect();
+        let lines = vec![
+            vec!["Empresa: X".to_string(), "Cadastrar Ana".to_string()],
+            Vec::new(),
+        ];
+        assert_eq!(
+            with.batch_sha256,
+            batch_sha256_with_summary(&hashes, &lines)
+        );
+        assert_eq!(with.summary, Some(lines));
+        let other = issued(&[
+            summarized("Ana", &["Empresa: X", "Cadastrar Bia"]),
+            item("Bia"),
+        ]);
+        assert_eq!(other.items[0].item_sha256, with.items[0].item_sha256);
+        assert_ne!(other.batch_sha256, with.batch_sha256);
+    }
+
+    #[test]
+    fn a_summary_has_at_most_40_lines_and_8_kib_per_item() {
+        let lines = |count: usize, size: usize| vec!["x".repeat(size); count];
+        let issue = |summary: Vec<String>| {
+            AssistantConfirmation::issue(
+                owner(),
+                "tool",
+                &[ItemInput {
+                    summary: Some(summary),
+                    ..item("Ana")
+                }],
+                false,
+                &secret(),
+                now(),
+            )
+        };
+        assert!(issue(lines(40, 200)).is_ok());
+        assert!(issue(lines(41, 1)).is_err());
+        assert!(issue(lines(8, 1024)).is_ok());
+        assert!(issue(lines(9, 1024)).is_err());
+    }
+
+    #[test]
+    fn an_item_waits_for_the_approval_and_runs_once_approved() {
+        let mut confirmation = approval(&[item("Ana")]);
+        assert_eq!(confirmation.approval, Some(Approval::Required));
+        assert_eq!(
+            confirmation.approval_state(now()),
+            Some(ApprovalState::Awaiting)
+        );
+        assert_eq!(
+            confirmation.claim(owner(), &claim_of(&confirmation, 0), now()),
+            Err(Refusal::AwaitingApproval)
+        );
+
+        let (user, company) = (owner().user_id, owner().company_id);
+        confirmation.decide(user, company, true, now()).unwrap();
+
+        assert_eq!(confirmation.decided_at, Some(now()));
+        assert_eq!(
+            confirmation.approval_state(now()),
+            Some(ApprovalState::Approved)
+        );
+        assert_eq!(
+            confirmation.claim(owner(), &claim_of(&confirmation, 0), now()),
+            Ok(Claim::Run)
+        );
+        assert_eq!(
+            confirmation.decide(user, company, false, now()),
+            Err(DecisionRefusal::NotAwaiting)
+        );
+    }
+
+    #[test]
+    fn a_refused_confirmation_never_runs() {
+        let mut confirmation = approval(&[item("Ana")]);
+        let (user, company) = (owner().user_id, owner().company_id);
+        confirmation.decide(user, company, false, now()).unwrap();
+
+        assert_eq!(
+            confirmation.approval_state(now()),
+            Some(ApprovalState::Refused)
+        );
+        assert_eq!(
+            confirmation.claim(owner(), &claim_of(&confirmation, 0), now()),
+            Err(Refusal::Refused)
+        );
+        assert_eq!(
+            confirmation.decide(user, company, true, now()),
+            Err(DecisionRefusal::NotAwaiting)
+        );
+    }
+
+    #[test]
+    fn only_its_member_in_its_company_decides_and_never_after_it_expired() {
+        let mut confirmation = approval(&[item("Ana")]);
+        let (user, company) = (owner().user_id, owner().company_id);
+        for (who, where_) in [(Uuid::now_v7(), company), (user, Uuid::now_v7())] {
+            assert_eq!(
+                confirmation.decide(who, where_, true, now()),
+                Err(DecisionRefusal::NotFound)
+            );
+        }
+        let later = now() + LIFETIME;
+        assert_eq!(
+            confirmation.approval_state(later),
+            Some(ApprovalState::Expired)
+        );
+        assert_eq!(
+            confirmation.decide(user, company, true, later),
+            Err(DecisionRefusal::NotAwaiting)
+        );
+        let mut plain = issued(&[item("Ana")]);
+        assert_eq!(plain.approval_state(now()), None);
+        assert_eq!(
+            plain.decide(user, company, true, now()),
+            Err(DecisionRefusal::NotFound)
+        );
+        confirmation.items[0].state = ItemState::Done {
+            status: 201,
+            response: Value::Null,
+        };
+        confirmation.approval = Some(Approval::Approved);
+        assert_eq!(
+            confirmation.approval_state(now()),
+            Some(ApprovalState::Used)
+        );
+    }
+
+    #[test]
+    fn the_summary_hash_matches_the_vector_shared_with_the_mcp_server() {
+        let item = item_sha256("POST", "/invoices/issue", &json!({}));
+        assert_eq!(
+            item,
+            "3077fae219f0433563ae441cda6b4235ac149ab43505583cb2961530cc2e1e4a"
+        );
+        let summary = vec![vec![
+            "Emitir nota fiscal".to_string(),
+            "Ambiente: produção. A nota tem valor fiscal.".to_string(),
+        ]];
+        assert_eq!(
+            batch_sha256_with_summary(&[item], &summary),
+            "6b13b31dbe3b33fb28dfd18d5902cfd3de4de73b70595cc7ca295fe9d7bd980d"
         );
     }
 }

@@ -325,6 +325,7 @@ pub async fn upload(
     let body = stream::unfold(receiver, |mut receiver| async move {
         receiver.recv().await.map(|chunk| (chunk, receiver))
     })
+    .fuse()
     .boxed();
     let feed = async move {
         loop {

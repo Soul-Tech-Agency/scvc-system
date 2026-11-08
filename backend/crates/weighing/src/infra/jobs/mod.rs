@@ -10,6 +10,9 @@ use crate::application::usecases::ticket::alert_awaiting::{
 use crate::application::usecases::ticket::dispatch_awaiting_alerts::{
     DispatchAwaitingAlertsRequest, DispatchAwaitingAlertsUseCase,
 };
+use crate::application::usecases::ticket::repost_due::{
+    RepostDueTicketsRequest, RepostDueTicketsUseCase,
+};
 use crate::application::usecases::ticket::request_stock::{
     RequestTicketStockRequest, RequestTicketStockUseCase,
 };
@@ -26,6 +29,20 @@ pub async fn request_ticket_stock(
     );
     let response = usecase
         .handle(&Caller::system(request_id), RequestTicketStockRequest)
+        .await?;
+    Ok(response.data.len())
+}
+
+pub async fn repost_due_tickets(
+    pool: PgPool,
+    request_id: Option<Uuid>,
+) -> Result<usize, UseCaseError> {
+    let usecase = RepostDueTicketsUseCase::new(
+        Arc::new(PgTicketRepository::new(pool.clone())),
+        alias_readers(&pool),
+    );
+    let response = usecase
+        .handle(&Caller::system(request_id), RepostDueTicketsRequest)
         .await?;
     Ok(response.data.len())
 }
@@ -99,6 +116,73 @@ mod tests {
         assert_eq!(
             actions(&pool, "weighing.ticket.request_stock").await.len(),
             2
+        );
+        assert_eq!(
+            pg.stored(older.id()).await.stock().status(),
+            StockStatus::Requested
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_rollout_job_reposts_each_flagged_ticket_once_as_the_system(pool: PgPool) {
+        let pg = PgWorld::new(pool.clone()).await;
+        let later = pg.import(pg.request()).await;
+        let mut request = pg.request();
+        request.external_id = "8000".to_string();
+        request.first_weighing_at = "2020-01-01T08:00:00-03:00".parse().unwrap();
+        request.second_weighing_at = "2020-01-01T09:00:00-03:00".parse().unwrap();
+        let older = pg.import(request).await;
+        let mut request = pg.request();
+        request.external_id = "8001".to_string();
+        let removed = pg.import(request).await;
+        pg.link().await;
+        sqlx::query(
+            "UPDATE weighing.ticket_stock SET stock_status = 'rejected',
+               stock_rejection = 'insufficient_stock', repost_due = true
+             WHERE ticket_id = ANY($1)",
+        )
+        .bind(vec![later.id(), older.id(), removed.id()])
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
+            .bind(removed.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let reposted = repost_due_tickets(pool.clone(), Some(Uuid::now_v7()))
+            .await
+            .unwrap();
+        let again = repost_due_tickets(pool.clone(), None).await.unwrap();
+
+        assert_eq!((reposted, again), (2, 0));
+        let requested = published::<TicketStockRequested>(&pool).await;
+        assert_eq!(
+            requested
+                .iter()
+                .map(|event| event.ticket_id)
+                .collect::<Vec<_>>(),
+            [older.id(), later.id()]
+        );
+        let actions = actions(&pool, "weighing.ticket.repost").await;
+        assert_eq!(actions.len(), 2);
+        assert!(
+            actions
+                .iter()
+                .all(|action| action["actor"]["kind"] == "system"
+                    && action["company_id"] == pg.company_id().to_string()
+                    && action["after"]["cause"] == "negative_balance_rollout")
+        );
+        let flagged: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM weighing.ticket_stock WHERE repost_due")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(flagged, 0);
+        assert_eq!(
+            pg.stored(removed.id()).await.stock().status(),
+            StockStatus::Rejected
         );
         assert_eq!(
             pg.stored(older.id()).await.stock().status(),
