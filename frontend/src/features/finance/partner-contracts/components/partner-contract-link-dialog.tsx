@@ -80,11 +80,11 @@ function overText(grams: number): string {
   return `Com esta carga, o contrato fica ${sacks(grams)} acima do combinado.`;
 }
 
-function harvestText(load: string | null, contract: string): string {
-  return `Esta carga foi lançada na safra ${load ?? "(sem safra)"}. O contrato é da safra ${contract}: a carga conta no contrato, e o estoque não muda.`;
+function harvestText(load: string | null, contract: string | null): string {
+  return `Esta carga foi lançada na safra ${load ?? "(sem safra)"}. O contrato é da safra ${contract ?? "(sem safra)"}: a carga conta no contrato, e o estoque não muda.`;
 }
 
-export type CreatePrefill = { socio?: string | null; produto?: string | null; sellerName?: string | null };
+export type CreatePrefill = { socio?: string | null; produto?: string | null; sellerName?: string | null; productName?: string | null };
 
 function LinkBody({
   linkable,
@@ -123,7 +123,7 @@ function LinkBody({
   if (contracts.length === 0) {
     return (
       <>
-        <p className="text-sm">{`${prefill?.sellerName ?? "O sócio desta carga"} não tem contrato de sócio aberto${withdrawal.product_name ? ` de ${withdrawal.product_name}` : " do produto"}.`}</p>
+        <p className="text-sm">{`${prefill?.sellerName ?? "O sócio desta carga"} não tem contrato de sócio aberto${(prefill?.productName ?? withdrawal.product_name) ? ` de ${prefill?.productName ?? withdrawal.product_name}` : " do produto"}.`}</p>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
             {CLOSE_LABEL}

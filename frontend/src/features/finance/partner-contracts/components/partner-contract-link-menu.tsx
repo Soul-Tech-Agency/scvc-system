@@ -18,7 +18,7 @@ export const LINK_MENU_TEXTS = {
   unlink: "Desligar do contrato de sócio",
 } as const;
 
-export type LinkTarget = { id: string; producer_name?: string | null; producer_id?: string | null; product_id?: string | null };
+export type LinkTarget = { id: string; producer_name?: string | null; producer_id?: string | null; product_id?: string | null; product_name?: string | null };
 export type LinkDialogState = { kind: "link" | "unlink"; withdrawal: LinkTarget } | null;
 
 /** "[Contrato de sócio] 004/2026" under the date of a withdrawal (AC-25); nothing when it is not linked. */
@@ -79,7 +79,7 @@ export function PartnerContractLinkDialogs({
         open={dialog?.kind === "link"}
         onOpenChange={(open) => (open ? undefined : onClose())}
         withdrawalId={withdrawal?.id ?? ""}
-        prefill={{ socio: withdrawal?.producer_id, produto: withdrawal?.product_id, sellerName: withdrawal?.producer_name }}
+        prefill={{ socio: withdrawal?.producer_id, produto: withdrawal?.product_id, sellerName: withdrawal?.producer_name, productName: withdrawal?.product_name }}
         onDone={done}
       />
       {contract && withdrawal ? (

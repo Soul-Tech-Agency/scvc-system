@@ -121,6 +121,7 @@ export type LinkableWithdrawal = {
   harvest_id: string | null;
   harvest_name: string | null;
   partner_contract: { id: string; number: string; label: string } | null;
+  /** Not in the API's linkable withdrawal (OpenAPI 8f5d8270); callers pass the name through the dialog's prefill. */
   product_name?: string | null;
 };
 
@@ -130,8 +131,8 @@ export type LinkableContract = {
   label: string;
   seller_name: string | null;
   buyer_name: string | null;
-  product_name: string;
-  harvest_name: string;
+  product_name: string | null;
+  harvest_name: string | null;
   to_deliver: number;
 };
 
@@ -144,7 +145,8 @@ export type Linkable = {
 export type HarvestPositionPartnerContract = {
   id: string;
   number: string;
-  label: string;
+  /** The position line carries no label (OpenAPI 8f5d8270): the screen falls back to the fixed one. */
+  label?: string;
   status: PartnerContractStatus;
   seller_id: string;
   seller_name: string | null;
@@ -158,7 +160,7 @@ export type HarvestPositionPartnerContract = {
 
 export type HarvestPositionPartnerProduct = {
   product_id: string;
-  product_name: string;
+  product_name: string | null;
   contracts: HarvestPositionPartnerContract[];
   totals: { quantity: number; delivered: number; to_deliver: number };
 };
