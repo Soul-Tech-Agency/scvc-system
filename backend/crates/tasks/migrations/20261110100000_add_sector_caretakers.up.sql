@@ -5,8 +5,10 @@ SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE tasks.sector_caretakers ADD COLUMN partner_id UUID NULL;
 
+-- Not partial: it keeps the sector_id prefix that every lookup by sector uses once the primary key
+-- is gone (NULL user_ids are distinct, so employee rows never collide). Same as 20261108200000.
 CREATE UNIQUE INDEX sector_caretakers_sector_user_key
-  ON tasks.sector_caretakers (sector_id, user_id) WHERE user_id IS NOT NULL;
+  ON tasks.sector_caretakers (sector_id, user_id);
 
 CREATE UNIQUE INDEX sector_caretakers_sector_partner_key
   ON tasks.sector_caretakers (sector_id, partner_id) WHERE partner_id IS NOT NULL;
