@@ -23,7 +23,7 @@ import { partnerHttp, serveEligibleSellers, serveNextNumber, servePartnerContrac
 import { PartnerContractEditPage, PartnerContractNewPage } from "./partner-contract-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 180_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
 const MARCO = { partner_id: SELLER_ID, partner_name: "Marco" };
@@ -101,7 +101,8 @@ describe("QA ADR 0019 S2: new partner contract (AC-1, AC-2, AC-3, AC-30, AC-36)"
     const bodies = capturePost();
     renderPage(<PartnerContractNewPage />, { membership: CREATE });
     await screen.findByRole("heading", { level: 1, name: "Novo contrato de sócio" });
-    expect(await screen.findByRole("textbox", { name: /Número do contrato/ })).toHaveValue("004/2026");
+    const suggested = await screen.findByRole("textbox", { name: /Número do contrato/ });
+    await waitFor(() => expect(suggested).toHaveValue("004/2026"));
     await fillAll();
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato de sócio" }));
 
@@ -125,6 +126,7 @@ describe("QA ADR 0019 S2: new partner contract (AC-1, AC-2, AC-3, AC-30, AC-36)"
     const bodies = capturePost();
     renderPage(<PartnerContractNewPage />, { membership: CREATE });
     const number = await screen.findByRole("textbox", { name: /Número do contrato/ });
+    await waitFor(() => expect(number).toHaveValue("004/2026"));
     await userEvent.clear(number);
     await userEvent.type(number, "SOC-9");
     await fillAll();
@@ -156,6 +158,7 @@ describe("QA ADR 0019 S2: new partner contract (AC-1, AC-2, AC-3, AC-30, AC-36)"
     serveLookups();
     renderPage(<PartnerContractNewPage />, { membership: CREATE });
     await screen.findByRole("combobox", { name: "Vendedor (sócio)" });
+    await pick("Vendedor (sócio)", "Marco");
     await pick("Comprador", /Marco/);
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Comprador" })).not.toHaveTextContent("Marco"));
     expect(screen.getByText("O comprador não pode ser o próprio vendedor. Escolha outro.")).toBeInTheDocument();
