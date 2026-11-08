@@ -4316,7 +4316,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the name changes; any other field answers 400",
+          "description": "Only the name and, for the owner, `is_payroll` (an expense category only) change; any other field answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -7898,7 +7898,7 @@
           }
         ],
         "requestBody": {
-          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name and type are ignored and never kept. One file per request",
+          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its sent type is ignored, and its name is kept only as `original_name` (never in a key, a path, a header, or a log). One file per request",
           "content": {
             "multipart/form-data": {
               "schema": {
@@ -40196,6 +40196,54 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "receipt",
+            "in": "query",
+            "description": "`with`: every active payment has a receipt; `without`: some active payment has none\n(a title without payments is in neither)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "without"
+          },
+          {
+            "name": "invoice",
+            "in": "query",
+            "description": "`with` or `without` a nota fiscal (attached, issued for the sale, or imported)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "without"
+          },
+          {
+            "name": "mismatch",
+            "in": "query",
+            "description": "`true`: a receipt's amount differs from its active payments",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "payroll",
+            "in": "query",
+            "description": "`false` leaves payroll accounts out (the documents' target picker without Folha)",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Searches the description, case-insensitively",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "energia"
           }
         ],
         "responses": {
@@ -44120,6 +44168,7 @@
           "name",
           "kind",
           "system_key",
+          "is_payroll",
           "created_at",
           "deleted_at"
         ],
@@ -44138,6 +44187,9 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_payroll": {
+            "type": "boolean"
           },
           "kind": {
             "type": "string",
@@ -46122,6 +46174,7 @@
           "content_type",
           "size_bytes",
           "file_name",
+          "original_name",
           "uploaded_by",
           "uploaded_at",
           "removed_by",
@@ -46143,6 +46196,13 @@
           "kind": {
             "type": "string",
             "example": "document"
+          },
+          "original_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the sent file had (ADR 0016 D14): new uploads only, `null` for older ones and\nonce removed; never in a header"
           },
           "removed_at": {
             "type": [
@@ -59854,159 +59914,174 @@
         }
       },
       "TitleData": {
-        "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "partner_id",
-          "partner_name",
-          "description",
-          "category_id",
-          "category_name",
-          "category_system_key",
-          "origin",
-          "origin_id",
-          "origin_status",
-          "planting_id",
-          "planting_name",
-          "amount",
-          "settled_amount",
-          "open_amount",
-          "status",
-          "overdue",
-          "has_settlements",
-          "next_due_on",
-          "version",
-          "installments",
-          "created_at",
-          "deleted_at"
-        ],
-        "properties": {
-          "amount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "category_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "category_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "Energia"
-          },
-          "category_system_key": {
-            "type": [
-              "string",
-              "null"
+        "allOf": [
+          {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TitleDocumentsData",
+                "description": "Only in the list and the get"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "deleted_at": {
-            "type": [
-              "string",
-              "null"
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "partner_id",
+              "partner_name",
+              "description",
+              "category_id",
+              "category_name",
+              "category_system_key",
+              "origin",
+              "origin_id",
+              "origin_status",
+              "planting_id",
+              "planting_name",
+              "amount",
+              "settled_amount",
+              "open_amount",
+              "status",
+              "overdue",
+              "has_settlements",
+              "next_due_on",
+              "version",
+              "installments",
+              "created_at",
+              "deleted_at"
             ],
-            "format": "date-time"
-          },
-          "description": {
-            "type": "string"
-          },
-          "has_settlements": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "installments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/InstallmentData"
+            "properties": {
+              "amount": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "category_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "category_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Energia"
+              },
+              "category_system_key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "deleted_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "description": {
+                "type": "string"
+              },
+              "has_settlements": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "installments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/InstallmentData"
+                }
+              },
+              "kind": {
+                "type": "string",
+                "example": "payable"
+              },
+              "next_due_on": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "open_amount": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "origin": {
+                "type": "string",
+                "example": "manual"
+              },
+              "origin_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "origin_status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "priced"
+              },
+              "overdue": {
+                "type": "boolean"
+              },
+              "partner_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "partner_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Posto Estrada"
+              },
+              "planting_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "planting_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Talhão A · Soja 2025/26"
+              },
+              "settled_amount": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "status": {
+                "type": "string",
+                "example": "partial"
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64"
+              }
             }
-          },
-          "kind": {
-            "type": "string",
-            "example": "payable"
-          },
-          "next_due_on": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date"
-          },
-          "open_amount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "origin": {
-            "type": "string",
-            "example": "manual"
-          },
-          "origin_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "origin_status": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "priced"
-          },
-          "overdue": {
-            "type": "boolean"
-          },
-          "partner_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "partner_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "Posto Estrada"
-          },
-          "planting_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "planting_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "Talhão A · Soja 2025/26"
-          },
-          "settled_amount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "status": {
-            "type": "string",
-            "example": "partial"
-          },
-          "version": {
-            "type": "integer",
-            "format": "int64"
           }
-        }
+        ]
       },
       "TitleDetailData": {
         "allOf": [
@@ -60022,12 +60097,66 @@
               "settlements": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/SettlementData"
+                  "$ref": "#/components/schemas/TitleSettlementData"
                 }
               }
             }
           }
         ]
+      },
+      "TitleDocumentsData": {
+        "type": "object",
+        "description": "What a title in the list and the get carries about its documents (ADR 0016).",
+        "required": [
+          "payroll",
+          "documents_restricted",
+          "indicators",
+          "documents_count"
+        ],
+        "properties": {
+          "documents_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Documents on the title and its settlements; `null` when `documents_restricted`"
+          },
+          "documents_restricted": {
+            "type": "boolean",
+            "description": "The caller may not see some of its documents (no Folha): the count and the settlements'\nblocks are `null`, the indicators stay correct"
+          },
+          "indicators": {
+            "$ref": "#/components/schemas/TitleIndicatorsData"
+          },
+          "payroll": {
+            "type": "boolean",
+            "description": "A payroll title: its documents follow the Folha permission"
+          }
+        }
+      },
+      "TitleIndicatorsData": {
+        "type": "object",
+        "description": "ADR 0016 Decision 3: derived, computed over every document (Folha-restricted included).",
+        "required": [
+          "missing_receipt",
+          "missing_invoice",
+          "receipt_mismatch"
+        ],
+        "properties": {
+          "missing_invoice": {
+            "type": "boolean",
+            "description": "\"Sem nota fiscal\": no nota fiscal attached, issued or imported for it"
+          },
+          "missing_receipt": {
+            "type": "boolean",
+            "description": "\"Sem comprovante\": an active payment has no receipt"
+          },
+          "receipt_mismatch": {
+            "type": "boolean",
+            "description": "\"Divergência\": a receipt's amount differs from what its active payments total"
+          }
+        }
       },
       "TitleListBody": {
         "type": "object",
@@ -60188,6 +60317,33 @@
             "example": "document"
           }
         }
+      },
+      "TitleSettlementData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SettlementData"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "documents_count": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Only in `GET /titles/{id}`: the documents on this settlement; `null` when the title's\ndocuments are restricted for the caller or it lacks `settlement:read`"
+              },
+              "receipt_missing": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Only in `GET /titles/{id}`: an active payment with no receipt; `null` as above"
+              }
+            }
+          }
+        ]
       },
       "TitleSummaryData": {
         "type": "object",
@@ -60888,6 +61044,13 @@
       "UpdateCategoryBody": {
         "type": "object",
         "properties": {
+          "is_payroll": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "\"Categoria de folha\": its accounts' documents follow the Folha permission; only the\nowner changes it, only on an expense category"
+          },
           "name": {
             "type": [
               "string",
