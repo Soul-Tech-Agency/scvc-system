@@ -921,3 +921,505 @@ mod link_tests {
         assert!(half.is_err());
     }
 }
+
+/// QA (independent) for ADR 0019 S1b part 2: SQL of the withdrawal filter and of the linkable
+/// reads against a real PostgreSQL, and link x reversal under real concurrency.
+mod qa_s1b {
+    use shared_kernel::events::{BalanceChange, MovementRegistered};
+    use shared_kernel::value_objects::MovementKind;
+    use shared_kernel::{PageRequest, RepositoryError};
+
+    use super::*;
+    use crate::application::repositories::traits::partner_contract_repository::PartnerContractFilter;
+    use crate::application::repositories::traits::withdrawal_repository::WithdrawalFilter;
+    use crate::application::usecases::fixtures::system;
+    use crate::application::usecases::movement::apply::{
+        ApplyMovementRequest, ApplyMovementUseCase,
+    };
+    use crate::application::usecases::withdrawal::partner_contract_link::{
+        LinkPartnerContractRequest, LinkPartnerContractUseCase,
+    };
+
+    fn link(pg: &Pg) -> LinkPartnerContractUseCase {
+        LinkPartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+    }
+
+    fn put(
+        withdrawal: &Withdrawal,
+        to: &PartnerContract,
+        current: Option<&PartnerContract>,
+    ) -> LinkPartnerContractRequest {
+        LinkPartnerContractRequest {
+            withdrawal_id: withdrawal.id(),
+            partner_contract_id: to.id(),
+            current_partner_contract_id: current.map(PartnerContract::id),
+        }
+    }
+
+    async fn linked_ids(pg: &Pg, contract: Option<Uuid>) -> Vec<Uuid> {
+        let filter = WithdrawalFilter {
+            partner_contract_id: contract,
+            ..WithdrawalFilter::default()
+        };
+        let page = pg
+            .repositories
+            .withdrawals
+            .list(
+                pg.kit.company_id,
+                &filter,
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        let mut ids: Vec<Uuid> = page.items.iter().map(Withdrawal::id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn sorted(ids: &[&Withdrawal]) -> Vec<Uuid> {
+        let mut ids: Vec<Uuid> = ids.iter().map(|w| w.id()).collect();
+        ids.sort();
+        ids
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_withdrawal_filter_by_contract_returns_only_its_loads_and_no_other_companys(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let other = Pg::joined(&pool).await;
+        let (a, b) = (pg.registered().await, pg.registered().await);
+        let foreign = other.registered().await;
+        let (w1, w2, w3, w4) = (
+            pg.withdrawal(10).await,
+            pg.withdrawal(20).await,
+            pg.withdrawal(30).await,
+            pg.withdrawal(40).await,
+        );
+        let w5 = other.withdrawal(50).await;
+        pg.link(&w1, &a).await;
+        pg.link(&w2, &a).await;
+        pg.link(&w3, &b).await;
+        other.link(&w5, &foreign).await;
+
+        let of_a = linked_ids(&pg, Some(a.id())).await;
+        let of_b = linked_ids(&pg, Some(b.id())).await;
+        let unknown = linked_ids(&pg, Some(Uuid::now_v7())).await;
+        let foreign_id_in_my_company = linked_ids(&pg, Some(foreign.id())).await;
+        let my_id_in_other_company = linked_ids(&other, Some(a.id())).await;
+        let no_filter = linked_ids(&pg, None).await;
+        let others_own = linked_ids(&other, Some(foreign.id())).await;
+
+        assert_eq!(of_a, sorted(&[&w1, &w2]));
+        assert_eq!(of_b, sorted(&[&w3]));
+        assert!(unknown.is_empty());
+        assert!(foreign_id_in_my_company.is_empty());
+        assert!(my_id_in_other_company.is_empty());
+        assert_eq!(no_filter, sorted(&[&w1, &w2, &w3, &w4]));
+        assert_eq!(others_own, sorted(&[&w5]));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_linkable_reads_see_only_open_contracts_of_the_company_and_the_pair(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let other = Pg::joined(&pool).await;
+        let owner = pg.kit.owner();
+        let open = pg.registered().await;
+        let closed = pg.registered().await;
+        let removed = pg.registered().await;
+        let foreign = other.registered().await;
+        ClosePartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+            .handle(
+                &owner,
+                ClosePartnerContractRequest {
+                    id: closed.id(),
+                    version: 0,
+                },
+            )
+            .await
+            .unwrap();
+        RemovePartnerContractUseCase::new(pg.repositories.clone())
+            .handle(
+                &owner,
+                RemovePartnerContractRequest {
+                    id: removed.id(),
+                    version: 0,
+                },
+            )
+            .await
+            .unwrap();
+        let pair = (pg.kit.producer, pg.kit.soybean.id);
+        let filter = |open: Option<bool>| PartnerContractFilter {
+            open,
+            seller_id: Some(pair.0),
+            product_id: Some(pair.1),
+            ..PartnerContractFilter::default()
+        };
+
+        let only_open = pg
+            .repositories
+            .partner_contracts
+            .find_all(pg.kit.company_id, &filter(Some(true)))
+            .await
+            .unwrap();
+        let everything = pg
+            .repositories
+            .partner_contracts
+            .find_all(pg.kit.company_id, &filter(None))
+            .await
+            .unwrap();
+        let theirs = other
+            .repositories
+            .partner_contracts
+            .find_all(other.kit.company_id, &PartnerContractFilter::default())
+            .await
+            .unwrap();
+        let pairs = pg
+            .repositories
+            .partner_contracts
+            .open_pairs(
+                pg.kit.company_id,
+                &[
+                    pair,
+                    pair,
+                    (Uuid::now_v7(), pair.1),
+                    (pair.0, Uuid::now_v7()),
+                ],
+            )
+            .await
+            .unwrap();
+        let none = pg
+            .repositories
+            .partner_contracts
+            .open_pairs(pg.kit.company_id, &[])
+            .await
+            .unwrap();
+        let foreign_pair = other
+            .repositories
+            .partner_contracts
+            .open_pairs(other.kit.company_id, &[pair])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            only_open
+                .iter()
+                .map(PartnerContract::id)
+                .collect::<Vec<_>>(),
+            [open.id()]
+        );
+        let mut every: Vec<Uuid> = everything.iter().map(PartnerContract::id).collect();
+        every.sort();
+        let mut expected = [open.id(), closed.id()];
+        expected.sort();
+        assert_eq!(every, expected, "removed contracts never come back");
+        assert_eq!(
+            theirs.iter().map(PartnerContract::id).collect::<Vec<_>>(),
+            [foreign.id()]
+        );
+        assert_eq!(pairs, std::collections::HashSet::from([pair]));
+        assert!(none.is_empty());
+        assert!(
+            foreign_pair.is_empty(),
+            "another company must not see this company's open pair"
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_open_pair_ignores_a_pair_whose_only_contract_is_closed(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let only = pg.registered().await;
+        ClosePartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+            .handle(
+                &pg.kit.owner(),
+                ClosePartnerContractRequest {
+                    id: only.id(),
+                    version: 0,
+                },
+            )
+            .await
+            .unwrap();
+
+        let pairs = pg
+            .repositories
+            .partner_contracts
+            .open_pairs(pg.kit.company_id, &[(pg.kit.producer, pg.kit.soybean.id)])
+            .await
+            .unwrap();
+
+        assert!(pairs.is_empty());
+    }
+
+    fn exit(pg: &Pg) -> MovementRegistered {
+        MovementRegistered {
+            movement_id: Uuid::now_v7(),
+            company_id: pg.kit.company_id,
+            product_id: pg.kit.soybean.id,
+            category: "grain".to_string(),
+            kind: MovementKind::Exit,
+            transfer_purpose: None,
+            counterparty_id: None,
+            source_ticket_id: None,
+            input_purchase_id: None,
+            purchase_id: None,
+            reverses_id: None,
+            occurred_at: "2026-03-10T15:00:00Z".parse().unwrap(),
+            changes: vec![BalanceChange {
+                company_id: pg.kit.company_id,
+                product_id: pg.kit.soybean.id,
+                owner_id: Some(pg.kit.producer),
+                harvest_id: Some(pg.kit.harvest.id),
+                delta: -sacks(100),
+            }],
+        }
+    }
+
+    async fn apply(pg: &Pg, movement: MovementRegistered) -> Result<(), UseCaseError> {
+        ApplyMovementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+            .handle(
+                &system(pg.kit.company_id),
+                ApplyMovementRequest {
+                    movement,
+                    inbox: inbox("finance.MovementRegistered"),
+                },
+            )
+            .await
+            .map(|_| ())
+    }
+
+    /// The reversal is applied after the stock marks the movement reversed (the real order).
+    /// A link (or a replacement of the current link) running at the same time may win, lose with
+    /// a 409, or be refused as reversed; the reversal may itself answer 409 when the link moved
+    /// under it and is then redelivered (ADR 0019 Note 3: optimistic concurrency instead of
+    /// FOR UPDATE). Whatever the interleaving, after the redelivery the load is reversed, unlinked,
+    /// and no contract counts it.
+    #[sqlx::test(migrations = false)]
+    async fn a_link_racing_a_reversal_never_leaves_a_reversed_load_on_a_contract(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let (a, b) = (pg.registered().await, pg.registered().await);
+        let owner = pg.kit.owner();
+        let (mut won, mut link_conflicts, mut refused) = (0, 0, 0);
+        let (mut reversal_conflicts, mut max_attempts) = (0, 0);
+        for round in 0..40 {
+            let replace = round % 2 == 1;
+            let movement = exit(&pg);
+            apply(&pg, movement.clone()).await.unwrap();
+            let withdrawal = pg
+                .repositories
+                .withdrawals
+                .by_movement(pg.kit.company_id, movement.movement_id)
+                .await
+                .unwrap()
+                .expect("the exit made a withdrawal");
+            if replace {
+                link(&pg)
+                    .handle(&owner, put(&withdrawal, &a, None))
+                    .await
+                    .unwrap();
+            }
+            let request = if replace {
+                put(&withdrawal, &b, Some(&a))
+            } else {
+                put(&withdrawal, &a, None)
+            };
+            let reversal = MovementRegistered {
+                movement_id: Uuid::now_v7(),
+                kind: MovementKind::Reversal,
+                reverses_id: Some(movement.movement_id),
+                occurred_at: chrono::Utc::now(),
+                changes: movement
+                    .changes
+                    .iter()
+                    .map(|change| BalanceChange {
+                        delta: -change.delta,
+                        ..change.clone()
+                    })
+                    .collect(),
+                ..movement.clone()
+            };
+            let linking = link(&pg);
+            let (repositories, ports, company_id, stock) = (
+                pg.repositories.clone(),
+                pg.kit.ports.clone(),
+                pg.kit.company_id,
+                pg.kit.stock.clone(),
+            );
+            let owner = owner.clone();
+            // Half of the rounds mark the stock reversal only after the finance event is applied:
+            // a link that already read is_reversed = false is then in flight (the 409 window).
+            let early = round % 4 < 2;
+
+            let linking = tokio::spawn(async move { linking.handle(&owner, request).await });
+            let reversing = tokio::spawn(async move {
+                if early {
+                    stock.reverse(company_id, reversal.reverses_id.unwrap());
+                }
+                let (mut attempts, mut conflicts) = (0, 0);
+                loop {
+                    attempts += 1;
+                    let applied = ApplyMovementUseCase::new(repositories.clone(), ports.clone())
+                        .handle(
+                            &system(company_id),
+                            ApplyMovementRequest {
+                                movement: reversal.clone(),
+                                inbox: inbox("finance.MovementRegistered"),
+                            },
+                        )
+                        .await;
+                    match applied {
+                        Ok(_) => {
+                            if !early {
+                                stock.reverse(company_id, reversal.reverses_id.unwrap());
+                            }
+                            return (Ok(()), attempts, conflicts);
+                        }
+                        Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+                            if attempts < 5 =>
+                        {
+                            conflicts += 1;
+                        }
+                        Err(other) => return (Err(other), attempts, conflicts),
+                    }
+                }
+            });
+            let link_result = linking.await.unwrap();
+            let (reversal_result, attempts, conflicts) = reversing.await.unwrap();
+
+            reversal_result.expect("the reversal converges after redelivery on 409");
+            reversal_conflicts += conflicts;
+            max_attempts = max_attempts.max(attempts);
+            match &link_result {
+                Ok(_) => won += 1,
+                Err(UseCaseError::Repository(RepositoryError::Conflict(_))) => link_conflicts += 1,
+                Err(UseCaseError::Domain(_)) => refused += 1,
+                Err(other) => panic!("unexpected link error: {other:?}"),
+            }
+            let after = pg
+                .repositories
+                .withdrawals
+                .find(pg.kit.company_id, withdrawal.id())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(after.is_undone(), "the reversal always lands");
+            assert_eq!(
+                after.partner_contract_id(),
+                None,
+                "a reversed load must not stay linked (round {round}, link ok: {})",
+                link_result.is_ok()
+            );
+        }
+        eprintln!(
+            "race outcomes: link_ok={won} link_conflict={link_conflicts} link_refused={refused} \
+             reversal_409_retried={reversal_conflicts} max_attempts={max_attempts}"
+        );
+        let linked: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.withdrawals WHERE partner_contract_id IS NOT NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(linked, 0);
+    }
+
+    /// ADR 0019 Note 3, deterministic: the reversal read the load linked to A; the member then
+    /// moved it to B; the reversal's commit carries the stale version and answers 409 with
+    /// nothing changed; the redelivered event reads B, unlinks it and bumps B.
+    #[sqlx::test(migrations = false)]
+    async fn a_reversal_that_read_the_old_link_answers_409_and_its_redelivery_unlinks_the_new_one(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let (a, b) = (pg.registered().await, pg.registered().await);
+        let owner = pg.kit.owner();
+        let movement = exit(&pg);
+        apply(&pg, movement.clone()).await.unwrap();
+        let read = pg
+            .repositories
+            .withdrawals
+            .by_movement(pg.kit.company_id, movement.movement_id)
+            .await
+            .unwrap()
+            .unwrap();
+        link(&pg)
+            .handle(&owner, put(&read, &a, None))
+            .await
+            .unwrap();
+        let stale = pg
+            .repositories
+            .withdrawals
+            .find(pg.kit.company_id, read.id())
+            .await
+            .unwrap()
+            .unwrap();
+        link(&pg)
+            .handle(&owner, put(&read, &b, Some(&a)))
+            .await
+            .unwrap();
+        let b_version = sqlx::query_scalar::<_, i64>(
+            "SELECT version FROM finance.partner_contracts WHERE id = $1",
+        )
+        .bind(b.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let mut stale_unlink = stale.clone();
+        stale_unlink.unlink();
+        let mut changes = Changes::default();
+        changes.withdrawals.push(Stored::Changed(stale_unlink));
+        let late = pg.repositories.unit_of_work.commit(changes).await;
+        let still_on_b: Option<Uuid> =
+            sqlx::query_scalar("SELECT partner_contract_id FROM finance.withdrawals WHERE id = $1")
+                .bind(read.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let reversal = MovementRegistered {
+            movement_id: Uuid::now_v7(),
+            kind: MovementKind::Reversal,
+            reverses_id: Some(movement.movement_id),
+            occurred_at: chrono::Utc::now(),
+            changes: movement
+                .changes
+                .iter()
+                .map(|change| BalanceChange {
+                    delta: -change.delta,
+                    ..change.clone()
+                })
+                .collect(),
+            ..movement.clone()
+        };
+        pg.kit
+            .stock
+            .reverse(pg.kit.company_id, movement.movement_id);
+        apply(&pg, reversal).await.unwrap();
+
+        assert!(
+            matches!(late, Err(RepositoryError::Conflict(_))),
+            "the stale commit must answer 409, got {late:?}"
+        );
+        assert_eq!(still_on_b, Some(b.id()), "the 409 changed nothing");
+        let after = pg
+            .repositories
+            .withdrawals
+            .find(pg.kit.company_id, read.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(after.is_undone());
+        assert_eq!(after.partner_contract_id(), None);
+        let b_after = sqlx::query_scalar::<_, i64>(
+            "SELECT version FROM finance.partner_contracts WHERE id = $1",
+        )
+        .bind(b.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            b_after,
+            b_version + 1,
+            "the redelivery bumps the new contract"
+        );
+    }
+}
