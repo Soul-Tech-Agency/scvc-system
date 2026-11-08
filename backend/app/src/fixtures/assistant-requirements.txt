@@ -73,6 +73,7 @@ finance_withholding_tax_register withholding_tax:create
 finance_withholding_tax_remove withholding_tax:delete
 finance_withholding_tax_update withholding_tax:update
 fiscal_invoice_cancel invoice:update
+fiscal_invoice_import_register usecase
 fiscal_invoice_issue invoice:create
 fiscal_invoice_remove invoice:delete
 fiscal_invoice_retry invoice:create

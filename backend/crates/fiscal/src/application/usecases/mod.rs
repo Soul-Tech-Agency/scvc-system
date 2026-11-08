@@ -2,6 +2,7 @@ pub mod certificate;
 pub mod company_fiscal;
 #[cfg(test)]
 pub(crate) mod fixtures;
+pub mod import;
 pub mod invoice;
 pub mod partner_tax_profile;
 pub mod product_tax;
@@ -25,7 +26,7 @@ fn rule(code: &'static str, message: &str) -> UseCaseError {
     })
 }
 
-fn invalid(field: &'static str, message: &str) -> UseCaseError {
+pub(crate) fn invalid(field: &'static str, message: &str) -> UseCaseError {
     UseCaseError::Domain(DomainError::Invalid {
         field,
         message: message.to_string(),

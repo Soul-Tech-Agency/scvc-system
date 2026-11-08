@@ -12,6 +12,14 @@ pub struct PartnerInfo {
     pub address: Option<Address>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerRef {
+    pub id: Uuid,
+    pub name: String,
+    pub document: Document,
+    pub removed: bool,
+}
+
 #[async_trait]
 pub trait PartnerDirectory: Send + Sync {
     async fn details(
@@ -19,4 +27,10 @@ pub trait PartnerDirectory: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<Vec<PartnerInfo>, UseCaseError>;
+
+    async fn by_documents(
+        &self,
+        company_id: Uuid,
+        documents: &[Document],
+    ) -> Result<Vec<PartnerRef>, UseCaseError>;
 }

@@ -6,15 +6,24 @@ use shared_kernel::value_objects::{Document, capped_money};
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use super::hand_restore::{
+    AttachRefusal, NOT_AN_NFE, RestoreInput, RestoreSources, Restored, restore_removed,
+};
 use super::{PERSONAL_FIELDS, invoice_json, received_xml};
+use crate::application::gateways::note_reader::NoteReader;
+use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::invoice_repository::{InvoiceRepository, NewFile};
+use crate::application::usecases::import::analysis::target;
+use crate::application::usecases::import::{may_import, may_link_on_attach, read_note};
 use crate::application::usecases::invalid;
 use crate::enterprise::entities::invoice::{Invoice, ReceivedData};
 use crate::enterprise::value_objects::access_key::AccessKey;
+use crate::enterprise::value_objects::import::signature_message;
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceKind, InvoiceOperation, OperationKind,
 };
+use shared_kernel::storage::FileStorage;
 
 pub use shared_kernel::nfe::MAX_XML_BYTES;
 pub const MAX_PDF_BYTES: usize = 5 * 1024 * 1024;
@@ -53,15 +62,26 @@ pub struct AttachInvoiceRequest {
     pub fields: TypedFields,
     pub operation: Option<String>,
     pub operation_id: Option<Uuid>,
+    pub keep_unverified_signature: bool,
 }
 
 pub struct AttachInvoiceResponse {
     pub data: Invoice,
+    pub restored: bool,
+    pub ignored: Vec<&'static str>,
+}
+
+pub enum AttachOutcome {
+    Saved(Box<AttachInvoiceResponse>),
+    Refused(AttachRefusal),
 }
 
 pub struct AttachInvoiceUseCase {
     invoice_repository: Arc<dyn InvoiceRepository>,
     finance: Arc<dyn FinanceDirectory>,
+    reader: Arc<dyn NoteReader>,
+    companies: Arc<dyn CompanyDirectory>,
+    file_storage: Arc<dyn FileStorage>,
 }
 
 fn mismatch(field: &'static str, label: &str) -> DomainError {
@@ -200,6 +220,23 @@ fn from_xml(bytes: &[u8], fields: TypedFields) -> Result<ReceivedData, DomainErr
     Ok(read)
 }
 
+/// K-B / G-1: an integration key never keeps a new note whose signature is
+/// not valid; `keep_unverified_signature` from a key is ignored.
+async fn key_signature_refusal(
+    reader: Arc<dyn NoteReader>,
+    xml: Vec<u8>,
+) -> Result<Option<AttachRefusal>, UseCaseError> {
+    let reason = match read_note(reader, xml).await? {
+        Ok((_, verdict)) if verdict.is_valid() => return Ok(None),
+        Ok((_, verdict)) => verdict.code().to_string(),
+        Err(_) => return Err(invalid("xml", NOT_AN_NFE)),
+    };
+    Ok(Some(AttachRefusal::SignatureNotVerified {
+        message: signature_message(&reason).to_string(),
+        reason,
+    }))
+}
+
 async fn read_off_runtime(xml: Vec<u8>, fields: TypedFields) -> Result<ReceivedData, UseCaseError> {
     let read = tokio::task::spawn_blocking(move || from_xml(&xml, fields))
         .await
@@ -247,19 +284,49 @@ impl AttachInvoiceUseCase {
     pub fn new(
         invoice_repository: Arc<dyn InvoiceRepository>,
         finance: Arc<dyn FinanceDirectory>,
+        reader: Arc<dyn NoteReader>,
+        companies: Arc<dyn CompanyDirectory>,
+        file_storage: Arc<dyn FileStorage>,
     ) -> Self {
         Self {
             invoice_repository,
             finance,
+            reader,
+            companies,
+            file_storage,
         }
     }
 
+    #[cfg(test)]
     pub async fn handle(
         &self,
         actor: &Actor,
         request: AttachInvoiceRequest,
     ) -> Result<AttachInvoiceResponse, UseCaseError> {
-        actor.require("invoice:create")?;
+        match self.attach(actor, request).await? {
+            AttachOutcome::Saved(response) => Ok(*response),
+            AttachOutcome::Refused(refusal) => Err(refusal.into_error()),
+        }
+    }
+
+    pub async fn attach(
+        &self,
+        actor: &Actor,
+        request: AttachInvoiceRequest,
+    ) -> Result<AttachOutcome, UseCaseError> {
+        may_import(actor)?;
+        if !may_link_on_attach(actor)
+            && (request
+                .operation
+                .as_deref()
+                .is_some_and(|value| !value.is_empty())
+                || request.operation_id.is_some())
+        {
+            return Ok(AttachOutcome::Refused(AttachRefusal::LinkNotAllowed));
+        }
+        let fields_sent = !request.fields.is_empty();
+        let xml_sent = request.xml.clone();
+        let pdf_sent = request.pdf.clone();
 
         let mut files = Vec::new();
         if let Some(xml) = &request.xml {
@@ -310,6 +377,56 @@ impl AttachInvoiceUseCase {
             request.operation_id,
         )
         .await?;
+        if let Some(key) = data.access_key.clone() {
+            let notes = self
+                .invoice_repository
+                .notes_by_keys(actor.company_id(), std::slice::from_ref(&key))
+                .await?;
+            if let Some(note) = target(&notes).filter(|note| {
+                note.is_removed()
+                    && note.direction
+                        == crate::enterprise::value_objects::invoice::InvoiceDirection::Received
+            }) {
+                let company_documents = self
+                    .companies
+                    .documents(&[actor.company_id()])
+                    .await?
+                    .remove(&actor.company_id())
+                    .into_iter()
+                    .collect();
+                let sources = RestoreSources {
+                    invoices: self.invoice_repository.as_ref(),
+                    finance: self.finance.clone(),
+                    reader: self.reader.clone(),
+                    storage: self.file_storage.as_ref(),
+                    company_documents,
+                };
+                let input = RestoreInput {
+                    xml: xml_sent,
+                    pdf: pdf_sent,
+                    fields_sent,
+                    keep_unverified_signature: request.keep_unverified_signature
+                        && actor.user_id().is_some(),
+                    link: operation,
+                };
+                return Ok(match restore_removed(&sources, actor, note, input).await? {
+                    Restored::Done { data, ignored } => {
+                        AttachOutcome::Saved(Box::new(AttachInvoiceResponse {
+                            data: *data,
+                            restored: true,
+                            ignored,
+                        }))
+                    }
+                    Restored::Refused(refusal) => AttachOutcome::Refused(refusal),
+                });
+            }
+        }
+        if actor.user_id().is_none()
+            && let Some(xml) = xml_sent
+            && let Some(refusal) = key_signature_refusal(self.reader.clone(), xml).await?
+        {
+            return Ok(AttachOutcome::Refused(refusal));
+        }
         let invoice = Invoice::received(actor.company_id(), data, operation)?;
 
         let action = ActionPerformed::new(actor, "fiscal.invoice.attach", "invoice", invoice.id())
@@ -319,7 +436,11 @@ impl AttachInvoiceUseCase {
             .register_received(&invoice, &files, &action)
             .await?;
 
-        Ok(AttachInvoiceResponse { data: invoice })
+        Ok(AttachOutcome::Saved(Box::new(AttachInvoiceResponse {
+            data: invoice,
+            restored: false,
+            ignored: Vec::new(),
+        })))
     }
 }
 
@@ -327,6 +448,8 @@ impl AttachInvoiceUseCase {
 mod tests {
 
     use super::*;
+    use crate::application::gateways::fakes::note_reader::FakeNoteReader;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::usecases::fixtures::{FARMER_CPF, access_key, date, member};
@@ -354,6 +477,9 @@ mod tests {
                     OperationKind::Purchase,
                     purchase_id,
                 )),
+                Arc::new(FakeNoteReader::default()),
+                Arc::new(FakeCompanyDirectory::default()),
+                Arc::new(shared_kernel::storage::InMemoryFileStorage::default()),
             ),
         }
     }
@@ -661,5 +787,55 @@ mod tests {
                 .await,
             Err(UseCaseError::Forbidden("invoice:create"))
         ));
+    }
+
+    #[tokio::test]
+    async fn an_import_only_caller_attaches_without_a_link_and_is_refused_one_before_storing() {
+        let setup = setup();
+        let importer = member(setup.company_id, &["invoice_import:create"]);
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            setup.company_id,
+            ["invoice_import:create".to_string()].into_iter().collect(),
+        );
+
+        for caller in [&importer, &key] {
+            let linked = setup
+                .usecase
+                .attach(
+                    caller,
+                    AttachInvoiceRequest {
+                        pdf: Some(b"%PDF-1.4".to_vec()),
+                        fields: typed(),
+                        operation: Some("purchase".to_string()),
+                        operation_id: Some(setup.purchase_id),
+                        ..AttachInvoiceRequest::default()
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(matches!(
+                linked,
+                AttachOutcome::Refused(AttachRefusal::LinkNotAllowed)
+            ));
+        }
+        assert!(setup.invoices.all().is_empty());
+        assert!(setup.invoices.actions().is_empty());
+
+        let kept = setup
+            .usecase
+            .handle(
+                &importer,
+                AttachInvoiceRequest {
+                    pdf: Some(b"%PDF-1.4".to_vec()),
+                    fields: typed(),
+                    ..AttachInvoiceRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(kept.data.operation(), None);
+        assert!(!kept.restored);
     }
 }

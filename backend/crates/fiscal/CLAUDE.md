@@ -18,6 +18,7 @@ The detailed rules are in `docs/`. Read only the files the task touches.
 | `docs/tax-rules.md` | `ProductTax`, `CustomerTaxProfile`, `PartnerTaxProfile`, `TaxRule`, choosing a note's rule, their usecases, routes, errors, and tables | tax rules, tax profiles, a product's fiscal data, or how a note's rule is chosen |
 | `docs/issuing.md` | the `NfeGateway` engine and the SEFAZ client, issuing, retrying, checking, and canceling a note, the concurrency of those saves, and their errors | issuing, retry, cancel, the processing check, or the gateway |
 | `docs/invoices.md` | `Invoice`, `IssueData`, keeping a note issued elsewhere (attach), the invoice CRUD and downloads, their routes, errors, and tables | invoices, attach, get, list, update, remove, purge, download, or the invoice tables |
+| `docs/import.md` | import batches (screen, assistant, integration key), confirm and K-B, the hand-attach restore, the A7 detail and partner draft, idempotency, the import jobs and revoked keys | importing notes, batches, the hand attach of a removed key, or the import jobs |
 | `docs/integration.md` | ports, the public query and the data export, events published and consumed, the inbox | another module's data or events, the data export, or the company purge |
 
 ## Glossary
@@ -48,7 +49,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 Exported in `pub const PERMISSIONS`:
 
 ```
-invoice:create  invoice:read  invoice:update  invoice:delete
+invoice:create  invoice_import:create  invoice:read  invoice:update  invoice:delete
 tax_rule:create  tax_rule:read  tax_rule:update  tax_rule:delete
 tax_profile:create  tax_profile:read  tax_profile:update  tax_profile:delete
 partner_tax_profile:read  partner_tax_profile:update
@@ -61,7 +62,7 @@ The fiscal profile and the certificate are owner only.
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`. Names are trimmed and refused with a control character or past 200 characters; the names on the note (`legal_name`, `trade_name`, `nature`) have the NF-e's 60, and `additional_info` (the rule's and the user's) the NF-e's 5,000.
 - An unknown multipart part, or a body that is not multipart, answers 400 `bad_request`.
-- The multipart routes check who is calling before reading any of the body: `POST /invoices` needs `invoice:create`, and `POST /fiscal-profile/certificate` the owner. A caller without it gets 403 `forbidden` at once, so an upload never holds a request open for a caller who can't send it.
+- The multipart routes check who is calling before reading any of the body: `POST /invoices` and the batch upload need `invoice:create` or `invoice_import:create`, and `POST /fiscal-profile/certificate` the owner. A caller without it gets 403 `forbidden` at once, so an upload never holds a request open for a caller who can't send it.
 
 ## Errors
 

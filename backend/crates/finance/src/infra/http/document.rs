@@ -461,6 +461,7 @@ fn error_detail(code: &str, message: &str) -> ErrorDetail {
         code: code.to_string(),
         message: message.to_string(),
         field: None,
+        reason: None,
     }
 }
 

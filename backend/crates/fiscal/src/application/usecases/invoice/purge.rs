@@ -4,9 +4,11 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{PERSONAL_FIELDS, invoice_json};
+use super::{PERSONAL_FIELDS, invoice_json, retained_message, today_brasilia};
 use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
+use crate::application::usecases::rule;
 use crate::enterprise::entities::invoice::Invoice;
+use shared_kernel::retention::retained_until;
 
 pub struct PurgeInvoiceRequest {
     pub id: Uuid,
@@ -39,6 +41,12 @@ impl PurgeInvoiceUseCase {
             .ok_or(UseCaseError::NotFound("invoice"))?;
         invoice.require_received()?;
 
+        if invoice.is_received() {
+            let until = retained_until(invoice.issued_on());
+            if until >= today_brasilia() {
+                return Err(rule("invoice_retained", &retained_message(until)));
+            }
+        }
         let action = ActionPerformed::new(actor, "fiscal.invoice.purge", "invoice", invoice.id())
             .before(invoice_json(&invoice))
             .personal_fields(PERSONAL_FIELDS);
@@ -54,14 +62,39 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
-    use crate::application::usecases::fixtures::{member, owner, received};
+    use crate::application::usecases::fixtures::{date, member, owner, received, received_data};
     use crate::application::usecases::invoice::issue::tests::{Options, ids, world};
     use crate::application::usecases::invoice::issue::{IssueInvoiceRequest, IssueInvoiceUseCase};
 
     #[tokio::test]
-    async fn the_owner_deletes_a_received_note_for_good_removed_or_not() {
+    async fn a_received_note_within_its_retention_is_never_purged_by_hand() {
         let company_id = Uuid::now_v7();
         let mut invoice = received(company_id, None);
+        invoice.remove().unwrap();
+        let invoices = Arc::new(FakeInvoiceRepository::with(vec![invoice.clone()]));
+        let until = shared_kernel::retention::retained_until(invoice.issued_on());
+
+        let refused = PurgeInvoiceUseCase::new(invoices.clone())
+            .handle(&owner(company_id), PurgeInvoiceRequest { id: invoice.id() })
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule { code: "invoice_retained", message }))
+                if message == format!(
+                    "Esta nota fica guardada até {} (prazo de guarda). Ela já está removida das telas.",
+                    until.format("%d/%m/%Y")
+                )
+        ));
+        assert!(invoices.stored(invoice.id()).is_some());
+    }
+
+    #[tokio::test]
+    async fn the_owner_deletes_a_received_note_for_good_once_its_retention_ended() {
+        let company_id = Uuid::now_v7();
+        let mut data = received_data(1);
+        data.issued_on = date("2019-01-10");
+        let mut invoice = Invoice::received(company_id, data, None).unwrap();
         invoice.remove().unwrap();
         let invoices = Arc::new(FakeInvoiceRepository::with(vec![invoice.clone()]));
 

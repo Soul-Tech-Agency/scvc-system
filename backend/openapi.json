@@ -4316,7 +4316,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the name changes; any other field answers 400",
+          "description": "Only the name and, for the owner, `is_payroll` (an expense category only) change; any other field answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -7898,7 +7898,7 @@
           }
         ],
         "requestBody": {
-          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its name and type are ignored and never kept. One file per request",
+          "description": "One part `file`: the signed copy, a PDF (up to 20 MB) or a photo (JPEG, PNG, or WebP, up to 10 MB), told apart by its bytes; its sent type is ignored, and its name is kept only as `original_name` (never in a key, a path, a header, or a log). One file per request",
           "content": {
             "multipart/form-data": {
               "schema": {
@@ -20074,6 +20074,1118 @@
         ]
       }
     },
+    "/invoice-imports": {
+      "get": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_import_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's own batches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:create` or `invoice_import:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page or status (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_import_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The batch, open for 24 hours, with the upload page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:create` or `invoice_import:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invoice_import_limit`: 3 open batches per member, 10 per company",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/invoice-imports/{id}": {
+      "get": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_import_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The batch with progress, counts, `analysis_sha256` and one row per file (100 per page)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:create` or `invoice_import:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the caller's batch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_import_discard",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Discarded (also when it already was)"
+          },
+          "400": {
+            "description": "A malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:create` or `invoice_import:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the caller's batch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`invoice_import_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invoice_import_closed` (confirmed or expired)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/invoice-imports/{id}/confirm": {
+      "post": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_import_confirm",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmImportBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The final row of every file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportSummaryBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:create` or `invoice_import:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the caller's batch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`invoice_import_changed` (the rows changed since `analysis_sha256`), `invoice_import_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `items`, `invoice_import_closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/invoice-imports/{id}/files": {
+      "post": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_import_file_upload",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional; the same key and file in the same batch answers the same row",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "One `file` part: an NF-e XML (1 MB), a PDF (5 MB) or a .zip (50 MB)",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportFileForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same bytes were already in the batch: the existing row",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The new row (an XML is analysed at once)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportBody"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "A .zip, being opened",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:create` or `invoice_import:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the caller's batch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`invoice_import_in_progress`, or the `Idempotency-Key` header (a UUID) was already used with another file in this batch (`idempotency_key_reused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `file` (type, size, empty), `invoice_import_limit`, `invoice_import_closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/invoice-imports/{id}/files/{file_id}": {
+      "delete": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_import_file_discard",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The row left the batch (also when it already had)"
+          },
+          "400": {
+            "description": "A malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:create` or `invoice_import:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the caller's batch or file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`invoice_import_in_progress`, or `invoice_import_changed` after one retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invoice_import_closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_import_file_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchImportFileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The PDF row after its key (or its typed fields) was checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:create` or `invoice_import:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the caller's batch or file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`invoice_import_in_progress`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `fields.*`, `invoice_import_closed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/invoice-imports/{id}/files/{file_id}/content": {
+      "get": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_import_file_content",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The staged XML or PDF, as an attachment"
+          },
+          "400": {
+            "description": "A malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:create` or `invoice_import:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the caller's batch or file, or no longer kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/invoice-imports/{id}/summary.csv": {
+      "get": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_import_summary",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One line per file, in CSV",
+            "content": {
+              "text/csv": {}
+            }
+          },
+          "400": {
+            "description": "A malformed request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:create` or `invoice_import:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not the caller's batch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/invoices": {
       "get": {
         "tags": [
@@ -20286,12 +21398,22 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": "The received note",
+          "200": {
+            "description": "A removed note with this access key came back (`restored: true`); `ignored` lists what was sent and not used (`fields`, `xml`, `pdf`)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvoiceBody"
+                  "$ref": "#/components/schemas/AttachInvoiceBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The received note, with `restored: false`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachInvoiceBody"
                 }
               }
             }
@@ -20317,7 +21439,7 @@
             }
           },
           "403": {
-            "description": "Missing `invoice:create` (`forbidden`)",
+            "description": "Missing `invoice:create` or `invoice_import:create` (`forbidden`), or `operation_id` sent by a caller who may only import (`invoice_link_not_allowed` on `operation_id`; nothing is stored)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20337,7 +21459,7 @@
             }
           },
           "409": {
-            "description": "A note with this access key is already kept (`conflict`)",
+            "description": "A note with this access key is already kept (`conflict`), the XML differs from the removed note's (`conflicting_content` on `xml`; nothing is restored), or an integration key sent the key of a removed note (`removed_note_needs_member`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20347,7 +21469,7 @@
             }
           },
           "422": {
-            "description": "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, or invalid data (`invalid`, with `field`)",
+            "description": "No file, a file too big, an XML that is not a readable NF-e or CT-e or contradicts the fields sent, `keep_unverified_signature` from an integration key, or invalid data (`invalid`, with `field`); an unverified XML added to a removed note without `keep_unverified_signature=true` (`signature_not_verified` on `xml`, with `reason`); a link to an operation of a note whose title exists (`invoice_has_title`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20657,11 +21779,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The note, an issued one with its answers and cancellation",
+            "description": "The note, an issued one with its answers and cancellation; a received one with its signature, protocol, duplicatas, title and link suggestion",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InvoiceBody"
+                  "$ref": "#/components/schemas/InvoiceDetailBody"
                 }
               }
             }
@@ -21103,6 +22225,122 @@
           },
           "502": {
             "description": "SEFAZ could not be reached (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/invoices/{id}/partner-draft": {
+      "get": {
+        "tags": [
+          "fiscal"
+        ],
+        "operationId": "fiscal_invoice_partner_draft",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The note's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The note's counterpart: the partner already registered with its document, or a draft for the partner form (from the stored XML, or the typed name and document)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerDraftBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `invoice:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note in the company, or hidden by the payroll rule (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An issued note (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "party or finance could not be read (`gateway_error`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -40196,6 +41434,54 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "receipt",
+            "in": "query",
+            "description": "`with`: every active payment has a receipt; `without`: some active payment has none\n(a title without payments is in neither)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "without"
+          },
+          {
+            "name": "invoice",
+            "in": "query",
+            "description": "`with` or `without` a nota fiscal (attached, issued for the sale, or imported)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "without"
+          },
+          {
+            "name": "mismatch",
+            "in": "query",
+            "description": "`true`: a receipt's amount differs from its active payments",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "payroll",
+            "in": "query",
+            "description": "`false` leaves payroll accounts out (the documents' target picker without Folha)",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Searches the description, case-insensitively",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "energia"
           }
         ],
         "responses": {
@@ -43352,6 +44638,31 @@
           }
         }
       },
+      "AttachInvoiceBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "restored",
+          "ignored"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InvoiceData"
+          },
+          "ignored": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "fields"
+            ]
+          },
+          "restored": {
+            "type": "boolean"
+          }
+        }
+      },
       "AttachInvoiceForm": {
         "type": "object",
         "properties": {
@@ -43379,6 +44690,13 @@
               "string",
               "null"
             ]
+          },
+          "keep_unverified_signature": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "example": false
           },
           "kind": {
             "type": [
@@ -44120,6 +45438,7 @@
           "name",
           "kind",
           "system_key",
+          "is_payroll",
           "created_at",
           "deleted_at"
         ],
@@ -44138,6 +45457,9 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_payroll": {
+            "type": "boolean"
           },
           "kind": {
             "type": "string",
@@ -45679,6 +47001,52 @@
         },
         "additionalProperties": false
       },
+      "ConfirmImportBody": {
+        "type": "object",
+        "required": [
+          "analysis_sha256",
+          "items"
+        ],
+        "properties": {
+          "analysis_sha256": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmItemBody"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConfirmItemBody": {
+        "type": "object",
+        "required": [
+          "file_id",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "example": "import"
+          },
+          "file_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keep_unverified_signature": {
+            "type": "boolean"
+          },
+          "restore": {
+            "type": "boolean"
+          },
+          "upgrade": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "ConfirmPhoneBody": {
         "type": "object",
         "required": [
@@ -46122,6 +47490,7 @@
           "content_type",
           "size_bytes",
           "file_name",
+          "original_name",
           "uploaded_by",
           "uploaded_at",
           "removed_by",
@@ -46143,6 +47512,13 @@
           "kind": {
             "type": "string",
             "example": "document"
+          },
+          "original_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the sent file had (ADR 0016 D14): new uploads only, `null` for older ones and\nonce removed; never in a header"
           },
           "removed_at": {
             "type": [
@@ -47366,6 +48742,92 @@
           }
         }
       },
+      "DraftAddressData": {
+        "type": "object",
+        "required": [
+          "street",
+          "number",
+          "complement",
+          "district",
+          "city",
+          "city_code",
+          "state",
+          "zip"
+        ],
+        "properties": {
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "city_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "4106902"
+          },
+          "complement": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "district": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "PR"
+          },
+          "street": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "zip": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "80000000"
+          }
+        }
+      },
+      "DraftPartnerData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "removed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        }
+      },
       "DryerBody": {
         "type": "object",
         "required": [
@@ -47944,6 +49406,12 @@
           },
           "message": {
             "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -49148,6 +50616,72 @@
           }
         }
       },
+      "ImportBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object"
+          }
+        }
+      },
+      "ImportFileForm": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          }
+        }
+      },
+      "ImportListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "ImportSummaryBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ImportSummaryData"
+          }
+        }
+      },
+      "ImportSummaryData": {
+        "type": "object",
+        "required": [
+          "summary"
+        ],
+        "properties": {
+          "summary": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
       "ImportedCodeBody": {
         "type": "object",
         "properties": {
@@ -49720,6 +51254,11 @@
           "operation_id",
           "issue",
           "files",
+          "source",
+          "signature",
+          "company_role",
+          "retained_until",
+          "retention_ended",
           "created_at",
           "deleted_at"
         ],
@@ -49729,6 +51268,13 @@
               "string",
               "null"
             ]
+          },
+          "company_role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "recipient"
           },
           "created_at": {
             "type": "string",
@@ -49809,16 +51355,178 @@
             ],
             "example": "João da Silva"
           },
+          "retained_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "retention_ended": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "series": {
             "type": [
               "string",
               "null"
             ]
           },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "valid"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "xml"
+          },
           "total": {
             "type": "integer",
             "format": "int64",
             "example": 6500000
+          }
+        }
+      },
+      "InvoiceDetailBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InvoiceDetailData"
+          }
+        }
+      },
+      "InvoiceDetailData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/InvoiceData"
+          },
+          {
+            "type": "object",
+            "required": [
+              "signature_problem",
+              "signature_kept_by",
+              "signature_kept_by_name",
+              "signature_kept_at",
+              "protocol",
+              "duplicatas",
+              "title",
+              "link_suggestion",
+              "purge_on_removal"
+            ],
+            "properties": {
+              "duplicatas": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/InvoiceDuplicatasData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "link_suggestion": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LinkSuggestionData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "protocol": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/InvoiceProtocolData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "purge_on_removal": {
+                "type": "boolean"
+              },
+              "signature_kept_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "signature_kept_by": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "signature_kept_by_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Ana Souza"
+              },
+              "signature_problem": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "digest_mismatch"
+              },
+              "title": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/InvoiceTitleData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "InvoiceDuplicatasData": {
+        "type": "object",
+        "required": [
+          "state",
+          "count",
+          "total"
+        ],
+        "properties": {
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 2
+          },
+          "state": {
+            "type": "string",
+            "example": "read"
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 2196000
           }
         }
       },
@@ -49956,6 +51664,60 @@
             "example": "Venda a produtor rural dentro do estado"
           }
         }
+      },
+      "InvoiceProtocolData": {
+        "type": "object",
+        "required": [
+          "status",
+          "number"
+        ],
+        "properties": {
+          "number": {
+            "type": "string",
+            "example": "135261000000001"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "example": 100
+          }
+        }
+      },
+      "InvoiceTitleData": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "description"
+            ],
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "example": "payable"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hidden"
+            ],
+            "properties": {
+              "hidden": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
       },
       "IssueConfirmationBody": {
         "type": "object",
@@ -50098,6 +51860,32 @@
           },
           "status": {
             "$ref": "#/components/schemas/SalaryLaunchStatusData"
+          }
+        }
+      },
+      "LinkSuggestionData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "label",
+          "date"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "purchase"
+          },
+          "label": {
+            "type": "string"
           }
         }
       },
@@ -51482,6 +53270,101 @@
           }
         }
       },
+      "PartnerDraftBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PartnerDraftData"
+          }
+        }
+      },
+      "PartnerDraftData": {
+        "type": "object",
+        "required": [
+          "partner",
+          "partner_draft"
+        ],
+        "properties": {
+          "partner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DraftPartnerData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partner_draft": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerDraftFieldsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PartnerDraftFieldsData": {
+        "type": "object",
+        "required": [
+          "name",
+          "document",
+          "types",
+          "state_registration",
+          "address",
+          "phone"
+        ],
+        "properties": {
+          "address": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DraftAddressData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document": {
+            "type": "string",
+            "example": "45723174000110"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Agropecuária São João Ltda"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state_registration": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "supplier"
+            ]
+          }
+        }
+      },
       "PartnerListBody": {
         "type": "object",
         "required": [
@@ -51722,6 +53605,18 @@
           "supplier"
         ]
       },
+      "PatchImportFileBody": {
+        "type": "object",
+        "required": [
+          "fields"
+        ],
+        "properties": {
+          "fields": {
+            "$ref": "#/components/schemas/PdfFieldsBody"
+          }
+        },
+        "additionalProperties": false
+      },
       "PaymentAccountBody": {
         "type": "object",
         "required": [
@@ -51903,6 +53798,62 @@
             "example": 1
           }
         }
+      },
+      "PdfFieldsBody": {
+        "type": "object",
+        "properties": {
+          "access_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issued_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "issuer_document": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issuer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient_document": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "series": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
       },
       "PendingConfirmationBody": {
         "type": "object",
@@ -59854,159 +61805,174 @@
         }
       },
       "TitleData": {
-        "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "partner_id",
-          "partner_name",
-          "description",
-          "category_id",
-          "category_name",
-          "category_system_key",
-          "origin",
-          "origin_id",
-          "origin_status",
-          "planting_id",
-          "planting_name",
-          "amount",
-          "settled_amount",
-          "open_amount",
-          "status",
-          "overdue",
-          "has_settlements",
-          "next_due_on",
-          "version",
-          "installments",
-          "created_at",
-          "deleted_at"
-        ],
-        "properties": {
-          "amount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "category_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "category_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "Energia"
-          },
-          "category_system_key": {
-            "type": [
-              "string",
-              "null"
+        "allOf": [
+          {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TitleDocumentsData",
+                "description": "Only in the list and the get"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "deleted_at": {
-            "type": [
-              "string",
-              "null"
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "partner_id",
+              "partner_name",
+              "description",
+              "category_id",
+              "category_name",
+              "category_system_key",
+              "origin",
+              "origin_id",
+              "origin_status",
+              "planting_id",
+              "planting_name",
+              "amount",
+              "settled_amount",
+              "open_amount",
+              "status",
+              "overdue",
+              "has_settlements",
+              "next_due_on",
+              "version",
+              "installments",
+              "created_at",
+              "deleted_at"
             ],
-            "format": "date-time"
-          },
-          "description": {
-            "type": "string"
-          },
-          "has_settlements": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "installments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/InstallmentData"
+            "properties": {
+              "amount": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "category_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "category_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Energia"
+              },
+              "category_system_key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "deleted_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "description": {
+                "type": "string"
+              },
+              "has_settlements": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "installments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/InstallmentData"
+                }
+              },
+              "kind": {
+                "type": "string",
+                "example": "payable"
+              },
+              "next_due_on": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "open_amount": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "origin": {
+                "type": "string",
+                "example": "manual"
+              },
+              "origin_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "origin_status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "priced"
+              },
+              "overdue": {
+                "type": "boolean"
+              },
+              "partner_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "partner_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Posto Estrada"
+              },
+              "planting_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "planting_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "Talhão A · Soja 2025/26"
+              },
+              "settled_amount": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "status": {
+                "type": "string",
+                "example": "partial"
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64"
+              }
             }
-          },
-          "kind": {
-            "type": "string",
-            "example": "payable"
-          },
-          "next_due_on": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date"
-          },
-          "open_amount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "origin": {
-            "type": "string",
-            "example": "manual"
-          },
-          "origin_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "origin_status": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "priced"
-          },
-          "overdue": {
-            "type": "boolean"
-          },
-          "partner_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "partner_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "Posto Estrada"
-          },
-          "planting_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "planting_name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "Talhão A · Soja 2025/26"
-          },
-          "settled_amount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "status": {
-            "type": "string",
-            "example": "partial"
-          },
-          "version": {
-            "type": "integer",
-            "format": "int64"
           }
-        }
+        ]
       },
       "TitleDetailData": {
         "allOf": [
@@ -60022,12 +61988,66 @@
               "settlements": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/SettlementData"
+                  "$ref": "#/components/schemas/TitleSettlementData"
                 }
               }
             }
           }
         ]
+      },
+      "TitleDocumentsData": {
+        "type": "object",
+        "description": "What a title in the list and the get carries about its documents (ADR 0016).",
+        "required": [
+          "payroll",
+          "documents_restricted",
+          "indicators",
+          "documents_count"
+        ],
+        "properties": {
+          "documents_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Documents on the title and its settlements; `null` when `documents_restricted`"
+          },
+          "documents_restricted": {
+            "type": "boolean",
+            "description": "The caller may not see some of its documents (no Folha): the count and the settlements'\nblocks are `null`, the indicators stay correct"
+          },
+          "indicators": {
+            "$ref": "#/components/schemas/TitleIndicatorsData"
+          },
+          "payroll": {
+            "type": "boolean",
+            "description": "A payroll title: its documents follow the Folha permission"
+          }
+        }
+      },
+      "TitleIndicatorsData": {
+        "type": "object",
+        "description": "ADR 0016 Decision 3: derived, computed over every document (Folha-restricted included).",
+        "required": [
+          "missing_receipt",
+          "missing_invoice",
+          "receipt_mismatch"
+        ],
+        "properties": {
+          "missing_invoice": {
+            "type": "boolean",
+            "description": "\"Sem nota fiscal\": no nota fiscal attached, issued or imported for it"
+          },
+          "missing_receipt": {
+            "type": "boolean",
+            "description": "\"Sem comprovante\": an active payment has no receipt"
+          },
+          "receipt_mismatch": {
+            "type": "boolean",
+            "description": "\"Divergência\": a receipt's amount differs from what its active payments total"
+          }
+        }
       },
       "TitleListBody": {
         "type": "object",
@@ -60188,6 +62208,33 @@
             "example": "document"
           }
         }
+      },
+      "TitleSettlementData": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SettlementData"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "documents_count": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "Only in `GET /titles/{id}`: the documents on this settlement; `null` when the title's\ndocuments are restricted for the caller or it lacks `settlement:read`"
+              },
+              "receipt_missing": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Only in `GET /titles/{id}`: an active payment with no receipt; `null` as above"
+              }
+            }
+          }
+        ]
       },
       "TitleSummaryData": {
         "type": "object",
@@ -60888,6 +62935,13 @@
       "UpdateCategoryBody": {
         "type": "object",
         "properties": {
+          "is_payroll": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "\"Categoria de folha\": its accounts' documents follow the Folha permission; only the\nowner changes it, only on an expense category"
+          },
           "name": {
             "type": [
               "string",

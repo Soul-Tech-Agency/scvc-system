@@ -1,6 +1,7 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::UseCaseError;
+use shared_kernel::nfe::CompanyRole;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::invoice::OperationKind;
@@ -64,6 +65,59 @@ impl SaleInfo {
     }
 }
 
+pub const MAX_MATCHES: usize = 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Visibility {
+    pub titles: bool,
+    pub payroll: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MatchQuery {
+    pub partner_id: Uuid,
+    pub total: i64,
+    pub role: CompanyRole,
+    pub issued_on: NaiveDate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationRef {
+    pub kind: OperationKind,
+    pub id: Uuid,
+    pub date: NaiveDate,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationMatch {
+    pub query: usize,
+    pub operation: OperationRef,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleKind {
+    Payable,
+    Receivable,
+}
+
+impl TitleKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TitleKind::Payable => "payable",
+            TitleKind::Receivable => "receivable",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleRef {
+    pub id: Uuid,
+    pub kind: TitleKind,
+    pub description: String,
+    pub payroll: bool,
+}
+
 #[async_trait]
 pub trait FinanceDirectory: Send + Sync {
     async fn sales(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<SaleInfo>, UseCaseError>;
@@ -73,5 +127,24 @@ pub trait FinanceDirectory: Send + Sync {
         company_id: Uuid,
         kind: OperationKind,
         ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, UseCaseError>;
+
+    async fn matching_operations(
+        &self,
+        company_id: Uuid,
+        queries: &[MatchQuery],
+        visibility: Visibility,
+    ) -> Result<Vec<OperationMatch>, UseCaseError>;
+
+    async fn title_by_fiscal_invoice(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Option<TitleRef>, UseCaseError>;
+
+    async fn payroll_titles(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
     ) -> Result<Vec<Uuid>, UseCaseError>;
 }

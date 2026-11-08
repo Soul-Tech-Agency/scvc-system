@@ -1117,6 +1117,18 @@ pub(crate) mod tests {
                 .await,
             Err(UseCaseError::Forbidden("invoice:create"))
         ));
+        assert!(matches!(
+            IssueInvoiceUseCase::new(world.deps.clone())
+                .handle(
+                    &member(world.company_id, &["invoice_import:create"]),
+                    IssueInvoiceRequest {
+                        sale_id: world.sale_id,
+                        additional_info: None
+                    }
+                )
+                .await,
+            Err(UseCaseError::Forbidden("invoice:create"))
+        ));
         assert!(
             world
                 .gateway

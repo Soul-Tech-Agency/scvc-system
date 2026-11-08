@@ -105,7 +105,7 @@ async fn journey_with(pool: PgPool, environment: &str, gateway: fiscal::FakeNfeG
         fiscal: Some(fiscal::FiscalGateways::with_engines(
             gateway.clone(),
             [7; 32],
-        )),
+        ).unwrap()),
         ..gateways()
     };
     let Connected {

@@ -200,9 +200,20 @@ fiscal_invoice_cancel                      write_s    soft     Cancelar nota fis
 fiscal_invoice_download                    closed     -        -
 fiscal_invoice_download_pdf                closed     -        -
 fiscal_invoice_get                         read       -        Consultar nota fiscal
+fiscal_invoice_import_confirm              closed     -        Importar notas do lote
+fiscal_invoice_import_discard              closed     soft     -
+fiscal_invoice_import_file_content         closed     -        -
+fiscal_invoice_import_file_discard         closed     soft     -
+fiscal_invoice_import_file_update          closed     -        -
+fiscal_invoice_import_file_upload          closed     -        -
+fiscal_invoice_import_get                  read       -        Consultar lote de importação de notas
+fiscal_invoice_import_list                 read       -        Listar lotes de importação de notas
+fiscal_invoice_import_register             write      -        Criar lote de importação de notas
+fiscal_invoice_import_summary              closed     -        -
 fiscal_invoice_issue                       write_s    -        Emitir nota fiscal
 fiscal_invoice_issue_preview               full_read  -        Prévia da emissão de nota fiscal
 fiscal_invoice_list                        read       -        Listar notas fiscais
+fiscal_invoice_partner_draft               closed     -        -
 fiscal_invoice_purge                       purge      physical Excluir nota fiscal de vez
 fiscal_invoice_remove                      write      soft     Remover nota fiscal
 fiscal_invoice_retry                       write_s    -        Reenviar nota fiscal rejeitada

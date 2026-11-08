@@ -5,13 +5,19 @@ use chrono::{DateTime, NaiveDate, Utc};
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::Document;
-use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+use super::import_repository::{keyed_notes, tombstone};
+use super::note_writes::{apply, caller_of, lock_title_link, note_changed};
 use super::{conflict, corrupt};
+use crate::application::repositories::traits::import_repository::{
+    KeyedNote, NoteOutcome, NoteWrite, TitleGuard,
+};
 use crate::application::repositories::traits::invoice_repository::{
-    ACTIVE_SALE_CONFLICT, FileInfo, InvoiceFilter, InvoiceRepository, NewFile, StoredFile,
+    ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
+    ReceivedDetails, StoredFile,
 };
 use crate::enterprise::entities::invoice::{
     Cancellation, Invoice, InvoiceRecord, IssueData, SefazAnswer,
@@ -24,6 +30,8 @@ use crate::enterprise::value_objects::invoice::{
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 
 const TABLE: &str = "fiscal.invoices";
+pub const HAS_TITLE: &str =
+    "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.";
 
 macro_rules! select_invoices {
     () => {
@@ -179,6 +187,22 @@ fn sha256(bytes: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+#[derive(sqlx::FromRow)]
+struct DetailsRow {
+    invoice_id: Uuid,
+    company_role: String,
+    source: String,
+    signature: String,
+    signature_problem: Option<String>,
+    signature_kept_by: Option<Uuid>,
+    signature_kept_at: Option<DateTime<Utc>>,
+    protocol_status: Option<i16>,
+    protocol_number: Option<String>,
+    duplicatas: String,
+    duplicatas_count: i64,
+    duplicatas_total: i64,
 }
 
 pub struct PgInvoiceRepository {
@@ -531,6 +555,80 @@ impl InvoiceRepository for PgInvoiceRepository {
         self.assemble(rows).await
     }
 
+    async fn details(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, ReceivedDetails>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = sqlx::query_as::<_, DetailsRow>(
+            "SELECT d.invoice_id, d.company_role, d.source, d.signature, d.signature_problem,
+                    d.signature_kept_by, d.signature_kept_at, d.protocol_status, d.protocol_number,
+                    d.duplicatas,
+                    (SELECT count(*) FROM fiscal.invoice_duplicatas u WHERE u.invoice_id = d.invoice_id)
+                      AS duplicatas_count,
+                    (SELECT coalesce(sum(amount), 0)::bigint FROM fiscal.invoice_duplicatas u
+                     WHERE u.invoice_id = d.invoice_id) AS duplicatas_total
+             FROM fiscal.received_invoice_details d
+             WHERE d.company_id = $1 AND d.invoice_id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                (
+                    row.invoice_id,
+                    ReceivedDetails {
+                        company_role: row.company_role,
+                        source: row.source,
+                        signature: row.signature,
+                        signature_problem: row.signature_problem,
+                        signature_kept_by: row.signature_kept_by,
+                        signature_kept_at: row.signature_kept_at,
+                        protocol_status: row.protocol_status,
+                        protocol_number: row.protocol_number,
+                        duplicatas: row.duplicatas,
+                        duplicatas_count: row.duplicatas_count,
+                        duplicatas_total: row.duplicatas_total,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    async fn linked_operations(
+        &self,
+        company_id: Uuid,
+        operations: &[(OperationKind, Uuid)],
+    ) -> Result<Vec<(OperationKind, Uuid)>, RepositoryError> {
+        if operations.is_empty() {
+            return Ok(Vec::new());
+        }
+        let kinds: Vec<&str> = operations.iter().map(|(kind, _)| kind.as_str()).collect();
+        let ids: Vec<Uuid> = operations.iter().map(|(_, id)| *id).collect();
+        let rows: Vec<(String, Uuid)> = sqlx::query_as(
+            "SELECT DISTINCT o.operation, o.operation_id
+             FROM fiscal.invoice_operations o
+             JOIN fiscal.invoices i ON i.id = o.invoice_id
+             JOIN UNNEST($2::text[], $3::uuid[]) AS q(operation, operation_id)
+               ON q.operation = o.operation AND q.operation_id = o.operation_id
+             WHERE i.company_id = $1 AND i.deleted_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(&kinds)
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(kind, id)| Ok((kind.parse::<OperationKind>().map_err(corrupt)?, id)))
+            .collect()
+    }
+
     async fn has_issued(&self, company_id: Uuid) -> Result<bool, RepositoryError> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (
@@ -551,6 +649,7 @@ impl InvoiceRepository for PgInvoiceRepository {
              FROM fiscal.invoice_files f
              JOIN fiscal.invoices i ON i.id = f.invoice_id
              WHERE i.company_id = $1 AND f.invoice_id = ANY($2)
+               AND (f.storage_key IS NULL OR f.storage_key LIKE 'fiscal/' || i.company_id || '/%')
              ORDER BY f.invoice_id, f.kind",
         )
         .bind(company_id)
@@ -575,26 +674,41 @@ impl InvoiceRepository for PgInvoiceRepository {
         id: Uuid,
         kind: FileKind,
     ) -> Result<Option<StoredFile>, RepositoryError> {
-        let row: Option<(String, i64, String, Vec<u8>)> = sqlx::query_as(
-            "SELECT f.content_type, f.size, f.sha256, f.content
-             FROM fiscal.invoice_files f
-             JOIN fiscal.invoices i ON i.id = f.invoice_id
-             WHERE i.company_id = $1 AND f.invoice_id = $2 AND f.kind = $3",
+        let row: Option<(String, i64, String, Option<String>, Option<Vec<u8>>)> = sqlx::query_as(
+            "SELECT f.content_type, f.size, f.sha256, f.storage_key,
+                        CASE WHEN f.storage_key IS NULL THEN f.content END
+                 FROM fiscal.invoice_files f
+                 JOIN fiscal.invoices i ON i.id = f.invoice_id
+                 WHERE i.company_id = $1 AND f.invoice_id = $2 AND f.kind = $3
+                   AND (f.storage_key IS NULL
+                        OR f.storage_key LIKE 'fiscal/' || i.company_id || '/%')",
         )
         .bind(company_id)
         .bind(id)
         .bind(kind.as_str())
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(|(content_type, size, sha256, bytes)| StoredFile {
-            info: FileInfo {
-                kind,
-                content_type,
-                size,
-                sha256,
-            },
-            bytes,
-        }))
+        row.map(|(content_type, size, sha256, storage_key, bytes)| {
+            let content = match (storage_key, bytes) {
+                (Some(key), _) => FileContent::Stored { key },
+                (None, Some(bytes)) => FileContent::Inline(bytes),
+                (None, None) => {
+                    return Err(RepositoryError::Unexpected(
+                        "a note's file is in no place".into(),
+                    ));
+                }
+            };
+            Ok(StoredFile {
+                info: FileInfo {
+                    kind,
+                    content_type,
+                    size,
+                    sha256,
+                },
+                content,
+            })
+        })
+        .transpose()
     }
 
     async fn register_received(
@@ -606,7 +720,15 @@ impl InvoiceRepository for PgInvoiceRepository {
         let mut tx = self.pool.begin().await?;
         insert_invoice(&mut tx, invoice).await?;
         write_files(&mut tx, invoice.id(), files).await?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        let event = note_changed(
+            &mut tx,
+            &caller_of(action),
+            invoice.company_id(),
+            invoice.id(),
+            false,
+        )
+        .await?;
+        outbox::enqueue(&mut tx, action, &[event]).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -645,7 +767,15 @@ impl InvoiceRepository for PgInvoiceRepository {
         }
         insert_invoice(&mut tx, invoice).await?;
         write_issue(&mut tx, invoice).await?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        let event = note_changed(
+            &mut tx,
+            &caller_of(action),
+            invoice.company_id(),
+            invoice.id(),
+            false,
+        )
+        .await?;
+        outbox::enqueue(&mut tx, action, &[event]).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -705,8 +835,89 @@ impl InvoiceRepository for PgInvoiceRepository {
         write_operation(&mut tx, invoice).await?;
         write_issue(&mut tx, invoice).await?;
         write_files(&mut tx, invoice.id(), files).await?;
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        let event = note_changed(
+            &mut tx,
+            &caller_of(action),
+            invoice.company_id(),
+            invoice.id(),
+            false,
+        )
+        .await?;
+        outbox::enqueue(&mut tx, action, &[event]).await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    async fn notes_by_keys(
+        &self,
+        company_id: Uuid,
+        keys: &[shared_kernel::nfe::AccessKey],
+    ) -> Result<Vec<KeyedNote>, RepositoryError> {
+        keyed_notes(&self.pool, company_id, keys).await
+    }
+
+    async fn restore_received(
+        &self,
+        company_id: Uuid,
+        write: &NoteWrite,
+        guard: &dyn TitleGuard,
+        actions: &[ActionPerformed],
+    ) -> Result<NoteOutcome, UseCaseError> {
+        let Some(first) = actions.first() else {
+            return Err(RepositoryError::Unexpected("a restore needs its audit".into()).into());
+        };
+        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+        let applied = apply(&mut tx, &caller_of(first), company_id, write, Some(guard)).await?;
+        let NoteOutcome::Written { .. } = applied.outcome else {
+            return Ok(applied.outcome);
+        };
+        let events: Vec<_> = applied.event.into_iter().collect();
+        outbox::enqueue(&mut tx, first, &events).await?;
+        for action in &actions[1..] {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
+        tx.commit().await.map_err(RepositoryError::from)?;
+        Ok(applied.outcome)
+    }
+
+    async fn save_link(
+        &self,
+        invoice: &Invoice,
+        action: &ActionPerformed,
+        guard: &dyn TitleGuard,
+    ) -> Result<(), UseCaseError> {
+        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+        lock_title_link(&mut tx, invoice.id()).await?;
+        if invoice.operation().is_some() && guard.holds_title(invoice.id()).await? {
+            return Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "invoice_has_title",
+                message: HAS_TITLE.to_string(),
+            }));
+        }
+        let locked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM fiscal.invoices
+             WHERE id = $1 AND company_id = $2 AND direction = 'received' AND deleted_at IS NULL
+             FOR UPDATE",
+        )
+        .bind(invoice.id())
+        .bind(invoice.company_id())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(RepositoryError::from)?;
+        if locked.is_none() {
+            return Err(conflict(TABLE).into());
+        }
+        write_operation(&mut tx, invoice).await?;
+        let event = note_changed(
+            &mut tx,
+            &caller_of(action),
+            invoice.company_id(),
+            invoice.id(),
+            false,
+        )
+        .await?;
+        outbox::enqueue(&mut tx, action, &[event]).await?;
+        tx.commit().await.map_err(RepositoryError::from)?;
         Ok(())
     }
 
@@ -716,18 +927,40 @@ impl InvoiceRepository for PgInvoiceRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let deleted = sqlx::query(
-            "DELETE FROM fiscal.invoices
-             WHERE id = $1 AND company_id = $2 AND direction = 'received'",
+        let locked: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM fiscal.invoices
+             WHERE id = $1 AND company_id = $2 AND direction = 'received'
+             FOR UPDATE",
         )
         .bind(invoice.id())
         .bind(invoice.company_id())
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
-        if deleted.rows_affected() != 1 {
+        if locked.is_none() {
             return Err(conflict(TABLE));
         }
-        outbox::enqueue(&mut tx, action, &[]).await?;
+        let event = note_changed(
+            &mut tx,
+            &caller_of(action),
+            invoice.company_id(),
+            invoice.id(),
+            true,
+        )
+        .await?;
+        let keys: Vec<String> = sqlx::query_scalar(
+            "SELECT storage_key FROM fiscal.invoice_files
+             WHERE invoice_id = $1 AND storage_key IS NOT NULL",
+        )
+        .bind(invoice.id())
+        .fetch_all(&mut *tx)
+        .await?;
+        sqlx::query("DELETE FROM fiscal.invoices WHERE id = $1 AND company_id = $2")
+            .bind(invoice.id())
+            .bind(invoice.company_id())
+            .execute(&mut *tx)
+            .await?;
+        tombstone(&mut tx, invoice.company_id(), &keys, "owner_purge", None).await?;
+        outbox::enqueue(&mut tx, action, &[event]).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1006,7 +1239,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(danfe.bytes, b"%PDF");
+        assert_eq!(danfe.content, FileContent::Inline(b"%PDF".to_vec()));
         assert_eq!(danfe.info.sha256, sha256(b"%PDF"));
         assert!(
             setup
@@ -1088,6 +1321,185 @@ mod tests {
                 .unwrap()
                 .protocol(),
             "135"
+        );
+    }
+
+    async fn move_to_bucket(pool: &PgPool, invoice_id: Uuid, kind: &str, key: &str) {
+        sqlx::query(
+            "UPDATE fiscal.invoice_files SET storage_key = $3, content = NULL
+             WHERE invoice_id = $1 AND kind = $2",
+        )
+        .bind(invoice_id)
+        .bind(kind)
+        .bind(key)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_received_file_is_read_from_the_database_or_from_its_key_in_the_bucket(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let invoice = received(setup.company_id, None);
+        setup
+            .repository
+            .register_received(
+                &invoice,
+                &[
+                    NewFile {
+                        kind: FileKind::ReceivedXml,
+                        bytes: b"<nfeProc/>".to_vec(),
+                    },
+                    NewFile {
+                        kind: FileKind::ReceivedPdf,
+                        bytes: b"%PDF-1.7".to_vec(),
+                    },
+                ],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+        let key = format!("fiscal/{}/{}", setup.company_id, Uuid::now_v7());
+        move_to_bucket(&pool, invoice.id(), "received_pdf", &key).await;
+
+        let xml = setup
+            .repository
+            .file(setup.company_id, invoice.id(), FileKind::ReceivedXml)
+            .await
+            .unwrap()
+            .unwrap();
+        let pdf = setup
+            .repository
+            .file(setup.company_id, invoice.id(), FileKind::ReceivedPdf)
+            .await
+            .unwrap()
+            .unwrap();
+        let files = setup
+            .repository
+            .files(setup.company_id, &[invoice.id()])
+            .await
+            .unwrap();
+
+        assert_eq!(xml.content, FileContent::Inline(b"<nfeProc/>".to_vec()));
+        assert_eq!(pdf.content, FileContent::Stored { key });
+        assert_eq!(pdf.info.sha256, sha256(b"%PDF-1.7"));
+        assert_eq!(pdf.info.size, 8);
+        assert_eq!(files[&invoice.id()].len(), 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_key_outside_the_notes_company_folder_is_never_read(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let invoice = received(setup.company_id, None);
+        setup
+            .repository
+            .register_received(
+                &invoice,
+                &[NewFile {
+                    kind: FileKind::ReceivedPdf,
+                    bytes: b"%PDF-1.7".to_vec(),
+                }],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+        let foreign = format!("fiscal/{}/{}", Uuid::now_v7(), Uuid::now_v7());
+        move_to_bucket(&pool, invoice.id(), "received_pdf", &foreign).await;
+
+        assert!(
+            setup
+                .repository
+                .file(setup.company_id, invoice.id(), FileKind::ReceivedPdf)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            setup
+                .repository
+                .files(setup.company_id, &[invoice.id()])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_database_keeps_every_file_in_one_place_at_least_and_only_received_ones_in_the_bucket(
+        pool: PgPool,
+    ) {
+        let setup = setup(&pool).await;
+        let invoice = received(setup.company_id, None);
+        setup
+            .repository
+            .register_received(
+                &invoice,
+                &[NewFile {
+                    kind: FileKind::ReceivedXml,
+                    bytes: b"<nfeProc/>".to_vec(),
+                }],
+                &action(invoice.id()),
+            )
+            .await
+            .unwrap();
+        let key = format!("fiscal/{}/{}", setup.company_id, Uuid::now_v7());
+        let insert = |kind: &'static str, key: Option<String>, content: Option<&'static [u8]>| {
+            let pool = pool.clone();
+            let invoice_id = invoice.id();
+            async move {
+                sqlx::query(
+                    "INSERT INTO fiscal.invoice_files
+                       (invoice_id, kind, content_type, size, sha256, content, storage_key)
+                     VALUES ($1, $2, 'application/xml', 1, repeat('a', 64), $3, $4)",
+                )
+                .bind(invoice_id)
+                .bind(kind)
+                .bind(content)
+                .bind(key)
+                .execute(&pool)
+                .await
+            }
+        };
+        let refused = |result: Result<sqlx::postgres::PgQueryResult, sqlx::Error>| match result {
+            Err(sqlx::Error::Database(error)) => error.constraint().map(str::to_string),
+            other => panic!("{other:?}"),
+        };
+
+        assert_eq!(
+            refused(insert("received_pdf", None, None).await).as_deref(),
+            Some("invoice_files_at_least_one_place")
+        );
+        assert_eq!(
+            refused(insert("authorized_xml", Some(key.clone()), None).await).as_deref(),
+            Some("invoice_files_storage_only_received")
+        );
+        assert_eq!(
+            refused(insert("received_pdf", Some("fiscal/x/../y".to_string()), None).await)
+                .as_deref(),
+            Some("invoice_files_storage_key_format")
+        );
+        assert_eq!(
+            refused(insert("unknown", None, Some(b"x")).await).as_deref(),
+            Some("invoice_files_kind_check")
+        );
+        insert("received_pdf", Some(key.clone()), None)
+            .await
+            .unwrap();
+        insert("received_xml_superseded", Some(key.clone()), Some(b"x"))
+            .await
+            .unwrap_err();
+        let other = format!("fiscal/{}/{}", setup.company_id, Uuid::now_v7());
+        insert("received_xml_superseded", Some(other), Some(b"x"))
+            .await
+            .unwrap();
+        let named =
+            sqlx::query("UPDATE fiscal.invoice_files SET original_name = '' WHERE invoice_id = $1")
+                .bind(invoice.id())
+                .execute(&pool)
+                .await;
+        assert_eq!(
+            refused(named).as_deref(),
+            Some("invoice_files_original_name_check")
         );
     }
 
