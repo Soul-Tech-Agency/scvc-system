@@ -201,7 +201,7 @@ function isEmpty(summary: TaskSummary): boolean {
   );
 }
 
-function personRow(person: TaskSummary["responsibles"][number]): Row {
+function personRow(person: TaskSummary["responsibles"][number], index: number): Row {
   const label = personLabel(person);
   const name =
     person.name === null && person.kind === "member" ? (
@@ -219,7 +219,7 @@ function personRow(person: TaskSummary["responsibles"][number]): Row {
       ? `responsavel=${EMPLOYEE_FILTER_PREFIX}${person.id}`
       : `responsavel=${person.id}`;
   return {
-    id: refKey(person),
+    id: person.id ? refKey(person) : `hidden:${index}`,
     name,
     spoken: personSpoken(person),
     filter,

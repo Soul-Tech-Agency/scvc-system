@@ -134,7 +134,7 @@ describe("TasksPage", () => {
     expect(query.get("responsible_kind")).toBe("employee");
     expect(query.get("responsible_id")).toBe("01960000-0000-7000-8000-0000000000aa");
     expect(query.get("former_responsible")).toBeNull();
-    expect(await screen.findByText("Funcionário (desligado)")).toBeInTheDocument();
+    expect(await screen.findByText(/Responsável: Funcionário \(desligado\)/)).toBeInTheDocument();
   });
 
   it("sends the URL's filters to the API", async () => {

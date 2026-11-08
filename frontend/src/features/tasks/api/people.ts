@@ -14,24 +14,23 @@ export type PersonRef = { kind: PersonKind; id: string };
 
 export const responsibleSchema = z.object({
   kind: z.enum(["member", "employee"]),
-  id: z.string(),
-  user_id: z.string().nullable(),
-  name: z.string().nullable(),
-  member: z.boolean(),
-  access: z.boolean(),
-  status: z.enum(["active", "terminated", "removed"]),
+  id: z.string().default(""),
+  user_id: z.string().nullable().default(null),
+  name: z.string().nullable().default(null),
+  member: z.boolean().default(false),
+  access: z.boolean().default(false),
+  status: z.enum(["active", "terminated", "removed"]).default("active"),
   hidden: z.boolean().optional(),
 });
 
 export type Responsible = z.infer<typeof responsibleSchema>;
 
-/** A summary line: the person (D-2) plus the counts. `user_id` and `member` come only on member lines. */
 export const summaryRowSchema = z.object({
   kind: z.enum(["member", "employee"]),
-  id: z.string(),
-  name: z.string().nullable(),
-  status: z.enum(["active", "terminated", "removed"]),
-  access: z.boolean(),
+  id: z.string().default(""),
+  name: z.string().nullable().default(null),
+  status: z.enum(["active", "terminated", "removed"]).default("active"),
+  access: z.boolean().default(false),
   hidden: z.boolean().optional(),
   user_id: z.string().nullable().optional(),
   member: z.boolean().optional(),

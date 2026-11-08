@@ -4,9 +4,6 @@ import type { components } from "@/lib/api/schema";
 
 import { responsibleSchema, summaryRowSchema, type Responsible } from "./people";
 
-// TODO(Trilho, integration): ADR 0021 is not in the generated schema.ts yet. When it is regenerated, these
-// parsers keep validating the wire (they fail loudly on drift) and the local types can be replaced by the
-// generated ones in the same commit.
 
 type TaskData = components["schemas"]["TaskData"];
 type TaskListBody = components["schemas"]["TaskListBody"];

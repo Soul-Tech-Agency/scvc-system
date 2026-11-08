@@ -99,5 +99,4 @@ export function servePeople(people: PickerPerson[] = PICKER_PEOPLE): Served {
   return served;
 }
 
-/** Serves a body in the shape ADR 0021 defines while the generated types still describe the old one. */
 export const wire = (value: unknown): never => value as never;

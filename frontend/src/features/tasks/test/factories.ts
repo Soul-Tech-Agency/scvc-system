@@ -134,7 +134,6 @@ export function aSummary(overrides: Partial<TaskSummaryData> = {}): TaskSummaryD
   };
 }
 
-/** The same record as the client sees it (employees among the responsibles of the opened task). */
 export function asObservation(value: ObservationData): Observation {
   return value as unknown as Observation;
 }

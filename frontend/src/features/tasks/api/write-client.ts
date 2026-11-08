@@ -5,8 +5,6 @@ import type { components } from "@/lib/api/schema";
 
 import type { PersonRef } from "./people";
 
-// Writes whose bodies ADR 0021 changed (`responsibles` replaces `responsible_ids`). The request bodies are
-// typed here, so a wrong body fails tsc; the responses keep the generated shapes and go through api/wire.ts.
 
 type ErrorBody = components["schemas"]["ErrorBody"];
 type Json<T> = { headers: { [name: string]: unknown }; content: { "application/json": T } };

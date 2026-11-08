@@ -22,7 +22,6 @@ export function renderPage(ui: ReactElement, membership?: ActiveCompany["members
 export function serveTask(task: Task | (() => Task)) {
   server.use(
     http.get("/tasks/{id}", ({ params, response }) =>
-      // "/tasks/people" is a static route of the API: let its own handler answer it.
       params.id === "people" ? (undefined as never) : response(200).json(wire({ data: typeof task === "function" ? task() : task })),
     ),
   );

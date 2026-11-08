@@ -42,7 +42,6 @@ export function useResponsibleFilterName(value: string | null): string | null {
   if (me.data?.id === value) return ME_LABEL;
   const found = people.data?.data.find((person) => filterValueOf(person) === value);
   if (found) return found.name;
-  // The picker lists current people only: a settled list without this employee means he is not current.
   return people.isSuccess && value.startsWith(EMPLOYEE_FILTER_PREFIX) ? NON_CURRENT_EMPLOYEE : null;
 }
 

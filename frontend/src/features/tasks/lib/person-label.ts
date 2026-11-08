@@ -5,7 +5,6 @@ export const NO_ACCESS_MARK = "sem acesso";
 export const NO_ACCESS_SUFFIX = `(${NO_ACCESS_MARK})`;
 export const TERMINATED_SUFFIX = "(desligado)";
 export const REMOVED_EMPLOYEE = "Funcionário removido";
-/** An employee named by a link (`?responsavel=f.<id>`) who is no longer in the picker list: not current. */
 export const NON_CURRENT_EMPLOYEE = `Funcionário ${TERMINATED_SUFFIX}`;
 export const HIDDEN_EMPLOYEE = "Funcionário (oculto)";
 export const REMOVED_PERSON = "pessoa removida";
