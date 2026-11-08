@@ -1600,6 +1600,102 @@ async fn the_responsibles_migration_goes_up_down_up_and_down_refuses_employee_ro
     assert!(count >= 1);
 }
 
+// ---- QA (independent) ----
+
+#[sqlx::test(migrations = false)]
+async fn qa_the_responsibles_migration_keeps_member_rows_and_returns_the_same_schema(pool: PgPool) {
+    async fn signature(pool: &PgPool) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT s FROM (
+               SELECT 'col ' || column_name || ' ' || data_type || ' ' || is_nullable AS s
+                 FROM information_schema.columns
+                WHERE table_schema = 'tasks' AND table_name = 'task_responsibles'
+               UNION ALL
+               SELECT 'con ' || conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint
+                WHERE conrelid = 'tasks.task_responsibles'::regclass
+               UNION ALL
+               SELECT 'idx ' || indexname || ' ' || indexdef FROM pg_indexes
+                WHERE schemaname = 'tasks' AND tablename = 'task_responsibles'
+             ) t ORDER BY s",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+    async fn members(pool: &PgPool) -> Vec<(Uuid, Uuid)> {
+        sqlx::query_as(
+            "SELECT task_id, user_id FROM tasks.task_responsibles ORDER BY task_id, user_id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let down =
+        include_str!("../../../migrations/20261108200000_task_responsibles_employee_refs.down.sql");
+    let up =
+        include_str!("../../../migrations/20261108200000_task_responsibles_employee_refs.up.sql");
+    for title in ["A", "B", "C"] {
+        db.task(
+            &area,
+            title,
+            &[Uuid::now_v7(), Uuid::now_v7()],
+            None,
+            Priority::Low,
+        )
+        .await;
+    }
+    let schema_up = signature(&pool).await;
+    let rows = members(&pool).await;
+    assert_eq!(rows.len(), 6);
+
+    // A refused down (employee row present) must leave the schema and the rows untouched.
+    let new = task_with(&db, &area, "Func", &[PersonRef::Employee(Uuid::now_v7())]);
+    db.commit(Changes {
+        new_tasks: vec![new],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    assert!(
+        sqlx::raw_sql(sqlx::AssertSqlSafe(down.to_string()))
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    assert_eq!(signature(&pool).await, schema_up);
+    sqlx::query("DELETE FROM tasks.task_responsibles WHERE partner_id IS NOT NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    sqlx::raw_sql(sqlx::AssertSqlSafe(down.to_string()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        members(&pool).await,
+        rows,
+        "down must keep every member row"
+    );
+    let has_partner: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns
+          WHERE table_schema='tasks' AND table_name='task_responsibles' AND column_name='partner_id'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(has_partner, 0);
+    sqlx::raw_sql(sqlx::AssertSqlSafe(up.to_string()))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(members(&pool).await, rows, "up must keep every member row");
+    assert_eq!(signature(&pool).await, schema_up);
+}
+
 /// DBA F1 (ADR 0021 E2): with the primary key gone, a lookup of a task's responsibles by
 /// `task_id` alone (the task select, the rewrite's DELETE, the cascade) still has an index.
 #[sqlx::test(migrations = false)]
