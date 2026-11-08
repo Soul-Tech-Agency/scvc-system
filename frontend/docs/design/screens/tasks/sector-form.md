@@ -44,21 +44,21 @@ Say where the round goes: a setor belongs to an área, has up to three people wh
 |---|---|---|---|---|---|
 | Nome | `Input`, up to 200 characters, autofocus (new) | yes | empty | "Informe o nome do setor." · "Use até 200 caracteres." · from the API, 409 `sector_name_in_use`: "Já existe um setor com este nome." (under the field, focused) | `name` |
 | Área | `AreaSelect` | yes | the `area` of the link, else empty (a single área is preselected) | "Escolha uma área ativa." | `area_id` |
-| Responsáveis pelo setor (opcional) | `MemberCombobox` `multiple`, `max` 3, chips | no | empty | "Escolha no máximo 3 responsáveis pelo setor." · "Escolha um membro da companhia." | `caretaker_ids` |
+| Responsáveis pelo setor (opcional) | `ResponsibleCombobox` (`employee-responsibles.md`, slice 2), `max` 3, chips with the marks | no | empty | "Escolha no máximo 3 responsáveis pelo setor." · "Escolha um membro ou um funcionário atual da companhia." (AC-3) | `caretakers` (`[{ kind, id }]`) |
 | O que olhar (opcional) | `Textarea`, 3 rows, up to 2,000 characters; helper "O que conferir quando passar por aqui. Aparece na vistoria." | no | empty | "Use até 2.000 caracteres." | `what_to_look_at` |
 | De quantos em quantos dias é vistoriado | `Input` with `inputMode="numeric"`, a whole number from 1 to 365, suffix "dia(s)"; helper "1 = todo dia. Se passar esse tempo sem nenhuma observação, o setor aparece em 'Falta visitar'." | yes | 1 | "Informe de quantos em quantos dias o setor é vistoriado." (empty, 0, above 365, or not whole) | `frequency_days` |
 
 - **Edit, changing the área** shows a helper under the field: "As observações deste setor passam a aparecer na nova área." (the module says so).
 - **Edit, an área that was removed** keeps its name followed by "(removida)" as the current value; saving without changing it is fine.
-- **A caretaker who left** shows as a chip "Pedro (não é mais membro)"; he can be removed and not added again.
+- **A caretaker who left** shows as a chip with his mark ("Pedro (não é mais membro)", "Pedro Lima (desligado)", "Funcionário removido"); he can be removed and not added again.
 - **No áreas:** the field is replaced by the `Alert` and the button "Cadastrar áreas" of `task-form.md`, and the form cannot be saved.
-- **The caretakers' picker** reads `GET /member-names`, which any member can read (Q124, 14.1), so the person who sets up sectors needs no `member:read`.
+- **The caretakers' picker** reads `GET /tasks/people` (members and current employees), which any member can read (ADR 0021 Delta 2, D-1), so the person who sets up sectors needs no `member:read`.
 
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
-| Cadastrar setor (Enter) | on 201: toast "Setor cadastrado.", back to `/tarefas/areas` | `POST /sectors` (`tasks_sector_register`) with `name`, `area_id`, `caretaker_ids`, `what_to_look_at`, `frequency_days` |
+| Cadastrar setor (Enter) | on 201: toast "Setor cadastrado.", back to `/tarefas/areas` | `POST /sectors` (`tasks_sector_register`) with `name`, `area_id`, `caretakers`, `what_to_look_at`, `frequency_days` |
 | Salvar (edit) | sends only the fields that changed; toast "Alterações salvas." | `PATCH /sectors/{id}` (`tasks_sector_update`) |
 | Remover setor (edit; in the `PageHeader` menu, owner or `sector:delete`) | the `simple` confirmation of `areas-and-sectors.md`; on success back to the list | `DELETE /sectors/{id}` |
 | Cancelar | back to the list; with changes asks "Descartar as alterações?" (6.3) | none |

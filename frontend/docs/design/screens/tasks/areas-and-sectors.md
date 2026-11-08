@@ -67,7 +67,7 @@ A company starts with no área. The first screen offers the names of the sheets 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Setor | the name, as a link to `/tarefas/setores/{id}` (plain text for who cannot even read; everyone can) | left | `name` |
-| Responsáveis | the caretakers' names; "{nome} (não é mais membro)" for one who left; "Sem responsável" in `text-muted-foreground` when none | left | `caretakers` |
+| Responsáveis | the caretakers' labels with the marks of `employee-responsibles.md` ("(não é mais membro)", "(sem acesso)", "(desligado)", "Funcionário removido"; a purged member is "—" read as "pessoa removida"); "Sem responsável" in `text-muted-foreground` when none | left | `caretakers` |
 | Vistoria | "Todo dia" (1) or "A cada {n} dias" | left | `frequency_days` |
 | O que olhar | the text cut at 2 lines (the full text in the setor's page) | left | `what_to_look_at` |
 | (Ações) | `MoreHorizontal` menu named "Ações do setor {nome}" | right | — |
