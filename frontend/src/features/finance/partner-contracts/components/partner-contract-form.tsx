@@ -58,7 +58,6 @@ import {
   sacks,
 } from "../lib/names";
 import {
-  PARTNER_CONTRACT_MESSAGES,
   PARTNER_NUMBER_MAX_LENGTH,
   QUANTITY_UNITS,
   partnerContractSchema,

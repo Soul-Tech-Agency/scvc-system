@@ -51,8 +51,10 @@ export function aPartnerContract(overrides: Partial<PartnerContract> = {}): Part
 }
 
 export function aPartnerContractItem(overrides: Partial<PartnerContractListItem> = {}): PartnerContractListItem {
-  const { loads: _loads, attachments: _attachments, ...item } = aPartnerContract(overrides);
-  return item;
+  const item: Partial<PartnerContract> = { ...aPartnerContract(overrides) };
+  delete item.loads;
+  delete item.attachments;
+  return item as PartnerContractListItem;
 }
 
 export function aLoad(overrides: Partial<PartnerContractLoad> = {}): PartnerContractLoad {

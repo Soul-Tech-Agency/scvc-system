@@ -3,12 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { errorBody } from "@/test/factories";
+import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import { renderPage } from "../../test/helpers";
 import { someSettings } from "../../test/factories";
-import { http } from "@/test/msw/http";
 import { SACK, aPartnerContractItem } from "../test/factories";
 import { partnerHttp, servePartnerContracts, serveSellers } from "../test/serve";
 import { PartnerContractsPage } from "./partner-contracts-page";

@@ -7,7 +7,7 @@ import { useState, type ReactNode } from "react";
 
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
-import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
+import { FilterBar } from "@/components/shared/filter-bar";
 import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";

@@ -38,7 +38,7 @@ export function servePartnerContract(contract: PartnerContract): Served {
   const record: Served = { queries: [], bodies: [] };
   server.use(
     partnerHttp.get("/partner-contracts/{id}", ({ params, response }) =>
-      params.id === contract.id ? response(200).json({ data: contract }) : response(404).json(NOT_FOUND),
+      (params as { id?: string }).id === contract.id ? response(200).json({ data: contract }) : response(404).json(NOT_FOUND),
     ),
   );
   return record;

@@ -69,10 +69,6 @@ export const PAGE_TEXTS = {
 
 const TRAIL = [{ label: PAGE_TEXTS.list, href: PARTNER_CONTRACTS_PATH }] as const;
 
-function SectionTitle({ children }: { children: string }) {
-  return <h2 className="text-lg font-semibold">{children}</h2>;
-}
-
 function withdrawalsLink(contract: PartnerContract): string {
   const query = new URLSearchParams({ produtor: contract.seller_id, produto: contract.product_id, periodo: "todos" });
   return `/comercial/retiradas?${query.toString()}`;
@@ -214,7 +210,9 @@ function LoadActions({
 }) {
   const canWithdrawal = useCan("withdrawal:read");
   const canTicket = useCan("ticket:read");
-  const canUnlink = (useCan("partner_contract:update") || useCan("withdrawal:update")) && contract.status === "open";
+  const canUpdateContract = useCan("partner_contract:update");
+  const canUpdateWithdrawal = useCan("withdrawal:update");
+  const canUnlink = (canUpdateContract || canUpdateWithdrawal) && contract.status === "open";
   const date = formatCalendarDate(load.withdrawn_on);
   const hasItems = canWithdrawal || (canTicket && load.ticket_id) || canUnlink;
   if (!hasItems) return null;
