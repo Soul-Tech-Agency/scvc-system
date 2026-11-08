@@ -29,7 +29,6 @@ export type ObservationPage = Omit<ObservationListBody, "data"> & { data: Observ
 export type SummaryRow = z.infer<typeof summaryRowSchema> & { figures: SummaryData["responsibles"][number]["figures"] };
 export type TaskSummary = Omit<SummaryData, "responsibles"> & { responsibles: SummaryRow[] };
 
-// ADR 0021 Erratum 2: a sector's caretakers are ResponsibleData (members and employees), like a task's responsibles.
 export type Sector = Omit<SectorData, "caretakers"> & { caretakers: Responsible[] };
 export type SectorPage = Omit<SectorListBody, "data"> & { data: Sector[] };
 
