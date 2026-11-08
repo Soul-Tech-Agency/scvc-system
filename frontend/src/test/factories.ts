@@ -11,7 +11,7 @@ type MovementLineData = components["schemas"]["MovementLineData"];
 type StockBalanceData = components["schemas"]["StockBalanceData"];
 type MemberDetailsData = components["schemas"]["MemberDetailsData"];
 type IntegrationKeyData = components["schemas"]["IntegrationKeyData"];
-type InvoiceData = components["schemas"]["InvoiceData"];
+type InvoiceDetailData = components["schemas"]["InvoiceDetailData"];
 type IssueData = components["schemas"]["IssueData"];
 
 export function aUser(overrides: Partial<UserData> = {}): UserData {
@@ -223,7 +223,7 @@ export function anIssue(overrides: Partial<IssueData> = {}): IssueData {
   };
 }
 
-export function anInvoice(overrides: Partial<InvoiceData> = {}): InvoiceData {
+export function anInvoice(overrides: Partial<InvoiceDetailData> = {}): InvoiceDetailData {
   return {
     id: "01960000-0000-7000-8000-0000000000d9",
     direction: "issued",
@@ -243,6 +243,20 @@ export function anInvoice(overrides: Partial<InvoiceData> = {}): InvoiceData {
     issue: anIssue(),
     created_at: "2026-10-14T14:30:00Z",
     deleted_at: null,
+    company_role: null,
+    source: null,
+    signature: null,
+    retained_until: null,
+    retention_ended: null,
+    duplicatas: null,
+    link_suggestion: null,
+    protocol: null,
+    purge_on_removal: false,
+    signature_kept_at: null,
+    signature_kept_by: null,
+    signature_kept_by_name: null,
+    signature_problem: null,
+    title: null,
     ...overrides,
   };
 }

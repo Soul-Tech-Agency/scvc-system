@@ -17,6 +17,7 @@ export function anAttachment(overrides: Partial<ContractAttachment> = {}): Contr
     content_type: "application/pdf",
     size_bytes: 3_355_443,
     file_name: "contrato-004-2026-1.pdf",
+    original_name: null,
     uploaded_by: { user_id: USER_ANA, name: "Ana" },
     uploaded_at: "2026-10-30T17:05:00Z",
     removed_by: null,

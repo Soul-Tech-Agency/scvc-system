@@ -25,7 +25,7 @@ function serveCategories() {
   server.use(
     http.get("/categories", ({ response }) =>
       response(200).json({
-        data: [{ id: SALARY_CATEGORY, name: "Salários", kind: "expense", system_key: null, created_at: "2026-10-01T12:00:00Z", deleted_at: null }],
+        data: [{ id: SALARY_CATEGORY, name: "Salários", kind: "expense", system_key: null, is_payroll: false, created_at: "2026-10-01T12:00:00Z", deleted_at: null }],
         meta: { page: 1, per_page: 100, total: 1 },
       }),
     ),
