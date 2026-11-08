@@ -73,6 +73,10 @@ pub struct SettlementData {
 }
 
 impl SettlementData {
+    pub fn id(&self) -> Uuid {
+        self.id
+    }
+
     pub fn new(settlement: &Settlement, labels: &Labels) -> Self {
         Self {
             id: settlement.id(),

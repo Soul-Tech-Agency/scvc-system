@@ -1,9 +1,11 @@
 mod audit_company_data;
+mod auth_integration_key_directory;
 mod drying_company_data;
 mod farming_company_data;
 mod farming_planting_directory;
 mod finance_company_data;
 mod finance_cost_directory;
+mod finance_document_directory;
 mod finance_operation_directory;
 mod finance_planting_expenses;
 mod fiscal_company_data;
@@ -36,15 +38,16 @@ use std::sync::Arc;
 use sqlx::PgPool;
 
 pub use audit_company_data::AuditCompanyData;
+pub use auth_integration_key_directory::AuthIntegrationKeyDirectory;
 pub use drying_company_data::DryingCompanyData;
 pub use farming_company_data::FarmingCompanyData;
 pub use farming_planting_directory::FarmingPlantingDirectory;
 pub use finance_company_data::FinanceCompanyData;
 pub use finance_cost_directory::FinanceCostDirectory;
+pub use finance_document_directory::FinanceDocumentDirectory;
 pub use finance_operation_directory::FinanceOperationDirectory;
 pub use finance_planting_expenses::FinancePlantingExpenses;
 pub use fiscal_company_data::FiscalCompanyData;
-pub use fiscal_pending_ports::{PendingDocumentDirectory, PendingIntegrationKeyDirectory};
 pub use inventory_company_data::InventoryCompanyData;
 pub use inventory_harvest_catalog::InventoryHarvestCatalog;
 pub use inventory_product_catalog::InventoryProductCatalog;
@@ -73,9 +76,9 @@ pub fn fiscal_ports(pool: &PgPool) -> fiscal::FiscalPorts {
         companies: Arc::new(PartyCompanyDirectory::new(pool.clone())),
         products: Arc::new(InventoryProductCatalog::new(pool.clone())),
         tickets: Arc::new(WeighingTicketDirectory::new(pool.clone())),
-        documents: Arc::new(PendingDocumentDirectory),
+        documents: Arc::new(FinanceDocumentDirectory::new(pool.clone())),
         members: Arc::new(PartyMemberDirectory::new(pool.clone())),
-        keys: Arc::new(PendingIntegrationKeyDirectory),
+        keys: Arc::new(AuthIntegrationKeyDirectory::new(pool.clone())),
     }
 }
 

@@ -1,10 +1,14 @@
 mod application;
+mod documents;
 mod enterprise;
 mod infra;
 
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+pub use application::ports::fiscal_note_directory::{
+    FiscalNoteDirectory, FiscalNoteRef, NoFiscalNotes,
+};
 pub use application::ports::harvest_catalog::{HarvestCatalog, HarvestInfo};
 pub use application::ports::member_directory::MemberDirectory;
 pub use application::ports::partner_directory::{
@@ -21,14 +25,34 @@ pub use application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
 };
 pub use application::queries::settings::SettingsSummary;
+pub use application::usecases::document::purge::PurgeReport as DocumentsPurgeReport;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
 pub use infra::database::export::{export_company, export_company_page};
 pub use infra::database::queries::{
-    find_categories, find_category_expenses, find_employee_payment_partner_ids, find_operation_ids,
+    DocumentNoteRef, find_categories, find_category_expenses, find_document_by_access_key,
+    find_employee_payment_partner_ids, find_operation_ids, find_payroll_title_ids,
     find_planting_expenses, find_sales, find_settings, find_title_partner_id,
 };
-pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, router};
+pub use infra::events::{fiscal_note_subscriber, subscribers};
+pub use infra::http::{ApiDoc, DocumentsApiDoc, documents_router, router};
+
+/// The daily "Expired documents" job (ADR 0016 Decision 4, H2), run by `app` as `System`
+/// under its advisory lock at 03:00 Brasília (slice S3). `today` is Brasília's date.
+pub async fn purge_expired_documents(
+    pool: &sqlx::PgPool,
+    file_storage: std::sync::Arc<dyn shared_kernel::storage::FileStorage>,
+    actor: &shared_kernel::Actor,
+    today: chrono::NaiveDate,
+) -> Result<DocumentsPurgeReport, shared_kernel::UseCaseError> {
+    application::usecases::document::purge::PurgeExpiredDocumentsUseCase::new(
+        std::sync::Arc::new(
+            infra::database::document_repository::PgDocumentRepository::new(pool.clone()),
+        ),
+        file_storage,
+    )
+    .handle(actor, today)
+    .await
+}
 
 pub const PERMISSIONS: &[&str] = &[
     "account:create",

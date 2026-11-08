@@ -27,7 +27,7 @@ pub use infra::confirmations::{
 };
 pub use infra::database::queries::{
     authenticate_assistant_token, authenticate_key, authenticate_session, find_integration_keys,
-    record_assistant_company_use,
+    is_integration_key_active, record_assistant_company_use,
 };
 pub use infra::events::subscribers;
 pub use infra::gateways::client_metadata::HttpClientMetadataGateway;

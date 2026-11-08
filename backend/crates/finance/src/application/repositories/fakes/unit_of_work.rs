@@ -406,6 +406,7 @@ impl UnitOfWork for FakeFinance {
             categories,
             titles,
             purged_titles,
+            purged_title_links: _,
             settlements,
             offsets,
             board_prices,

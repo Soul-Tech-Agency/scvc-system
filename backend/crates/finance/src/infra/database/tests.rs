@@ -6140,6 +6140,11 @@ async fn a_planting_on_payables_and_outs_is_stored_filtered_and_read_as_its_expe
                 origin: None,
                 origin_id: None,
                 planting_id: Some(talhao_a),
+                receipt: None,
+                invoice: None,
+                mismatch: None,
+                payroll: None,
+                q: None,
             },
         )
         .await
@@ -6389,6 +6394,11 @@ async fn planting_expenses_count_a_title_once_at_its_total_and_skip_removed_clea
                 origin: None,
                 origin_id: None,
                 planting_id: Some(talhao),
+                receipt: None,
+                invoice: None,
+                mismatch: None,
+                payroll: None,
+                q: None,
             },
         )
         .await

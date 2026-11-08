@@ -1,7 +1,4 @@
-use async_trait::async_trait;
 use shared_kernel::UseCaseError;
-use shared_kernel::nfe::AccessKey;
-use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error("{port} is not integrated yet")]
@@ -16,30 +13,6 @@ pub fn not_integrated(port: &'static str) -> UseCaseError {
     }
 }
 
-// TODO(S5): replace with the finance documents adapter (ADR 0016 documents by access key).
-pub struct PendingDocumentDirectory;
-
-#[async_trait]
-impl fiscal::DocumentDirectory for PendingDocumentDirectory {
-    async fn by_access_key(
-        &self,
-        _company_id: Uuid,
-        _keys: &[AccessKey],
-    ) -> Result<Vec<fiscal::AttachedDocument>, UseCaseError> {
-        Err(not_integrated("DocumentDirectory::by_access_key"))
-    }
-}
-
-// TODO(S5): replace with the auth integration keys adapter (active key that still holds the import right).
-pub struct PendingIntegrationKeyDirectory;
-
-#[async_trait]
-impl fiscal::IntegrationKeyDirectory for PendingIntegrationKeyDirectory {
-    async fn is_active(&self, _company_id: Uuid, _key_id: Uuid) -> Result<bool, UseCaseError> {
-        Err(not_integrated("IntegrationKeyDirectory::is_active"))
-    }
-}
-
 #[cfg(test)]
 pub fn refused_by(error: UseCaseError) -> Option<&'static str> {
     match error {
@@ -50,36 +23,5 @@ pub fn refused_by(error: UseCaseError) -> Option<&'static str> {
             .downcast_ref::<NotIntegrated>()
             .map(|refusal| refusal.port),
         _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use fiscal::{DocumentDirectory, IntegrationKeyDirectory};
-
-    use super::*;
-
-    #[tokio::test]
-    async fn documents_by_access_key_are_refused_until_integrated() {
-        let answer = PendingDocumentDirectory
-            .by_access_key(Uuid::now_v7(), &[])
-            .await;
-
-        assert_eq!(
-            refused_by(answer.unwrap_err()),
-            Some("DocumentDirectory::by_access_key")
-        );
-    }
-
-    #[tokio::test]
-    async fn integration_key_activity_is_refused_until_integrated() {
-        let answer = PendingIntegrationKeyDirectory
-            .is_active(Uuid::now_v7(), Uuid::now_v7())
-            .await;
-
-        assert_eq!(
-            refused_by(answer.unwrap_err()),
-            Some("IntegrationKeyDirectory::is_active")
-        );
     }
 }

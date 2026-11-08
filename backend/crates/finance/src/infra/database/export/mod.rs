@@ -1,4 +1,5 @@
 mod contract_attachments;
+mod documents;
 mod labels;
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -131,8 +132,13 @@ async fn tables(
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let mut files = files;
     files.push(contract_attachments::csv(&attachments)?);
+    let documents = documents::documents(&mut tx, company_id).await?;
+    files.extend(documents::csvs(&documents)?);
     tx.commit().await?;
-    Ok((files, contract_attachments::has_files(&attachments)))
+    Ok((
+        files,
+        contract_attachments::has_files(&attachments) || !documents::files(&documents).is_empty(),
+    ))
 }
 
 pub async fn export_company_page(
@@ -149,8 +155,11 @@ pub async fn export_company_page(
         page => {
             let mut conn = pool.acquire().await?;
             let attachments = contract_attachments::attachments(&mut conn, company_id).await?;
+            let documents = documents::documents(&mut conn, company_id).await?;
+            let mut files = contract_attachments::files(&attachments);
+            files.extend(documents::files(&documents));
             let files_page = usize::try_from(page - TABLES_PAGE - 1).unwrap_or(usize::MAX);
-            contract_attachments::files_page(&attachments, files_page)
+            contract_attachments::files_page(files, files_page)
         }
     }
 }

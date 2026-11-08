@@ -172,6 +172,27 @@ pub async fn find_integration_keys(
         .collect())
 }
 
+/// ADR 0018 G-4: whether a key of the company is still in use (not revoked) and holds
+/// `permission`. An unknown key, or one of another company, is `false`.
+pub async fn is_integration_key_active(
+    pool: &PgPool,
+    company_id: Uuid,
+    key_id: Uuid,
+    permission: &str,
+) -> Result<bool, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM auth.integration_keys
+             WHERE company_id = $1 AND id = $2 AND revoked_at IS NULL
+               AND $3 = ANY(permissions))",
+    )
+    .bind(company_id)
+    .bind(key_id)
+    .bind(permission)
+    .fetch_one(pool)
+    .await?)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;

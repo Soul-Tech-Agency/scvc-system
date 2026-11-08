@@ -63,6 +63,7 @@ impl CompanyDataRepository for FakeFinance {
                 .map(|contract| contract.barter_purchase_ids().len() as i64)
                 .sum(),
             contract_attachments: count!(state.contract_attachments, company_id),
+            ..CompanyFinanceCounts::default()
         })
     }
 
