@@ -132,8 +132,6 @@ CREATE TABLE fiscal.invoice_import_idempotency (
   CONSTRAINT invoice_import_idempotency_import_fk FOREIGN KEY (import_id, company_id)
     REFERENCES fiscal.invoice_imports (id, company_id) ON DELETE CASCADE
 );
-CREATE INDEX invoice_import_idempotency_caller_idx
-  ON fiscal.invoice_import_idempotency (company_id, caller_kind, caller_id, key);
 
 CREATE UNIQUE INDEX invoice_import_files_same_bytes_key
   ON fiscal.invoice_import_files (import_id, sha256) WHERE status <> 'discarded';
