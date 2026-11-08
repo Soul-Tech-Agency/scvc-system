@@ -14,8 +14,6 @@ export type PersonRef = { kind: PersonKind; id: string };
 
 const statusSchema = z.enum(["active", "terminated", "removed"]);
 
-// The defensive hidden shape `{kind: "employee", hidden: true}` (assistant, ADR 0021) is the only one that may
-// omit fields; every other row must carry all of them, so a drifted contract fails loudly instead of defaulting.
 const hiddenPerson = z
   .object({ kind: z.literal("employee"), hidden: z.literal(true) })
   .transform((person) => ({
