@@ -14,6 +14,7 @@ mod harvest_closing;
 mod harvest_position;
 mod input_purchase;
 mod partner_contract;
+mod partner_contract_attachment;
 mod purchase;
 mod quality_standard;
 mod receiving_capacity;
@@ -183,6 +184,21 @@ pub fn router(
                 .delete(partner_contract::remove),
         )
         .route(
+            "/partner-contracts/{id}/attachments",
+            post(partner_contract_attachment::send)
+                .layer(DefaultBodyLimit::max(contract_attachment::BODY_LIMIT)),
+        )
+        .route(
+            "/partner-contracts/{id}/attachments/{attachment_id}",
+            get(partner_contract_attachment::file)
+                .patch(partner_contract_attachment::update)
+                .delete(partner_contract_attachment::remove),
+        )
+        .route(
+            "/partner-contracts/{id}/attachments/{attachment_id}/preview",
+            get(partner_contract_attachment::preview),
+        )
+        .route(
             "/partner-contracts/{id}/close",
             post(partner_contract::close),
         )
@@ -332,6 +348,11 @@ pub fn router(
         partner_contract::sellers,
         partner_contract::eligible_sellers,
         partner_contract::linkable,
+        partner_contract_attachment::send,
+        partner_contract_attachment::file,
+        partner_contract_attachment::preview,
+        partner_contract_attachment::update,
+        partner_contract_attachment::remove,
         partner_contract::seller_balance,
         partner_contract::get,
         partner_contract::update,
@@ -545,6 +566,10 @@ pub fn router(
         harvest_position::HarvestPositionData,
         harvest_position::HarvestPositionBody,
         partner_contract::LinkableBody,
+        partner_contract_attachment::PartnerContractAttachmentData,
+        partner_contract_attachment::PartnerContractAttachmentBody,
+        partner_contract_attachment::SendPartnerContractAttachmentForm,
+        partner_contract_attachment::NameLoadBody,
         partner_contract::LinkableData,
         partner_contract::LinkableWithdrawalData,
         partner_contract::LinkableCurrentData,

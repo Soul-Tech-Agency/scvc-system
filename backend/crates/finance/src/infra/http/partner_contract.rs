@@ -149,6 +149,9 @@ pub struct PartnerContractData {
     over_delivered: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     loads: Option<Vec<PartnerContractLoadData>>,
+    /// Every attachment, removed ones included, in the order they were sent; with `loads`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attachments: Option<Vec<super::partner_contract_attachment::PartnerContractAttachmentData>>,
     #[schema(required = true)]
     closed_at: Option<DateTime<Utc>>,
     #[schema(required = true)]
@@ -204,6 +207,12 @@ impl PartnerContractData {
                         harvest_differs: load.harvest_id != Some(contract.harvest_id()),
                         fee_status: load.fee_status.as_str().to_string(),
                     })
+                    .collect()
+            }),
+            attachments: view.attachments.as_ref().map(|attachments| {
+                attachments
+                    .iter()
+                    .map(super::partner_contract_attachment::PartnerContractAttachmentData::of_view)
                     .collect()
             }),
             closed_at: contract.closed().map(|stamp| stamp.at),
@@ -878,6 +887,7 @@ pub async fn remove(
     ApiQuery(query): ApiQuery<PartnerContractVersionQuery>,
 ) -> Result<StatusCode, UseCaseError> {
     let removed = RemovePartnerContractUseCase::new(finance.repositories.clone())
+        .with_files(finance.file_storage.clone())
         .handle(
             &actor,
             RemovePartnerContractRequest {

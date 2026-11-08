@@ -18,6 +18,7 @@ use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_contract::PartnerContract;
+use crate::enterprise::entities::partner_contract_attachment::PartnerContractAttachment;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
@@ -79,6 +80,7 @@ pub struct Changes {
     pub suggested_numbers: Vec<uuid::Uuid>,
     pub touched_contracts: Vec<Contract>,
     pub removed_attachments: Vec<ContractAttachment>,
+    pub removed_partner_attachments: Vec<PartnerContractAttachment>,
     pub fixations: Vec<Fixation>,
     pub deleted_fixations: Vec<Fixation>,
     pub links: Vec<Stored<ContractLink>>,

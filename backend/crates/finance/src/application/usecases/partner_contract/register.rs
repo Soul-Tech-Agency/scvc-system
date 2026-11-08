@@ -174,6 +174,7 @@ impl RegisterPartnerContractUseCase {
             delivered: 0,
             seller_is_shareholder: true,
             loads: Some(Vec::new()),
+            attachments: Some(Vec::new()),
             contract,
         };
         let labels = load_labels(

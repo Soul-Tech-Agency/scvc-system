@@ -1883,7 +1883,7 @@ fn every_operation_documents_the_responses_it_can_give() {
             {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
-            if method == "patch"
+            if (method == "patch" && !path.ends_with("/attachments/{attachment_id}"))
                 || (method == "delete"
                     && path != "/contract-links/{id}"
                     && !path.ends_with("/attachments/{attachment_id}"))
@@ -1894,7 +1894,9 @@ fn every_operation_documents_the_responses_it_can_give() {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
             for (status, response) in operation["responses"].as_object().unwrap() {
-                let same_bytes = path == "/contracts/{id}/attachments" && status == "200";
+                let same_bytes = (path == "/contracts/{id}/attachments"
+                    || path == "/partner-contracts/{id}/attachments")
+                    && status == "200";
                 let revalidated = path.contains("/attachments/{attachment_id}") && status == "304";
                 if status != success && !same_bytes && !revalidated {
                     assert_eq!(
@@ -1918,7 +1920,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 113);
+    assert_eq!(total, 118);
 }
 
 impl Api {
@@ -6669,4 +6671,185 @@ async fn the_buyers_answer_their_errors(pool: PgPool) {
         body["error"]["message"],
         "Só o contrato de venda aceita mais de um comprador."
     );
+}
+
+mod partner_contract_attachments {
+    use axum::http::HeaderMap;
+
+    use super::*;
+
+    const BOUNDARY: &str = "PcBoundary";
+    const PDF: &[u8] = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj << >> endobj\n";
+
+    fn form(file: &[u8]) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"nota.pdf\"\r\nContent-Type: image/png\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(file);
+        body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+        body
+    }
+
+    async fn raw(
+        api: &Api,
+        granted: Option<&[&str]>,
+        request: Request<Body>,
+    ) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let mut request = request;
+        let extensions = request.extensions_mut();
+        extensions.insert(Caller::new(None, CallerKind::User(api.user_id)));
+        extensions.insert(Actor::user(
+            None,
+            api.user_id,
+            api.company_id,
+            granted.is_none(),
+            granted
+                .unwrap_or_default()
+                .iter()
+                .map(|permission| permission.to_string())
+                .collect::<BTreeSet<_>>(),
+        ));
+        let response = api.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, headers, bytes.to_vec())
+    }
+
+    async fn upload(
+        api: &Api,
+        granted: Option<&[&str]>,
+        contract: &str,
+        file: &[u8],
+    ) -> (StatusCode, Value) {
+        let request = Request::post(format!("/partner-contracts/{contract}/attachments"))
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(Body::from(form(file)))
+            .unwrap();
+        let (status, _, bytes) = raw(api, granted, request).await;
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_is_sent_repeated_viewed_pointed_at_a_load_and_removed(pool: PgPool) {
+        let api = api(&pool).await;
+        let (contract, _, withdrawal) = api.partner_contract_and_load(100).await;
+
+        let (created, first) =
+            upload(&api, Some(&["partner_contract:update"]), &contract, PDF).await;
+        let (again, second) =
+            upload(&api, Some(&["partner_contract:update"]), &contract, PDF).await;
+        let (read_only, _) = upload(
+            &api,
+            Some(&["partner_contract:read"]),
+            &contract,
+            b"%PDF-1.7 x",
+        )
+        .await;
+        let attachment = id(&first["data"]);
+        let file_uri = format!("/partner-contracts/{contract}/attachments/{attachment}");
+        let (file_status, headers, bytes) = raw(
+            &api,
+            Some(&["partner_contract:read"]),
+            Request::get(&file_uri).body(Body::empty()).unwrap(),
+        )
+        .await;
+        let etag = headers.get("etag").unwrap().clone();
+        let (not_modified, _, _) = raw(
+            &api,
+            Some(&["partner_contract:read"]),
+            Request::get(&file_uri)
+                .header("if-none-match", etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        let (no_read, _, _) = raw(
+            &api,
+            Some(&["partner_contract:update"]),
+            Request::get(&file_uri).body(Body::empty()).unwrap(),
+        )
+        .await;
+
+        assert_eq!(created, StatusCode::CREATED, "{first}");
+        assert_eq!(again, StatusCode::OK);
+        assert_eq!(id(&second["data"]), attachment);
+        assert_eq!(read_only, StatusCode::FORBIDDEN);
+        assert_eq!(first["data"]["kind"], "document");
+        assert!(
+            first["data"]["file_name"]
+                .as_str()
+                .unwrap()
+                .starts_with("contrato-socio-")
+        );
+        assert!(first["data"]["withdrawal_id"].is_null());
+        assert_eq!(file_status, StatusCode::OK);
+        assert_eq!(bytes, PDF);
+        assert_eq!(
+            headers["content-disposition"]
+                .to_str()
+                .unwrap()
+                .split(';')
+                .next(),
+            Some("attachment")
+        );
+        assert_eq!(not_modified, StatusCode::NOT_MODIFIED);
+        assert_eq!(no_read, StatusCode::FORBIDDEN);
+
+        // The load must be linked to this contract.
+        let (unlinked, body) = api
+            .owner(
+                Method::PATCH,
+                &file_uri,
+                Some(json!({ "withdrawal_id": withdrawal })),
+            )
+            .await;
+        assert_eq!(unlinked, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        api.ok(
+            Method::PUT,
+            &format!("/withdrawals/{withdrawal}/partner-contract"),
+            Some(json!({ "partner_contract_id": contract, "current_partner_contract_id": null })),
+        )
+        .await;
+        let named = api
+            .ok(
+                Method::PATCH,
+                &file_uri,
+                Some(json!({ "withdrawal_id": withdrawal })),
+            )
+            .await;
+        let (missing, _) = api.owner(Method::PATCH, &file_uri, Some(json!({}))).await;
+        assert_eq!(named["data"]["withdrawal_id"], json!(withdrawal));
+        assert_eq!(named["data"]["withdrawal_linked"], true);
+        assert_eq!(missing, StatusCode::BAD_REQUEST);
+
+        let detail = api
+            .ok(Method::GET, &format!("/partner-contracts/{contract}"), None)
+            .await;
+        assert_eq!(detail["data"]["attachments"][0]["id"], json!(attachment));
+
+        let (removed, _) = api.owner(Method::DELETE, &file_uri, None).await;
+        let (gone, _, _) = raw(
+            &api,
+            None,
+            Request::get(&file_uri).body(Body::empty()).unwrap(),
+        )
+        .await;
+        let detail = api
+            .ok(Method::GET, &format!("/partner-contracts/{contract}"), None)
+            .await;
+        assert_eq!(removed, StatusCode::NO_CONTENT);
+        assert_eq!(gone, StatusCode::NOT_FOUND);
+        assert!(detail["data"]["attachments"][0]["removed_at"].is_string());
+    }
 }

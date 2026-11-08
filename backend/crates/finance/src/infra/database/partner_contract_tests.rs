@@ -1084,3 +1084,180 @@ mod sql_tests {
         );
     }
 }
+
+mod attachment_tests {
+    use bytes::Bytes;
+    use futures_util::StreamExt;
+
+    use super::*;
+    use crate::application::usecases::partner_contract::attachment::get_file::{
+        GetPartnerAttachmentFileRequest, GetPartnerAttachmentFileUseCase,
+    };
+    use crate::application::usecases::partner_contract::attachment::name_load::{
+        NamePartnerAttachmentLoadRequest, NamePartnerAttachmentLoadUseCase,
+    };
+    use crate::application::usecases::partner_contract::attachment::remove::{
+        RemovePartnerAttachmentRequest, RemovePartnerAttachmentUseCase,
+    };
+    use crate::application::usecases::partner_contract::attachment::send::{
+        SendPartnerAttachmentRequest, SendPartnerAttachmentUseCase,
+    };
+
+    const PDF: &[u8] = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj << /Type /Catalog >> endobj\n";
+
+    fn pdf(marker: &str) -> Vec<u8> {
+        let mut bytes = PDF.to_vec();
+        bytes.extend_from_slice(marker.as_bytes());
+        bytes
+    }
+
+    async fn send(
+        pg: &Pg,
+        contract: &PartnerContract,
+        bytes: &[u8],
+    ) -> Result<
+        crate::application::usecases::partner_contract::attachment::send::SendPartnerAttachmentResponse,
+        UseCaseError,
+    >{
+        let usecase = SendPartnerAttachmentUseCase::new(
+            pg.repositories.clone(),
+            pg.kit.ports.clone(),
+            pg.kit.storage.clone(),
+        );
+        let owner = pg.kit.owner();
+        let permit = usecase.authorize(&owner, contract.id()).await?;
+        let body = futures_util::stream::iter(vec![Ok(Bytes::copy_from_slice(bytes))]).boxed();
+        usecase
+            .handle(&owner, SendPartnerAttachmentRequest { permit, body })
+            .await
+    }
+
+    async fn rows(pool: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM finance.partner_contract_attachments")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn files_are_saved_deduplicated_limited_and_removed_through_the_database(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let contract = pg.registered().await;
+
+        let first = send(&pg, &contract, &pdf("0")).await.unwrap();
+        let same = send(&pg, &contract, &pdf("0")).await.unwrap();
+        for index in 1..10 {
+            send(&pg, &contract, &pdf(&index.to_string()))
+                .await
+                .unwrap();
+        }
+        let eleventh = send(&pg, &contract, &pdf("10")).await;
+
+        assert!(first.created && !same.created);
+        assert_eq!(same.data.attachment.id(), first.data.attachment.id());
+        assert_eq!(rows(&pool).await, 10);
+        assert!(matches!(
+            eleventh.err().unwrap(),
+            UseCaseError::Domain(DomainError::Rule {
+                code: "attachment_limit",
+                ..
+            })
+        ));
+        assert_eq!(pg.kit.storage.keys().len(), 10);
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'ActionPerformed'
+               AND payload->'payload'->>'action' = 'finance.partner_contract_attachment.create'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audits, 10);
+
+        let attachment = first.data.attachment;
+        RemovePartnerAttachmentUseCase::new(pg.repositories.clone(), pg.kit.storage.clone())
+            .handle(
+                &pg.kit.owner(),
+                RemovePartnerAttachmentRequest {
+                    contract_id: contract.id(),
+                    attachment_id: attachment.id(),
+                },
+            )
+            .await
+            .unwrap();
+        let removed: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar(
+            "SELECT removed_at FROM finance.partner_contract_attachments WHERE id = $1",
+        )
+        .bind(attachment.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(removed.is_some());
+        assert_eq!(pg.kit.storage.keys().len(), 9);
+        // Room again, and the removed bytes may be sent anew.
+        assert!(send(&pg, &contract, &pdf("0")).await.unwrap().created);
+        let read =
+            GetPartnerAttachmentFileUseCase::new(pg.repositories.clone(), pg.kit.storage.clone())
+                .handle(
+                    &pg.kit.owner(),
+                    GetPartnerAttachmentFileRequest {
+                        contract_id: contract.id(),
+                        attachment_id: attachment.id(),
+                        preview: false,
+                    },
+                )
+                .await;
+        assert!(matches!(
+            read.err().unwrap(),
+            UseCaseError::NotFound("attachment")
+        ));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_load_is_kept_when_unlinked_and_the_database_refuses_a_foreign_one(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let other = Pg::joined(&pool).await;
+        let contract = pg.registered().await;
+        let load = pg.withdrawal(100).await;
+        pg.link(&load, &contract).await;
+        let attachment = send(&pg, &contract, &pdf("l"))
+            .await
+            .unwrap()
+            .data
+            .attachment;
+        let owner = pg.kit.owner();
+        let namer =
+            NamePartnerAttachmentLoadUseCase::new(pg.repositories.clone(), pg.kit.ports.clone());
+        let name = |withdrawal: Option<Uuid>| {
+            namer.handle(
+                &owner,
+                NamePartnerAttachmentLoadRequest {
+                    contract_id: contract.id(),
+                    attachment_id: attachment.id(),
+                    withdrawal_id: withdrawal,
+                },
+            )
+        };
+
+        let named = name(Some(load.id())).await.unwrap();
+        sqlx::query("UPDATE finance.withdrawals SET partner_contract_id = NULL, partner_contract_linked_at = NULL, partner_contract_linked_by = NULL WHERE id = $1")
+            .bind(load.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let foreign = other.withdrawal(10).await;
+        let refused = name(Some(foreign.id())).await;
+        let cleared = name(None).await.unwrap();
+
+        assert_eq!(named.withdrawal_linked, Some(true));
+        assert!(refused.is_err(), "another company's load is never taken");
+        assert_eq!(cleared.attachment.withdrawal_id(), None);
+        let stored: Option<Uuid> = sqlx::query_scalar(
+            "SELECT withdrawal_id FROM finance.partner_contract_attachments WHERE id = $1",
+        )
+        .bind(attachment.id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, None);
+    }
+}

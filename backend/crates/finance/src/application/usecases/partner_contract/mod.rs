@@ -1,3 +1,4 @@
+pub mod attachment;
 pub mod close;
 pub mod eligible_sellers;
 pub mod get;
@@ -197,6 +198,8 @@ pub struct PartnerContractView {
     pub delivered: i64,
     pub seller_is_shareholder: bool,
     pub loads: Option<Vec<PartnerContractLoad>>,
+    /// Every attachment, removed ones included, in the order sent; with `loads`, not in lists.
+    pub attachments: Option<Vec<attachment::PartnerAttachmentView>>,
 }
 
 impl PartnerContractView {
@@ -252,7 +255,17 @@ pub async fn views(
         } else {
             None
         };
+        let attachments = if with_loads {
+            let all = repositories
+                .partner_contract_attachments
+                .of_contracts(company_id, &[contract.id()])
+                .await?;
+            Some(attachment::views_of(repositories, ports, company_id, &contract, &all).await?)
+        } else {
+            None
+        };
         views.push(PartnerContractView {
+            attachments,
             delivered: delivered.get(&contract.id()).copied().unwrap_or(0),
             seller_is_shareholder: shareholders
                 .shareholder_ids()

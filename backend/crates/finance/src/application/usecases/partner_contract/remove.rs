@@ -1,6 +1,10 @@
+use std::sync::Arc;
+
+use shared_kernel::storage::FileStorage;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::attachment::{delete_objects, removal_action};
 use super::{
     UPDATE, changed, check_version, find_contract, has_loads, is_conflict_on, require_member,
 };
@@ -18,11 +22,22 @@ pub struct RemovePartnerContractResponse {
 
 pub struct RemovePartnerContractUseCase {
     repositories: Repositories,
+    file_storage: Option<Arc<dyn FileStorage>>,
 }
 
 impl RemovePartnerContractUseCase {
     pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
+        Self {
+            repositories,
+            file_storage: None,
+        }
+    }
+
+    /// The bucket the removed attachments' files are deleted from, after the commit. Without it
+    /// the rows are still marked removed and the company purge clears the files.
+    pub fn with_files(mut self, file_storage: Arc<dyn FileStorage>) -> Self {
+        self.file_storage = Some(file_storage);
+        self
     }
 
     pub async fn handle(
@@ -45,20 +60,37 @@ impl RemovePartnerContractUseCase {
         }
         let mut contract = stored.clone();
         contract.remove(by);
-        match self
+        let mut changes = changed(actor, "finance.partner_contract.remove", &stored, &contract);
+        let attachments = self
             .repositories
-            .unit_of_work
-            .commit(changed(
+            .partner_contract_attachments
+            .of_contracts(actor.company_id(), &[stored.id()])
+            .await?;
+        let mut removed = Vec::new();
+        for kept in attachments.iter().filter(|kept| !kept.is_removed()) {
+            let mut attachment = kept.clone();
+            attachment.remove(by);
+            changes.actions.push(removal_action(
                 actor,
-                "finance.partner_contract.remove",
                 &stored,
-                &contract,
-            ))
-            .await
-        {
+                &attachments,
+                kept,
+                &attachment,
+            ));
+            removed.push(attachment);
+        }
+        changes.removed_partner_attachments = removed.clone();
+        match self.repositories.unit_of_work.commit(changes).await {
             Err(error) if is_conflict_on(&error, "partner_contracts_loads") => Err(has_loads()),
             Err(error) => Err(error.into()),
-            Ok(_) => Ok(RemovePartnerContractResponse { data: contract }),
+            Ok(_) => {
+                if let Some(file_storage) = &self.file_storage {
+                    for attachment in &removed {
+                        delete_objects(&**file_storage, attachment).await;
+                    }
+                }
+                Ok(RemovePartnerContractResponse { data: contract })
+            }
         }
     }
 }
