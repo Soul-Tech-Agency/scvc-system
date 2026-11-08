@@ -161,6 +161,7 @@ export function aCategory(overrides: Partial<CategoryData> = {}): CategoryData {
     name: "Energia",
     kind: "expense",
     system_key: null,
+    is_payroll: false,
     created_at: "2026-10-01T12:00:00Z",
     deleted_at: null,
     ...overrides,
@@ -239,6 +240,10 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     settlements: [],
     created_at: "2026-10-01T12:00:00Z",
     deleted_at: null,
+    documents_count: null,
+    documents_restricted: false,
+    indicators: { missing_invoice: false, missing_receipt: false, receipt_mismatch: false },
+    payroll: false,
     partner_payment_account: null,
     ...overrides,
   };
@@ -689,6 +694,8 @@ export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): Withdrawal
     title_overdue: false,
     title_next_due_on: "2026-10-14",
     title_installments_count: 1,
+    partner_contract: null,
+    partner_contract_linkable: null,
     title_has_settlements: false,
     ...overrides,
   };

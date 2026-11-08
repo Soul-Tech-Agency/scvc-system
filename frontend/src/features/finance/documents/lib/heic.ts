@@ -12,7 +12,6 @@ function timeoutAfter(ms: number): { promise: Promise<never>; cancel: () => void
   const promise = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new HeicDecodeError()), ms);
   });
-  // The limit can fire before anyone races it (a slow loader import); the races still see the rejection.
   promise.catch(() => undefined);
   return { promise, cancel: () => clearTimeout(timer) };
 }

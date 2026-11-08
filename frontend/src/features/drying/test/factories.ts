@@ -107,6 +107,7 @@ export function aCategory(overrides: Partial<CategoryData> = {}): CategoryData {
     name: "Lenha",
     kind: "expense",
     system_key: null,
+    is_payroll: false,
     created_at: "2026-03-01T10:00:00Z",
     deleted_at: null,
     ...overrides,

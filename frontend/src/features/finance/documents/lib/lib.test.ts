@@ -257,7 +257,7 @@ describe("search and indicators", () => {
   });
 
   it("maps the URL filters to the API parameters", () => {
-    expect(documentFilterParams({ comprovante: "sem", nota: "com", divergencia: "com" })).toEqual({ receipt: "without", invoice: "with", mismatch: "true" });
+    expect(documentFilterParams({ comprovante: "sem", nota: "com", divergencia: "com" })).toEqual({ receipt: "without", invoice: "with", mismatch: true });
     expect(documentFilterParams({ comprovante: null, nota: null, divergencia: null })).toEqual({});
   });
 });

@@ -148,7 +148,7 @@ export type UnlinkResult = { last_link: boolean; outcome: "kept" | "retained" | 
 export type DocumentListParams = {
   receipt?: "with" | "without";
   invoice?: "with" | "without";
-  mismatch?: "true";
+  mismatch?: boolean;
 };
 
 export type CreateDocumentInput = {
