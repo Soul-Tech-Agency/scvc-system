@@ -695,3 +695,48 @@ DELETE /withdrawals/{id}/partner-contract?partner_contract_id=<the link being re
 **Conditions (S1b, before the QA Backend gate closes):**
 1. **A DB test of link × reversal**, the one D1-4 asked for and S1b has not written. It runs the link and `ApplyMovementUseCase` on the same withdrawal at once. Either the link ends refused or unlinked, or one side gets a conflict. The failed reversal then succeeds when run again and leaves the withdrawal unlinked, with its contract's version bumped. Owner: Elo; QA Backend (Nível) confirms it.
 2. **QA Backend confirms the reversal's conflict is retried:** the subscriber returns `Err` on 409, `attempts` increments, and the next run unlinks.
+
+## Note 4 (2026-11-08): S1c deviations (`build/be-partner-contracts-s1c` @ 1f4da172, report `elo-s1c-1f4da172.md`)
+
+Each deviation that Elo declared is ruled on below. The facts were checked at 1f4da172.
+
+**S1c-1. Attachment write answers are `{ data: attachment }`, not the full `PartnerContract` (D2-9). Accepted; D2-9 is corrected.**
+- D2-9's premise was wrong for attachments. Contract attachments today answer `ContractAttachmentBody`, `{ data: attachment }`, not the contract (`infra/http/contract_attachment.rs`, 200/201). So "as with `contract:update` today" means the attachment shape.
+- The answer is narrower. A caller with only `partner_contract:update` gets the attachment, with no price, notes or other attachments. D2-9's "`:update` reads what it writes" therefore still holds: the caller reads the attachment they wrote.
+- D2-9 now reads: "the answers of `PATCH`, `close` and `reopen` return the full `PartnerContract`. The attachment writes (upload, `PATCH withdrawal_id`) return `{ data: attachment }` and remove returns 204, as contract attachments do."
+- The frontend (Plaina) follows OpenAPI 1f4da172.
+
+**S1c-2. `uploaded_by` / `removed_by` are `{ user_id, name }`. Accepted.**
+- This is the existing `AttachmentMemberData` of contract attachments. The ADR never fixed `{ id, name }`; that shape was only Plaina's local type.
+- The frontend conforms to the OpenAPI.
+- `name` is `null` for a purged or unknown member.
+
+**S1c-3. The load is set only with `PATCH … { withdrawal_id }`; the upload takes only the file. Accepted.**
+- Decision 6 said "at upload or later". "Later" is enough, and it keeps the multipart body identical to contract attachments.
+- The rule for `PATCH` is unchanged: it must be a withdrawal linked to this contract, else 422 `invalid` on `withdrawal_id`, and `null` clears it.
+- Decision 6's "at upload" is withdrawn.
+
+**S1c-4. Shared pipeline functions instead of one generic use case over an `AttachmentParent` port. Accepted, with a limit.**
+- Decision 6's goal was "do not fork the storage rules". The code meets it:
+  - `sniff`, `Meter`, `store_upload`, `Unsaved` (now generic over `SavedProbe`), `LIMIT`/`limit_reached`, `system_name`, `attachment_state` and `delete_objects` live once, in `contract_attachment`;
+  - the repository's `add` does the limit check under the lock and the dedup (`LimitReached`, `Existing`, `ContractGone`);
+  - the contract-attachment tests pass unchanged, which was the refactor's gate.
+- What remains duplicated is the ~90-line orchestration in each `send` use case. It is accepted at two parents.
+- **Limit (binding):** a **third** attachment parent extracts the `AttachmentParent` use case instead of a third copy. A change to a storage rule goes into the shared functions, never into one `send`.
+
+**S1c-5. `PATCH withdrawal_id` is audited as `finance.partner_contract_attachment.update`. Accepted, and added to Decision 9.**
+- Decision 9's audit table gains `finance.partner_contract_attachment.update`. Its fields are the attachment, with `withdrawal_id` before and after. The `read_permission` is `partner_contract:read`, and the subjects are the seller and the buyer, as `.create`/`.remove`.
+- `integration.md`'s audit section and the frontend's `audit-labels.ts` (label "Alteração de anexo do contrato de sócio", Plaina) follow.
+
+**S1c-6. `finance_partner_contract_attachment_remove` is `closed soft`. Accepted while closed. If it is ever opened, it becomes `write physical`.**
+- The remove sets `removed_at` on the row and **deletes the stored objects** (`delete_objects`). The file cannot be recovered, which is why `finance_contract_attachment_remove` is `write physical` (ADR 0004 Q-A).
+- The gate allows `physical` only on `write`, and D2-1 keeps partner contracts out of the assistant (`closed`). So `soft` is the only kind the gate accepts for a closed `DELETE`, and it has no runtime effect.
+- This is different from the unlink (Note 2), where `soft` is also true. Here it is a placeholder.
+- A later ADR that opens the operation must classify it `write physical`, with the "Este registro não poderá ser recuperado." preview.
+
+**S1c-7. The company export of partner-contract attachments (Decision 9) is not done. Not waived: S1c is not complete without it.**
+- Decision 9 requires:
+  - `anexos_dos_contratos_de_socios.csv`, with the columns of `anexos_dos_contratos.csv` plus `withdrawal_id`;
+  - the files, stored at `financeiro/contratos-de-socios/<file_name>`.
+- Without them, the export silently lacks the sócio's notes. The export is the company's full copy of its data (and the export test with a second company must cover the new entries).
+- **Owner:** Elo, as an S1c delta on the same branch. It also updates `contents-and-format.md` (owned by `data_export`, through the Maestro if that is a shared file). The gates may review 1f4da172 now. **Integration waits for the export delta**, and its own CR/QA checks are on that delta only.
