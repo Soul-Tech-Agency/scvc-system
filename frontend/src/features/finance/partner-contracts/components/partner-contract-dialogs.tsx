@@ -51,7 +51,6 @@ type DialogBase = {
   onOpenChange: (open: boolean) => void;
   onDone: () => void;
   onGone: () => void;
-  /** Re-reads the screen when the API refused because the contract changed (conflict, has loads). */
   onRefresh?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 };

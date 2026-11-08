@@ -24,7 +24,6 @@ export const SELLER_BALANCE_TEXTS = {
   retry: "Tentar de novo",
 };
 
-/** Sacks with a true minus sign (U+2212) for negative figures. */
 export function signedSacks(grams: number): string {
   return grams < 0 ? `−${sacks(Math.abs(grams))}` : sacks(grams);
 }
@@ -46,7 +45,6 @@ export type SellerBalanceHintProps = {
   harvestName: string;
   quantity: number | null;
   excludeId?: string;
-  /** On edit the block shows only when the quantity is raised above this saved one. */
   savedQuantity?: number;
 };
 

@@ -21,7 +21,6 @@ export const LINK_MENU_TEXTS = {
 export type LinkTarget = { id: string; producer_name?: string | null; producer_id?: string | null; product_id?: string | null; product_name?: string | null };
 export type LinkDialogState = { kind: "link" | "unlink"; withdrawal: LinkTarget } | null;
 
-/** "[Contrato de sócio] 004/2026" under the date of a withdrawal (AC-25); nothing when it is not linked. */
 export function PartnerContractLine({ withdrawal }: { withdrawal: object }) {
   const canRead = useCan("partner_contract:read");
   const contract = partnerContractOf(withdrawal);
@@ -34,7 +33,6 @@ export function PartnerContractLine({ withdrawal }: { withdrawal: object }) {
   );
 }
 
-/** The menu items Ligar / Trocar / Desligar for a withdrawal, empty when the member or the withdrawal does not qualify. */
 export function useLinkMenuItems() {
   const canLink = useCanLinkPartnerContract();
   return (withdrawal: LinkTarget & object, open: (state: NonNullable<LinkDialogState>) => void): RowAction[] => {
@@ -57,7 +55,6 @@ export function useLinkDialogState() {
   return { state, open: (next: NonNullable<LinkDialogState>) => setState(next), close: () => setState(null) };
 }
 
-/** Both dialogs for the withdrawal chosen in a menu; `onDone` re-reads the screen. */
 export function PartnerContractLinkDialogs({
   dialog,
   onClose,

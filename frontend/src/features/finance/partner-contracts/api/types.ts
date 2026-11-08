@@ -1,6 +1,3 @@
-// Hand-written mirror of the ADR 0019 API sketch (docs/adr/0019-partner-contracts.md).
-// Replace with the generated `components["schemas"]` once the backend's openapi.json has these routes.
-// Quantities are grams, money is cents.
 
 export type PartnerContractStatus = "open" | "closed";
 
@@ -121,7 +118,6 @@ export type LinkableWithdrawal = {
   harvest_id: string | null;
   harvest_name: string | null;
   partner_contract: { id: string; number: string; label: string } | null;
-  /** Not in the API's linkable withdrawal (OpenAPI 8f5d8270); callers pass the name through the dialog's prefill. */
   product_name?: string | null;
 };
 
@@ -145,7 +141,6 @@ export type Linkable = {
 export type HarvestPositionPartnerContract = {
   id: string;
   number: string;
-  /** The position line carries no label (OpenAPI 8f5d8270): the screen falls back to the fixed one. */
   label?: string;
   status: PartnerContractStatus;
   seller_id: string;

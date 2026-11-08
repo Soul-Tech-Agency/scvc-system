@@ -19,7 +19,6 @@ export function useCanLinkPartnerContract(): boolean {
 
 type Withdrawal = { id: string; producer_name?: string | null; producer_id?: string | null; product_id?: string | null; product_name?: string | null };
 
-/** The "Contrato de sócio" row of the withdrawal page (partner-contract-link.md). Draws nothing when it does not apply. */
 export function PartnerContractLinkRow({ withdrawal }: { withdrawal: Withdrawal }) {
   const canLink = useCanLinkPartnerContract();
   const canRead = useCan("partner_contract:read");

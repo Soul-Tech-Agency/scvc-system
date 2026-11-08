@@ -156,7 +156,6 @@ function LinkBody({
       });
     } catch (caught) {
       if (isApiError(caught) && (caught.code === "conflict" || caught.code === "withdrawal_reversed")) {
-        // The link changed meanwhile (Erratum 1): read it again; the body remounts on the new data.
         void refreshAfterLink();
         notify.info(LINK_TEXTS.changed);
         return;
@@ -252,7 +251,6 @@ export function PartnerContractLinkDialog({
   onOpenChange: (open: boolean) => void;
   withdrawalId: string;
   onDone?: () => void;
-  /** Ids the caller already knows (the linkable read has none), for "Cadastrar contrato de sócio". */
   prefill?: CreatePrefill;
 }) {
   const linkable = useLinkable(open ? withdrawalId : null);

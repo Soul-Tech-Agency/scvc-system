@@ -14,7 +14,6 @@ export const HARVEST_ID = "01960000-0000-7000-8000-0000000000c4";
 export const PARTNER_CONTRACT_ID = "01960000-0000-7000-8000-0000000000c5";
 export const WITHDRAWAL_ID = "01960000-0000-7000-8000-0000000000c6";
 
-/** 1 saca = 60 000 g. */
 export const SACK = 60_000;
 
 export function aPartnerContract(overrides: Partial<PartnerContract> = {}): PartnerContract {

@@ -29,7 +29,6 @@ const MARCO = { partner_id: SELLER_ID, partner_name: "Marco" };
 const CREATE = restrictedTo("partner_contract:create", "partner:read", "product:read", "harvest:read");
 
 function serveSettings(shareholders: { partner_id: string; partner_name: string | null }[] = [MARCO]) {
-  // The form reads the purpose-built eligible-sellers endpoint (ADR 0019 D2-6), not /finance/settings.
   serveEligibleSellers(shareholders.map((s) => ({ partner_id: s.partner_id, name: s.partner_name ?? "" })));
 }
 

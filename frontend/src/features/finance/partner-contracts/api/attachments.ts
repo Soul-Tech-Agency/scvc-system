@@ -40,14 +40,12 @@ export async function changeAttachmentLoad(
   ).data;
 }
 
-/** The file is stored, but setting its load failed (e.g. the load was unlinked meanwhile). */
 export class LoadNotSetError extends Error {
   constructor(public readonly cause: unknown) {
     super("Nota enviada, mas a carga não foi definida. Use \"Mudar a carga\" na lista de notas.");
   }
 }
 
-/** The upload helper only sends `file`, so the load is set with a PATCH right after. */
 export async function sendPartnerAttachment(
   contractId: string,
   file: Blob,
