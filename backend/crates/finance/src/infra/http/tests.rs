@@ -3373,6 +3373,202 @@ async fn a_rejection_and_a_company_purge_delivered_twice_act_once(pool: PgPool) 
     assert_eq!(api.audits("finance.company_purged").await, 1);
 }
 
+impl Api {
+    /// A shareholder's partner contract and a withdrawal of the same producer and product.
+    async fn partner_contract_and_load(
+        &self,
+        sacks_count: i64,
+    ) -> (String, MovementRegistered, String) {
+        self.ok(
+            Method::PATCH,
+            "/finance/settings",
+            Some(json!({ "shareholder_ids": [self.producer] })),
+        )
+        .await;
+        let contract = self
+            .created(
+                "/partner-contracts",
+                json!({
+                    "seller_id": self.producer, "buyer_id": self.buyer,
+                    "product_id": self.soybean, "harvest_id": self.harvest,
+                    "quantity": 1_000 * SACK, "price_per_sack": 13_000,
+                    "delivery_from": "2026-03-01", "delivery_until": "2026-05-31"
+                }),
+            )
+            .await;
+        let exit = self.movement(
+            MovementKind::Exit,
+            None,
+            vec![(Some(self.producer), -sacks_count * SACK)],
+        );
+        self.deliver(&exit).await;
+        let withdrawal = id(&self
+            .ok(
+                Method::GET,
+                &format!("/withdrawals?movement_id={}", exit.movement_id),
+                None,
+            )
+            .await["data"][0]);
+        (id(&contract), exit, withdrawal)
+    }
+
+    fn reversal_of_exit(&self, exit: &MovementRegistered) -> MovementRegistered {
+        MovementRegistered {
+            movement_id: Uuid::now_v7(),
+            kind: MovementKind::Reversal,
+            reverses_id: Some(exit.movement_id),
+            changes: vec![BalanceChange {
+                delta: -exit.changes[0].delta,
+                ..exit.changes[0].clone()
+            }],
+            ..exit.clone()
+        }
+    }
+
+    /// The inbox redelivers an event whose commit lost a race (409); so does this.
+    async fn deliver_until_applied<E: shared_kernel::events::Event>(&self, event: &E) {
+        let envelope = EventEnvelope::new(&Caller::system(None), event);
+        let subscriber = self
+            .events
+            .iter()
+            .find(|subscriber| subscriber.event_type() == E::TYPE)
+            .unwrap();
+        for _ in 0..5 {
+            if subscriber.handle(&envelope).await.is_ok() {
+                return;
+            }
+        }
+        panic!("the event was never applied");
+    }
+}
+
+fn keys(value: &Value) -> Vec<String> {
+    let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    keys
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_linkable_read_has_exactly_the_decision_4_keys_and_needs_no_contract_read(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let (contract, _, withdrawal) = api.partner_contract_and_load(100).await;
+    let uri = format!("/partner-contracts/linkable?withdrawal_id={withdrawal}");
+
+    let (status, body) = api
+        .call(Some(&["withdrawal:update"]), Method::GET, &uri, None)
+        .await;
+    let (denied, _) = api
+        .call(
+            Some(&["withdrawal:update"]),
+            Method::GET,
+            &format!("/partner-contracts/{contract}"),
+            None,
+        )
+        .await;
+    let (reader, _) = api
+        .call(Some(&["partner_contract:read"]), Method::GET, &uri, None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(keys(&body["data"]), ["contracts", "reversed", "withdrawal"]);
+    assert_eq!(
+        keys(&body["data"]["withdrawal"]),
+        [
+            "harvest_id",
+            "harvest_name",
+            "id",
+            "partner_contract",
+            "quantity",
+            "ticket_id",
+            "ticket_scale_code",
+            "withdrawn_on"
+        ]
+    );
+    assert_eq!(
+        keys(&body["data"]["contracts"][0]),
+        [
+            "buyer_name",
+            "harvest_name",
+            "id",
+            "label",
+            "number",
+            "product_name",
+            "seller_name",
+            "to_deliver"
+        ]
+    );
+    assert_eq!(body["data"]["contracts"][0]["id"], contract);
+    assert_eq!(denied, StatusCode::FORBIDDEN);
+    assert_eq!(
+        reader,
+        StatusCode::FORBIDDEN,
+        "partner_contract:read alone cannot link"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_link_racing_a_reversal_never_leaves_a_reversed_load_linked(pool: PgPool) {
+    let api = api(&pool).await;
+    let (contract, first_exit, first) = api.partner_contract_and_load(100).await;
+    let mut loads = vec![(first_exit, first)];
+    for _ in 0..7 {
+        let exit = api.movement(
+            MovementKind::Exit,
+            None,
+            vec![(Some(api.producer), -100 * SACK)],
+        );
+        api.deliver(&exit).await;
+        let withdrawal = id(&api
+            .ok(
+                Method::GET,
+                &format!("/withdrawals?movement_id={}", exit.movement_id),
+                None,
+            )
+            .await["data"][0]);
+        loads.push((exit, withdrawal));
+    }
+
+    for (exit, withdrawal) in &loads {
+        let reversal = api.reversal_of_exit(exit);
+        let uri = format!("/withdrawals/{withdrawal}/partner-contract");
+        let link = api.owner(
+            Method::PUT,
+            &uri,
+            Some(json!({ "partner_contract_id": contract, "current_partner_contract_id": null })),
+        );
+        let reverse = async {
+            // Inventory commits the reversal before finance hears of it.
+            api.stock.reverse(api.company_id, exit.movement_id);
+            api.deliver_until_applied(&reversal).await;
+        };
+        let ((status, body), ()) =
+            tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                tokio::join!(link, reverse)
+            })
+            .await
+            .expect("no deadlock");
+
+        assert!(
+            [
+                StatusCode::OK,
+                StatusCode::CONFLICT,
+                StatusCode::UNPROCESSABLE_ENTITY
+            ]
+            .contains(&status),
+            "{status} {body}"
+        );
+        let stored = api
+            .ok(Method::GET, &format!("/withdrawals/{withdrawal}"), None)
+            .await;
+        assert!(
+            stored["data"]["partner_contract"].is_null(),
+            "reversed load still linked (link answered {status}): {stored}"
+        );
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_partner_contract_patch_naming_the_seller_answers_400_bad_request(pool: PgPool) {
     let api = api(&pool).await;

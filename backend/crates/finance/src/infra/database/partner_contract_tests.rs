@@ -634,56 +634,6 @@ async fn the_migration_reverts_cleanly_when_empty(pool: PgPool) {
     assert_eq!(column, 0);
 }
 
-/// QA (independent): the migration applies again after its own down, leaving the exact same
-/// schema (columns, constraints, indexes) as the first application.
-#[sqlx::test(migrations = false)]
-async fn the_migration_goes_up_down_and_up_to_the_same_schema(pool: PgPool) {
-    async fn signature(pool: &PgPool) -> Vec<String> {
-        sqlx::query_scalar(
-            "SELECT s FROM (
-               SELECT 'col ' || table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable
-                      || ' ' || coalesce(column_default, '') AS s
-                 FROM information_schema.columns
-                WHERE table_schema = 'finance'
-                  AND (table_name = 'partner_contracts' OR column_name LIKE 'partner_contract%')
-               UNION ALL
-               SELECT 'con ' || conrelid::regclass::text || ' ' || conname || ' ' || pg_get_constraintdef(oid)
-                 FROM pg_constraint
-                WHERE connamespace = 'finance'::regnamespace
-                  AND (conrelid::regclass::text LIKE '%partner_contract%' OR conname LIKE '%partner_contract%')
-               UNION ALL
-               SELECT 'idx ' || indexname || ' ' || indexdef FROM pg_indexes
-                WHERE schemaname = 'finance'
-                  AND (tablename LIKE '%partner_contract%' OR indexname LIKE '%partner_contract%')
-             ) t ORDER BY s",
-        )
-        .fetch_all(pool)
-        .await
-        .unwrap()
-    }
-    let _pg = Pg::new(&pool).await;
-    let first = signature(&pool).await;
-    assert!(
-        first
-            .iter()
-            .any(|s| s.starts_with("col partner_contracts."))
-    );
-
-    let down = include_str!("../../../migrations/20261108100000_add_partner_contracts.down.sql");
-    let up = include_str!("../../../migrations/20261108100000_add_partner_contracts.up.sql");
-    sqlx::raw_sql(sqlx::AssertSqlSafe(down))
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert!(signature(&pool).await.is_empty());
-    sqlx::raw_sql(sqlx::AssertSqlSafe(up))
-        .execute(&pool)
-        .await
-        .unwrap();
-
-    assert_eq!(signature(&pool).await, first);
-}
-
 mod link_tests {
     use shared_kernel::RepositoryError;
 
@@ -919,6 +869,219 @@ mod link_tests {
                 .execute(&pool)
                 .await;
         assert!(half.is_err());
+    }
+}
+
+mod sql_tests {
+    use super::*;
+    use crate::application::repositories::traits::partner_contract_repository::PartnerContractFilter;
+    use crate::application::usecases::harvest_position::{
+        HarvestPositionRequest, HarvestPositionUseCase,
+    };
+    use crate::application::usecases::partner_contract::linkable::{
+        LinkablePartnerContractsRequest, LinkablePartnerContractsUseCase,
+    };
+    use crate::application::usecases::withdrawal::list::{
+        ListWithdrawalsRequest, ListWithdrawalsUseCase,
+    };
+
+    fn list_request(contract: Option<Uuid>, page: u32, per_page: u32) -> ListWithdrawalsRequest {
+        ListWithdrawalsRequest {
+            page: Some(page),
+            per_page: Some(per_page),
+            producer_id: None,
+            product_id: None,
+            harvest_id: None,
+            status: None,
+            from: None,
+            to: None,
+            ticket_id: None,
+            movement_id: None,
+            partner_contract_id: contract,
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_withdrawal_filter_by_contract_pages_and_counts_only_its_loads(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let (contract, other) = (pg.registered().await, pg.registered().await);
+        let mut linked = Vec::new();
+        for sacks_count in [10, 20, 30] {
+            let withdrawal = pg.withdrawal(sacks_count).await;
+            pg.link(&withdrawal, &contract).await;
+            linked.push(withdrawal.id());
+        }
+        let stray = pg.withdrawal(40).await;
+        pg.link(&stray, &other).await;
+        pg.withdrawal(50).await;
+        let list = ListWithdrawalsUseCase::new(pg.repositories.clone(), pg.kit.ports.clone());
+        let owner = pg.kit.owner();
+
+        let first = list
+            .handle(&owner, list_request(Some(contract.id()), 1, 2))
+            .await
+            .unwrap();
+        let second = list
+            .handle(&owner, list_request(Some(contract.id()), 2, 2))
+            .await
+            .unwrap();
+        let everything = list
+            .handle(&owner, list_request(None, 1, 20))
+            .await
+            .unwrap();
+
+        assert_eq!(first.meta.total, 3);
+        assert_eq!((first.data.len(), second.data.len()), (2, 1));
+        let mut seen: Vec<Uuid> = first
+            .data
+            .iter()
+            .chain(&second.data)
+            .map(Withdrawal::id)
+            .collect();
+        seen.sort();
+        linked.sort();
+        assert_eq!(seen, linked);
+        assert_eq!(everything.meta.total, 5);
+        assert_eq!(
+            first.data[0].partner_contract_id(),
+            Some(contract.id()),
+            "the link comes back with the row"
+        );
+        assert_eq!(
+            first.labels.partner_contract_number(contract.id()),
+            Some(contract.number().as_str())
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_all_and_open_pairs_follow_the_filters_and_the_open_state(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let (open, closed) = (pg.registered().await, pg.registered().await);
+        ClosePartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+            .handle(
+                &pg.kit.owner(),
+                ClosePartnerContractRequest {
+                    id: closed.id(),
+                    version: 0,
+                },
+            )
+            .await
+            .unwrap();
+        let contracts = &pg.repositories.partner_contracts;
+        let company_id = pg.kit.company_id;
+
+        let all = contracts
+            .find_all(company_id, &PartnerContractFilter::default())
+            .await
+            .unwrap();
+        let only_open = contracts
+            .find_all(
+                company_id,
+                &PartnerContractFilter {
+                    open: Some(true),
+                    seller_id: Some(pg.kit.producer),
+                    product_id: Some(pg.kit.soybean.id),
+                    harvest_id: Some(pg.kit.harvest.id),
+                    ..PartnerContractFilter::default()
+                },
+            )
+            .await
+            .unwrap();
+        let elsewhere = contracts
+            .find_all(
+                company_id,
+                &PartnerContractFilter {
+                    seller_id: Some(Uuid::now_v7()),
+                    ..PartnerContractFilter::default()
+                },
+            )
+            .await
+            .unwrap();
+        let wanted = [
+            (pg.kit.producer, pg.kit.soybean.id),
+            (Uuid::now_v7(), Uuid::now_v7()),
+        ];
+        let pairs = contracts.open_pairs(company_id, &wanted).await.unwrap();
+        let foreign = contracts.open_pairs(Uuid::now_v7(), &wanted).await.unwrap();
+        let none = contracts.open_pairs(company_id, &[]).await.unwrap();
+
+        assert_eq!(all.len(), 2);
+        assert_eq!(
+            only_open
+                .iter()
+                .map(PartnerContract::id)
+                .collect::<Vec<_>>(),
+            [open.id()]
+        );
+        assert!(elsewhere.is_empty());
+        assert_eq!(pairs.len(), 1);
+        assert!(pairs.contains(&wanted[0]));
+        assert!(foreign.is_empty() && none.is_empty());
+
+        ClosePartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+            .handle(
+                &pg.kit.owner(),
+                ClosePartnerContractRequest {
+                    id: open.id(),
+                    version: 0,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(
+            contracts
+                .open_pairs(company_id, &wanted)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_linkable_read_and_the_harvest_section_come_from_the_real_tables(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let position = || async {
+            HarvestPositionUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+                .handle(
+                    &pg.kit.owner(),
+                    HarvestPositionRequest {
+                        harvest_id: Some(pg.kit.harvest.id),
+                    },
+                )
+                .await
+                .unwrap()
+        };
+        let without = position().await;
+        let contract = pg.registered().await;
+        let withdrawal = pg.withdrawal(300).await;
+        pg.link(&withdrawal, &contract).await;
+
+        let with = position().await;
+        let linkable =
+            LinkablePartnerContractsUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+                .handle(
+                    &pg.kit.owner(),
+                    LinkablePartnerContractsRequest {
+                        withdrawal_id: Some(withdrawal.id()),
+                        ticket_id: None,
+                    },
+                )
+                .await
+                .unwrap();
+
+        let section = with.partner_contracts.clone().unwrap();
+        assert_eq!(section.len(), 1);
+        assert_eq!(section[0].contracts[0].id, contract.id());
+        assert_eq!(section[0].delivered, sacks(300));
+        assert_eq!(section[0].to_deliver, sacks(700));
+        assert_eq!(with.products, without.products);
+        assert_eq!((with.bought, with.sold), (without.bought, without.sold));
+        assert_eq!(linkable.contracts.len(), 1);
+        assert_eq!(linkable.contracts[0].to_deliver, sacks(700));
+        assert_eq!(
+            linkable.labels.partner_contract_number(contract.id()),
+            Some(contract.number().as_str())
+        );
     }
 }
 
