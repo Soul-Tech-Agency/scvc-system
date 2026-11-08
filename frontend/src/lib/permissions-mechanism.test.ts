@@ -44,7 +44,10 @@ describe("the mechanisms of the permissions matrix (6.10)", () => {
       "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
     );
     expect(resourceHint("purchase_approval")).toBe("Criar aprova ou não aprova a compra.");
-    expect(Object.keys(RESOURCE_HINTS)).toEqual(["purchase_request", "quote", "purchase_approval"]);
+    expect(resourceHint("finance_report")).toBe(
+      "Inclui o Resumo por categoria e o Relatório de gastos, com os totais das categorias da folha (salários e encargos). O que cada funcionário recebe só aparece com a permissão Folha.",
+    );
+    expect(Object.keys(RESOURCE_HINTS)).toEqual(["purchase_request", "quote", "purchase_approval", "finance_report"]);
   });
 
   it("names the third action Cancelar for the payments to employees", () => {
