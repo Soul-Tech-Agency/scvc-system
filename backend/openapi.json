@@ -42860,6 +42860,251 @@
         ]
       }
     },
+    "/withdrawals/{id}/partner-contract": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_withdrawal_partner_contract_link",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The withdrawal's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The partner contract to link and the link the client saw (`current_partner_contract_id`, `null` when not linked)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkPartnerContractBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The withdrawal, linked (or replaced). Asking for the link already in place changes nothing and audits nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, a missing or unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:update` and `withdrawal:update`, or not a member (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such withdrawal or partner contract in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The stored link is not `current_partner_contract_id`, or the withdrawal or a contract changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Another seller (`partner_contract_seller_mismatch`), another product (`partner_contract_product_mismatch`), the contract being linked to or left is closed (`partner_contract_closed`), or the load was reversed (`withdrawal_reversed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_withdrawal_partner_contract_unlink",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The withdrawal's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "partner_contract_id",
+            "in": "query",
+            "description": "The link being removed; a different stored link answers 409.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The withdrawal, unlinked. Unlinking a withdrawal that is not linked changes nothing and audits nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query or a missing `partner_contract_id` (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `partner_contract:update` and `withdrawal:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such withdrawal in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The stored link is not `partner_contract_id`, or the withdrawal or the contract changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The contract is closed (`partner_contract_closed`): reopen it first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/withholding-taxes": {
       "get": {
         "tags": [
@@ -50929,6 +51174,28 @@
             "example": "Pedido 123"
           },
           "sale_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LinkPartnerContractBody": {
+        "type": "object",
+        "required": [
+          "partner_contract_id",
+          "current_partner_contract_id"
+        ],
+        "properties": {
+          "current_partner_contract_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The link the client saw: the partner contract the withdrawal is on now, or `null` when it\nis not linked. A different stored link answers 409."
+          },
+          "partner_contract_id": {
             "type": "string",
             "format": "uuid"
           }
@@ -63778,6 +64045,7 @@
               "withdrawn_on",
               "status",
               "charge",
+              "partner_contract",
               "created_at"
             ],
             "properties": {
@@ -63816,6 +64084,17 @@
               "movement_id": {
                 "type": "string",
                 "format": "uuid"
+              },
+              "partner_contract": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WithdrawalPartnerContractData",
+                    "description": "The partner contract the load is linked to; `null` when it is not linked, and for a caller\nwithout `partner_contract:read`, `partner_contract:update` or `withdrawal:update`"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "producer_id": {
                 "type": "string",
@@ -63884,6 +64163,28 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "WithdrawalPartnerContractData": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string",
+            "example": "Contrato de sócio"
+          },
+          "number": {
+            "type": "string",
+            "example": "004/2026"
           }
         }
       },

@@ -55,7 +55,15 @@ pub struct LinkPartnerContractBody {
     /// The link the client saw: the partner contract the withdrawal is on now, or `null` when it
     /// is not linked. A different stored link answers 409.
     #[schema(required = true)]
+    #[serde(deserialize_with = "required_nullable")]
     current_partner_contract_id: Option<Uuid>,
+}
+
+/// With `deserialize_with`, serde refuses a missing field instead of reading it as `null`.
+fn required_nullable<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Uuid>, D::Error> {
+    Option::<Uuid>::deserialize(deserializer)
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

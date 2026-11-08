@@ -1918,7 +1918,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 110);
+    assert_eq!(total, 112);
 }
 
 impl Api {
@@ -2416,6 +2416,18 @@ fn routes() -> Vec<Route> {
             Some("partner_contract:update"),
         ),
         route(
+            Method::PUT,
+            "/withdrawals/{a}/partner-contract",
+            Some(json!({ "partner_contract_id": "{a}", "current_partner_contract_id": null })),
+            Some("partner_contract:update"),
+        ),
+        route(
+            Method::DELETE,
+            "/withdrawals/{a}/partner-contract?partner_contract_id={a}",
+            None,
+            Some("partner_contract:update"),
+        ),
+        route(
             Method::POST,
             "/harvest-closings/{a}/reopen",
             Some(json!({ "reason": "Motivo" })),
@@ -2430,7 +2442,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 93);
+    assert_eq!(routes.len(), 95);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);
@@ -3369,6 +3381,26 @@ async fn a_partner_contract_patch_naming_the_seller_answers_400_bad_request(pool
 
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["error"]["code"], "bad_request");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_link_routes_refuse_a_missing_current_link_an_unknown_field_and_a_missing_query(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let uri = format!("/withdrawals/{}/partner-contract", Uuid::now_v7());
+
+    for body in [
+        json!({ "partner_contract_id": Uuid::now_v7() }),
+        json!({ "partner_contract_id": Uuid::now_v7(), "current_partner_contract_id": null, "version": 1 }),
+    ] {
+        let (status, answer) = api.owner(Method::PUT, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert_eq!(answer["error"]["code"], "bad_request");
+    }
+    let (status, answer) = api.owner(Method::DELETE, &uri, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(answer["error"]["code"], "bad_request");
 }
 
 #[sqlx::test(migrations = false)]
