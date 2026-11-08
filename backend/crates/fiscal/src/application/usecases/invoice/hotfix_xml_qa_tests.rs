@@ -336,7 +336,7 @@ fn a_realistic_cte_proc_is_read() {
 <cteProc xmlns=\"http://www.portalfiscal.inf.br/cte\" versao=\"4.00\">\
 <CTe xmlns=\"http://www.portalfiscal.inf.br/cte\"><infCte Id=\"CTe{key}\" versao=\"4.00\">\
 <ide><cUF>41</cUF><CFOP>5353</CFOP><natOp>PRESTACAO DE SERVICO DE TRANSPORTE</natOp>\
-<mod>57</mod><serie>1</serie><nCT>991</nCT><dhEmi>2026-10-03T10:00:00-03:00</dhEmi></ide>\
+<mod>57</mod><serie>1</serie><nCT>991</nCT><dhEmi>2026-10-03T10:00:00-03:00</dhEmi><tpAmb>1</tpAmb></ide>\
 <emit><CNPJ>11222333000181</CNPJ><IE>9012345678</IE><xNome>TRANSPORTES RODOVIARIOS LTDA</xNome></emit>\
 <dest><CPF>52998224725</CPF><xNome>JOAO DA SILVA</xNome></dest>\
 <vPrest><vTPrest>4500.00</vTPrest><vRec>4500.00</vRec><Comp><xNome>FRETE PESO</xNome>\
