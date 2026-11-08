@@ -67,7 +67,7 @@ export function aBatch(overrides: Partial<ImportBatch> = {}): ImportBatch {
     status: "open",
     source: "screen",
     created_at: "2026-11-07T09:14:00Z",
-    expires_at: "2026-11-08T09:14:00Z",
+    expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
     confirmed_at: null,
     progress: { total: files.length, analysed: files.length },
     counts: aCounts({ total: files.length }),
