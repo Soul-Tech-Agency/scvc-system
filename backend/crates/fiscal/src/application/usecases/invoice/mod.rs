@@ -241,6 +241,9 @@ pub async fn load_labels(
 }
 
 #[cfg(test)]
+mod hotfix_xml_qa_tests;
+
+#[cfg(test)]
 mod tests {
     use chrono::Utc;
 
