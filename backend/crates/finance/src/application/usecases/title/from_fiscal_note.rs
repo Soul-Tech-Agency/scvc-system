@@ -19,8 +19,9 @@ use crate::application::repositories::traits::fiscal_note_title_repository::{
     FiscalNoteTitleRepository, TitleFromNote,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, conflict, load_labels, require_partner, rule,
+    Labels, Ports, Repositories, conflict, invalid, load_labels, rule,
 };
+use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::title::{Title, TitleDraft};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -103,6 +104,19 @@ impl NoteTitleDraft {
                 amount,
             })
             .collect();
+        // Fiscal keeps each `vDup` as read (any positive i64): the sum is taken wide and a
+        // total past i64 is refused, so the preview and the confirm fail the same way.
+        let total = installments
+            .iter()
+            .map(|installment| i128::from(installment.amount))
+            .sum::<i128>();
+        let total = i64::try_from(total).map_err(|_| {
+            invalid(
+                "installments",
+                "A soma das duplicatas da nota passa do valor máximo aceito.",
+            )
+        })?;
+        capped_installments(&inputs(&installments))?;
         Ok(Self {
             invoice_id: note.invoice_id,
             kind: match note.company_role {
@@ -110,10 +124,7 @@ impl NoteTitleDraft {
                 CompanyRole::Issuer => TitleKind::Receivable,
             },
             partner_id: note.partner_id,
-            total: installments
-                .iter()
-                .map(|installment| installment.amount)
-                .sum(),
+            total,
             installments,
             note_total: note.total,
             note_number: note.number.clone(),
@@ -161,14 +172,18 @@ impl NoteTitleDraft {
     }
 
     fn inputs(&self) -> Vec<InstallmentInput> {
-        self.installments
-            .iter()
-            .map(|installment| InstallmentInput {
-                due_on: installment.due_on,
-                amount: installment.amount,
-            })
-            .collect()
+        inputs(&self.installments)
     }
+}
+
+fn inputs(installments: &[DraftInstallment]) -> Vec<InstallmentInput> {
+    installments
+        .iter()
+        .map(|installment| InstallmentInput {
+            due_on: installment.due_on,
+            amount: installment.amount,
+        })
+        .collect()
 }
 
 /// The title already made from the note, as the caller may see it (ADR 0018 Amendment 1 M3).
@@ -303,6 +318,14 @@ pub struct CreateTitleFromFiscalNoteResponse {
     pub labels: Labels,
 }
 
+/// What the create reads before taking the lock (CR-L2).
+struct Prepared {
+    category: Option<Category>,
+    partner_id: Option<Uuid>,
+    partner_exists: bool,
+    partner_name: Option<String>,
+}
+
 /// `POST /titles/from-fiscal-note`.
 pub struct CreateTitleFromFiscalNoteUseCase {
     deps: FromNoteDeps,
@@ -320,8 +343,13 @@ impl CreateTitleFromFiscalNoteUseCase {
     ) -> Result<CreateTitleFromFiscalNoteResponse, UseCaseError> {
         authorize(actor)?;
         let company_id = actor.company_id();
+        // The reads the lock does not need come first, so the locked transaction never waits
+        // for a second pool connection on them (CR-L2). Nothing is refused here: the refusals
+        // keep the order below.
+        let prepared = self.prepare(company_id, &request).await?;
         // Fiscal's link reads finance under the same lock: neither side reads the other until
-        // the first one commits (Amendment 2 L6).
+        // the first one commits (Amendment 2 L6). Only the note and the live title are read
+        // under it.
         let mut lock = self
             .deps
             .titles
@@ -339,31 +367,24 @@ impl CreateTitleFromFiscalNoteUseCase {
                 "Cadastre o parceiro da nota antes de criar a conta.",
             ));
         };
-        if draft.sha256() != request.draft_sha256 {
+        if draft.sha256() != request.draft_sha256 || prepared.partner_id != Some(partner_id) {
+            // The second check: the note changed between the read above and the lock.
             return Err(conflict(
                 "fiscal_note_draft_changed",
                 "A nota mudou desde a prévia. Confira as parcelas e confirme de novo.",
             ));
         }
-        let category = self
-            .deps
-            .repositories
-            .categories
-            .find(company_id, request.category_id)
-            .await?
+        let category = prepared
+            .category
             .ok_or(UseCaseError::NotFound("category"))?;
         draft.kind.check_category(category.kind())?;
-        require_partner(&self.deps.ports, company_id, partner_id).await?;
+        if !prepared.partner_exists {
+            return Err(UseCaseError::NotFound("partner"));
+        }
         let inputs = draft.inputs();
-        capped_installments(&inputs)?;
-        let description = match request.description {
-            Some(description) => description,
-            None => draft.description(
-                partner_name(&self.deps, company_id, Some(partner_id))
-                    .await?
-                    .as_deref(),
-            ),
-        };
+        let description = request
+            .description
+            .unwrap_or_else(|| draft.description(prepared.partner_name.as_deref()));
         let mut title = Title::new(TitleDraft {
             company_id,
             kind: draft.kind,
@@ -377,15 +398,11 @@ impl CreateTitleFromFiscalNoteUseCase {
 
         let mut after = title_json(&title);
         after["fiscal_invoice_id"] = serde_json::json!(request.invoice_id);
-        let action = ActionPerformed::new(
-            actor,
-            "finance.title.register_from_fiscal_note",
-            "title",
-            title.id(),
-        )
-        .after(after)
-        .personal_fields(["/description"])
-        .subject_ids([partner_id]);
+        // ADR 0018 Decision 13 and Note 2 CR-L1: the existing registration action.
+        let action = ActionPerformed::new(actor, "finance.title.register", "title", title.id())
+            .after(after)
+            .personal_fields(["/description"])
+            .subject_ids([partner_id]);
         match lock.create(&title, &action).await? {
             TitleFromNote::Created => {}
             TitleFromNote::Existing(existing) => return self.existing(actor, existing).await,
@@ -405,6 +422,48 @@ impl CreateTitleFromFiscalNoteUseCase {
                 settlements: Vec::new(),
             }),
             labels,
+        })
+    }
+
+    /// The category, and the partner the note names now, read before the lock.
+    async fn prepare(
+        &self,
+        company_id: Uuid,
+        request: &CreateTitleFromFiscalNoteRequest,
+    ) -> Result<Prepared, UseCaseError> {
+        let category = self
+            .deps
+            .repositories
+            .categories
+            .find(company_id, request.category_id)
+            .await?;
+        let partner_id = self
+            .deps
+            .notes
+            .note_for_title(company_id, request.invoice_id)
+            .await?
+            .and_then(|note| note.partner_id);
+        let (partner_exists, partner_name) = match partner_id {
+            None => (false, None),
+            Some(partner_id) => {
+                let exists = self
+                    .deps
+                    .ports
+                    .partners
+                    .exists(company_id, partner_id)
+                    .await?;
+                let name = match (&request.description, exists) {
+                    (None, true) => partner_name(&self.deps, company_id, Some(partner_id)).await?,
+                    _ => None,
+                };
+                (exists, name)
+            }
+        };
+        Ok(Prepared {
+            category,
+            partner_id,
+            partner_exists,
+            partner_name,
         })
     }
 
@@ -452,11 +511,16 @@ impl CreateTitleFromFiscalNoteUseCase {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
     use shared_kernel::DomainError;
     use shared_kernel::nfe::Duplicata;
+    use shared_kernel::value_objects::{MONEY_CAP_CENTS, PartnerType};
 
     use super::*;
     use crate::application::ports::fakes::fiscal_note_reader::FakeFiscalNoteReader;
+    use crate::application::ports::partner_directory::{PartnerDirectory, PartnerPaymentAccount};
     use crate::application::repositories::fakes::fiscal_note_title_repository::FakeFiscalNoteTitles;
     use crate::application::usecases::fixtures::{Kit, date, personal_values};
     use crate::enterprise::entities::category::Category;
@@ -468,6 +532,57 @@ mod tests {
         kit: Kit,
         notes: Arc<FakeFiscalNoteReader>,
         deps: FromNoteDeps,
+        held: Arc<AtomicBool>,
+    }
+
+    /// The partner directory, counting the calls made while the note's lock is held (CR-L2).
+    struct WatchedPartners {
+        inner: Arc<dyn PartnerDirectory>,
+        held: Arc<AtomicBool>,
+        calls_while_held: AtomicUsize,
+    }
+
+    impl WatchedPartners {
+        fn watch(&self) {
+            if self.held.load(Ordering::SeqCst) {
+                self.calls_while_held.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl PartnerDirectory for WatchedPartners {
+        async fn exists(&self, company_id: Uuid, partner_id: Uuid) -> Result<bool, UseCaseError> {
+            self.watch();
+            self.inner.exists(company_id, partner_id).await
+        }
+
+        async fn names(
+            &self,
+            company_id: Uuid,
+            ids: &[Uuid],
+        ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+            self.watch();
+            self.inner.names(company_id, ids).await
+        }
+
+        async fn types(
+            &self,
+            company_id: Uuid,
+            ids: &[Uuid],
+        ) -> Result<HashMap<Uuid, Vec<PartnerType>>, UseCaseError> {
+            self.watch();
+            self.inner.types(company_id, ids).await
+        }
+
+        async fn primary_payment_accounts(
+            &self,
+            company_id: Uuid,
+            ids: &[Uuid],
+        ) -> Result<HashMap<Uuid, PartnerPaymentAccount>, UseCaseError> {
+            self.watch();
+            self.inner.primary_payment_accounts(company_id, ids).await
+        }
     }
 
     fn duplicata(position: u16, due_on: &str, amount: i64) -> Duplicata {
@@ -483,15 +598,20 @@ mod tests {
         fn new() -> Self {
             let kit = Kit::new();
             let notes = Arc::new(FakeFiscalNoteReader::default());
+            let titles = FakeFiscalNoteTitles::new(kit.store.clone());
+            let held = titles.held.clone();
             let deps = FromNoteDeps {
                 repositories: kit.repositories.clone(),
                 ports: kit.ports.clone(),
                 notes: notes.clone(),
-                titles: Arc::new(FakeFiscalNoteTitles {
-                    store: kit.store.clone(),
-                }),
+                titles: Arc::new(titles),
             };
-            Self { kit, notes, deps }
+            Self {
+                kit,
+                notes,
+                deps,
+                held,
+            }
         }
 
         /// A received note of the supplier: R$ 3.000,00 in two duplicatas, out of order.
@@ -680,10 +800,7 @@ mod tests {
         assert_eq!(title.description(), "NF-e 1234 – Posto Estrada");
         assert_eq!(title.installments()[0].due_on(), date("2026-11-30"));
         assert_eq!(case.kit.store.live_titles(), std::slice::from_ref(&title));
-        assert_eq!(
-            case.kit.store.action_names(),
-            ["finance.title.register_from_fiscal_note"]
-        );
+        assert_eq!(case.kit.store.action_names(), ["finance.title.register"]);
         let action = &case.kit.store.actions()[0];
         assert_eq!(action.personal_fields, ["/description"]);
         assert_eq!(personal_values(action), ["NF-e 1234 – Posto Estrada"]);
@@ -1002,5 +1119,89 @@ mod tests {
                 draft.sha256()
             );
         }
+    }
+
+    fn invalid_message(error: UseCaseError) -> (&'static str, String) {
+        match error {
+            UseCaseError::Domain(DomainError::Invalid { field, message }) => (field, message),
+            other => panic!("expected invalid, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn duplicatas_summing_past_i64_are_refused_by_the_draft_and_the_confirm() {
+        let case = Case::new();
+        let note = case.note();
+        case.notes
+            .change(case.kit.company_id, note.invoice_id, |note| {
+                note.duplicatas = vec![
+                    duplicata(1, "2026-11-30", i64::MAX),
+                    duplicata(2, "2026-12-30", 1),
+                ];
+            });
+        let refused = (
+            "installments",
+            "A soma das duplicatas da nota passa do valor máximo aceito.".to_string(),
+        );
+
+        let error = case
+            .draft(&case.kit.owner(), note.invoice_id)
+            .await
+            .unwrap_err();
+        assert_eq!(invalid_message(error), refused);
+        let error = case
+            .create(
+                &case.kit.owner(),
+                note.invoice_id,
+                case.kit.expense().id(),
+                "x".to_string(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(invalid_message(error), refused);
+        assert!(case.kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_duplicata_above_the_money_cap_is_refused_by_the_draft_too() {
+        let case = Case::new();
+        let note = case.note();
+        case.notes
+            .change(case.kit.company_id, note.invoice_id, |note| {
+                note.duplicatas[0].amount = MONEY_CAP_CENTS + 1;
+            });
+
+        let error = case
+            .draft(&case.kit.owner(), note.invoice_id)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            invalid_message(error),
+            (
+                "installments",
+                "Informe um valor de até R$ 100.000.000.000,00.".to_string()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn the_confirm_reads_category_and_partner_before_taking_the_lock() {
+        let mut case = Case::new();
+        let partners = Arc::new(WatchedPartners {
+            inner: case.deps.ports.partners.clone(),
+            held: case.held.clone(),
+            calls_while_held: AtomicUsize::new(0),
+        });
+        case.deps.ports.partners = partners.clone();
+        let note = case.note();
+
+        let response = case.confirm(&case.kit.owner(), note.invoice_id).await;
+        assert!(response.created);
+        assert_eq!(
+            response.data.unwrap().title.description(),
+            "NF-e 1234 – Posto Estrada"
+        );
+        assert_eq!(partners.calls_while_held.load(Ordering::SeqCst), 0);
+        assert!(!case.held.load(Ordering::SeqCst));
     }
 }

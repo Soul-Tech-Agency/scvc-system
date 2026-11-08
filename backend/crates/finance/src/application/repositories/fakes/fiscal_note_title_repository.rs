@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use shared_kernel::RepositoryError;
@@ -12,9 +13,19 @@ use crate::application::repositories::traits::fiscal_note_title_repository::{
 use crate::enterprise::entities::title::Title;
 
 /// Titles made from notes over the fake store; `create` answers `Existing` as the unique index
-/// would.
+/// would. `held` is true while a lock is taken and not yet created or dropped.
 pub struct FakeFiscalNoteTitles {
     pub store: Arc<FakeFinance>,
+    pub held: Arc<AtomicBool>,
+}
+
+impl FakeFiscalNoteTitles {
+    pub fn new(store: Arc<FakeFinance>) -> Self {
+        Self {
+            store,
+            held: Arc::new(AtomicBool::new(false)),
+        }
+    }
 }
 
 fn live(store: &FakeFinance, company_id: Uuid, invoice_id: Uuid) -> Option<Title> {
@@ -38,10 +49,12 @@ impl FiscalNoteTitleRepository for FakeFiscalNoteTitles {
         company_id: Uuid,
         invoice_id: Uuid,
     ) -> Result<Box<dyn FiscalNoteTitleLock>, RepositoryError> {
+        self.held.store(true, Ordering::SeqCst);
         Ok(Box::new(FakeLock {
             store: self.store.clone(),
             company_id,
             invoice_id,
+            held: self.held.clone(),
         }))
     }
 }
@@ -50,6 +63,13 @@ struct FakeLock {
     store: Arc<FakeFinance>,
     company_id: Uuid,
     invoice_id: Uuid,
+    held: Arc<AtomicBool>,
+}
+
+impl Drop for FakeLock {
+    fn drop(&mut self) {
+        self.held.store(false, Ordering::SeqCst);
+    }
 }
 
 #[async_trait]

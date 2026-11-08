@@ -175,6 +175,7 @@ pub async fn find_operation_ids(
         OperationKind::Title => {
             "SELECT id FROM finance.titles
              WHERE company_id = $1 AND id = ANY($2) AND origin = 'manual' AND deleted_at IS NULL
+               AND fiscal_invoice_id IS NULL
              ORDER BY id"
         }
     };

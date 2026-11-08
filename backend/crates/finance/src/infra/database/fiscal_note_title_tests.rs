@@ -192,12 +192,7 @@ async fn the_confirm_stores_a_manual_title_naming_the_note_once(pool: PgPool) {
     assert_eq!(stored.amount(), 200_000);
     assert_eq!(stored.installments().len(), 2);
     assert_eq!(case.live_titles_of(note.invoice_id).await, 1);
-    assert_eq!(
-        case.docs
-            .audits("finance.title.register_from_fiscal_note")
-            .await,
-        1
-    );
+    assert_eq!(case.docs.audits("finance.title.register").await, 1);
 }
 
 #[sqlx::test(migrations = false)]
@@ -892,7 +887,9 @@ async fn matching_operations_hides_titles_by_visibility_and_caps_each_query(pool
 }
 
 #[sqlx::test(migrations = false)]
-async fn operation_ids_of_titles_are_live_manual_titles_of_the_company(pool: PgPool) {
+async fn operation_ids_of_titles_are_live_manual_titles_of_the_company_without_a_note(
+    pool: PgPool,
+) {
     let case = Case::new(&pool).await;
     let seed = case.seed();
     let partner = Uuid::now_v7();
@@ -910,13 +907,25 @@ async fn operation_ids_of_titles_are_live_manual_titles_of_the_company(pool: PgP
             },
         )
         .await;
+    // ADR 0018 Note 2 CR-I1: the title made from note A's duplicatas cannot be note B's.
+    let from_note = seed
+        .title(
+            partner,
+            "payable",
+            &[1_000],
+            TitleFlags {
+                fiscal_invoice_id: Some(Uuid::now_v7()),
+                ..TitleFlags::default()
+            },
+        )
+        .await;
 
     assert_eq!(
         find_operation_ids(
             &pool,
             case.company_id(),
             OperationKind::Title,
-            &[live, removed, Uuid::now_v7()]
+            &[live, removed, from_note, Uuid::now_v7()]
         )
         .await
         .unwrap(),
