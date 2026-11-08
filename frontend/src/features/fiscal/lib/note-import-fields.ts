@@ -28,7 +28,6 @@ export type NoteImportFields = {
   signatureProblem: string | null;
   signatureKeptByName: string | null;
   signatureKeptAt: string | null;
-  /** The number of a protocol the file carries with status 100; null when there is none. */
   protocol: string | null;
   title: NoteDuplicatasTitle | null;
   companyRole: string | null;
@@ -74,7 +73,6 @@ function duplicatasOf(value: unknown): NoteDuplicatas {
   return { state: "not_checked" };
 }
 
-/** The title the note generated: top-level `title` of the detail (`{ id, kind, description }` or `{ hidden: true }`). */
 function titleOf(value: unknown): NoteDuplicatasTitle | null {
   const raw = record(value);
   const kind = raw.kind === "receivable" ? "receivable" : raw.kind === "payable" ? "payable" : null;
@@ -104,7 +102,6 @@ function suggestionOf(value: unknown): ImportLinkSuggestion | null {
   };
 }
 
-/** The import fields ADR 0018 (A7) adds to a note, typed locally until `schema.ts` carries them. */
 export function noteImportFields(invoice: Invoice): NoteImportFields {
   const raw = record(invoice);
   return {
@@ -123,7 +120,6 @@ export function noteImportFields(invoice: Invoice): NoteImportFields {
 
 export type NoteMarks = { noXml: boolean; unverifiedSignature: boolean };
 
-/** "Sem XML" and "Assinatura não verificada" are exclusive: a typed note has `signature = absent` but says only "Sem XML". */
 export function noteMarks(invoice: Invoice): NoteMarks {
   if (invoice.direction !== "received") return { noXml: false, unverifiedSignature: false };
   const { source, signature } = noteImportFields(invoice);

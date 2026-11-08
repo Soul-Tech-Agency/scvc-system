@@ -42,7 +42,7 @@ function serveAttach(reply?: () => Response | Promise<Response>) {
   server.use(
     http.post("/invoices", async ({ request, response }) => {
       forms.push(await request.formData());
-      return reply ? reply() : response(201).json({ data: attached });
+      return reply ? reply() : response(201).json({ data: attached, ignored: [], restored: false });
     }),
   );
   return forms;

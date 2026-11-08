@@ -21,7 +21,6 @@ export function useCanCreateTitle(): boolean {
   return isOwner || (canTitle && canInvoice);
 }
 
-/** The state that draws the section; `none` and `not_checked` draw nothing (AC-25). */
 export function duplicatasOf(invoice: Invoice): NoteDuplicatas {
   return invoice.direction === "received" ? noteImportFields(invoice).duplicatas : { state: "none" };
 }

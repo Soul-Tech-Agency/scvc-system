@@ -152,7 +152,6 @@ export function DuplicatasDialog({
   onOpenChange: (open: boolean) => void;
   renderCategory: (props: CategoryPickerProps) => ReactNode;
   onChanged: () => void;
-  /** Called after a 201 or a 200 `created: false`; the page moves the focus to the conta's link (design import.md 11.4). */
   onCreated: () => void;
 }) {
   const isOwner = useIsOwner();
