@@ -901,6 +901,79 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn qa_member_names_search_is_accent_and_case_blind_literal_and_validated(pool: PgPool) {
+        migrate(&pool).await;
+        let (owner, ana, company) = seed(&pool).await;
+        let ana_reads = || As::Member(ana.id(), company.id(), &[]);
+        let (_, upper_plain) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?search=BRUNO",
+            None,
+        )
+        .await;
+        let (_, wildcard) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?search=%25",
+            None,
+        )
+        .await;
+        let (_, underscore) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?search=_",
+            None,
+        )
+        .await;
+        let (zero, _) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?per_page=0",
+            None,
+        )
+        .await;
+        let (huge, _) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?per_page=100000",
+            None,
+        )
+        .await;
+        let (_, nobody) = send(
+            &pool,
+            ana_reads(),
+            Method::GET,
+            "/member-names?search=zzzz",
+            None,
+        )
+        .await;
+
+        assert_eq!(
+            upper_plain["data"],
+            json!([{ "user_id": owner.id(), "name": "Bruno" }])
+        );
+        // Punctuation normalizes away (blank search lists everyone) or matches nothing; never an error.
+        assert!(
+            [0, 2].contains(&wildcard["meta"]["total"].as_i64().unwrap()),
+            "{wildcard}"
+        );
+        assert!(
+            [0, 2].contains(&underscore["meta"]["total"].as_i64().unwrap()),
+            "{underscore}"
+        );
+        assert!(zero.is_client_error(), "{zero}");
+        assert!(huge.is_client_error() || huge == StatusCode::OK, "{huge}");
+        assert_eq!(nobody["data"], json!([]));
+        assert_eq!(nobody["meta"]["total"], 0);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn ac1_ac6_ac8_company_links_are_created_listed_from_both_sides_and_removed(
         pool: PgPool,
     ) {

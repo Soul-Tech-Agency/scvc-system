@@ -1870,3 +1870,92 @@ async fn e2_a_findings_action_takes_responsibles_or_responsible_ids_never_both(p
             "member": true, "access": true, "status": "active" })
     );
 }
+
+// ---- QA (independent) ----
+
+#[sqlx::test(migrations = false)]
+async fn qa_e2_the_same_employee_twice_never_a_server_error_and_stores_one_row_at_most(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Moega").await;
+    let pedro = api.hire("Pedro Silva", None);
+
+    let (status, body) = api
+        .task_of(
+            &area,
+            json!([{ "kind": "employee", "id": pedro }, { "kind": "employee", "id": pedro }]),
+        )
+        .await;
+
+    assert!(
+        status.is_client_error() || status == StatusCode::CREATED,
+        "{status} {body}"
+    );
+    let rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM tasks.task_responsibles WHERE partner_id = $1")
+            .bind(pedro)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(rows <= 1, "{rows} rows for one employee: {body}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_e2_an_employee_task_is_not_in_mine_of_an_unlinked_member_but_is_of_the_linked_account(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Moega").await;
+    let account = Uuid::now_v7();
+    api.members.add(api.company_id, account, "Luiz");
+    let luiz = api.hire("Luiz", Some(account));
+    let (status, created) = api
+        .task_of(&area, json!([{ "kind": "employee", "id": luiz }]))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+
+    let (_, linked) = api
+        .call(As::Member(account, &[]), Method::GET, "/tasks/mine", None)
+        .await;
+    let (_, other) = api
+        .call(As::Member(api.pedro, &[]), Method::GET, "/tasks/mine", None)
+        .await;
+    api.employees.link(api.company_id, luiz, None);
+    let (_, after_unlink) = api
+        .call(As::Member(account, &[]), Method::GET, "/tasks/mine", None)
+        .await;
+
+    assert_eq!(linked["data"].as_array().unwrap().len(), 1, "{linked}");
+    assert_eq!(other["data"], json!([]));
+    assert_eq!(after_unlink["data"], json!([]));
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_e2_a_member_responsible_and_his_own_employee_record_are_one_person_in_the_task(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Moega").await;
+    let account = Uuid::now_v7();
+    api.members.add(api.company_id, account, "Luiz");
+    let luiz = api.hire("Luiz", Some(account));
+
+    let (status, body) = api
+        .task_of(
+            &area,
+            json!([{ "kind": "employee", "id": luiz }, { "kind": "member", "id": account }]),
+        )
+        .await;
+
+    assert!(
+        status.is_client_error() || status == StatusCode::CREATED,
+        "{status} {body}"
+    );
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks.task_responsibles")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    // The same person must not be stored twice (summary would double count).
+    assert!(rows <= 1, "{rows} rows for one person: {body}");
+}
