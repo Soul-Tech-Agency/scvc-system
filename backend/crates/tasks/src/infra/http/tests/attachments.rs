@@ -550,3 +550,97 @@ async fn a_caller_who_may_not_send_is_answered_before_the_body_is_read(pool: PgP
     assert_eq!(unknown_read.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert!(api.storage.keys().is_empty());
 }
+
+// ---- QA (independent): sizes around the sniff window, every accepted type ----
+
+fn qa_headers() -> Vec<(&'static str, bool, Vec<u8>)> {
+    // (name, is_video, minimal valid header)
+    vec![
+        ("jpeg", false, vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10]),
+        ("png", false, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec()),
+        ("webp", false, b"RIFF\x24\0\0\0WEBPVP8 ".to_vec()),
+        ("mp4", true, b"\0\0\0\x18ftypisom\0\0\0\0isomavc1".to_vec()),
+        ("mov", true, b"\0\0\0\x14ftypqt  \0\0\0\0qt  ".to_vec()),
+        (
+            "webm",
+            true,
+            b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\x82\x84webm".to_vec(),
+        ),
+    ]
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_every_accepted_type_at_1_40_63_64_65_and_1024_bytes_never_crashes_the_upload(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let area = api.area("Barracão").await;
+    let sector = api.sector(&area, "Oficina", 7, vec![]).await;
+    for (name, is_video, header) in qa_headers() {
+        for size in [1usize, 40, 63, 64, 65, 1024] {
+            let mut bytes = header.clone();
+            bytes.resize(size, 7);
+            let observation = api.observe(&sector, "ok", None).await;
+
+            let (status, sent) = api.upload(As::Owner, &observation, &bytes).await;
+
+            let label = format!("{name} @ {size} B -> {status} {sent}");
+            assert!(!status.is_server_error(), "{label}");
+            if size < header.len() {
+                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{label}");
+            } else if is_video {
+                assert_eq!(status, StatusCode::CREATED, "{label}");
+            } else {
+                // A photo this small cannot be decoded for its preview: refused, never a crash.
+                assert!(
+                    status == StatusCode::CREATED || status == StatusCode::UNPROCESSABLE_ENTITY,
+                    "{label}"
+                );
+            }
+            if status == StatusCode::CREATED {
+                assert_eq!(sent["data"]["size_bytes"], size, "{label}");
+                let (served, _, stored) = api
+                    .fetch(As::Owner, &file_uri(&observation, &sent["data"]))
+                    .await;
+                assert_eq!(served, StatusCode::OK, "{label}");
+                assert_eq!(stored, bytes, "stored byte for byte: {label}");
+            } else {
+                let (_, listed) = api
+                    .owner(
+                        Method::GET,
+                        &format!("/observations/{}", observation["id"].as_str().unwrap()),
+                        None,
+                    )
+                    .await;
+                assert!(
+                    !listed.to_string().contains("size_bytes"),
+                    "a refused upload leaves no attachment: {label} {listed}"
+                );
+            }
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_a_refused_tiny_file_does_not_use_up_the_observations_video_slots(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let observation = api.inspection().await;
+    let header = b"\0\0\0\x18ftypisom\0\0\0\0isomavc1".to_vec();
+    for _ in 0..5 {
+        let (status, _) = api.upload(As::Owner, &observation, b"x").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    for size in [40, 63, 64] {
+        let mut bytes = header.clone();
+        bytes.resize(size, 1);
+        let (status, sent) = api.upload(As::Owner, &observation, &bytes).await;
+        assert_eq!(status, StatusCode::CREATED, "{size}: {sent}");
+    }
+    let mut fourth = header.clone();
+    fourth.resize(65, 1);
+
+    let (status, body) = api.upload(As::Owner, &observation, &fourth).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "attachment_limit", "{body}");
+}
