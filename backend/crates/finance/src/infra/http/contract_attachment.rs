@@ -38,7 +38,7 @@ use crate::enterprise::entities::contract_attachment::{
 
 pub const BODY_LIMIT: usize = 21 * 1024 * 1024;
 const FILE_PART: &str = "file";
-const CHUNKS_IN_FLIGHT: usize = 4;
+pub(super) const CHUNKS_IN_FLIGHT: usize = 4;
 const RATE_WINDOW: Duration = Duration::from_secs(30);
 const PART_TIMEOUT: Duration = Duration::from_secs(30);
 const MIN_BYTES_PER_WINDOW: u64 = 36 * 1024 * 30;
@@ -54,7 +54,7 @@ pub struct AttachmentMemberData {
 }
 
 impl AttachmentMemberData {
-    fn new(user_id: Uuid, name_of: &impl Fn(Uuid) -> Option<String>) -> Self {
+    pub(super) fn new(user_id: Uuid, name_of: &impl Fn(Uuid) -> Option<String>) -> Self {
         Self {
             user_id,
             name: name_of(user_id),
@@ -136,7 +136,7 @@ pub struct SendContractAttachmentForm {
     file: Vec<u8>,
 }
 
-enum Upload {
+pub(super) enum Upload {
     Finished,
     Malformed,
     TooLarge,
@@ -202,7 +202,7 @@ async fn refuse(sender: &mpsc::Sender<Result<Bytes, UseCaseError>>, upload: Uplo
     upload
 }
 
-async fn forward(
+pub(super) async fn forward(
     multipart: &mut Multipart,
     sender: mpsc::Sender<Result<Bytes, UseCaseError>>,
 ) -> Upload {
@@ -240,14 +240,14 @@ async fn forward(
     }
 }
 
-fn received(receiver: mpsc::Receiver<Result<Bytes, UseCaseError>>) -> ByteStream {
+pub(super) fn received(receiver: mpsc::Receiver<Result<Bytes, UseCaseError>>) -> ByteStream {
     futures_util::stream::unfold(receiver, |mut receiver| async move {
         receiver.recv().await.map(|item| (item, receiver))
     })
     .boxed()
 }
 
-fn bad_request() -> Response {
+pub(super) fn bad_request() -> Response {
     error_response(
         StatusCode::BAD_REQUEST,
         "bad_request",
@@ -255,7 +255,7 @@ fn bad_request() -> Response {
     )
 }
 
-fn too_slow() -> Response {
+pub(super) fn too_slow() -> Response {
     error_response(
         StatusCode::SERVICE_UNAVAILABLE,
         "timeout",
@@ -263,7 +263,7 @@ fn too_slow() -> Response {
     )
 }
 
-fn too_large() -> Response {
+pub(super) fn too_large() -> Response {
     MediaType::Pdf.check_size(DOCUMENT_LIMIT + 1).map_or_else(
         |error| UseCaseError::from(error).into_response(),
         |()| bad_request(),
@@ -344,7 +344,7 @@ pub async fn send(
     }
 }
 
-fn etag(attachment: &ContractAttachment, preview: bool) -> String {
+pub(super) fn etag(attachment: &ContractAttachment, preview: bool) -> String {
     if preview {
         format!("\"{}-preview\"", attachment.sha256())
     } else {
@@ -352,7 +352,7 @@ fn etag(attachment: &ContractAttachment, preview: bool) -> String {
     }
 }
 
-fn already_held(if_none_match: Option<&HeaderValue>, etag: &str) -> bool {
+pub(super) fn already_held(if_none_match: Option<&HeaderValue>, etag: &str) -> bool {
     let Some(Ok(tags)) = if_none_match.map(HeaderValue::to_str) else {
         return false;
     };
@@ -361,7 +361,7 @@ fn already_held(if_none_match: Option<&HeaderValue>, etag: &str) -> bool {
         .any(|tag| tag == "*" || tag.strip_prefix("W/").unwrap_or(tag) == etag)
 }
 
-fn file_response(
+pub(super) fn file_response(
     response: GetContractAttachmentFileResponse,
     preview: bool,
     if_none_match: Option<&HeaderValue>,

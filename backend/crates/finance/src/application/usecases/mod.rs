@@ -63,6 +63,7 @@ use crate::application::repositories::traits::freight_repository::FreightReposit
 use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingRepository;
 use crate::application::repositories::traits::input_purchase_repository::InputPurchaseRepository;
 use crate::application::repositories::traits::monthly_withholding_repository::MonthlyWithholdingRepository;
+use crate::application::repositories::traits::partner_contract_attachment_repository::PartnerContractAttachmentRepository;
 use crate::application::repositories::traits::partner_contract_repository::PartnerContractRepository;
 use crate::application::repositories::traits::purchase_repository::PurchaseRepository;
 use crate::application::repositories::traits::purchase_withholding_repository::PurchaseWithholdingRepository;
@@ -98,6 +99,7 @@ pub struct Repositories {
     pub settings: Arc<dyn SettingsRepository>,
     pub contracts: Arc<dyn ContractRepository>,
     pub contract_attachments: Arc<dyn ContractAttachmentRepository>,
+    pub partner_contract_attachments: Arc<dyn PartnerContractAttachmentRepository>,
     pub fixations: Arc<dyn FixationRepository>,
     pub links: Arc<dyn ContractLinkRepository>,
     pub purchases: Arc<dyn PurchaseRepository>,

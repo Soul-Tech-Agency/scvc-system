@@ -60,11 +60,13 @@ pub fn is_file_upload(method: &Method, path: &str) -> bool {
 
 pub fn is_media_upload(method: &Method, path: &str) -> bool {
     method == Method::POST
-        && ["/observations/", "/contracts/"].iter().any(|prefix| {
-            path.strip_prefix(prefix)
-                .and_then(|rest| rest.strip_suffix("/attachments"))
-                .is_some_and(|id| !id.is_empty() && !id.contains('/'))
-        })
+        && ["/observations/", "/contracts/", "/partner-contracts/"]
+            .iter()
+            .any(|prefix| {
+                path.strip_prefix(prefix)
+                    .and_then(|rest| rest.strip_suffix("/attachments"))
+                    .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+            })
 }
 
 fn calls_sefaz(method: &Method, path: &str) -> bool {
@@ -237,6 +239,8 @@ mod tests {
             "/observations/{id}/attachments".to_string(),
             format!("/contracts/{id}/attachments"),
             "/contracts/{id}/attachments".to_string(),
+            format!("/partner-contracts/{id}/attachments"),
+            "/partner-contracts/{id}/attachments".to_string(),
         ] {
             assert_eq!(
                 timeouts.for_request(&Method::POST, &path),

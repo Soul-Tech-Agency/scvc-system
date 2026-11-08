@@ -166,6 +166,18 @@ fn check_partner_contracts(state: &State, changes: &Changes) -> Result<(), Repos
             }
         }
         if contract.is_removed()
+            && state.partner_contract_attachments.iter().any(|attachment| {
+                attachment.partner_contract_id() == contract.id()
+                    && !attachment.is_removed()
+                    && !changes
+                        .removed_partner_attachments
+                        .iter()
+                        .any(|removed| removed.id() == attachment.id())
+            })
+        {
+            return Err(conflict("partner_contract_attachments"));
+        }
+        if contract.is_removed()
             && state
                 .withdrawals
                 .iter()
@@ -428,6 +440,7 @@ impl UnitOfWork for FakeFinance {
             || changes.settings.is_some()
             || !changes.contracts.is_empty()
             || !changes.removed_attachments.is_empty()
+            || !changes.removed_partner_attachments.is_empty()
             || !changes.fixations.is_empty()
             || !changes.deleted_fixations.is_empty()
             || !changes.links.is_empty()
@@ -466,6 +479,7 @@ impl UnitOfWork for FakeFinance {
             suggested_numbers: _,
             touched_contracts,
             removed_attachments,
+            removed_partner_attachments,
             fixations,
             deleted_fixations,
             links,
@@ -644,6 +658,15 @@ impl UnitOfWork for FakeFinance {
                 .iter()
                 .any(|deleted| deleted.id() == stored.id())
         });
+        for removed in removed_partner_attachments {
+            if let Some(stored) = state
+                .partner_contract_attachments
+                .iter_mut()
+                .find(|stored| stored.id() == removed.id())
+            {
+                *stored = removed;
+            }
+        }
         for removed in removed_attachments {
             if let Some(stored) = state
                 .contract_attachments

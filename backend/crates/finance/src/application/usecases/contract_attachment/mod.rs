@@ -86,7 +86,7 @@ struct Reading {
 }
 
 #[derive(Clone)]
-struct Meter {
+pub(crate) struct Meter {
     media: MediaType,
     reading: Arc<Mutex<Reading>>,
 }
@@ -96,14 +96,14 @@ fn locked(reading: &Mutex<Reading>) -> MutexGuard<'_, Reading> {
 }
 
 impl Meter {
-    fn new(media: MediaType) -> Self {
+    pub(crate) fn new(media: MediaType) -> Self {
         Self {
             media,
             reading: Arc::default(),
         }
     }
 
-    fn over_limit(&self) -> Option<UseCaseError> {
+    pub(crate) fn over_limit(&self) -> Option<UseCaseError> {
         let reading = locked(&self.reading);
         if !reading.over_limit {
             return None;
@@ -114,7 +114,7 @@ impl Meter {
             .map(Into::into)
     }
 
-    fn finish(&self) -> (u64, String) {
+    pub(crate) fn finish(&self) -> (u64, String) {
         let reading = locked(&self.reading);
         (
             reading.size_bytes,
@@ -122,7 +122,7 @@ impl Meter {
         )
     }
 
-    fn wrap(&self, body: ByteStream) -> ByteStream {
+    pub(crate) fn wrap(&self, body: ByteStream) -> ByteStream {
         futures_util::stream::unfold(
             (body, self.clone(), false),
             |(mut body, meter, done)| async move {

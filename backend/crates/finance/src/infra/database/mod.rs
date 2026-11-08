@@ -14,6 +14,7 @@ pub mod freight_repository;
 pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod monthly_withholding_repository;
+pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
@@ -56,6 +57,11 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         contracts: Arc::new(contract_repository::PgContractRepository::new(pool.clone())),
         contract_attachments: Arc::new(
             contract_attachment_repository::PgContractAttachmentRepository::new(pool.clone()),
+        ),
+        partner_contract_attachments: Arc::new(
+            partner_contract_attachment_repository::PgPartnerContractAttachmentRepository::new(
+                pool.clone(),
+            ),
         ),
         fixations: Arc::new(fixation_repository::PgFixationRepository::new(pool.clone())),
         links: Arc::new(contract_link_repository::PgContractLinkRepository::new(

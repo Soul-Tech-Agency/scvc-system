@@ -13,6 +13,7 @@ pub mod freight_repository;
 pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod monthly_withholding_repository;
+pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
@@ -49,6 +50,7 @@ use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_contract::PartnerContract;
+use crate::enterprise::entities::partner_contract_attachment::PartnerContractAttachment;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
@@ -89,6 +91,7 @@ pub struct State {
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<HarvestClosing>,
     pub partner_contracts: Vec<PartnerContract>,
+    pub partner_contract_attachments: Vec<PartnerContractAttachment>,
     pub inbox: HashSet<(Uuid, String)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
