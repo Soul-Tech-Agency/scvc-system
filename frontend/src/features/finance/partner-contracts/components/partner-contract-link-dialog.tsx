@@ -62,7 +62,7 @@ function optionLabel(contract: LinkableContract): string {
 }
 
 function optionLine(contract: LinkableContract): string {
-  return `${contract.harvest_name} · a entregar ${sacks(contract.to_deliver)}`;
+  return `${contract.harvest_name ?? "(sem safra)"} · a entregar ${sacks(contract.to_deliver)}`;
 }
 
 function describe(linkable: Linkable): string {

@@ -45,6 +45,13 @@ describe("HarvestPositionPartnerContracts", () => {
     setViewportWidth(1024);
   });
 
+  it("names a product without a name instead of printing null", () => {
+    setViewportWidth(1024);
+    render(<HarvestPositionPartnerContracts products={[{ ...products[0]!, product_name: null }]} harvestName="Soja 2025/26" canOpen />);
+    expect(screen.getAllByText("Produto sem nome").length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toMatch(/null/);
+  });
+
   it("draws nothing for null", () => {
     const { container } = render(<HarvestPositionPartnerContracts products={null} harvestName="Soja 2025/26" canOpen />);
     expect(container).toBeEmptyDOMElement();

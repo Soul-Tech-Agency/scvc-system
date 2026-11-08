@@ -28,6 +28,12 @@ export function partnerContractsOf(position: object): HarvestPositionPartnerProd
   return Array.isArray(value) ? (value as HarvestPositionPartnerProduct[]) : null;
 }
 
+const NO_PRODUCT = "Produto sem nome";
+
+function productName(product: { product_name: string | null }): string {
+  return product.product_name ?? NO_PRODUCT;
+}
+
 function Cells({ contract, canOpen }: { contract: HarvestPositionPartnerContract; canOpen: boolean }) {
   const closed = contract.status === "closed";
   const over = contract.delivered - contract.quantity;
@@ -118,7 +124,7 @@ function ProductBlocks({ product, canOpen }: { product: HarvestPositionPartnerPr
         );
       })}
       <li className="flex flex-col gap-2 rounded-lg border bg-muted/40 p-3 font-medium">
-        <span>{`Total de ${product.product_name}`}</span>
+        <span>{`Total de ${productName(product)}`}</span>
         <dl className="flex flex-col gap-1">
           <Pair label="Contratado"><Quantity value={product.totals.quantity} unit="sc" /></Pair>
           <Pair label="Entregue"><Quantity value={product.totals.delivered} unit="sc" /></Pair>
@@ -142,17 +148,17 @@ function ProductTable({
   if (!isDesktop) {
     return (
       <div className="flex flex-col gap-2">
-        <h3 className="font-semibold">{product.product_name}</h3>
+        <h3 className="font-semibold">{productName(product)}</h3>
         <ProductBlocks product={product} canOpen={canOpen} />
       </div>
     );
   }
   return (
     <div className="flex flex-col gap-2">
-      <h3 className="font-semibold">{product.product_name}</h3>
+      <h3 className="font-semibold">{productName(product)}</h3>
       <div className="rounded-lg border">
         <Table>
-          <caption className="sr-only">{`Contratos de sócios de ${product.product_name} na safra ${harvestName}`}</caption>
+          <caption className="sr-only">{`Contratos de sócios de ${productName(product)} na safra ${harvestName}`}</caption>
           <TableHeader>
             <TableRow>
               <TableHead scope="col">Contrato</TableHead>
@@ -169,7 +175,7 @@ function ProductTable({
           </TableBody>
           <TableFooter>
             <TableRow className="font-medium">
-              <TableCell>{`Total de ${product.product_name}`}</TableCell>
+              <TableCell>{`Total de ${productName(product)}`}</TableCell>
               <TableCell className="text-right tabular-nums">
                 <Quantity value={product.totals.quantity} unit="sc" />
               </TableCell>

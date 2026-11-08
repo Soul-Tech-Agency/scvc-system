@@ -21,6 +21,13 @@ function open(prefill?: CreatePrefill, onDone = vi.fn()) {
 }
 
 describe("PartnerContractLinkDialog", () => {
+  it("never prints null when the contract has no harvest or product name", async () => {
+    serveLinkable(aLinkable({ contracts: [aLinkableContract({ harvest_name: null, product_name: null })] }));
+    open();
+    expect(await screen.findByText(/\(sem safra\) · a entregar/)).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/null/);
+  });
+
   it("links the only option and states that nothing else changes", async () => {
     serveLinkable(aLinkable());
     const bodies: unknown[] = [];
