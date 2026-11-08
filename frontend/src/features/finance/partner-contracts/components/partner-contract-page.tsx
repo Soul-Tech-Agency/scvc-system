@@ -350,7 +350,8 @@ function ContractView({ contract }: { contract: PartnerContract }) {
     } catch (caught) {
       if (isApiError(caught) && caught.code === "conflict") {
         refresh();
-        throw new Error(LINK_TEXTS.changed);
+        notify.info(LINK_TEXTS.changed);
+        return;
       }
       throw caught;
     }

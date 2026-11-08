@@ -117,11 +117,12 @@ describe("PartnerContractLinkDialog", () => {
 });
 
 describe("UnlinkPartnerContractDialog", () => {
+  const onOpenChange = vi.fn();
   function renderUnlink(onDone = vi.fn()) {
     renderInCompany(
       <UnlinkPartnerContractDialog
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={onOpenChange}
         withdrawalId={WITHDRAWAL_ID}
         number="004/2026"
         sellerName="Marco"
@@ -156,6 +157,8 @@ describe("UnlinkPartnerContractDialog", () => {
     const onDone = renderUnlink();
     await userEvent.click(await screen.findByRole("button", { name: "Desligar" }));
     expect(await screen.findByText(/O vínculo desta carga mudou/)).toBeVisible();
+    expect(screen.queryByText(/erro interno|Algo deu errado/i)).toBeNull();
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(onDone).not.toHaveBeenCalled();
   });
 });

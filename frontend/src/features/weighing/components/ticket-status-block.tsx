@@ -367,6 +367,7 @@ export function TicketStatusBlock({
   refreshing,
   urgent,
   headingRef,
+  extra,
 }: {
   ticket: Ticket;
   actions: StatusActions;
@@ -374,6 +375,8 @@ export function TicketStatusBlock({
   refreshing: boolean;
   urgent: boolean;
   headingRef?: RefObject<HTMLHeadingElement | null>;
+  /** Content composed by the route under the status sentence (e.g. the partner contract line). */
+  extra?: ReactNode;
 }) {
   const canRepost = useCan("ticket:update");
   const status = ticket.stock_status;
@@ -443,6 +446,7 @@ export function TicketStatusBlock({
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-2 max-sm:text-base [&_p:not(:last-child)]:mb-0">
         {content}
+        {extra}
         {stillWaiting}
       </AlertDescription>
     </Alert>

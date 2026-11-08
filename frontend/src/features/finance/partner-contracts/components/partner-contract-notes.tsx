@@ -207,6 +207,7 @@ function NotesSheet({
             existing={used}
             onFiles={add}
             disabled={busy}
+            texts={{ legend: "Adicionar notas do sócio", takePhoto: "Fotografar a nota" }}
             messages={{ limit: NOTES_TEXTS.full, overflow: "Só cabem 10 arquivos por contrato. Os primeiros foram adicionados." }}
           />
           <p role="status" className="text-sm text-muted-foreground">{`Notas: ${used} de ${PARTNER_NOTES_LIMIT}`}</p>

@@ -309,7 +309,8 @@ export function UnlinkPartnerContractDialog({
         } catch (caught) {
           if (isApiError(caught) && caught.code === "conflict") {
             void refreshAfterLink();
-            throw new Error(LINK_TEXTS.changed);
+            notify.info(LINK_TEXTS.changed);
+            return;
           }
           throw caught;
         }

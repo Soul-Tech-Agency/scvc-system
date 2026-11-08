@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { errorBody } from "@/test/factories";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
@@ -78,6 +79,22 @@ describe("PartnerContractPage", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Desligar do contrato" }));
     await user.click(await screen.findByRole("button", { name: "Desligar" }));
     await waitFor(() => expect(deleted).toEqual([aPartnerContract().id]));
+  });
+
+  it("says the link changed on a 409 when unlinking, closes the dialog and shows no generic error", async () => {
+    const user = userEvent.setup();
+    servePartnerContract(aPartnerContract({ loads: [aLoad()] }));
+    server.use(
+      partnerHttp.delete("/withdrawals/{id}/partner-contract", ({ response }) =>
+        response(409).json(errorBody("conflict", "Registro alterado.")),
+      ),
+    );
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Ações da carga de 12/11/2026" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Desligar do contrato" }));
+    await user.click(await screen.findByRole("button", { name: "Desligar" }));
+    expect(await screen.findByText(/O vínculo desta carga mudou/)).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Desligar" })).toBeNull());
   });
 
   it("disables Remover when a load is linked", async () => {
