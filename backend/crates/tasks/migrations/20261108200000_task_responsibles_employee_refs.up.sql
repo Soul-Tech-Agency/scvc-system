@@ -2,8 +2,10 @@ SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE tasks.task_responsibles ADD COLUMN partner_id UUID NULL;
 
+-- Not partial: it keeps the task_id prefix that every lookup by task uses once the primary key is
+-- gone (NULL user_ids are distinct, so employee rows never collide).
 CREATE UNIQUE INDEX task_responsibles_task_user_key
-  ON tasks.task_responsibles (task_id, user_id) WHERE user_id IS NOT NULL;
+  ON tasks.task_responsibles (task_id, user_id);
 
 CREATE UNIQUE INDEX task_responsibles_task_partner_key
   ON tasks.task_responsibles (task_id, partner_id) WHERE partner_id IS NOT NULL;

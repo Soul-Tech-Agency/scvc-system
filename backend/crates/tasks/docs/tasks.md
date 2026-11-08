@@ -127,7 +127,7 @@ A task changed at the same time (its `version`) answers the kernel's 409 `confli
 | Table | Description |
 |---|---|
 | `tasks.tasks` | tasks; unique `(company_id, number)`; index `(company_id, status)` and on `deadline`; `origin` and `origin_id` with a `CHECK`, and a unique `origin_id` among `observation` ones; `CHECK`s tying `concluded_on` and `cancel_reason` to the status |
-| `tasks.task_responsibles` | primary key `(task_id, user_id)`; index on `user_id` |
+| `tasks.task_responsibles` | `user_id` or `partner_id` (exactly one, `CHECK num_nonnulls = 1`), `position`; unique `(task_id, user_id)` (not partial: it serves every lookup by `task_id`), partial unique `(task_id, partner_id)`, index on `user_id`, partial index on `partner_id` (migration `20261108200000`; its down refuses while an employee row exists: fix forward) |
 | `tasks.task_sequences` | `company_id` (primary key) and its last number |
 
 ## Employees as responsibles (ADR 0021, slice 1)
