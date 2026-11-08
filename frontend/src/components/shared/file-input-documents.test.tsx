@@ -36,6 +36,14 @@ function renderDocuments(props: Partial<DocumentsFileInputProps> = {}) {
 }
 
 describe("FileInput, the documents variant (6.17)", () => {
+  it("uses the texts prop on a phone and keeps the defaults for the rest", () => {
+    setCoarsePointer(true);
+    renderDocuments({ texts: { takePhoto: "Fotografar a nota", legend: "Adicionar notas do sócio" } });
+    expect(screen.getByLabelText(/Fotografar a nota/)).toBeInTheDocument();
+    expect(screen.getByText("Adicionar notas do sócio")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Escolher PDF ou foto/)).toBeInTheDocument();
+  });
+
   it("offers one button on a computer that accepts PDF and photos, without the camera", async () => {
     const onFiles = renderDocuments();
 

@@ -216,6 +216,8 @@ export type DocumentsFileInputProps = {
   existing: number;
   onFiles: (files: File[]) => void;
   messages: { limit: string; overflow: string };
+  /** Optional overrides of DOCUMENTS_INPUT_TEXTS (defaults unchanged). */
+  texts?: Partial<Record<keyof typeof DOCUMENTS_INPUT_TEXTS, string>>;
   accept?: string;
   disabled?: boolean;
   className?: string;
@@ -443,10 +445,12 @@ function DocumentsFileInput({
   existing,
   onFiles,
   messages,
+  texts: textOverrides,
   accept = ACCEPT_DOCUMENTS,
   disabled = false,
   className,
 }: DocumentsFileInputProps) {
+  const texts = { ...DOCUMENTS_INPUT_TEXTS, ...textOverrides };
   const id = useId();
   const isPhone = useMediaQuery(COARSE_POINTER_QUERY);
   const [announcement, setAnnouncement] = useState("");
@@ -463,12 +467,12 @@ function DocumentsFileInput({
 
   return (
     <fieldset className={cn("flex flex-col gap-2", className)}>
-      <legend className="sr-only">{DOCUMENTS_INPUT_TEXTS.legend}</legend>
+      <legend className="sr-only">{texts.legend}</legend>
       {isPhone ? (
         <div className="flex flex-col gap-2">
           <MediaButton
             id={`${id}-photo`}
-            label={DOCUMENTS_INPUT_TEXTS.takePhoto}
+            label={texts.takePhoto}
             icon={Camera}
             accept={ACCEPT_PHOTOS}
             capture="environment"
@@ -478,7 +482,7 @@ function DocumentsFileInput({
           />
           <MediaButton
             id={`${id}-files`}
-            label={DOCUMENTS_INPUT_TEXTS.choose}
+            label={texts.choose}
             icon={FileUp}
             accept={accept}
             multiple
@@ -490,7 +494,7 @@ function DocumentsFileInput({
       ) : (
         <MediaButton
           id={`${id}-files`}
-          label={DOCUMENTS_INPUT_TEXTS.chooseFiles}
+          label={texts.chooseFiles}
           icon={FileUp}
           accept={accept}
           multiple

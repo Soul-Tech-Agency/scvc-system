@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -114,7 +114,8 @@ function CorrectedLine({ ticket }: { ticket: Ticket }) {
   );
 }
 
-function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone }: {
+function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: {
+  extra?: ReactNode;
   ticket: Ticket;
   timedOut: boolean;
   refreshing: boolean;
@@ -181,6 +182,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone }: {
         timedOut={timedOut}
         refreshing={refreshing}
         urgent={urgent}
+        extra={extra}
         headingRef={statusHeading}
         actions={{
           onLink: link,
@@ -217,7 +219,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone }: {
   );
 }
 
-function TicketDetail({ id }: { id: string }) {
+function TicketDetail({ id, renderExtra }: { id: string; renderExtra?: (ticket: Ticket) => ReactNode }) {
   const { ticket, timedOut, restart } = useWaitedTicket(id);
   const [seen, setSeen] = useState<StockStatus | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -263,12 +265,13 @@ function TicketDetail({ id }: { id: string }) {
         refreshing={ticket.isFetching}
         onRefresh={refresh}
         onGone={refresh}
+        extra={renderExtra?.(data)}
       />
     </>
   );
 }
 
-export function TicketPage({ id }: { id: string }) {
+export function TicketPage({ id, renderExtra }: { id: string; renderExtra?: (ticket: Ticket) => ReactNode }) {
   const canRead = useCan("ticket:read");
-  return canRead ? <TicketDetail id={id} /> : <ForbiddenState />;
+  return canRead ? <TicketDetail id={id} renderExtra={renderExtra} /> : <ForbiddenState />;
 }

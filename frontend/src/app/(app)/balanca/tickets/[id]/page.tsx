@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { FreshPage } from "@/components/shared/fresh-page";
-import { TicketPage } from "@/features/weighing/components/ticket-page";
+import { TicketRouteView } from "./ticket-route-view";
 
 export const metadata: Metadata = { title: "Ticket" };
 
@@ -9,7 +9,7 @@ export default async function TicketRoute({ params }: PageProps<"/balanca/ticket
   const { id } = await params;
   return (
     <FreshPage>
-      <TicketPage id={id} />
+      <TicketRouteView id={id} />
     </FreshPage>
   );
 }
