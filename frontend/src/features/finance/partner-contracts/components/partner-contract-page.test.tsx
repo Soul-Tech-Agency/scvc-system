@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorBody } from "@/test/factories";
+import { notify } from "@/lib/notify";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
@@ -82,6 +83,7 @@ describe("PartnerContractPage", () => {
   });
 
   it("says the link changed on a 409 when unlinking, closes the dialog and shows no generic error", async () => {
+    const info = vi.spyOn(notify, "info").mockImplementation(() => undefined as never);
     const user = userEvent.setup();
     servePartnerContract(aPartnerContract({ loads: [aLoad()] }));
     server.use(
@@ -93,7 +95,7 @@ describe("PartnerContractPage", () => {
     await user.click(await screen.findByRole("button", { name: "Ações da carga de 12/11/2026" }));
     await user.click(await screen.findByRole("menuitem", { name: "Desligar do contrato" }));
     await user.click(await screen.findByRole("button", { name: "Desligar" }));
-    expect(await screen.findByText(/O vínculo desta carga mudou/)).toBeVisible();
+    await waitFor(() => expect(info).toHaveBeenCalledWith(expect.stringMatching(/O vínculo desta carga mudou/)));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Desligar" })).toBeNull());
   });
 

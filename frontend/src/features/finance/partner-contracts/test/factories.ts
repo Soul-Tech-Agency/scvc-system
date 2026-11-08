@@ -115,6 +115,7 @@ export function aLinkable(overrides: Partial<Linkable> = {}): Linkable {
       harvest_id: HARVEST_ID,
       harvest_name: "Soja 2025/26",
       partner_contract: null,
+      product_name: "Soja",
     },
     contracts: [aLinkableContract()],
     ...overrides,

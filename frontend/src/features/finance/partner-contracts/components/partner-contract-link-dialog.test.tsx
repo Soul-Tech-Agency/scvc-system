@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { errorBody } from "@/test/factories";
+import { notify } from "@/lib/notify";
 import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
 
@@ -149,6 +150,7 @@ describe("UnlinkPartnerContractDialog", () => {
   });
 
   it("says the link changed on a 409 and does not finish", async () => {
+    const info = vi.spyOn(notify, "info").mockImplementation(() => undefined as never);
     server.use(
       partnerHttp.delete("/withdrawals/{id}/partner-contract", ({ response }) =>
         response(409).json(errorBody("conflict", "Registro alterado.")),
@@ -156,7 +158,7 @@ describe("UnlinkPartnerContractDialog", () => {
     );
     const onDone = renderUnlink();
     await userEvent.click(await screen.findByRole("button", { name: "Desligar" }));
-    expect(await screen.findByText(/O vínculo desta carga mudou/)).toBeVisible();
+    await waitFor(() => expect(info).toHaveBeenCalledWith(expect.stringMatching(/O vínculo desta carga mudou/)));
     expect(screen.queryByText(/erro interno|Algo deu errado/i)).toBeNull();
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(onDone).not.toHaveBeenCalled();

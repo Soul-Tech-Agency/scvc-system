@@ -111,7 +111,7 @@ function LinkBody({ linkable, onClose, onDone }: { linkable: Linkable; onClose: 
   if (contracts.length === 0) {
     return (
       <>
-        <p className="text-sm">{"O sócio desta carga não tem contrato de sócio aberto do produto."}</p>
+        <p className="text-sm">{`O sócio desta carga não tem contrato de sócio aberto${withdrawal.product_name ? ` de ${withdrawal.product_name}` : " do produto"}.`}</p>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} className="max-sm:h-11">
             {CLOSE_LABEL}
