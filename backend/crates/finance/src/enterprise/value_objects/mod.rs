@@ -59,6 +59,7 @@ macro_rules! text_enum_tests {
 }
 
 pub mod account_kind;
+pub mod boleto_line;
 pub mod calendar;
 pub mod cash_direction;
 pub mod category_kind;
@@ -70,6 +71,8 @@ pub mod commission_status;
 pub mod contract_attachment_kind;
 pub mod contract_kind;
 pub mod contract_number;
+pub mod doc_type;
+pub mod document_media;
 pub mod employee_payment_kind;
 pub mod employee_payment_origin_kind;
 pub mod employee_payment_status;
@@ -92,6 +95,7 @@ pub mod text;
 pub mod ticket_direction;
 pub mod title_kind;
 pub mod title_origin;
+pub mod transaction_id;
 pub mod transaction_origin;
 pub mod withholding_rate;
 pub mod withholding_status;

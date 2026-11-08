@@ -69,6 +69,7 @@ impl CompanyDataRepository for FakeFinance {
                 .filter(|contract| contract.company_id() == company_id)
                 .map(|contract| contract.additional_buyer_ids().len() as i64)
                 .sum(),
+            ..CompanyFinanceCounts::default()
         })
     }
 

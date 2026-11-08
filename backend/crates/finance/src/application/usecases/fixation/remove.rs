@@ -79,6 +79,15 @@ impl RemoveFixationUseCase {
                 }))
                 .subject_ids(contract.as_ref().map(Contract::partner_id)),
         );
+        if let Some(title) = &title {
+            crate::application::usecases::title::purge::audit_purged_links(
+                &self.repositories,
+                actor,
+                title,
+                &mut changes,
+            )
+            .await?;
+        }
         changes.purged_titles.extend(title);
         changes.deleted_fixations.push(fixation.clone());
         changes.touched_contracts.extend(contract);

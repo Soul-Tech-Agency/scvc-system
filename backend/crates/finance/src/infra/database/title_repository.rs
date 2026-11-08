@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::title_repository::{
-    TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
+    Presence, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
 use crate::enterprise::entities::title::{Installment, Title, TitleRecord};
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -150,6 +150,81 @@ impl PgTitleRepository {
     }
 }
 
+/// The documents filters (ADR 0016 Decision 3, M4): each clause is appended only when its
+/// parameter is set, as a hashed semi- or anti-join on a set-shaped view filtered by the
+/// company ($1). No extra bind parameter is needed.
+pub(super) fn document_clauses(filter: &TitleFilter, q_param: usize) -> String {
+    let mut clauses = String::new();
+    match filter.receipt {
+        Some(Presence::Without) => clauses.push_str(
+            " AND t.id IN (SELECT title_id FROM finance.titles_missing_receipt WHERE company_id = $1)",
+        ),
+        Some(Presence::With) => clauses.push_str(
+            " AND t.id IN (SELECT title_id FROM finance.settlements
+                          WHERE company_id = $1 AND deleted_at IS NULL AND kind = 'payment')
+              AND t.id NOT IN (SELECT title_id FROM finance.titles_missing_receipt WHERE company_id = $1)",
+        ),
+        None => {}
+    }
+    match filter.invoice {
+        Some(Presence::Without) => clauses.push_str(
+            " AND t.id IN (SELECT title_id FROM finance.titles_missing_invoice WHERE company_id = $1)",
+        ),
+        Some(Presence::With) => clauses.push_str(
+            " AND t.id NOT IN (SELECT title_id FROM finance.titles_missing_invoice WHERE company_id = $1)",
+        ),
+        None => {}
+    }
+    if filter.mismatch {
+        clauses.push_str(
+            " AND t.id IN (SELECT title_id FROM finance.titles_receipt_mismatch WHERE company_id = $1)",
+        );
+    }
+    match filter.payroll {
+        Some(true) => clauses.push_str(
+            " AND t.id IN (SELECT title_id FROM finance.payroll_titles WHERE company_id = $1)",
+        ),
+        Some(false) => clauses.push_str(
+            " AND t.id NOT IN (SELECT title_id FROM finance.payroll_titles WHERE company_id = $1)",
+        ),
+        None => {}
+    }
+    if filter.q.is_some() {
+        clauses.push_str(&format!(" AND t.description ILIKE ${q_param} ESCAPE '\\'"));
+    }
+    clauses
+}
+
+/// The list's CTE with the documents clauses spliced into its `WHERE`.
+pub(super) fn filtered_sql(filter: &TitleFilter, tail: &str, q_param: usize) -> String {
+    let base = filtered_titles!();
+    let clauses = document_clauses(filter, q_param);
+    format!(
+        "{}{tail}",
+        base.replacen(
+            "GROUP BY t.id",
+            &format!("{clauses}\n           GROUP BY t.id"),
+            1
+        )
+    )
+}
+
+/// `%q%` with `\`, `%` and `_` escaped, so the search text is never a pattern.
+fn like_pattern(q: Option<&str>) -> Option<String> {
+    let q = q?.trim();
+    if q.is_empty() {
+        return None;
+    }
+    let escaped: String = q
+        .chars()
+        .flat_map(|character| match character {
+            '\\' | '%' | '_' => vec!['\\', character],
+            other => vec![other],
+        })
+        .collect();
+    Some(format!("%{escaped}%"))
+}
+
 fn status_text(status: TitleStatusFilter) -> &'static str {
     match status {
         TitleStatusFilter::Open => "open",
@@ -233,14 +308,15 @@ impl TitleRepository for PgTitleRepository {
         let origin = filter.origin.map(|origin| origin.as_str());
         let status = filter.status.map(status_text);
         let mut conn = self.pool.acquire().await?;
-        let rows = sqlx::query_as::<_, TitleRow>(concat!(
-            filtered_titles!(),
+        let rows = sqlx::query_as::<_, TitleRow>(sqlx::AssertSqlSafe(filtered_sql(
+            filter,
             " SELECT t.id, t.company_id, t.kind, t.partner_id, t.description, t.category_id,
                      t.origin, t.origin_id, t.planting_id, t.version, t.created_at, t.deleted_at
               FROM filtered f JOIN finance.titles t ON t.id = f.id
               ORDER BY f.next_due_on ASC NULLS LAST, t.created_at DESC, t.id DESC
-              LIMIT $12 OFFSET $13"
-        ))
+              LIMIT $12 OFFSET $13",
+            14,
+        )))
         .bind(company_id)
         .bind(kind)
         .bind(filter.partner_id)
@@ -253,15 +329,20 @@ impl TitleRepository for PgTitleRepository {
         .bind(status)
         .bind(filter.planting_id)
         .bind(page.limit())
-        .bind(page.offset())
+        .bind(page.offset());
+        let rows = match like_pattern(filter.q.as_deref()) {
+            Some(pattern) => rows.bind(pattern),
+            None => rows,
+        }
         .fetch_all(&mut *conn)
         .await?;
-        let (total, open_amount, overdue_amount): (i64, i64, i64) = sqlx::query_as(concat!(
-            filtered_titles!(),
+        let totals = sqlx::query_as::<_, (i64, i64, i64)>(sqlx::AssertSqlSafe(filtered_sql(
+            filter,
             " SELECT count(*), COALESCE(SUM(open_amount), 0)::bigint,
                      COALESCE(SUM(overdue_amount), 0)::bigint
-              FROM filtered"
-        ))
+              FROM filtered",
+            12,
+        )))
         .bind(company_id)
         .bind(kind)
         .bind(filter.partner_id)
@@ -272,9 +353,14 @@ impl TitleRepository for PgTitleRepository {
         .bind(filter.due.to())
         .bind(today)
         .bind(status)
-        .bind(filter.planting_id)
-        .fetch_one(&mut *conn)
-        .await?;
+        .bind(filter.planting_id);
+        let (total, open_amount, overdue_amount): (i64, i64, i64) =
+            match like_pattern(filter.q.as_deref()) {
+                Some(pattern) => totals.bind(pattern),
+                None => totals,
+            }
+            .fetch_one(&mut *conn)
+            .await?;
         let items = assemble(&mut conn, rows).await?;
         Ok(TitlePage {
             items,

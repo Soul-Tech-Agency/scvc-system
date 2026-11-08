@@ -18,11 +18,12 @@ The signed copy of a purchase or sale contract: a scan (PDF) or photo of the pap
 | uploaded_by | `Uuid` | the user who sent it |
 | uploaded_at | `DateTime<Utc>` | |
 | removal | `Option<Removal>` | `removed_by` and `removed_at`, set together when removed |
+| original_name | `Option<OriginalName>` | the sent file's name (ADR 0016 D14); `None` for older uploads and once removed |
 
 - **Types and limits:** a PDF (`Document`) up to 20 MB, a photo (JPEG, PNG, WebP) up to 10 MB, read from the bytes with the kernel's media policy for this module: kinds `Photo` and `Document`. Videos are refused.
 - **Limit per contract:** 10 attachments not removed, of either kind (`attachment_limit`).
 - **Keys:** `finance/<company_id>/<attachment_id>`, and for a photo its preview at `finance/<company_id>/<attachment_id>.preview` (320 px on the long side, JPEG). A PDF has no preview, and the server never opens, parses, or renders it.
-- **The file's name** is the system's, never the one the user's file had (user decision D-1): the original name is not received into any field, stored, logged, or audited. See `file_name` below.
+- **The file's name** is the system's (`file_name` below). Since ADR 0016 Decision 14 (user decision "2b", superseding D-1 for new uploads) the name the user's file had is kept as `original_name`: cleaned by the kernel's `OriginalName` rule (last path segment, NFC, controls and bidi characters removed, 1–255 characters), shown in the answers, the export CSV and the audit (marked personal), set to `null` when the attachment is removed, and never used in a key, a path, a header, or a log. Older attachments keep `null`; nothing is backfilled.
 
 ### Value objects
 
@@ -73,7 +74,7 @@ The route's limits, in `app`: a time limit of 10 minutes; a body of up to 21 MB 
 - `POST /contracts/{id}/attachments`: 201 with the attachment, or 200 with the existing one (the same bytes, see Sending).
 - `GET /contracts/{id}/attachments/{attachment_id}` and `GET /contracts/{id}/attachments/{attachment_id}/preview`: the bytes (see Viewing).
 - `DELETE /contracts/{id}/attachments/{attachment_id}`: 204.
-- An attachment answers `{ id, kind, content_type, size_bytes, file_name, uploaded_by: { user_id, name }, uploaded_at, removed_by: { user_id, name } | null, removed_at }`; `kind` is `photo` or `document`; `name` comes from `MemberDirectory.names`, `null` for a user it no longer finds.
+- An attachment answers `{ id, kind, content_type, size_bytes, file_name, original_name, uploaded_by: { user_id, name }, uploaded_at, removed_by: { user_id, name } | null, removed_at }`; `kind` is `photo` or `document`; `name` comes from `MemberDirectory.names`, `null` for a user it no longer finds.
 - A contract (get, and the answers of register, update, and close) carries `signed` and `attachments`: every attachment, removed ones included, in the order they were sent, so the screen shows "Via removida por {nome} em {dd/mm/aaaa}.". The list's items carry `signed` only.
 
 ## Errors
@@ -88,12 +89,12 @@ An unknown part, before or after `file`, or a body that isn't multipart, answers
 
 ## Export and purge
 
-- **Export:** `export_company` hands every attachment not removed of a contract not removed as a stored entry, in pages, at `financeiro/contratos-assinados/compra/<file_name>` or `.../venda/<file_name>` (the contract's kind: purchase and sale numbers are separate books and may repeat), plus `financeiro/anexos_dos_contratos.csv`: attachment id, contract id, the contract's kind and number, the file's path in the .zip (empty for a removed one), kind, type, size, SHA-256, who sent it and when, who removed it and when. An object missing from the bucket fails the build as `source:financeiro/missing_file`.
+- **Export:** `export_company` hands every attachment not removed of a contract not removed as a stored entry, in pages, at `financeiro/contratos-assinados/compra/<file_name>` or `.../venda/<file_name>` (the contract's kind: purchase and sale numbers are separate books and may repeat), plus `financeiro/anexos_dos_contratos.csv`: attachment id, contract id, the contract's kind and number, the file's path in the .zip (empty for a removed one), kind, type, size, SHA-256, who sent it and when, who removed it and when, and the original name. An object missing from the bucket fails the build as `source:financeiro/missing_file`.
 - **Purge:** see `CompanyPurged` in `docs/integration.md`: the folder `finance/<company_id>/` goes first, then the rows.
 
 ## Audit
 
-`finance.contract_attachment.create` and `finance.contract_attachment.remove`, the contract's removal adding one `.remove` per attachment it removes. Each holds the attachment's `id`, `contract_id`, its system name `file_name` (`contrato-<número>-<n>.<ext>`, AC-41; the `<n>` is the one at the time of sending, worked out before the insert, so two sends to the same contract at the same moment may record an `<n>` that differs from the name served afterwards; the name in the answers and the `GET` is always worked out again from the stored order and is stable), `kind`, `content_type`, `size_bytes`, `sha256`, and who: never the content, the key, or an original file name. No personal field; the subject is the contract's counterparty, as in the contract's own records.
+`finance.contract_attachment.create` and `finance.contract_attachment.remove`, the contract's removal adding one `.remove` per attachment it removes. Each holds the attachment's `id`, `contract_id`, its system name `file_name` (`contrato-<número>-<n>.<ext>`, AC-41; the `<n>` is the one at the time of sending, worked out before the insert, so two sends to the same contract at the same moment may record an `<n>` that differs from the name served afterwards; the name in the answers and the `GET` is always worked out again from the stored order and is stable), `kind`, `content_type`, `size_bytes`, `sha256`, `original_name` (marked personal), and who: never the content or the key; the subject is the contract's counterparty, as in the contract's own records.
 
 ## Personal data
 
@@ -103,4 +104,4 @@ A signed contract carries names, CPF or CNPJ, addresses, and signatures. It can'
 
 | Table | Description |
 |---|---|
-| `finance.contract_attachments` | attachments; foreign key `contract_id` → `finance.contracts`; index on `contract_id`; a unique index on `(contract_id, sha256)` where `removed_at IS NULL`; `removed_by` and `removed_at` its only nullable columns, set together (`CHECK`); `CHECK` on `kind` and `content_type` (`photo` with the three image types, `document` with `application/pdf`); `CHECK` on `sha256` (64 lowercase hex digits) and `size_bytes > 0`. Additive migration |
+| `finance.contract_attachments` | attachments; foreign key `contract_id` → `finance.contracts`; index on `contract_id`; a unique index on `(contract_id, sha256)` where `removed_at IS NULL`; `removed_by` and `removed_at` set together (`CHECK`); `original_name` nullable, 1–255 characters, `NULL` once removed (`CHECK`, migration `20261105130000_add_documents`); `CHECK` on `kind` and `content_type` (`photo` with the three image types, `document` with `application/pdf`); `CHECK` on `sha256` (64 lowercase hex digits) and `size_bytes > 0`. Additive migration |

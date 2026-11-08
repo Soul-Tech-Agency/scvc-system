@@ -5782,7 +5782,7 @@ mod contract_attachments {
             name.starts_with("contrato-") && name.ends_with("-1.pdf"),
             "{name}"
         );
-        assert!(!sent.to_string().contains("Meu contrato"));
+        assert_eq!(sent["data"]["original_name"], "Meu contrato.pdf");
         assert_eq!(again, StatusCode::OK);
         assert_eq!(same["data"]["id"], sent["data"]["id"]);
         assert_eq!(contract["data"]["signed"], true);

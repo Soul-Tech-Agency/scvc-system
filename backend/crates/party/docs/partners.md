@@ -11,7 +11,7 @@ A person or company the company does business with. Belongs to a company.
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | name | `String` | required, cannot be empty; at most 200 characters, without control characters (see Text fields) |
-| normalized_name | `String` | derived from `name`, used only for searching: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed |
+| normalized_name | `String` | derived from `name`, used only for searching: lowercase, accents removed (Unicode NFD, dropping combining marks), punctuation removed, spaces trimmed and collapsed; the rule is the kernel's `shared_kernel::text::normalize_for_search`, which `NormalizedName` delegates to |
 | phones | `PartnerPhones` | 0 to 5 phones (a partner may have none, AC-48); a non-empty list has exactly one main (`is_main`), the same number at most once (compared after normalizing to E.164); each phone is a `Phone` with an optional `label` (trimmed, blank means none, at most 30 characters, no control characters and no Unicode format characters such as bidi overrides or zero-width characters, refused with "O rótulo do telefone tem caracteres inválidos."); the main is kept first, the others in the order given (decision D3, `docs/product/features/contract-and-partner-improvements.md` section 3) |
 | phone | `Phone` | the main phone (read only, derived from `phones`), `null` when the partner has no phone; the one used for WhatsApp and printed on contracts |
 | document | `Document` | required; CPF or CNPJ; unique within the company |

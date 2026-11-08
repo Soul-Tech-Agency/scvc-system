@@ -40,7 +40,7 @@ pub use finance::{
     HarvestClosed, HarvestSurplus, InputPurchaseItem, InputPurchaseRegistered, PurchaseRegistered,
     PurchaseRequestExpenseChanged, WithholdingTaxPaymentChanged,
 };
-pub use fiscal::CertificateExpiryDetected;
+pub use fiscal::{CertificateExpiryDetected, FiscalNoteChanged};
 pub use inventory::{
     BalanceChange, FieldApplicationItemCost, FieldApplicationReversalRejected,
     FieldApplicationStockPosted, FieldApplicationStockRejected, FieldApplicationStockReversed,

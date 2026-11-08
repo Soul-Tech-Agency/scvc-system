@@ -1,120 +1,31 @@
-use chrono::NaiveDate;
-use roxmltree::{Document as Xml, Node};
 use shared_kernel::DomainError;
-use shared_kernel::value_objects::Document;
+use shared_kernel::nfe::{self, NfeKind};
 
-use super::xml_depth;
 use crate::enterprise::entities::invoice::ReceivedData;
-use crate::enterprise::value_objects::access_key::AccessKey;
 use crate::enterprise::value_objects::invoice::InvoiceKind;
 
-const UNREADABLE: &str =
-    "Não foi possível ler o XML da nota. Envie o XML de uma NF-e ou de um CT-e.";
-
-fn unreadable() -> DomainError {
-    DomainError::Invalid {
-        field: "xml",
-        message: UNREADABLE.to_string(),
-    }
-}
-
-fn child<'a, 'input>(node: Node<'a, 'input>, name: &str) -> Option<Node<'a, 'input>> {
-    node.children()
-        .find(|child| child.is_element() && child.tag_name().name() == name)
-}
-
-fn text<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
-    child(node, name)
-        .and_then(|child| child.text())
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-}
-
-fn document_of(node: Node<'_, '_>) -> Option<Result<Document, DomainError>> {
-    text(node, "CNPJ")
-        .or_else(|| text(node, "CPF"))
-        .map(Document::new)
-}
-
-pub fn cents(value: &str) -> Option<i64> {
-    let (units, fraction) = match value.split_once('.') {
-        Some((units, fraction)) => (units, fraction),
-        None => (value, ""),
-    };
-    if units.is_empty()
-        || fraction.len() > 2
-        || !units.bytes().all(|byte| byte.is_ascii_digit())
-        || !fraction.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return None;
-    }
-    let fraction = format!("{fraction:0<2}");
-    units
-        .parse::<i64>()
-        .ok()?
-        .checked_mul(100)?
-        .checked_add(fraction.parse::<i64>().ok()?)
-}
-
-fn issued_on(ide: Node<'_, '_>) -> Option<NaiveDate> {
-    let value = text(ide, "dhEmi").or_else(|| text(ide, "dEmi"))?;
-    value.get(..10)?.parse().ok()
-}
-
 pub fn read(bytes: &[u8]) -> Result<ReceivedData, DomainError> {
-    if !xml_depth::within_limits(bytes) {
-        return Err(unreadable());
-    }
-    let content = std::str::from_utf8(bytes).map_err(|_| unreadable())?;
-    let xml = Xml::parse(content).map_err(|_| unreadable())?;
-    let (kind, info) = xml
-        .descendants()
-        .find_map(|node| match node.tag_name().name() {
-            "infNFe" => Some((InvoiceKind::Nfe, node)),
-            "infCte" => Some((InvoiceKind::Cte, node)),
-            _ => None,
-        })
-        .ok_or_else(unreadable)?;
-    let prefix = match kind {
-        InvoiceKind::Nfe => "NFe",
-        _ => "CTe",
-    };
-    let access_key = info
-        .attribute("Id")
-        .and_then(|id| id.strip_prefix(prefix))
-        .ok_or_else(unreadable)
-        .and_then(AccessKey::new)?;
-    let ide = child(info, "ide").ok_or_else(unreadable)?;
-    let emit = child(info, "emit").ok_or_else(unreadable)?;
-    let number = match kind {
-        InvoiceKind::Nfe => text(ide, "nNF"),
-        _ => text(ide, "nCT"),
-    }
-    .ok_or_else(unreadable)?;
-    let total = match kind {
-        InvoiceKind::Nfe => child(info, "total")
-            .and_then(|total| child(total, "ICMSTot"))
-            .and_then(|totals| text(totals, "vNF")),
-        _ => child(info, "vPrest").and_then(|prest| text(prest, "vTPrest")),
-    }
-    .and_then(cents)
-    .ok_or_else(unreadable)?;
-
+    let data = nfe::read(bytes)?;
     Ok(ReceivedData {
-        kind,
-        access_key: Some(access_key),
-        number: number.to_string(),
-        series: text(ide, "serie").map(str::to_string),
-        issuer_document: document_of(emit).ok_or_else(unreadable)??,
-        issuer_name: text(emit, "xNome").ok_or_else(unreadable)?.to_string(),
-        recipient_document: child(info, "dest").and_then(document_of).transpose()?,
-        issued_on: issued_on(ide).ok_or_else(unreadable)?,
-        total,
+        kind: match data.kind {
+            NfeKind::Nfe => InvoiceKind::Nfe,
+            NfeKind::Cte => InvoiceKind::Cte,
+        },
+        access_key: Some(data.access_key),
+        number: data.number,
+        series: data.series,
+        issuer_document: data.issuer.document,
+        issuer_name: data.issuer.name,
+        recipient_document: data.recipient.map(|recipient| recipient.document),
+        issued_on: data.issued_on,
+        total: data.total,
     })
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use chrono::NaiveDate;
+
     use super::*;
     use crate::application::usecases::fixtures::access_key;
 
@@ -124,7 +35,7 @@ pub(crate) mod tests {
 <nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
   <NFe>
     <infNFe Id="NFe{key}" versao="4.00">
-      <ide><cUF>41</cUF><serie>2</serie><nNF>1234</nNF><dhEmi>2026-10-01T22:30:00-03:00</dhEmi></ide>
+      <ide><cUF>41</cUF><mod>55</mod><serie>2</serie><nNF>1234</nNF><dhEmi>2026-10-01T22:30:00-03:00</dhEmi><tpNF>0</tpNF><tpAmb>1</tpAmb></ide>
       <emit><CPF>52998224725</CPF><xNome>João da Silva</xNome></emit>
       <dest><CNPJ>11222333000181</CNPJ><xNome>Cerealista</xNome></dest>
       <total><ICMSTot><vProd>21960.00</vProd><vNF>21960.5</vNF></ICMSTot></total>
@@ -160,7 +71,7 @@ pub(crate) mod tests {
         let key = access_key(8);
         let xml = format!(
             r#"<cteProc xmlns="http://www.portalfiscal.inf.br/cte"><CTe><infCte Id="CTe{}">
-<ide><serie>1</serie><nCT>77</nCT><dhEmi>2026-09-30T08:00:00-03:00</dhEmi></ide>
+<ide><mod>57</mod><serie>1</serie><nCT>77</nCT><dhEmi>2026-09-30T08:00:00-03:00</dhEmi><tpAmb>1</tpAmb></ide>
 <emit><CNPJ>45723174000110</CNPJ><xNome>Transportes Rápidos</xNome></emit>
 <vPrest><vTPrest>1500.00</vTPrest></vPrest></infCte></CTe></cteProc>"#,
             key.as_str()
@@ -350,21 +261,5 @@ pub(crate) mod tests {
 
         assert_eq!(data.series, None);
         assert!(data.recipient_document.is_none());
-    }
-
-    #[test]
-    fn converts_decimal_amounts_to_cents_exactly() {
-        assert_eq!(cents("21960.00"), Some(2_196_000));
-        assert_eq!(cents("0.1"), Some(10));
-        assert_eq!(cents("15"), Some(1_500));
-        assert_eq!(cents("1.234"), None);
-        assert_eq!(cents("-1.00"), None);
-        assert_eq!(cents(".50"), None);
-        assert_eq!(cents("99999999999999999999.99"), None);
-        assert_eq!(cents("92233720368547758.07"), Some(i64::MAX));
-        assert_eq!(cents("92233720368547758.08"), None);
-        assert_eq!(cents("1e3"), None);
-        assert_eq!(cents("1,50"), None);
-        assert_eq!(cents(""), None);
     }
 }

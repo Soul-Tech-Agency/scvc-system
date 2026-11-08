@@ -13,6 +13,7 @@ pub struct Category {
     name: String,
     kind: CategoryKind,
     system_key: Option<SystemCategory>,
+    is_payroll: bool,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -23,6 +24,7 @@ pub struct CategoryRecord {
     pub name: String,
     pub kind: CategoryKind,
     pub system_key: Option<SystemCategory>,
+    pub is_payroll: bool,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
 }
@@ -35,6 +37,7 @@ impl Category {
             name: NAME.required(name)?,
             kind,
             system_key: None,
+            is_payroll: false,
             created_at: Utc::now(),
             deleted_at: None,
         })
@@ -47,6 +50,7 @@ impl Category {
             name: key.name().to_string(),
             kind: key.kind(),
             system_key: Some(key),
+            is_payroll: false,
             created_at: Utc::now(),
             deleted_at: None,
         }
@@ -85,6 +89,7 @@ impl Category {
             name: NAME.required(&record.name)?,
             kind: record.kind,
             system_key: record.system_key,
+            is_payroll: record.is_payroll,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
         })
@@ -108,6 +113,23 @@ impl Category {
 
     pub fn system_key(&self) -> Option<SystemCategory> {
         self.system_key
+    }
+
+    /// "Categoria de folha" (ADR 0016 Decision 9): its titles' documents follow `payroll:read`.
+    pub fn is_payroll(&self) -> bool {
+        self.is_payroll
+    }
+
+    /// The owner's audited toggle; only an expense category can be a payroll one.
+    pub fn mark_payroll(&mut self, is_payroll: bool) -> Result<(), DomainError> {
+        if is_payroll && self.kind != CategoryKind::Expense {
+            return Err(DomainError::Invalid {
+                field: "is_payroll",
+                message: "Só uma categoria de despesa pode ser de folha.".to_string(),
+            });
+        }
+        self.is_payroll = is_payroll;
+        Ok(())
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {

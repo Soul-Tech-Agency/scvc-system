@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
-use shared_kernel::storage::{MediaKind, MediaPolicy, MediaType};
+use shared_kernel::storage::{MediaKind, MediaPolicy, MediaType, OriginalName};
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::contract_attachment_kind::ContractAttachmentKind;
@@ -71,7 +71,11 @@ impl TryFrom<MediaType> for ContractFileType {
             MediaType::Jpeg => Ok(Self::Jpeg),
             MediaType::Png => Ok(Self::Png),
             MediaType::Webp => Ok(Self::Webp),
-            MediaType::Mp4 | MediaType::QuickTime | MediaType::Webm => Err(DomainError::Invalid {
+            MediaType::Mp4
+            | MediaType::QuickTime
+            | MediaType::Webm
+            | MediaType::Xml
+            | MediaType::Zip => Err(DomainError::Invalid {
                 field: "file",
                 message: REFUSED_TYPE.to_string(),
             }),
@@ -103,6 +107,7 @@ pub struct ContractAttachment {
     uploaded_by: Uuid,
     uploaded_at: DateTime<Utc>,
     removal: Option<Removal>,
+    original_name: Option<OriginalName>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,6 +131,7 @@ pub struct ContractAttachmentRecord {
     pub uploaded_by: Uuid,
     pub uploaded_at: DateTime<Utc>,
     pub removal: Option<Removal>,
+    pub original_name: Option<String>,
 }
 
 fn file_key(company_id: Uuid, id: Uuid) -> String {
@@ -234,6 +240,7 @@ impl ContractAttachmentUpload {
             uploaded_by: self.uploaded_by,
             uploaded_at: Utc::now(),
             removal: None,
+            original_name: None,
         })
     }
 }
@@ -259,6 +266,7 @@ impl ContractAttachment {
             uploaded_by: record.uploaded_by,
             uploaded_at: record.uploaded_at,
             removal: record.removal,
+            original_name: record.original_name.as_deref().and_then(OriginalName::new),
         })
     }
 
@@ -267,6 +275,18 @@ impl ContractAttachment {
             removed_by,
             removed_at: Utc::now(),
         });
+        self.original_name = None;
+    }
+
+    /// The name the user's file had (ADR 0016 Decision 14): new uploads only, cleared on
+    /// removal (L11).
+    pub fn original_name(&self) -> Option<&OriginalName> {
+        self.original_name.as_ref()
+    }
+
+    pub fn named(mut self, original_name: Option<OriginalName>) -> Self {
+        self.original_name = original_name;
+        self
     }
 
     pub fn id(&self) -> Uuid {
@@ -408,6 +428,25 @@ mod tests {
     }
 
     #[test]
+    fn an_xml_or_a_zip_is_refused_with_the_contracts_message() {
+        let xml = MediaType::sniff_for(b"<?xml version=\"1.0\"?><nfeProc/>", &POLICY).unwrap();
+        for media in [xml, MediaType::Zip] {
+            let refused = ContractAttachmentUpload::new(
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                media,
+                Uuid::now_v7(),
+            );
+
+            assert_eq!(invalid_file(refused.unwrap_err()), REFUSED_TYPE);
+        }
+        assert_eq!(
+            invalid_file(MediaType::sniff_for(b"PK\x03\x04\x14\0", &POLICY).unwrap_err()),
+            REFUSED_TYPE
+        );
+    }
+
+    #[test]
     fn the_policy_takes_a_pdf_and_a_photo_and_refuses_a_video_by_its_bytes() {
         assert_eq!(
             MediaType::sniff_for(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3", &POLICY).unwrap(),
@@ -531,6 +570,7 @@ mod tests {
             uploaded_by: Uuid::now_v7(),
             uploaded_at: Utc::now(),
             removal: None,
+            original_name: None,
         };
 
         assert!(

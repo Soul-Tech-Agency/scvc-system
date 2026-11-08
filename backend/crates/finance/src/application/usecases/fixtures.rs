@@ -236,6 +236,9 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
         commissions: store.clone(),
         quality_standards: store.clone(),
         harvest_closings: store.clone(),
+        documents: Arc::new(
+            crate::application::repositories::fakes::document_repository::NoDocuments,
+        ),
         unit_of_work: store.clone(),
     }
 }

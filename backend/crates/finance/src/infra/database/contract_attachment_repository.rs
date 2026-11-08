@@ -16,7 +16,7 @@ use crate::enterprise::entities::contract_attachment::{
 macro_rules! attachment_select {
     () => {
         "SELECT id, company_id, contract_id, kind, content_type, size_bytes, sha256,
-                uploaded_by, uploaded_at, removed_by, removed_at
+                uploaded_by, uploaded_at, removed_by, removed_at, original_name
          FROM finance.contract_attachments "
     };
 }
@@ -34,6 +34,7 @@ struct AttachmentRow {
     uploaded_at: DateTime<Utc>,
     removed_by: Option<Uuid>,
     removed_at: Option<DateTime<Utc>>,
+    original_name: Option<String>,
 }
 
 impl AttachmentRow {
@@ -55,6 +56,7 @@ impl AttachmentRow {
                     removed_by,
                     removed_at,
                 }),
+            original_name: self.original_name,
         })
         .map_err(corrupt)
     }
@@ -68,7 +70,8 @@ pub async fn mark_removed(
         return Ok(false);
     };
     let updated = sqlx::query(
-        "UPDATE finance.contract_attachments SET removed_by = $3, removed_at = $4
+        "UPDATE finance.contract_attachments
+         SET removed_by = $3, removed_at = $4, original_name = NULL
          WHERE company_id = $1 AND id = $2 AND removed_at IS NULL",
     )
     .bind(attachment.company_id())
@@ -194,8 +197,8 @@ impl ContractAttachmentRepository for PgContractAttachmentRepository {
         sqlx::query(
             "INSERT INTO finance.contract_attachments
                (id, company_id, contract_id, kind, content_type, size_bytes, sha256,
-                uploaded_by, uploaded_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                uploaded_by, uploaded_at, original_name)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(attachment.id())
         .bind(attachment.company_id())
@@ -206,6 +209,7 @@ impl ContractAttachmentRepository for PgContractAttachmentRepository {
         .bind(attachment.sha256())
         .bind(attachment.uploaded_by())
         .bind(attachment.uploaded_at())
+        .bind(attachment.original_name().map(|name| name.as_str()))
         .execute(&mut *tx)
         .await?;
         outbox::enqueue(&mut tx, &action, &[]).await?;

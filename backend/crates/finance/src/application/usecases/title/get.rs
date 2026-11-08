@@ -1,8 +1,13 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use std::collections::HashMap;
+
 use super::{TitleView, label_ids};
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
+use crate::application::usecases::document::summary::{
+    SettlementBlock, TitleDocumentsSummary, settlement_blocks, title_summaries,
+};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
@@ -14,6 +19,8 @@ pub struct GetTitleResponse {
     pub data: TitleView,
     pub labels: Labels,
     pub partner_payment_account: Option<PartnerPaymentAccount>,
+    pub documents: Option<TitleDocumentsSummary>,
+    pub settlement_documents: HashMap<Uuid, Option<SettlementBlock>>,
 }
 
 pub struct GetTitleUseCase {
@@ -68,10 +75,27 @@ impl GetTitleUseCase {
             _ => None,
         };
 
+        let documents = title_summaries(&self.repositories, actor, &[title.id()])
+            .await?
+            .remove(&title.id());
+        let settlement_ids: Vec<Uuid> = settlements
+            .iter()
+            .map(|settlement| settlement.id())
+            .collect();
+        let settlement_documents = settlement_blocks(
+            &self.repositories,
+            actor,
+            &settlement_ids,
+            documents.is_some_and(|summary| summary.documents_restricted),
+        )
+        .await?;
+
         Ok(GetTitleResponse {
             data: TitleView { title, settlements },
             labels,
             partner_payment_account,
+            documents,
+            settlement_documents,
         })
     }
 }

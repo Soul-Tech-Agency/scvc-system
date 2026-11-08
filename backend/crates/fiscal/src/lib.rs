@@ -19,6 +19,9 @@ pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
 pub use infra::assistant::{assistant_write_environment, sends_to_sefaz};
 pub use infra::database::export::export_company_page;
 pub use infra::events::subscribers;
+pub use infra::gateways::icp_brasil_signature::{
+    ALLOW_LEGACY_SHA1_CHAIN, RAIZ_V1_SHA256, signature_anchors,
+};
 pub use infra::http::{ApiDoc, router};
 pub use infra::jobs::{alert_expiring_certificates, check_processing_invoices};
 pub use infra::{FiscalGateways, FiscalPorts};
@@ -110,5 +113,28 @@ mod tests {
                 .unwrap();
 
         assert_eq!(table.as_deref(), Some("fiscal._sqlx_migrations"));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_invoice_has_a_version_that_starts_at_zero(pool: PgPool) {
+        migrate(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, number, issuer_document, issuer_name,
+                issued_on, total, created_at)
+             VALUES ($1, $2, 'received', 'other', '1', '11222333000181', 'X', CURRENT_DATE, 0, now())",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(uuid::Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let versions: Vec<i64> = sqlx::query_scalar("SELECT version FROM fiscal.invoices")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(versions, [0]);
     }
 }

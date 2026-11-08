@@ -7,6 +7,7 @@ pub mod company_data_repository;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_repository;
+pub mod document_repository;
 pub mod employee_payment_repository;
 pub mod export;
 pub mod fixation_repository;
@@ -93,6 +94,7 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         harvest_closings: Arc::new(harvest_closing_repository::PgHarvestClosingRepository::new(
             pool.clone(),
         )),
+        documents: Arc::new(document_repository::PgDocumentRepository::new(pool.clone())),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
 }
@@ -118,6 +120,10 @@ fn conflict(table: &str) -> RepositoryError {
 mod contract_attachment_tests;
 #[cfg(test)]
 mod contract_buyer_tests;
+#[cfg(test)]
+mod document_explain_tests;
+#[cfg(test)]
+pub(crate) mod document_tests;
 #[cfg(test)]
 mod tests;
 

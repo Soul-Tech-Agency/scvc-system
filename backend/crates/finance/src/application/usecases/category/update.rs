@@ -10,6 +10,7 @@ use crate::enterprise::entities::category::Category;
 pub struct UpdateCategoryRequest {
     pub id: Uuid,
     pub name: Option<String>,
+    pub is_payroll: Option<bool>,
 }
 
 pub struct UpdateCategoryResponse {
@@ -41,6 +42,12 @@ impl UpdateCategoryUseCase {
         let mut category = stored.clone();
         if let Some(name) = &request.name {
             category.rename(name)?;
+        }
+        if let Some(is_payroll) = request.is_payroll {
+            if is_payroll != stored.is_payroll() {
+                actor.require_owner()?;
+            }
+            category.mark_payroll(is_payroll)?;
         }
         if category == stored {
             return Ok(UpdateCategoryResponse { data: stored });
@@ -83,6 +90,7 @@ mod tests {
                 UpdateCategoryRequest {
                     id: freight.id(),
                     name: Some("Fretes".to_string()),
+                    is_payroll: None,
                 },
             )
             .await
@@ -105,6 +113,7 @@ mod tests {
                     UpdateCategoryRequest {
                         id: energy.id(),
                         name: Some("Impostos".to_string()),
+                        is_payroll: None,
                     }
                 )
                 .await,
@@ -126,6 +135,7 @@ mod tests {
                     UpdateCategoryRequest {
                         id: Uuid::now_v7(),
                         name: None,
+                        is_payroll: None,
                     }
                 )
                 .await,
@@ -144,6 +154,7 @@ mod tests {
                 UpdateCategoryRequest {
                     id: energy.id(),
                     name: Some("Eletricidade".to_string()),
+                    is_payroll: None,
                 },
             )
             .await

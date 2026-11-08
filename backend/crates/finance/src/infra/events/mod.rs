@@ -1,4 +1,5 @@
 mod company_purged;
+mod fiscal_note_changed;
 mod harvest_surplus_recorded;
 mod harvest_surplus_rejected;
 mod movement_registered;
@@ -21,6 +22,7 @@ use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::usecases::Ports;
 use crate::application::usecases::company::purge::PurgeCompanyFinanceUseCase;
+use crate::application::usecases::document::fiscal_note::ProjectFiscalNoteUseCase;
 use crate::application::usecases::employee_payment::scheduled_salary::{
     CancelScheduledSalaryUseCase, RegisterScheduledSalaryUseCase,
 };
@@ -30,6 +32,7 @@ use crate::application::usecases::purchase::reject::RejectPurchaseUseCase;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 use crate::infra::database::repositories;
 use company_purged::CompanyPurgedSubscriber;
+use fiscal_note_changed::FiscalNoteChangedSubscriber;
 use harvest_surplus_recorded::HarvestSurplusRecordedSubscriber;
 use harvest_surplus_rejected::HarvestSurplusRejectedSubscriber;
 use movement_registered::MovementRegisteredSubscriber;
@@ -87,6 +90,14 @@ pub fn subscribers(
             ),
         )),
     ]
+}
+
+/// The `FiscalNoteChanged` subscriber (ADR 0016 Decision 6). `app` registers it beside
+/// `subscribers` in slice S3, with the event catalog row and the fiscal publisher.
+pub fn fiscal_note_subscriber(pool: PgPool) -> Arc<dyn EventSubscriber> {
+    Arc::new(FiscalNoteChangedSubscriber::new(
+        ProjectFiscalNoteUseCase::new(repositories(&pool).documents),
+    ))
 }
 
 #[cfg(test)]
