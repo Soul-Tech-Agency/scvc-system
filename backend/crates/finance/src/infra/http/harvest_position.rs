@@ -11,6 +11,7 @@ use super::common::FinanceState;
 use crate::application::usecases::harvest_position::{
     HarvestPositionRequest, HarvestPositionUseCase, OwnerBalance, ProductPosition,
 };
+use crate::enterprise::entities::partner_contract::LABEL;
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct OwnerBalanceData {
@@ -128,6 +129,8 @@ pub struct HarvestPositionClosingData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PartnerContractPositionLine {
     id: Uuid,
+    #[schema(example = "Contrato de sócio")]
+    label: &'static str,
     #[schema(example = "004/2026")]
     number: String,
     #[schema(example = "open")]
@@ -242,6 +245,7 @@ pub async fn position(
                             .into_iter()
                             .map(|line| PartnerContractPositionLine {
                                 id: line.id,
+                                label: LABEL,
                                 number: line.number,
                                 status: if line.open { "open" } else { "closed" },
                                 seller_id: line.seller_id,

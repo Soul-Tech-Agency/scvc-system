@@ -53099,6 +53099,7 @@
         "type": "object",
         "required": [
           "id",
+          "label",
           "number",
           "status",
           "seller_id",
@@ -53128,6 +53129,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "label": {
+            "type": "string",
+            "example": "Contrato de sócio"
           },
           "number": {
             "type": "string",
