@@ -12,29 +12,63 @@ export type PersonKind = "member" | "employee";
 export type PersonStatus = "active" | "terminated" | "removed";
 export type PersonRef = { kind: PersonKind; id: string };
 
-export const responsibleSchema = z.object({
+const statusSchema = z.enum(["active", "terminated", "removed"]);
+
+// The defensive hidden shape `{kind: "employee", hidden: true}` (assistant, ADR 0021) is the only one that may
+// omit fields; every other row must carry all of them, so a drifted contract fails loudly instead of defaulting.
+const hiddenPerson = z
+  .object({ kind: z.literal("employee"), hidden: z.literal(true) })
+  .transform((person) => ({
+    kind: person.kind,
+    id: "",
+    user_id: null,
+    name: null,
+    member: false,
+    access: false,
+    status: "active" as const,
+    hidden: true as boolean | undefined,
+  }));
+
+const fullPerson = z.object({
   kind: z.enum(["member", "employee"]),
-  id: z.string().default(""),
-  user_id: z.string().nullable().default(null),
-  name: z.string().nullable().default(null),
-  member: z.boolean().default(false),
-  access: z.boolean().default(false),
-  status: z.enum(["active", "terminated", "removed"]).default("active"),
+  id: z.string(),
+  user_id: z.string().nullable(),
+  name: z.string().nullable(),
+  member: z.boolean(),
+  access: z.boolean(),
+  status: statusSchema,
   hidden: z.boolean().optional(),
 });
 
-export type Responsible = z.infer<typeof responsibleSchema>;
+export const responsibleSchema = z.union([hiddenPerson, fullPerson]);
 
-export const summaryRowSchema = z.object({
+export type Responsible = z.infer<typeof fullPerson>;
+
+const hiddenRow = z
+  .object({ kind: z.literal("employee"), hidden: z.literal(true) })
+  .transform((row) => ({
+    kind: row.kind,
+    id: "",
+    name: null,
+    status: "active" as const,
+    access: false,
+    hidden: true as boolean | undefined,
+    user_id: undefined as string | null | undefined,
+    member: undefined as boolean | undefined,
+  }));
+
+const fullRow = z.object({
   kind: z.enum(["member", "employee"]),
-  id: z.string().default(""),
-  name: z.string().nullable().default(null),
-  status: z.enum(["active", "terminated", "removed"]).default("active"),
-  access: z.boolean().default(false),
+  id: z.string(),
+  name: z.string().nullable(),
+  status: statusSchema,
+  access: z.boolean(),
   hidden: z.boolean().optional(),
   user_id: z.string().nullable().optional(),
   member: z.boolean().optional(),
 });
+
+export const summaryRowSchema = z.union([hiddenRow, fullRow]);
 
 export type PickerPerson = { kind: PersonKind; id: string; name: string; access: boolean };
 export type PickerPeopleBody = { data: PickerPerson[] };

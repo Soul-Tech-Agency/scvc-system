@@ -25,6 +25,20 @@ describe("ResponsibleNames", () => {
   });
 });
 
+describe("ResponsibleNames, screen reader", () => {
+  it("reads a purged member as 'pessoa removida' and hides the dash", () => {
+    render(
+      <ResponsibleNames
+        empty="Sem responsável"
+        people={[aResponsible({ name: "João Silva" }), aResponsible({ id: "m2", user_id: "m2", name: null, member: false, status: "removed" })]}
+      />,
+    );
+    expect(screen.getByText("pessoa removida")).toHaveClass("sr-only");
+    expect(screen.getByText("—")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText(/João Silva,/)).toBeInTheDocument();
+  });
+});
+
 describe("defaultResponsibles (AC-14)", () => {
   it("skips terminated and removed people and keeps those without access", () => {
     const kept = aResponsible({ kind: "employee", id: "e1", name: "Pedro", access: false });
