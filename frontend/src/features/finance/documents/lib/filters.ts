@@ -39,7 +39,7 @@ export function documentFilterParams(filters: DocumentFilters): DocumentListPara
   return {
     ...(filters.comprovante ? { receipt: filters.comprovante === "sem" ? ("without" as const) : ("with" as const) } : {}),
     ...(filters.nota ? { invoice: filters.nota === "sem" ? ("without" as const) : ("with" as const) } : {}),
-    ...(filters.divergencia ? { mismatch: "true" as const } : {}),
+    ...(filters.divergencia ? { mismatch: true } : {}),
   };
 }
 

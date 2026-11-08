@@ -104,6 +104,7 @@ export function aHarvestPosition(overrides: Partial<HarvestPositionData> = {}): 
     harvest_name: "Soja 2025/26",
     closing: null,
     products: [aProductPosition()],
+    partner_contracts: null,
     totals: { bought: 240_000_000, sold: 180_000_000, owing_total: null, silo_total: null },
     ...overrides,
   };
