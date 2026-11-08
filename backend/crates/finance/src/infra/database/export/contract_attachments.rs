@@ -219,25 +219,26 @@ pub fn csv(exported: &[ExportedAttachment]) -> Result<ExportEntry, RepositoryErr
     csv.finish(CSV).map_err(corrupt)
 }
 
+/// The stored files of the attachments that keep one, as `(path in the .zip, bucket key)`.
+pub fn files(exported: &[ExportedAttachment]) -> Vec<(String, String)> {
+    exported
+        .iter()
+        .filter_map(|item| item.path.clone().map(|path| (path, item.attachment.key())))
+        .collect()
+}
+
+/// One page of the sorted files, and whether more follow.
 pub fn files_page(
-    exported: &[ExportedAttachment],
+    mut files: Vec<(String, String)>,
     page: usize,
 ) -> Result<(Vec<ExportEntry>, bool), RepositoryError> {
-    let mut files: Vec<(&str, String)> = exported
-        .iter()
-        .filter_map(|item| {
-            item.path
-                .as_deref()
-                .map(|path| (path, item.attachment.key()))
-        })
-        .collect();
     files.sort();
     let start = page.saturating_mul(FILES_PER_PAGE);
     let entries = files
         .iter()
         .skip(start)
         .take(FILES_PER_PAGE)
-        .map(|(path, key)| ExportEntry::stored(*path, key.as_str()).map_err(corrupt))
+        .map(|(path, key)| ExportEntry::stored(path.as_str(), key.as_str()).map_err(corrupt))
         .collect::<Result<_, _>>()?;
     Ok((entries, files.len() > start.saturating_add(FILES_PER_PAGE)))
 }

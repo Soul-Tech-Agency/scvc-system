@@ -1,5 +1,6 @@
 mod contract_attachments;
 mod labels;
+mod partner_attachments;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
@@ -133,10 +134,16 @@ async fn tables(
         partner_contracts(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
+    let partner_attachments = partner_attachments::attachments(&mut tx, company_id).await?;
     let mut files = files;
     files.push(contract_attachments::csv(&attachments)?);
+    files.push(partner_attachments::csv(&partner_attachments)?);
     tx.commit().await?;
-    Ok((files, contract_attachments::has_files(&attachments)))
+    Ok((
+        files,
+        contract_attachments::has_files(&attachments)
+            || partner_attachments::has_files(&partner_attachments),
+    ))
 }
 
 pub async fn export_company_page(
@@ -153,8 +160,12 @@ pub async fn export_company_page(
         page => {
             let mut conn = pool.acquire().await?;
             let attachments = contract_attachments::attachments(&mut conn, company_id).await?;
+            let partner_attachments =
+                partner_attachments::attachments(&mut conn, company_id).await?;
+            let mut files = contract_attachments::files(&attachments);
+            files.extend(partner_attachments::files(&partner_attachments));
             let files_page = usize::try_from(page - TABLES_PAGE - 1).unwrap_or(usize::MAX);
-            contract_attachments::files_page(&attachments, files_page)
+            contract_attachments::files_page(files, files_page)
         }
     }
 }

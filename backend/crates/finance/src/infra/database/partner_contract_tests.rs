@@ -1261,3 +1261,159 @@ mod attachment_tests {
         assert_eq!(stored, None);
     }
 }
+
+mod export_tests {
+    use bytes::Bytes;
+    use futures_util::StreamExt;
+    use shared_kernel::export::ExportContent;
+
+    use super::*;
+    use crate::application::usecases::partner_contract::attachment::remove::{
+        RemovePartnerAttachmentRequest, RemovePartnerAttachmentUseCase,
+    };
+    use crate::application::usecases::partner_contract::attachment::send::{
+        SendPartnerAttachmentRequest, SendPartnerAttachmentUseCase,
+    };
+    use crate::enterprise::entities::partner_contract_attachment::PartnerContractAttachment;
+    use crate::infra::database::export::export_company_page;
+
+    const PDF: &[u8] = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj << /Type /Catalog >> endobj\n";
+
+    async fn send(pg: &Pg, contract: &PartnerContract, marker: &str) -> PartnerContractAttachment {
+        let mut bytes = PDF.to_vec();
+        bytes.extend_from_slice(marker.as_bytes());
+        let usecase = SendPartnerAttachmentUseCase::new(
+            pg.repositories.clone(),
+            pg.kit.ports.clone(),
+            pg.kit.storage.clone(),
+        );
+        let owner = pg.kit.owner();
+        let permit = usecase.authorize(&owner, contract.id()).await.unwrap();
+        let body = futures_util::stream::iter(vec![Ok(Bytes::from(bytes))]).boxed();
+        usecase
+            .handle(&owner, SendPartnerAttachmentRequest { permit, body })
+            .await
+            .unwrap()
+            .data
+            .attachment
+    }
+
+    fn stored_paths(entries: &[shared_kernel::export::ExportEntry]) -> Vec<(String, String)> {
+        entries
+            .iter()
+            .map(|entry| match entry.content() {
+                ExportContent::Stored { key } => (entry.path().to_string(), key.clone()),
+                ExportContent::Bytes(_) => panic!("a stored entry was expected"),
+            })
+            .collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_export_lists_every_note_and_stores_the_files_of_those_kept(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let other = Pg::joined(&pool).await;
+        let contract = pg.registered().await;
+        let foreign_contract = other.registered().await;
+        let load = pg.withdrawal(100).await;
+        pg.link(&load, &contract).await;
+        let kept = send(&pg, &contract, "kept").await;
+        let removed = send(&pg, &contract, "removed").await;
+        send(&other, &foreign_contract, "foreign").await;
+        RemovePartnerAttachmentUseCase::new(pg.repositories.clone(), pg.kit.storage.clone())
+            .handle(
+                &pg.kit.owner(),
+                RemovePartnerAttachmentRequest {
+                    contract_id: contract.id(),
+                    attachment_id: removed.id(),
+                },
+            )
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE finance.partner_contract_attachments SET withdrawal_id = $1 WHERE id = $2",
+        )
+        .bind(load.id())
+        .bind(kept.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (tables, has_files) =
+            crate::infra::database::export::export_company_page(&pool, pg.kit.company_id, 1)
+                .await
+                .unwrap();
+        let (files, more) = export_company_page(&pool, pg.kit.company_id, 2)
+            .await
+            .unwrap();
+
+        let csv = String::from_utf8_lossy(
+            tables
+                .iter()
+                .find(|entry| entry.path() == "financeiro/anexos_dos_contratos_de_socios.csv")
+                .expect("the partner attachments csv")
+                .bytes(),
+        )
+        .to_string();
+        let number = contract.number().as_str().replace('/', "-");
+        let expected_path = format!("financeiro/contratos-de-socios/contrato-socio-{number}-1.pdf");
+        assert!(has_files);
+        assert!(csv.contains(&kept.id().to_string()));
+        assert!(csv.contains(&removed.id().to_string()));
+        assert!(csv.contains(&load.id().to_string()));
+        assert!(csv.contains(&expected_path));
+        assert!(!csv.contains(&foreign_contract.id().to_string()));
+        assert_eq!(csv.lines().count(), 3, "header and the two notes");
+        assert!(!more);
+        assert_eq!(
+            stored_paths(&files),
+            [(expected_path, kept.file().key())],
+            "only the note not removed has a file"
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn removing_the_contract_leaves_the_rows_in_the_csv_with_no_file_and_purge_counts_them(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let contract = pg.registered().await;
+        send(&pg, &contract, "a").await;
+        crate::application::usecases::partner_contract::remove::RemovePartnerContractUseCase::new(
+            pg.repositories.clone(),
+        )
+        .with_files(pg.kit.storage.clone())
+        .handle(
+            &pg.kit.owner(),
+            crate::application::usecases::partner_contract::remove::RemovePartnerContractRequest {
+                id: contract.id(),
+                version: 0,
+            },
+        )
+        .await
+        .unwrap();
+
+        let (files, more) = export_company_page(&pool, pg.kit.company_id, 2)
+            .await
+            .unwrap();
+        let data = PgCompanyDataRepository::new(pool.clone());
+        let counted = data.count(pg.kit.company_id).await.unwrap();
+
+        assert!(files.is_empty() && !more);
+        assert_eq!(counted.partner_contract_attachments, 1);
+        let purged = PurgeCompanyFinanceUseCase::new(
+            Arc::new(PgCompanyDataRepository::new(pool.clone())),
+            pg.repositories.unit_of_work.clone(),
+            pg.kit.storage.clone(),
+        )
+        .handle(
+            &pg.kit.system(),
+            PurgeCompanyFinanceRequest {
+                inbox: inbox("finance.CompanyPurged"),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(purged.data.unwrap().partner_contract_attachments, 1);
+        assert!(data.count(pg.kit.company_id).await.unwrap().is_empty());
+    }
+}
