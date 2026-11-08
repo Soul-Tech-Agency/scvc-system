@@ -4,30 +4,30 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import { observationKeys, tasksKeys, type ObservationListParams } from "./keys";
+import { toObservation, toObservationPage, type Observation, type ObservationPage } from "./wire";
+import { writeApi, type ActionWriteBody, type ObservationPatchBody, type ObservationWriteBody } from "./write-client";
 
-export type Observation = components["schemas"]["ObservationData"];
-export type ObservationPage = components["schemas"]["ObservationListBody"];
+export type { Observation, ObservationPage, OpenedTask } from "./wire";
 export type ObservationSituation = components["schemas"]["ObservationSituationData"];
 export type RecordKind = components["schemas"]["RecordKindData"];
-export type OpenedTask = components["schemas"]["OpenedTaskData"];
-export type RegisterObservationBody = components["schemas"]["RegisterObservationBody"];
-export type UpdateObservationBody = components["schemas"]["UpdateObservationBody"];
-export type ActionBody = components["schemas"]["ActionBody"];
+export type ActionBody = ActionWriteBody;
+export type RegisterObservationBody = ObservationWriteBody;
+export type UpdateObservationBody = ObservationPatchBody;
 
 export async function fetchObservations(params: ObservationListParams, signal?: AbortSignal): Promise<ObservationPage> {
-  return dataOf(await api.GET("/observations", { params: { query: params }, signal }));
+  return toObservationPage(dataOf(await api.GET("/observations", { params: { query: params }, signal })));
 }
 
 export async function fetchObservation(id: string, signal?: AbortSignal): Promise<Observation> {
-  return dataOf(await api.GET("/observations/{id}", { params: { path: { id } }, signal })).data;
+  return toObservation(dataOf(await api.GET("/observations/{id}", { params: { path: { id } }, signal })).data);
 }
 
 export async function registerObservation(body: RegisterObservationBody): Promise<Observation> {
-  return dataOf(await api.POST("/observations", { body })).data;
+  return toObservation(dataOf(await writeApi.POST("/observations", { body })).data);
 }
 
 export async function updateObservation(id: string, body: UpdateObservationBody): Promise<Observation> {
-  return dataOf(await api.PATCH("/observations/{id}", { params: { path: { id } }, body })).data;
+  return toObservation(dataOf(await writeApi.PATCH("/observations/{id}", { params: { path: { id } }, body })).data);
 }
 
 export function observationListQueryOptions(params: ObservationListParams) {

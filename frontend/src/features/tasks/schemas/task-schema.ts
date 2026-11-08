@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { isCalendarDate } from "@/lib/validators";
 
+import { refKey, refOf, type PersonRef } from "../api/people";
 import type { Priority, RegisterTaskBody, Task, UpdateTaskBody } from "../api/tasks";
 import { LONG_TEXT_MAX, LONG_TOO_LONG, TEXT_MAX, TOO_LONG } from "../lib/labels";
 import { INVALID_DATE } from "./status-schemas";
@@ -18,10 +19,12 @@ export const TASK_MESSAGES = {
 export const MAX_RESPONSIBLES = 10;
 export const PRIORITIES = ["high", "medium", "low"] as const;
 
+const personRef = z.object({ kind: z.enum(["member", "employee"]), id: z.string() });
+
 const length = (value: string) => [...value].length;
 const longText = z.string().refine((value) => length(value.trim()) <= LONG_TEXT_MAX, LONG_TOO_LONG);
 
-export function taskSchema(formerIds: readonly string[] = []) {
+export function taskSchema(formerKeys: readonly string[] = []) {
   return z.object({
     title: z
       .string()
@@ -30,10 +33,10 @@ export function taskSchema(formerIds: readonly string[] = []) {
     area_id: z.string().nullable().refine((value) => value !== null && value !== "", TASK_MESSAGES.area),
     sector_id: z.string().nullable(),
     description: longText,
-    responsible_ids: z
-      .array(z.string())
-      .refine((ids) => ids.some((id) => !formerIds.includes(id)), TASK_MESSAGES.responsibles)
-      .refine((ids) => ids.length <= MAX_RESPONSIBLES, TASK_MESSAGES.tooManyResponsibles),
+    responsibles: z
+      .array(personRef)
+      .refine((people) => people.some((person) => !formerKeys.includes(refKey(person))), TASK_MESSAGES.responsibles)
+      .refine((people) => people.length <= MAX_RESPONSIBLES, TASK_MESSAGES.tooManyResponsibles),
     deadline: z.string().refine((value) => value === "" || isCalendarDate(value), INVALID_DATE),
     priority: z.enum(PRIORITIES, { error: TASK_MESSAGES.priority }),
     requester_id: z.string().nullable().refine((value) => value !== null && value !== "", TASK_MESSAGES.requester),
@@ -50,7 +53,7 @@ export function emptyTask(requesterId: string | null, areaId: string | null = nu
     area_id: areaId,
     sector_id: null,
     description: "",
-    responsible_ids: [],
+    responsibles: [],
     deadline: "",
     priority: "medium",
     requester_id: requesterId,
@@ -64,7 +67,7 @@ export function taskInputOf(task: Task): TaskInput {
     area_id: task.area.id,
     sector_id: task.sector?.id ?? null,
     description: task.description ?? "",
-    responsible_ids: task.responsibles.map((person) => person.user_id),
+    responsibles: task.responsibles.map(refOf),
     deadline: task.deadline ?? "",
     priority: task.priority,
     requester_id: task.requester.user_id,
@@ -81,7 +84,7 @@ export function registerBodyOf(values: TaskValues): RegisterTaskBody {
   const body: RegisterTaskBody = {
     title: values.title.trim(),
     area_id: values.area_id ?? "",
-    responsible_ids: values.responsible_ids,
+    responsibles: values.responsibles,
     priority: values.priority as Priority,
   };
   const optional = {
@@ -108,9 +111,10 @@ export function updateBodyOf(values: TaskValues, task: Task): UpdateTaskBody {
   if (orNull(values.deadline) !== orNull(before.deadline)) body.deadline = orNull(values.deadline);
   if (values.priority !== before.priority) body.priority = values.priority;
   if (values.requester_id !== before.requester_id) body.requester_id = values.requester_id;
-  const ids = values.responsible_ids;
-  if (ids.length !== before.responsible_ids.length || ids.some((id, index) => id !== before.responsible_ids[index])) {
-    body.responsible_ids = ids;
+  const people: PersonRef[] = values.responsibles;
+  const was = before.responsibles;
+  if (people.length !== was.length || people.some((person, index) => refKey(person) !== refKey(was[index]))) {
+    body.responsibles = people;
   }
   return body;
 }

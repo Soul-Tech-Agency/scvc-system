@@ -10,8 +10,8 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { AREA_ID, JOAO, ME_ID, PEDRO, TASK_ID, aTask, anArea } from "../test/factories";
-import { errorJson, serveAreas, serveMe, serveMemberNames, serveSectors } from "../test/helpers";
+import { AREA_ID, LUIZ_ID, JOAO, ME_ID, PEDRO, TASK_ID, aTask, anArea } from "../test/factories";
+import { errorJson, serveAreas, serveMe, serveMemberNames, servePeople, serveSectors, wire } from "../test/helpers";
 import { renderPage, serveTask } from "../test/render-page";
 import { TaskCreatePage, TaskEditPage } from "./task-form";
 
@@ -28,7 +28,7 @@ function captureRegister(answer?: () => Response) {
     http.post("/tasks", async ({ request, response }) => {
       bodies.push(await request.json());
       if (answer) return response.untyped(answer());
-      return response(201).json({ data: aTask({ id: "new-task", responsibles: [JOAO] }) });
+      return response(201).json(wire({ data: aTask({ id: "new-task", responsibles: [JOAO] }) }));
     }),
   );
   return bodies;
@@ -39,7 +39,7 @@ function captureUpdate() {
   server.use(
     http.patch("/tasks/{id}", async ({ request, response }) => {
       bodies.push(await request.json());
-      return response(200).json({ data: aTask() });
+      return response(200).json(wire({ data: aTask() }));
     }),
   );
   return bodies;
@@ -56,6 +56,7 @@ describe("TaskCreatePage", () => {
     resetNavigation();
     serveMe();
     serveMemberNames();
+    servePeople();
     serveSectors([]);
     vi.spyOn(notify, "success");
   });
@@ -74,7 +75,7 @@ describe("TaskCreatePage", () => {
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Área" })).toHaveTextContent("Silos e Armazenagem"));
     await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
-    expect(await screen.findByText("A tarefa recebe o próximo número e aparece nas tarefas de quem for responsável.")).toBeInTheDocument();
+    expect(await screen.findByText("A tarefa recebe o próximo número e aparece em Minhas tarefas dos responsáveis com acesso.")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Média" })).toBeChecked();
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Quem pediu" })).toHaveTextContent("Ana Souza"));
     await userEvent.click(screen.getByRole("button", { name: "Registrar tarefa" }));
@@ -86,9 +87,41 @@ describe("TaskCreatePage", () => {
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tarefas/new-task"));
     expect(bodies).toEqual([
-      { title: "Trocar lâmpada da moega", area_id: AREA_ID, responsible_ids: [JOAO.user_id], priority: "high", requester_id: ME_ID },
+      { title: "Trocar lâmpada da moega", area_id: AREA_ID, responsibles: [{ kind: "member", id: JOAO.user_id }], priority: "high", requester_id: ME_ID },
     ]);
     expect(notify.success).toHaveBeenCalledWith("Tarefa registrada.");
+  });
+
+  it("registers an employee without access, marks it and warns that nobody has access (AC-2, AC-5)", async () => {
+    serveAreas([anArea()]);
+    const bodies = captureRegister();
+    renderPage(<TaskCreatePage />, restrictedTo("task:create", "task:read"));
+
+    await userEvent.type(await screen.findByRole("textbox", { name: "Tarefa" }), "Lavar o silo");
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Área" })).toHaveTextContent("Silos e Armazenagem"));
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    await userEvent.click(await screen.findByRole("combobox", { name: "Responsáveis" }));
+    expect(await screen.findByRole("option", { name: /Luiz Rocha.*sem acesso/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("option", { name: /Luiz Rocha/ }));
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.getByText("Luiz Rocha (sem acesso)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remover Luiz Rocha dos responsáveis" })).toBeInTheDocument();
+    expect(screen.getByText(/Ninguém escolhido tem acesso ao sistema/).closest("[role=status]")).not.toBeNull();
+
+    await chooseResponsible("João Silva");
+    expect(screen.queryByText(/Ninguém escolhido tem acesso/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Registrar tarefa" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      responsibles: [
+        { kind: "employee", id: LUIZ_ID },
+        { kind: "member", id: JOAO.user_id },
+      ],
+    });
+    expect(bodies[0]).not.toHaveProperty("responsible_ids");
   });
 
   it("sends a 422 back to its field on its step (AC-2)", async () => {
@@ -146,13 +179,13 @@ describe("TaskCreatePage", () => {
 
   it("puts a non-member under Responsáveis and a removed área under Área (AC-2)", async () => {
     serveAreas([anArea()]);
-    let answer = errorJson("invalid", "Escolha um membro da companhia.", "responsible_ids");
+    let answer = errorJson("invalid", "Escolha um membro ou um funcionário atual da companhia.", "responsibles");
     captureRegister(() => Response.json(answer, { status: 422 }));
     renderPage(<TaskCreatePage />, restrictedTo("task:create"));
 
     await fillAndContinue();
     await userEvent.click(screen.getByRole("button", { name: "Registrar tarefa" }));
-    expect(await screen.findByText("Escolha um membro da companhia.")).toBeInTheDocument();
+    expect(await screen.findByText("Escolha um membro ou um funcionário atual da companhia.")).toBeInTheDocument();
 
     answer = errorJson("invalid", "Escolha uma área ativa.", "area_id");
     await userEvent.click(screen.getByRole("button", { name: "Registrar tarefa" }));
@@ -182,13 +215,14 @@ describe("TaskEditPage", () => {
     resetNavigation();
     serveMe();
     serveMemberNames();
+    servePeople();
     serveAreas([anArea()]);
     serveSectors([]);
     vi.spyOn(notify, "success");
   });
 
   it("sends only what changed and keeps a former member as a chip (AC-8)", async () => {
-    serveTask(aTask({ responsibles: [JOAO, { ...PEDRO, member: false }] }));
+    serveTask(aTask({ responsibles: [JOAO, { ...PEDRO, member: false, status: "removed" as const }] }));
     const bodies = captureUpdate();
     const { container } = renderPage(<TaskEditPage id={TASK_ID} />, restrictedTo("task:update"));
 
@@ -207,7 +241,7 @@ describe("TaskEditPage", () => {
   });
 
   it("saves nothing when nothing changed, and blocks when only former members remain", async () => {
-    serveTask(aTask({ responsibles: [{ ...PEDRO, member: false }] }));
+    serveTask(aTask({ responsibles: [{ ...PEDRO, member: false, status: "removed" as const }] }));
     const bodies = captureUpdate();
     renderPage(<TaskEditPage id={TASK_ID} />, restrictedTo("task:update"));
 
@@ -217,7 +251,7 @@ describe("TaskEditPage", () => {
 
     await chooseResponsible("João Silva");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await waitFor(() => expect(bodies).toEqual([{ responsible_ids: [PEDRO.user_id, JOAO.user_id] }]));
+    await waitFor(() => expect(bodies).toEqual([{ responsibles: [{ kind: "member", id: PEDRO.user_id }, { kind: "member", id: JOAO.user_id }] }]));
   });
 
   it("shows the conflict at the top with Atualizar", async () => {

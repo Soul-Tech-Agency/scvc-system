@@ -9,8 +9,8 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { AREA_ID, JOAO, PEDRO, aSector, anArea } from "../test/factories";
-import { errorJson, serveAreas, serveSectors } from "../test/helpers";
+import { AREA_ID, JOAO, PEDRO, aResponsible, aSector, anArea } from "../test/factories";
+import { errorJson, serveAreas, serveSectors, wire } from "../test/helpers";
 import { AREAS_READ_ONLY, AreasPage } from "./areas-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -24,7 +24,7 @@ const GALINHEIRO = aSector({
   id: "s1",
   name: "Galinheiro",
   area: { id: "area-b", name: "Barracão" },
-  caretakers: [JOAO, { ...PEDRO, member: false }],
+  caretakers: [JOAO, { ...PEDRO, member: false, status: "removed" }],
   what_to_look_at: "Comedouros, água, ovos",
 });
 const OFICINA = aSector({ id: "s2", name: "Oficina", area: { id: "area-b", name: "Barracão" }, caretakers: [], frequency_days: 7 });
@@ -53,6 +53,25 @@ describe("AreasPage", () => {
     expect(screen.getByRole("link", { name: "Novo setor" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Nova área" })).toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it("writes the marks of employee caretakers (no access, terminated, removed)", async () => {
+    serveAreas([BARRACAO]);
+    serveSectors([
+      aSector({
+        id: "s3",
+        name: "Horta",
+        area: { id: "area-b", name: "Barracão" },
+        caretakers: [
+          aResponsible({ kind: "employee", id: "e1", user_id: null, name: "Luiz Rocha", member: false, access: false }),
+          aResponsible({ kind: "employee", id: "e2", user_id: null, name: "Ana", member: false, status: "terminated" }),
+          aResponsible({ kind: "employee", id: "e3", user_id: null, name: null, member: false, status: "removed" }),
+        ],
+      }),
+    ]);
+    renderInCompany(<AreasPage />);
+
+    expect(await screen.findByText("Luiz Rocha (sem acesso), Ana (desligado), Funcionário removido")).toBeInTheDocument();
   });
 
   it("shows the first-use card for a farm and creates the checked áreas one by one", async () => {
@@ -237,7 +256,7 @@ describe("AreasPage", () => {
     server.use(
       http.delete("/sectors/{id}", ({ params, response }) => {
         removed.push(String(params.id));
-        return response(200).json({ data: { ...GALINHEIRO, deleted_at: "2026-10-17T12:00:00Z" } });
+        return response(200).json({ data: wire({ ...GALINHEIRO, deleted_at: "2026-10-17T12:00:00Z" }) });
       }),
     );
     const user = userEvent.setup();

@@ -12,8 +12,8 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { AREA_ID, JOAO, JOAO_ID, aSummary, someFigures } from "../test/factories";
-import { errorJson, type Served } from "../test/helpers";
+import { AREA_ID, EMPLOYEE_LUIZ, JOAO, JOAO_ID, aResponsible, aSummary, someFigures } from "../test/factories";
+import { errorJson, type Served, wire } from "../test/helpers";
 import { MonthSummaryPage } from "./month-summary-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -26,7 +26,7 @@ function serveSummary(summary = aSummary()): Served {
   server.use(
     http.get("/tasks/summary", ({ request, response }) => {
       served.queries.push(new URL(request.url).searchParams);
-      return response(200).json({ data: summary });
+      return response(200).json(wire({ data: summary }));
     }),
   );
   return served;
@@ -47,8 +47,9 @@ function renderPage(
 const summary = aSummary({
   responsibles: [
     { ...JOAO, figures: someFigures({ open: 4, overdue: 1, due_today: 0, created_in_month: 5, on_time_percent: 75 }) },
-    { user_id: "u9", name: "Maria", member: false, figures: someFigures({ open: 1, on_time_percent: null }) },
-    { user_id: "u8", name: null, member: false, figures: someFigures() },
+    { ...aResponsible({ id: "u9", user_id: "u9", name: "Maria", member: false, status: "removed" }), figures: someFigures({ open: 1, on_time_percent: null }) },
+    { ...aResponsible({ id: "u8", user_id: "u8", name: null, member: false, status: "removed" }), figures: someFigures() },
+    { ...EMPLOYEE_LUIZ, figures: someFigures({ open: 2 }) },
   ],
 });
 

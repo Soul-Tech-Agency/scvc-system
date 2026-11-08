@@ -9,8 +9,8 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { JOAO, OBSERVATION_ID, TASK_ID, aTask, anObservation } from "../test/factories";
-import { NOT_FOUND, errorJson, serveMe } from "../test/helpers";
+import { JOAO, OBSERVATION_ID, TASK_ID, aTask, anObservation, anOpenedTask } from "../test/factories";
+import { NOT_FOUND, errorJson, serveMe, wire } from "../test/helpers";
 import { ObservationPage, placeText } from "./observation-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -27,7 +27,7 @@ function serveObservation(observation: ObservationData) {
 const severe = anObservation({
   situation: "severe",
   text: "Escada do silo 2 solta\nperto da porta",
-  opened_task: { id: TASK_ID, number: 13, title: "Fixar a escada", status: "to_do", situation: "on_schedule", deadline: "2026-10-18", responsibles: [JOAO] },
+  opened_task: anOpenedTask({ id: TASK_ID, number: 13, title: "Fixar a escada", status: "to_do", situation: "on_schedule", deadline: "2026-10-18", responsibles: [JOAO] }),
 });
 
 beforeEach(() => {
@@ -67,6 +67,19 @@ describe("ObservationPage", () => {
     expect(screen.queryByRole("menuitem", { name: "Ver no relatório do dia" })).not.toBeInTheDocument();
   });
 
+  it("opens the task for a responsible without task:read, and only for him (ADR 0021 Erratum 1)", async () => {
+    const opened = (caller: boolean) => anObservation({ ...severe, opened_task: anOpenedTask({ id: TASK_ID, number: 13, caller_is_responsible: caller }) });
+    serveObservation(opened(true));
+    const { unmount } = renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo("observation:read") });
+    expect(await screen.findByRole("link", { name: "Ver tarefa" })).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
+    unmount();
+
+    serveObservation(opened(false));
+    renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo("observation:read") });
+    await screen.findByRole("heading", { level: 1, name: "Observação de 17/10/2026" });
+    expect(screen.queryByRole("link", { name: "Ver tarefa" })).not.toBeInTheDocument();
+  });
+
   it("warns about a grave observation with no task and lets an editor open one", async () => {
     serveObservation(anObservation({ situation: "severe", opened_task: null }));
     const { unmount } = renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
@@ -80,7 +93,7 @@ describe("ObservationPage", () => {
 
   it("uses the task as the breadcrumb's parent for who cannot read the observations list", async () => {
     serveObservation(anObservation({ record_of: { kind: "task", id: TASK_ID } }));
-    server.use(http.get("/tasks/{id}", ({ response }) => response(200).json({ data: aTask() })));
+    server.use(http.get("/tasks/{id}", ({ response }) => response(200).json(wire({ data: aTask() }))));
     renderInCompany(<ObservationPage id={OBSERVATION_ID} />, { membership: restrictedTo() });
     const trail = await screen.findByRole("navigation", { name: /trilha|breadcrumb|navegação/i });
     expect(await within(trail).findByRole("link", { name: "Tarefa nº 12" })).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
@@ -104,7 +117,7 @@ describe("ObservationPage", () => {
 
   it("names the task it was recorded on", async () => {
     serveObservation(anObservation({ record_of: { kind: "task", id: TASK_ID } }));
-    server.use(http.get("/tasks/{id}", ({ response }) => response(200).json({ data: aTask() })));
+    server.use(http.get("/tasks/{id}", ({ response }) => response(200).json(wire({ data: aTask() }))));
     renderInCompany(<ObservationPage id={OBSERVATION_ID} />);
     expect(await screen.findByRole("link", { name: "Tarefa nº 12" })).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
   });

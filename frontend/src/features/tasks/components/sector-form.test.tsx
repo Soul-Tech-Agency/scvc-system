@@ -10,8 +10,8 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { AREA_ID, JOAO, PEDRO, SECTOR_ID, aSector, anArea } from "../test/factories";
-import { errorJson, serveAreas, serveMemberNames, serveSectors } from "../test/helpers";
+import { AREA_ID, JOAO, JOAO_ID, LUIZ_ID, PEDRO, SECTOR_ID, aSector, anArea } from "../test/factories";
+import { errorJson, serveAreas, wire, serveMemberNames, servePeople, serveSectors } from "../test/helpers";
 import { SECTOR_TEXTS, SectorCreatePage, SectorEditPage, changedSectorFields } from "./sector-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -27,7 +27,7 @@ function capturePost() {
   server.use(
     http.post("/sectors", async ({ request, response }) => {
       bodies.push(await request.json());
-      return response(201).json({ data: aSector() });
+      return response(201).json({ data: wire(aSector()) });
     }),
   );
   return bodies;
@@ -37,6 +37,7 @@ describe("SectorCreatePage", () => {
   beforeEach(() => {
     resetNavigation();
     serveMemberNames();
+    servePeople();
   });
 
   afterEach(() => {
@@ -59,7 +60,7 @@ describe("SectorCreatePage", () => {
 
     await waitFor(() =>
       expect(bodies).toEqual([
-        { name: "Moega", area_id: AREA_ID, caretaker_ids: [], what_to_look_at: null, frequency_days: 1 },
+        { name: "Moega", area_id: AREA_ID, caretakers: [], what_to_look_at: null, frequency_days: 1 },
       ]),
     );
     expect(router.push).toHaveBeenCalledWith("/tarefas/areas");
@@ -98,7 +99,7 @@ describe("SectorCreatePage", () => {
         calls += 1;
         return calls === 1
           ? response(409).json(errorJson("sector_name_in_use", "Já existe um setor com este nome.", "name"))
-          : response(422).json(errorJson("invalid", "Escolha no máximo 3 responsáveis pelo setor.", "caretaker_ids"));
+          : response(422).json(errorJson("invalid", "Escolha no máximo 3 responsáveis pelo setor.", "caretakers"));
       }),
     );
     const user = userEvent.setup();
@@ -115,7 +116,7 @@ describe("SectorCreatePage", () => {
     expect(await screen.findByText("Escolha no máximo 3 responsáveis pelo setor.")).toBeInTheDocument();
   });
 
-  it("chooses caretakers by name and sends their user ids", async () => {
+  it("chooses caretakers (members and employees) by name and sends {kind, id} references", async () => {
     serveAreas([SILOS]);
     const bodies = capturePost();
     const user = userEvent.setup();
@@ -125,12 +126,14 @@ describe("SectorCreatePage", () => {
     await user.type(screen.getByRole("textbox", { name: "Nome" }), "Moega");
     await user.click(screen.getByRole("combobox", { name: /Responsáveis pelo setor/ }));
     await user.click(await screen.findByRole("option", { name: "João Silva" }));
+    await user.click(await screen.findByRole("option", { name: /Luiz Rocha/ }));
     await user.keyboard("{Escape}");
-    expect(screen.getByRole("button", { name: "Remover João Silva" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remover João Silva dos responsáveis" })).toBeInTheDocument();
+    expect(screen.getByText("Luiz Rocha (sem acesso)")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cadastrar setor" }));
 
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({ caretaker_ids: [JOAO.user_id] });
+    expect(bodies[0]).toMatchObject({ caretakers: [{ kind: "member", id: JOAO_ID }, { kind: "employee", id: LUIZ_ID }] });
   });
 
   it("blocks the form when the company has no área", async () => {
@@ -173,7 +176,7 @@ describe("SectorCreatePage", () => {
 });
 
 describe("SectorEditPage", () => {
-  const sector = aSector({ caretakers: [JOAO, { ...PEDRO, member: false }], frequency_days: 7 });
+  const sector = aSector({ caretakers: [JOAO, { ...PEDRO, member: false, status: "removed" }], frequency_days: 7 });
 
   beforeEach(() => {
     resetNavigation();
@@ -187,7 +190,7 @@ describe("SectorEditPage", () => {
     server.use(
       http.patch("/sectors/{id}", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: sector });
+        return response(200).json({ data: wire(sector) });
       }),
     );
     const user = userEvent.setup();
@@ -261,7 +264,7 @@ describe("SectorEditPage", () => {
     server.use(
       http.delete("/sectors/{id}", ({ params, response }) => {
         removed.push(String(params.id));
-        return response(200).json({ data: sector });
+        return response(200).json({ data: wire(sector) });
       }),
     );
     const user = userEvent.setup();
@@ -288,7 +291,7 @@ describe("changedSectorFields", () => {
     const same = {
       name: sector.name,
       area_id: sector.area.id,
-      caretaker_ids: sector.caretakers.map((person) => person.user_id),
+      caretakers: sector.caretakers.map(({ kind, id }) => ({ kind, id })),
       what_to_look_at: sector.what_to_look_at,
       frequency_days: sector.frequency_days,
     };

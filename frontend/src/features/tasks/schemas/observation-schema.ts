@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { isCalendarDate } from "@/lib/validators";
 
+import type { PersonRef } from "../api/people";
 import type { ObservationSituation } from "../api/observations";
 import type { Priority } from "../api/tasks";
 import { LONG_TEXT_MAX, LONG_TOO_LONG, TEXT_MAX, TOO_LONG } from "../lib/labels";
@@ -37,7 +38,7 @@ export type ObservationFormInput = {
   text: string;
   date: string;
   openTask: boolean;
-  action: { title: string; responsible_ids: string[]; deadline: string; priority: Priority | "" };
+  action: { title: string; responsibles: PersonRef[]; deadline: string; priority: Priority | "" };
 };
 
 export function isFinding(situation: ObservationSituation | ""): situation is ObservationSituation {
@@ -68,7 +69,7 @@ export function observationSchema({
     openTask: z.boolean(),
     action: z.object({
       title: z.string(),
-      responsible_ids: z.array(z.string()),
+      responsibles: z.array(z.object({ kind: z.enum(["member", "employee"]), id: z.string() })),
       deadline: z.string(),
       priority: z.enum(["high", "medium", "low", ""]),
     }),
@@ -86,9 +87,9 @@ export function observationSchema({
     const { action } = values;
     if (length(action.title) === 0) issue(["action", "title"], OBSERVATION_MESSAGES.title);
     else if (length(action.title) > TEXT_MAX) issue(["action", "title"], TOO_LONG);
-    if (action.responsible_ids.length === 0) issue(["action", "responsible_ids"], OBSERVATION_MESSAGES.responsibles);
-    else if (action.responsible_ids.length > MAX_RESPONSIBLES)
-      issue(["action", "responsible_ids"], OBSERVATION_MESSAGES.tooManyResponsibles);
+    if (action.responsibles.length === 0) issue(["action", "responsibles"], OBSERVATION_MESSAGES.responsibles);
+    else if (action.responsibles.length > MAX_RESPONSIBLES)
+      issue(["action", "responsibles"], OBSERVATION_MESSAGES.tooManyResponsibles);
     if (action.deadline !== "" && !isCalendarDate(action.deadline)) issue(["action", "deadline"], OBSERVATION_MESSAGES.date);
     if (action.priority === "") issue(["action", "priority"], OBSERVATION_MESSAGES.priority);
   });
@@ -97,7 +98,7 @@ export function observationSchema({
 export function actionBody(action: ObservationFormInput["action"]) {
   return {
     title: action.title.trim(),
-    responsible_ids: action.responsible_ids,
+    responsibles: action.responsibles,
     deadline: action.deadline === "" ? null : action.deadline,
     priority: action.priority === "" ? null : action.priority,
   };
