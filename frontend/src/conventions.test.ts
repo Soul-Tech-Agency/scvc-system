@@ -32,6 +32,13 @@ function offenders(files: string[], pattern: RegExp): string[] {
     .map((path) => relative(ROOT, path));
 }
 
+const INLINE_COMMENT = /^\s*\/\/(?!\s*@ts-)|\{\/\*|\/\*\*?[^*]/m;
+const IMPORT_BUNDLER_DIRECTIVES = /\bimport\(\s*(?:\/\* (?:webpackIgnore|turbopackIgnore): true \*\/\s*)+/g;
+
+function hasInlineComment(text: string): boolean {
+  return INLINE_COMMENT.test(text.replace(IMPORT_BUNDLER_DIRECTIVES, "import("));
+}
+
 const FRESH_PAGE_MODULE = "@/components/shared/fresh-page";
 
 function importsFreshPage(file: ts.SourceFile): boolean {
@@ -181,14 +188,23 @@ describe("conventions in the code", () => {
   });
 
   it("keeps no inline comments", () => {
-    const comment = /^\s*\/\/(?!\s*@ts-)|\{\/\*|\/\*\*?[^*]/m;
-
     expect(
-      offenders(
-        sources.filter((path) => !path.endsWith(join("components", "ui", "sidebar.tsx"))),
-        comment,
-      ),
+      sources
+        .filter((path) => !path.endsWith(join("components", "ui", "sidebar.tsx")))
+        .filter((path) => hasInlineComment(readFileSync(path, "utf8")))
+        .map((path) => relative(ROOT, path)),
     ).toEqual([]);
+  });
+
+  it("allows only the bundler directives inside a dynamic import", () => {
+    const directives = "/* turbopackIgnore: true */ /* webpackIgnore: true */";
+
+    expect(hasInlineComment(`const module = await import(${directives} FILE);`)).toBe(false);
+    expect(hasInlineComment(`const module = await import(/* webpackIgnore: true */ FILE);`)).toBe(false);
+    expect(hasInlineComment(`const module = await import(${directives} /* the converter */ FILE);`)).toBe(true);
+    expect(hasInlineComment(`// loads the converter\nconst module = await import(${directives} FILE);`)).toBe(true);
+    expect(hasInlineComment(`const options = { /* webpackIgnore: true */ };`)).toBe(true);
+    expect(hasInlineComment(`const module = await import(/* webpackIgnore: false */ FILE);`)).toBe(true);
   });
 
   it("touches localStorage only for the active company and the default harvest", () => {
