@@ -8,6 +8,7 @@ import {
   FileText,
   FileUp,
   FlaskConical,
+  Unlink,
   Lock,
   PencilLine,
   TriangleAlert,
@@ -56,6 +57,10 @@ export function InvoiceDirectionBadge({ direction }: { direction: string }) {
   return (
     <StatusBadge variant="outline" icon={DIRECTION_ICONS[value]} label={INVOICE_DIRECTION_LABELS[value]} />
   );
+}
+
+export function NoOperationBadge() {
+  return <StatusBadge variant="outline" icon={Unlink} label="Sem operação" />;
 }
 
 export function InvoiceSituation({ invoice }: { invoice: Invoice }) {
