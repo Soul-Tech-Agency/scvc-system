@@ -48,6 +48,11 @@ import { RowActions, type RowAction } from "./row-actions";
 import { StatusBlock } from "./status-block";
 import { TextLink } from "@/components/shared/text-link";
 import { WithdrawalFeeDialog } from "./withdrawal-fee-dialog";
+import {
+  PartnerContractLinkDialogs,
+  useLinkDialogState,
+  useLinkMenuItems,
+} from "../partner-contracts/components/partner-contract-link-menu";
 import { PartnerContractLinkRow } from "../partner-contracts/components/partner-contract-link-row";
 
 export const WITHDRAWAL_TEXTS = {
@@ -324,6 +329,8 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
   const statusHeading = useRef<HTMLHeadingElement>(null);
   const finished = useRef(false);
   const [dialog, setDialog] = useState<WithdrawalDialog>(null);
+  const linkDialog = useLinkDialogState();
+  const linkItems = useLinkMenuItems();
   const title = operationTitle("Retirada", withdrawal.product_name);
   const description = `${withdrawal.producer_name ?? REMOVED_PRODUCER_LABEL} · ${formatCalendarDate(withdrawal.withdrawn_on)}`;
   const open = isOpen(withdrawal);
@@ -343,6 +350,7 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
     ...(canOpenTickets && withdrawal.ticket_id
       ? [{ kind: "link" as const, label: "Ver o ticket", href: ticketPath(withdrawal.ticket_id) }]
       : []),
+    ...linkItems(withdrawal, linkDialog.open),
     ...(canSeeMovements
       ? [{ kind: "link" as const, label: WITHDRAWAL_TEXTS.seeMovement, href: movementPath(withdrawal.movement_id) }]
       : []),
@@ -414,6 +422,7 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
           {WITHDRAWAL_TEXTS.history}
         </TextLink>
       ) : null}
+      <PartnerContractLinkDialogs dialog={linkDialog.state} onClose={linkDialog.close} onDone={() => undefined} />
       <WithdrawalFeeDialog
         open={dialog === "fee"}
         onOpenChange={(next) => setDialog(next ? "fee" : null)}

@@ -26,6 +26,12 @@ import { NotChargeDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
 import { CommercialStatusBadge } from "./finance-badges";
 import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
+import {
+  PartnerContractLine,
+  PartnerContractLinkDialogs,
+  useLinkDialogState,
+  useLinkMenuItems,
+} from "../partner-contracts/components/partner-contract-link-menu";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
 import { WithdrawalFeeDialog } from "./withdrawal-fee-dialog";
@@ -62,7 +68,11 @@ function useWithdrawalActions() {
   const canOpenTickets = useTicketLinks();
   const canSeeMovements = useCan("movement:read");
   const canSeeHistory = useCan("change_record:read");
-  return (withdrawal: Withdrawal, handlers: { fee: () => void; notCharge: () => void }): RowAction[] => {
+  const linkItems = useLinkMenuItems();
+  return (
+    withdrawal: Withdrawal,
+    handlers: { fee: () => void; notCharge: () => void; link: Parameters<typeof linkItems>[1] },
+  ): RowAction[] => {
     const open = withdrawal.status === "pending" || withdrawal.status === "priced";
     const hint = withdrawal.title_has_settlements ? WITHDRAWALS_TEXTS.settledHint : null;
     return [
@@ -70,6 +80,7 @@ function useWithdrawalActions() {
       ...(canUpdate && open
         ? [{ kind: "select" as const, label: "Definir taxa", onSelect: handlers.fee, disabledHint: hint }]
         : []),
+      ...linkItems(withdrawal, handlers.link),
       ...(canSeeTitles && withdrawal.title_id
         ? [{ kind: "link" as const, label: "Ver conta a receber", href: titleHref(withdrawal.title_id, "receivable") }]
         : []),
@@ -103,6 +114,7 @@ function WithdrawalsList() {
   const actionsFor = useWithdrawalActions();
   const [dialog, setDialog] = useState<WithdrawalDialog | null>(null);
   const [open, setOpen] = useState(false);
+  const linkDialog = useLinkDialogState();
   const rows = withdrawals.data?.data;
   const labels = useChipLabels(list.chipIds, {
     ticket: rows?.find((row) => row.ticket_id === list.chipIds.ticket)?.ticket_scale_code,
@@ -147,6 +159,7 @@ function WithdrawalsList() {
     actionsFor(withdrawal, {
       fee: () => openDialog({ kind: "fee", withdrawal }),
       notCharge: () => openDialog({ kind: "not-charge", withdrawal }),
+      link: linkDialog.open,
     });
 
   const helper = createDataTableColumnHelper<Withdrawal>();
@@ -163,6 +176,7 @@ function WithdrawalsList() {
           <span className="text-sm text-muted-foreground">
             <DateTime value={info.row.original.withdrawn_on} format="date" />
           </span>
+          <PartnerContractLine withdrawal={info.row.original} />
         </span>
       ),
     }),
@@ -275,6 +289,7 @@ function WithdrawalsList() {
             <span className="text-sm text-muted-foreground">
               <DateTime value={withdrawal.withdrawn_on} format="date" />
             </span>
+            <PartnerContractLine withdrawal={withdrawal} />
             <span className="text-sm wrap-anywhere">{productAndHarvest(withdrawal)}</span>
             <span className="text-sm">
               <Quantity value={withdrawal.quantity} unit="sc" also="kg" layout="inline" abbr={withdrawal.id === firstId} />
@@ -287,6 +302,7 @@ function WithdrawalsList() {
           </div>
         )}
       />
+      <PartnerContractLinkDialogs dialog={linkDialog.state} onClose={linkDialog.close} onDone={refreshAll} />
       <WithdrawalFeeDialog
         open={open && dialog?.kind === "fee"}
         onOpenChange={setOpen}
