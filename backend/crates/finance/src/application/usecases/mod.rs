@@ -369,9 +369,14 @@ pub struct Labels {
     offsets: HashMap<Uuid, Offset>,
     members: HashMap<Uuid, String>,
     documents: HashMap<Uuid, String>,
+    partner_contracts: HashMap<Uuid, String>,
 }
 
 impl Labels {
+    pub fn partner_contract_number(&self, id: Uuid) -> Option<&str> {
+        self.partner_contracts.get(&id).map(String::as_str)
+    }
+
     pub fn document(&self, id: Uuid) -> Option<&str> {
         self.documents.get(&id).map(String::as_str)
     }
@@ -457,6 +462,7 @@ pub struct LabelIds {
     pub offsets: Vec<Uuid>,
     pub members: Vec<Uuid>,
     pub documents: Vec<Uuid>,
+    pub partner_contracts: Vec<Uuid>,
 }
 
 fn unique(mut ids: Vec<Uuid>) -> Vec<Uuid> {
@@ -490,6 +496,13 @@ pub async fn load_labels(
             harvests.push(contract.harvest_id());
             labels.contracts.insert(contract.id(), contract);
         }
+    }
+    let partner_contract_ids = unique(ids.partner_contracts);
+    if !partner_contract_ids.is_empty() {
+        labels.partner_contracts = repositories
+            .partner_contracts
+            .numbers(company_id, &partner_contract_ids)
+            .await?;
     }
     let fixation_ids = unique(std::mem::take(&mut fixations));
     if !fixation_ids.is_empty() {

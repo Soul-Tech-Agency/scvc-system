@@ -1350,13 +1350,18 @@ async fn write_withdrawal(
         }
         Stored::Changed(withdrawal) => {
             let updated = sqlx::query(
-                "UPDATE finance.withdrawals SET status = $4, version = version + 1
+                "UPDATE finance.withdrawals
+                 SET status = $4, partner_contract_id = $5, partner_contract_linked_at = $6,
+                     partner_contract_linked_by = $7, version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(withdrawal.id())
             .bind(withdrawal.company_id())
             .bind(withdrawal.version())
             .bind(withdrawal.status().as_str())
+            .bind(withdrawal.partner_contract_id())
+            .bind(withdrawal.partner_contract().map(|link| link.at))
+            .bind(withdrawal.partner_contract().map(|link| link.by))
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "withdrawals")?;

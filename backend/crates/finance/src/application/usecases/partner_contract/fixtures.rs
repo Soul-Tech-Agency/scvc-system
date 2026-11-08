@@ -65,9 +65,13 @@ pub fn stored(kit: &Kit, id: Uuid) -> PartnerContract {
 
 pub fn link(kit: &Kit, withdrawal: &Withdrawal, contract: &PartnerContract) {
     kit.store.seed(|state| {
-        state
-            .partner_contract_links
-            .insert(withdrawal.id(), contract.id());
+        if let Some(slot) = state
+            .withdrawals
+            .iter_mut()
+            .find(|stored| stored.id() == withdrawal.id())
+        {
+            slot.link_to(contract.id(), Uuid::now_v7(), chrono::Utc::now());
+        }
     });
 }
 

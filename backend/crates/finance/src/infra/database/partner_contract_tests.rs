@@ -683,3 +683,241 @@ async fn the_migration_goes_up_down_and_up_to_the_same_schema(pool: PgPool) {
 
     assert_eq!(signature(&pool).await, first);
 }
+
+mod link_tests {
+    use shared_kernel::RepositoryError;
+
+    use super::*;
+    use crate::application::usecases::withdrawal::partner_contract_link::{
+        LinkPartnerContractRequest, LinkPartnerContractUseCase, UnlinkPartnerContractRequest,
+        UnlinkPartnerContractUseCase,
+    };
+
+    fn link(pg: &Pg) -> LinkPartnerContractUseCase {
+        LinkPartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+    }
+
+    fn put(
+        withdrawal: &Withdrawal,
+        to: &PartnerContract,
+        current: Option<&PartnerContract>,
+    ) -> LinkPartnerContractRequest {
+        LinkPartnerContractRequest {
+            withdrawal_id: withdrawal.id(),
+            partner_contract_id: to.id(),
+            current_partner_contract_id: current.map(PartnerContract::id),
+        }
+    }
+
+    fn is_conflict(error: &UseCaseError) -> bool {
+        matches!(
+            error,
+            UseCaseError::Repository(RepositoryError::Conflict(_))
+        )
+    }
+
+    async fn linked(pool: &PgPool, withdrawal: &Withdrawal) -> Option<Uuid> {
+        sqlx::query_scalar("SELECT partner_contract_id FROM finance.withdrawals WHERE id = $1")
+            .bind(withdrawal.id())
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn version(pool: &PgPool, contract: &PartnerContract) -> i64 {
+        sqlx::query_scalar("SELECT version FROM finance.partner_contracts WHERE id = $1")
+            .bind(contract.id())
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn link_audits(pool: &PgPool) -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM outbox.events WHERE event_type = 'ActionPerformed'
+               AND payload->'payload'->>'action' = 'finance.withdrawal.partner_contract_link'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_link_round_trips_through_the_database_with_its_version_bumps(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let (a, b) = (pg.registered().await, pg.registered().await);
+        let withdrawal = pg.withdrawal(100).await;
+        let owner = pg.kit.owner();
+
+        let first = link(&pg)
+            .handle(&owner, put(&withdrawal, &a, None))
+            .await
+            .unwrap();
+        let replaced = link(&pg)
+            .handle(&owner, put(&withdrawal, &b, Some(&a)))
+            .await
+            .unwrap();
+        let replay = link(&pg)
+            .handle(&owner, put(&withdrawal, &b, Some(&a)))
+            .await
+            .unwrap();
+        let stale = link(&pg).handle(&owner, put(&withdrawal, &a, None)).await;
+
+        assert_eq!(first.data.partner_contract_id(), Some(a.id()));
+        assert_eq!(replaced.data.partner_contract_id(), Some(b.id()));
+        assert_eq!(replay.data.partner_contract_id(), Some(b.id()));
+        assert!(is_conflict(&stale.err().unwrap()));
+        assert_eq!(linked(&pool, &withdrawal).await, Some(b.id()));
+        assert_eq!((version(&pool, &a).await, version(&pool, &b).await), (2, 1));
+        assert_eq!(link_audits(&pool).await, 2);
+
+        let wrong =
+            UnlinkPartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+                .handle(
+                    &owner,
+                    UnlinkPartnerContractRequest {
+                        withdrawal_id: withdrawal.id(),
+                        partner_contract_id: a.id(),
+                    },
+                )
+                .await;
+        assert!(is_conflict(&wrong.err().unwrap()));
+        UnlinkPartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+            .handle(
+                &owner,
+                UnlinkPartnerContractRequest {
+                    withdrawal_id: withdrawal.id(),
+                    partner_contract_id: b.id(),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(linked(&pool, &withdrawal).await, None);
+        assert_eq!(link_audits(&pool).await, 3);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_replaces_a_to_b_and_b_to_a_never_hang_or_split_the_state(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let (a, b) = (pg.registered().await, pg.registered().await);
+        let (first, second) = (pg.withdrawal(100).await, pg.withdrawal(200).await);
+        let owner = pg.kit.owner();
+        link(&pg)
+            .handle(&owner, put(&first, &a, None))
+            .await
+            .unwrap();
+        link(&pg)
+            .handle(&owner, put(&second, &b, None))
+            .await
+            .unwrap();
+        let before = version(&pool, &a).await + version(&pool, &b).await;
+
+        let (replacer, other) = (link(&pg), link(&pg));
+        let (one, two) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::join!(
+                replacer.handle(&owner, put(&first, &b, Some(&a))),
+                other.handle(&owner, put(&second, &a, Some(&b))),
+            )
+        })
+        .await
+        .expect("no deadlock");
+
+        let done = [&one, &two].iter().filter(|result| result.is_ok()).count();
+        for result in [&one, &two] {
+            if let Err(error) = result {
+                assert!(is_conflict(error), "{error:?}");
+            }
+        }
+        assert!(done >= 1);
+        assert_eq!(
+            linked(&pool, &first).await,
+            if one.is_ok() {
+                Some(b.id())
+            } else {
+                Some(a.id())
+            }
+        );
+        assert_eq!(
+            linked(&pool, &second).await,
+            if two.is_ok() {
+                Some(a.id())
+            } else {
+                Some(b.id())
+            }
+        );
+        assert_eq!(
+            version(&pool, &a).await + version(&pool, &b).await,
+            before + 2 * done as i64
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_link_racing_a_close_or_a_remove_ends_consistent(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let (to_close, to_remove) = (pg.registered().await, pg.registered().await);
+        let (closing, removing) = (pg.withdrawal(100).await, pg.withdrawal(200).await);
+        let owner = pg.kit.owner();
+
+        let (link_one, link_two) = (link(&pg), link(&pg));
+        let (linked_close, closed, linked_remove, removed) =
+            tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                let close =
+                    ClosePartnerContractUseCase::new(pg.repositories.clone(), pg.kit.ports.clone());
+                let remove = RemovePartnerContractUseCase::new(pg.repositories.clone());
+                let (a, b, c, d) = tokio::join!(
+                    link_one.handle(&owner, put(&closing, &to_close, None)),
+                    close.handle(
+                        &owner,
+                        ClosePartnerContractRequest {
+                            id: to_close.id(),
+                            version: 0
+                        }
+                    ),
+                    link_two.handle(&owner, put(&removing, &to_remove, None)),
+                    remove.handle(
+                        &owner,
+                        RemovePartnerContractRequest {
+                            id: to_remove.id(),
+                            version: 0
+                        }
+                    ),
+                );
+                (a, b, c, d)
+            })
+            .await
+            .expect("no deadlock");
+
+        // Closing keeps links, so both may succeed in either order; removing and linking cannot.
+        assert_eq!(
+            linked(&pool, &closing).await.is_some(),
+            linked_close.is_ok()
+        );
+        assert_eq!(
+            linked(&pool, &removing).await.is_some(),
+            linked_remove.is_ok()
+        );
+        assert!(!(linked_remove.is_ok() && removed.is_ok()));
+        let _ = closed;
+        let removed_at: Option<chrono::DateTime<chrono::Utc>> =
+            sqlx::query_scalar("SELECT removed_at FROM finance.partner_contracts WHERE id = $1")
+                .bind(to_remove.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(removed_at.is_some(), removed.is_ok());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_database_keeps_the_link_proof_all_or_none(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let contract = pg.registered().await;
+        let withdrawal = pg.withdrawal(100).await;
+        let half =
+            sqlx::query("UPDATE finance.withdrawals SET partner_contract_id = $1 WHERE id = $2")
+                .bind(contract.id())
+                .bind(withdrawal.id())
+                .execute(&pool)
+                .await;
+        assert!(half.is_err());
+    }
+}

@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
@@ -229,6 +229,10 @@ pub fn router(
         )
         .route("/withdrawals/{id}/cancel", post(withdrawal::cancel))
         .route(
+            "/withdrawals/{id}/partner-contract",
+            put(withdrawal::link_partner_contract).delete(withdrawal::unlink_partner_contract),
+        )
+        .route(
             "/input-purchases",
             post(input_purchase::register).get(input_purchase::list),
         )
@@ -354,6 +358,8 @@ pub fn router(
         withdrawal::get,
         withdrawal::update,
         withdrawal::cancel,
+        withdrawal::link_partner_contract,
+        withdrawal::unlink_partner_contract,
         input_purchase::register,
         input_purchase::list,
         input_purchase::get,
@@ -509,6 +515,8 @@ pub fn router(
         withdrawal::WithdrawalChargeData,
         withdrawal::WithdrawalData,
         withdrawal::WithdrawalBody,
+        withdrawal::WithdrawalPartnerContractData,
+        withdrawal::LinkPartnerContractBody,
         withdrawal::WithdrawalListBody,
         input_purchase::InputPurchaseItemBody,
         input_purchase::PaidFromBody,

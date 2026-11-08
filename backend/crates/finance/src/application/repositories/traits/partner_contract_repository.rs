@@ -59,6 +59,12 @@ pub trait PartnerContractRepository: Send + Sync {
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, i64>, RepositoryError>;
 
+    async fn numbers(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, RepositoryError>;
+
     async fn loads(
         &self,
         company_id: Uuid,

@@ -336,6 +336,25 @@ impl PartnerContractRepository for PgPartnerContractRepository {
         Ok(rows.into_iter().collect())
     }
 
+    async fn numbers(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, number FROM finance.partner_contracts
+             WHERE company_id = $1 AND id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
     async fn loads(
         &self,
         company_id: Uuid,

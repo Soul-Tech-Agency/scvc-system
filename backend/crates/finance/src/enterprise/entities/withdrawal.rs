@@ -35,6 +35,13 @@ impl WithdrawalCharge {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartnerContractLink {
+    pub contract_id: Uuid,
+    pub at: DateTime<Utc>,
+    pub by: Uuid,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Withdrawal {
     id: Uuid,
@@ -48,6 +55,7 @@ pub struct Withdrawal {
     harvest_id: Option<Uuid>,
     charge: Option<WithdrawalCharge>,
     status: CommercialStatus,
+    partner_contract: Option<PartnerContractLink>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -75,6 +83,7 @@ pub struct WithdrawalRecord {
     pub harvest_id: Option<Uuid>,
     pub charge: Option<WithdrawalCharge>,
     pub status: CommercialStatus,
+    pub partner_contract: Option<PartnerContractLink>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -104,6 +113,7 @@ impl Withdrawal {
             harvest_id: draft.harvest_id,
             charge: None,
             status: CommercialStatus::Pending,
+            partner_contract: None,
             version: 0,
             created_at: Utc::now(),
         })
@@ -123,6 +133,7 @@ impl Withdrawal {
             harvest_id: record.harvest_id,
             charge: record.charge,
             status: record.status,
+            partner_contract: record.partner_contract,
             version: record.version,
             created_at: record.created_at,
         })
@@ -172,6 +183,14 @@ impl Withdrawal {
         self.status
     }
 
+    pub fn partner_contract(&self) -> Option<PartnerContractLink> {
+        self.partner_contract
+    }
+
+    pub fn partner_contract_id(&self) -> Option<Uuid> {
+        self.partner_contract.map(|link| link.contract_id)
+    }
+
     pub fn version(&self) -> i64 {
         self.version
     }
@@ -219,6 +238,18 @@ impl Withdrawal {
         Ok(())
     }
 
+    pub fn link_to(&mut self, contract_id: Uuid, by: Uuid, at: DateTime<Utc>) {
+        self.partner_contract = Some(PartnerContractLink {
+            contract_id,
+            at,
+            by,
+        });
+    }
+
+    pub fn unlink(&mut self) {
+        self.partner_contract = None;
+    }
+
     pub fn undo(&mut self, title_kept: bool) {
         self.status = if title_kept {
             CommercialStatus::Reverted
@@ -244,6 +275,20 @@ mod tests {
             harvest_id: None,
         })
         .unwrap()
+    }
+
+    #[test]
+    fn a_withdrawal_links_to_one_contract_and_unlinks() {
+        let mut withdrawal = withdrawal();
+        let (first, second, member) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        assert_eq!(withdrawal.partner_contract_id(), None);
+
+        withdrawal.link_to(first, member, Utc::now());
+        withdrawal.link_to(second, member, Utc::now());
+        assert_eq!(withdrawal.partner_contract_id(), Some(second));
+
+        withdrawal.unlink();
+        assert_eq!(withdrawal.partner_contract(), None);
     }
 
     #[test]

@@ -26,7 +26,7 @@ pub mod unit_of_work;
 pub mod withdrawal_repository;
 pub mod withholding_tax_repository;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};
 
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
@@ -89,7 +89,6 @@ pub struct State {
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<HarvestClosing>,
     pub partner_contracts: Vec<PartnerContract>,
-    pub partner_contract_links: HashMap<Uuid, Uuid>,
     pub inbox: HashSet<(Uuid, String)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,

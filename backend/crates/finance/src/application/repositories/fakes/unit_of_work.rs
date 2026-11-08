@@ -167,9 +167,9 @@ fn check_partner_contracts(state: &State, changes: &Changes) -> Result<(), Repos
         }
         if contract.is_removed()
             && state
-                .partner_contract_links
-                .values()
-                .any(|linked| *linked == contract.id())
+                .withdrawals
+                .iter()
+                .any(|linked| linked.partner_contract_id() == Some(contract.id()))
         {
             return Err(conflict("partner_contracts_loads"));
         }

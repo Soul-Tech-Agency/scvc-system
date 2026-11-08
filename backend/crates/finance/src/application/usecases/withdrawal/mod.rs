@@ -1,6 +1,7 @@
 pub mod cancel;
 pub mod get;
 pub mod list;
+pub mod partner_contract_link;
 pub mod update;
 
 use serde_json::json;
@@ -37,6 +38,8 @@ pub fn label_ids<'a>(withdrawals: impl Iterator<Item = &'a Withdrawal>) -> Label
         ids.harvests.extend(withdrawal.harvest_id());
         ids.tickets.extend(withdrawal.ticket_id());
         ids.titles.push(TitleOrigin::Withdrawal(withdrawal.id()));
+        ids.partner_contracts
+            .extend(withdrawal.partner_contract_id());
     }
     ids
 }
