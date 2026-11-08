@@ -633,3 +633,53 @@ async fn the_migration_reverts_cleanly_when_empty(pool: PgPool) {
     assert_eq!(table, None);
     assert_eq!(column, 0);
 }
+
+/// QA (independent): the migration applies again after its own down, leaving the exact same
+/// schema (columns, constraints, indexes) as the first application.
+#[sqlx::test(migrations = false)]
+async fn the_migration_goes_up_down_and_up_to_the_same_schema(pool: PgPool) {
+    async fn signature(pool: &PgPool) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT s FROM (
+               SELECT 'col ' || table_name || '.' || column_name || ' ' || data_type || ' ' || is_nullable
+                      || ' ' || coalesce(column_default, '') AS s
+                 FROM information_schema.columns
+                WHERE table_schema = 'finance'
+                  AND (table_name = 'partner_contracts' OR column_name LIKE 'partner_contract%')
+               UNION ALL
+               SELECT 'con ' || conrelid::regclass::text || ' ' || conname || ' ' || pg_get_constraintdef(oid)
+                 FROM pg_constraint
+                WHERE connamespace = 'finance'::regnamespace
+                  AND (conrelid::regclass::text LIKE '%partner_contract%' OR conname LIKE '%partner_contract%')
+               UNION ALL
+               SELECT 'idx ' || indexname || ' ' || indexdef FROM pg_indexes
+                WHERE schemaname = 'finance'
+                  AND (tablename LIKE '%partner_contract%' OR indexname LIKE '%partner_contract%')
+             ) t ORDER BY s",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+    let _pg = Pg::new(&pool).await;
+    let first = signature(&pool).await;
+    assert!(
+        first
+            .iter()
+            .any(|s| s.starts_with("col partner_contracts."))
+    );
+
+    let down = include_str!("../../../migrations/20261108100000_add_partner_contracts.down.sql");
+    let up = include_str!("../../../migrations/20261108100000_add_partner_contracts.up.sql");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(down))
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(signature(&pool).await.is_empty());
+    sqlx::raw_sql(sqlx::AssertSqlSafe(up))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(signature(&pool).await, first);
+}
