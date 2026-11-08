@@ -388,7 +388,7 @@ impl CreateTitleFromFiscalNoteUseCase {
         let mut title = Title::new(TitleDraft {
             company_id,
             kind: draft.kind,
-            partner_id,
+            partner_id: Some(partner_id),
             description: &description,
             category_id: category.id(),
             origin: TitleOrigin::Manual,
@@ -520,7 +520,9 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::fiscal_note_reader::FakeFiscalNoteReader;
-    use crate::application::ports::partner_directory::{PartnerDirectory, PartnerPaymentAccount};
+    use crate::application::ports::partner_directory::{
+        PartnerDirectory, PartnerPaymentAccount, PartnerSummary,
+    };
     use crate::application::repositories::fakes::fiscal_note_title_repository::FakeFiscalNoteTitles;
     use crate::application::usecases::fixtures::{Kit, date, personal_values};
     use crate::enterprise::entities::category::Category;
@@ -573,6 +575,15 @@ mod tests {
         ) -> Result<HashMap<Uuid, Vec<PartnerType>>, UseCaseError> {
             self.watch();
             self.inner.types(company_id, ids).await
+        }
+
+        async fn summaries(
+            &self,
+            company_id: Uuid,
+            ids: &[Uuid],
+        ) -> Result<HashMap<Uuid, PartnerSummary>, UseCaseError> {
+            self.watch();
+            self.inner.summaries(company_id, ids).await
         }
 
         async fn primary_payment_accounts(
@@ -763,7 +774,7 @@ mod tests {
             .unwrap();
         let title = created.data.unwrap().title;
         assert_eq!(title.kind(), TitleKind::Receivable);
-        assert_eq!(title.partner_id(), case.kit.buyer);
+        assert_eq!(title.partner_id(), Some(case.kit.buyer));
         assert_eq!(title.description(), "Venda de soja");
     }
 

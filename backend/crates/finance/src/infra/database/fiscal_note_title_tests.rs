@@ -256,7 +256,7 @@ fn manual_payable(case: &Case) -> Title {
     Title::new(TitleDraft {
         company_id: case.company_id(),
         kind: TitleKind::Payable,
-        partner_id: case.docs.kit.supplier,
+        partner_id: Some(case.docs.kit.supplier),
         description: "Conta da nota",
         category_id: case.docs.expense.id(),
         origin: TitleOrigin::Manual,
