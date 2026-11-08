@@ -655,3 +655,43 @@ DELETE /withdrawals/{id}/partner-contract?partner_contract_id=<the link being re
 - The line stays `finance_withdrawal_partner_contract_unlink closed soft -`. For a `closed` operation the delete kind has no runtime effect, so there is no code change and no new test: the gate test already pins it.
 - **If the operation is ever opened to the assistant** (a later ADR, because D2-1 keeps partner contracts out of the assistant), the generic soft preview "fica registrado, mas não volta para as telas" would be untrue. Like ADR 0004's step-back rule, it would then get a fixed note instead, for example "Desfaz a ligação da carga com o contrato; a carga continua.".
 - D2-4 is amended for that one operation. The link `PUT` stays `-`, and the other kinds in D2-4 are unchanged.
+
+## Note 3 (2026-11-08): optimistic version checks replace D1-4's `FOR UPDATE` (S1b, `build/be-partner-contracts` @ 8f5d8270; QA [Security] SEC-L2, report `elo-s1b-part2-8f5d8270.md`)
+
+**Question.** D1-4 has every write that touches a withdrawal and a partner contract lock the withdrawal first with `FOR UPDATE`, then the contract(s). The reversal also reads the withdrawal `FOR UPDATE`. S1b instead makes every write a compare-and-set on `version`. Is that equivalent?
+
+**Facts checked at 8f5d8270:**
+- **Withdrawal:** `UPDATE finance.withdrawals … SET version = version + 1 WHERE id AND company_id AND version = $read`, then `expect_one`. Zero rows is a conflict (409).
+- **Contract:** `write_partner_contract` uses `… version = version + 1 WHERE id AND company_id AND version = $read AND removed_at IS NULL`. Zero rows is a conflict. Link, unlink, replace and the reversal bump every touched contract.
+- **Remove:** the contract `UPDATE` re-checks for linked loads in the same transaction (`partner_contracts_loads` → 422 `partner_contract_has_loads`).
+- **One write order, used by every writer** (link, unlink, replace and the reversal go through the same `unit_of_work.commit`):
+  1. contracts, in ascending id (`touched.sort_by_key`);
+  2. then the withdrawal.
+
+  Contract-only writes touch only the contract. So there is one global order and no cycle. The order is the reverse of D1-4's, which does not matter: what matters is that there is only one.
+- **Why it holds under READ COMMITTED.** A conditional `UPDATE` that meets a row changed by an uncommitted writer waits for it, then re-checks `version` on the new row and matches nothing. So the loser of any race gets a 409, never a lost update.
+  - The DB tests `two_replaces_a_to_b_and_b_to_a_never_hang_or_split_the_state` and `a_link_racing_a_close_or_a_remove_ends_consistent` exercise this.
+- **Reversal.** It runs in an outbox subscriber. A conflict is an `Err`, and `outbox-dispatcher.md` then retries with backoff, up to 10 attempts, and the inbox keeps the retry harmless. Each case ends in the state Decision 3 requires:
+  - **The reversal loses to a link:** it is retried, reads the new link and unlinks.
+  - **The link loses:** it answers 409, and the screen's retry meets the reversal (`is_reversed` → `withdrawal_reversed`).
+  - **Already undone:** a reversal of an already-undone withdrawal still bumps the version (18d8a493). So a link that read the withdrawal earlier fails.
+
+**Ruling: accepted. Optimistic concurrency replaces D1-4's row locks for link, unlink, replace and the reversal.**
+- **D1-4 is amended as follows:**
+  - "`FOR UPDATE`, withdrawal first" becomes "every writer compare-and-sets `version` on each row it changes, all in one order: contracts in ascending id, then the withdrawal";
+  - the reversal's read needs no `FOR UPDATE`;
+  - the rest stands: the re-check after the writes (remove's linked loads), `40P01` → 409 as a fallback, and the four race tests.
+- **Why it is accepted:**
+  - It gives the same guarantee: a race ends consistent or in a 409, never in a split state or a hang.
+  - It holds fewer locks, and for a shorter time.
+  - The screens already handle 409 (Erratum 1).
+  - The cost is a few more 409s under contention, which D1-8 L1 already accepted for a few loads a day per contract.
+- **Kept invariant (binding on later writers).** Any new code that changes a withdrawal's link or a partner contract's figures must:
+  - go through the same `unit_of_work` order;
+  - bump `version` with a compare-and-set.
+
+  A path that writes without the version check reopens the race. The code review checks this.
+
+**Conditions (S1b, before the QA Backend gate closes):**
+1. **A DB test of link × reversal**, the one D1-4 asked for and S1b has not written. It runs the link and `ApplyMovementUseCase` on the same withdrawal at once. Either the link ends refused or unlinked, or one side gets a conflict. The failed reversal then succeeds when run again and leaves the withdrawal unlinked, with its contract's version bumped. Owner: Elo; QA Backend (Nível) confirms it.
+2. **QA Backend confirms the reversal's conflict is retried:** the subscriber returns `Err` on 409, `attempts` increments, and the next run unlinks.
