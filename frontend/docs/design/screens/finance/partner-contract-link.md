@@ -87,7 +87,7 @@ The API decides (ADR 0019 Decision 3 and Delta 1, D1-1): the withdrawal's `partn
 | Ligar (pending "Ligando…", both buttons disabled) | 200: the dialog closes with the toast "Carga ligada ao contrato de sócio {número}.", and the page reads the withdrawal (or the ticket's withdrawal) again | `PUT /withdrawals/{id}/partner-contract` with `{ partner_contract_id, version }` |
 | Cancelar, `X`, Esc | closes, with no question | none |
 
-**Errors**, each an `Alert` destructive inside the dialog with the API's message; the dialog stays open and the list is read again:
+**Errors**, each an `Alert` destructive inside the dialog with the API's message; the dialog stays open **and keeps the list as it was**, so the message is not lost (accepted deviation, review of S2 676a3dcb: re-reading at once redrew the dialog and dropped the alert). "Atualizar" reads the withdrawal and the options again:
 
 | Case | Text (AC-10) |
 |---|---|
