@@ -7658,7 +7658,7 @@ mod tests {
                 Some(session),
                 Some(company),
                 Some(json!({
-                    "account_id": account["id"], "direction": "out", "amount": 5_000,
+                    "account_id": account["data"]["id"], "direction": "out", "amount": 5_000,
                     "occurred_on": "2026-03-05", "description": "Salário", "category_id": salaries
                 })),
             )
