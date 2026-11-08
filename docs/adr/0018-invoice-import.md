@@ -2022,3 +2022,25 @@ This section rules over G-7's table shape.
   - `idempotency()` queries by the full key, `import_id` included.
   - Swap the test `an_idempotency_key_answers_its_own_file_and_never_one_of_another_batch` for two tests. First: the same key in two batches gives two rows and two uploads. Second: a replay in one batch answers that batch's row, never another batch's row.
 - **Index.** Once `idempotency()` queries by `import_id`, the primary key serves it, and `invoice_import_idempotency_caller_idx` has no consumer left. Forja drops it from M1 (it is not yet applied anywhere shared), unless the DBA names another consumer. This answers the review's note for the DBA's L2.
+
+## Note 2 (2026-11-08): S3 review (`build/be-finance-title-from-note` @ 7ce34d09, report `lince-cr-sec-be-finance-title-from-note-7ce34d09.md`), CR-I1 and CR-L1
+
+**CR-I1. A title made from a note's duplicatas cannot be linked to another note. `operation_ids(Title)` refuses it.**
+- **Why.** A title with `fiscal_invoice_id = A` is note A's account: its installments are A's duplicatas. If note B is linked to it, B looks covered ("com nota") by an account that does not hold B's amounts, and one title carries two notes.
+- The rule already applies in the other direction. A note linked to a manual account cannot generate a title (`invoice_linked_to_title`), and a note with a title cannot be linked (`invoice_has_title`). This closes the last path.
+- A manual title **not** made from a note (`fiscal_invoice_id IS NULL`) can still be linked to one or more notes, as today.
+- **Rule.** Decision 4's line (`fiscal.invoice_operations`) "`operation_ids` gains `Title`, which accepts only titles of origin `manual`" now reads: "…only titles of origin `manual` with `fiscal_invoice_id IS NULL`".
+- **Code (Bigorna, S3).**
+  - `find_operation_ids(Title)` adds `AND fiscal_invoice_id IS NULL`. The fake follows.
+  - Fiscal's `PATCH /invoices/{id}` then answers 404 `not_found` on the title, as it does for a non-manual title. No new error code.
+  - Test: a title made from A cannot be returned by `operation_ids(Title)` for B's link. A manual title with no note is still returned.
+- There is no stock or money effect: B's own duplicatas were already refused. This is about record integrity, not safety.
+
+**CR-L1. Audit action name: the code changes, and Decision 13 stands.**
+- The create-from-note usecase audits `finance.title.register` (entity `title`), not `finance.title.register_from_fiscal_note`.
+- `after` is the existing title payload plus `fiscal_invoice_id`.
+- **Why.** The audit screen labels by verb and filters by entity/verb (`audit-labels.ts`: `register` → "Cadastro"). The ADR name is labelled and filtered with no frontend change. A new verb would show raw and would drop out of the "Cadastro de conta" filter.
+- The assistant/MCP catalog that S5 wires uses operationIds, not audit actions, so nothing else changes.
+- **Code (Bigorna, S3).**
+  - `from_fiscal_note.rs` uses the action `finance.title.register`.
+  - Update the doc `finance/docs/titles-from-fiscal-notes.md` §Audit and the two test assertions.
