@@ -172,23 +172,23 @@ pub async fn find_integration_keys(
         .collect())
 }
 
-/// ADR 0018 G-4: whether a key of the company is still in use (not revoked) and holds
-/// `permission`. An unknown key, or one of another company, is `false`.
+/// ADR 0018 G-4: whether a key of the company is still in use (not revoked) and holds at least
+/// one of `permissions`. An unknown key, or one of another company, is `false`.
 pub async fn is_integration_key_active(
     pool: &PgPool,
     company_id: Uuid,
     key_id: Uuid,
-    permission: &str,
+    permissions: &[&str],
 ) -> Result<bool, RepositoryError> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (
              SELECT 1 FROM auth.integration_keys
              WHERE company_id = $1 AND id = $2 AND revoked_at IS NULL
-               AND $3 = ANY(permissions))",
+               AND permissions && $3::text[])",
     )
     .bind(company_id)
     .bind(key_id)
-    .bind(permission)
+    .bind(permissions)
     .fetch_one(pool)
     .await?)
 }

@@ -32,12 +32,12 @@ mod tests {
 
     use super::*;
 
-    async fn key(pool: &PgPool, company_id: Uuid, revoked: bool) -> Uuid {
+    async fn key(pool: &PgPool, company_id: Uuid, revoked: bool, permission: &str) -> Uuid {
         let id = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO auth.integration_keys
                (id, company_id, name, secret_hash, last_four, permissions, created_by, created_at, revoked_at)
-             VALUES ($1, $2, $3, 'hash', 'abcd', ARRAY['invoice_import:create'], $4, now(),
+             VALUES ($1, $2, $3, 'hash', 'abcd', ARRAY[$6], $4, now(),
                      CASE WHEN $5 THEN now() END)",
         )
         .bind(id)
@@ -45,6 +45,7 @@ mod tests {
         .bind(format!("key {id}"))
         .bind(Uuid::now_v7())
         .bind(revoked)
+        .bind(permission)
         .execute(pool)
         .await
         .unwrap();
@@ -80,8 +81,8 @@ mod tests {
         auth::migrate(&pool).await.unwrap();
         fiscal::migrate(&pool).await.unwrap();
         let company = Uuid::now_v7();
-        let revoked = key(&pool, company, true).await;
-        let live = key(&pool, company, false).await;
+        let revoked = key(&pool, company, true, "invoice_import:create").await;
+        let live = key(&pool, company, false, "invoice:create").await;
         let revoked_batch = open_batch(&pool, company, revoked).await;
         let live_batch = open_batch(&pool, company, live).await;
         let gateways = fiscal::FiscalGateways::new([7; 32]).unwrap();
