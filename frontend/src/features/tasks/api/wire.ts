@@ -10,6 +10,8 @@ type TaskListBody = components["schemas"]["TaskListBody"];
 type SummaryData = components["schemas"]["TaskSummaryData"];
 type ObservationData = components["schemas"]["ObservationData"];
 type ObservationListBody = components["schemas"]["ObservationListBody"];
+type SectorData = components["schemas"]["SectorData"];
+type SectorListBody = components["schemas"]["SectorListBody"];
 type OpenedTaskData = components["schemas"]["OpenedTaskData"];
 
 const taskExtras = z.object({
@@ -26,6 +28,20 @@ export type Observation = Omit<ObservationData, "opened_task"> & { opened_task: 
 export type ObservationPage = Omit<ObservationListBody, "data"> & { data: Observation[] };
 export type SummaryRow = z.infer<typeof summaryRowSchema> & { figures: SummaryData["responsibles"][number]["figures"] };
 export type TaskSummary = Omit<SummaryData, "responsibles"> & { responsibles: SummaryRow[] };
+
+// ADR 0021 Erratum 2: a sector's caretakers are ResponsibleData (members and employees), like a task's responsibles.
+export type Sector = Omit<SectorData, "caretakers"> & { caretakers: Responsible[] };
+export type SectorPage = Omit<SectorListBody, "data"> & { data: Sector[] };
+
+const sectorExtras = z.object({ caretakers: z.array(responsibleSchema) });
+
+export function toSector(raw: SectorData): Sector {
+  return { ...raw, ...sectorExtras.parse(raw) };
+}
+
+export function toSectorPage(raw: SectorListBody): SectorPage {
+  return { ...raw, data: raw.data.map(toSector) };
+}
 
 export function toTask(raw: TaskData): Task {
   return { ...raw, ...taskExtras.parse(raw) };

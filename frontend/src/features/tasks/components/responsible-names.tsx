@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 import type { Responsible } from "../api/people";
-import { personLabel, personSpoken } from "../lib/person-label";
+import { responsiblesText } from "../lib/person-label";
 
 type Props = {
   people: readonly Responsible[];
@@ -14,13 +14,6 @@ type Props = {
 export function ResponsibleNames({ people, empty, className }: Props) {
   if (people.length === 0) return <span className={cn("text-muted-foreground", className)}>{empty}</span>;
   return (
-    <span className={cn("break-words", className)}>
-      {people.map((person, index) => (
-        <span key={`${person.kind}:${person.id || index}`} aria-label={personSpoken(person)}>
-          {personLabel(person)}
-          {index < people.length - 1 ? ", " : ""}
-        </span>
-      ))}
-    </span>
+    <span className={cn("break-words", className)}>{responsiblesText(people)}</span>
   );
 }

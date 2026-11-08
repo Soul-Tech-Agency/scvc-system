@@ -16,6 +16,9 @@ export type ActionWriteBody = Omit<components["schemas"]["ActionBody"], "respons
 export type ObservationWriteBody = Omit<components["schemas"]["RegisterObservationBody"], "action"> & { action?: ActionWriteBody };
 export type ObservationPatchBody = Omit<components["schemas"]["UpdateObservationBody"], "action"> & { action?: ActionWriteBody };
 
+export type SectorWriteBody = Omit<components["schemas"]["RegisterSectorBody"], "caretaker_ids"> & { caretakers: PersonRef[] };
+export type SectorPatchBody = Omit<components["schemas"]["UpdateSectorBody"], "caretaker_ids"> & { caretakers?: PersonRef[] };
+
 type Errors = {
   400: Json<ErrorBody>;
   401: Json<ErrorBody>;
@@ -44,6 +47,8 @@ type Absent = { put?: never; delete?: never; options?: never; head?: never; trac
 type WritePaths = {
   "/tasks": Absent & { get?: never; patch?: never; post: Create<TaskWriteBody, components["schemas"]["TaskData"]> };
   "/tasks/{id}": Absent & { get?: never; post?: never; patch: Patch<TaskPatchBody, components["schemas"]["TaskData"]> };
+  "/sectors": Absent & { get?: never; patch?: never; post: Create<SectorWriteBody, components["schemas"]["SectorData"]> };
+  "/sectors/{id}": Absent & { get?: never; post?: never; patch: Patch<SectorPatchBody, components["schemas"]["SectorData"]> };
   "/observations": Absent & { get?: never; patch?: never; post: Create<ObservationWriteBody, components["schemas"]["ObservationData"]> };
   "/observations/{id}": Absent & { get?: never; post?: never; patch: Patch<ObservationPatchBody, components["schemas"]["ObservationData"]> };
 };

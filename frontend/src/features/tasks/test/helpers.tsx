@@ -1,5 +1,6 @@
 import { http as mswHttp, HttpResponse } from "msw";
 
+import type { Sector } from "../api/wire";
 import type { components } from "@/lib/api/schema";
 import { aUser } from "@/test/factories";
 import { API_URL, http } from "@/test/msw/http";
@@ -9,7 +10,6 @@ import type { PickerPerson } from "../api/people";
 import { ANA, JOAO, JOAO_ID, LUIZ_ID, ME_ID, PEDRO, PEDRO_ID } from "./factories";
 
 type AreaData = components["schemas"]["AreaData"];
-type SectorData = components["schemas"]["SectorData"];
 
 export type Served = { queries: URLSearchParams[] };
 
@@ -46,7 +46,7 @@ export function serveAreas(rows: AreaData[]): Served {
   return served;
 }
 
-export function serveSectors(rows: SectorData[]): Served {
+export function serveSectors(rows: Sector[]): Served {
   const served: Served = { queries: [] };
   server.use(
     http.get("/sectors", ({ request, response }) => {
@@ -56,11 +56,11 @@ export function serveSectors(rows: SectorData[]): Served {
       const visible = rows
         .filter((row) => query.get("include_removed") === "true" || row.deleted_at === null)
         .filter((row) => !area || row.area.id === area);
-      return response(200).json({ data: visible, meta: pageMeta(query, visible.length) });
+      return response(200).json({ data: wire(visible), meta: pageMeta(query, visible.length) });
     }),
     http.get("/sectors/{id}", ({ params, response }) => {
       const sector = rows.find((row) => row.id === params.id);
-      return sector ? response(200).json({ data: sector }) : response(404).json(NOT_FOUND);
+      return sector ? response(200).json({ data: wire(sector) }) : response(404).json(NOT_FOUND);
     }),
   );
   return served;

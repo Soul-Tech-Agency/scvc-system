@@ -1,10 +1,10 @@
 import type { Responsible } from "../api/people";
 import type { Observation } from "../api/observations";
 import type { Task, TaskSummary } from "../api/tasks";
+import type { Sector } from "../api/wire";
 import type { components } from "@/lib/api/schema";
 
 type AreaData = components["schemas"]["AreaData"];
-type SectorData = components["schemas"]["SectorData"];
 type PersonData = components["schemas"]["PersonData"];
 type ObservationData = components["schemas"]["ObservationData"];
 type FiguresData = components["schemas"]["FiguresData"];
@@ -56,7 +56,7 @@ export function anArea(overrides: Partial<AreaData> = {}): AreaData {
   };
 }
 
-export function aSector(overrides: Partial<SectorData> = {}): SectorData {
+export function aSector(overrides: Partial<Sector> = {}): Sector {
   return {
     id: SECTOR_ID,
     name: "Moega",

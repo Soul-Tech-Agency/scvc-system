@@ -51,7 +51,6 @@ import {
   OBSERVATION_SITUATION_LABELS,
   PRIORITY_LABELS,
   observationHref,
-  personName,
   taskHref,
 } from "../lib/labels";
 import {
@@ -66,7 +65,8 @@ import {
 import { RadioField } from "@/components/shared/radio-field";
 import { SectorCombobox, sectorLine } from "./sector-combobox";
 import { TaskSituationBadge, TaskStatusBadge } from "./task-badges";
-import { memberResponsible, refOf, type Responsible } from "../api/people";
+import { refOf, type Responsible } from "../api/people";
+import { defaultResponsibles } from "../lib/caretakers";
 import { personLabel, responsiblesText } from "../lib/person-label";
 import { ResponsibleCombobox } from "./responsible-combobox";
 import { TextLink } from "@/components/shared/text-link";
@@ -119,12 +119,6 @@ export function savedToast(observation: Observation): string {
 export function consequenceText(names: readonly string[]): string {
   const list = names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} e ${names.at(-1) ?? ""}`;
   return `Ao registrar, abrimos uma tarefa para ${list} e ela aparece em Minhas tarefas deles.`;
-}
-
-function memberCaretakers(sector: Sector): Responsible[] {
-  return sector.caretakers
-    .filter((person) => person.member)
-    .map((person) => memberResponsible(person.user_id, person.name ?? personName(person)));
 }
 
 function SituationField({ form, onChange }: { form: Form; onChange: (value: ObservationSituation) => void }) {
@@ -484,7 +478,7 @@ function useFindingBehavior(form: Form, initialChosen: Responsible[], initialPri
 
   const applySector = (sector: Sector | null) => {
     if (responsiblesTouched) return;
-    const caretakers = sector ? memberCaretakers(sector) : [];
+    const caretakers = sector ? defaultResponsibles(sector.caretakers) : [];
     setChosen(caretakers);
     setCaretakersMarked(caretakers.length > 0);
     form.setValue(

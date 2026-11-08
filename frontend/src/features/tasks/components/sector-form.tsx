@@ -15,7 +15,6 @@ import { Form } from "@/components/shared/form";
 import { FormActions } from "@/components/shared/form-actions";
 import { FormField } from "@/components/shared/form-field";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
-import { MemberCombobox, type MemberChoice } from "@/components/shared/member-combobox";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
@@ -32,15 +31,14 @@ import { useSearchParam } from "@/lib/use-search-param";
 
 import { useAreas, useRegisterSector, useSector, useUpdateSector, type Sector, type UpdateSectorBody } from "../api/areas";
 import { tasksKeys } from "../api/keys";
+import { refOf, sameRef } from "../api/people";
 import {
   AREAS_PATH,
   LONG_TEXT_MAX,
   REFRESH_LABEL,
   TEXT_MAX,
-  UNKNOWN_PERSON,
   auditHref,
   frequencyText,
-  peopleText,
 } from "../lib/labels";
 import {
   MAX_CARETAKERS,
@@ -52,6 +50,8 @@ import {
 import { ActionsMenu } from "@/components/shared/actions-menu";
 import { AreaSelect } from "./area-select";
 import { RemoveSectorDialog } from "./area-dialog";
+import { ResponsibleCombobox } from "./responsible-combobox";
+import { ResponsibleNames } from "./responsible-names";
 
 const TRAIL = [{ label: "Áreas e setores", href: AREAS_PATH }] as const;
 
@@ -76,14 +76,6 @@ const API_ERRORS: ApiErrorOptions<SectorFormInput> = {
 type Problem = { message: string; action: "lists" | "refresh" | null };
 
 type SectorForm = UseFormReturn<SectorFormInput, unknown, SectorFormValues>;
-
-function caretakerChoices(sector: Sector): MemberChoice[] {
-  return sector.caretakers.map((person) => ({
-    user_id: person.user_id,
-    name: person.name ?? UNKNOWN_PERSON,
-    former: !person.member,
-  }));
-}
 
 function problemOf(error: unknown): Problem | null {
   if (!isApiError(error)) return null;
@@ -154,20 +146,19 @@ function SectorFields({
       )}
       <FormField
         control={form.control}
-        name="caretaker_ids"
+        name="caretakers"
         label="Responsáveis pelo setor"
         optional
         description={SECTOR_TEXTS.caretakersHelp}
         render={({ field, controlProps }) => (
-          <MemberCombobox
+          <ResponsibleCombobox
             {...controlProps}
-            multiple
             ref={field.ref}
             label="Responsáveis pelo setor"
             value={field.value}
-            onChange={(value) => field.onChange(value)}
+            onChange={(refs) => field.onChange(refs)}
             onBlur={field.onBlur}
-            selected={current ? caretakerChoices(current) : []}
+            selected={current?.caretakers ?? []}
             max={MAX_CARETAKERS}
             maxMessage={SECTOR_MESSAGES.caretakersMax}
           />
@@ -248,7 +239,7 @@ function SectorCreate() {
   const form = useSectorForm({
     name: "",
     area_id: presetArea,
-    caretaker_ids: [],
+    caretakers: [],
     what_to_look_at: "",
     frequency_days: "1",
   });
@@ -302,20 +293,20 @@ function valuesOf(sector: Sector): SectorFormInput {
   return {
     name: sector.name,
     area_id: sector.area.id,
-    caretaker_ids: sector.caretakers.map((person) => person.user_id),
+    caretakers: sector.caretakers.map(refOf),
     what_to_look_at: sector.what_to_look_at ?? "",
     frequency_days: String(sector.frequency_days),
   };
 }
 
 export function changedSectorFields(sector: Sector, values: SectorFormValues): UpdateSectorBody {
-  const caretakers = sector.caretakers.map((person) => person.user_id);
+  const caretakers = sector.caretakers.map(refOf);
   const sameCaretakers =
-    caretakers.length === values.caretaker_ids.length && caretakers.every((id, index) => id === values.caretaker_ids[index]);
+    caretakers.length === values.caretakers.length && caretakers.every((ref, index) => sameRef(ref, values.caretakers[index]));
   return {
     ...(values.name !== sector.name ? { name: values.name } : {}),
     ...(values.area_id !== sector.area.id ? { area_id: values.area_id } : {}),
-    ...(sameCaretakers ? {} : { caretaker_ids: values.caretaker_ids }),
+    ...(sameCaretakers ? {} : { caretakers: values.caretakers }),
     ...(values.what_to_look_at !== sector.what_to_look_at ? { what_to_look_at: values.what_to_look_at } : {}),
     ...(values.frequency_days !== sector.frequency_days ? { frequency_days: values.frequency_days } : {}),
   };
@@ -372,7 +363,7 @@ function SectorReadOnly({ sector }: { sector: Sector }) {
       <LabeledValueList>
         <LabeledValue label="Nome" value={sector.name} />
         <LabeledValue label="Área" value={sector.area.name} />
-        <LabeledValue label="Responsáveis pelo setor" value={sector.caretakers.length > 0 ? peopleText(sector.caretakers) : null} />
+        <LabeledValue label="Responsáveis pelo setor" value={sector.caretakers.length > 0 ? <ResponsibleNames people={sector.caretakers} empty="" /> : null} />
         <LabeledValue label="O que olhar" value={sector.what_to_look_at} />
         <LabeledValue label="De quantos em quantos dias é vistoriado" value={frequencyText(sector.frequency_days)} />
       </LabeledValueList>

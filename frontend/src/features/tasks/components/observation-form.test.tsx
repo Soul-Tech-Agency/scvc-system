@@ -16,7 +16,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
 
-import { JOAO_ID, ME_ID, OBSERVATION_ID, SECTOR_ID, TASK_ID, aPerson, aSector, aTask, anObservation, asObservation, anOpenedTask } from "../test/factories";
+import { JOAO_ID, LUIZ_ID, ME_ID, aResponsible, OBSERVATION_ID, SECTOR_ID, TASK_ID, aPerson, aSector, aTask, anObservation, asObservation, anOpenedTask } from "../test/factories";
 import { errorJson, serveMe, serveMemberNames, servePeople, serveSectors, wire } from "../test/helpers";
 import { EditObservationPage, NewObservationPage, changesOf, consequenceText, savedToast } from "./observation-form";
 
@@ -136,6 +136,33 @@ describe("NewObservationPage", () => {
     await user.click(screen.getByRole("button", { name: "Registrar observação" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/tarefas/observacoes/${OBSERVATION_ID}`));
     expect(bodies).toEqual([{ sector_id: SECTOR_ID, point: "telhado", situation: "ok", text: "Tudo em ordem" }]);
+  });
+
+  it("defaults to the active caretakers, skipping terminated employees and keeping those without access (AC-14)", async () => {
+    serveSectors([
+      aSector({
+        caretakers: [
+          aResponsible(),
+          aResponsible({ kind: "employee", id: LUIZ_ID, user_id: null, name: "Luiz Rocha", member: false, access: false }),
+          aResponsible({ kind: "employee", id: "e-gone", user_id: null, name: "Ana Gone", member: false, status: "terminated" }),
+        ],
+      }),
+    ]);
+    const user = userEvent.setup();
+    const bodies = serveRegister();
+    renderPage(<NewObservationPage />, { searchParams: `?setor=${SECTOR_ID}` });
+    await screen.findByText("Moega · Silos e Armazenagem");
+    await user.click(screen.getByRole("radio", { name: "Grave" }));
+    await user.type(screen.getByLabelText("O que você viu ou fez"), "Escada solta");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByText("Luiz Rocha (sem acesso)")).toBeInTheDocument();
+    expect(screen.queryByText(/Ana Gone/)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("O que precisa ser feito"), "Fixar a escada");
+    await user.click(screen.getByRole("button", { name: "Registrar observação" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({
+      action: { responsibles: [{ kind: "member", id: JOAO_ID }, { kind: "employee", id: LUIZ_ID }] },
+    });
   });
 
   it("makes a Grave observation open a task with the caretakers and Alta (AC-17)", async () => {
