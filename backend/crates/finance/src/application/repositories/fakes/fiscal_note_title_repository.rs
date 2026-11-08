@@ -1,0 +1,95 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use async_trait::async_trait;
+use shared_kernel::RepositoryError;
+use shared_kernel::events::ActionPerformed;
+use uuid::Uuid;
+
+use super::FakeFinance;
+use crate::application::repositories::traits::fiscal_note_title_repository::{
+    FiscalNoteTitleLock, FiscalNoteTitleRepository, TitleFromNote,
+};
+use crate::enterprise::entities::title::Title;
+
+/// Titles made from notes over the fake store; `create` answers `Existing` as the unique index
+/// would. `held` is true while a lock is taken and not yet created or dropped.
+pub struct FakeFiscalNoteTitles {
+    pub store: Arc<FakeFinance>,
+    pub held: Arc<AtomicBool>,
+}
+
+impl FakeFiscalNoteTitles {
+    pub fn new(store: Arc<FakeFinance>) -> Self {
+        Self {
+            store,
+            held: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
+fn live(store: &FakeFinance, company_id: Uuid, invoice_id: Uuid) -> Option<Title> {
+    store.live_titles().into_iter().find(|title| {
+        title.company_id() == company_id && title.fiscal_invoice_id() == Some(invoice_id)
+    })
+}
+
+#[async_trait]
+impl FiscalNoteTitleRepository for FakeFiscalNoteTitles {
+    async fn by_fiscal_invoice(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Option<Title>, RepositoryError> {
+        Ok(live(&self.store, company_id, invoice_id))
+    }
+
+    async fn lock(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Box<dyn FiscalNoteTitleLock>, RepositoryError> {
+        self.held.store(true, Ordering::SeqCst);
+        Ok(Box::new(FakeLock {
+            store: self.store.clone(),
+            company_id,
+            invoice_id,
+            held: self.held.clone(),
+        }))
+    }
+}
+
+struct FakeLock {
+    store: Arc<FakeFinance>,
+    company_id: Uuid,
+    invoice_id: Uuid,
+    held: Arc<AtomicBool>,
+}
+
+impl Drop for FakeLock {
+    fn drop(&mut self) {
+        self.held.store(false, Ordering::SeqCst);
+    }
+}
+
+#[async_trait]
+impl FiscalNoteTitleLock for FakeLock {
+    async fn live_title(&mut self) -> Result<Option<Uuid>, RepositoryError> {
+        Ok(live(&self.store, self.company_id, self.invoice_id).map(|title| title.id()))
+    }
+
+    async fn create(
+        self: Box<Self>,
+        title: &Title,
+        action: &ActionPerformed,
+    ) -> Result<TitleFromNote, RepositoryError> {
+        if let Some(existing) = live(&self.store, self.company_id, self.invoice_id) {
+            return Ok(TitleFromNote::Existing(existing.id()));
+        }
+        let mut state = self.store.state();
+        state.titles.push(title.clone());
+        state.actions.push(action.clone());
+        state.commits += 1;
+        Ok(TitleFromNote::Created)
+    }
+}

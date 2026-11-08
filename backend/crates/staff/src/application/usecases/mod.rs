@@ -2,6 +2,7 @@ pub mod company_data;
 pub mod employee;
 #[cfg(test)]
 pub(crate) mod fixtures;
+pub mod salary;
 pub mod time_punch;
 pub mod time_sheet;
 
@@ -51,11 +52,7 @@ fn unique(ids: impl IntoIterator<Item = Uuid>) -> Vec<Uuid> {
 }
 
 fn subjects(employee: &Employee) -> Vec<Uuid> {
-    unique(
-        [Some(employee.partner_id()), employee.user_id()]
-            .into_iter()
-            .flatten(),
-    )
+    employee.subject_ids()
 }
 
 async fn own_employee(
@@ -200,49 +197,81 @@ mod tests {
         let boss = owner(world.company_id);
         let manager = world.manager(&["time_punch:update"]);
 
-        let carlos = RegisterEmployeeUseCase::new(store.clone(), partners(), memberships())
-            .handle(
-                &boss,
-                RegisterEmployeeRequest {
-                    partner_id: world.carlos_partner,
-                    kind: Some("day_laborer".to_string()),
-                    user_id: Some(world.manager_user),
-                    job_title: Some("Colheita".to_string()),
-                    admitted_on: Some(date("2024-03-01")),
-                    notes: Some("Anotação".to_string()),
-                },
-            )
-            .await
-            .unwrap()
-            .data;
-        UpdateEmployeeUseCase::new(store.clone(), store.clone(), partners(), memberships())
-            .handle(
-                &boss,
-                UpdateEmployeeRequest {
-                    job_title: Some("Colheita de soja".to_string()),
-                    ..UpdateEmployeeRequest::new(carlos.id())
-                },
-            )
-            .await
-            .unwrap();
-        TerminateEmployeeUseCase::new(store.clone(), store.clone(), partners(), memberships())
-            .handle(
-                &boss,
-                TerminateEmployeeRequest {
-                    id: carlos.id(),
-                    terminated_on: Some(date("2025-02-28")),
-                },
-            )
-            .await
-            .unwrap();
-        RemoveEmployeeUseCase::new(store.clone(), store.clone(), partners(), memberships())
-            .handle(&boss, RemoveEmployeeRequest { id: carlos.id() })
-            .await
-            .unwrap();
-        PurgeEmployeeUseCase::new(store.clone(), store.clone(), partners(), memberships())
-            .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
-            .await
-            .unwrap();
+        let carlos = RegisterEmployeeUseCase::new(
+            store.clone(),
+            partners(),
+            memberships(),
+            world.salary_ports_now(),
+        )
+        .handle(
+            &boss,
+            RegisterEmployeeRequest {
+                partner_id: world.carlos_partner,
+                kind: Some("day_laborer".to_string()),
+                user_id: Some(world.manager_user),
+                job_title: Some("Colheita".to_string()),
+                admitted_on: Some(date("2024-03-01")),
+                notes: Some("Anotação".to_string()),
+                salary: None,
+                pay_day: None,
+                salary_category_id: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+        UpdateEmployeeUseCase::new(
+            store.clone(),
+            store.clone(),
+            partners(),
+            memberships(),
+            world.salary_ports_now(),
+        )
+        .handle(
+            &boss,
+            UpdateEmployeeRequest {
+                job_title: Some("Colheita de soja".to_string()),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await
+        .unwrap();
+        TerminateEmployeeUseCase::new(
+            store.clone(),
+            store.clone(),
+            partners(),
+            memberships(),
+            world.salary_ports_now(),
+        )
+        .handle(
+            &boss,
+            TerminateEmployeeRequest {
+                id: carlos.id(),
+                terminated_on: Some(date("2025-02-28")),
+            },
+        )
+        .await
+        .unwrap();
+        RemoveEmployeeUseCase::new(
+            store.clone(),
+            store.clone(),
+            partners(),
+            memberships(),
+            world.salary_ports_now(),
+        )
+        .handle(&boss, RemoveEmployeeRequest { id: carlos.id() })
+        .await
+        .unwrap();
+        PurgeEmployeeUseCase::new(
+            store.clone(),
+            store.clone(),
+            partners(),
+            memberships(),
+            store.clone(),
+        )
+        .handle(&boss, PurgeEmployeeRequest { id: carlos.id() })
+        .await
+        .unwrap();
 
         let own = RegisterOwnPunchUseCase::new(
             store.clone(),

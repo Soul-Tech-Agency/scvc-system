@@ -137,6 +137,12 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `HarvestClosed` | `closing_id`, `company_id`, `harvest_id`, `occurred_at`, `surplus: Vec<HarvestSurplus>` (`product_id`, `quantity: i64`, `ticket_ids: Vec<Uuid>`) | `finance` | `inventory` |
 | `HarvestSurplusRecorded` | `closing_id`, `company_id`, `harvest_id`, `movements: Vec<HarvestSurplusMovement>` (`product_id`, `movement_id`), `ticket_ids: Vec<Uuid>` | `inventory` | `finance`, `weighing` |
 | `HarvestSurplusRejected` | `closing_id`, `company_id`, `code` | `inventory` | `finance` |
+| `EmployeeSalaryLaunchRequested` | `company_id`, `launch_id`, `partner_id`, `reference_month: NaiveDate` (1st of the month), `amount: i64` (cents), `due_on: NaiveDate`, `category_id` | `staff` | `finance` |
+| `EmployeeSalaryLaunchWithdrawn` | `company_id`, `launch_id`, `reason: String` (`terminated` or `removed`) | `staff` | `finance` |
+| `ScheduledSalaryRegistered` | `company_id`, `launch_id`, `employee_payment_id`, `title_id` | `finance` | `staff` |
+| `ScheduledSalaryRejected` | `company_id`, `launch_id`, `code: String` (`partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`) | `finance` | `staff` |
+| `ScheduledSalaryCanceled` | `company_id`, `launch_id` | `finance` | `staff` |
+| `ScheduledSalaryCancelRefused` | `company_id`, `launch_id`, `code: String` (`title_has_settlements`) | `finance` | `staff` |
 | `FieldApplicationStockRequested` | `application_id`, `company_id`, `harvest_id`, `occurred_at`, `items: Vec<FieldApplicationItem>` (`product_id`, `quantity: i64`) | `farming` | `inventory` |
 | `FieldApplicationStockPosted` | `application_id`, `company_id`, `items: Vec<FieldApplicationItemCost>` (`product_id`, `movement_id`, `cost: i64`) | `inventory` | `farming` |
 | `FieldApplicationStockRejected` | `application_id`, `company_id`, `code`, `product_id: Option<Uuid>` | `inventory` | `farming` |
@@ -144,6 +150,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `FieldApplicationStockReversed` | `application_id`, `company_id` | `inventory` | `farming` |
 | `FieldApplicationReversalRejected` | `application_id`, `company_id`, `code` | `inventory` | `farming` |
 | `CertificateExpiryDetected` | `company_id`, `company_name`, `expires_at`, `days_left: i64` | `fiscal` | `notification` |
+| `FiscalNoteChanged` | `company_id`, `invoice_id`, `access_key: Option<String>` (`None` for an issued note before authorization), `direction: String` (`issued` or `received`), `status: String` (`active`: an issued note `authorized` or a received note not removed; `inactive`: `processing`, `rejected`, `denied`, `canceled`, or removed; `purged`: the note is gone), `operation: Option<String>` (`sale`, `purchase`, `freight`, `input_purchase`, or `title` for a note linked to a manual account), `operation_id: Option<Uuid>` (the title's id when `title`), `version: i64` (`fiscal.invoices.version` after the write's bump; a purge carries `version + 1`). The lists are `FiscalNoteChanged::DIRECTIONS`, `STATUSES` and `OPERATIONS` (ADR 0016 Decision 6, ADR 0018 Amendment 2 M5). Not published yet: the fiscal slices publish it | `fiscal` | `finance` (the `fiscal_notes` projection, upserted only when `source_version < version`) |
 | `DailyReportReady` | `company_id`, `company_name`, `date: NaiveDate`, `recipient_ids: Vec<Uuid>`, `inspected_by: Vec<String>`, `areas: Vec<DailyReportArea>` (`name`, `sectors: Vec<DailyReportSector>`: `name`, `score_tenths: i64`, `findings: Vec<DailyReportFinding>`: `point: Option<String>`, `situation: String`, `text`, `task: Option<DailyReportTask>` (`number: i64`, `title`, `responsible_names: Vec<String>`, `deadline: Option<NaiveDate>`, `status: String`)), `not_visited: Vec<String>`, `routines_not_done: i64`, `overdue_tasks: i64` (see `crates/tasks/docs/integration.md`) | `tasks` | `notification` |
 | `ActionPerformed` | see above | every module | `audit` |
 | `RequestHandled` | see above | `app` | `audit` |

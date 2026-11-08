@@ -364,6 +364,21 @@ mod tests {
     }
 
     #[test]
+    fn the_optional_origin_filter_of_the_employee_payments_is_not_required() {
+        let spec = serde_json::to_value(spec()).unwrap();
+        let parameters = spec["paths"]["/employee-payments"]["get"]["parameters"]
+            .as_array()
+            .unwrap();
+
+        let origin = parameters
+            .iter()
+            .find(|parameter| parameter["name"] == "origin")
+            .expect("the origin filter is documented");
+
+        assert_eq!(origin["required"], false);
+    }
+
+    #[test]
     fn the_exported_spec_is_pretty_printed_and_ends_with_a_newline() {
         let json = spec_json().unwrap();
 

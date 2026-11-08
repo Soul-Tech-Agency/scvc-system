@@ -8,23 +8,43 @@ use sqlx::{Acquire, Postgres};
 #[cfg(feature = "testing")]
 pub use application::gateways::fakes::nfe_gateway::FakeNfeGateway;
 pub use application::ports::company_directory::CompanyDirectory;
-pub use application::ports::finance_directory::{
-    FinanceDirectory, FreightInfo, FreightTerms, InstallmentInfo, SaleInfo, SaleItemInfo,
+pub use application::ports::document_directory::{
+    AttachedDocument, AttachedTitle, DocumentDirectory,
 };
-pub use application::ports::partner_directory::{PartnerDirectory, PartnerInfo};
+pub use application::ports::finance_directory::{
+    FinanceDirectory, FreightInfo, FreightTerms, InstallmentInfo, MAX_MATCHES, MatchQuery,
+    OperationMatch, OperationRef, SaleInfo, SaleItemInfo, TitleKind, TitleRef, Visibility,
+};
+pub use application::ports::integration_key_directory::IntegrationKeyDirectory;
+pub use application::ports::member_directory::MemberDirectory;
+pub use application::ports::partner_directory::{PartnerDirectory, PartnerInfo, PartnerRef};
 pub use application::ports::product_catalog::{ProductCatalog, ProductInfo};
 pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo};
+pub use application::usecases::import::{
+    IMPORT_PERMISSION, PERMISSION as INVOICE_CREATE_PERMISSION,
+};
 pub use enterprise::value_objects::invoice::OperationKind;
 pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
 pub use infra::assistant::{assistant_write_environment, sends_to_sefaz};
 pub use infra::database::export::export_company_page;
+pub use infra::database::public_queries::{
+    DuplicataRef, FiscalNoteRef, NoteForTitle, find_fiscal_notes_by_access_key, find_note_for_title,
+};
 pub use infra::events::subscribers;
+pub use infra::gateways::icp_brasil_signature::{
+    ALLOW_LEGACY_SHA1_CHAIN, RAIZ_V1_SHA256, signature_anchors,
+};
 pub use infra::http::{ApiDoc, router};
-pub use infra::jobs::{alert_expiring_certificates, check_processing_invoices};
+pub use infra::jobs::{
+    RETENTION_PURGE_DEFAULT, alert_expiring_certificates, check_processing_invoices,
+    expand_invoice_import_zips, expire_invoice_imports, move_invoice_files,
+    publish_fiscal_note_snapshots, purge_expired_fiscal_notes,
+};
 pub use infra::{FiscalGateways, FiscalPorts};
 
 pub const PERMISSIONS: &[&str] = &[
     "invoice:create",
+    "invoice_import:create",
     "invoice:read",
     "invoice:update",
     "invoice:delete",
@@ -62,6 +82,7 @@ mod tests {
             PERMISSIONS,
             [
                 "invoice:create",
+                "invoice_import:create",
                 "invoice:read",
                 "invoice:update",
                 "invoice:delete",
@@ -110,5 +131,28 @@ mod tests {
                 .unwrap();
 
         assert_eq!(table.as_deref(), Some("fiscal._sqlx_migrations"));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_invoice_has_a_version_that_starts_at_zero(pool: PgPool) {
+        migrate(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, number, issuer_document, issuer_name,
+                issued_on, total, created_at)
+             VALUES ($1, $2, 'received', 'other', '1', '11222333000181', 'X', CURRENT_DATE, 0, now())",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(uuid::Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let versions: Vec<i64> = sqlx::query_scalar("SELECT version FROM fiscal.invoices")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(versions, [0]);
     }
 }

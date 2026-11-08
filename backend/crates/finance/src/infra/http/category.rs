@@ -37,6 +37,9 @@ pub struct RegisterCategoryBody {
 #[serde(deny_unknown_fields)]
 pub struct UpdateCategoryBody {
     name: Option<String>,
+    /// "Categoria de folha": its accounts' documents follow the Folha permission; only the
+    /// owner changes it, only on an expense category
+    is_payroll: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -47,6 +50,7 @@ pub struct CategoryData {
     kind: String,
     #[schema(required = true, example = "freight")]
     system_key: Option<String>,
+    is_payroll: bool,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -59,6 +63,7 @@ impl From<&Category> for CategoryData {
             name: category.name().to_string(),
             kind: category.kind().as_str().to_string(),
             system_key: category.system_key().map(|key| key.as_str().to_string()),
+            is_payroll: category.is_payroll(),
             created_at: category.created_at(),
             deleted_at: category.deleted_at(),
         }
@@ -227,7 +232,7 @@ pub async fn get(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The category's id")),
-    request_body(content = UpdateCategoryBody, description = "Only the name changes; any other field answers 400"),
+    request_body(content = UpdateCategoryBody, description = "Only the name and, for the owner, `is_payroll` (an expense category only) change; any other field answers 400"),
     responses(
         (status = 200, description = "The category with the new name", body = CategoryBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
@@ -251,6 +256,7 @@ pub async fn update(
             UpdateCategoryRequest {
                 id,
                 name: body.name,
+                is_payroll: body.is_payroll,
             },
         )
         .await?;

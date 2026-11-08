@@ -57,6 +57,7 @@ impl AttachmentRow {
                     removed_by,
                     removed_at,
                 }),
+            original_name: None,
         })
         .map_err(corrupt)?;
         Ok(PartnerContractAttachment::new(file, self.withdrawal_id))

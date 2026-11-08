@@ -126,7 +126,8 @@ test.describe("Financeiro and the session", () => {
       },
     });
 
-    await expect(page.getByText(INTERNAL_TEXT)).toBeVisible();
+    // A 500 is retried twice (lib/query-client.ts shouldRetry, 1 s + 2 s backoff): ~4.5 s before the error shows.
+    await expect(page.getByText(INTERNAL_TEXT)).toBeVisible({ timeout: 15_000 });
     expect(await wcagViolations(page)).toEqual([]);
     failing = false;
     await page.getByRole("button", { name: "Tentar de novo" }).click();

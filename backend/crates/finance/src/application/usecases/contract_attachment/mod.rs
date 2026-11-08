@@ -40,6 +40,7 @@ pub fn attachment_state(attachment: &ContractAttachment, file_name: &str) -> Val
         "uploaded_at": attachment.uploaded_at(),
         "removed_by": removal.map(|removal| removal.removed_by),
         "removed_at": removal.map(|removal| removal.removed_at),
+        "original_name": attachment.original_name().map(|name| name.as_str()),
     })
 }
 
@@ -59,6 +60,7 @@ pub fn removal_action(
     )
     .before(attachment_state(before, &file_name))
     .after(attachment_state(after, &file_name))
+    .personal_fields(["/original_name"])
     .subject_ids([contract.partner_id()])
 }
 

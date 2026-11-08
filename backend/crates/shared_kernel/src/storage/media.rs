@@ -4,6 +4,9 @@ const MEGABYTE: u64 = 1024 * 1024;
 const PHOTO_LIMIT: u64 = 10 * MEGABYTE;
 const VIDEO_LIMIT: u64 = 60 * MEGABYTE;
 pub const DOCUMENT_LIMIT: u64 = 20 * MEGABYTE;
+pub const XML_LIMIT: u64 = MEGABYTE;
+pub const ARCHIVE_LIMIT: u64 = 50 * MEGABYTE;
+const XML_STARTS: &[&[u8]] = &[b"<?xml", b"<nfeProc", b"<NFe"];
 const MP4_BRANDS: &[&[u8; 4]] = &[
     b"isom", b"iso2", b"iso3", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"M4V ",
     b"MSNV", b"dash", b"mmp4",
@@ -23,6 +26,7 @@ pub enum MediaKind {
     Photo,
     Video,
     Document,
+    Archive,
 }
 
 impl MediaKind {
@@ -31,6 +35,7 @@ impl MediaKind {
             Self::Photo => PHOTO_LIMIT,
             Self::Video => VIDEO_LIMIT,
             Self::Document => DOCUMENT_LIMIT,
+            Self::Archive => ARCHIVE_LIMIT,
         }
     }
 
@@ -39,7 +44,7 @@ impl MediaKind {
         invalid(&match self {
             Self::Photo => format!("A foto passa de {size} MB."),
             Self::Video => format!("O vídeo passa de {size} MB. Grave um vídeo mais curto."),
-            Self::Document => format!("O arquivo passa de {size} MB."),
+            Self::Document | Self::Archive => format!("O arquivo passa de {size} MB."),
         })
     }
 }
@@ -53,6 +58,8 @@ pub enum MediaType {
     QuickTime,
     Webm,
     Pdf,
+    Xml,
+    Zip,
 }
 
 impl MediaType {
@@ -78,6 +85,8 @@ impl MediaType {
             Self::QuickTime => "video/quicktime",
             Self::Webm => "video/webm",
             Self::Pdf => "application/pdf",
+            Self::Xml => "application/xml",
+            Self::Zip => "application/zip",
         }
     }
 
@@ -85,17 +94,35 @@ impl MediaType {
         match self {
             Self::Jpeg | Self::Png | Self::Webp => MediaKind::Photo,
             Self::Mp4 | Self::QuickTime | Self::Webm => MediaKind::Video,
-            Self::Pdf => MediaKind::Document,
+            Self::Pdf | Self::Xml => MediaKind::Document,
+            Self::Zip => MediaKind::Archive,
         }
     }
 
     pub fn limit_bytes(self) -> u64 {
-        self.kind().limit_bytes()
+        match self {
+            Self::Xml => XML_LIMIT,
+            _ => self.kind().limit_bytes(),
+        }
     }
 
     pub fn check_size(self, size_bytes: u64) -> Result<(), DomainError> {
         check_size(self.kind(), self.limit_bytes(), size_bytes)
     }
+}
+
+fn is_xml(bytes: &[u8]) -> bool {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let start = bytes
+        .iter()
+        .position(|byte| !matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+        .map_or(&[][..], |index| &bytes[index..]);
+    XML_STARTS.iter().any(|marker| {
+        start.starts_with(marker)
+            && start
+                .get(marker.len())
+                .is_some_and(|next| matches!(next, b' ' | b'\t' | b'\r' | b'\n' | b'>' | b'/'))
+    })
 }
 
 /// What one consumer accepts: the kinds it takes, its message for any other type, and
@@ -164,6 +191,12 @@ fn detect(bytes: &[u8]) -> Option<MediaType> {
     }
     if bytes.starts_with(b"%PDF-") {
         return Some(MediaType::Pdf);
+    }
+    if bytes.starts_with(b"PK\x03\x04") {
+        return Some(MediaType::Zip);
+    }
+    if is_xml(bytes) {
+        return Some(MediaType::Xml);
     }
     None
 }
@@ -431,5 +464,101 @@ mod tests {
             ),
             "O arquivo passa de 20 MB."
         );
+    }
+
+    const NOTES: MediaPolicy = MediaPolicy {
+        kinds: &[MediaKind::Photo, MediaKind::Document],
+        refused_message: "Envie a nota em XML, PDF ou foto.",
+        max_bytes: None,
+    };
+    const IMPORT: MediaPolicy = MediaPolicy {
+        kinds: &[MediaKind::Document, MediaKind::Archive],
+        refused_message: "Envie XML, PDF ou .zip.",
+        max_bytes: None,
+    };
+
+    #[test]
+    fn an_xml_is_read_from_its_declaration_or_its_nfe_root() {
+        for bytes in [
+            b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><nfeProc/>".to_vec(),
+            b"\xEF\xBB\xBF<?xml version=\"1.0\"?>".to_vec(),
+            b" \r\n\t<?xml version=\"1.0\"?>".to_vec(),
+            b"<nfeProc xmlns=\"http://www.portalfiscal.inf.br/nfe\">".to_vec(),
+            b"<NFe xmlns=\"http://www.portalfiscal.inf.br/nfe\">".to_vec(),
+            b"\xEF\xBB\xBF\n<NFe>".to_vec(),
+        ] {
+            let media = MediaType::sniff_for(&bytes, &NOTES).unwrap();
+            assert_eq!(media, MediaType::Xml, "{bytes:?}");
+            assert_eq!(media.mime(), "application/xml");
+            assert_eq!(media.kind(), MediaKind::Document);
+        }
+    }
+
+    #[test]
+    fn other_markup_is_not_an_xml() {
+        for bytes in [
+            b"<html><body/></html>".to_vec(),
+            b"<NFeX>".to_vec(),
+            b"<?xml-stylesheet href=\"a\"?>".to_vec(),
+            b"x<?xml version=\"1.0\"?>".to_vec(),
+            b"<?XML version=\"1.0\"?>".to_vec(),
+            b"\xFF\xFE<\0?\0x\0m\0l\0".to_vec(),
+            b"   ".to_vec(),
+        ] {
+            assert_eq!(
+                message_of(MediaType::sniff_for(&bytes, &NOTES).unwrap_err()),
+                NOTES.refused_message,
+                "{bytes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_xml_takes_one_megabyte() {
+        assert_eq!(XML_LIMIT, 1024 * 1024);
+        assert_eq!(MediaType::Xml.limit_bytes(), XML_LIMIT);
+        assert_eq!(NOTES.limit_bytes(MediaType::Xml), XML_LIMIT);
+        assert!(MediaType::Xml.check_size(XML_LIMIT).is_ok());
+        assert_eq!(
+            message_of(MediaType::Xml.check_size(XML_LIMIT + 1).unwrap_err()),
+            "O arquivo passa de 1 MB."
+        );
+    }
+
+    #[cfg(feature = "nfe")]
+    #[test]
+    fn the_xml_limit_is_the_nfe_readers_limit() {
+        assert_eq!(XML_LIMIT, crate::nfe::MAX_XML_BYTES as u64);
+    }
+
+    #[test]
+    fn a_zip_is_an_archive_of_up_to_fifty_megabytes() {
+        let zip = MediaType::sniff_for(b"PK\x03\x04\x14\0\0\0", &IMPORT).unwrap();
+
+        assert_eq!(zip, MediaType::Zip);
+        assert_eq!(zip.mime(), "application/zip");
+        assert_eq!(zip.kind(), MediaKind::Archive);
+        assert_eq!(zip.limit_bytes(), 50 * 1024 * 1024);
+        assert_eq!(
+            message_of(zip.check_size(ARCHIVE_LIMIT + 1).unwrap_err()),
+            "O arquivo passa de 50 MB."
+        );
+        assert_eq!(
+            MediaType::sniff_for(b"<?xml version=\"1.0\"?>", &IMPORT).unwrap(),
+            MediaType::Xml
+        );
+    }
+
+    #[test]
+    fn a_zip_is_refused_by_policies_that_do_not_take_archives() {
+        for policy in [&NOTES, &CONTRACT] {
+            assert_eq!(
+                message_of(MediaType::sniff_for(b"PK\x03\x04\x14\0", policy).unwrap_err()),
+                policy.refused_message
+            );
+        }
+        assert!(MediaType::sniff(b"PK\x03\x04\x14\0").is_err());
+        assert!(MediaType::sniff(b"<?xml version=\"1.0\"?>").is_err());
+        assert!(MediaType::sniff_for(b"PK\x05\x06", &IMPORT).is_err());
     }
 }

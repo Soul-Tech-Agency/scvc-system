@@ -98,6 +98,28 @@ export function useEmploymentKind(partnerId: string | null, { enabled }: { enabl
   });
 }
 
+export function useScheduledSalaryLaunched(employeeId: string | null, month: string | null) {
+  const params: EmployeePaymentListParams | null =
+    employeeId && month && /^\d{4}-\d{2}$/.test(month)
+      ? {
+          employee_id: employeeId,
+          kind: "salary",
+          status: "registered",
+          from_month: month,
+          to_month: month,
+          origin: "scheduled_salary",
+          per_page: 1,
+        }
+      : null;
+  return useQuery({
+    queryKey: [...employeePaymentKeys.all, "scheduled-salary", employeeId, month] as const,
+    queryFn: ({ signal }) => fetchEmployeePayments(params as EmployeePaymentListParams, signal),
+    enabled: params !== null,
+    retry: false,
+    select: (page) => page.data.length > 0,
+  });
+}
+
 function refreshAfterChange(queryClient: ReturnType<typeof useQueryClient>) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: employeePaymentKeys.all }),

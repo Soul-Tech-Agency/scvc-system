@@ -95,7 +95,7 @@ pub fn generated(title: GeneratedTitle<'_>) -> Result<Title, DomainError> {
     Title::new(TitleDraft {
         company_id: title.company_id,
         kind: title.kind,
-        partner_id: title.partner_id,
+        partner_id: Some(title.partner_id),
         description: title.description,
         category_id: title.category_id,
         origin: title.origin,

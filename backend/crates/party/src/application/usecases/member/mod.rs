@@ -1,5 +1,6 @@
 pub mod get;
 pub mod list;
+pub mod list_names;
 pub mod purge;
 pub mod register;
 pub mod remove;

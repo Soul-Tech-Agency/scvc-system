@@ -1,6 +1,6 @@
 import type { components } from "./schema";
 
-type ErrorDetail = components["schemas"]["ErrorDetail"];
+type ErrorDetail = components["schemas"]["ErrorDetail"] & { reason?: string | null };
 
 export const NETWORK_ERROR_CODE = "network";
 export const COMPANY_REQUIRED_CODE = "company_required";
@@ -42,19 +42,25 @@ type ApiErrorInit = {
   code: string;
   message: string;
   field?: string | null;
+  reason?: string | null;
+  details?: Record<string, unknown>;
 };
 
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly field: string | null;
+  readonly reason: string | null;
+  readonly details: Record<string, unknown>;
 
-  constructor({ status, code, message, field = null }: ApiErrorInit) {
+  constructor({ status, code, message, field = null, reason = null, details = {} }: ApiErrorInit) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.field = field;
+    this.reason = reason;
+    this.details = details;
   }
 }
 
@@ -64,9 +70,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function readErrorDetail(body: unknown): ErrorDetail | null {
   if (!isRecord(body) || !isRecord(body.error)) return null;
-  const { code, message, field } = body.error;
+  const { code, message, field, reason } = body.error;
   if (typeof code !== "string" || typeof message !== "string") return null;
-  return { code, message, field: typeof field === "string" ? field : null };
+  return {
+    code,
+    message,
+    field: typeof field === "string" ? field : null,
+    reason: typeof reason === "string" ? reason : null,
+  };
+}
+
+function extrasOf(body: unknown): Record<string, unknown> {
+  if (!isRecord(body) || !isRecord(body.error)) return {};
+  const extras: Record<string, unknown> = { ...body, ...body.error };
+  for (const key of ["error", "code", "message", "field"]) delete extras[key];
+  return extras;
 }
 
 export async function apiErrorFromResponse(
@@ -78,7 +96,7 @@ export async function apiErrorFromResponse(
     .catch(() => null);
   const detail = readErrorDetail(body);
   if (detail) {
-    return new ApiError({ status: response.status, ...detail });
+    return new ApiError({ status: response.status, ...detail, details: extrasOf(body) });
   }
   return new ApiError({
     status: response.status,

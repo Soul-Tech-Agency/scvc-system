@@ -133,6 +133,7 @@ test.describe("The new areas against the real API", () => {
     await waitForHydration(page);
     await page.getByRole("textbox", { name: "Nome" }).fill("Parceiro E2E Real");
     await page.getByRole("textbox", { name: "CPF ou CNPJ" }).fill(document);
+    await page.getByRole("button", { name: "Adicionar telefone" }).click();
     await page.getByRole("textbox", { name: "Telefone" }).fill(mobile);
     await page.getByRole("checkbox", { name: "Cliente" }).click();
     await page.getByRole("button", { name: "Cadastrar parceiro" }).click();
@@ -165,6 +166,7 @@ test.describe("The new areas against the real API", () => {
     await waitForHydration(page);
     await page.getByRole("textbox", { name: "Nome" }).fill("Segundo Parceiro");
     await page.getByRole("textbox", { name: "CPF ou CNPJ" }).fill(document);
+    await page.getByRole("button", { name: "Adicionar telefone" }).click();
     await page.getByRole("textbox", { name: "Telefone" }).fill(randomMobile());
     await page.getByRole("checkbox", { name: "Cliente" }).click();
     await page.getByRole("button", { name: "Cadastrar parceiro" }).click();

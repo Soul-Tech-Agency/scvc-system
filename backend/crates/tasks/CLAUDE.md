@@ -27,7 +27,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | Business term (pt-BR) | Code name |
 |---|---|
 | Tarefa / número da tarefa | `Task` / `number` |
-| Quem pediu / responsáveis | `requester_id` / `responsible_ids` |
+| Quem pediu / responsáveis | `requester_id` / `responsibles` (`PersonRef`: member or employee; `responsible_ids` still accepted) |
 | Prioridade (Alta, Média, Baixa) | `Priority::High` / `Medium` / `Low` |
 | Prazo / concluída em | `deadline` / `concluded_on` |
 | Status (A fazer, Em andamento, Concluída, Cancelada) | `TaskStatus::ToDo` / `InProgress` / `Done` / `Canceled` |
@@ -35,7 +35,7 @@ This file is the module's index: the rules every task here needs are below, and 
 | Dias de atraso | `days_late` |
 | Minhas tarefas | `list_mine` (`GET /tasks/mine`) |
 | Área / setor | `Area` / `Sector` |
-| Responsáveis pelo setor | `caretaker_ids` |
+| Responsáveis pelo setor | `caretakers` (`caretaker_ids` legacy) |
 | O que olhar / de quantos em quantos dias | `what_to_look_at` / `frequency_days` |
 | Vistoria, observação | `Observation` |
 | Ponto (telhado, a Mulk) | `point` |
@@ -52,7 +52,7 @@ This file is the module's index: the rules every task here needs are below, and 
 
 - **Dates:** a deadline, a conclusion, an observation's date, and a run's day are `NaiveDate`s in Brasília time; "today" is the Brasília date of now.
 - **Never deleted:** tasks, observations, and runs have no `remove` or `purge`; a task is canceled. Areas, sectors, and routines are removed with `remove` (`deleted_at`), and the records that name them keep showing their names. Only the company purge erases the module's data (see `docs/integration.md`). Photos and videos are the exception: removed for good (see `docs/attachments.md`).
-- **People:** a requester, responsible, caretaker, or report recipient is a member of the company, checked through `MemberDirectory` when set (`invalid`, "Escolha um membro da companhia."). On an update only the newly added people are checked; the requester isn't checked when he is the caller. A finding's default responsibles are the sector's caretakers still members: those who left are skipped (see `docs/observations.md`). One who leaves stays on the records, answered with `member: false`, and the screens show "{nome} (não é mais membro)"; a purged user's name is `null`. The screens pick people from `party`'s names-only list (`GET /member-names`, any member; see `crates/party/docs/companies-and-members.md`), never from `GET /members`, which needs `member:read`.
+- **People:** a requester, responsible, caretaker, or report recipient is a member of the company, checked through `MemberDirectory` when set (`invalid`, "Escolha um membro da companhia."). On an update only the newly added people are checked; the requester isn't checked when he is the caller. A finding's default responsibles are the sector's active caretakers (members still in, current employees with or without login), read-normalized (see `docs/observations.md`). One who leaves stays on the records, answered with `member: false`, and the screens show "{nome} (não é mais membro)"; a purged user's name is `null`. The screens pick people from `party`'s names-only list (`GET /member-names`, any member; see `crates/party/docs/companies-and-members.md`), never from `GET /members`, which needs `member:read`.
 - **The responsible's own work:** the responsible of a task, or of a routine's run, sees it and moves it without the module's permissions (see `docs/tasks.md` and `docs/routines.md`). It is the module's only right that comes from being someone, not from a permission.
 - **Text fields:** titles, names, points, and checklist items are trimmed, required where the topic file says so, without control characters, and at most 200 characters; free texts (description, notes, what was seen, what to look at, the cancel reason) are trimmed, at most 2,000 characters, and refuse control characters other than line breaks. Both limits are technical guards the user accepted. Errors are `invalid` on the field.
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; an update that changes nothing writes nothing.
@@ -75,5 +75,5 @@ routine:create routine:read   routine:update  routine:delete
 
 ## Pending (do not implement until defined)
 
-1. **Employees without access as responsibles:** decided "not now": only members. Revisit with #34 (`staff`), when employees without an account exist.
+1. **Employees without access as responsibles:** ~~not now~~ **decided 2026-11-07 (#77, user "todas a" Q-1..Q-5):** current employees without login may be responsibles of tasks and routines and sector caretakers. Rules: spec `docs/product/features/tasks-employees.md` (AC-1 to AC-15); design: ADR 0021 (accepted, build/arch-tasks-employees 3ce5fec3, with Deltas 1 to 3: DBA conditions C1–C4 and the QA Security E2 conditions are binding). Implement per ADR 0021 slices (slice 1, tasks, is built; slice 2: sector caretakers and the finding default are built per Erratum 2; routines are not built yet). "Quem pediu" and observation authors stay members.
 2. **Messages to a responsible** when a task is given to him or becomes overdue: decided "not now"; revisit after a month of use.

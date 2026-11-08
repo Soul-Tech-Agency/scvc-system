@@ -64,13 +64,13 @@ export function aSession(overrides: Partial<SessionData> = {}): SessionData {
 }
 
 export function aPartner(overrides: Partial<PartnerData> = {}): PartnerData {
-  const phone = overrides.phone ?? "+5514999992222";
+  const phone = "phone" in overrides ? (overrides.phone ?? null) : "+5514999992222";
   return {
     id: "01960000-0000-7000-8000-0000000000b1",
     name: "João da Silva",
     document: "52998224725",
     phone,
-    phones: [{ phone, label: null, is_main: true }],
+    phones: phone ? [{ phone, label: null, is_main: true }] : [],
     types: ["producer"],
     state_registration: null,
     address: null,

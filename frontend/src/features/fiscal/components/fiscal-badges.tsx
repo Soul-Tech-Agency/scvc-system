@@ -6,8 +6,10 @@ import {
   File,
   FileDown,
   FileText,
+  FileQuestion,
   FileUp,
   FlaskConical,
+  Unlink,
   Lock,
   PencilLine,
   TriangleAlert,
@@ -22,6 +24,7 @@ import {
 import { StatusBadge, type StatusBadgeVariant } from "@/components/shared/status-badge";
 import { isHomologation, issueStatusOf, type Invoice } from "@/lib/records/invoices";
 
+import { noteMarks } from "../lib/note-import-fields";
 import type { CertificateState } from "../lib/certificate";
 import {
   INVOICE_DIRECTION_LABELS,
@@ -55,6 +58,22 @@ export function InvoiceDirectionBadge({ direction }: { direction: string }) {
   if (!value) return null;
   return (
     <StatusBadge variant="outline" icon={DIRECTION_ICONS[value]} label={INVOICE_DIRECTION_LABELS[value]} />
+  );
+}
+
+export function NoOperationBadge() {
+  return <StatusBadge variant="outline" icon={Unlink} label="Sem operação" />;
+}
+
+export function NoteMarkBadges({ invoice }: { invoice: Invoice }) {
+  const marks = noteMarks(invoice);
+  return (
+    <>
+      {marks.noXml ? <StatusBadge variant="outline" icon={FileQuestion} label="Sem XML" /> : null}
+      {marks.unverifiedSignature ? (
+        <StatusBadge variant="warning" icon={TriangleAlert} label="Assinatura não verificada" />
+      ) : null}
+    </>
   );
 }
 

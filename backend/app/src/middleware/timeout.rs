@@ -60,13 +60,23 @@ pub fn is_file_upload(method: &Method, path: &str) -> bool {
 
 pub fn is_media_upload(method: &Method, path: &str) -> bool {
     method == Method::POST
-        && ["/observations/", "/contracts/", "/partner-contracts/"]
-            .iter()
-            .any(|prefix| {
-                path.strip_prefix(prefix)
-                    .and_then(|rest| rest.strip_suffix("/attachments"))
-                    .is_some_and(|id| !id.is_empty() && !id.contains('/'))
-            })
+        && [
+            "/observations/",
+            "/contracts/",
+            "/partner-contracts/",
+            "/invoice-imports/",
+        ]
+        .iter()
+        .any(|prefix| {
+            let suffix = if *prefix == "/invoice-imports/" {
+                "/files"
+            } else {
+                "/attachments"
+            };
+            path.strip_prefix(prefix)
+                .and_then(|rest| rest.strip_suffix(suffix))
+                .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+        })
 }
 
 fn calls_sefaz(method: &Method, path: &str) -> bool {
@@ -241,6 +251,8 @@ mod tests {
             "/contracts/{id}/attachments".to_string(),
             format!("/partner-contracts/{id}/attachments"),
             "/partner-contracts/{id}/attachments".to_string(),
+            format!("/invoice-imports/{id}/files"),
+            "/invoice-imports/{id}/files".to_string(),
         ] {
             assert_eq!(
                 timeouts.for_request(&Method::POST, &path),
@@ -271,6 +283,11 @@ mod tests {
             (Method::DELETE, format!("/contracts/{id}/attachments/{id}")),
             (Method::POST, "/contracts//attachments".to_string()),
             (Method::POST, format!("/contracts/{id}/close")),
+            (Method::GET, format!("/invoice-imports/{id}/files")),
+            (Method::POST, "/invoice-imports//files".to_string()),
+            (Method::POST, format!("/invoice-imports/{id}/x/files")),
+            (Method::POST, format!("/invoice-imports/{id}/confirm")),
+            (Method::PATCH, format!("/invoice-imports/{id}/files/{id}")),
         ] {
             assert_eq!(
                 timeouts.for_request(&method, &path),

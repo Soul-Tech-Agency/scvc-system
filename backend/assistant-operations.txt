@@ -136,6 +136,7 @@ finance_employee_payment_get               full_read  -        Consultar pagamen
 finance_employee_payment_list              full_read  -        Listar pagamentos de funcionários
 finance_employee_payment_register          closed     -        Cadastrar pagamento de funcionário
 finance_employee_payment_summary           full_read  -        Resumo dos pagamentos de funcionários
+finance_expense_report_get                 read       -        Relatório de gastos
 finance_fixation_get                       read       -        Consultar fixação
 finance_fixation_list                      read       -        Listar fixações
 finance_fixation_register                  write      -        Cadastrar fixação
@@ -219,9 +220,20 @@ fiscal_invoice_cancel                      write_s    soft     Cancelar nota fis
 fiscal_invoice_download                    closed     -        -
 fiscal_invoice_download_pdf                closed     -        -
 fiscal_invoice_get                         read       -        Consultar nota fiscal
+fiscal_invoice_import_confirm              write_s    -        Importar notas do lote
+fiscal_invoice_import_discard              closed     soft     -
+fiscal_invoice_import_file_content         closed     -        -
+fiscal_invoice_import_file_discard         closed     soft     -
+fiscal_invoice_import_file_update          closed     -        -
+fiscal_invoice_import_file_upload          closed     -        -
+fiscal_invoice_import_get                  read       -        Consultar lote de importação de notas
+fiscal_invoice_import_list                 read       -        Listar lotes de importação de notas
+fiscal_invoice_import_register             write      -        Criar lote de importação de notas
+fiscal_invoice_import_summary              closed     -        -
 fiscal_invoice_issue                       write_s    -        Emitir nota fiscal
 fiscal_invoice_issue_preview               full_read  -        Prévia da emissão de nota fiscal
 fiscal_invoice_list                        read       -        Listar notas fiscais
+fiscal_invoice_partner_draft               closed     -        -
 fiscal_invoice_purge                       purge      physical Excluir nota fiscal de vez
 fiscal_invoice_remove                      write      soft     Remover nota fiscal
 fiscal_invoice_retry                       write_s    -        Reenviar nota fiscal rejeitada
@@ -280,6 +292,7 @@ party_company_update                       write_s    -        Atualizar empresa
 party_company_update_assistant             write_s    -        Ligar ou desligar o assistente da empresa
 party_member_get                           full_read  -        Consultar membro
 party_member_list                          full_read  -        Listar membros
+party_member_list_names                    full_read  -        Listar nomes de membros
 party_member_purge                         purge      physical Excluir membro de vez
 party_member_register                      closed     -        Cadastrar membro
 party_member_remove                        closed     soft     Remover membro
@@ -325,6 +338,8 @@ staff_employee_list                        full_read  -        Listar funcionár
 staff_employee_purge                       purge      physical Excluir funcionário de vez
 staff_employee_register                    write      -        Cadastrar funcionário
 staff_employee_remove                      write      soft     Remover funcionário
+staff_employee_salary_launches             closed     -        -
+staff_employee_salary_preview              closed     -        -
 staff_employee_terminate                   write      -        Desligar funcionário
 staff_employee_update                      write      -        Atualizar funcionário
 staff_time_punch_add                       write      -        Adicionar ponto ao funcionário
@@ -361,6 +376,7 @@ tasks_task_change_status                   write      -        Mudar situação 
 tasks_task_get                             read       -        Consultar tarefa
 tasks_task_list                            read       -        Listar tarefas
 tasks_task_list_mine                       read       -        Listar minhas tarefas
+tasks_task_people                          read       -        Listar pessoas para tarefas
 tasks_task_register                        write      -        Cadastrar tarefa
 tasks_task_summary                         read       -        Resumo das tarefas
 tasks_task_update                          write      -        Atualizar tarefa

@@ -15,7 +15,7 @@ One .zip, named `<company name>-<document>-<yyyy-mm-dd>.zip` (the name with lett
 | `compras_internas/` | `procurement` | the purchase requests with their choice, approval, purchase, cancellation, and expense, their quotes, and the approval setting |
 | `tarefas/` | `tasks` | areas, sectors and their caretakers, tasks and their responsibles, observations, routines and their runs, the report's recipients, and every photo and video not removed, in `tarefas/fotos-e-videos/<aaaa-mm-dd>/<área>/<setor>/<ponto>/` |
 | `lavoura/` | `farming` | a farm's propriedades, talhões, plantios, applications and their items, and colheitas |
-| `funcionarios/` | `staff` | the employees, their punches and the punches' adjustments, the closed months, and, later, the face-check consents (never a photo) |
+| `funcionarios/` | `staff` | the employees (kinds `Registrado`, `Diarista` and `PJ`, with the salary, pay day and salary category of those who have one), their punches and the punches' adjustments, the closed months, the launched salary months (`salarios_lancados.csv`: due month and reference month, amount, due date, status, payment and payable ids), and, later, the face-check consents (never a photo) |
 | `secagem/` | `drying` | a cerealista's drying cost items, dryers, silos, shifts, and readings |
 | `auditoria/` | `audit` | the company's change records, one file per month of the change in Brasília time (`alteracoes-AAAA-MM.csv`), or `alteracoes.csv` with the header only when there are none |
 

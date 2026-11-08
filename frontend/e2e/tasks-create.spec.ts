@@ -20,6 +20,17 @@ test("registers a task in two steps and lands on it, accessible at every width",
       status: 200,
       body: pageOf([ANA, JOAO, PEDRO].map((person) => ({ user_id: person.user_id, name: person.name ?? "" }))),
     }),
+    "GET /tasks/people": () => ({
+      status: 200,
+      body: {
+        data: [
+          { kind: "member", id: ANA.user_id, name: "Ana Souza", access: true },
+          { kind: "member", id: JOAO.user_id, name: "João Silva", access: true },
+          { kind: "employee", id: "01960000-0000-7000-8000-0000000000f1", name: "Luiz Rocha", access: false },
+          { kind: "member", id: PEDRO.user_id, name: "Pedro Lima", access: true },
+        ],
+      },
+    }),
     "POST /tasks": (request) => {
       body = request.postDataJSON();
       return { status: 201, body: { data: created } };
@@ -50,7 +61,7 @@ test("registers a task in two steps and lands on it, accessible at every width",
   expect(body).toEqual({
     title: "Trocar lâmpada da moega",
     area_id: AREA_ID,
-    responsible_ids: [JOAO.user_id],
+    responsibles: [{ kind: "member", id: JOAO.user_id }],
     priority: "high",
     requester_id: ME_ID,
   });

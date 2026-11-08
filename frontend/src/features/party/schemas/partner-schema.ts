@@ -4,7 +4,6 @@ import {
   documentSchema,
   nameSchema,
   optionalAddressSchema,
-  PHONE_MESSAGES,
   phoneSchema,
 } from "@/lib/form-schemas";
 import { onlyDigits } from "@/lib/masks";
@@ -58,7 +57,6 @@ export function withSingleMain(rows: PhoneRow[]): PhoneRow[] {
 
 const phonesSchema = z
   .array(phoneRowSchema)
-  .min(1, { error: PHONE_MESSAGES.required })
   .max(MAX_PARTNER_PHONES, { error: PARTNER_MESSAGES.phonesMax })
   .transform(withSingleMain)
   .superRefine((rows, context) => {
@@ -70,7 +68,7 @@ const phonesSchema = z
       seen.add(row.phone);
     });
     const mains = rows.filter((row) => row.is_main).length;
-    if (mains === 0) context.addIssue({ code: "custom", message: PARTNER_MESSAGES.mainRequired });
+    if (rows.length > 0 && mains === 0) context.addIssue({ code: "custom", message: PARTNER_MESSAGES.mainRequired });
     if (mains > 1) context.addIssue({ code: "custom", message: PARTNER_MESSAGES.mainOnlyOne });
   });
 

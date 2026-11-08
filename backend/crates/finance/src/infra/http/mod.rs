@@ -7,7 +7,9 @@ mod contract;
 mod contract_attachment;
 mod contract_link;
 mod contracts_totals;
+mod document;
 mod employee_payment;
+mod expense_report;
 mod fixation;
 mod freight;
 mod harvest_closing;
@@ -22,6 +24,7 @@ mod sale;
 mod settings;
 mod settlement;
 mod title;
+pub mod title_from_fiscal_note;
 mod transaction;
 mod withdrawal;
 mod withholding;
@@ -30,12 +33,13 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
+use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -44,8 +48,11 @@ use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::usecases::Ports;
+use crate::application::usecases::document::{DocumentPorts, Documents};
+use crate::documents::nfe::KernelNfeReader;
 use crate::infra::database::repositories;
 use common::Finance;
+use shared_kernel::nfe::TrustAnchors;
 
 #[allow(clippy::too_many_arguments)]
 pub fn router(
@@ -99,6 +106,7 @@ pub fn router(
                 .delete(category::remove),
         )
         .route("/finance/reports/categories", get(category::report))
+        .route("/finance/reports/expenses", get(expense_report::report))
         .route(
             "/finance/reports/contracts-totals",
             get(contracts_totals::totals),
@@ -299,6 +307,141 @@ pub fn router(
         .with_state(Arc::new(finance))
 }
 
+/// The documents routes (ADR 0016). `app` merges this router beside `router` and puts the
+/// upload limits and concurrency on `POST /documents` and `POST /documents/{id}/replace`
+/// (slice S3); the body limit is set here.
+#[allow(clippy::too_many_arguments)]
+pub fn documents_router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    tickets: Arc<dyn TicketDirectory>,
+    stock: Arc<dyn StockDirectory>,
+    members: Arc<dyn MemberDirectory>,
+    plantings: Arc<dyn PlantingDirectory>,
+    file_storage: Arc<dyn FileStorage>,
+    fiscal_notes: Arc<dyn FiscalNoteDirectory>,
+    trust_anchors: TrustAnchors,
+) -> Router {
+    let state = document::DocumentsHttp {
+        documents: Documents {
+            repositories: repositories(&pool),
+            ports: Ports {
+                partners,
+                products,
+                harvests,
+                tickets,
+                stock,
+                members,
+                plantings,
+            },
+            file_storage,
+            document_ports: DocumentPorts {
+                fiscal_notes,
+                nfe: Arc::new(KernelNfeReader::new(trust_anchors)),
+            },
+        },
+    };
+    Router::new()
+        .route(
+            "/documents",
+            post(document::create)
+                .get(document::list)
+                .layer(DefaultBodyLimit::max(document::BODY_LIMIT)),
+        )
+        .route("/documents/duplicates", get(document::duplicates))
+        .route(
+            "/documents/xml-preview",
+            post(document::xml_preview).layer(DefaultBodyLimit::max(document::BODY_LIMIT)),
+        )
+        .route(
+            "/documents/{id}",
+            get(document::get).patch(document::update),
+        )
+        .route(
+            "/documents/{id}/replace",
+            post(document::replace).layer(DefaultBodyLimit::max(document::BODY_LIMIT)),
+        )
+        .route("/documents/{id}/links", post(document::link))
+        .route("/documents/{id}/links/{link_id}", delete(document::unlink))
+        .route("/documents/{id}/file", get(document::file))
+        .route("/documents/{id}/preview", get(document::preview))
+        .route("/documents/{id}/versions", get(document::versions))
+        .route(
+            "/documents/{id}/versions/{number}/file",
+            get(document::version_file),
+        )
+        .route("/titles/{id}/documents", get(document::title_documents))
+        .route(
+            "/settlements/{id}/documents",
+            get(document::settlement_documents),
+        )
+        .with_state(Arc::new(state))
+}
+
+#[derive(OpenApi)]
+#[openapi(
+    paths(
+        document::create,
+        document::replace,
+        document::duplicates,
+        document::xml_preview,
+        document::list,
+        document::get,
+        document::update,
+        document::link,
+        document::unlink,
+        document::file,
+        document::preview,
+        document::versions,
+        document::version_file,
+        document::title_documents,
+        document::settlement_documents,
+    ),
+    components(schemas(
+        document::MemberData,
+        document::DocumentVersionData,
+        document::DocumentLinkData,
+        document::DivergenceSettlementData,
+        document::DivergenceData,
+        document::DuplicateWarningData,
+        document::DocumentWarningsData,
+        document::DocumentData,
+        document::DocumentBody,
+        document::DocumentListMeta,
+        document::DocumentListBody,
+        document::DuplicateTargetData,
+        document::DuplicateData,
+        document::DuplicatesBody,
+        document::PossibleDuplicateBody,
+        document::ExistingDocumentData,
+        document::ExistingDocumentBody,
+        document::CreateDocumentForm,
+        document::ReplaceDocumentForm,
+        document::LinkTargetBody,
+        document::LinkDocumentBody,
+        document::UnlinkData,
+        document::UnlinkBody,
+        document::PriorVersionData,
+        document::PriorVersionsBody,
+        document::OffsetNoteData,
+        document::OffsetLinkData,
+        document::SettlementDocumentsData,
+        document::TitleDocumentsData,
+        document::TitleDocumentsBody,
+        document::SettlementOnlyDocumentsData,
+        document::SettlementDocumentsBody,
+        document::XmlPreviewFiscalNoteData,
+        document::XmlPreviewData,
+        document::XmlPreviewBody,
+        document::XmlPreviewForm,
+    )),
+    modifiers(&ActiveCompanyHeader),
+    tags((name = "finance", description = "Document attachments on payables, receivables and settlements"))
+)]
+pub struct DocumentsApiDoc;
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -319,6 +462,7 @@ pub fn router(
         category::update,
         category::remove,
         category::report,
+        expense_report::report,
         title::register,
         title::list,
         title::get,
@@ -449,6 +593,17 @@ pub fn router(
         category::CategoryListBody,
         category::CategoryReportLineData,
         category::CategoryReportBody,
+        expense_report::ExpenseRangeData,
+        expense_report::ExpenseAmountsData,
+        expense_report::ExpenseCategoryData,
+        expense_report::ExpenseOutsideLineData,
+        expense_report::ExpenseOutsideData,
+        expense_report::TopSupplierData,
+        expense_report::NoPayeeData,
+        expense_report::OtherSuppliersData,
+        expense_report::ExpenseSuppliersData,
+        expense_report::ExpenseReportData,
+        expense_report::ExpenseReportBody,
         title::InstallmentBody,
         title::RegisterTitleBody,
         title::UpdateTitleBody,
@@ -463,6 +618,9 @@ pub fn router(
         title::TitleWithPaymentAccountData,
         title::TitleWithPaymentAccountBody,
         title::TitleTotalsData,
+        title::TitleIndicatorsData,
+        title::TitleDocumentsData,
+        title::TitleSettlementData,
         title::TitleListMeta,
         title::TitleListBody,
         title::RemovedTitleBody,
@@ -671,4 +829,8 @@ impl Modify for ActiveCompanyHeader {
 }
 
 #[cfg(test)]
+mod document_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod title_from_fiscal_note_tests;

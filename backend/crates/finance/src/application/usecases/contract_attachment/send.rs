@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
 use futures_util::StreamExt;
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::storage::{ByteStream, FileStorage, MediaType};
+use shared_kernel::storage::{ByteStream, FileStorage, MediaType, OriginalName};
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -27,9 +27,13 @@ pub struct SendPermit {
     uploaded_by: Uuid,
 }
 
+/// The file part's name, known once the part starts (ADR 0016 Decision 14).
+pub type FileNameCell = Arc<std::sync::Mutex<Option<OriginalName>>>;
+
 pub struct SendContractAttachmentRequest {
     pub permit: SendPermit,
     pub body: ByteStream,
+    pub original_name: FileNameCell,
 }
 
 pub struct SendContractAttachmentResponse {
@@ -272,8 +276,13 @@ impl SendContractAttachmentUseCase {
             return Err(error);
         }
         let (size_bytes, sha256) = meter.finish();
+        let original_name = request
+            .original_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let attachment = match upload.stored(size_bytes, sha256) {
-            Ok(attachment) => attachment,
+            Ok(attachment) => attachment.named(original_name),
             Err(error) => {
                 unsaved.discard().await;
                 return Err(error.into());
@@ -300,6 +309,7 @@ impl SendContractAttachmentUseCase {
             attachment.id(),
         )
         .after(attachment_state(&attachment, &file_name))
+        .personal_fields(["/original_name"])
         .subject_ids([contract.partner_id()]);
         let (saved, created) = match self
             .repositories

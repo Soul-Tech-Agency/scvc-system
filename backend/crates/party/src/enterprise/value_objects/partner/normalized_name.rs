@@ -1,19 +1,11 @@
-use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::is_combining_mark;
+use shared_kernel::text::normalize_for_search;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NormalizedName(String);
 
 impl NormalizedName {
     pub fn new(input: &str) -> Self {
-        let cleaned: String = input
-            .nfd()
-            .flat_map(char::to_lowercase)
-            .filter(|character| !is_combining_mark(*character))
-            .filter(|character| character.is_alphanumeric() || character.is_whitespace())
-            .collect();
-
-        Self(cleaned.split_whitespace().collect::<Vec<_>>().join(" "))
+        Self(normalize_for_search(input))
     }
 
     pub fn as_str(&self) -> &str {

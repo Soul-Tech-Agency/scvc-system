@@ -17,6 +17,8 @@ import { COMPANY_HEADER, apiUrl } from "./client";
 
 export const UPLOAD_FIELD = "file";
 
+const RESERVED_HEADERS: ReadonlySet<string> = new Set(["accept", COMPANY_HEADER.toLowerCase()]);
+
 export type UploadProgress = { loaded: number; total: number };
 
 export type UploadOptions = {
@@ -24,6 +26,9 @@ export type UploadOptions = {
   signal?: AbortSignal;
   companyId?: string;
   field?: string;
+  fileName?: string;
+  parts?: readonly (readonly [string, string])[];
+  headers?: Readonly<Record<string, string>>;
 };
 
 function abortError(): DOMException {
@@ -46,7 +51,7 @@ function parseBody(text: string): unknown {
 export function uploadWithProgress<T = unknown>(
   path: string,
   file: Blob,
-  { onProgress, signal, companyId, field = UPLOAD_FIELD }: UploadOptions = {},
+  { onProgress, signal, companyId, field = UPLOAD_FIELD, fileName, parts = [], headers = {} }: UploadOptions = {},
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     if (signal?.aborted) {
@@ -71,6 +76,9 @@ export function uploadWithProgress<T = unknown>(
     request.setRequestHeader("Accept", "application/json");
     const company = companyId ?? getActiveCompanyId();
     if (company) request.setRequestHeader(COMPANY_HEADER, company);
+    for (const [name, value] of Object.entries(headers)) {
+      if (!RESERVED_HEADERS.has(name.toLowerCase())) request.setRequestHeader(name, value);
+    }
 
     request.upload.onprogress = (event) => {
       if (!onProgress) return;
@@ -111,7 +119,8 @@ export function uploadWithProgress<T = unknown>(
     signal?.addEventListener("abort", abort, { once: true });
 
     const body = new FormData();
-    body.append(field, file, neutralFileName(file.type));
+    for (const [name, value] of parts) body.append(name, value);
+    body.append(field, file, fileName ?? neutralFileName(file.type));
     request.send(body);
   });
 }

@@ -1,8 +1,13 @@
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use std::collections::HashMap;
+
 use super::{TitleView, label_ids};
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
+use crate::application::usecases::document::summary::{
+    SettlementBlock, TitleDocumentsSummary, settlement_blocks, title_summaries,
+};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
@@ -14,6 +19,8 @@ pub struct GetTitleResponse {
     pub data: TitleView,
     pub labels: Labels,
     pub partner_payment_account: Option<PartnerPaymentAccount>,
+    pub documents: Option<TitleDocumentsSummary>,
+    pub settlement_documents: HashMap<Uuid, Option<SettlementBlock>>,
 }
 
 pub struct GetTitleUseCase {
@@ -54,21 +61,41 @@ impl GetTitleUseCase {
             label_ids(std::iter::once(&title), &settlements),
         )
         .await?;
-        let partner_payment_account =
-            if title.kind() == TitleKind::Payable && actor.has("partner_payment_account:read") {
+        let partner_payment_account = match title.partner_id() {
+            Some(partner_id)
+                if title.kind() == TitleKind::Payable
+                    && actor.has("partner_payment_account:read") =>
+            {
                 self.ports
                     .partners
-                    .primary_payment_accounts(actor.company_id(), &[title.partner_id()])
+                    .primary_payment_accounts(actor.company_id(), &[partner_id])
                     .await?
-                    .remove(&title.partner_id())
-            } else {
-                None
-            };
+                    .remove(&partner_id)
+            }
+            _ => None,
+        };
+
+        let documents = title_summaries(&self.repositories, actor, &[title.id()])
+            .await?
+            .remove(&title.id());
+        let settlement_ids: Vec<Uuid> = settlements
+            .iter()
+            .map(|settlement| settlement.id())
+            .collect();
+        let settlement_documents = settlement_blocks(
+            &self.repositories,
+            actor,
+            &settlement_ids,
+            documents.is_some_and(|summary| summary.documents_restricted),
+        )
+        .await?;
 
         Ok(GetTitleResponse {
             data: TitleView { title, settlements },
             labels,
             partner_payment_account,
+            documents,
+            settlement_documents,
         })
     }
 }
@@ -86,7 +113,7 @@ mod tests {
         let title = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Payable,
-            partner_id: kit.supplier,
+            partner_id: Some(kit.supplier),
             description: "Energia",
             category_id: kit.expense().id(),
             origin: TitleOrigin::Manual,
@@ -207,7 +234,7 @@ mod tests {
         let receivable = Title::new(TitleDraft {
             company_id: kit.company_id,
             kind: TitleKind::Receivable,
-            partner_id: kit.buyer,
+            partner_id: Some(kit.buyer),
             description: "Venda de milho",
             category_id: kit.income().id(),
             origin: TitleOrigin::Manual,

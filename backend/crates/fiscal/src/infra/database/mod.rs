@@ -2,9 +2,13 @@ pub mod company_fiscal_repository;
 pub mod customer_tax_profile_repository;
 pub mod export;
 pub mod fiscal_profile_repository;
+pub mod import_repository;
 pub mod invoice_repository;
+pub mod note_maintenance;
+pub mod note_writes;
 pub mod partner_tax_profile_repository;
 pub mod product_tax_repository;
+pub mod public_queries;
 pub mod tax_rule_repository;
 
 use shared_kernel::{DomainError, RepositoryError};

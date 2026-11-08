@@ -15,7 +15,7 @@ use crate::enterprise::value_objects::system_category::SystemCategory;
 
 macro_rules! select_categories {
     () => {
-        "SELECT id, company_id, name, kind, system_key, created_at, deleted_at
+        "SELECT id, company_id, name, kind, system_key, is_payroll, created_at, deleted_at
          FROM finance.categories"
     };
 }
@@ -27,6 +27,7 @@ struct CategoryRow {
     name: String,
     kind: String,
     system_key: Option<String>,
+    is_payroll: bool,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -43,6 +44,7 @@ impl CategoryRow {
                 .map(|key| key.parse::<SystemCategory>())
                 .transpose()
                 .map_err(corrupt)?,
+            is_payroll: self.is_payroll,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
         })

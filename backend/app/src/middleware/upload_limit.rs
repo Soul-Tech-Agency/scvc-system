@@ -266,6 +266,14 @@ mod tests {
             &Method::POST,
             "/partner-contracts/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/attachments"
         ));
+        assert!((media.applies)(
+            &Method::POST,
+            "/invoice-imports/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/files"
+        ));
+        assert!(!(media.applies)(
+            &Method::PATCH,
+            "/invoice-imports/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/files"
+        ));
         assert!(!(media.applies)(&Method::POST, "/invoices"));
         assert!(!(UploadLimit::new().applies)(
             &Method::POST,

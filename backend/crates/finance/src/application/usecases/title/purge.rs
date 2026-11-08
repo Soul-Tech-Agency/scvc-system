@@ -5,7 +5,45 @@ use uuid::Uuid;
 use super::title_json;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::Repositories;
+use crate::application::usecases::document::link_json as document_link_json;
 use crate::enterprise::entities::title::Title;
+
+/// Audits the document links a hard title purge deletes, its settlements' included (M2), and
+/// names them in `changes` so the transaction deletes exactly those (DBA L-4).
+pub async fn audit_purged_links(
+    repositories: &Repositories,
+    actor: &Actor,
+    title: &Title,
+    changes: &mut Changes,
+) -> Result<(), UseCaseError> {
+    let links = repositories
+        .documents
+        .links_of_title_tree(actor.company_id(), title.id())
+        .await?;
+    if links.is_empty() {
+        return Ok(());
+    }
+    let payroll = repositories
+        .documents
+        .title_documents(actor.company_id(), &[title.id()])
+        .await?
+        .get(&title.id())
+        .is_some_and(|summary| summary.payroll);
+    for link in links {
+        changes.purged_title_links.push(link.id);
+        changes.actions.push(
+            ActionPerformed::new(actor, "finance.document.unlink", "document_link", link.id)
+                .before(document_link_json(&link))
+                .subject_ids(title.partner_id())
+                .read_permission(if payroll {
+                    shared_kernel::value_objects::PAYROLL_READ
+                } else {
+                    "title:read"
+                }),
+        );
+    }
+    Ok(())
+}
 
 pub struct PurgeTitleRequest {
     pub id: Uuid,
@@ -42,8 +80,9 @@ impl PurgeTitleUseCase {
         let action = ActionPerformed::new(actor, "finance.title.purge", "title", title.id())
             .before(title_json(&title))
             .personal_fields(["/description"])
-            .subject_ids([title.partner_id()]);
+            .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
+        audit_purged_links(&self.repositories, actor, &title, &mut changes).await?;
         changes.purged_titles.push(title.clone());
         self.repositories.unit_of_work.commit(changes).await?;
 

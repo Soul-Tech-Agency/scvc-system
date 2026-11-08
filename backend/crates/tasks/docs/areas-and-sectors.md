@@ -22,7 +22,7 @@ The company's map, one list per company: its areas (at the cerealista, Silos e A
 | company_id | `Uuid` | |
 | area_id | `Uuid` | an area of the company not removed (`invalid`, "Escolha uma área ativa."); can change: the sector's observations then show under its new area |
 | name | `String` | required ("Informe o nome do setor."); unique among the company's sectors not removed, compared without case (`sector_name_in_use`) |
-| caretaker_ids | `Vec<Uuid>` | 0 to 3 members, without repeats; a 4th is `invalid` ("Escolha no máximo 3 responsáveis pelo setor."); the default responsibles of a task a finding opens (see `docs/observations.md`) |
+| caretakers | `Vec<{ kind: member\|employee, id }>` | 0 to 3 current members or current employees, without repeats after the canonical form (a member linked to the current record of an employee is stored as that employee); a 4th is `invalid` ("Escolha no máximo 3 responsáveis pelo setor."); an added person who is not current, or of another company, is `invalid` ("Escolha um membro ou um funcionário atual da companhia."), checked through `MemberDirectory` / `EmployeeDirectory.current`; on update only the added ones are checked (one already there, read-normalized, is kept even if he left or was terminated). `caretaker_ids` (user ids) is still accepted as member references; sending both is `invalid` on `caretakers` ("Envie os responsáveis em um só campo."); the error's `field` is the one the request used. The active ones are the default responsibles of a task a finding opens (see `docs/observations.md`). ADR 0021 Erratum 2. |
 | what_to_look_at | `Option<String>` | free text |
 | frequency_days | `i32` | how often it is inspected, in days, 1 to 365 (`invalid`, "Informe de quantos em quantos dias o setor é vistoriado."); decides falta visitar (see `docs/observations.md`) |
 | version | `i64` | concurrency control: a write from a stale version is a conflict (409 `conflict`) |
@@ -48,7 +48,7 @@ The company's map, one list per company: its areas (at the cerealista, Silos e A
 
 ## Routes
 
-The standard routes `/areas` and `/sectors` (register, list, get, update, remove). A sector answers `{ id, area: { id, name }, name, caretakers: [{ user_id, name, member }], what_to_look_at, frequency_days, created_at, deleted_at }`; an area `{ id, name, created_at, deleted_at }`.
+The standard routes `/areas` and `/sectors` (register, list, get, update, remove). A sector answers `{ id, area: { id, name }, name, caretakers: [{ kind, id, user_id (null for an employee), name, member, access, status: active|terminated|removed }], what_to_look_at, frequency_days, created_at, deleted_at }` (the task's `ResponsibleData`, read-normalized, in stored order). The audit records `caretakers` as `[{ kind, id }]`, with no names. Under a non-`full` assistant scope an employee caretaker becomes `{ kind: "employee", hidden: true }` (N-L2); an area `{ id, name, created_at, deleted_at }`.
 
 ## Errors
 
@@ -64,4 +64,4 @@ The standard routes `/areas` and `/sectors` (register, list, get, update, remove
 |---|---|
 | `tasks.areas` | areas; unique `(company_id, lower(name))` where not removed |
 | `tasks.sectors` | sectors; unique `(company_id, lower(name))` where not removed; index on `area_id`; `version` (migration `20261018120000`, default 0); `what_to_look_at` and `deleted_at` its only nullable columns; `CHECK` on `frequency_days` from 1 to 365 |
-| `tasks.sector_caretakers` | primary key `(sector_id, user_id)` |
+| `tasks.sector_caretakers` | `user_id` or `partner_id` (exactly one, `CHECK num_nonnulls = 1`), `position`; partial uniques `(sector_id, user_id)` and `(sector_id, partner_id)`, partial index on `partner_id` (migration `20261110100000`; its down refuses while an employee row exists: fix forward) |

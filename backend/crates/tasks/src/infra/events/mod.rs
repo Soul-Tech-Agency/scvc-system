@@ -38,6 +38,7 @@ mod tests {
     use crate::enterprise::value_objects::brasilia::today;
     use crate::enterprise::value_objects::observation_situation::ObservationSituation;
     use crate::enterprise::value_objects::people::RESPONSIBLES;
+    use crate::enterprise::value_objects::person_ref::PersonRef;
     use crate::enterprise::value_objects::priority::Priority;
     use crate::enterprise::value_objects::record_of::RecordOf;
     use crate::enterprise::value_objects::task_origin::TaskOrigin;
@@ -52,7 +53,10 @@ mod tests {
             company_id,
             area_id: area.id(),
             name: "Oficina",
-            caretaker_ids: &[Uuid::now_v7()],
+            rules: &crate::enterprise::value_objects::people::CARETAKERS,
+            caretakers: &[
+                crate::enterprise::value_objects::person_ref::PersonRef::Member(Uuid::now_v7()),
+            ],
             what_to_look_at: None,
             frequency_days: Some(7),
         })
@@ -80,8 +84,8 @@ mod tests {
             area_id: area.id(),
             sector_id: Some(sector.id()),
             requester_id: Uuid::now_v7(),
-            responsibles: &RESPONSIBLES,
-            responsible_ids: &[Uuid::now_v7()],
+            rules: &RESPONSIBLES,
+            responsibles: &[PersonRef::Member(Uuid::now_v7())],
             priority: Priority::Medium,
             deadline: None,
             origin: TaskOrigin::Observation(observation.id()),

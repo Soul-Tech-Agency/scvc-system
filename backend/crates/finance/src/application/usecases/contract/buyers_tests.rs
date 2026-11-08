@@ -530,7 +530,7 @@ async fn a_sale_of_any_buyer_of_the_contract_is_allocated_and_owes_its_own_buyer
         .iter()
         .find(|title| title.origin() == TitleOrigin::Sale(of_supplier.id()))
         .unwrap();
-    assert_eq!(title.partner_id(), kit.supplier);
+    assert_eq!(title.partner_id(), Some(kit.supplier));
 
     assert_eq!(
         code_of(

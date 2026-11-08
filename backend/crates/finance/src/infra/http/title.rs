@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -12,6 +14,7 @@ use super::common::{FinanceState, present};
 use super::settlement::SettlementData;
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::usecases::Labels;
+use crate::application::usecases::document::summary::{SettlementBlock, TitleDocumentsSummary};
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
 use crate::application::usecases::title::list::{ListTitlesRequest, ListTitlesUseCase};
 use crate::application::usecases::title::purge::{PurgeTitleRequest, PurgeTitleUseCase};
@@ -50,7 +53,7 @@ pub fn inputs(installments: Vec<InstallmentBody>) -> Vec<InstallmentInput> {
 pub struct RegisterTitleBody {
     #[schema(example = "payable")]
     kind: String,
-    partner_id: Uuid,
+    partner_id: Option<Uuid>,
     #[schema(example = "Energia de março")]
     description: String,
     category_id: Uuid,
@@ -69,6 +72,9 @@ pub struct UpdateTitleBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Uuid>)]
     planting_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    partner_id: Option<Option<Uuid>>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -83,12 +89,68 @@ pub struct InstallmentData {
     overdue: bool,
 }
 
+/// ADR 0016 Decision 3: derived, computed over every document (Folha-restricted included).
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub struct TitleIndicatorsData {
+    /// "Sem comprovante": an active payment has no receipt
+    missing_receipt: bool,
+    /// "Sem nota fiscal": no nota fiscal attached, issued or imported for it
+    missing_invoice: bool,
+    /// "Divergência": a receipt's amount differs from what its active payments total
+    receipt_mismatch: bool,
+}
+
+/// What a title in the list and the get carries about its documents (ADR 0016).
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub struct TitleDocumentsData {
+    /// A payroll title: its documents follow the Folha permission
+    payroll: bool,
+    /// The caller may not see some of its documents (no Folha): the count and the settlements'
+    /// blocks are `null`, the indicators stay correct
+    documents_restricted: bool,
+    indicators: TitleIndicatorsData,
+    /// Documents on the title and its settlements; `null` when `documents_restricted`
+    #[schema(required = true)]
+    documents_count: Option<i64>,
+}
+
+impl TitleDocumentsData {
+    pub fn of(summary: &TitleDocumentsSummary) -> Self {
+        Self {
+            payroll: summary.payroll,
+            documents_restricted: summary.documents_restricted,
+            indicators: TitleIndicatorsData {
+                missing_receipt: summary.missing_receipt,
+                missing_invoice: summary.missing_invoice,
+                receipt_mismatch: summary.receipt_mismatch,
+            },
+            documents_count: summary.documents_count,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleSettlementData {
+    #[serde(flatten)]
+    settlement: SettlementData,
+    /// Only in `GET /titles/{id}`: the documents on this settlement; `null` when the title's
+    /// documents are restricted for the caller or it lacks `settlement:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<i64>)]
+    documents_count: Option<Option<i64>>,
+    /// Only in `GET /titles/{id}`: an active payment with no receipt; `null` as above
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<bool>)]
+    receipt_missing: Option<Option<bool>>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TitleData {
     id: Uuid,
     #[schema(example = "payable")]
     kind: String,
-    partner_id: Uuid,
+    #[schema(required = true)]
+    partner_id: Option<Uuid>,
     #[schema(required = true, example = "Posto Estrada")]
     partner_name: Option<String>,
     description: String,
@@ -121,9 +183,17 @@ pub struct TitleData {
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
+    /// Only in the list and the get
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    documents: Option<TitleDocumentsData>,
 }
 
 impl TitleData {
+    pub fn with_documents(mut self, summary: Option<&TitleDocumentsSummary>) -> Self {
+        self.documents = summary.map(TitleDocumentsData::of);
+        self
+    }
+
     pub fn new(title: &Title, labels: &Labels) -> Self {
         let today = today();
         let category = labels.category(title.category_id());
@@ -131,7 +201,10 @@ impl TitleData {
             id: title.id(),
             kind: title.kind().as_str().to_string(),
             partner_id: title.partner_id(),
-            partner_name: labels.partner(title.partner_id()).map(str::to_string),
+            partner_name: title
+                .partner_id()
+                .and_then(|id| labels.partner(id))
+                .map(str::to_string),
             description: title.description().to_string(),
             category_id: title.category_id(),
             category_name: category.map(|category| category.name().to_string()),
@@ -170,6 +243,7 @@ impl TitleData {
                 .collect(),
             created_at: title.created_at(),
             deleted_at: title.deleted_at(),
+            documents: None,
         }
     }
 }
@@ -178,19 +252,37 @@ impl TitleData {
 pub struct TitleDetailData {
     #[serde(flatten)]
     title: TitleData,
-    settlements: Vec<SettlementData>,
+    settlements: Vec<TitleSettlementData>,
 }
 
 impl TitleDetailData {
-    fn new(view: &TitleView, labels: &Labels) -> Self {
+    pub(super) fn new(view: &TitleView, labels: &Labels) -> Self {
         Self {
             title: TitleData::new(&view.title, labels),
             settlements: view
                 .settlements
                 .iter()
-                .map(|settlement| SettlementData::new(settlement, labels))
+                .map(|settlement| TitleSettlementData {
+                    settlement: SettlementData::new(settlement, labels),
+                    documents_count: None,
+                    receipt_missing: None,
+                })
                 .collect(),
         }
+    }
+
+    fn with_documents(
+        mut self,
+        summary: Option<&TitleDocumentsSummary>,
+        blocks: &HashMap<Uuid, Option<SettlementBlock>>,
+    ) -> Self {
+        self.title = self.title.with_documents(summary);
+        for settlement in &mut self.settlements {
+            let block = blocks.get(&settlement.settlement.id()).copied().flatten();
+            settlement.documents_count = Some(block.map(|block| block.documents_count));
+            settlement.receipt_missing = Some(block.map(|block| block.receipt_missing));
+        }
+        self
     }
 }
 
@@ -327,6 +419,20 @@ pub struct TitleListQuery {
     origin: Option<String>,
     origin_id: Option<Uuid>,
     planting_id: Option<Uuid>,
+    /// `with`: every active payment has a receipt; `without`: some active payment has none
+    /// (a title without payments is in neither)
+    #[param(example = "without")]
+    receipt: Option<String>,
+    /// `with` or `without` a nota fiscal (attached, issued for the sale, or imported)
+    #[param(example = "without")]
+    invoice: Option<String>,
+    /// `true`: a receipt's amount differs from its active payments
+    mismatch: Option<bool>,
+    /// `false` leaves payroll accounts out (the documents' target picker without Folha)
+    payroll: Option<bool>,
+    /// Searches the description, case-insensitively
+    #[param(example = "energia")]
+    q: Option<String>,
 }
 
 #[utoipa::path(
@@ -341,9 +447,9 @@ pub struct TitleListQuery {
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The partner, the category, or the plantio (`planting_id`, removed or of another company) doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "The partner (when sent), the category, or the plantio (`planting_id`, removed or of another company) doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The category was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as a plantio on a receivable (`planting_id`)", body = ErrorBody),
+        (status = 422, description = "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as a plantio on a receivable (`planting_id`) or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -409,6 +515,11 @@ pub async fn list(
                 origin: query.origin,
                 origin_id: query.origin_id,
                 planting_id: query.planting_id,
+                receipt: query.receipt,
+                invoice: query.invoice,
+                mismatch: query.mismatch,
+                payroll: query.payroll,
+                q: query.q,
             },
         )
         .await?;
@@ -416,7 +527,10 @@ pub async fn list(
         data: response
             .data
             .iter()
-            .map(|title| TitleData::new(title, &response.labels))
+            .map(|title| {
+                TitleData::new(title, &response.labels)
+                    .with_documents(response.documents.get(&title.id()))
+            })
             .collect(),
         meta: TitleListMeta {
             page: response.meta.page,
@@ -456,7 +570,8 @@ pub async fn get(
         .await?;
     Ok(Json(TitleWithPaymentAccountBody {
         data: TitleWithPaymentAccountData {
-            title: TitleDetailData::new(&response.data, &response.labels),
+            title: TitleDetailData::new(&response.data, &response.labels)
+                .with_documents(response.documents.as_ref(), &response.settlement_documents),
             partner_payment_account: response
                 .partner_payment_account
                 .map(TitlePaymentAccountData::from),
@@ -473,16 +588,16 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The title's id")),
     request_body(
         content = UpdateTitleBody,
-        description = "Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one"
+        description = "Only the fields that change: the description, the category, a manual payable's plantio (`planting_id`, `null` clears it), a manual payable's payee (`partner_id`; `null` clears it, and a change replaces it, only while the title has no settlements; any other title keeps its partner), and the whole list of installments (only while none has a settlement; a generated title keeps its total; a broker's payable keeps its installments, whose date comes from the contract's brokerage). `version`, when sent, must be the title's current one"
     ),
     responses(
         (status = 200, description = "The title with the changes", body = TitleBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such title, category, or plantio (removed or of another company) in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such title, category, plantio (removed or of another company), or partner (when sent) in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`)", body = ErrorBody),
+        (status = 422, description = "Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -502,6 +617,7 @@ pub async fn update(
                 category_id: body.category_id,
                 installments: body.installments.map(inputs),
                 planting_id: body.planting_id,
+                partner_id: body.partner_id,
             },
         )
         .await?;

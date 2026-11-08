@@ -20,7 +20,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
-import { useMe } from "@/lib/account/queries";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDateTimeText, toCalendarDate } from "@/lib/formatters";
 import { focusPageHeading } from "@/lib/focus-page-heading";
@@ -37,11 +36,11 @@ import {
   auditHref,
   editTaskHref,
   observationHref,
-  peopleText,
   personName,
   taskHref,
 } from "../lib/labels";
 import { ObservationSituationBadge, PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
+import { responsiblesText } from "../lib/person-label";
 import {
   STATUS_ACTION_LABELS,
   TaskStatusDialogs,
@@ -211,7 +210,7 @@ function TaskDetails({ task }: { task: Task }) {
       <LabeledValue label="Área" value={task.area.name} />
       <LabeledValue label="Setor" value={task.sector?.name ?? null} />
       <LabeledValue label="Quem pediu" value={task.requester.name === null ? null : personName(task.requester)} />
-      <LabeledValue label="Responsáveis" value={peopleText(task.responsibles)} />
+      <LabeledValue label="Responsáveis" value={responsiblesText(task.responsibles)} />
       <LabeledValue label="Criada em" value={formatDateTimeText(task.created_at)} />
       {fromObservation ? (
         <LabeledValue
@@ -244,14 +243,13 @@ function TaskView({ task, onRefresh }: { task: Task; onRefresh: () => void }) {
   const canUpdate = useCan("task:update");
   const canCreateObservation = useCan("observation:create");
   const canSeeHistory = useCan("change_record:read");
-  const meId = useMe().data?.id;
   const [dialog, setDialog] = useState<StatusAction | null>(null);
   const [changed, setChanged] = useState(false);
   const [status, setStatus] = useState("");
 
-  const actions = statusActionsFor(task, { canUpdate, meId });
+  const actions = statusActionsFor(task, { canUpdate });
   const primary = primaryOf(actions, task);
-  const canRecord = canCreateObservation || isResponsible(task, meId);
+  const canRecord = canCreateObservation || isResponsible(task);
   const open = (action: StatusAction) => {
     setChanged(false);
     setDialog(action);

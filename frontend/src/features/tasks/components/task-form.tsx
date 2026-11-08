@@ -36,6 +36,7 @@ import { isCalendarDate } from "@/lib/validators";
 
 import { fetchAreas, fetchSectors, AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE, useAreas } from "../api/areas";
 import { areaKeys, sectorKeys } from "../api/keys";
+import { isCurrent, refKey, type Responsible } from "../api/people";
 import { taskQueryOptions, useRegisterTask, useTask, useUpdateTask, type Person, type Task } from "../api/tasks";
 import { AREAS_PATH, MY_TASKS_PATH, TASKS_PATH, TEXT_MAX, editTaskHref, taskHref } from "../lib/labels";
 import {
@@ -52,6 +53,7 @@ import {
 } from "../schemas/task-schema";
 import { AreaSelect, SectorSelect } from "./area-select";
 import { RadioField } from "@/components/shared/radio-field";
+import { ResponsibleCombobox } from "./responsible-combobox";
 import { TaskStatusBadge } from "./task-badges";
 
 export const TASK_FORM_TEXTS = {
@@ -66,14 +68,16 @@ export const TASK_FORM_TEXTS = {
   sectorCleared: "O setor foi limpo.",
   description: "Descrição",
   responsibles: "Responsáveis",
-  responsiblesHelp: "Cada responsável vê esta tarefa em Minhas tarefas.",
+  responsiblesHelp: "Quem tem acesso vê a tarefa em Minhas tarefas. Quem está sem acesso não recebe aviso: combine com a pessoa.",
+  nobodyHasAccess:
+    "Ninguém escolhido tem acesso ao sistema. A situação desta tarefa só muda pelo dono ou por quem pode alterar tarefas.",
   deadline: "Prazo",
   pastDeadline: "Esta data já passou. A tarefa será registrada como atrasada.",
   priority: "Prioridade",
   requester: "Quem pediu",
   requesterPlaceholder: "Escolha quem pediu",
   notes: "Anotações",
-  consequence: "A tarefa recebe o próximo número e aparece nas tarefas de quem for responsável.",
+  consequence: "A tarefa recebe o próximo número e aparece em Minhas tarefas dos responsáveis com acesso.",
   noAreas: "A companhia ainda não tem áreas. Cadastre as áreas para registrar tarefas.",
   registerAreas: "Cadastrar áreas",
   askOwner: "Peça a um dono para cadastrar as áreas.",
@@ -110,7 +114,7 @@ const EDIT_API_ERRORS: ApiErrorOptions<TaskInput> = {
 };
 
 type TaskForm = UseFormReturn<TaskInput, unknown, TaskValues>;
-type Names = { responsibles: MemberChoice[]; requester: MemberChoice | null };
+type Names = { responsibles: Responsible[]; requester: MemberChoice | null };
 
 function choiceOf(person: Person): MemberChoice {
   return { user_id: person.user_id, name: person.name ?? "", former: !person.member };
@@ -272,13 +276,13 @@ function WhoStepFields({
     <>
       <FormField
         control={form.control}
-        name="responsible_ids"
+        name="responsibles"
         label={TASK_FORM_TEXTS.responsibles}
         description={TASK_FORM_TEXTS.responsiblesHelp}
+        note={<NobodyHasAccessNote people={names.responsibles} />}
         render={({ field, controlProps }) => (
-          <MemberCombobox
+          <ResponsibleCombobox
             {...controlProps}
-            multiple
             ref={field.ref}
             label={TASK_FORM_TEXTS.responsibles}
             value={field.value}
@@ -286,9 +290,9 @@ function WhoStepFields({
             max={MAX_RESPONSIBLES}
             maxMessage={TASK_MESSAGES.tooManyResponsibles}
             onBlur={field.onBlur}
-            onChange={(ids, members) => {
-              field.onChange(ids);
-              onNames({ ...names, responsibles: members.map((member) => names.responsibles.find((known) => known.user_id === member.user_id) ?? member) });
+            onChange={(refs, people) => {
+              field.onChange(refs);
+              onNames({ ...names, responsibles: people });
             }}
           />
         )}
@@ -337,6 +341,16 @@ function WhoStepFields({
       <NotesField form={form} />
       {consequence ? <p className="text-sm text-muted-foreground">{TASK_FORM_TEXTS.consequence}</p> : null}
     </>
+  );
+}
+
+function NobodyHasAccessNote({ people }: { people: readonly Responsible[] }) {
+  if (people.length === 0 || people.some((person) => person.access)) return null;
+  return (
+    <span role="status" className="flex items-start gap-2">
+      <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span>{TASK_FORM_TEXTS.nobodyHasAccess}</span>
+    </span>
   );
 }
 
@@ -406,7 +420,7 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
       setNames({ responsibles: [], requester: names.requester });
       return;
     }
-    const mine = task.responsibles.some((person) => person.user_id === me.id);
+    const mine = task.caller_is_responsible;
     router.push(canRead || mine ? taskHref(task.id) : MY_TASKS_PATH);
   };
 
@@ -420,7 +434,7 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
     {
       id: "quem-e-quando",
       title: TASK_FORM_TEXTS.stepWho,
-      fields: ["responsible_ids", "deadline", "priority", "requester_id", "notes"],
+      fields: ["responsibles", "deadline", "priority", "requester_id", "notes"],
       render: () => (
         <>
           {top ? (
@@ -467,18 +481,18 @@ function TaskCreateForm({ me }: { me: { id: string; name: string } }) {
 }
 
 function namesOf(task: Task): Names {
-  return { responsibles: task.responsibles.map(choiceOf), requester: choiceOf(task.requester) };
+  return { responsibles: task.responsibles, requester: choiceOf(task.requester) };
 }
 
 function TaskEditForm({ task }: { task: Task }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const update = useUpdateTask(task.id);
-  const formerIds = task.responsibles.filter((person) => !person.member).map((person) => person.user_id);
+  const formerKeys = task.responsibles.filter((person) => !isCurrent(person)).map(refKey);
   const [top, setTop] = useState<{ message: string; refresh: boolean } | null>(null);
   const [names, setNames] = useState<Names>(() => namesOf(task));
   const form = useForm<TaskInput, unknown, TaskValues>({
-    resolver: zodResolver(taskSchema(formerIds)),
+    resolver: zodResolver(taskSchema(formerKeys)),
     mode: "onTouched",
     defaultValues: taskInputOf(task),
   });
@@ -519,7 +533,7 @@ function TaskEditForm({ task }: { task: Task }) {
     {
       id: "quem-e-quando",
       title: TASK_FORM_TEXTS.stepWho,
-      fields: ["responsible_ids", "deadline", "priority", "requester_id", "notes"],
+      fields: ["responsibles", "deadline", "priority", "requester_id", "notes"],
       render: () => <WhoStepFields form={form} names={names} onNames={setNames} consequence={false} />,
     },
   ];

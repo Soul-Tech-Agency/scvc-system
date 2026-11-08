@@ -1,3 +1,4 @@
+pub mod from_fiscal_note;
 pub mod get;
 pub mod list;
 pub mod purge;
@@ -86,7 +87,7 @@ pub fn label_ids<'a>(
 ) -> LabelIds {
     let mut ids = LabelIds::default();
     for title in titles {
-        ids.partners.push(title.partner_id());
+        ids.partners.extend(title.partner_id());
         ids.categories.push(title.category_id());
         ids.plantings.extend(title.planting_id());
         if title.is_generated() {

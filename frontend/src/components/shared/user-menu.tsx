@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Download, LogOut, MonitorSmartphone, UserRound } from "lucide-react";
+import { ChevronDown, Download, LogOut, MonitorSmartphone, Scale, UserRound } from "lucide-react";
 import Link from "next/link";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -15,10 +15,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { maskPhone } from "@/lib/masks";
-import { COMPANY_EXPORTS_PATH, PROFILE_PATH, SESSIONS_PATH } from "@/lib/routes";
+import { COMPANY_EXPORTS_PATH, LICENSES_PATH, PROFILE_PATH, SESSIONS_PATH } from "@/lib/routes";
 
 const ITEM_CLASSES = "max-md:min-h-11";
 export const EXPORTS_LABEL = "Dados exportados";
+export const LICENSES_LABEL = "Licenças de terceiros";
 
 export function initialsOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -92,6 +93,13 @@ export function UserMenu({
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild className={ITEM_CLASSES}>
+          <Link href={LICENSES_PATH}>
+            <Scale aria-hidden="true" />
+            {LICENSES_LABEL}
+          </Link>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onSignOut} className={ITEM_CLASSES}>
           <LogOut aria-hidden="true" />

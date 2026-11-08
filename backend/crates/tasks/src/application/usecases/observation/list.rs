@@ -54,7 +54,7 @@ impl ListObservationsUseCase {
         if !actor.has("observation:read") {
             match request.task_id {
                 Some(task_id) => {
-                    visible_task(&*self.lookups.tasks, actor, task_id).await?;
+                    visible_task(&self.lookups, actor, task_id).await?;
                 }
                 None => return Err(UseCaseError::Forbidden("observation:read")),
             }
@@ -76,7 +76,7 @@ impl ListObservationsUseCase {
             .list(actor.company_id(), &filter, &page)
             .await?;
 
-        let labels = labels_of(&self.lookups, actor.company_id(), &observations.items).await?;
+        let labels = labels_of(&self.lookups, actor, &observations.items).await?;
         Ok(ListObservationsResponse {
             data: observations.items,
             meta: PageMeta::new(&page, observations.total),

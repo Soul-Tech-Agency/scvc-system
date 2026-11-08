@@ -32,6 +32,7 @@ struct AttachmentRow {
     uploaded_at: DateTime<Utc>,
     removed_by: Option<Uuid>,
     removed_at: Option<DateTime<Utc>>,
+    original_name: Option<String>,
     contract_kind: String,
     contract_number: Option<String>,
     contract_removed: bool,
@@ -71,7 +72,7 @@ pub async fn attachments(
 ) -> Result<Vec<ExportedAttachment>, RepositoryError> {
     let rows: Vec<AttachmentRow> = sqlx::query_as(
         "SELECT a.id, a.company_id, a.contract_id, a.kind, a.content_type, a.size_bytes,
-                a.sha256, a.uploaded_by, a.uploaded_at, a.removed_by, a.removed_at,
+                a.sha256, a.uploaded_by, a.uploaded_at, a.removed_by, a.removed_at, a.original_name,
                 c.kind AS contract_kind, c.number AS contract_number,
                 c.deleted_at IS NOT NULL AS contract_removed
          FROM finance.contract_attachments a
@@ -102,6 +103,7 @@ pub async fn attachments(
                     removed_by,
                     removed_at,
                 }),
+            original_name: row.original_name,
         })
         .map_err(corrupt)?;
         if !attachment.is_removed() && !row.contract_removed {
@@ -189,6 +191,7 @@ pub fn csv(exported: &[ExportedAttachment]) -> Result<ExportEntry, RepositoryErr
         "Enviado em",
         "Removido por",
         "Removido em",
+        "Nome original",
     ]);
     for item in exported {
         let attachment = &item.attachment;
@@ -214,20 +217,28 @@ pub fn csv(exported: &[ExportedAttachment]) -> Result<ExportEntry, RepositoryErr
             removal
                 .map(|removal| CsvField::date_time(removal.removed_at))
                 .unwrap_or_default(),
+            attachment
+                .original_name()
+                .map(|name| CsvField::text(name.as_str()))
+                .unwrap_or_default(),
         ]);
     }
     csv.finish(CSV).map_err(corrupt)
 }
 
-/// The stored files of the attachments that keep one, as `(path in the .zip, bucket key)`.
+/// The stored files: `(path, key)` for every attachment kept.
 pub fn files(exported: &[ExportedAttachment]) -> Vec<(String, String)> {
     exported
         .iter()
-        .filter_map(|item| item.path.clone().map(|path| (path, item.attachment.key())))
+        .filter_map(|item| {
+            item.path
+                .as_deref()
+                .map(|path| (path.to_string(), item.attachment.key()))
+        })
         .collect()
 }
 
-/// One page of the sorted files, and whether more follow.
+/// One page of stored files, contract and partner contract attachments and documents together, in path order.
 pub fn files_page(
     mut files: Vec<(String, String)>,
     page: usize,

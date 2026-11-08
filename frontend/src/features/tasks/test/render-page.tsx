@@ -7,9 +7,9 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
 
-import { pageMeta } from "./helpers";
+import type { Task } from "../api/tasks";
+import { pageMeta, wire } from "./helpers";
 
-type TaskData = components["schemas"]["TaskData"];
 type ObservationData = components["schemas"]["ObservationData"];
 
 export function renderPage(ui: ReactElement, membership?: ActiveCompany["membership"]) {
@@ -19,9 +19,11 @@ export function renderPage(ui: ReactElement, membership?: ActiveCompany["members
   );
 }
 
-export function serveTask(task: TaskData | (() => TaskData)) {
+export function serveTask(task: Task | (() => Task)) {
   server.use(
-    http.get("/tasks/{id}", ({ response }) => response(200).json({ data: typeof task === "function" ? task() : task })),
+    http.get("/tasks/{id}", ({ params, response }) =>
+      params.id === "people" ? (undefined as never) : response(200).json(wire({ data: typeof task === "function" ? task() : task })),
+    ),
   );
 }
 

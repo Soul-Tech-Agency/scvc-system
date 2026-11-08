@@ -17,6 +17,16 @@ Labels: **[confirmed]** the user said it · **[proposal]** my recommendation, ne
 
 Slices 1, 3, 4, 5 and 6 are independent. Slice 4's print line needs slice 5; slice 5's phone line uses slice 3 and its CADPRO line uses slice 4 (until then they print the single phone / no CADPRO).
 
+### Phone no longer required (backlog #74, user 2026-11-04)
+
+User decision: creating a partner ("entidade") no longer requires a phone; only the document (CPF/CNPJ, already required) stays mandatory. This supersedes "a partner always has at least one phone" (AC-17), AC-19's "no screen shows an empty list" and AC-20a's requirement, and the error "Informe pelo menos um telefone." in [partners](../../../backend/crates/party/docs/partners.md). Decision: `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, scheduled salary, optional partner phone".
+
+- **AC-48** (was AC-24 until 2026-11-05) Given the partner form, when the clerk leaves phones empty and fills name, type, and document, then the partner is saved with no phone; the document stays required (422 `invalid` on `document` when missing).
+- **AC-49** (was AC-25 until 2026-11-05) Given a partner with phones, then exactly one is principal (AC-17 and AC-20a still hold when the list is not empty); with an empty list there is no principal. The API accepts an omitted or empty `phones`/`phone`.
+- **AC-50** (was AC-26 until 2026-11-05) Given a partner without a phone, then every place that shows the principal phone shows nothing (or a dash on tables); the contract print leaves the phone line out; WhatsApp notices to him are not sent, and the screen that needs a number to send (a payment account notice, the employee's "Dar acesso" by phone) says "Cadastre um telefone para enviar a mensagem." instead of failing.
+- **AC-51** (was AC-27 until 2026-11-05) Given existing partners, then nothing changes (all have at least one phone); removing the last phone of a partner is allowed. The data export leaves the phone column empty for a partner without a phone.
+- **Open question Q-PH1:** does a partner of type `Funcionário` keep the phone required (the employee gets access by phone)? Default: no, optional like every partner; giving access by phone requires the number at that moment (AC-50).
+
 ---
 
 ## 1. Coverage as a progress bar

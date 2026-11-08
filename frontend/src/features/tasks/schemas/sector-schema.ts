@@ -45,7 +45,7 @@ export const sectorSchema = z.object({
       }
       return value;
     }),
-  caretaker_ids: z.array(z.string()).max(MAX_CARETAKERS, SECTOR_MESSAGES.caretakersMax),
+  caretakers: z.array(z.object({ kind: z.enum(["member", "employee"]), id: z.string() })).max(MAX_CARETAKERS, SECTOR_MESSAGES.caretakersMax),
   what_to_look_at: z
     .string()
     .transform((raw) => raw.trim())

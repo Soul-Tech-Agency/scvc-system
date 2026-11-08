@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::application::repositories::traits::observation_repository::ObservationRepository;
 use crate::application::repositories::traits::unit_of_work::TaskToNumber;
 use crate::application::usecases::labels::{Labels, Lookups, Needs};
-use crate::application::usecases::require_members;
+use crate::application::usecases::responsibles;
 use crate::application::usecases::task::{
     PERSONAL_FIELDS as TASK_PERSONAL_FIELDS, task_state, visible_task,
 };
@@ -21,7 +21,8 @@ use crate::enterprise::entities::sector::Sector;
 use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
-use crate::enterprise::value_objects::people::ACTION_RESPONSIBLES;
+use crate::enterprise::value_objects::people::{ACTION_RESPONSIBLE_IDS, ACTION_RESPONSIBLES};
+use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
 use crate::enterprise::value_objects::text::ACTION_TITLE;
@@ -31,6 +32,7 @@ const PERSONAL_FIELDS: [&str; 2] = ["/text", "/point"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActionRequest {
     pub title: String,
+    pub responsibles: Option<Vec<PersonRef>>,
     pub responsible_ids: Option<Vec<Uuid>>,
     pub deadline: Option<NaiveDate>,
     pub priority: Option<Priority>,
@@ -115,23 +117,26 @@ async fn open_task(
         .map(Sector::area_id)
         .or(opening.record_task.map(Task::area_id))
         .ok_or_else(|| invalid("sector_id", "Escolha o setor."))?;
-    let (responsible_ids, chosen) = match &opening.action.responsible_ids {
-        Some(ids) => (ids.clone(), true),
+    let today = today();
+    let choice = responsibles::choice(
+        opening.action.responsibles.clone(),
+        opening.action.responsible_ids.clone(),
+        &ACTION_RESPONSIBLES,
+        &ACTION_RESPONSIBLE_IDS,
+    )?;
+    let chosen = choice.is_some();
+    // The default (no responsibles sent) answers on `action.responsibles` (ADR 0021 Erratum 2).
+    let rules = if opening.action.responsibles.is_none() && opening.action.responsible_ids.is_some()
+    {
+        &ACTION_RESPONSIBLE_IDS
+    } else {
+        &ACTION_RESPONSIBLES
+    };
+    let people = match choice {
+        Some(choice) => responsibles::chosen(lookups, company_id, &choice, today).await?,
         None => {
-            let caretakers = opening
-                .sector
-                .map(|sector| sector.caretaker_ids().to_vec())
-                .unwrap_or_default();
-            let members = if caretakers.is_empty() {
-                Default::default()
-            } else {
-                lookups.members.members(company_id, &caretakers).await?
-            };
-            let still_members = caretakers
-                .into_iter()
-                .filter(|id| members.contains(id))
-                .collect();
-            (still_members, false)
+            let caretakers = opening.sector.map_or(&[][..], Sector::caretakers);
+            responsibles::active(lookups, company_id, caretakers, today).await?
         }
     };
     let task = UnnumberedTask::new(NewTask {
@@ -143,8 +148,8 @@ async fn open_task(
         area_id,
         sector_id: opening.observation.sector_id(),
         requester_id: opening.observation.author_id(),
-        responsibles: &ACTION_RESPONSIBLES,
-        responsible_ids: &responsible_ids,
+        rules,
+        responsibles: &people,
         priority: opening
             .action
             .priority
@@ -154,13 +159,8 @@ async fn open_task(
         origin: TaskOrigin::Observation(opening.observation.id()),
     })?;
     if chosen {
-        require_members(
-            &*lookups.members,
-            company_id,
-            task.responsible_ids(),
-            ACTION_RESPONSIBLES.field,
-        )
-        .await?;
+        responsibles::require_current(lookups, company_id, task.responsibles(), rules.field, today)
+            .await?;
     }
     let action = ActionPerformed::new(actor, "tasks.task.register", "task", task.id())
         .personal_fields(TASK_PERSONAL_FIELDS);
@@ -173,10 +173,12 @@ async fn open_task(
 
 async fn labels_of(
     lookups: &Lookups,
-    company_id: Uuid,
+    actor: &Actor,
     observations: &[Observation],
 ) -> Result<Labels, UseCaseError> {
+    let company_id = actor.company_id();
     let mut needs = Needs::default();
+    needs.caller(actor.user_id());
     for observation in observations {
         needs.observation(observation);
     }
@@ -188,7 +190,7 @@ async fn may_see(lookups: &Lookups, actor: &Actor, observation: &Observation) ->
         return true;
     }
     match observation.record_of().task_id() {
-        Some(task_id) => visible_task(&*lookups.tasks, actor, task_id).await.is_ok(),
+        Some(task_id) => visible_task(lookups, actor, task_id).await.is_ok(),
         None => false,
     }
 }

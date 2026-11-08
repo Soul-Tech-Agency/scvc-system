@@ -3,7 +3,9 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use super::labels_of;
 use crate::application::usecases::labels::{Labels, Lookups};
 use crate::application::usecases::page_request;
+use crate::application::usecases::responsibles;
 use crate::enterprise::entities::task::Task;
+use crate::enterprise::value_objects::brasilia::today;
 
 pub struct ListMyTasksRequest {
     pub page: Option<u32>,
@@ -30,16 +32,19 @@ impl ListMyTasksUseCase {
         actor: &Actor,
         request: ListMyTasksRequest,
     ) -> Result<ListMyTasksResponse, UseCaseError> {
-        let user_id = actor.caller().require_user()?;
+        actor.caller().require_user()?;
 
         let page = page_request(request.page, request.per_page)?;
+        let me = responsibles::me(&self.lookups, actor, today())
+            .await?
+            .ok_or(UseCaseError::Forbidden("user"))?;
         let tasks = self
             .lookups
             .tasks
-            .list_mine(actor.company_id(), user_id, &page)
+            .list_mine(actor.company_id(), &me, &page)
             .await?;
 
-        let labels = labels_of(&self.lookups, actor.company_id(), &tasks.items).await?;
+        let labels = labels_of(&self.lookups, actor, &tasks.items).await?;
         Ok(ListMyTasksResponse {
             data: tasks.items,
             meta: PageMeta::new(&page, tasks.total),

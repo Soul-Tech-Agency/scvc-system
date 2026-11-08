@@ -8,9 +8,12 @@ use uuid::Uuid;
 use super::{PERSONAL_FIELDS, labels_of, require_sector_of_area, task_state};
 use crate::application::repositories::traits::unit_of_work::{Changes, TaskToNumber, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
-use crate::application::usecases::{require_active_area, require_members};
+use crate::application::usecases::require_active_area;
+use crate::application::usecases::responsibles;
 use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
-use crate::enterprise::value_objects::people::{RESPONSIBLES, not_a_member};
+use crate::enterprise::value_objects::brasilia::today;
+use crate::enterprise::value_objects::people::{RESPONSIBLE_IDS, RESPONSIBLES, not_a_member};
+use crate::enterprise::value_objects::person_ref::PersonRef;
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
 use crate::enterprise::value_objects::text::TASK_TITLE;
@@ -22,7 +25,8 @@ pub struct RegisterTaskRequest {
     pub area_id: Uuid,
     pub sector_id: Option<Uuid>,
     pub requester_id: Option<Uuid>,
-    pub responsible_ids: Vec<Uuid>,
+    pub responsibles: Option<Vec<PersonRef>>,
+    pub responsible_ids: Option<Vec<Uuid>>,
     pub priority: Option<Priority>,
     pub deadline: Option<NaiveDate>,
 }
@@ -61,6 +65,21 @@ impl RegisterTaskUseCase {
                     field: "requester_id",
                     message: "Informe quem pediu a tarefa.".to_string(),
                 })?;
+        let today = today();
+        let rules = if request.responsibles.is_some() {
+            &RESPONSIBLES
+        } else {
+            &RESPONSIBLE_IDS
+        };
+        let people = match responsibles::choice(
+            request.responsibles,
+            request.responsible_ids,
+            &RESPONSIBLES,
+            &RESPONSIBLE_IDS,
+        )? {
+            Some(choice) => responsibles::chosen(&self.lookups, company_id, &choice, today).await?,
+            None => Vec::new(),
+        };
         let task = UnnumberedTask::new(NewTask {
             company_id,
             title: &TASK_TITLE,
@@ -70,8 +89,8 @@ impl RegisterTaskUseCase {
             area_id: request.area_id,
             sector_id: request.sector_id,
             requester_id,
-            responsibles: &RESPONSIBLES,
-            responsible_ids: &request.responsible_ids,
+            rules,
+            responsibles: &people,
             priority: request.priority.unwrap_or(Priority::Medium),
             deadline: request.deadline,
             origin: TaskOrigin::Manual,
@@ -94,11 +113,12 @@ impl RegisterTaskUseCase {
         {
             return Err(not_a_member("requester_id").into());
         }
-        require_members(
-            &*self.lookups.members,
+        responsibles::require_current(
+            &self.lookups,
             company_id,
-            task.responsible_ids(),
-            RESPONSIBLES.field,
+            task.responsibles(),
+            rules.field,
+            today,
         )
         .await?;
 
@@ -122,7 +142,7 @@ impl RegisterTaskUseCase {
             .find(company_id, id)
             .await?
             .ok_or(UseCaseError::NotFound("task"))?;
-        let labels = labels_of(&self.lookups, company_id, std::slice::from_ref(&task)).await?;
+        let labels = labels_of(&self.lookups, actor, std::slice::from_ref(&task)).await?;
         Ok(RegisterTaskResponse { data: task, labels })
     }
 }
@@ -148,7 +168,8 @@ mod tests {
             area_id,
             sector_id: None,
             requester_id: None,
-            responsible_ids: responsibles,
+            responsibles: None,
+            responsible_ids: Some(responsibles),
             priority: Some(Priority::High),
             deadline: Some(days_from_today(3)),
         }
@@ -269,7 +290,7 @@ mod tests {
             ),
             (
                 "responsible_ids",
-                "Escolha um membro da companhia.".to_string()
+                "Escolha um membro ou um funcionário atual da companhia.".to_string()
             )
         );
     }
@@ -504,7 +525,10 @@ mod tests {
         assert_eq!(after["status"], "to_do");
         assert_eq!(after["priority"], "high");
         assert_eq!(after["requester_id"], world.ana.to_string());
-        assert_eq!(after["responsible_ids"], json!([world.joao]));
+        assert_eq!(
+            after["responsibles"],
+            json!([{ "kind": "member", "id": world.joao }])
+        );
         assert_eq!(
             after["origin"],
             json!({ "kind": "manual", "observation_id": null })

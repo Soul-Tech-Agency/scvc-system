@@ -33,6 +33,7 @@ pub mod figures;
 pub mod month;
 pub mod observation_situation;
 pub mod people;
+pub mod person_ref;
 pub mod priority;
 pub mod record_of;
 pub mod score;

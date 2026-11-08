@@ -1,4 +1,5 @@
 mod actor;
+pub mod calendar;
 mod clock;
 mod error;
 pub mod events;
@@ -8,11 +9,15 @@ pub mod export;
 mod file_key;
 #[cfg(feature = "http")]
 pub mod http;
+#[cfg(feature = "nfe")]
+pub mod nfe;
 mod pagination;
 #[cfg(feature = "postgres")]
 mod postgres;
+pub mod retention;
 #[cfg(feature = "storage")]
 pub mod storage;
+pub mod text;
 pub mod value_objects;
 
 pub use actor::{Actor, Caller, CallerKind, Origin};

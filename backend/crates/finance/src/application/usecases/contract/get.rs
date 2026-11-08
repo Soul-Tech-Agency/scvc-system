@@ -220,7 +220,7 @@ mod tests {
             let payable = Title::new(TitleDraft {
                 company_id: kit.company_id,
                 kind: TitleKind::Payable,
-                partner_id: kit.broker,
+                partner_id: Some(kit.broker),
                 description: "Comissão de corretagem: contrato de venda de Soja (Soja 2025/26)",
                 category_id: kit.expense().id(),
                 origin: TitleOrigin::Brokerage(brokerage.id()),

@@ -27,7 +27,8 @@ use crate::enterprise::entities::sector::{NewSector, Sector};
 use crate::enterprise::entities::task::{NewTask, Task, UnnumberedTask};
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
-use crate::enterprise::value_objects::people::RESPONSIBLES;
+use crate::enterprise::value_objects::people::{CARETAKERS, RESPONSIBLES};
+use crate::enterprise::value_objects::person_ref::{Me, PersonRef};
 use crate::enterprise::value_objects::priority::Priority;
 use crate::enterprise::value_objects::record_of::RecordOf;
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
@@ -103,11 +104,23 @@ impl Db {
     }
 
     async fn sector(&self, area: &Area, name: &str, frequency: i32, caretakers: &[Uuid]) -> Sector {
+        let people: Vec<PersonRef> = caretakers.iter().copied().map(PersonRef::Member).collect();
+        self.sector_of(area, name, frequency, &people).await
+    }
+
+    async fn sector_of(
+        &self,
+        area: &Area,
+        name: &str,
+        frequency: i32,
+        caretakers: &[PersonRef],
+    ) -> Sector {
         let sector = Sector::new(NewSector {
             company_id: self.company_id,
             area_id: area.id(),
             name,
-            caretaker_ids: caretakers,
+            rules: &CARETAKERS,
+            caretakers,
             what_to_look_at: Some("Telhado"),
             frequency_days: Some(frequency),
         })
@@ -138,8 +151,8 @@ impl Db {
             area_id: area.id(),
             sector_id: None,
             requester_id: Uuid::now_v7(),
-            responsibles: &RESPONSIBLES,
-            responsible_ids: responsibles,
+            rules: &RESPONSIBLES,
+            responsibles: &PersonRef::members(responsibles),
             priority,
             deadline,
             origin: TaskOrigin::Manual,
@@ -293,7 +306,9 @@ async fn sectors_keep_their_caretakers_in_order_and_list_by_area_then_name(pool:
     let deposito = db.sector(&barracao, "Depósito", 7, &[]).await;
     let galinheiro = db.sector(&animais, "Galinheiro", 1, &[joao]).await;
     let mut changed = oficina.clone();
-    changed.set_caretakers(&[joao]).unwrap();
+    changed
+        .set_caretakers(&CARETAKERS, &[PersonRef::Member(joao)])
+        .unwrap();
     changed.set_what_to_look_at(None).unwrap();
     db.commit(Changes {
         sectors: vec![Stored::Changed(changed.clone())],
@@ -336,8 +351,8 @@ async fn sectors_keep_their_caretakers_in_order_and_list_by_area_then_name(pool:
             .await
             .unwrap()
             .unwrap()
-            .caretaker_ids(),
-        [joao]
+            .caretakers(),
+        [PersonRef::Member(joao)]
     );
     assert!(
         db.sectors
@@ -385,7 +400,8 @@ async fn an_area_with_active_sectors_is_not_removed_and_a_removed_area_takes_no_
                     company_id: db.company_id,
                     area_id: empty.id(),
                     name: "Pátio",
-                    caretaker_ids: &[],
+                    rules: &CARETAKERS,
+                    caretakers: &[],
                     what_to_look_at: None,
                     frequency_days: Some(1),
                 })
@@ -559,7 +575,7 @@ async fn the_task_list_filters_by_every_criterion(pool: PgPool) {
     assert_eq!(
         db.list_tasks(TaskFilter {
             area_id: Some(barracao.id()),
-            responsible_id: Some(pedro),
+            responsible_of: Some(vec![PersonRef::Member(pedro)]),
             ..filter.clone()
         })
         .await,
@@ -575,7 +591,7 @@ async fn the_task_list_filters_by_every_criterion(pool: PgPool) {
     );
     assert_eq!(
         db.list_tasks(TaskFilter {
-            any_responsible_of: Some(vec![pedro]),
+            any_responsible_of: Some(vec![PersonRef::Member(pedro)]),
             ..filter.clone()
         })
         .await,
@@ -624,10 +640,10 @@ async fn the_task_list_filters_by_every_criterion(pool: PgPool) {
         [3]
     );
     assert!(db.other().list_tasks(filter).await.is_empty());
-    let mut responsibles = vec![joao, pedro];
+    let mut responsibles = PersonRef::members(&[joao, pedro]);
     responsibles.sort();
     assert_eq!(
-        db.tasks.responsible_ids(db.company_id).await.unwrap(),
+        db.tasks.responsibles(db.company_id).await.unwrap(),
         responsibles
     );
 }
@@ -662,7 +678,14 @@ async fn mine_lists_his_open_tasks_overdue_first_then_due_today_on_schedule_and_
 
     let mine = db
         .tasks
-        .list_mine(db.company_id, joao, &page())
+        .list_mine(
+            db.company_id,
+            &Me {
+                user_id: joao,
+                partner_id: None,
+            },
+            &page(),
+        )
         .await
         .unwrap();
 
@@ -870,8 +893,8 @@ async fn an_observation_and_the_task_it_opens_are_saved_together_and_found_by_or
             area_id: area.id(),
             sector_id: Some(silo.id()),
             requester_id: observation.author_id(),
-            responsibles: &RESPONSIBLES,
-            responsible_ids: &[Uuid::now_v7()],
+            rules: &RESPONSIBLES,
+            responsibles: &PersonRef::members(&[Uuid::now_v7()]),
             priority: Priority::High,
             deadline: Some(day(1)),
             origin: TaskOrigin::Manual,
@@ -1222,6 +1245,7 @@ async fn the_export_keeps_removed_records_with_their_dates_and_never_shows_anoth
 async fn simultaneous_registers_all_succeed_with_consecutive_numbers(pool: PgPool) {
     use std::sync::Arc;
 
+    use crate::application::ports::fakes::employee_directory::FakeEmployeeDirectory;
     use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
     use crate::application::usecases::labels::Lookups;
     use crate::application::usecases::task::register::{RegisterTaskRequest, RegisterTaskUseCase};
@@ -1253,6 +1277,7 @@ async fn simultaneous_registers_all_succeed_with_consecutive_numbers(pool: PgPoo
                     ),
                 ),
                 members: members.clone(),
+                employees: Arc::new(FakeEmployeeDirectory::default()),
             },
             Arc::new(PgUnitOfWork::new(pool.clone())),
         )
@@ -1265,7 +1290,8 @@ async fn simultaneous_registers_all_succeed_with_consecutive_numbers(pool: PgPoo
         area_id: area.id(),
         sector_id: None,
         requester_id: None,
-        responsible_ids: vec![joao],
+        responsibles: None,
+        responsible_ids: Some(vec![joao]),
         priority: None,
         deadline: None,
     };
@@ -1336,9 +1362,13 @@ async fn two_sector_edits_from_the_same_version_do_not_both_win(pool: PgPool) {
     let (joao, pedro) = (Uuid::now_v7(), Uuid::now_v7());
     let sector = db.sector(&area, "Oficina", 7, &[]).await;
     let mut first = sector.clone();
-    first.set_caretakers(&[joao]).unwrap();
+    first
+        .set_caretakers(&CARETAKERS, &[PersonRef::Member(joao)])
+        .unwrap();
     let mut second = sector.clone();
-    second.set_caretakers(&[pedro]).unwrap();
+    second
+        .set_caretakers(&CARETAKERS, &[PersonRef::Member(pedro)])
+        .unwrap();
     db.commit(Changes {
         sectors: vec![Stored::Changed(first)],
         ..Changes::default()
@@ -1354,4 +1384,502 @@ async fn two_sector_edits_from_the_same_version_do_not_both_win(pool: PgPool) {
         .await;
 
     assert!(matches!(result, Err(RepositoryError::Conflict(_))));
+}
+
+fn task_with(db: &Db, area: &Area, title: &str, people: &[PersonRef]) -> TaskToNumber {
+    let task = UnnumberedTask::new(NewTask {
+        company_id: db.company_id,
+        title: &TASK_TITLE,
+        title_text: title,
+        description: None,
+        notes: None,
+        area_id: area.id(),
+        sector_id: None,
+        requester_id: Uuid::now_v7(),
+        rules: &RESPONSIBLES,
+        responsibles: people,
+        priority: Priority::Medium,
+        deadline: None,
+        origin: TaskOrigin::Manual,
+    })
+    .unwrap();
+    TaskToNumber {
+        action: audit(task.id()),
+        task,
+        state: task_state,
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_employee_reference_round_trips_in_order_and_is_found_by_partner_and_by_mine(
+    pool: PgPool,
+) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let (joao, partner, other) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let people = [PersonRef::Employee(partner), PersonRef::Member(joao)];
+    let new = task_with(&db, &area, "Com funcionário", &people);
+    let id = new.task.id();
+    db.commit(Changes {
+        new_tasks: vec![new],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let new = task_with(&db, &area, "De outro", &[PersonRef::Employee(other)]);
+    db.commit(Changes {
+        new_tasks: vec![new],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+
+    let found = db.tasks.find(db.company_id, id).await.unwrap().unwrap();
+    assert_eq!(found.responsibles(), people);
+    assert_eq!(
+        db.list_tasks(TaskFilter {
+            responsible_of: Some(vec![PersonRef::Employee(partner)]),
+            ..TaskFilter::on(today())
+        })
+        .await,
+        [1]
+    );
+    assert_eq!(
+        db.list_tasks(TaskFilter {
+            any_responsible_of: Some(vec![PersonRef::Employee(other)]),
+            ..TaskFilter::on(today())
+        })
+        .await,
+        [2]
+    );
+    let by_partner = Me {
+        user_id: Uuid::now_v7(),
+        partner_id: Some(partner),
+    };
+    let mine = db
+        .tasks
+        .list_mine(db.company_id, &by_partner, &page())
+        .await
+        .unwrap();
+    assert_eq!(mine.total, 1);
+    assert_eq!(mine.items[0].id(), id);
+    let nobody = Me {
+        user_id: Uuid::now_v7(),
+        partner_id: None,
+    };
+    assert_eq!(
+        db.tasks
+            .list_mine(db.company_id, &nobody, &page())
+            .await
+            .unwrap()
+            .total,
+        0
+    );
+    assert!(
+        db.other()
+            .tasks
+            .list_mine(Uuid::now_v7(), &by_partner, &page())
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    let named = db.tasks.responsibles(db.company_id).await.unwrap();
+    assert!(
+        named.contains(&PersonRef::Employee(partner)) && named.contains(&PersonRef::Member(joao))
+    );
+
+    let mut changed = found.clone();
+    changed
+        .set_responsibles(&RESPONSIBLES, &[PersonRef::Member(joao)])
+        .unwrap();
+    db.commit(Changes {
+        tasks: vec![changed],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let after = db.tasks.find(db.company_id, id).await.unwrap().unwrap();
+    assert_eq!(after.responsibles(), [PersonRef::Member(joao)]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_schema_holds_exactly_one_person_per_responsible_row(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let task = db
+        .task(&area, "T", &[Uuid::now_v7()], None, Priority::Low)
+        .await;
+    let insert = |user: Option<Uuid>, partner: Option<Uuid>| {
+        let pool = pool.clone();
+        let task_id = task.id();
+        async move {
+            sqlx::query(
+                "INSERT INTO tasks.task_responsibles (task_id, user_id, partner_id, position)
+                 VALUES ($1, $2, $3, 9)",
+            )
+            .bind(task_id)
+            .bind(user)
+            .bind(partner)
+            .execute(&pool)
+            .await
+        }
+    };
+
+    assert!(insert(None, None).await.is_err());
+    assert!(
+        insert(Some(Uuid::now_v7()), Some(Uuid::now_v7()))
+            .await
+            .is_err()
+    );
+    let partner = Uuid::now_v7();
+    assert!(insert(None, Some(partner)).await.is_ok());
+    assert!(insert(None, Some(partner)).await.is_err());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_names_the_kind_and_the_partner_of_an_employee_responsible(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let (joao, partner) = (Uuid::now_v7(), Uuid::now_v7());
+    let new = task_with(
+        &db,
+        &area,
+        "Cerca",
+        &[PersonRef::Member(joao), PersonRef::Employee(partner)],
+    );
+    db.commit(Changes {
+        new_tasks: vec![new],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+
+    let (entries, _) = export_company_page(&pool, db.company_id, 1).await.unwrap();
+
+    let text = text_of(&entries, "tarefas/responsaveis.csv");
+    assert!(text.contains("Tipo") && text.contains("Id do funcionário"));
+    let line_of = |id: Uuid| {
+        text.lines()
+            .find(|line| line.contains(&id.to_string()))
+            .unwrap_or_else(|| panic!("no line for {id} in {text}"))
+            .to_string()
+    };
+    let (member, employee) = (line_of(joao), line_of(partner));
+    assert!(member.contains("membro") && !member.contains(&partner.to_string()));
+    assert!(employee.contains("funcionário") && !employee.contains(&joao.to_string()));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_responsibles_migration_goes_up_down_up_and_down_refuses_employee_rows(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let down =
+        include_str!("../../../migrations/20261108200000_task_responsibles_employee_refs.down.sql");
+    let up =
+        include_str!("../../../migrations/20261108200000_task_responsibles_employee_refs.up.sql");
+    let run = |sql: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+                .execute(&pool)
+                .await
+        }
+    };
+
+    db.task(&area, "Com membro", &[Uuid::now_v7()], None, Priority::Low)
+        .await;
+    let new = task_with(
+        &db,
+        &area,
+        "Com funcionário",
+        &[PersonRef::Employee(Uuid::now_v7())],
+    );
+    db.commit(Changes {
+        new_tasks: vec![new],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+
+    assert!(
+        run(down).await.is_err(),
+        "down must refuse once an employee row exists"
+    );
+    sqlx::query("DELETE FROM tasks.task_responsibles WHERE partner_id IS NOT NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    run(down).await.unwrap();
+    run(up).await.unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks.task_responsibles")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(count >= 1);
+}
+
+// ---- QA (independent) ----
+
+#[sqlx::test(migrations = false)]
+async fn qa_the_responsibles_migration_keeps_member_rows_and_returns_the_same_schema(pool: PgPool) {
+    async fn signature(pool: &PgPool) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT s FROM (
+               SELECT 'col ' || column_name || ' ' || data_type || ' ' || is_nullable AS s
+                 FROM information_schema.columns
+                WHERE table_schema = 'tasks' AND table_name = 'task_responsibles'
+               UNION ALL
+               SELECT 'con ' || conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint
+                WHERE conrelid = 'tasks.task_responsibles'::regclass
+               UNION ALL
+               SELECT 'idx ' || indexname || ' ' || indexdef FROM pg_indexes
+                WHERE schemaname = 'tasks' AND tablename = 'task_responsibles'
+             ) t ORDER BY s",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+    async fn members(pool: &PgPool) -> Vec<(Uuid, Uuid)> {
+        sqlx::query_as(
+            "SELECT task_id, user_id FROM tasks.task_responsibles ORDER BY task_id, user_id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let down =
+        include_str!("../../../migrations/20261108200000_task_responsibles_employee_refs.down.sql");
+    let up =
+        include_str!("../../../migrations/20261108200000_task_responsibles_employee_refs.up.sql");
+    for title in ["A", "B", "C"] {
+        db.task(
+            &area,
+            title,
+            &[Uuid::now_v7(), Uuid::now_v7()],
+            None,
+            Priority::Low,
+        )
+        .await;
+    }
+    let schema_up = signature(&pool).await;
+    let rows = members(&pool).await;
+    assert_eq!(rows.len(), 6);
+
+    // A refused down (employee row present) must leave the schema and the rows untouched.
+    let new = task_with(&db, &area, "Func", &[PersonRef::Employee(Uuid::now_v7())]);
+    db.commit(Changes {
+        new_tasks: vec![new],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    assert!(
+        sqlx::raw_sql(sqlx::AssertSqlSafe(down.to_string()))
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    assert_eq!(signature(&pool).await, schema_up);
+    sqlx::query("DELETE FROM tasks.task_responsibles WHERE partner_id IS NOT NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    sqlx::raw_sql(sqlx::AssertSqlSafe(down.to_string()))
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        members(&pool).await,
+        rows,
+        "down must keep every member row"
+    );
+    let has_partner: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns
+          WHERE table_schema='tasks' AND table_name='task_responsibles' AND column_name='partner_id'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(has_partner, 0);
+    sqlx::raw_sql(sqlx::AssertSqlSafe(up.to_string()))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(members(&pool).await, rows, "up must keep every member row");
+    assert_eq!(signature(&pool).await, schema_up);
+}
+
+/// DBA F1 (ADR 0021 E2): with the primary key gone, a lookup of a task's responsibles by
+/// `task_id` alone (the task select, the rewrite's DELETE, the cascade) still has an index.
+#[sqlx::test(migrations = false)]
+async fn a_tasks_responsibles_are_found_by_task_id_through_an_index(pool: PgPool) {
+    migrate(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    for setting in ["SET enable_seqscan = off", "SET jit = off"] {
+        sqlx::query(setting).execute(&mut *conn).await.unwrap();
+    }
+
+    let plan: Vec<String> = sqlx::query_scalar(
+        "EXPLAIN SELECT user_id, partner_id FROM tasks.task_responsibles
+         WHERE task_id = '00000000-0000-0000-0000-000000000001'::uuid ORDER BY position",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+
+    let plan = plan.join("\n");
+    assert!(
+        plan.contains("task_responsibles_task_user_key"),
+        "no index on task_id:\n{plan}"
+    );
+}
+
+/// ADR 0021 Erratum 2 (E4): a sector's caretakers round-trip as member and employee references,
+/// in order, and the export writes an employee caretaker's line.
+#[sqlx::test(migrations = false)]
+async fn a_sectors_employee_caretakers_round_trip_in_order(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Barracão").await;
+    let (joao, pedro) = (Uuid::now_v7(), Uuid::now_v7());
+    let people = [PersonRef::Employee(pedro), PersonRef::Member(joao)];
+    let sector = db.sector_of(&area, "Oficina", 7, &people).await;
+    let mut changed = sector.clone();
+    changed
+        .set_caretakers(
+            &CARETAKERS,
+            &[PersonRef::Member(joao), PersonRef::Employee(pedro)],
+        )
+        .unwrap();
+
+    let stored = db
+        .sectors
+        .find(db.company_id, sector.id())
+        .await
+        .unwrap()
+        .unwrap();
+    db.commit(Changes {
+        sectors: vec![Stored::Changed(changed)],
+        ..Changes::default()
+    })
+    .await
+    .unwrap();
+    let rows: Vec<(Option<Uuid>, Option<Uuid>, i16)> = sqlx::query_as(
+        "SELECT user_id, partner_id, position FROM tasks.sector_caretakers
+         WHERE sector_id = $1 ORDER BY position",
+    )
+    .bind(sector.id())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let (entries, _) = export_company_page(&pool, db.company_id, 1).await.unwrap();
+    let text = text_of(&entries, "tarefas/responsaveis.csv");
+    let employee = text
+        .lines()
+        .find(|line| line.contains(&pedro.to_string()))
+        .unwrap_or_else(|| panic!("no line for the employee caretaker in {text}"));
+
+    assert_eq!(stored.caretakers(), people);
+    assert_eq!(rows, [(Some(joao), None, 0), (None, Some(pedro), 1)]);
+    assert!(employee.contains("funcionário") && employee.contains(&sector.id().to_string()));
+}
+
+/// ADR 0021 Erratum 2 (E4), Delta 1 C1/C3: the caretakers migration keeps the member rows, holds
+/// exactly one person per row, and its down refuses while an employee caretaker exists.
+#[sqlx::test(migrations = false)]
+async fn the_caretakers_migration_goes_up_down_up_and_down_refuses_employee_rows(pool: PgPool) {
+    let db = Db::new(&pool).await;
+    let area = db.area("Geral").await;
+    let down = include_str!("../../../migrations/20261110100000_add_sector_caretakers.down.sql");
+    let up = include_str!("../../../migrations/20261110100000_add_sector_caretakers.up.sql");
+    let run = |sql: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+                .execute(&pool)
+                .await
+        }
+    };
+    let joao = Uuid::now_v7();
+    let member = db.sector(&area, "Com membro", 7, &[joao]).await;
+    let employee = db
+        .sector_of(
+            &area,
+            "Com funcionário",
+            7,
+            &[PersonRef::Employee(Uuid::now_v7())],
+        )
+        .await;
+    let insert = |user_id: Option<Uuid>, partner_id: Option<Uuid>| {
+        let pool = pool.clone();
+        let sector_id = employee.id();
+        async move {
+            sqlx::query(
+                "INSERT INTO tasks.sector_caretakers (sector_id, user_id, partner_id, position)
+                 VALUES ($1, $2, $3, 9)",
+            )
+            .bind(sector_id)
+            .bind(user_id)
+            .bind(partner_id)
+            .execute(&pool)
+            .await
+        }
+    };
+
+    assert!(insert(None, None).await.is_err(), "nobody");
+    assert!(
+        insert(Some(Uuid::now_v7()), Some(Uuid::now_v7()))
+            .await
+            .is_err(),
+        "both"
+    );
+    assert!(
+        run(down).await.is_err(),
+        "down must refuse once an employee row exists"
+    );
+    sqlx::query("DELETE FROM tasks.sector_caretakers WHERE partner_id IS NOT NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    run(down).await.unwrap();
+    run(up).await.unwrap();
+    let kept: Vec<(Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "SELECT user_id, partner_id FROM tasks.sector_caretakers WHERE sector_id = $1",
+    )
+    .bind(member.id())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(kept, [(Some(joao), None)]);
+}
+
+/// DBA F1, for E4: with the primary key gone, a lookup of a sector's caretakers by `sector_id`
+/// alone still has an index.
+#[sqlx::test(migrations = false)]
+async fn a_sectors_caretakers_are_found_by_sector_id_through_an_index(pool: PgPool) {
+    migrate(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    for setting in ["SET enable_seqscan = off", "SET jit = off"] {
+        sqlx::query(setting).execute(&mut *conn).await.unwrap();
+    }
+
+    let plan: Vec<String> = sqlx::query_scalar(
+        "EXPLAIN SELECT user_id, partner_id FROM tasks.sector_caretakers
+         WHERE sector_id = '00000000-0000-0000-0000-000000000001'::uuid ORDER BY position",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
+
+    let plan = plan.join("\n");
+    assert!(
+        plan.contains("sector_caretakers_sector_user_key"),
+        "no index on sector_id:\n{plan}"
+    );
 }

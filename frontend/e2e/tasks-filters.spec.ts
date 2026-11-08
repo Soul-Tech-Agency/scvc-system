@@ -21,6 +21,17 @@ async function open(page: Page, path = "/tarefas") {
       status: 200,
       body: pageOf([{ user_id: JOAO.user_id, name: JOAO.name ?? "" }]),
     }),
+    "GET /tasks/people": () => ({
+      status: 200,
+      body: {
+        data: [
+          { kind: "member", id: "ana", name: "Ana Souza", access: true },
+          { kind: "member", id: JOAO.user_id, name: "João Silva", access: true },
+          { kind: "employee", id: "01960000-0000-7000-8000-0000000000f1", name: "Luiz Rocha", access: false },
+          { kind: "member", id: "pedro", name: "Pedro Lima", access: true },
+        ],
+      },
+    }),
     "GET /tasks/summary": () => ({ status: 200, body: { data: aSummary() } }),
     "GET /tasks": (request) => {
       taskQueries.push(new URL(request.url()).searchParams);

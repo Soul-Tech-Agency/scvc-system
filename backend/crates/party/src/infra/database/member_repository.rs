@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::company_repository::MemberRow;
 use super::{corrupt, stored_email};
 use crate::application::repositories::traits::member_repository::{
-    MemberDetails, MemberRepository,
+    MemberDetails, MemberName, MemberRepository,
 };
 
 macro_rules! select_member_details {
@@ -97,6 +97,23 @@ impl MemberRepository for PgMemberRepository {
         .await?;
 
         Ok(Page { items, total })
+    }
+
+    async fn names(&self, company_id: Uuid) -> Result<Vec<MemberName>, RepositoryError> {
+        let rows: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT u.id, u.name
+             FROM party.members m
+             JOIN party.users u ON u.id = m.user_id
+             WHERE m.company_id = $1 AND m.deleted_at IS NULL AND u.deleted_at IS NULL
+             ORDER BY u.name, u.id",
+        )
+        .bind(company_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(user_id, name)| MemberName { user_id, name })
+            .collect())
     }
 }
 

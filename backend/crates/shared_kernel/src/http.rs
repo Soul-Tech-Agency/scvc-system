@@ -35,6 +35,8 @@ pub struct ErrorDetail {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 impl ErrorBody {
@@ -44,12 +46,18 @@ impl ErrorBody {
                 code: code.to_string(),
                 message: message.to_string(),
                 field: None,
+                reason: None,
             },
         }
     }
 
-    fn with_field(mut self, field: &str) -> Self {
+    pub fn with_field(mut self, field: &str) -> Self {
         self.error.field = Some(field.to_string());
+        self
+    }
+
+    pub fn with_reason(mut self, reason: &str) -> Self {
+        self.error.reason = Some(reason.to_string());
         self
     }
 }
@@ -284,6 +292,31 @@ mod tests {
 
         assert_eq!(response.status(), status);
         assert_eq!(body_of(response).await, expected);
+    }
+
+    #[test]
+    fn a_reason_is_written_only_when_set_so_every_other_body_stays_the_same() {
+        let plain =
+            ErrorBody::new("signature_not_verified", "A assinatura não confere.").with_field("xml");
+        let with_reason = plain.clone().with_reason("digest_mismatch");
+
+        assert_eq!(
+            serde_json::to_string(&plain).unwrap(),
+            r#"{"error":{"code":"signature_not_verified","message":"A assinatura não confere.","field":"xml"}}"#
+        );
+        assert_eq!(
+            serde_json::to_value(&with_reason).unwrap(),
+            json!({ "error": { "code": "signature_not_verified", "message": "A assinatura não confere.", "field": "xml", "reason": "digest_mismatch" } })
+        );
+        assert_eq!(
+            serde_json::from_value::<ErrorBody>(
+                json!({ "error": { "code": "x", "message": "y" } })
+            )
+            .unwrap()
+            .error
+            .reason,
+            None
+        );
     }
 
     #[tokio::test]

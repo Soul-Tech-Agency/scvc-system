@@ -44,7 +44,7 @@ import {
 import { counterpartyOf, invoiceHref, invoiceLinkName, isIssued } from "../lib/invoice-view";
 import { isForbidden } from "../lib/page-errors";
 import { hiddenChips, phoneChips } from "@/lib/filter-chip-sources";
-import { InvoiceDirectionBadge, InvoiceKindBadge, InvoiceSituation } from "./fiscal-badges";
+import { InvoiceDirectionBadge, InvoiceKindBadge, InvoiceSituation, NoOperationBadge, NoteMarkBadges } from "./fiscal-badges";
 import { InvoiceRowActions } from "./invoice-actions";
 import { OperationText, useOperationTarget } from "./operation-link";
 import { CreateLink, FilteredEmpty, ListCount } from "./page-parts";
@@ -58,6 +58,7 @@ export const INVOICES_TEXTS = {
   attach: "Anexar nota recebida",
   strip: "Notas que precisam de você",
   seeNotes: "Ver notas",
+  noOperation: "Sem operação",
   caption: "Lista de notas fiscais",
   documentLabel: "CPF ou CNPJ do cliente ou fornecedor",
   documentPlaceholder: "CPF ou CNPJ",
@@ -69,18 +70,21 @@ export const INVOICES_TEXTS = {
 
 const DOCUMENT_LENGTHS = [11, 14];
 
+const NO_OPERATION = "none";
+
 const invoiceFilters = {
   sentido: parseAsStringLiteral(INVOICE_DIRECTIONS),
   especie: parseAsStringLiteral(INVOICE_KINDS),
   situacao: parseAsStringLiteral(INVOICE_STATUSES),
   documento: parseAsString,
-  operacao: parseAsStringLiteral(INVOICE_OPERATIONS),
+  operacao: parseAsStringLiteral([...INVOICE_OPERATIONS, NO_OPERATION]),
   operacao_id: parseAsString,
 };
 
 type FilterValues = {
   period: PeriodValue;
   sentido: string | null;
+  vinculo: string | null;
   especie: string | null;
   situacao: string | null;
   documento: string | null;
@@ -201,6 +205,12 @@ function NoteCell({ invoice }: { invoice: Invoice }) {
       <span className="flex flex-wrap gap-1">
         <InvoiceKindBadge kind={invoice.kind} />
         <InvoiceDirectionBadge direction={invoice.direction} />
+        <NoteMarkBadges invoice={invoice} />
+        {invoice.operation || invoice.direction !== "received" ? null : (
+          <span className="lg:hidden">
+            <NoOperationBadge />
+          </span>
+        )}
       </span>
     </span>
   );
@@ -246,6 +256,7 @@ function InvoicesList() {
     ...(filters.especie ? { kind: filters.especie } : {}),
     ...(filters.situacao && !received ? { status: filters.situacao } : {}),
     ...(filters.documento ? { document: filters.documento } : {}),
+    ...(filters.operacao === NO_OPERATION ? { operation: NO_OPERATION } : {}),
     ...(chip && operation && filters.operacao_id ? { operation, operation_id: filters.operacao_id } : {}),
     ...(range.start ? { from: range.start } : {}),
     ...(range.end ? { to: range.end } : {}),
@@ -269,6 +280,12 @@ function InvoicesList() {
       ? [{ key: "operacao", label: chip, onRemove: () => setFilters({ operacao: null, operacao_id: null }) }]
       : []),
     ...phoneChips([
+      {
+        key: "vinculo",
+        label: "Vínculo",
+        value: filters.operacao === NO_OPERATION ? INVOICES_TEXTS.noOperation : null,
+        onRemove: () => setFilters({ operacao: null }),
+      },
       {
         key: "periodo",
         label: "Período",
@@ -340,7 +357,10 @@ function InvoicesList() {
       id: "operation",
       header: "Vínculo",
       meta: { className: "max-lg:hidden" },
-      cell: (info) => <OperationText target={operationTarget(info.row.original)} />,
+      cell: (info) => {
+        const target = operationTarget(info.row.original);
+        return target || info.row.original.direction !== "received" ? <OperationText target={target} /> : <NoOperationBadge />;
+      },
     }),
     helper.display({
       id: "actions",
@@ -390,11 +410,14 @@ function InvoicesList() {
           values={{
             period: period.value,
             sentido: filters.sentido,
+            vinculo: filters.operacao === NO_OPERATION ? NO_OPERATION : null,
             especie: filters.especie,
             situacao: filters.situacao,
             documento: filters.documento,
           }}
           onChange={({ period: nextPeriod, ...values }) => {
+            if (values.vinculo === NO_OPERATION) setFilters({ operacao: NO_OPERATION, operacao_id: null });
+            else if (filters.operacao === NO_OPERATION) setFilters({ operacao: null });
             setFilters({
               sentido: INVOICE_DIRECTIONS.find((item) => item === values.sentido) ?? null,
               especie: INVOICE_KINDS.find((item) => item === values.especie) ?? null,
@@ -431,6 +454,15 @@ function InvoicesList() {
                   }))}
                 />
               </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Vínculo"
+                  allLabel="Todos"
+                  value={values.vinculo}
+                  onChange={(vinculo) => change({ vinculo })}
+                  options={[{ value: NO_OPERATION, label: INVOICES_TEXTS.noOperation }]}
+                />
+              </FilterField>
             </>
           )}
           renderMore={(values, change) => (
@@ -456,10 +488,12 @@ function InvoicesList() {
           )}
           moreActiveCount={(filters.especie ? 1 : 0) + (filters.documento ? 1 : 0)}
           chips={filterChips}
-          filterCount={5}
+          filterCount={6}
           activeCount={
             [filters.sentido, filters.especie, received ? null : filters.situacao, filters.documento].filter(Boolean)
-              .length + (periodChanged ? 1 : 0)
+              .length +
+            (periodChanged ? 1 : 0) +
+            (filters.operacao === NO_OPERATION ? 1 : 0)
           }
           isFiltered={isFiltered}
           onClear={clearAll}
@@ -497,6 +531,8 @@ function InvoicesList() {
                 <span className="flex flex-wrap gap-1">
                   <InvoiceKindBadge kind={invoice.kind} />
                   <InvoiceDirectionBadge direction={invoice.direction} />
+                  <NoteMarkBadges invoice={invoice} />
+                  {invoice.direction === "received" && !invoice.operation ? <NoOperationBadge /> : null}
                 </span>
                 {isIssued(invoice) ? <InvoiceSituation invoice={invoice} /> : null}
               </div>

@@ -66,7 +66,7 @@ function PartnerPhone({ partner, className }: { partner: Partner; className?: st
   const others = partner.phones.length - 1;
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <Phone value={partner.phone} className={className} />
+      <Phone value={partner.phone} emptyText="Sem telefone" className={className} />
       {others > 0 ? (
         <Badge variant="outline">
           <span aria-hidden="true">{`+${others}`}</span>
@@ -314,7 +314,7 @@ function PartnersList() {
             <div className="flex min-w-0 flex-col gap-1">
               <PartnerName partner={partner} />
               <Document value={partner.document} className="text-sm text-muted-foreground" />
-              <PartnerPhone partner={partner} className="text-sm text-muted-foreground" />
+              {partner.phone ? <PartnerPhone partner={partner} className="text-sm text-muted-foreground" /> : null}
               <PartnerTypes partner={partner} />
             </div>
             <PartnerActions

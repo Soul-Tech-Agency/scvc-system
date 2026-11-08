@@ -8,10 +8,17 @@ pub enum ExportContent {
     Stored { key: String },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredCheck {
+    pub size_bytes: u64,
+    pub sha256: String,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct ExportEntry {
     path: String,
     content: ExportContent,
+    check: Option<StoredCheck>,
 }
 
 impl ExportEntry {
@@ -30,6 +37,28 @@ impl ExportEntry {
         Self::checked(path.into(), ExportContent::Stored { key })
     }
 
+    pub fn stored_checked(
+        path: impl Into<String>,
+        key: impl Into<String>,
+        size_bytes: u64,
+        sha256: impl Into<String>,
+    ) -> Result<Self, DomainError> {
+        let sha256 = sha256.into();
+        if sha256.len() != 64
+            || !sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err(DomainError::Invalid {
+                field: "sha256",
+                message: "O resumo do arquivo da exportação é inválido.".to_string(),
+            });
+        }
+        let mut entry = Self::stored(path, key)?;
+        entry.check = Some(StoredCheck { size_bytes, sha256 });
+        Ok(entry)
+    }
+
     fn checked(path: String, content: ExportContent) -> Result<Self, DomainError> {
         if !is_valid(&path) {
             return Err(DomainError::Invalid {
@@ -38,7 +67,11 @@ impl ExportEntry {
             });
         }
 
-        Ok(Self { path, content })
+        Ok(Self {
+            path,
+            content,
+            check: None,
+        })
     }
 
     pub fn path(&self) -> &str {
@@ -47,6 +80,10 @@ impl ExportEntry {
 
     pub fn content(&self) -> &ExportContent {
         &self.content
+    }
+
+    pub fn stored_check(&self) -> Option<&StoredCheck> {
+        self.check.as_ref()
     }
 
     pub fn bytes(&self) -> &[u8] {
@@ -85,6 +122,9 @@ impl fmt::Debug for ExportEntry {
             ExportContent::Bytes(bytes) => debug.field("size", &bytes.len()),
             ExportContent::Stored { .. } => debug.field("stored", &true),
         };
+        if self.check.is_some() {
+            debug.field("checked", &true);
+        }
         debug.finish()
     }
 }
@@ -188,6 +228,28 @@ mod tests {
 
     const KEY: &str =
         "tasks/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/0192f1c2-7a3b-7c4d-8e5f-60718293a4b6";
+
+    #[test]
+    fn a_checked_stored_entry_carries_the_size_and_digest_to_verify_and_plain_ones_none() {
+        let digest = "a".repeat(64);
+        let checked =
+            ExportEntry::stored_checked("fiscal/notas/1.xml", KEY, 10, digest.as_str()).unwrap();
+        let plain = ExportEntry::stored("tarefas/1.jpg", KEY).unwrap();
+
+        assert_eq!(
+            checked.stored_check(),
+            Some(&StoredCheck {
+                size_bytes: 10,
+                sha256: digest
+            })
+        );
+        assert_eq!(checked.content(), plain.content());
+        assert_eq!(plain.stored_check(), None);
+        for bad in ["A".repeat(64), "a".repeat(63), "g".repeat(64)] {
+            assert!(ExportEntry::stored_checked("fiscal/1.xml", KEY, 1, bad).is_err());
+        }
+        assert!(!format!("{checked:?}").contains("aaaa"));
+    }
 
     #[test]
     fn a_stored_entry_keeps_only_the_key_of_the_file() {

@@ -1,5 +1,7 @@
 import type { operations } from "@/lib/api/schema";
 
+import type { DocumentListParams } from "../documents/api/types";
+
 export const FINANCE_SCOPE = "finance";
 
 type ListParams<TOperation extends keyof operations> = NonNullable<
@@ -10,7 +12,7 @@ export type AccountListParams = ListParams<"finance_account_list">;
 export type TransactionListParams = ListParams<"finance_transaction_list">;
 export type CategoryListParams = ListParams<"finance_category_list">;
 export type CategoryReportParams = ListParams<"finance_category_report">;
-export type TitleListParams = ListParams<"finance_title_list">;
+export type TitleListParams = ListParams<"finance_title_list"> & DocumentListParams;
 export type SettlementListParams = ListParams<"finance_settlement_list">;
 export type BoardPriceListParams = ListParams<"finance_board_price_list">;
 export type ContractListParams = ListParams<"finance_contract_list">;

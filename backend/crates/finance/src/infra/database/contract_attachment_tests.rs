@@ -121,6 +121,7 @@ impl Pg {
                 actor,
                 SendContractAttachmentRequest {
                     permit,
+                    original_name: Default::default(),
                     body: futures_util::stream::once(async move { Ok(Bytes::from(bytes)) }).boxed(),
                 },
             )
@@ -195,6 +196,7 @@ async fn twelve_sends_at_once_save_ten_and_leave_no_stray_object(pool: PgPool) {
                     &owner,
                     SendContractAttachmentRequest {
                         permit,
+                        original_name: Default::default(),
                         body: futures_util::stream::once(async move {
                             Ok(Bytes::from(pdf(&index.to_string())))
                         })

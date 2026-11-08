@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { DownloadButton } from "@/components/shared/download-button";
@@ -63,12 +63,21 @@ import {
   invoiceTitle,
   isIssued,
 } from "../lib/invoice-view";
+import { noteImportFields } from "../lib/note-import-fields";
 import { OPERATION_SEE_LABELS } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { CancelInvoiceDialog } from "./cancel-invoice-dialog";
-import { InvoiceDirectionBadge, InvoiceSituation } from "./fiscal-badges";
+import { InvoiceDirectionBadge, InvoiceSituation, NoteMarkBadges } from "./fiscal-badges";
+import { createLabel, type CategoryPickerProps } from "./duplicatas-dialog";
+import {
+  DuplicatasSection,
+  TITLE_LINK_ID,
+  canCreateFromDuplicatas,
+  useCanCreateTitle,
+} from "./duplicatas-section";
+import { LinkSuggestionAlert } from "./link-suggestion-alert";
 import { useInvoiceDownloads } from "./invoice-actions";
-import { InvoiceFacts, InvoiceFiles, SefazAnswers } from "./invoice-details";
+import { InvoiceFacts, InvoiceFiles, LINK_VALUE_ID, SefazAnswers } from "./invoice-details";
 import { useOperationTarget } from "./operation-link";
 import { AlertButton, ErrorNotice, REFRESH_LABEL, SectionHeading } from "./page-parts";
 import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
@@ -154,7 +163,7 @@ function useWhereToFix(buyerId: string | null): { label: string; href: string }[
   ];
 }
 
-function InvoiceDetail({ id }: { id: string }) {
+function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (props: CategoryPickerProps) => ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const isPhone = !useMediaQuery("(min-width: 768px)", true);
@@ -177,6 +186,22 @@ function InvoiceDetail({ id }: { id: string }) {
   const moreTrigger = useRef<HTMLButtonElement>(null);
   const menuOpensDialog = useRef(false);
   const [removing, setRemoving] = useState(false);
+  const [duplicatasOpen, setDuplicatasOpen] = useState(false);
+  const pendingFocus = useRef<string | null>(null);
+  const mayCreateTitle = useCanCreateTitle();
+  const linked = Boolean(invoice?.operation_id);
+  const generatedTitle = invoice ? noteImportFields(invoice).title !== null : false;
+  useEffect(() => {
+    const wanted = pendingFocus.current;
+    if (!wanted) return;
+    if (wanted === LINK_VALUE_ID && !linked) return;
+    if (wanted === TITLE_LINK_ID && !generatedTitle) return;
+    const target = document.getElementById(wanted);
+    if (!target) return;
+    (target.querySelector<HTMLElement>("a") ?? target).focus();
+    pendingFocus.current = null;
+  }, [linked, generatedTitle]);
+  const isOwner = useIsOwner();
   const [watched, setWatched] = useState<InvoiceIssueStatus | null>(null);
   const status = invoice ? issueStatusOf(invoice) : null;
   const saleId = invoice?.operation === "sale" ? invoice.operation_id : null;
@@ -292,6 +317,7 @@ function InvoiceDetail({ id }: { id: string }) {
     </DownloadButton>
   );
 
+  const suggestion = canUpdate || isOwner ? noteImportFields(invoice).linkSuggestion : null;
   const wide = "max-sm:h-11 max-sm:w-full";
   let primary: ReactNode = null;
   let primaryKind: "danfe" | "xml" | "pdf" | null = null;
@@ -325,7 +351,8 @@ function InvoiceDetail({ id }: { id: string }) {
   const canEdit = !issued && canUpdate;
   const canRemove = !issued && canDelete;
   const hasEnd = canCancel || canEdit || canRemove;
-  const hasMenu = menuDownloads.length > 0 || Boolean(target?.href) || canSeeHistory || hasEnd;
+  const duplicatasAction = !issued && mayCreateTitle && canCreateFromDuplicatas(invoice);
+  const hasMenu = duplicatasAction || menuDownloads.length > 0 || Boolean(target?.href) || canSeeHistory || hasEnd;
 
   const menu = hasMenu ? (
     <DropdownMenu>
@@ -362,6 +389,17 @@ function InvoiceDetail({ id }: { id: string }) {
         {canSeeHistory ? (
           <DropdownMenuItem asChild className="max-md:min-h-11">
             <Link href={`/auditoria/alteracoes?entidade=invoice&registro=${invoice.id}`}>{INVOICE_TEXTS.history}</Link>
+          </DropdownMenuItem>
+        ) : null}
+        {duplicatasAction ? (
+          <DropdownMenuItem
+            onSelect={() => {
+              menuOpensDialog.current = true;
+              setDuplicatasOpen(true);
+            }}
+            className="max-md:min-h-11"
+          >
+            {`${createLabel(noteImportFields(invoice).companyRole === "issuer" ? "receivable" : "payable")} a partir das duplicatas`}
           </DropdownMenuItem>
         ) : null}
         {hasEnd ? <DropdownMenuSeparator /> : null}
@@ -527,6 +565,7 @@ function InvoiceDetail({ id }: { id: string }) {
           <>
             <InvoiceDirectionBadge direction={invoice.direction} />
             {issued ? <InvoiceSituation invoice={invoice} /> : null}
+            <NoteMarkBadges invoice={invoice} />
           </>
         }
         description={descriptionOf(invoice)}
@@ -565,12 +604,30 @@ function InvoiceDetail({ id }: { id: string }) {
           ) : null}
         </div>
       ) : (
-        <p className="text-muted-foreground">{INVOICE_TEXTS.received}</p>
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground">{INVOICE_TEXTS.received}</p>
+          {suggestion && !invoice.operation_id ? (
+            <LinkSuggestionAlert
+              invoice={invoice}
+              suggestion={suggestion}
+              onLinked={() => pendingFocus.current = LINK_VALUE_ID}
+              onRefresh={refresh}
+            />
+          ) : null}
+        </div>
       )}
       <section aria-labelledby="a-nota" className="flex flex-col gap-4">
         <SectionHeading id="a-nota">A nota</SectionHeading>
         <InvoiceFacts invoice={invoice} />
       </section>
+      <DuplicatasSection
+        invoice={invoice}
+        open={duplicatasOpen}
+        onOpenChange={setDuplicatasOpen}
+        renderCategory={renderCategory}
+        onChanged={refresh}
+        onCreated={() => pendingFocus.current = TITLE_LINK_ID}
+      />
       {issued ? <SefazAnswers invoice={invoice} /> : null}
       <InvoiceFiles invoice={invoice} />
       {howToFixKey ? (
@@ -637,7 +694,13 @@ function InvoiceDetail({ id }: { id: string }) {
   );
 }
 
-export function InvoicePage({ id }: { id: string }) {
+export function InvoicePage({
+  id,
+  renderCategory = () => null,
+}: {
+  id: string;
+  renderCategory?: (props: CategoryPickerProps) => ReactNode;
+}) {
   const canRead = useCan("invoice:read");
-  return canRead ? <InvoiceDetail id={id} /> : <ForbiddenState />;
+  return canRead ? <InvoiceDetail id={id} renderCategory={renderCategory} /> : <ForbiddenState />;
 }

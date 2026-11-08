@@ -1,0 +1,156 @@
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// `staff` asks `finance` to launch one month of an employee's scheduled salary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmployeeSalaryLaunchRequested {
+    pub company_id: Uuid,
+    pub launch_id: Uuid,
+    pub partner_id: Uuid,
+    /// First day of the reference month.
+    pub reference_month: NaiveDate,
+    /// Cents.
+    pub amount: i64,
+    pub due_on: NaiveDate,
+    pub category_id: Uuid,
+}
+
+/// `staff` asks `finance` to cancel a launch. `reason`: `terminated` or `removed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmployeeSalaryLaunchWithdrawn {
+    pub company_id: Uuid,
+    pub launch_id: Uuid,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledSalaryRegistered {
+    pub company_id: Uuid,
+    pub launch_id: Uuid,
+    pub employee_payment_id: Uuid,
+    pub title_id: Uuid,
+}
+
+/// `code`: `partner_not_employee`, `not_found`, `category_kind_mismatch` or `invalid`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledSalaryRejected {
+    pub company_id: Uuid,
+    pub launch_id: Uuid,
+    pub code: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledSalaryCanceled {
+    pub company_id: Uuid,
+    pub launch_id: Uuid,
+}
+
+/// `code`: `title_has_settlements`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledSalaryCancelRefused {
+    pub company_id: Uuid,
+    pub launch_id: Uuid,
+    pub code: String,
+}
+
+impl_event!(
+    EmployeeSalaryLaunchRequested,
+    EmployeeSalaryLaunchWithdrawn,
+    ScheduledSalaryRegistered,
+    ScheduledSalaryRejected,
+    ScheduledSalaryCanceled,
+    ScheduledSalaryCancelRefused
+);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actor::Caller;
+    use crate::events::{EventEnvelope, assert_round_trip};
+
+    #[test]
+    fn every_salary_event_round_trips_through_an_envelope() {
+        let company_id = Uuid::now_v7();
+        let launch_id = Uuid::now_v7();
+        assert_round_trip(EmployeeSalaryLaunchRequested {
+            company_id,
+            launch_id,
+            partner_id: Uuid::now_v7(),
+            reference_month: "2026-11-01".parse().unwrap(),
+            amount: i64::MAX,
+            due_on: "2026-11-07".parse().unwrap(),
+            category_id: Uuid::now_v7(),
+        });
+        assert_round_trip(EmployeeSalaryLaunchWithdrawn {
+            company_id,
+            launch_id,
+            reason: "terminated".to_string(),
+        });
+        assert_round_trip(ScheduledSalaryRegistered {
+            company_id,
+            launch_id,
+            employee_payment_id: Uuid::now_v7(),
+            title_id: Uuid::now_v7(),
+        });
+        assert_round_trip(ScheduledSalaryRejected {
+            company_id,
+            launch_id,
+            code: "not_found".to_string(),
+        });
+        assert_round_trip(ScheduledSalaryCanceled {
+            company_id,
+            launch_id,
+        });
+        assert_round_trip(ScheduledSalaryCancelRefused {
+            company_id,
+            launch_id,
+            code: "title_has_settlements".to_string(),
+        });
+    }
+
+    #[test]
+    fn the_launch_request_has_the_json_types_of_the_catalog() {
+        let envelope = EventEnvelope::new(
+            &Caller::system(None),
+            &EmployeeSalaryLaunchRequested {
+                company_id: Uuid::now_v7(),
+                launch_id: Uuid::now_v7(),
+                partner_id: Uuid::now_v7(),
+                reference_month: "2026-11-01".parse().unwrap(),
+                amount: 350_000,
+                due_on: "2026-11-07".parse().unwrap(),
+                category_id: Uuid::now_v7(),
+            },
+        );
+
+        assert_eq!(envelope.event_type, "EmployeeSalaryLaunchRequested");
+        assert!(!envelope.sensitive);
+        assert_eq!(envelope.payload["reference_month"], "2026-11-01");
+        assert_eq!(envelope.payload["due_on"], "2026-11-07");
+        assert!(envelope.payload["amount"].is_i64());
+        assert_eq!(envelope.payload.as_object().unwrap().len(), 7);
+    }
+
+    #[test]
+    fn a_launch_request_requires_every_field() {
+        let payload = serde_json::json!({
+            "company_id": Uuid::now_v7(),
+            "launch_id": Uuid::now_v7(),
+            "partner_id": Uuid::now_v7(),
+            "reference_month": "2026-11-01",
+            "amount": 350_000,
+            "due_on": "2026-11-07",
+            "category_id": Uuid::now_v7(),
+        });
+        assert!(serde_json::from_value::<EmployeeSalaryLaunchRequested>(payload.clone()).is_ok());
+        for key in payload.as_object().unwrap().keys() {
+            let mut without = payload.clone();
+            without.as_object_mut().unwrap().remove(key);
+            assert!(
+                serde_json::from_value::<EmployeeSalaryLaunchRequested>(without).is_err(),
+                "{key}"
+            );
+        }
+    }
+}

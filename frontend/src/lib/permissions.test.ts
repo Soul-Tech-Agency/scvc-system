@@ -151,6 +151,7 @@ describe("resource labels of the design system (6.10)", () => {
 
   it.each([
     ["invoice", "Notas fiscais"],
+    ["invoice_import", "Notas fiscais: importar notas recebidas"],
     ["tax_rule", "Regras fiscais"],
     ["tax_profile", "Perfis fiscais de cliente"],
     ["partner_tax_profile", "Perfis fiscais dos parceiros"],

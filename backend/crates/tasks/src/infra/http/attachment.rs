@@ -112,7 +112,9 @@ impl Throughput {
 
     fn set_kind(&mut self, kind: MediaKind) {
         self.min_bytes = match kind {
-            MediaKind::Photo | MediaKind::Document => PHOTO_MIN_BYTES_PER_WINDOW,
+            MediaKind::Photo | MediaKind::Document | MediaKind::Archive => {
+                PHOTO_MIN_BYTES_PER_WINDOW
+            }
             MediaKind::Video => VIDEO_MIN_BYTES_PER_WINDOW,
         };
     }
@@ -218,6 +220,7 @@ fn received(receiver: mpsc::Receiver<Result<Bytes, UseCaseError>>) -> ByteStream
     futures_util::stream::unfold(receiver, |mut receiver| async move {
         receiver.recv().await.map(|item| (item, receiver))
     })
+    .fuse()
     .boxed()
 }
 

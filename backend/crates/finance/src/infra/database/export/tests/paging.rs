@@ -160,8 +160,8 @@ const STATEMENTS: [&str; 18] = [
             (SELECT id FROM finance.categories WHERE company_id = $1 LIMIT 1), 'manual',
             '2026-01-03T12:00:00Z'
      FROM generate_series(1, 2000) AS n",
-    "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
-     SELECT t.id, n, '2026-02-01', 100, 0
+    "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+     SELECT t.id, $1, n, '2026-02-01', 100, 0
      FROM (SELECT id, row_number() OVER (ORDER BY id) AS r
            FROM finance.titles WHERE company_id = $1 ORDER BY id LIMIT 3) t
      CROSS JOIN LATERAL generate_series(1, CASE t.r WHEN 1 THEN 1100 WHEN 2 THEN 1100 ELSE 801 END) AS n",

@@ -52,6 +52,22 @@ enum Command {
     RequeueFailed(RequeueArgs),
     #[command(about = "Write the OpenAPI spec to backend/openapi.json and exit")]
     ExportOpenapi,
+    #[command(
+        about = "Fill finance.installments.company_id from the titles in batches, then print what is left and exit (ADR 0020 D4-2)"
+    )]
+    BackfillInstallmentCompanies(BackfillArgs),
+}
+
+#[derive(Args)]
+struct BackfillArgs {
+    #[arg(long, default_value_t = 5_000, value_parser = clap::value_parser!(i64).range(1..=10_000), help = "Rows per batch, one transaction each")]
+    batch: i64,
+    #[arg(
+        long,
+        default_value_t = 500,
+        help = "Milliseconds to wait between batches"
+    )]
+    pause_ms: u64,
 }
 
 #[derive(Args)]
@@ -76,6 +92,9 @@ async fn main() -> ExitCode {
         None => serve().await,
         Some(Command::RequeueFailed(args)) => requeue_failed(args).await,
         Some(Command::ExportOpenapi) => export_openapi(),
+        Some(Command::BackfillInstallmentCompanies(args)) => {
+            backfill_installment_companies(args).await
+        }
     };
 
     match result {
@@ -110,7 +129,11 @@ async fn serve() -> Result<(), BoxError> {
     );
     let jobs = jobs::start(
         pool.clone(),
-        jobs::all(&gateways, config.awaiting_alert_mode),
+        jobs::all(
+            &gateways,
+            config.awaiting_alert_mode,
+            config.fiscal_retention_purge_enabled,
+        ),
         shutdown.clone(),
     );
 
@@ -194,7 +217,10 @@ fn subscribers(
         Arc::new(FarmingPlantingDirectory::new(pool.clone())),
         gateways.file_storage.clone(),
     ));
-    subscribers.extend(fiscal::subscribers(pool.clone()));
+    subscribers.extend(fiscal::subscribers(
+        pool.clone(),
+        gateways.file_storage.clone(),
+    ));
     subscribers.extend(tasks::subscribers(
         pool.clone(),
         gateways.file_storage.clone(),
@@ -285,6 +311,32 @@ async fn requeue_failed(args: RequeueArgs) -> Result<(), BoxError> {
     pool.close().await;
 
     println!("{requeued} failed event(s) put back in the queue");
+    Ok(())
+}
+
+async fn backfill_installment_companies(args: BackfillArgs) -> Result<(), BoxError> {
+    let pool = connect(
+        &config::database_url_from_env()?,
+        config::DEFAULT_DATABASE_MAX_CONNECTIONS,
+    )
+    .await?;
+
+    let report = finance::backfill_installment_companies(
+        &pool,
+        args.batch,
+        std::time::Duration::from_millis(args.pause_ms),
+    )
+    .await;
+    pool.close().await;
+    let report = report?;
+
+    println!(
+        "{} installment(s) filled in {} batch(es); {} left without company_id",
+        report.updated, report.batches, report.left_without_company
+    );
+    if report.left_without_company != 0 {
+        return Err("installments without company_id are left: the contract step must wait".into());
+    }
     Ok(())
 }
 
@@ -432,6 +484,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_salary_events_have_their_subscribers_on_both_sides() {
+        let types: std::collections::BTreeSet<&str> = {
+            let config = Config::from_lookup(|name| {
+                [
+                    ("DATABASE_URL", "postgres://nobody@localhost:1/none"),
+                    ("BIND_ADDRESS", "127.0.0.1:0"),
+                    ("APP_ENV", "development"),
+                    ("ALLOWED_ORIGINS", "http://localhost:3000"),
+                    (
+                        "AUTH_CODE_SECRET",
+                        "YS1kZXZlbG9wbWVudC1zZWNyZXQtb2YtYXQtbGVhc3QtMzItYnl0ZXM=",
+                    ),
+                    ("APP_NAME", "Safra"),
+                    (
+                        "CERTIFICATE_KEY",
+                        "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
+                    ),
+                ]
+                .into_iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.to_string())
+            })
+            .unwrap();
+            let gateways = Gateways {
+                file_storage: Arc::new(crate::gateways::LocalFileStorage::new(
+                    std::env::temp_dir().join(format!("main-{}", Uuid::now_v7())),
+                )),
+                fiscal: None,
+                client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
+                scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
+            };
+            let pool = PgPool::connect_lazy(&config.database_url).unwrap();
+            subscribers(
+                &pool,
+                &config,
+                Arc::new(notification::LogGateway),
+                &gateways,
+            )
+            .iter()
+            .map(|subscriber| subscriber.event_type())
+            .collect()
+        };
+
+        for event_type in [
+            "EmployeeSalaryLaunchRequested",
+            "EmployeeSalaryLaunchWithdrawn",
+            "ScheduledSalaryRegistered",
+            "ScheduledSalaryRejected",
+            "ScheduledSalaryCanceled",
+            "ScheduledSalaryCancelRefused",
+        ] {
+            assert!(types.contains(event_type), "{event_type}");
+        }
+    }
+
+    #[tokio::test]
     async fn the_immediate_mode_always_consumes_both_awaiting_link_events() {
         assert_eq!(
             awaiting_link_consumers(&[
@@ -512,6 +620,33 @@ mod tests {
         assert!(error.contains("EVOLUTION_*"));
         assert!(error.contains("evolution_api_url"));
         assert!(!error.contains("instance-token"));
+    }
+
+    #[test]
+    fn backfill_installment_companies_is_a_command_with_bounded_batches() {
+        match parse(&["backfill-installment-companies"]).unwrap().command {
+            Some(Command::BackfillInstallmentCompanies(args)) => {
+                assert_eq!((args.batch, args.pause_ms), (5_000, 500));
+            }
+            _ => panic!("expected backfill-installment-companies"),
+        }
+        match parse(&[
+            "backfill-installment-companies",
+            "--batch",
+            "10000",
+            "--pause-ms",
+            "0",
+        ])
+        .unwrap()
+        .command
+        {
+            Some(Command::BackfillInstallmentCompanies(args)) => {
+                assert_eq!((args.batch, args.pause_ms), (10_000, 0));
+            }
+            _ => panic!("expected backfill-installment-companies"),
+        }
+        assert!(parse(&["backfill-installment-companies", "--batch", "10001"]).is_err());
+        assert!(parse(&["backfill-installment-companies", "--batch", "0"]).is_err());
     }
 
     #[test]

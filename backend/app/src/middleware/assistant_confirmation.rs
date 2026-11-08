@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::assistant_gate::{self, CONFIRMATION_REGISTER, Refusal, Scope};
-use crate::assistant_operations::{Class, Operations};
+use crate::assistant_operations::{Class, Operation, Operations, Parameters};
 use crate::middleware::caller::{AssistantCall, ConnectionCompanies};
 
 const MAX_BODY: usize = 1024 * 1024;
@@ -41,27 +41,31 @@ async fn refused(
         return Ok(true);
     }
     let segments: Vec<&str> = path.split('/').skip(1).collect();
-    let target = match segments.as_slice() {
-        ["titles"] => body["partner_id"]
-            .as_str()
-            .and_then(|id| Uuid::parse_str(id).ok()),
-        ["titles", id] => match Uuid::parse_str(id) {
-            Ok(id) => match finance::find_title_partner_id(pool, actor.company_id(), id).await? {
-                Some((_, origin)) if origin != "manual" => return Ok(true),
-                title => title.map(|(partner_id, _)| partner_id),
-            },
-            Err(_) => None,
-        },
-        ["partners", id] => Uuid::parse_str(id).ok(),
-        _ => None,
-    };
-    let Some(target) = target else {
+    let body_partner = body["partner_id"]
+        .as_str()
+        .and_then(|id| Uuid::parse_str(id).ok());
+    let mut targets: Vec<Uuid> = Vec::new();
+    match segments.as_slice() {
+        ["titles"] => targets.extend(body_partner),
+        ["titles", id] => {
+            targets.extend(body_partner);
+            if let Ok(id) = Uuid::parse_str(id) {
+                match finance::find_title_partner_id(pool, actor.company_id(), id).await? {
+                    Some((_, origin)) if origin != "manual" => return Ok(true),
+                    title => targets.extend(title.and_then(|(partner_id, _)| partner_id)),
+                }
+            }
+        }
+        ["partners", id] => targets.extend(Uuid::parse_str(id).ok()),
+        _ => {}
+    }
+    if targets.is_empty() {
         return Ok(false);
-    };
-    Ok(employee_partner_ids(pool, actor.company_id())
-        .await?
+    }
+    let employees = employee_partner_ids(pool, actor.company_id()).await?;
+    Ok(targets
         .iter()
-        .any(|partner| partner.id == target))
+        .any(|target| employees.iter().any(|partner| partner.id == *target)))
 }
 
 #[derive(Clone)]
@@ -128,10 +132,27 @@ fn json_of(bytes: &[u8]) -> Option<Value> {
     serde_json::from_slice(bytes).ok()
 }
 
-type Checked = Vec<(
-    Arc<crate::assistant_operations::Operation>,
-    crate::assistant_operations::Parameters,
-)>;
+/// Whether the call targets an employee with salary terms. Works on the operation and
+/// parameters already resolved; a target that cannot be read is refused (fail closed).
+async fn salary_terms_refused(
+    pool: &PgPool,
+    actor: &Actor,
+    operation: &Operation,
+    parameters: &Parameters,
+) -> Result<bool, RepositoryError> {
+    let employee = match assistant_gate::employee_of_salary_target(operation, parameters) {
+        Ok(None) => return Ok(false),
+        Ok(Some(employee)) => employee,
+        Err(_) => return Ok(true),
+    };
+    Ok(
+        !staff::find_employee_salary_flags(pool, actor.company_id(), &[employee])
+            .await?
+            .is_empty(),
+    )
+}
+
+type Checked = Vec<(Arc<Operation>, Parameters)>;
 
 fn check_items(
     operations: &Operations,
@@ -177,6 +198,16 @@ async fn register(
         Ok(checked) => checked,
         Err(refusal) => return refusal.into_response(),
     };
+    // Salary terms first (ADR 0015, ruling (a) on M-1): an item that writes a salaried
+    // employee is refused before any approval is considered, so ApprovalRequired never
+    // reaches a salary write. The execution path checks it again (`gate`).
+    for (operation, parameters) in &checked {
+        match salary_terms_refused(&gate.pool, actor, operation, parameters).await {
+            Ok(false) => {}
+            Ok(true) => return Refusal::EmployeeSalary.into_response(),
+            Err(error) => return UseCaseError::Repository(error).into_response(),
+        }
+    }
     let mut approval = false;
     for (operation, parameters) in &checked {
         match needs_approval(&gate.pool, actor.company_id(), &operation.id, parameters).await {
@@ -228,6 +259,11 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
         &json,
     ) {
         return refusal.into_response();
+    }
+    match salary_terms_refused(&gate.pool, &actor, &call.operation, &call.parameters).await {
+        Ok(false) => {}
+        Ok(true) => return Refusal::EmployeeSalary.into_response(),
+        Err(error) => return UseCaseError::Repository(error).into_response(),
     }
     if !call.scope.follows_the_member() {
         match refused(&gate.pool, &actor, parts.uri.path(), &json).await {

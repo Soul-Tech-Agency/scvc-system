@@ -16,6 +16,7 @@ use super::contract_attachment::{
     AttachmentMemberData, CHUNKS_IN_FLIGHT, Upload, bad_request, file_response, forward, received,
     too_large, too_slow,
 };
+use crate::application::usecases::contract_attachment::send::FileNameCell;
 use crate::application::usecases::partner_contract::attachment::PartnerAttachmentView;
 use crate::application::usecases::partner_contract::attachment::get_file::{
     GetPartnerAttachmentFileRequest, GetPartnerAttachmentFileUseCase,
@@ -154,6 +155,7 @@ pub async fn send(
         return bad_request();
     };
     let (sender, receiver) = mpsc::channel(CHUNKS_IN_FLIGHT);
+    let discarded_name = FileNameCell::default();
     let (result, upload) = tokio::join!(
         usecase.handle(
             &actor,
@@ -162,7 +164,7 @@ pub async fn send(
                 body: received(receiver),
             },
         ),
-        forward(&mut multipart, sender),
+        forward(&mut multipart, sender, &discarded_name),
     );
     match (result, upload) {
         (Ok(response), _) => (

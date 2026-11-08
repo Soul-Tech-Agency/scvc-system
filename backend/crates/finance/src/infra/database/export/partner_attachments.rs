@@ -91,6 +91,7 @@ pub async fn attachments(
                     removed_by,
                     removed_at,
                 }),
+            original_name: None,
         })
         .map_err(corrupt)?;
         let attachment = PartnerContractAttachment::new(file, row.withdrawal_id);

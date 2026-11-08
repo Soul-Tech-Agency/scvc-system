@@ -25,7 +25,6 @@ import {
   taskListQueryOptions,
   useTaskSummary,
   useTasks,
-  type Person,
   type Task,
 } from "../api/tasks";
 import {
@@ -34,10 +33,11 @@ import {
   TASKS_PATH,
   auditHref,
   editTaskHref,
-  personName,
   taskCountText,
   taskHref,
 } from "../lib/labels";
+import type { Responsible } from "../api/people";
+import { personLabel } from "../lib/person-label";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
@@ -71,8 +71,8 @@ export function dueTodayLine(count: number): string {
   return count === 1 ? "1 tarefa vence hoje" : `${formatCount(count)} tarefas vencem hoje`;
 }
 
-function Responsibles({ people }: { people: readonly Person[] }) {
-  const names = people.map(personName);
+function Responsibles({ people }: { people: readonly Responsible[] }) {
+  const names = people.map(personLabel);
   const extra = names.length - 2;
   return (
     <span title={names.join(", ")}>

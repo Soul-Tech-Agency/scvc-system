@@ -13,7 +13,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
-import { TASK_ID, aSector, anArea, anObservation } from "../test/factories";
+import { TASK_ID, aSector, anArea, anObservation, asObservation, anOpenedTask } from "../test/factories";
 import { errorJson, lastQuery, pageMeta, serveAreas, serveMe, serveMemberNames, serveSectors, type Served } from "../test/helpers";
 import { ObservationsPage, observationLinkLabel, situationParam } from "./observations-page";
 
@@ -46,7 +46,7 @@ function serveObservations(rows: ObservationData[]): Served {
 }
 
 const finding = anObservation({
-  opened_task: { id: TASK_ID, number: 13, title: "Consertar o telhado", status: "to_do", situation: null, deadline: null, responsibles: [] },
+  opened_task: anOpenedTask({ id: TASK_ID, number: 13, title: "Consertar o telhado", status: "to_do", situation: null, deadline: null, responsibles: [] }),
 });
 
 beforeEach(() => {
@@ -61,7 +61,7 @@ describe("observations list helpers", () => {
   it("sends the three findings for Com problema", () => {
     expect(situationParam("problem")).toEqual(["minor", "moderate", "severe"]);
     expect(situationParam("ok")).toEqual(["ok"]);
-    expect(observationLinkLabel(finding)).toBe("Observação de 17/10/2026, Média, Moega");
+    expect(observationLinkLabel(asObservation(finding))).toBe("Observação de 17/10/2026, Média, Moega");
   });
 });
 
@@ -147,6 +147,12 @@ describe("ObservationsPage", () => {
     serveObservations([finding]);
     renderPage(<ObservationsPage />, { membership: restrictedTo("observation:read") });
     expect((await screen.findAllByText("nº 13"))[0]?.closest("a")).toBeNull();
+  });
+
+  it("links the task for a responsible without task:read, from caller_is_responsible alone", async () => {
+    serveObservations([anObservation({ opened_task: anOpenedTask({ number: 13, caller_is_responsible: true }) })]);
+    renderPage(<ObservationsPage />, { membership: restrictedTo("observation:read") });
+    expect((await screen.findAllByText("nº 13"))[0]?.closest("a")).toHaveAttribute("href", `/tarefas/${TASK_ID}`);
   });
 
   it("shows the empty state with Fazer a vistoria", async () => {
