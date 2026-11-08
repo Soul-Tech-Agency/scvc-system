@@ -1,5 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http as rawHttp } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
@@ -213,8 +214,8 @@ describe("InvoicePage: duplicatas (11.3)", () => {
       }),
     );
     server.use(
-      http.get("*/fiscal-notes/:id/title-draft", () =>
-        Response.json({
+      rawHttp.get("*/fiscal-notes/:id/title-draft", () =>
+        HttpResponse.json({
           data: {
             invoice_id: ID,
             kind: "payable",
@@ -234,9 +235,9 @@ describe("InvoicePage: duplicatas (11.3)", () => {
           },
         }),
       ),
-      http.post("*/titles/from-fiscal-note", async ({ request }) => {
+      rawHttp.post("*/titles/from-fiscal-note", async ({ request }) => {
         bodies.push(await request.json());
-        return Response.json({ created: true, data: { id: "t9" } }, { status: 201 });
+        return HttpResponse.json({ created: true, data: { id: "t9" } }, { status: 201 });
       }),
     );
     renderPage(
@@ -256,7 +257,7 @@ describe("InvoicePage: duplicatas (11.3)", () => {
     expect(within(dialog).getByRole("table", { name: "Parcelas das duplicatas" })).toBeInTheDocument();
     expect(bodies).toEqual([]);
 
-    await user.click(within(dialog).getByRole("button", { name: "Escolher categoria de teste" }));
+    await user.click(within(dialog).getByRole("button", { name: /Categoria/ }));
     await user.click(within(dialog).getByRole("button", { name: "Criar conta a pagar" }));
 
     await waitFor(() =>

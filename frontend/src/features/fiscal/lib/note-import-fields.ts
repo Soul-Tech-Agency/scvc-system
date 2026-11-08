@@ -6,7 +6,9 @@ export type NoteSource = "xml" | "pdf_typed";
 export type NoteSignature = ImportSignature | "not_checked";
 
 export type NoteDuplicatas =
-  | { state: "none" | "not_checked" | "unreadable" }
+  | { state: "none" }
+  | { state: "not_checked" }
+  | { state: "unreadable" }
   | {
       state: "read";
       count: number;

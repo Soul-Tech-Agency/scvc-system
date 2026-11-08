@@ -188,6 +188,7 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
   const [removing, setRemoving] = useState(false);
   const [duplicatasOpen, setDuplicatasOpen] = useState(false);
   const mayCreateTitle = useCanCreateTitle();
+  const isOwner = useIsOwner();
   const [watched, setWatched] = useState<InvoiceIssueStatus | null>(null);
   const status = invoice ? issueStatusOf(invoice) : null;
   const saleId = invoice?.operation === "sale" ? invoice.operation_id : null;
