@@ -384,11 +384,16 @@ configs:
           return 4
         fi
         status=ok
+        stored=
+        stored_name=
+        retention_reason=
+        uploaded=
         if ! DELETE_OLDER_THAN='**None**' sh "$${image_dir}backup.sh"; then
           echo "postgres backup: the dump or the upload failed"
           heartbeat /fail
           return 1
         fi
+        uploaded=yes
         if ! list_dumps > "$$work/dumps" || [ ! -s "$$work/dumps" ]; then
           echo "postgres backup: could not list $$prefix/ after the upload: nothing was deleted"
           heartbeat /fail
@@ -404,6 +409,9 @@ configs:
             return 1
           fi
         fi
+        # From here the new dump is uploaded, listed and past the size guard: a failure below is only the retention cleanup.
+        stored=yes
+        stored_name=$$(tail -n 1 "$$work/dumps" | cut -d ' ' -f 2)
         cutoff=$$(date -u -d "@$$(( $$(date -u +%s) - KEEP_DAYS * 86400 ))" +%Y-%m-%dT%H:%M:%SZ)
         if [ "$$total" -gt "$$KEEP_MIN" ]; then
           head -n $$(( total - KEEP_MIN )) "$$work/dumps" > "$$work/candidates"
@@ -417,12 +425,14 @@ configs:
           if [ $$(( size * MIN_SIZE_PERCENT )) -gt $$(( newest * 100 )) ] && [ "$$force" != force ]; then
             echo "postgres backup: kept $$name: the newest dump is under $$MIN_SIZE_PERCENT% of its size"
             status=failed
+            [ -n "$$retention_reason" ] || retention_reason="kept $$name: the newest dump is under $$MIN_SIZE_PERCENT% of its size"
             continue
           fi
           echo "removing $$name"
           if ! s3 rm "$$prefix/$$name" > /dev/null; then
             echo "postgres backup: could not delete $$name (bucket lock longer than BACKUP_KEEP_DAYS?)"
             status=failed
+            [ -n "$$retention_reason" ] || retention_reason="could not delete $$name (bucket lock longer than BACKUP_KEEP_DAYS?)"
           fi
         done < "$$work/candidates"
         echo "postgres backup: $$status"
@@ -532,8 +542,16 @@ configs:
           echo "pre-deploy backup: start $$(date -u +%Y-%m-%dT%H:%M:%SZ), the api starts (and migrates) only after this ends well"
           if backup_once; then
             echo "pre-deploy backup: ok, the update goes on"
+          elif [ "$$stored" = yes ]; then
+            # The dump of this deploy is stored and past the size guard: only the cleanup of old dumps failed. The
+            # scheduled run still fails on it, and warns, as before; here it must not hold the update back.
+            echo "pre-deploy backup: WARNING: dump stored ($$stored_name), retention cleanup failed: $$retention_reason; the update goes on, look at the cleanup before the next scheduled run"
           else
-            echo "pre-deploy backup: FAILED: the api and the migrations are NOT started; the running version stays. Fix the cause in the log above and deploy again (BACKUP_PREDEPLOY_FORCE=force if only the size guard stopped it; BACKUP_PREDEPLOY_SKIP=yes only in an emergency)"
+            if [ "$$uploaded" = yes ]; then
+              echo "pre-deploy backup: FAILED: a dump was uploaded but could not be validated (listing or size guard above): it is not trusted as the restore point; the api and the migrations are NOT started; the running version stays. Fix the cause in the log above and deploy again (BACKUP_PREDEPLOY_FORCE=force if only the size guard stopped it; BACKUP_PREDEPLOY_SKIP=yes only in an emergency)"
+            else
+              echo "pre-deploy backup: FAILED: no dump of this deploy was stored; the api and the migrations are NOT started; the running version stays. Fix the cause in the log above and deploy again (BACKUP_PREDEPLOY_FORCE=force if only the size guard stopped it; BACKUP_PREDEPLOY_SKIP=yes only in an emergency)"
+            fi
             exit 1
           fi ;;
         restore) [ $$# -ge 3 ] || { echo "usage: backup-db.sh restore <dump name> <database> [replace]"; exit 2; }; mode=$${4:-}; restore "$$2" "$$3" ;;

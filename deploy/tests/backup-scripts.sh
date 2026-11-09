@@ -214,6 +214,30 @@ check_fails "any other value of the switch does not skip" db_env HEARTBEAT_URL= 
 mkdir -p "$tmp/run-other/backup-db.lock"; sleep 30 & other=$!; echo "$other" > "$tmp/run-other/backup-db.lock/pid"
 check "a scheduled run in another container does not block the pre-deploy backup" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
 kill "$other" 2> /dev/null || true; wait "$other" 2> /dev/null || true
+# the size guard bars the deploy; "predeploy force" accepts the smaller dump once
+check "timeout -k works in busybox (the applet of the pinned image's shell, same flags as GNU)" sh -c "'$busybox' timeout -k 1 1 true && ! '$busybox' timeout -k 1 1 sleep 5"
+# the guard compares the two newest dumps by name: the big "previous" one is stamped now, the new dump a few seconds later
+bigstamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+bigdump="$tmp/s3/bucket/scvc/scvc_$bigstamp.sql.gz.enc"
+sleep 2
+head -c 20000000 /dev/zero > "$bigdump"
+before=$(dumps | wc -l)
+check_fails "pre-deploy backup is barred by the size guard" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
+has "is under 50% of the previous one" && has "pre-deploy backup: FAILED" && has "NOT started" && ok "the guard is explained and the api is not started" || not_ok "the guard is explained and the api is not started"
+has "could not be validated" && ok "the failure says the uploaded dump is not trusted" || not_ok "the failure says the uploaded dump is not trusted"
+check "predeploy force accepts the smaller dump once" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy force
+has "pre-deploy backup: ok, the update goes on" && ok "the forced run says the update goes on" || not_ok "the forced run says the update goes on"
+rm -f "$bigdump"
+# only the retention cleanup fails (the old dump is under a bucket lock): the dump of this deploy is stored, so the deploy goes on
+old="$tmp/s3/bucket/scvc/scvc_2025-01-01T00:00:00Z.sql.gz.enc"
+printf 'old' > "$old"; : > "$old.locked"
+check "pre-deploy backup with only the retention cleanup failing exits 0" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
+has "pre-deploy backup: WARNING: dump stored (scvc_" && has "retention cleanup failed: could not delete scvc_2025-01-01T00:00:00Z" && ok "the warning names the stored dump and the cleanup failure" || not_ok "the warning names the stored dump and the cleanup failure"
+has "pre-deploy backup: FAILED" && not_ok "a retention-only failure is not reported as FAILED" || ok "a retention-only failure is not reported as FAILED"
+check_fails "the scheduled run still fails on the same retention problem" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" once
+check_fails "a pre-deploy run whose dump never got stored still fails (upload)" db_env HEARTBEAT_URL= FAKE_S3=/dev/null/nope sh "$tmp/backup-db-script" predeploy
+has "no dump of this deploy was stored" && ok "the failure says no dump was stored" || not_ok "the failure says no dump was stored"
+rm -f "$old" "$old.locked"
 
 dump=$(basename "$(dumps | tail -n 1)")
 check_fails "restore without the owner password refuses" db restore "$dump" scvc_teste
