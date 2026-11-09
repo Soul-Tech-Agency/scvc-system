@@ -606,7 +606,7 @@ An `Alert` (`info`, `Link2`), after the status line, only on a note with `link_s
 > {rótulo} · {data} · {valor}: mesmo parceiro e mesmo valor.
 > [ Vincular ] [ Escolher outro ]
 
-- **"Vincular"** (`outline`): `PATCH /invoices/{id}` `{ operation, operation_id }`, "Vinculando…". Success: toast "Nota vinculada." and the alert disappears; focus on the "Vínculo" value. The press is the confirmation (AC-27); never applied alone.
+- **"Vincular"** (`outline`): `PATCH /invoices/{id}` `{ operation, operation_id }`, "Vinculando…". Success: toast "Nota vinculada." and the alert disappears; focus on the "Vínculo" value (the link; plain text gets `tabIndex=-1` and takes the focus), not on the "A nota" heading. The press is the confirmation (AC-27); never applied alone.
 - **"Escolher outro":** `/fiscal/notas/{id}/editar` at the link. `OperationPicker` gains "Conta" for `operation = title` (a conta a pagar on a received note, a receber on an own note).
 - The alert has no dismiss: with no storage for it, a dismissal would be a lie on reload. It goes away when the note is linked.
 - A link to a title goes to `/financeiro/contas-a-pagar/{id}` or `/financeiro/contas-a-receber/{id}` by `company_role`. The label "Conta" is added to `invoices.md`'s Vínculo values.
@@ -677,8 +677,8 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 | `partner_missing`, or 422 `partner_missing` | `Alert` `warning`: "Cadastre o parceiro da nota antes de criar a conta." with "Cadastrar parceiro", to `/parceiros/novo?nota={invoice_id}&retorno=/fiscal/notas/{invoice_id}` (`partner-form.md`, A8; with `partner:create` or owner); confirm disabled. On return the note says politely "Parceiro cadastrado.", and the member opens the action again |
 | `existing_title` | no form: "Esta nota já gerou a conta {descrição}." and "Ver a conta" |
 | Submit | disabled from the first press, "Criando…"; Esc and `X` blocked |
-| 201 | closes; toast "Conta criada." with "Ver a conta"; the section reloads; focus on the conta's link |
-| 200 `created: false` | closes; toast "Esta nota já tinha uma conta." with "Ver a conta". Never a duplicate |
+| 201 | closes; toast "Conta criada." (no action: `notify` has none, and the focus already lands on the conta's link in "Duplicatas"; accepted deviation, S7 9e7918d3); the section reloads; focus on the conta's link |
+| 200 `created: false` | closes; toast "Esta nota já tinha uma conta." (no action, as above); focus on the conta's link. Never a duplicate |
 | 409 `fiscal_note_draft_changed` | the draft reloads; `Alert`: "A nota mudou. Confira as parcelas e confirme de novo." Category and description stay |
 | 422 `invoice_operation_has_title` | `Alert`: "Esta nota está ligada a uma compra/venda/frete que já gera a conta." |
 | 422 `invoice_linked_to_title` | `Alert` with the API's message and "Ver a conta" |
