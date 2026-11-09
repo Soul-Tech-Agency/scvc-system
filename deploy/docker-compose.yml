@@ -259,8 +259,10 @@ services:
   # a failed backup stops the update with the old api still serving. Same script, image and read-only role as
   # `backup`; it needs backup-role to have run. It has its own container, so it does not share the scheduled
   # run's lock: two dumps at the same time are harmless (read-only, timestamped names).
-  # Knobs (all optional): BACKUP_PREDEPLOY_TIMEOUT (seconds, 900), BACKUP_PREDEPLOY_FORCE (force: accept a
-  # much smaller dump once), BACKUP_PREDEPLOY_SKIP (yes: emergency only, deploys with NO fresh backup, loudly logged).
+  # Knobs (all optional): BACKUP_PREDEPLOY_TIMEOUT (seconds, 900); two escapes that count ONLY when their value is
+  # today's UTC date (AAAA-MM-DD), so a forgotten variable does nothing the next day: BACKUP_PREDEPLOY_FORCE (accept a
+  # much smaller dump once) and BACKUP_PREDEPLOY_SKIP (emergency only: deploys with NO fresh backup). Using either
+  # is logged loudly and pings /fail on BACKUP_HEARTBEAT_URL (PREDEPLOY_ALERT_URL) so the monitor warns.
   backup-predeploy:
     <<: *hardening
     image: *backup-image
@@ -279,6 +281,7 @@ services:
       <<: *backup-environment
       HEARTBEAT_URL: ""
       BACKUP_PREDEPLOY_SKIP: ${BACKUP_PREDEPLOY_SKIP:-}
+      PREDEPLOY_ALERT_URL: ${BACKUP_HEARTBEAT_URL:-}
 
   backup-files:
     <<: [*restart, *hardening]
@@ -388,21 +391,39 @@ configs:
           return 4
         fi
         status=ok
-        if ! DELETE_OLDER_THAN='**None**' sh "$${image_dir}backup.sh"; then
+        # The name of the file THIS run uploads is read from the aws call of the image's backup.sh (its last argument),
+        # never guessed from the listing: a run of the other container (the scheduled one) may add a newer dump meanwhile.
+        mkdir -p "$$work/awsbin"
+        printf '%s\n' '#!/bin/sh' 'case " $$* " in *" s3 cp "*) for a in "$$@"; do last=$$a; done; echo "$$last" >> "$$UPLOAD_LOG" ;; esac' 'exec "$$REAL_AWS" "$$@"' > "$$work/awsbin/aws"
+        chmod +x "$$work/awsbin/aws"
+        : > "$$work/uploads"
+        if ! REAL_AWS=$$(command -v aws) UPLOAD_LOG="$$work/uploads" PATH="$$work/awsbin:$$PATH" DELETE_OLDER_THAN='**None**' sh "$${image_dir}backup.sh"; then
           echo "postgres backup: the dump or the upload failed"
           heartbeat /fail
           return 1
         fi
         uploaded=yes
+        mine=$$(tail -n 1 "$$work/uploads" | sed 's|.*/||')
+        if ! printf '%s\n' "$$mine" | grep -Eq "$$dump_re"; then
+          echo "postgres backup: could not tell which file this run uploaded (got: $$mine): nothing was deleted"
+          heartbeat /fail
+          return 1
+        fi
         if ! list_dumps > "$$work/dumps" || [ ! -s "$$work/dumps" ]; then
           echo "postgres backup: could not list $$prefix/ after the upload: nothing was deleted"
           heartbeat /fail
           return 1
         fi
+        pos=$$(awk -v n="$$mine" '$$2 == n { print NR; exit }' "$$work/dumps")
+        if [ -z "$$pos" ]; then
+          echo "postgres backup: the dump this run uploaded ($$mine) is not in the listing of $$prefix/: nothing was deleted"
+          heartbeat /fail
+          return 1
+        fi
         total=$$(wc -l < "$$work/dumps")
-        newest=$$(tail -n 1 "$$work/dumps" | cut -d ' ' -f 1)
-        if [ "$$total" -ge 2 ]; then
-          previous=$$(tail -n 2 "$$work/dumps" | head -n 1 | cut -d ' ' -f 1)
+        newest=$$(sed -n "$${pos}p" "$$work/dumps" | cut -d ' ' -f 1)
+        if [ "$$pos" -ge 2 ]; then
+          previous=$$(sed -n "$$(( pos - 1 ))p" "$$work/dumps" | cut -d ' ' -f 1)
           if [ $$(( newest * 100 )) -lt $$(( previous * MIN_SIZE_PERCENT )) ] && [ "$$force" != force ]; then
             echo "postgres backup: the new dump ($$newest bytes) is under $$MIN_SIZE_PERCENT% of the previous one ($$previous bytes): check the database; nothing was deleted"
             heartbeat /fail
@@ -411,7 +432,7 @@ configs:
         fi
         # From here the new dump is uploaded, listed and past the size guard: a failure below is only the retention cleanup.
         stored=yes
-        stored_name=$$(tail -n 1 "$$work/dumps" | cut -d ' ' -f 2)
+        stored_name=$$mine
         cutoff=$$(date -u -d "@$$(( $$(date -u +%s) - KEEP_DAYS * 86400 ))" +%Y-%m-%dT%H:%M:%SZ)
         if [ "$$total" -gt "$$KEEP_MIN" ]; then
           head -n $$(( total - KEEP_MIN )) "$$work/dumps" > "$$work/candidates"
@@ -534,23 +555,43 @@ configs:
         schedule) exec go-cron "$$SCHEDULE" /bin/sh /backup-db.sh once ;;
         once) force=$${2:-}; backup_once ;;
         predeploy)
-          force=$${2:-}
-          if [ "$${BACKUP_PREDEPLOY_SKIP:-}" = yes ]; then
-            echo "pre-deploy backup: SKIPPED by BACKUP_PREDEPLOY_SKIP=yes: this deploy goes ahead with NO fresh backup (remove the variable after the emergency)"
-            exit 0
+          # The escapes are not sticky: they count only when their value is today's UTC date (AAAA-MM-DD), so a
+          # variable left in the Environment after the emergency does nothing on the next deploy day.
+          today=$$(date -u +%Y-%m-%d)
+          alert() {
+            [ -n "$${PREDEPLOY_ALERT_URL:-}" ] || return 0
+            curl -fsS -m 15 -o /dev/null "$$PREDEPLOY_ALERT_URL/fail" || echo "heartbeat to the monitor failed"
+          }
+          force=
+          if [ -n "$${2:-}" ]; then
+            if [ "$$2" = "$$today" ]; then
+              force=force
+              echo "pre-deploy backup: FORCED by escape ($$today): the size guard is off for this run; remove BACKUP_PREDEPLOY_FORCE now"
+              alert
+            else
+              echo "pre-deploy backup: BACKUP_PREDEPLOY_FORCE escape ignored: value must be today's UTC date ($$today, AAAA-MM-DD)"
+            fi
+          fi
+          if [ -n "$${BACKUP_PREDEPLOY_SKIP:-}" ]; then
+            if [ "$$BACKUP_PREDEPLOY_SKIP" = "$$today" ]; then
+              echo "pre-deploy backup: SKIPPED by escape ($$today): this deploy goes ahead with NO fresh backup; remove BACKUP_PREDEPLOY_SKIP now"
+              alert
+              exit 0
+            fi
+            echo "pre-deploy backup: BACKUP_PREDEPLOY_SKIP escape ignored: value must be today's UTC date ($$today, AAAA-MM-DD)"
           fi
           echo "pre-deploy backup: start $$(date -u +%Y-%m-%dT%H:%M:%SZ), the api starts (and migrates) only after this ends well"
           if backup_once; then
-            echo "pre-deploy backup: ok, the update goes on"
+            echo "pre-deploy backup: ok, dump $$stored_name stored, the update goes on"
           elif [ "$$stored" = yes ]; then
             # The dump of this deploy is stored and past the size guard: only the cleanup of old dumps failed. The
             # scheduled run still fails on it, and warns, as before; here it must not hold the update back.
             echo "pre-deploy backup: WARNING: dump stored ($$stored_name), retention cleanup failed: $$retention_reason; the update goes on, look at the cleanup before the next scheduled run"
           else
             if [ "$$uploaded" = yes ]; then
-              echo "pre-deploy backup: FAILED: a dump was uploaded but could not be validated (listing or size guard above): it is not trusted as the restore point; the api and the migrations are NOT started; the running version stays. Fix the cause in the log above and deploy again (BACKUP_PREDEPLOY_FORCE=force if only the size guard stopped it; BACKUP_PREDEPLOY_SKIP=yes only in an emergency)"
+              echo "pre-deploy backup: FAILED: a dump was uploaded but could not be validated (listing or size guard above): it is not trusted as the restore point; the api and the migrations are NOT started; the running version stays. Fix the cause in the log above and deploy again (BACKUP_PREDEPLOY_FORCE=today's UTC date AAAA-MM-DD if only the size guard stopped it; BACKUP_PREDEPLOY_SKIP=the same date only in an emergency)"
             else
-              echo "pre-deploy backup: FAILED: no dump of this deploy was stored; the api and the migrations are NOT started; the running version stays. Fix the cause in the log above and deploy again (BACKUP_PREDEPLOY_FORCE=force if only the size guard stopped it; BACKUP_PREDEPLOY_SKIP=yes only in an emergency)"
+              echo "pre-deploy backup: FAILED: no dump of this deploy was stored; the api and the migrations are NOT started; the running version stays. Fix the cause in the log above and deploy again (BACKUP_PREDEPLOY_FORCE=today's UTC date AAAA-MM-DD if only the size guard stopped it; BACKUP_PREDEPLOY_SKIP=the same date only in an emergency)"
             fi
             exit 1
           fi ;;

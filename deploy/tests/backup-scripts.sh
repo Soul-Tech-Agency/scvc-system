@@ -119,6 +119,10 @@ if [ -n "${ITBM_DIR:-}" ]; then
 else
   for f in backup.sh hooks.sh; do curl -fsSL "https://raw.githubusercontent.com/itbm/postgresql-backup-s3/v1.4.0/$f" -o "$tmp/img/$f"; done
 fi
+# The image's backup.sh writes to fixed paths under /tmp (dump.sql.gz, s3-listing). In the container that is private; on a shared host
+# two test runs (or another user's file) would collide, so the test copy points them at this run's own folder.
+mkdir -p "$tmp/imgtmp"
+sed -i "s|/tmp/|$tmp/imgtmp/|g" "$tmp/img/backup.sh"
 
 printf '#!/bin/sh\nfor a in "$@"; do last=$a; done\necho "$last" >> "$HEARTBEAT_LOG"\n' > "$tmp/bin/curl"
 chmod +x "$tmp/bin/curl"
@@ -188,8 +192,9 @@ check "a lock held by the script's own pid is taken over" db_env sh -c 'echo $$ 
 # (what Compose then does with the exit code is service_completed_successfully, checked in the static contract)
 before=$(dumps | wc -l)
 : > "$HEARTBEAT_LOG"
+sleep 1
 check "pre-deploy backup ok" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
-has "pre-deploy backup: start" && has "postgres backup: ok" && has "pre-deploy backup: ok, the update goes on" && ok "the ok run says so in the log" || not_ok "the ok run says so in the log"
+has "pre-deploy backup: start" && has "postgres backup: ok" && has "pre-deploy backup: ok, dump scvc_" && ok "the ok run says so in the log" || not_ok "the ok run says so in the log"
 [ "$(dumps | wc -l)" -eq $((before + 1)) ] && ok "the pre-deploy backup stored one new dump" || not_ok "the pre-deploy backup stored one new dump"
 [ ! -s "$HEARTBEAT_LOG" ] && ok "the pre-deploy backup pings no monitor" || not_ok "the pre-deploy backup pings no monitor"
 newest_pre=$(dumps | tail -n 1)
@@ -206,10 +211,16 @@ check_fails "pre-deploy backup that outlives its time limit fails" db_env HEARTB
 # the stopped container keeps its /tmp: a lock left by a killed run must not block the next deploy
 check "the next pre-deploy backup takes over the lock a timeout left behind" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
 before=$(dumps | wc -l)
-check "the emergency switch skips the backup, loudly" db_env HEARTBEAT_URL= BACKUP_PREDEPLOY_SKIP=yes sh "$tmp/backup-db-script" predeploy
-has "SKIPPED" && has "NO fresh backup" && ok "the skip is logged as such" || not_ok "the skip is logged as such"
+today_utc=$(date -u +%Y-%m-%d)
+: > "$HEARTBEAT_LOG"
+check "the emergency escape (today's UTC date) skips the backup, loudly" db_env HEARTBEAT_URL= PREDEPLOY_ALERT_URL=https://hc.invalid/db BACKUP_PREDEPLOY_SKIP="$today_utc" sh "$tmp/backup-db-script" predeploy
+has "SKIPPED by escape ($today_utc)" && has "NO fresh backup" && ok "the skip is logged as such" || not_ok "the skip is logged as such"
+check "using the skip escape pings /fail on the monitor" grep -qx 'https://hc.invalid/db/fail' "$HEARTBEAT_LOG"
 [ "$(dumps | wc -l)" -eq "$before" ] && ok "a skipped pre-deploy backup stores nothing" || not_ok "a skipped pre-deploy backup stores nothing"
-check_fails "any other value of the switch does not skip" db_env HEARTBEAT_URL= BACKUP_PREDEPLOY_SKIP=true POSTGRES_PASSWORD=wrong sh "$tmp/backup-db-script" predeploy
+check_fails "an ignored skip value runs the backup (and fails here: wrong password)" db_env HEARTBEAT_URL= BACKUP_PREDEPLOY_SKIP=true POSTGRES_PASSWORD=wrong sh "$tmp/backup-db-script" predeploy
+has "BACKUP_PREDEPLOY_SKIP escape ignored: value must be today's UTC date" && has "pre-deploy backup: FAILED" && ok "yes/true are logged as ignored and the backup still runs" || not_ok "yes/true are logged as ignored and the backup still runs"
+check_fails "the old value yes no longer skips" db_env HEARTBEAT_URL= BACKUP_PREDEPLOY_SKIP=yes POSTGRES_PASSWORD=wrong sh "$tmp/backup-db-script" predeploy
+check_fails "a stale date does not skip" db_env HEARTBEAT_URL= BACKUP_PREDEPLOY_SKIP=2020-01-01 POSTGRES_PASSWORD=wrong sh "$tmp/backup-db-script" predeploy
 # the scheduled run holds its lock in its own container: a pre-deploy backup does not wait for it nor fail because of it
 mkdir -p "$tmp/run-other/backup-db.lock"; sleep 30 & other=$!; echo "$other" > "$tmp/run-other/backup-db.lock/pid"
 check "a scheduled run in another container does not block the pre-deploy backup" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
@@ -225,9 +236,33 @@ before=$(dumps | wc -l)
 check_fails "pre-deploy backup is barred by the size guard" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
 has "is under 50% of the previous one" && has "pre-deploy backup: FAILED" && has "NOT started" && ok "the guard is explained and the api is not started" || not_ok "the guard is explained and the api is not started"
 has "could not be validated" && ok "the failure says the uploaded dump is not trusted" || not_ok "the failure says the uploaded dump is not trusted"
-check "predeploy force accepts the smaller dump once" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy force
-has "pre-deploy backup: ok, the update goes on" && ok "the forced run says the update goes on" || not_ok "the forced run says the update goes on"
+rm -f "$(dumps | tail -n 1)" # the barred run left its own dump in the bucket: take it out so the next attempt faces the same guard
+# the escapes count only with today's UTC date: "force" or another date is ignored (the guard still bars), today's date works
+check_fails "a literal 'force' no longer counts as the escape" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy force
+has "escape ignored: value must be today's UTC date" && has "pre-deploy backup: FAILED" && ok "the ignored escape is logged and the guard still bars" || not_ok "the ignored escape is logged and the guard still bars"
+rm -f "$(dumps | tail -n 1)"
+check_fails "another date does not count as the escape" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy 2020-01-01
+has "escape ignored: value must be today's UTC date" && ok "a stale date is logged as ignored" || not_ok "a stale date is logged as ignored"
+rm -f "$(dumps | tail -n 1)"
+: > "$HEARTBEAT_LOG"
+check "predeploy with today's date accepts the smaller dump once" db_env HEARTBEAT_URL= PREDEPLOY_ALERT_URL=https://hc.invalid/db sh "$tmp/backup-db-script" predeploy "$today_utc"
+has "pre-deploy backup: FORCED by escape ($today_utc)" && has "pre-deploy backup: ok, dump scvc_" && ok "the forced run is loud and says the update goes on" || not_ok "the forced run is loud and says the update goes on"
+check "using the force escape pings /fail on the monitor" grep -qx 'https://hc.invalid/db/fail' "$HEARTBEAT_LOG"
 rm -f "$bigdump"
+: > "$HEARTBEAT_LOG"
+check "a normal pre-deploy run pings no monitor even with the monitor URL set" db_env HEARTBEAT_URL= PREDEPLOY_ALERT_URL=https://hc.invalid/db sh "$tmp/backup-db-script" predeploy
+[ ! -s "$HEARTBEAT_LOG" ] && ok "no ping without an escape" || not_ok "no ping without an escape"
+# a dump of another run (the scheduled container) that is newer than this run's: the run judges ITS OWN file
+other="$tmp/s3/bucket/scvc/scvc_2099-01-01T00:00:00Z.sql.gz.enc"
+printf 'x' > "$other"
+check "a newer 1-byte dump of another run does not fail this pre-deploy backup" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
+grep -q 'dump scvc_2099' "$tmp/last" && not_ok "the run names its own dump, not the other run's" || ok "the run names its own dump, not the other run's"
+check "a newer 1-byte dump of another run does not fail the scheduled run either" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" once
+head -c 20000000 /dev/zero > "$other"
+bigstamp=$(date -u +%Y-%m-%dT%H:%M:%SZ); bigdump="$tmp/s3/bucket/scvc/scvc_$bigstamp.sql.gz.enc"; sleep 2; head -c 20000000 /dev/zero > "$bigdump"
+check_fails "the size guard judges this run's dump even when a newer big dump of another run exists" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
+has "is under 50% of the previous one" && ok "the guard compared this run's dump with the one before it" || not_ok "the guard compared this run's dump with the one before it"
+rm -f "$other" "$bigdump"
 # only the retention cleanup fails (the old dump is under a bucket lock): the dump of this deploy is stored, so the deploy goes on
 old="$tmp/s3/bucket/scvc/scvc_2025-01-01T00:00:00Z.sql.gz.enc"
 printf 'old' > "$old"; : > "$old.locked"
