@@ -53,6 +53,8 @@ Desktop, a retirada with the fee defined:
 
 `max-w-3xl`. The title is "Retirada de {produto}". Phone (360 px): the status block first (`text-base`, buttons full width), the pairs stack.
 
+**Contrato de sócio (#75):** the row "Contrato de sócio" in "A retirada", the menu items "Ligar a contrato de sócio", "Trocar" and "Desligar", and their dialog are in `partner-contract-link.md`.
+
 ## Components
 
 `PageHeader` with `Breadcrumb`, `Alert` (the status block, with `AlertTitle` as an `h2`), `Badge` (6.9), `LabeledValue` (`dl`), `Quantity`, `Money`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (the fee), `ConfirmDialog` (`simple`: não cobrar), `MoneyInput`, `Skeleton`, `RequirePermission`.
