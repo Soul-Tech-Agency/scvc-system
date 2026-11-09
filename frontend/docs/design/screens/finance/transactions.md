@@ -1,6 +1,6 @@
 # Lançamentos
 
-**Route:** `/financeiro/lancamentos` · **Layout:** App · **Users:** the financial clerk (what went in and out of each account, typed entries), the owner or manager (the extrato); read-only for anyone with only `transaction:read` · **Permission to open:** owner or `transaction:read`; the actions need `transaction:create` and `transaction:delete`; the account filter needs `account:read` · **Company kinds:** farm and grain merchant
+**Route:** `/financeiro/lancamentos` · **Layout:** App · **Users:** the financial clerk (what went in and out of each account, typed entries), the owner or manager (the extrato); read-only for anyone with only `transaction:read` · **Permission to open:** owner or `transaction:read`; the actions need `transaction:create`, `transaction:update` (Editar, `transaction-edit.md`), and `transaction:delete`; the account filter needs `account:read` · **Company kinds:** farm and grain merchant
 
 Rules: `backend/crates/finance/docs/accounts-and-transactions.md` (Account, Transaction, Transaction usecases, Account usecases: transfer, Routes), `backend/crates/finance/docs/titles-and-settlements.md` (Settlement). Contract: `src/infra/http/transaction.rs` (`finance_transaction_*`) and `account.rs` (`finance_account_transfer`). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 6.12 (finance pickers), 7.1, 7.4, 8.
 
@@ -83,7 +83,9 @@ The API gives no total of the period (no `meta.totals` on this list): the header
 
 | Item | Visible when | What it does |
 |---|---|---|
+| Editar | owner or `transaction:update`. Disabled with the second line "Vem de uma baixa: edite a baixa na conta." for a baixa's lançamento | goes to `/financeiro/lancamentos/{id}/editar` (`transaction-edit.md`); a transfer's side opens the whole transfer |
 | Ver a conta | the origin is a baixa and the member may read it | goes to the conta's page |
+| Editar a baixa | the origin is a baixa, owner or `settlement:update`, and the item gives the baixa's id | goes to the conta's page with `?baixa={settlement_id}`, which opens `settlement-edit-dialog.md` |
 | Ver o extrato de {conta} | the origin is a transfer | sets `conta` to the other account |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=transaction&registro={id}` |
 | Remover | owner or `transaction:delete`; separated by a `Separator`, `text-destructive`. Disabled with the second line "Vem de uma baixa: estorne a baixa na conta." for a baixa's lançamento | the confirmation below |

@@ -1,0 +1,333 @@
+# ADR 0022: Correcting finance entries in place (lançamentos, transfers, settlements)
+
+**Status:** **proposed** (2026-11-09). Not accepted, not built.
+**Spec:** `docs/product/features/finance-entry-correction.md` on `build/po-finance-entry-correction`. S1 (AC-1 to AC-11) and S2 (AC-12 to AC-24) as of f6c5c5b5. S3 (AC-25 to AC-27) and S4 (AC-28 to AC-33) come from the working copy being updated by the PO on 2026-11-09, after the user's answers Q-A (a) and Q-B (a). Re-check the AC numbers against the PO's commit.
+**User decisions:** `docs/delivery/decisions.md`, 2026-11-09, "todas ★" (spec, Decisions 1 to 7). Q-A (a) and Q-B (a) plus the payment-date warning were added the same day.
+**Design:** `frontend/docs/design/screens/finance/transaction-edit.md` and `settlement-edit-dialog.md` on `wt/design-finance-entry-correction` (not committed). This ADR answers their open points (Decision 9).
+**Contract:** `docs/adr/0022-finance-entry-correction.openapi.yaml` (OpenAPI 3.1 fragment with examples, for the backend and for MSW).
+**Schema change:** yes, one additive column, `finance.transactions.version` (Decision 4). **Database Architect review needed** before E1, covering:
+- the migration;
+- the widened `UPDATE`s and the account locks (Decision 4);
+- the opening re-checks (Decisions 4 and 10);
+- the `first_transaction_on` subquery added to `select_accounts` (Decision 10).
+**Topic docs (rules linked, not copied):** `backend/crates/finance/docs/accounts-and-transactions.md`, `titles-and-settlements.md`, `integration.md` (Concurrency, Audit), `documents.md`, `planting-expenses.md`, `expense-report.md`, `categories-and-report.md`; ADR 0003 (barter offset); ADR 0004/0005 (assistant writes).
+
+## Context
+
+Facts from the code (`build/first-round` @ ffdcf5c8):
+
+1. **Balances are never stored.** An account's balance and each `balance_after` are computed at read time from `finance.transactions` (`transaction_repository.rs`, the `ledger` window). The category report, the expense report, the document indicators (`missing_receipt`, `receipt_mismatch`) and the title's `settled`/`status`/`overdue` are read-time views or are recomputed by `Title` from its settlements. So changing a row fixes every figure at once. No event and no stored aggregate must follow.
+2. **The write path only knows remove.** `write_transaction` and `write_settlement` handle `Stored::Changed` with `UPDATE ... SET deleted_at = $3`. No other column is ever updated.
+3. **`finance.transactions` has no `version`.** Titles have one. `Settlement` has no version either: every write that touches a settlement (register, remove, offset) saves its `Title`, and that bumps the title's version.
+4. **A new transaction locks its account** `FOR SHARE` and refuses a removed one. It also locks a manual one's category. Removing an account locks it `FOR UPDATE` and refuses a non-zero balance.
+5. **The settlement's transaction** has `amount = settlement.net()`, `occurred_on = settled_on`, `account_id = settlement.account_id`, and `description = title.description()`. Its `direction` comes from the title's kind.
+6. **A transfer** is two rows with origin `transfer` and the same `origin_id` (`transfer_id`). Its register audit is one record, `finance.account.transfer` (entity `account`, the origin account), with `/out/description` and `/in/description` marked personal. Its remove writes one `finance.transaction.remove` record per side.
+7. **`TransactionData` already carries** `origin_id`, `counterpart_account_id` and `counterpart_account_name`, in `GET /transactions/{id}` and in the list. `origin_id` is the `transfer_id` of a transfer's side and the `settlement_id` of a settlement's transaction.
+8. **`GET /titles/{id}`** settlements (`TitleSettlementData`) already carry `kind` (`payment` / `offset`), `offset`, `documents_count` and `receipt_missing`.
+9. **Permissions.** The catalog is each module's `PERMISSIONS`, served as codes by `GET /permissions`. The pt-BR labels live in `frontend/src/lib/permissions.ts`, as a resource × action matrix (`transaction` = "Lançamentos", `settlement` = "Baixas", `update` = "Editar"). Owner always passes `actor.require`.
+10. **Assistant.** The operations are classed in `backend/assistant-operations.txt` (mirrored in `backend/mcp`). Their permission requirements are in `app/src/fixtures/assistant-requirements.txt`, and the sensitive list is in `app/src/assistant_operations.rs`. A sensitive write without an enricher stays `closed` until its enricher exists. `finance_account_transfer`, `finance_settlement_register` and `finance_settlement_remove` are sensitive. A settlement batch is allowed (up to 100 items).
+
+## Decision 1: routes
+
+| Slice | Route | Operation id | Permission |
+|---|---|---|---|
+| S1 | `PATCH /transactions/{id}` | `finance_transaction_update` | owner or `transaction:update` |
+| S2 | `PATCH /settlements/{id}` | `finance_settlement_update` | owner or `settlement:update` |
+| S3 | `PATCH /accounts/{id}` (existing; rules relaxed, Decision 10) | `finance_account_update` | `account:update`; the opening fields once the account has lançamentos: owner only |
+| S4 | no new route: batches of `finance_settlement_update` through the assistant (Decision 11) | — | `settlement:update` per item |
+
+- **One route for both a manual lançamento and a transfer.** `{id}` may be either side of a transfer (AC-5): the screen edits "from either side", and the extrato only knows row ids. No `/transfers` resource exists, and creating one only for its PATCH would add a second id space for the clients. The body says which shape applies (Decision 2).
+- **Partial bodies** (only the fields that change, plus `version`), as every finance `PATCH`. Unknown field: 400 `bad_request`. An update that changes nothing writes nothing (no audit, no version bump) and answers 200 with the current row.
+- Responses: `PATCH /transactions/{id}` answers `TransactionBody` for the side addressed, with `balance_after`, names, the counterpart and the new `version`, as `GET` does. `PATCH /settlements/{id}` answers `SettlementBody`, as `POST /settlements` does. The screen reads the title again, as designed.
+
+## Decision 2: payloads and checks
+
+### `PATCH /transactions/{id}`
+
+```
+UpdateTransactionBody = {
+  version:          int64,          // required (Decision 4)
+  direction?:       "in" | "out",   // accepted only to refuse a change (AC-3)
+  amount?:          int64,          // cents
+  occurred_on?:     date,
+  description?:     string,
+  // manual lançamento only
+  account_id?:      uuid,
+  category_id?:     uuid,
+  planting_id?:     uuid | null,    // null clears
+  // transfer only (always in the transfer's direction, whichever side {id} is)
+  from_account_id?: uuid,           // the Out side's account
+  to_account_id?:   uuid            // the In side's account
+}
+```
+
+The usecase is `UpdateTransactionUseCase`. Its checks run in this order (first failure answers):
+
+| # | Check | Answer |
+|---|---|---|
+| 1 | not owner and no `transaction:update` (`:create`/`:delete` do not count) | 403 `forbidden` |
+| 2 | no such row in the actor's company, or removed | 404 `not_found` (AC-7). Read with `company_id` from the `Actor` only |
+| 3 | origin `settlement` | 422 `transaction_from_settlement`, "Este lançamento é de uma baixa: corrija a baixa." (AC-6). The **remove** message stays as today |
+| 4 | `version` ≠ the row's (a transfer: either side's) | 409 `conflict` (AC-8) |
+| 5 | a field of the other shape (`account_id`, `category_id`, `planting_id` on a transfer; `from_account_id`, `to_account_id` on a manual one) | 422 `invalid` on that field, "Este campo não vale para este tipo de lançamento." |
+| 6 | `direction` present and ≠ the row's (a transfer side: its own direction) | 422 `invalid` on `direction`, "Não é possível trocar entrada por saída. Remova o lançamento e lance de novo." |
+| 7 | `amount` ≤ 0 or above the cap; `description` empty, over 200 characters, or with a control character | 422 `invalid` on the field (the `register`/`transfer` messages) |
+| 8 | new account not in the company or removed; category not in the company or removed | 404 `not_found` (as `register`) |
+| 9 | category of the other kind | 422 `category_kind_mismatch` (as `register`) |
+| 10 | `planting_id` set on an `In`, or a plantio `PlantingDirectory` refuses | 422 `invalid` on `planting_id` (as `register`, AC-2) |
+| 11 | `from_account_id` = `to_account_id` after applying the body | 422 `invalid` on `to_account_id`, "Escolha uma conta de destino diferente da de origem." (as `transfer`) |
+| 12 | the resulting `occurred_on` before the resulting account's `opening_on` (a transfer: before either account's) | 422 `invalid` on `occurred_on` (the existing `check_date` message) |
+
+Checks 8 to 12 apply to the **resulting** values: the body merged over the saved row. So changing only the account to one opened later than the saved date fails on `occurred_on`.
+
+**A transfer** changes both rows in one commit, with the same ids and the same `transfer_id` (AC-5). `amount`, `occurred_on` and `description` are copied to both. `from_account_id` goes to the Out row and `to_account_id` to the In row.
+
+### `PATCH /settlements/{id}`
+
+```
+UpdateSettlementBody = {
+  version?:     int64,   // the TITLE's version (AC-19); the screen always sends it
+  account_id?:  uuid,
+  amount?:      int64,   // cents, > 0
+  interest?:    int64,   // >= 0
+  discount?:    int64,   // >= 0
+  settled_on?:  date
+}
+```
+
+`title_id` and `installment_number` are not fields. Sending them is an unknown field (400). Moving a payment means a reversal plus a new settlement (AC-15, out of scope).
+
+The usecase is `UpdateSettlementUseCase`. Its checks run in this order:
+
+| # | Check | Answer |
+|---|---|---|
+| 1 | not owner and no `settlement:update` | 403 `forbidden` (AC-22) |
+| 2 | no such settlement in the company, or reversed (`deleted_at`) | 404 `not_found` (AC-21) |
+| 3 | `kind = offset` | 422 `settlement_is_offset`, "Esta baixa é uma compensação da troca e não pode ser editada. Estorne a compensação para refazê-la." (AC-18) |
+| 4 | `version` present and ≠ the title's | 409 `conflict` (AC-19) |
+| 5 | amounts negative, above the cap, `amount` ≤ 0 | 422 `invalid` on the field |
+| 6 | resulting `amount + interest − discount` ≤ 0 | 422 `invalid` (the existing `Settlement::new` rule and message, AC-13) |
+| 7 | resulting account not in the company or removed | 404 `not_found` (as `register`, AC-16) |
+| 8 | resulting `settled_on` before the resulting account's `opening_on` | 422 `invalid` on `settled_on` (AC-16) |
+| 9 | resulting `amount` > installment `amount − (settled − saved amount)` | 422 `settlement_exceeds_installment`, the existing message (AC-14). Nothing changes |
+
+A **generated title** (AC-17) goes through the same path. Neither `title_total_fixed` nor `title_has_settlements` is touched, because the installments' amounts never change here.
+
+**Why `version` is optional here and required on transactions.** Here it is the title's token, the same field as `POST /settlements` (AC-19 says "like"). The server always saves the title against the version it read, so two requests at the same moment never mix, even without it. The assistant also needs it optional to correct two settlements of one title in one batch (Decision 7). On `PATCH /transactions` the token is new, and no client predates it. Without it, a stale form sending only its changed fields would silently merge with another person's correction, which is exactly what AC-8 forbids.
+
+## Decision 3: domain changes (enterprise / application)
+
+- `Transaction::correct(TransactionCorrection { account_id, amount, occurred_on, description, category_id, planting_id })` for `Manual`. It keeps `direction` and `origin` kind, validates as `new` does, and holds the plantio rule. `Transaction::correct_transfer_side(account_id, amount, occurred_on, description)` for `Transfer`. `Transaction::follow_settlement(account_id, amount, occurred_on)` for `Settlement`, used only by the settlement usecase. Each returns whether anything changed.
+- `Settlement::correct(account_id, amount, interest, discount, settled_on)` refuses `Offset` (`DomainError::Rule` `settlement_is_offset`) and re-checks `net() > 0`.
+- `Title::resettle(number, old_amount, new_amount)` does in memory `unsettle(old)` then `settle(new)`, and fails with `settlement_exceeds_installment` without changing the title. The installment's status, `open`, overdue and the title's figures follow, because they are computed (AC-12, AC-14).
+- `UpdateSettlementUseCase` loads the settlement, the title and the settlement's transaction (by `(origin, origin_id)`). It saves all three in one `Changes`: the title `Changed` **always**, even when only the date or the account changes, so its version bump serializes every write on that title's settlements. The settlement and the transaction are saved `Changed` too. The transaction's `description` stays the title's.
+- No new port, query or event. `farming` keeps reading plantio expenses through its query (`planting-expenses.md`); the correction only changes the rows it reads.
+
+## Decision 4: concurrency (AC-8, AC-19) — schema change
+
+**Migration (Database Architect review):**
+
+```sql
+-- finance/migrations/<ts>_add_transactions_version.up.sql
+ALTER TABLE finance.transactions ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
+-- down
+ALTER TABLE finance.transactions DROP COLUMN version;
+```
+
+The migration is additive, with a constant default: on PostgreSQL 11 and later it is a catalog change with no table rewrite and a short `ACCESS EXCLUSIVE` lock. It needs no backfill, adds no index, and keeps the existing `CHECK`s. The down migration loses only the counters.
+
+**Infra write path (`unit_of_work.rs`):**
+
+- `write_transaction`, `Stored::Changed`:
+  ```sql
+  UPDATE finance.transactions
+     SET account_id = $3, amount = $4, occurred_on = $5, description = $6,
+         category_id = $7, planting_id = $8, deleted_at = $9, version = version + 1
+   WHERE id = $1 AND company_id = $2 AND version = $10 AND deleted_at IS NULL
+  ```
+  Zero rows means `RepositoryError::Conflict` (409), and the whole commit is rolled back. `direction`, `origin` and `origin_id` are never in the `SET`. The `remove` paths use the same statement: they read the row in the same usecase, so they keep working, and a remove racing a correction gets 409 instead of overwriting it.
+- Before the `UPDATE` (when not removing), lock `FOR SHARE` the **saved and the new** account, in id order, and refuse a removed new account (`Conflict`, as `Stored::New`). Locking the saved account too keeps `account remove` (which takes `FOR UPDATE` and checks a zero balance) from deciding on a balance this correction is moving. With a changed `category_id`, call `require_live_category`.
+- **Opening date re-check (for S3).** Under that `FOR SHARE` lock, in `Stored::New` and `Stored::Changed` alike, read the locked account's `opening_on` and refuse `occurred_on < opening_on` with `Conflict`. The usecase's `check_date` runs on an unlocked read. Without this re-check, a new or corrected row could land before an opening date that S3 moved later in the meantime.
+- `write_settlement`, `Stored::Changed`: also `SET account_id, amount, interest, discount, settled_on`. Concurrency is the title's `version` (fact 3). No version column on settlements.
+- **A transfer's version.** Both sides start at 0, and every write bumps both in one commit, so they are always equal. The usecase checks `version` against both rows, and the `UPDATE` of each row carries `version = $v`.
+- `TransactionData` gains **`version`** (required, `int64`). That covers the get, the list (the extrato), and the register, transfer and remove answers. The change is additive for clients.
+
+## Decision 5: effect on balances and indicators
+
+Nothing is stored, so nothing is recomputed by a job:
+
+| Figure | Why it follows |
+|---|---|
+| account balance, `balance_after` of every row from the earliest affected date | `ledger` window over live rows (AC-1, AC-5, AC-12) |
+| installment `settled`/`open`/`status`/`overdue`, title `open_amount`, `status`, `has_settlements`, list `totals` | `Title` aggregate, saved in the same commit (AC-12, AC-14) |
+| category report, expense report "Pago" (by `settled_on`), plantio expenses | read-time queries over transactions/settlements (AC-1, AC-20) |
+| `receipt_mismatch` ("Divergência de valor"), `missing_receipt` | set-shaped views over settlements' `net` (`documents.md`); document links are by `settlement_id`, which never changes (AC-20) |
+| receiving capacity, harvest position balances | read-time over balances |
+
+Backend QA verifies each row of this table against the spec's examples (Validation).
+
+## Decision 6: audit (AC-10, AC-23)
+
+| Change | Action | Entity / id | before / after | Personal fields | Subjects |
+|---|---|---|---|---|---|
+| manual lançamento | `finance.transaction.update` | `transaction` / its id | `transaction_json` of the row | `/description` | none (fact: transactions are about no partner) |
+| transfer (one record, AC-10) | `finance.transfer.update` | `transfer` / `transfer_id` | `{ transfer_id, out: transaction_json, in: transaction_json }` | `/out/description`, `/in/description` | none |
+| settlement | `finance.settlement.update` | `settlement` / its id | `{ settlement: settlement_json, transaction: transaction_json }` | `/transaction/description` | the title's partner, none for a payee-less title |
+
+- Before and after are full snapshots. The audit screen diffs them, which gives "before and after of every changed field" with one shape for all.
+- No reason field and no "corrigido" mark (decision 6).
+- An update that changes nothing records nothing.
+- The transfer record uses entity `transfer` with the `transfer_id`, because one record must be found from either side. The screen's "Ver histórico" for a transfer links to `entidade=transfer&registro={origin_id}`. A manual lançamento links to `entidade=transaction&registro={id}`.
+- **Frontend shared change:** `features/audit/lib/audit-labels.ts` gains `transfer: "Transferência"`, `"finance.transaction.update": "Correção de lançamento"`, `"finance.transfer.update": "Correção de transferência"` and `"finance.settlement.update": "Correção de baixa"`. These labels are proposals; the Designer may reword them.
+
+## Decision 7: assistant (MCP) (AC-11, AC-24)
+
+| Operation | Class | Label (preview) | Requirement (`assistant-requirements.txt`) |
+|---|---|---|---|
+| `finance_transaction_update` | `write_s` | Corrigir lançamento | `finance_transaction_update transaction:update` |
+| `finance_settlement_update` | `write_s` | Corrigir baixa | `finance_settlement_update settlement:update` |
+
+- Both go into `SENSITIVE` (`app/src/assistant_operations.rs`). They stay **`closed`** in `assistant-operations.txt` (with label) until the MCP enricher lands, by the catalog's own rule. So the backend and the screens can ship first.
+- **Why sensitive.** `finance_transaction_update` can be a transfer correction, and creating a transfer is already sensitive. A settlement correction moves money like `register`.
+- **Batches.** `finance_settlement_update` joins the existing exception for settlements: settlements may go together, up to 100 items, and each item counts as a write (AC-24). `finance_transaction_update` goes alone, as other sensitive writes do.
+- **Enricher lines** (`backend/mcp/src/enrichers.rs`, MCP owner):
+  - Lançamento: before → after of each changed field with names (account, category, plantio). Then the accounts affected, e.g. "Sicredi PJ: +R$ 850,00 · Caixa: −R$ 580,00". A transfer side shows the whole transfer, origin → destination (AC-11).
+  - Settlement: partner (or "Sem favorecido"), title, installment, before → after of date, account, amount, interest and discount, and the installment's open amount after (AC-24). The enricher reads `GET /titles/{title_id}` for these and binds the title's `version` in the body. For two items of the **same title** in one batch, it binds `version` only on that title's first item and omits it on the others, because the first item's apply bumps the version. The confirmation hash still binds every body.
+- Usecases do not know about the assistant. The assistant's `Actor` goes through the same permission checks.
+
+## Decision 8: permissions
+
+- Add `transaction:update` and `settlement:update` to `finance::PERMISSIONS`, next to their resources (lib.rs and the test `exports_exactly_the_permissions_the_module_doc_lists`), and to the module `CLAUDE.md`.
+- **No data migration.** Decision 7 says "the owner's by default, grantable to members". The owner passes `require` already. Existing members get nothing until an owner grants it. No role or integration-key backfill is needed.
+- **Labels.** None needed: `permissions.ts` composes "Editar" × "Lançamentos" / "Baixas", which reads "Editar lançamentos" / "Editar baixas" in the members screen. The frontend only adds `useCan("transaction:update")` / `useCan("settlement:update")`.
+- Integration keys may carry the new permissions like any catalog entry. There is no special rule, because the money rules are the usecase's.
+
+## Decision 9: answers to the design's open points
+
+| # | Point (Moldura) | Answer |
+|---|---|---|
+| 1 | `GET /transactions/{id}` of a transfer side needs `transfer_id` and the counterpart account id | **Already there** (fact 7): `origin_id` is the `transfer_id`, and `counterpart_account_id` and `_name` are present on a transfer side. The form sets "Sai da conta" from the side with `direction = out` (its `account_id`, or the `counterpart_account_id` when `{id}` is the In side). `version` is added (Decision 4) |
+| 2 | Routes, partial or whole body, concurrency token | `PATCH /transactions/{id}` and `PATCH /settlements/{id}`, **partial**. The token is the transaction's `version` (required) and the title's `version` (optional, always sent by the screen). 409 `conflict` as designed. The transfer accounts are `from_account_id` / `to_account_id` |
+| 3 | The extrato row must give the settlement's id | **Already there:** `origin_id` is the `settlement_id` when `origin = settlement` (and `title_id` is present) |
+| 4 | Title settlements: offset or not, and whether receipts are attached | **Already there** (fact 8): `kind` (`offset` means no "Editar"), and `documents_count` (> 0 shows "Os comprovantes continuam ligados…"). `documents_count` is `null` when the title's documents are restricted for the caller: then the line is not shown |
+| 5 | Names `transaction:update` / `settlement:update`, labels | Kept as proposed. The labels come out of the existing matrix (Decision 8) |
+
+| 6 | (S3, `account-form.md`) The first lançamento's date in `GET /accounts/{id}` | **Added:** `AccountData.first_transaction_on` (date or `null`), in get, list and the update answer (Decision 10). The helper "Pode ir até {data}…" uses it. The member's 403 and the owner's 422 states match Decision 10's checks 4 and 6 |
+
+Two additions for the design. The "Ver histórico" link of a transfer uses `entidade=transfer&registro={origin_id}` (Decision 6). Q-1 below may change the "Conta removida" state of the settlement dialog.
+
+## Decision 10: S3, correcting an account's opening (AC-25 to AC-27)
+
+**Route.** The existing `PATCH /accounts/{id}` (`UpdateAccountBody`) gets no new field. Only the rules of `UpdateAccountUseCase` change.
+
+**Definitions.**
+- *Has lançamentos* is the existing `has_transactions`: any row ever on the account, removed ones included. It is the same flag the screen already reads, and it already locks the kind.
+- *First lançamento* is the earliest `occurred_on` among the account's **live** rows. A removed row constrains nothing.
+
+**Checks, in order:**
+
+| # | Check | Answer |
+|---|---|---|
+| 1 | not owner and no `account:update` | 403 `forbidden` (as today) |
+| 2 | no such account in the company | 404 `not_found` (as today; a removed account stays as today) |
+| 3 | `kind` changes and the account has lançamentos | 422 `account_has_transactions`, "O tipo da conta não pode mudar depois do primeiro lançamento." (AC-26; the message narrows to the kind) |
+| 4 | `opening_balance` or `opening_on` changes, the account has lançamentos, and the actor is not the owner | 403 `forbidden`, "Só o dono pode corrigir o saldo inicial ou a data de abertura de uma conta com lançamentos." (AC-27) |
+| 5 | `opening_balance` above the cap | 422 `invalid` on `opening_balance` (as today) |
+| 6 | the new `opening_on` is after the first lançamento | 422 `account_has_transactions` with `field: "opening_on"`, "A data de abertura não pode ficar depois do primeiro lançamento ({dd/mm/aaaa})." (AC-26) |
+
+- Before the first lançamento, everything works as today with `account:update`.
+- The `opening_balance` can be corrected at any time to any value, negative included (it is already allowed to be negative). No lançamento, settlement or title changes. The balance and every `balance_after` shift by the difference because they are computed (AC-25).
+- The audit is the existing `finance.account.update` record, with `account_json` before and after (AC-27). Nothing new is needed.
+
+**Infra (`write_account`, `Stored::Changed`).** It keeps its `FOR UPDATE` lock and its version check. It replaces "reshaped and has transactions → `Conflict`" with:
+- kind changed and any row exists → `Conflict`;
+- `opening_on` changed and a live row has `occurred_on < opening_on` → `Conflict`.
+
+The `opening_balance` alone needs no row check. `FOR UPDATE` here and the `FOR SHARE` taken by every new or corrected transaction (Decision 4, with its opening-date re-check) serialize the two. So a correction can't place a row before the new opening date, and the opening can't move past a row being written.
+
+**Response field.** `AccountData` gains `first_transaction_on: date | null`, the first live lançamento's date (`MIN(occurred_on)` over live rows, using the `(account_id, occurred_on)` index; Database Architect to confirm the cost in `select_accounts`). The account form uses it for the helper "Pode ir até {data}." and its own check. `has_transactions` keeps its meaning.
+
+**Assistant.** `finance_account_update` stays `write`. Its requirement stays `account:update`, and the owner-only part is checked by the usecase (the gate checks only the unconditional part; see fact 10). Enricher (MCP owner, recommended): when `opening_balance` changes on an account with lançamentos, the preview adds "O saldo da conta e de todos os lançamentos muda em {+/−R$ diferença}."
+
+**Concurrency.** `PATCH /accounts/{id}` takes no client `version`, as today. Two owner corrections at the same moment are serialized by the account's version (the second gets 409). A stale form overwriting a newer opening balance is accepted as today's behaviour for accounts, because only the owner can make the change. Adding an optional `version` is a later, additive option.
+
+## Decision 11: S4, many settlements through the assistant (AC-28 to AC-33)
+
+**No new API route and no batch screen** (AC-33). The batch is the assistant's existing confirmation batch, with one `finance_settlement_update` item per settlement, each through `UpdateSettlementUseCase` (S2) with all its checks (AC-30).
+
+| Rule | How |
+|---|---|
+| ≤ 100 items per batch (AC-29) | the existing limit (`assistant-confirmations.md`: more than 100 answers 429, nothing registered). The tool's description tells the model to split larger sets into several previews |
+| settlements together | `finance_settlement_update` joins the settlements' exception to "sensitive writes go alone". It may be mixed with `finance_settlement_register` and `_remove` items, as those already are |
+| each item a write (AC-29) | the existing per-item write counting |
+| per-item result (AC-30) | `apply_confirmed` already answers each item `done` / `failed` / `unconfirmed` / `pending`. A refused item (`settlement_exceeds_installment`, `settlement_is_offset`, 409 `conflict`, `invalid` on `settled_on`) is `failed` with the API's message, and the others go on. Items are separate commits: there is no all-or-nothing, as AC-30 asks |
+| permission (AC-31) | the gate checks `settlement:update` per item from the requirements fixture, and the usecase checks it again |
+| audit (AC-31) | one `finance.settlement.update` per item, with the assistant mark the confirmation header already adds (as for every assistant write) |
+| two items on one title | the enricher binds the title `version` on the first item of each title only (Decision 7). They apply in order, so a later item sees the first item's result |
+
+**Preview (AC-28), in the MCP enricher for `finance_settlement_update`:**
+- Per item: partner (or "Sem favorecido"), title, installment, before → after of each changed field among "Data do pagamento", account, amount, interest and discount, and the installment's open amount after.
+- Batch lines: the number of settlements. For each account touched, the net change of its balance: the old account loses the saved `net` (signed by the title's direction) and the new one gains the new `net`. When only the date changes, the line says the balance at the end doesn't change. These lines are computed by the MCP from the reads it already makes (`GET /titles/{id}` per distinct title and `GET /settlements/{id}`), with no new API read.
+- The "open amount after" of items of the same installment is computed in sequence in the preview, so the total matches what the apply will give.
+
+## Decision 12: the payment-date warning (AC-32)
+
+This applies to the register **and** the correction of a settlement, for one item or many:
+
+**The wording source** is `frontend/docs/design/system/assistant-texts.md`, section 15.1, by the Designer (design worktree, 2026-11-09). This ADR fixes only where each text lives:
+
+- **OpenAPI (backend, finance `infra/http`).** The `settled_on` description in `RegisterSettlementBody` and `UpdateSettlementBody` is the guidance of §15.1 verbatim: English, plus the quoted pt-BR sentence the model must say. The operation descriptions of `finance_settlement_register` and `finance_settlement_update` each add §15.1's one sentence. The MCP catalog reads these descriptions (`backend/mcp/src/catalog.rs`). This is a description-only change to `openapi.json`, and clients are unaffected.
+- **MCP (`backend/mcp/src/enrichers.rs`).** These are the preview lines and labels of §15.1:
+  - the register line "Dá baixa de {valor} na parcela {n} de {parceiro} · Data do pagamento: {data} · Conta: {conta}";
+  - the correction block, with only the changed fields and "Falta na parcela depois";
+  - the batch header "Corrige {n} baixas" / "Dá baixa em {n} parcelas" and the per-account lines "{conta}: o saldo sobe/cai R$ …" (Decision 11);
+  - the post-apply "Corrigidas: {n}" / "Não corrigidas: {n}", with each refused item's parcela and API message.
+- The screens keep "Data da baixa". Both labels mean `settled_on`.
+- **Out of the contract:** §15.1's "date check" (a line when `settled_on` equals the installment's due date). The user has not decided it. **Extension point:** it would be one more enricher line computed from the title the enricher already reads (no API change), so it can be added later by the MCP owner alone, after a user decision.
+- No API behaviour changes: the server can't tell a note date from a payment date.
+
+## Affected modules and files (owners)
+
+| Area | Change | Owner |
+|---|---|---|
+| `backend/crates/finance` | enterprise methods, two usecases, two routes, the write paths, the migration, `TransactionData.version`, `AccountData.first_transaction_on`, the account update rules (S3), the `settled_on` descriptions (Decision 12), `PERMISSIONS`, docs (`accounts-and-transactions.md`, `titles-and-settlements.md`, `integration.md` Concurrency/Audit, `CLAUDE.md` permissions) | backend-dev (finance) |
+| `backend/app`, `backend/assistant-operations.txt`, `openapi.json` | requirements fixture, `SENSITIVE`, catalog lines (`closed` first), OpenAPI regen | backend integration |
+| `backend/mcp` | enrichers (correction previews, batch lines of S4, the opening-balance line of S3, "Data do pagamento" in register and correction), the settlements' batch exception extended to `_update`, catalog copy, `write_s` switch | MCP owner (after the backend) |
+| `frontend/src/features/finance` | edit page, settlement dialog, extrato menu, title page, account form (opening fields for the owner once the account has lançamentos, S3) | frontend-dev (finance) |
+| `frontend/src/features/audit/lib/audit-labels.ts`, `src/lib/api/schema.ts` | labels (Decision 6), regen | frontend integration |
+
+**Sequencing and parallel work.** This contract is the meeting point:
+
+- E0: the DBA reviews Decision 4.
+- E1 (backend, finance) and F1 (frontend, MSW from the YAML) run in parallel. S1, S2 and S3 are independent in behaviour. They all touch `unit_of_work.rs` (the write paths and the locks of Decision 4), so they run as tasks of one finance owner, one after the other. The user's priority order is S2, S3, S1.
+- S4 has no backend code of its own beyond S2 and Decision 12's OpenAPI texts. It is the MCP owner's task after S2 lands.
+- The backend integration then lands `openapi.json`, the catalog lines, and the requirements.
+- The frontend integration regenerates `schema.ts` and swaps MSW for the real API.
+- The MCP enricher comes last.
+
+## Validation expectations
+
+- **Usecase tests (fakes).** Every row of both check tables, and the spec's examples AC-1, AC-5, AC-12 and AC-14 with balances and statuses asserted. A transfer is corrected from its In side. No-change bodies write nothing. Audit shapes and personal paths follow Decision 6. Owner vs member for each permission, and `:create`/`:delete` alone are refused.
+- **Postgres tests.** A stale `version` gives 409 and nothing written. Two concurrent corrections of one row give one 200 and one 409. A correction racing `account remove` either fails, or the remove sees the new balance. A settlement correction racing a title update gives 409. The `CHECK`s still hold. `balance_after` is right after a date move across other rows.
+- **S3.** AC-25 with 175 rows: the balance and every `balance_after` shift, and no other row changes. The opening date can move to the first live row's date and fails a day later with the date in the message. The kind stays locked. A member with `account:update` gets 403 on the opening fields with lançamentos and keeps working without them. An opening date racing a new transaction or a correction ends with one 409 and no row before the opening.
+- **S4 (MCP tests).** A batch of 30 with different dates and accounts. The per-account lines are checked. 101 items are refused. One failed item leaves the others done. Two items of one title both apply. The "Data do pagamento" wording appears in register and correction previews.
+- **HTTP.** The OpenAPI matches the YAML (names, required fields, error codes). Unknown fields give 400.
+- **Frontend.** MSW handlers from the YAML examples, covering 200, 409, 422 (each code) and 404.
+- **Security QA.** Company isolation on every read: transaction, counterpart, settlement, title, accounts, category, plantio. Permission gates. The audit marks typed text.
+
+## Open questions (business, for the user: not decided here)
+
+**Q-1. A lançamento or settlement whose saved account was removed.** An account can be removed with zero balance while its rows stay. Moving such a row out, or changing its amount, leaves a **removed account with a non-zero balance** that no screen shows. The design proposes "Conta removida: choose another account before saving".
+- (a) ★ Allow corrections that don't change the removed account's balance (date, description, category, plantio; for a settlement, interest/discount only if `net` stays the same). Refuse a change of amount or account with 422 `invalid` on `account_id`: "A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes." The design's "Conta removida" state would then explain instead of forcing a change.
+- (b) Allow everything. The removed account may end with a balance, which is visible only in reports.
+- (c) Refuse any correction of a row on a removed account.
+
+**Q-2. (confirmation) Moving a manual lançamento's date or account changes the plantio's expenses and reports retroactively.** That is the intent of AC-1/AC-2. It needs no decision unless a closed `farming` period exists. None exists today [fact: no period close in `finance`; decision 5].
+
+## Consequences
+
+- Corrections are in place and cheap, and every figure follows, because nothing is stored.
+- `finance.transactions` gets a `version`, and its write path now updates columns. Every existing `Changed` writer (removes) goes through a version check: a remove racing a correction gets 409 instead of a lost update.
+- Settlement writes on one title serialize on the title's version, so an unrelated title edit can collide with a settlement correction (409, retry). Titles already accept this for `POST /settlements`.
+- The assistant's settlement batches correct many settlements (S4) without a new route. A screen batch remains a later, additive option: a `POST /settlements/corrections` running each item through `UpdateSettlementUseCase` with per-item results.
+- S3 makes the opening date a moving lower bound. Every transaction write re-checks it under the account lock (Decision 4), which costs one extra column read per write.

@@ -33,6 +33,7 @@ This file is the index. The detailed rules live in the topic files in `system/`,
 | `permissions-errors.md` | 8. Permissions in the interface (hide or disable), 9. Errors from the API (the status and code table) | the screen hides actions by permission or handles an API error |
 | `accessibility.md` | 10. Accessibility, and the accessible names and small texts of the shared controls | you check accessibility, or name a control, a sheet, or a hidden text |
 | `voice-tone.md` | 11. Voice and tone, the glossary of the business's words, the standard strings | you write any text the user reads |
+| `assistant-texts.md` | 15. Texts of the assistant (MCP): where they live (tool guidance, preview lines, preview labels), 15.1 Baixas ("Data do pagamento") | you write what the assistant tells the member or shows in a preview |
 | `screen-index.md` | 12. Screen index (every screen, route, and spec; the URL parameters), 13. How to write a screen spec | you look for the spec of a screen or a route, or write a new spec |
 | `decisions-decided-1.md`, `decisions-decided-2.md`, `decisions-decided-3.md`, `decisions-decided-4.md` | 14. Decisions, 14.1 Decided: Q1 to Q73, Q34 to Q88, Q69 to Q123, and Q124 to Q151 | a spec cites a question (Q15, Q66, Q99...) or you need why something is the way it is |
 | `decisions-open-1.md`, `decisions-open-2.md` | 14.2 Open: Q10 to Q61 and Q67 to Q107 (and Q152 to Q156), with the options and the recommendation each screen was designed with | you design something that depends on an undecided point |
