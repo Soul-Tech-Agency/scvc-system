@@ -464,7 +464,7 @@ export function PartnerContractNotes({
                     {` · enviado por ${personName(attachment.uploaded_by)} em ${formatDateTime(attachment.uploaded_at)}`}
                   </p>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-1">
+                <div className="flex max-w-full flex-wrap items-center gap-1">
                   <Button
                     type="button"
                     variant="outline"
