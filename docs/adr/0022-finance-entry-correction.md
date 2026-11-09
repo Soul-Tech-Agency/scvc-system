@@ -1,6 +1,7 @@
 # ADR 0022: Correcting finance entries in place (lançamentos, transfers, settlements)
 
 **Status:** **proposed** (2026-11-09). Not accepted, not built.
+**Deltas:** Delta 1 (2026-11-09): the DBA's review is **approved with conditions C1 to C5** (`inbox/reports/dba-review-adr-0022.md`). The conditions are binding on E1 and are folded into Decisions 4 and 10. `first_transaction_on` is only in `GET /accounts/{id}`. See "Delta 1" at the end. Delta 2 (2026-11-09): the user's decisions Q-1 (a) (rows on a removed account) and Q-2 (a) (the assistant's due-date line). See "Delta 2". Delta 3 (2026-11-09, additive, asked by the frontend): account names are returned for removed accounts too. See "Delta 3".
 **Spec:** `docs/product/features/finance-entry-correction.md` on `build/po-finance-entry-correction`. S1 (AC-1 to AC-11) and S2 (AC-12 to AC-24) as of f6c5c5b5. S3 (AC-25 to AC-27) and S4 (AC-28 to AC-33) come from the working copy being updated by the PO on 2026-11-09, after the user's answers Q-A (a) and Q-B (a). Re-check the AC numbers against the PO's commit.
 **User decisions:** `docs/delivery/decisions.md`, 2026-11-09, "todas ★" (spec, Decisions 1 to 7). Q-A (a) and Q-B (a) plus the payment-date warning were added the same day.
 **Design:** `frontend/docs/design/screens/finance/transaction-edit.md` and `settlement-edit-dialog.md` on `wt/design-finance-entry-correction` (not committed). This ADR answers their open points (Decision 9).
@@ -9,7 +10,7 @@
 - the migration;
 - the widened `UPDATE`s and the account locks (Decision 4);
 - the opening re-checks (Decisions 4 and 10);
-- the `first_transaction_on` subquery added to `select_accounts` (Decision 10).
+- `first_transaction_on` (Decision 10; Delta 1: get by id only, not in `select_accounts`).
 **Topic docs (rules linked, not copied):** `backend/crates/finance/docs/accounts-and-transactions.md`, `titles-and-settlements.md`, `integration.md` (Concurrency, Audit), `documents.md`, `planting-expenses.md`, `expense-report.md`, `categories-and-report.md`; ADR 0003 (barter offset); ADR 0004/0005 (assistant writes).
 
 ## Context
@@ -73,6 +74,7 @@ The usecase is `UpdateTransactionUseCase`. Its checks run in this order (first f
 | 6 | `direction` present and ≠ the row's (a transfer side: its own direction) | 422 `invalid` on `direction`, "Não é possível trocar entrada por saída. Remova o lançamento e lance de novo." |
 | 7 | `amount` ≤ 0 or above the cap; `description` empty, over 200 characters, or with a control character | 422 `invalid` on the field (the `register`/`transfer` messages) |
 | 8 | new account not in the company or removed; category not in the company or removed | 404 `not_found` (as `register`) |
+| 8a | **the saved account is removed** (a transfer: either side's) and the body changes that side's account (`account_id`, `from_account_id`, `to_account_id`) or `amount` | 422 `invalid` on `account_id`, "A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes." with the removed account's name (Delta 2, Q-1 (a)). A transfer answers on `account_id` too. Date, description, category and plantio stay correctable |
 | 9 | category of the other kind | 422 `category_kind_mismatch` (as `register`) |
 | 10 | `planting_id` set on an `In`, or a plantio `PlantingDirectory` refuses | 422 `invalid` on `planting_id` (as `register`, AC-2) |
 | 11 | `from_account_id` = `to_account_id` after applying the body | 422 `invalid` on `to_account_id`, "Escolha uma conta de destino diferente da de origem." (as `transfer`) |
@@ -107,7 +109,8 @@ The usecase is `UpdateSettlementUseCase`. Its checks run in this order:
 | 4 | `version` present and ≠ the title's | 409 `conflict` (AC-19) |
 | 5 | amounts negative, above the cap, `amount` ≤ 0 | 422 `invalid` on the field |
 | 6 | resulting `amount + interest − discount` ≤ 0 | 422 `invalid` (the existing `Settlement::new` rule and message, AC-13) |
-| 7 | resulting account not in the company or removed | 404 `not_found` (as `register`, AC-16) |
+| 6a | **the saved account is removed** and the body changes `account_id` or `amount`, or the resulting `amount + interest − discount` differs from the saved net | 422 `invalid` on `account_id`, "A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes." (Delta 2, Q-1 (a)). Date always; interest/discount only when the net stays the same |
+| 7 | resulting account not in the company or removed (when it changes) | 404 `not_found` (as `register`, AC-16) |
 | 8 | resulting `settled_on` before the resulting account's `opening_on` | 422 `invalid` on `settled_on` (AC-16) |
 | 9 | resulting `amount` > installment `amount − (settled − saved amount)` | 422 `settlement_exceeds_installment`, the existing message (AC-14). Nothing changes |
 
@@ -128,13 +131,17 @@ A **generated title** (AC-17) goes through the same path. Neither `title_total_f
 **Migration (Database Architect review):**
 
 ```sql
--- finance/migrations/<ts>_add_transactions_version.up.sql
+-- finance/migrations/<ts>_add_transactions_version.up.sql   (<ts> > 20261109100000)
+SET LOCAL lock_timeout = '3s';
 ALTER TABLE finance.transactions ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
--- down
+-- down (only after the code is rolled back)
+SET LOCAL lock_timeout = '3s';
 ALTER TABLE finance.transactions DROP COLUMN version;
 ```
 
-The migration is additive, with a constant default: on PostgreSQL 11 and later it is a catalog change with no table rewrite and a short `ACCESS EXCLUSIVE` lock. It needs no backfill, adds no index, and keeps the existing `CHECK`s. The down migration loses only the counters.
+The migration is additive, with a constant default: on PostgreSQL 11 and later it is a catalog change with no table rewrite. It needs no backfill, adds no index, and keeps the existing `CHECK`s. The down migration loses only the counters.
+
+**C1.** The risk is lock queueing: the `ACCESS EXCLUSIVE` lock waits behind any open transaction on the table and blocks everything while it waits. So the migration starts with `SET LOCAL lock_timeout = '3s'` (sqlx runs the file in one transaction), and the deploy retries on `55P03`. Run it in a low-traffic window. The migration is compatible with the old code both ways, so migrate first, then deploy the code.
 
 **Infra write path (`unit_of_work.rs`):**
 
@@ -147,7 +154,10 @@ The migration is additive, with a constant default: on PostgreSQL 11 and later i
   ```
   Zero rows means `RepositoryError::Conflict` (409), and the whole commit is rolled back. `direction`, `origin` and `origin_id` are never in the `SET`. The `remove` paths use the same statement: they read the row in the same usecase, so they keep working, and a remove racing a correction gets 409 instead of overwriting it.
 - Before the `UPDATE` (when not removing), lock `FOR SHARE` the **saved and the new** account, in id order, and refuse a removed new account (`Conflict`, as `Stored::New`). Locking the saved account too keeps `account remove` (which takes `FOR UPDATE` and checks a zero balance) from deciding on a balance this correction is moving. With a changed `category_id`, call `require_live_category`.
-- **Opening date re-check (for S3).** Under that `FOR SHARE` lock, in `Stored::New` and `Stored::Changed` alike, read the locked account's `opening_on` and refuse `occurred_on < opening_on` with `Conflict`. The usecase's `check_date` runs on an unlocked read. Without this re-check, a new or corrected row could land before an opening date that S3 moved later in the meantime.
+- **Opening date re-check (for S3; C5).** Fold `opening_on` into the same `SELECT deleted_at, opening_on … FOR SHARE`, so it costs no extra round trip. Under that lock, refuse `occurred_on < opening_on` with `Conflict`, but **only** when the row is `New` or when its `occurred_on` or `account_id` changes. Never on a description-, category- or plantio-only edit, and never on a remove. Otherwise a legacy row already earlier than its account's opening (possible today, because `check_date` runs unlocked) could never be edited. The usecase's `check_date` follows the same rule. Without this re-check, a new or corrected row could land before an opening date that S3 moved later in the meantime.
+- **C2. Single writer.** `write_transaction` stays the only production `UPDATE finance.transactions`; the company purge's `DELETE` is the only other writer. A test or grep guard fails the build if another `UPDATE finance.transactions` appears outside it and outside test fixtures.
+- **C3. A transfer's two rows, in id order.** The usecase puts both sides in `Changes` ordered by `id`, whichever side `{id}` is. Before any `UPDATE`, `write_transaction` locks both with `SELECT … FOR UPDATE … ORDER BY id`. Two corrections started from opposite sides then meet on the same first row: one gets 200, the other 409, never a deadlock. As a backstop, the unit of work maps `40P01` (deadlock) and `55P03` (lock timeout) to `RepositoryError::Conflict` (409).
+- **C4. One lock order for every settlement write** (register, remove, offset, correct): title (version `UPDATE`), then settlement(s), then transaction(s) by id, then account locks (taken inside `write_transaction`). The order of `Changes` in the usecase *is* the lock order, so `UpdateSettlementUseCase` pushes title, then settlement, then transaction, as `register` already does. `integration.md` (Concurrency) records this order.
 - `write_settlement`, `Stored::Changed`: also `SET account_id, amount, interest, discount, settled_on`. Concurrency is the title's `version` (fact 3). No version column on settlements.
 - **A transfer's version.** Both sides start at 0, and every write bumps both in one commit, so they are always equal. The usecase checks `version` against both rows, and the `UPDATE` of each row carries `version = $v`.
 - `TransactionData` gains **`version`** (required, `int64`). That covers the get, the list (the extrato), and the register, transfer and remove answers. The change is additive for clients.
@@ -212,9 +222,9 @@ Backend QA verifies each row of this table against the spec's examples (Validati
 | 4 | Title settlements: offset or not, and whether receipts are attached | **Already there** (fact 8): `kind` (`offset` means no "Editar"), and `documents_count` (> 0 shows "Os comprovantes continuam ligados…"). `documents_count` is `null` when the title's documents are restricted for the caller: then the line is not shown |
 | 5 | Names `transaction:update` / `settlement:update`, labels | Kept as proposed. The labels come out of the existing matrix (Decision 8) |
 
-| 6 | (S3, `account-form.md`) The first lançamento's date in `GET /accounts/{id}` | **Added:** `AccountData.first_transaction_on` (date or `null`), in get, list and the update answer (Decision 10). The helper "Pode ir até {data}…" uses it. The member's 403 and the owner's 422 states match Decision 10's checks 4 and 6 |
+| 6 | (S3, `account-form.md`) The first lançamento's date in `GET /accounts/{id}` | **Added (Delta 1):** `first_transaction_on` (date or `null`), only in `GET /accounts/{id}` (`AccountDetailData`, Decision 10). The helper "Pode ir até {data}…" uses it. The member's 403 and the owner's 422 states match Decision 10's checks 4 and 6 |
 
-Two additions for the design. The "Ver histórico" link of a transfer uses `entidade=transfer&registro={origin_id}` (Decision 6). Q-1 below may change the "Conta removida" state of the settlement dialog.
+Two additions for the design. The "Ver histórico" link of a transfer uses `entidade=transfer&registro={origin_id}` (Decision 6). Q-1 (a) (Delta 2) changes the "Conta removida" state of the settlement dialog and of the lançamento edit page. The account can't be changed and the value fields can't move the net; the page explains instead of forcing a new account. The Designer revises it.
 
 ## Decision 10: S3, correcting an account's opening (AC-25 to AC-27)
 
@@ -240,12 +250,17 @@ Two additions for the design. The "Ver histórico" link of a transfer uses `enti
 - The audit is the existing `finance.account.update` record, with `account_json` before and after (AC-27). Nothing new is needed.
 
 **Infra (`write_account`, `Stored::Changed`).** It keeps its `FOR UPDATE` lock and its version check. It replaces "reshaped and has transactions → `Conflict`" with:
-- kind changed and any row exists → `Conflict`;
-- `opening_on` changed and a live row has `occurred_on < opening_on` → `Conflict`.
+- kind changed and any row exists (`EXISTS`, no longer `count(*)`) → `Conflict`;
+- `opening_on` changed and `EXISTS (SELECT 1 FROM finance.transactions WHERE account_id = $1 AND deleted_at IS NULL AND occurred_on < $new)` → `Conflict`. This uses `transactions_account_idx` and stops at the first hit; prefer it to `MIN`.
 
-The `opening_balance` alone needs no row check. `FOR UPDATE` here and the `FOR SHARE` taken by every new or corrected transaction (Decision 4, with its opening-date re-check) serialize the two. So a correction can't place a row before the new opening date, and the opening can't move past a row being written.
+The `opening_balance` alone needs no row check, and the `SUM` scan runs only for a kind change, an `opening_on` change, or a remove. `FOR UPDATE` here and the `FOR SHARE` taken by every new or corrected transaction (Decision 4, with its opening-date re-check) serialize the two. So a correction can't place a row before the new opening date, and the opening can't move past a row being written.
 
-**Response field.** `AccountData` gains `first_transaction_on: date | null`, the first live lançamento's date (`MIN(occurred_on)` over live rows, using the `(account_id, occurred_on)` index; Database Architect to confirm the cost in `select_accounts`). The account form uses it for the helper "Pode ir até {data}." and its own check. `has_transactions` keeps its meaning.
+**Response field (Delta 1).** `first_transaction_on: date | null` is the first live lançamento's date: `(SELECT MIN(occurred_on) FROM finance.transactions WHERE account_id = $id AND deleted_at IS NULL)`.
+- It appears **only in `GET /accounts/{id}`**, as the schema `AccountDetailData` (= `AccountData` + `first_transaction_on`) in `AccountDetailBody`.
+- The list, register, update and remove answers keep `AccountData` unchanged, and `select_accounts` gets no subquery.
+- The only consumer is the account form (`account-form.md`), which opens with `GET /accounts/{id}` and uses it for the helper "Pode ir até {data}." and its own check. The API's 422 stays the authority.
+- `has_transactions` keeps its meaning.
+- No new index. A partial index `(account_id, occurred_on) WHERE deleted_at IS NULL` is added only on measured evidence (DBA §6).
 
 **Assistant.** `finance_account_update` stays `write`. Its requirement stays `account:update`, and the owner-only part is checked by the usecase (the gate checks only the unconditional part; see fact 10). Enricher (MCP owner, recommended): when `opening_balance` changes on an account with lançamentos, the preview adds "O saldo da conta e de todos os lançamentos muda em {+/−R$ diferença}."
 
@@ -283,16 +298,16 @@ This applies to the register **and** the correction of a settlement, for one ite
   - the batch header "Corrige {n} baixas" / "Dá baixa em {n} parcelas" and the per-account lines "{conta}: o saldo sobe/cai R$ …" (Decision 11);
   - the post-apply "Corrigidas: {n}" / "Não corrigidas: {n}", with each refused item's parcela and API message.
 - The screens keep "Data da baixa". Both labels mean `settled_on`.
-- **Out of the contract:** §15.1's "date check" (a line when `settled_on` equals the installment's due date). The user has not decided it. **Extension point:** it would be one more enricher line computed from the title the enricher already reads (no API change), so it can be added later by the MCP owner alone, after a user decision.
+- **Due-date line (Delta 2, Q-2 (a), MCP only).** When an item's resulting `settled_on` equals its installment's `due_on`, the preview of `finance_settlement_register` and `finance_settlement_update` (single and batch) adds under that item §15.1's non-blocking line: "Atenção: a data do pagamento é igual ao vencimento da parcela. Confira no extrato do banco." It is computed from the title the enricher already reads. It blocks nothing and has no API change. The note's issue date is not checked.
 - No API behaviour changes: the server can't tell a note date from a payment date.
 
 ## Affected modules and files (owners)
 
 | Area | Change | Owner |
 |---|---|---|
-| `backend/crates/finance` | enterprise methods, two usecases, two routes, the write paths, the migration, `TransactionData.version`, `AccountData.first_transaction_on`, the account update rules (S3), the `settled_on` descriptions (Decision 12), `PERMISSIONS`, docs (`accounts-and-transactions.md`, `titles-and-settlements.md`, `integration.md` Concurrency/Audit, `CLAUDE.md` permissions) | backend-dev (finance) |
+| `backend/crates/finance` | enterprise methods, two usecases, two routes, the write paths, the migration, `TransactionData.version`, `AccountDetailData.first_transaction_on` (get by id only), the account update rules (S3), the `settled_on` descriptions (Decision 12), `PERMISSIONS`, docs (`accounts-and-transactions.md`, `titles-and-settlements.md`, `integration.md` Concurrency/Audit, `CLAUDE.md` permissions) | backend-dev (finance) |
 | `backend/app`, `backend/assistant-operations.txt`, `openapi.json` | requirements fixture, `SENSITIVE`, catalog lines (`closed` first), OpenAPI regen | backend integration |
-| `backend/mcp` | enrichers (correction previews, batch lines of S4, the opening-balance line of S3, "Data do pagamento" in register and correction), the settlements' batch exception extended to `_update`, catalog copy, `write_s` switch | MCP owner (after the backend) |
+| `backend/mcp` | enrichers (correction previews, batch lines of S4, the opening-balance line of S3, "Data do pagamento" in register and correction, the due-date line of Delta 2), the settlements' batch exception extended to `_update`, catalog copy, `write_s` switch | MCP owner (after the backend) |
 | `frontend/src/features/finance` | edit page, settlement dialog, extrato menu, title page, account form (opening fields for the owner once the account has lançamentos, S3) | frontend-dev (finance) |
 | `frontend/src/features/audit/lib/audit-labels.ts`, `src/lib/api/schema.ts` | labels (Decision 6), regen | frontend integration |
 
@@ -307,22 +322,20 @@ This applies to the register **and** the correction of a settlement, for one ite
 
 ## Validation expectations
 
-- **Usecase tests (fakes).** Every row of both check tables, and the spec's examples AC-1, AC-5, AC-12 and AC-14 with balances and statuses asserted. A transfer is corrected from its In side. No-change bodies write nothing. Audit shapes and personal paths follow Decision 6. Owner vs member for each permission, and `:create`/`:delete` alone are refused.
+- **Usecase tests (fakes).** Every row of both check tables, and the spec's examples AC-1, AC-5, AC-12 and AC-14 with balances and statuses asserted. A transfer is corrected from its In side. No-change bodies write nothing. Audit shapes and personal paths follow Decision 6. Owner vs member for each permission, and `:create`/`:delete` alone are refused. Removed saved account (Delta 2): date, description, category and plantio pass; amount or account fails; a settlement's interest/discount passes only with the same net. A transfer with one removed side refuses amount and that side's account.
 - **Postgres tests.** A stale `version` gives 409 and nothing written. Two concurrent corrections of one row give one 200 and one 409. A correction racing `account remove` either fails, or the remove sees the new balance. A settlement correction racing a title update gives 409. The `CHECK`s still hold. `balance_after` is right after a date move across other rows.
+- **DBA (C3, C5, §9).** Two concurrent corrections of one transfer from opposite sides give one 200, one 409 and zero `40P01`. The opening-date race is tested. A legacy row earlier than its account's opening still accepts a description-only edit and a remove. A guard test ensures no other `UPDATE finance.transactions` exists (C2). After deploy, `SELECT count(*) FROM finance.transactions WHERE version <> 0` = 0.
 - **S3.** AC-25 with 175 rows: the balance and every `balance_after` shift, and no other row changes. The opening date can move to the first live row's date and fails a day later with the date in the message. The kind stays locked. A member with `account:update` gets 403 on the opening fields with lançamentos and keeps working without them. An opening date racing a new transaction or a correction ends with one 409 and no row before the opening.
-- **S4 (MCP tests).** A batch of 30 with different dates and accounts. The per-account lines are checked. 101 items are refused. One failed item leaves the others done. Two items of one title both apply. The "Data do pagamento" wording appears in register and correction previews.
+- **S4 (MCP tests).** A batch of 30 with different dates and accounts. The per-account lines are checked. 101 items are refused. One failed item leaves the others done. Two items of one title both apply. The "Data do pagamento" wording appears in register and correction previews. The due-date line appears only when `settled_on` = `due_on`, in single and batch previews, and never blocks.
 - **HTTP.** The OpenAPI matches the YAML (names, required fields, error codes). Unknown fields give 400.
 - **Frontend.** MSW handlers from the YAML examples, covering 200, 409, 422 (each code) and 404.
 - **Security QA.** Company isolation on every read: transaction, counterpart, settlement, title, accounts, category, plantio. Permission gates. The audit marks typed text.
 
-## Open questions (business, for the user: not decided here)
+## Business questions (decided 2026-11-09)
 
-**Q-1. A lançamento or settlement whose saved account was removed.** An account can be removed with zero balance while its rows stay. Moving such a row out, or changing its amount, leaves a **removed account with a non-zero balance** that no screen shows. The design proposes "Conta removida: choose another account before saving".
-- (a) ★ Allow corrections that don't change the removed account's balance (date, description, category, plantio; for a settlement, interest/discount only if `net` stays the same). Refuse a change of amount or account with 422 `invalid` on `account_id`: "A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes." The design's "Conta removida" state would then explain instead of forcing a change.
-- (b) Allow everything. The removed account may end with a balance, which is visible only in reports.
-- (c) Refuse any correction of a row on a removed account.
-
-**Q-2. (confirmation) Moving a manual lançamento's date or account changes the plantio's expenses and reports retroactively.** That is the intent of AC-1/AC-2. It needs no decision unless a closed `farming` period exists. None exists today [fact: no period close in `finance`; decision 5].
+- **Q-1. A row whose saved account was removed:** user chose **(a)**. See Delta 2 and checks 8a / 6a.
+- **Q-2. The assistant's due-date line:** user chose **(a)**. See Decision 12 and Delta 2.
+- **Q-3 (confirmation, no decision needed).** Moving a manual lançamento's date or account changes plantio expenses and reports retroactively, as AC-1/AC-2 intend. There is no `finance` or `farming` period close today (decision 5).
 
 ## Consequences
 
@@ -331,3 +344,62 @@ This applies to the register **and** the correction of a settlement, for one ite
 - Settlement writes on one title serialize on the title's version, so an unrelated title edit can collide with a settlement correction (409, retry). Titles already accept this for `POST /settlements`.
 - The assistant's settlement batches correct many settlements (S4) without a new route. A screen batch remains a later, additive option: a `POST /settlements/corrections` running each item through `UpdateSettlementUseCase` with per-item results.
 - S3 makes the opening date a moving lower bound. Every transaction write re-checks it under the account lock (Decision 4), which costs one extra column read per write.
+
+## Delta 1 (2026-11-09): Database Architect review (approved with conditions)
+
+Source: `inbox/reports/dba-review-adr-0022.md` (review of 6401df1b). None of the conditions changes the design. All of them are binding on E1 and are folded into the decisions above:
+
+| Cond. | What | Where |
+|---|---|---|
+| C1 | `SET LOCAL lock_timeout = '3s'` at the start of the up and down migrations; the deploy retries on `55P03`; low-traffic window; migrate before the code; timestamp > 20261109100000 | Decision 4, Migration |
+| C2 | `write_transaction` stays the only production `UPDATE finance.transactions`, with a guard test | Decision 4 |
+| C3 | a transfer's two rows locked `FOR UPDATE` and updated in id order; `40P01` and `55P03` mapped to 409 | Decision 4 |
+| C4 | one lock order: title → settlement(s) → transaction(s) by id → accounts, for register, remove, offset and correct; recorded in `integration.md` | Decision 4 |
+| C5 | (a) the opening re-check only for a new row or a changed date or account, never for other edits or a remove; folded into the same `FOR SHARE` select. (b) **Before S3 ships**, run read-only on a production replica: `SELECT count(*) FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE t.deleted_at IS NULL AND t.occurred_on < a.opening_on;`. Expect 0; if > 0, the PO decides before S3 is enabled (needs the user's authorization to read production) | Decisions 4 and 10 |
+
+Other changes taken from the review:
+- `write_account` uses `EXISTS` for both checks and skips the `SUM` scan when only the opening balance changes.
+- `first_transaction_on` is only in `GET /accounts/{id}` (`AccountDetailData`). The list and the other account answers are unchanged, and `select_accounts` gets no subquery. Reason: the account form, its only consumer, reads by id. This costs nothing on the list, which already scans every account's rows.
+
+Contract: `0022-finance-entry-correction.openapi.yaml` was updated to match (`AccountDetailData` / `AccountDetailBody` on `GET /accounts/{id}`; `AccountData` unchanged).
+
+## Delta 2 (2026-11-09): the user's decisions Q-1 (a) and Q-2 (a)
+
+**Q-1 (a): a row whose saved account was removed.** An account is removed only with zero balance, and its rows stay. A correction must never leave a removed account with a balance.
+
+| Row | Allowed | Refused: 422 `invalid` on `account_id`, "A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes." |
+|---|---|---|
+| manual lançamento | `occurred_on`, `description`, `category_id`, `planting_id` | `account_id` or `amount` changes |
+| transfer (one or both sides on a removed account) | `occurred_on`, `description`; the live side's account | `amount`, or the removed side's account (`from_account_id` / `to_account_id`) changes |
+| settlement | `settled_on`; `interest` / `discount` when the net stays the same | `account_id` or `amount` changes, or the net changes |
+
+- **Where it is checked.** The usecase checks it after loading the saved account with `find_any` (it includes removed accounts), as checks 8a / 6a. `{nome}` is the removed account's name.
+- **Infra backstop** in `write_transaction`: the saved account is already locked `FOR SHARE` (Decision 4). If it is removed and the row's `account_id` or `amount` changes, answer `Conflict`.
+- **The opening re-check** (C5) still applies when the date changes.
+- **Screens (Designer to revise).** The edit page and the settlement dialog show the removed account as a `LabeledValue` "{nome} (removida)". Account and value are locked, with the message above as help. Other fields stay editable. For a settlement, interest/discount may change only when the net stays the same: the screen can pre-check this, and the API is the authority.
+- **Contract:** the 422 example `removed_account` was added to both PATCH routes in the YAML. The routes and bodies did not change.
+
+**Q-2 (a): the due-date line.** This is MCP-only; Decision 12 holds the text and the condition. No backend or frontend change.
+
+## Delta 3 (2026-11-09): names of removed accounts (additive, asked by the frontend)
+
+The Q-1 (a) message and the "{nome} (removida)" state need the saved account's name even when it was removed.
+
+**Contract.** `account_name` in `SettlementData` (and so in `TitleSettlementData`), and `account_name` and `counterpart_account_name` in `TransactionData` (in `TransactionBody`), carry the account's name **also when the account is removed**. They are `null` only when no account with that id exists in the company. The guarantee holds wherever these schemas appear:
+- `GET`, `POST` and `PATCH` of transactions and settlements;
+- the transaction and settlement lists;
+- the settlements in `GET /titles/{id}`.
+
+They share one label loader, so one rule applies everywhere. Field names, types and nullability are unchanged. The frontend tells a removed account from a live one by its absence from `GET /accounts` (live accounts only), as the design already does. No new flag is added.
+
+**Code.** [fact, @ ffdcf5c8] `AccountRepository::names` (`SELECT id, name FROM finance.accounts WHERE company_id = $1 AND id = ANY($2)`) has no `deleted_at` filter. So the Postgres path probably already behaves this way.
+
+The change is to make it contractual:
+- `load_labels` must not filter removed accounts;
+- the fake repository must match;
+- usecase and HTTP tests assert the name for a removed account, for a settlement, a manual lançamento, and a transfer side whose counterpart is removed;
+- the OpenAPI field descriptions say it.
+
+The transfer answer built by `TransactionData::transfer_side` uses live accounts only, so nothing changes there.
+
+**Q-1 message.** The 422 `{nome}` is the removed account's name, read with `find_any` in the usecase (Delta 2). It is the same name the screen now shows.
