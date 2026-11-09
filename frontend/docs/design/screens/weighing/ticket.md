@@ -466,6 +466,8 @@ From `docs/product/features/stock-final-weight.md`:
 
 No feature spec for the rest (#6). Derived from `weighing`: a ticket's links are complete when the product alias has a product and the `Producer` alias has a partner or is the company's own stock; linking does not touch tickets, and `RequestTicketStockUseCase` moves the waiting ones within a minute; `revert` only for a `Posted` ticket and `repost` only for a `Rejected` or `Reverted` one; `remove` is blocked while the ticket is `Requested`, `Posted`, or `ReversalRequested`; the stock uses the final weight (the net weight minus the discounts) since "Stock by the final weight", and the net weight before it.
 
+**Contrato de sócio (#75):** an outbound ticket **No estoque** whose withdrawal is linkable or linked (`partner_contract_linkable`, `partner_contract` from `GET /withdrawals?ticket_id=`) gets, inside the status block, the line about his withdrawal and "Ligar a contrato de sócio" (`screens/finance/partner-contract-link.md`). It sits under the negative-balance alert when there is one.
+
 ## Open points
 
 - Still open, in `design-system.md` 14.2: the harvest default of the relaunch (Q29), the unit of the measured value (Q27), and the plate typed in a list's search (Q72). The sacas and the crop of the linked product (Q69) were answered: they come with the ticket (14.1).

@@ -29,7 +29,7 @@ How we'll know, 60 days after slice 2: the sheets are no longer updated; a round
 | # | Topic | Decision | Where |
 |---|---|---|---|
 | 1 | Areas and groups | one list per company, "Áreas", for tasks and as the sectors' groups; the screen offers the sheets' names to start; `tasks` owns the sectors and who looks after each, so #34's employee record shouldn't keep another list (its spec's Q4 recommends the same) | [areas and sectors](../../../backend/crates/tasks/docs/areas-and-sectors.md) |
-| 2 | Who can be responsible, requester, caretaker | members only; "Quem pediu" is a member, by default whoever registers; employees without access revisited with #34 | [tasks, Pending 1](../../../backend/crates/tasks/CLAUDE.md#pending-do-not-implement-until-defined) |
+| 2 | Who can be responsible, requester, caretaker | responsibles of tasks and routines, and sector caretakers: members **and current employees without login** (user, 2026-11-07, #77); "Quem pediu" is a member, by default whoever registers | [tasks-employees](tasks-employees.md) (amends AC-2, AC-8, AC-12, AC-13, AC-17, AC-25, AC-30 here); [ADR 0021](../../adr/0021-tasks-employee-responsibles.md) |
 | 3 | What an employee sees | the responsible sees his own tasks and runs, moves their status, and adds observations, without permissions; the permissions cover everyone else's and the editing, canceling, and reopening | [The responsible's own tasks](../../../backend/crates/tasks/docs/tasks.md#the-responsibles-own-tasks) |
 | 4 | The situation | the sheet's reading (table in [Situation and days late](../../../backend/crates/tasks/docs/tasks.md#situation-and-days-late)); the deadline is optional; the current deadline counts | tasks |
 | 5 | Defaults | cancel needs a reason; Concluída or Cancelada reopens with `task:update`; "Concluída em" today by default, earlier allowed, never future; 200 / 2,000 characters | [Status changes](../../../backend/crates/tasks/docs/tasks.md#status-changes), [Text fields](../../../backend/crates/tasks/CLAUDE.md#rules-every-task-here-needs) |
@@ -137,7 +137,7 @@ Today is 17/10/2026 in the examples.
 - Importing the Tarefas sheet or Trello (decided: start fresh).
 - Numeric readings in routines (silo temperature, moisture): #38's drying log may need them.
 - Messages to a responsible when a task is given to him or becomes overdue ([tasks, Pending 2](../../../backend/crates/tasks/CLAUDE.md#pending-do-not-implement-until-defined)).
-- Employees without access as responsibles ([tasks, Pending 1](../../../backend/crates/tasks/CLAUDE.md#pending-do-not-implement-until-defined)).
+- An employee without login as "Quem pediu" or as author of an observation ([tasks-employees](tasks-employees.md), Out of scope). Employees without login as responsibles and caretakers are no longer out of scope: decided 2026-11-07, #77.
 - A board (kanban) view, hours spent, costs per task, comment threads.
 - Marking a whole sector "Tudo certo" in one tap (decision T3): an OK observation is recorded like any other.
 - Color bands on the score (decision T4).

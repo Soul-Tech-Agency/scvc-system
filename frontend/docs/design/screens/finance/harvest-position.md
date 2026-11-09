@@ -173,6 +173,44 @@ The sum is written so the owner can check it against his own sheet; it uses the 
 - **Without `stock_balance:read`** (AC-13) the group is absent (the API sends `owners` and the three totals as `null`), and in its place a single line in `text-muted-foreground`: "Quem tem grão no silo aparece para quem pode ver os saldos do estoque." The summary row of two products leaves "No silo" out. "Estoque da companhia na safra", which finance reads by itself, stays.
 - Each owner's name is a link to `/estoque/saldos?produto={product_id}&dono={owner_id}&safra={id}` (`dono=companhia` for the company) in `live` and `preview`, with `stock_balance:read`.
 
+## Contratos de sócios (shareholder-contracts AC-26 to AC-29)
+
+A section of its own **after everything of the company's**, including the price notes at the bottom of the page. It is separated by a `Separator` and starts with its `h2` "Contratos de sócios". It is not part of `HarvestProductFigures`, so the closing form and the closing page do not get it.
+
+```
+| ---------------------------------------------------------------------------- |
+| Contratos de sócios                                                          |
+| Estes contratos são dos sócios e não entram nas vendas nem no resultado da   |
+| empresa.                                                                     |
+|                                                                              |
+| Soja                                                                         |
+| +--------------------------------------------------------------------------+ |
+| | Contrato                    Contratado   Entregue    A entregar  Preço   | |
+| | [Contrato de sócio] 004/2026  5.000,00 sc  1.200,00 sc  3.800,00 sc  R$ 121,00 / sc | |
+| | Marco para Trading Y                                                     | |
+| | [Contrato de sócio] 006/2026  1.000,00 sc  0,00 sc     —            R$ 119,50 / sc | |
+| | Carlos para Trading Z  [Encerrado]                                       | |
+| |--------------------------------------------------------------------------| |
+| | Total de Soja               6.000,00 sc  1.200,00 sc  3.800,00 sc        | |
+| +--------------------------------------------------------------------------+ |
+```
+
+- **Who sees it** (AC-27): the owner, or a member with `partner_contract:read` as well as the page's own permission. For anyone else the section is **absent**: no heading, no count, no line. The API sends `partner_contracts: null` then (ADR 0019 Decision 5).
+- **The sentence under the heading** (AC-28, exact): "Estes contratos são dos sócios e não entram nas vendas nem no resultado da empresa."
+- **One table per product,** in the API's order, captioned "Contratos de sócios de {produto} na safra {safra}" (hidden). Each product is an `h3`.
+  - **Rows:** one per partner contract of the harvest, open and closed. The first column has the badge **Contrato de sócio** and the number (a link to the contract), then "{sócio} para {comprador}". A closed contract adds **Encerrado**, and its "A entregar" reads "—" with `title` "Encerrado: não entra no total a entregar.", because the total sums open contracts only, as the company's figure does.
+  - **Figures:** "Contratado", "Entregue", "A entregar" in sc, and "Preço" per saca. When `delivered` is above `quantity`, "A entregar" reads "0,00 sc" with the badge **Entregue acima** (`title` "Entregue acima do contrato: {n} sc.", {n} = `delivered` − `quantity`; this answer has no `over_delivered`).
+  - **The total row** "Total de {produto}" has the three quantities only, from the API's `totals` ("Contratado" and "Entregue" sum every contract; "A entregar" sums the open ones).
+  - **No R$ total, no result, no margin** (AC-26). The company's figures above do not change, and nothing here is added to them (AC-20, AC-28).
+- **Delivered** counts under the contract's harvest, even for a load posted in another harvest (AC-11). The owners group above keeps showing the sócio's balance as the stock has it (AC-21), so the two can differ, and that is expected.
+- **None in the harvest** (with the permission): the heading, the sentence, and the line "Nenhum contrato de sócio nesta safra." in `text-muted-foreground`.
+- **States:**
+  - **Loading:** the section's skeleton is drawn only once the response says the member may see it, so it never flashes for others.
+  - **Errors:** they are the page's.
+- **Phone:** each contract is a block with the badge and the number, the names, then "Contratado", "Entregue", "A entregar" and "Preço" as pairs. The total is the last block, in `font-medium`.
+- **Export and print** (AC-29): the page has no export today. A print or export added later follows the same visibility.
+- **Data** (ADR 0019 Decision 5, `build/arch-partner-contracts` @ 7b30a0a8): `partner_contracts` inline on the same `GET /finance/reports/harvest-position`, no separate call: per product `{ product_id, product_name, contracts: [ { id, number, label, status, seller_id, seller_name, buyer_id, buyer_name, quantity, delivered, to_deliver, price_per_sack } ], totals: { quantity, delivered, to_deliver } }`, products by name and contracts by number; `[]` means the member may see the section and the harvest has none; `null` means the section is absent. The badge text is `label`.
+
 ## Filters
 
 | Control | Label (the closed control says it) | Options | URL | API parameter |
@@ -241,6 +279,8 @@ From `docs/product/features/harvest-position.md`:
 | AC-14 (403, 404, `harvest_id` required) | `ForbiddenState`, the not-found state, and the required picker |
 | AC-15 (a closed harvest) | the closed-harvest `Alert` and "Ver o fechamento" |
 | AC-16 (reading writes nothing) | the page has no write call |
+
+**Contratos de sócios** (AC-26 to AC-29 of `docs/product/features/shareholder-contracts.md`): the section above.
 
 ## Open points
 

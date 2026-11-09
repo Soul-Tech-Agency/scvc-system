@@ -43,6 +43,8 @@ The second line of the strip, "A taxa de secagem e limpeza ainda não foi defini
 
 Phone (360 px): the period and the situation inline; the other three filters inside a "Filtros" sheet. Each retirada is a list item: the producer as the link and the badge at the top, "Milho · Milho 2025" and the quantity below, the fee and the value last.
 
+**Contrato de sócio (#75):** the third line "Contrato de sócio {número}" in "Retirada" and the row menu items "Ligar a contrato de sócio", "Trocar o contrato de sócio" and "Desligar do contrato de sócio" are in `partner-contract-link.md`.
+
 ## Components
 
 `PageHeader` (no primary button: a retirada is never created here), `FilterBar` (`PeriodFilter` with "Todo o período", `PartnerCombobox`, `ProductCombobox` for grain, `HarvestSelect`, `Select`, "Limpar filtros", and the "Filtros" `Sheet` on phones), `Alert` (the strip, 6.16), `DataTable` with `mobileRow` and the pager, `Badge` (6.9), `Quantity`, `Money`, `DateTime`, `DropdownMenu`, `Dialog` (the fee, `withdrawal.md`), `ConfirmDialog` (`simple`: não cobrar), `Empty`, `Skeleton`, `Button`, `RequirePermission`.
