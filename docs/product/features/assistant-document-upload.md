@@ -1,8 +1,8 @@
 # Assistant document upload
 
-**Status:** S1 ready · S2 ready · S3 (link an existing document) blocked by Q-5 · **Modules:** the assistant (`mcp`: a new link tool), `frontend` (an attach page behind the login), `finance` (account documents, settlement receipts, signed contract copies; existing routes), `audit` · **Company kinds:** every kind that has `finance` · **Backlog:** to be numbered by the Maestro · **Target file:** `docs/product/features/assistant-document-upload.md`
+**Status:** S1 ready · S2 ready · S3 ready (all questions answered 2026-11-09) · **Modules:** the assistant (`mcp`: a new link tool), `frontend` (an attach page behind the login), `finance` (account documents, settlement receipts, signed contract copies; existing routes), `audit` · **Company kinds:** every kind that has `finance` · **Backlog:** to be numbered by the Maestro · **Target file:** `docs/product/features/assistant-document-upload.md`
 
-Rules reused (not repeated here): [document-attachments](document-attachments.md) (account documents and settlement receipts: types, sizes, 10 per target, fields, indicators, duplicates, permissions AC-26, payroll AC-48/AC-51, retention, a reversed settlement), [finance, Signed contract attached](../../../backend/crates/finance/docs/contract-attachments.md), [mcp-assistant](mcp-assistant.md) (P-6 preview before every write, P-7 content is data, AC-40 "via assistente", AC-42 limits, the employee-partner rule), [ADR 0016](../../adr/0016-document-attachments.md) Decision 11, [ADR 0018](../../adr/0018-invoice-import.md) Decision 11 (the import's upload link, the pattern reused), [ADR 0001](../../adr/0001-mcp-server.md). Technical study: Architect's feasibility report (`inbox/reports/prancheta-assistant-upload-feasibility.md`, 2026-11-09), option C1 (and C2 for S3).
+Rules reused (not repeated here): [document-attachments](document-attachments.md) (account documents and settlement receipts: types, sizes, 10 per target, fields, indicators, duplicates, permissions AC-26, payroll AC-48/AC-51, retention, a reversed settlement), [finance, Signed contract attached](../../../backend/crates/finance/docs/contract-attachments.md), [mcp-assistant](mcp-assistant.md) (P-6 preview before every write, P-7 content is data, AC-40 "via assistente", AC-42 limits, the employee-partner rule), [ADR 0016](../../adr/0016-document-attachments.md) Decision 11, [ADR 0018](../../adr/0018-invoice-import.md) Decision 11 (the import's upload link, the pattern reused), [ADR 0001](../../adr/0001-mcp-server.md). Technical study: Architect's feasibility report (`inbox/reports/prancheta-assistant-upload-feasibility.md`, 2026-11-09), options C1 (S1, S2) and C2 (S3).
 
 ## Problem
 
@@ -20,8 +20,9 @@ Technical limit [fact, Architect 2026-11-09]: the MCP connector has no file chan
 | Q-2 (a) | One confirmation for a batch, not one per file | The confirmation is the member's "Anexar" on the page: one tap for all the files chosen there | confirmed |
 | Q-3 (a) | Only attaching a new file (type and fields); replace, unlink, link an existing document, edit fields, and remove stay on the screens | the link tool and the page attach only | confirmed |
 | Q-4 (a) | Targets: account, settlement, purchase/sale contract signed copy. Tasks and sócio contracts: not now | | confirmed |
+| Q-5 (a) | The assistant may **link** a document already in the company to other accounts or settlements (e.g. one PIX covering several baixas): link only, with its preview and confirmation, audit "via assistente", the screen's permission; unlink stays on the screen. Amends Q-3 (a) for this one action. Rejected: link and unlink; no | the assistant's preview and confirmation (Architect's C2) | confirmed |
 
-Q-3 (a) explicitly kept "link an existing document" on the screens, so the Architect's C2 (the assistant linking a document already in the system to other accounts or settlements) is **not** included: it is Q-5 below.
+Q-3 (a) kept "link an existing document" on the screens; Q-5 (a) then allowed it through the assistant (S3). Replace, unlink, field edits, and removal stay on the screens.
 
 ## Users and outcome
 
@@ -41,7 +42,7 @@ The member tells the assistant "anexe o comprovante do PIX na baixa da parcela 2
 |---|---|---|---|
 | S1 | The link and the attach page for accounts and settlements (AC-1 to AC-13) | the production upload incident closed before release (AC-13) | ready |
 | S2 | The same for the signed contract copy (AC-14) | S1's page and tool | ready |
-| S3 | The assistant links an existing document to other targets (C2) | Q-5 | blocked |
+| S3 | The assistant links an existing document to other accounts or settlements (C2; AC-15 to AC-23) | nothing (no upload: works while uploads fail) | ready |
 
 ## Acceptance criteria
 
@@ -67,17 +68,23 @@ Example: receivable "Venda soja RK" (partner RK), installment 2, settled with R$
 
 - **AC-14** Given a purchase or sale contract of the company (open or closed), when the member asks the assistant to attach its signed copy, then AC-1, AC-2, AC-4 to AC-13 apply with one contract per link, the contract named on the page ("Contrato de venda 004/2026 · Agro Comércio"), the contract's rules (owner or `contract:update`; PDF 20 MB, photo JPEG/PNG/WebP 10 MB; 10 per contract; the same bytes twice keep one copy), and the contract's existing "signed" mark and home count updating as on the screen. Sócio contracts are not included (Q-4).
 
-### S3 — Link an existing document (blocked by Q-5)
+### S3 — Link an existing document
 
-Criteria after the answer.
+Decision Q-5 (a). Example: the receipt `pix-rk-0310.pdf` (Comprovante de pagamento, 03/10/2026, R$ 50.000,00) is attached to the settlement of installment 2 of "Venda soja RK"; the same PIX paid installments 3 and 4 too.
+
+- **AC-15** Given the example, when the member asks the assistant to link that receipt to the settlements of installments 3 and 4, then the assistant shows a preview and links nothing until the member confirms. The preview shows the document (type, file name, date, amount when it has them, and where it is already linked), each new target in words (partner, title, installment, amount, date), and "O mesmo arquivo fica ligado a 2 contas/baixas; nada é copiado." (N = the new targets).
+- **AC-16** After confirmation, the same document (no copy, no new file) is linked to each new target exactly as the screen's link does: it appears on those settlements and their account, "Sem comprovante" stops counting them, "Divergência de valor" compares the receipt with the sum of the effective amounts of all the active settlements it is linked to (document-attachments AC-44), and the existing links don't change.
+- **AC-17** Targets are accounts and settlements of the active company (Q-4); a document can be linked to a payable and a receivable at once, as on the screen (AC-52); one confirmation covers 1 to 50 new targets; a target already linked to that document is shown as "já ligado" and changes nothing.
+- **AC-18** The permission is the screen's link right: the owner or `settlement:create` (document-attachments AC-26, AC-60); a member with only `title:update` can't link through the assistant either. The member must be able to see the document where it already is; a document they can't see (e.g. on a payroll-category account without "Folha", AC-48/AC-51) is treated as not found and its existence is not revealed.
+- **AC-19** Refused per target, with the system's message and nothing linked to it: a removed target or one of another company (not found), a reversed settlement (`settlement_reversed`), a target already at 10 documents (the limit message), an employee's account or settlement under the assistant's employee rule, a payroll-category target without "Folha". A removed document, or one of another company, answers as not found. The answer says, per target, which were linked and which weren't [whether one refused target blocks the others is the Architect's, following the screen's link route].
+- **AC-20** When the request is ambiguous (several receipts or several candidate settlements), the assistant lists them and asks; it never picks a document or a target by itself.
+- **AC-21** Only linking: the assistant doesn't unlink, replace, edit fields, or remove (Q-3, Q-5); it still can't open the file's content (AC-10).
+- **AC-22** Audit: each link has the screen's link record with the member, the mark "via assistente", and the connection (mcp-assistant AC-40); the confirmation counts as one write per new target in the assistant's limits (AC-42).
+- **AC-23** It needs no upload and no file storage, so it works while uploads are failing; it is not held by AC-13.
 
 ## Open questions for the user
 
-**Q-5 — May the assistant link a document already in the system to other accounts or settlements?** Example: the PIX receipt is already on one baixa and covers 5 baixas; the member asks the assistant to link it to the other 4. It needs no file (nothing is copied; the same file is linked), so it works with no page at all, and even while uploads are failing. Q-3 (a) left it on the screens.
-- (a) ★ Yes, link only, with the assistant's preview (the document: type, name, date; each target: partner, installment, amount, date; "O mesmo arquivo fica ligado a N contas/baixas; nada é copiado.") and confirmation, marked "via assistente" in the audit; unlink stays on the screen. Same permission as the screen's link (owner or `settlement:create`, document-attachments AC-60).
-- (b) Yes, link and unlink.
-- (c) No, keep Q-3 (a) as is.
-Recommendation: (a). It is the truly screen-free part, covers the common "one receipt, several baixas" case, and adds no file risk.
+None. Q-1 to Q-5 were answered on 2026-11-09 (see Decisions).
 
 ## Future evolution (not in scope)
 
@@ -87,4 +94,4 @@ Recommendation: (a). It is the truly screen-free part, covers the common "one re
 
 ## Next owners
 
-Software Architect (ADR delta to 0016 Decision 11 and 0018 Decision 11: the link tool, the page's parameters), Product Designer (the attach page and its states: no company access, no permission, reversed settlement, duplicate, limit, upload failure; the wording), frontend and `mcp` developers, QA (isolation, permissions, the employee and payroll rules, link without session), SRE (the upload incident before release).
+Software Architect (ADR delta to 0016 Decision 11 and 0018 Decision 11: the link tool, the page's parameters, the document link route opened to the assistant as a sensitive write with its preview), Product Designer (the attach page and its states: no company access, no permission, reversed settlement, duplicate, limit, upload failure; the wording), frontend and `mcp` developers, QA (isolation, permissions, the employee and payroll rules, link without session), SRE (the upload incident before release).
