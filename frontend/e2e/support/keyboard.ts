@@ -15,3 +15,15 @@ export async function pressTo(page: Page, key: string, target: Locator): Promise
     await expect(target).toBeFocused({ timeout: 500 });
   }).toPass({ timeout: 5_000 });
 }
+
+// What a keyboard user does first on every page: use the skip link, so the Tab walk starts at the
+// content instead of crossing the whole sidebar (~65 stops), which times out when the machine is busy.
+// Hydration is not enough: the shell can still be the "Carregando…" fallback, where a Tab goes nowhere.
+export async function skipToContent(page: Page): Promise<void> {
+  const skip = page.getByRole("link", { name: "Ir para o conteúdo" });
+  await expect(skip).toBeAttached();
+  await page.keyboard.press("Tab");
+  await expect(skip).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#conteudo$/);
+}
