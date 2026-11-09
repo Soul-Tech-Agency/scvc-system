@@ -4,13 +4,13 @@ The base of every screen in the web app. Stack: Next.js (App Router), Tailwind C
 
 Language: this file is in English; every text the user reads is in pt-BR and is written exactly as shown here.
 
-This file is the index. The detailed rules live in the topic files in `system/`, one subject each; read only the ones the task touches (a screen task usually needs `components.md` and two or three others). The section numbers (2.1, 6.9, 7.12, Q66...) are kept inside the topic files, and the text refers to them by number: the table says where each one lives. A question number (Q1 to Q151) is found with `grep -n "| Q66 |" frontend/docs/design/system/decisions-*.md`.
+This file is the index. The detailed rules live in the topic files in `system/`, one subject each; read only the ones the task touches (a screen task usually needs `components.md` and two or three others). The section numbers (2.1, 6.9, 7.12, Q66...) are kept inside the topic files, and the text refers to them by number: the table says where each one lives. A question number (Q1 to Q156) is found with `grep -n "| Q66 |" frontend/docs/design/system/decisions-*.md`.
 
 | File in `system/` | What it covers | Read it when |
 |---|---|---|
 | `tokens-color.md` | 2. Tokens, 2.1 Color: the `globals.css` variables (light and dark, OKLCH), how dark mode is wired, color roles, contrast targets | you touch colors, `globals.css`, themes, charts, or contrast |
 | `tokens-type-spacing.md` | 2.2 Typography (with the display figure and the one exception to sentence case), 2.3 Spacing, 2.4 Radius, elevation, motion, icons, 2.5 Brand | you set text sizes, spacing, touch targets, widths, radius, motion, or icons |
-| `app-shell.md` | 3. App shell: layouts (Public, Bare, App), sidebar and its registry (`kinds` per row, `requires`, `alsoActiveFor`), header, company switcher, user menu, banner slot, page templates, public layout, pages about companies not in use | you build or change the shell, a page template, a page header, a breadcrumb, or a banner |
+| `app-shell.md` | 3. App shell: layouts (Public, Bare, App, Admin), sidebar and its registry (`kinds` per row, `requires`, `alsoActiveFor`), header, company switcher, user menu, banner slot, page templates, public layout, pages about companies not in use | you build or change the shell, a page template, a page header, a breadcrumb, or a banner |
 | `navigation.md` | 4. Navigation by company kind: the groups and their order, the routes, icons, and permissions of every sidebar entry, the tabs of Compras, and the home redirect | you add or check a menu entry, a route, or what a farm or a cerealista sees |
 | `components.md` | 5. Components: 5.1 which shadcn component for what, 5.2 the shared components, and the ones local to each feature | you pick a component or use a shared one (almost every screen task) |
 | `patterns-lists.md` | 6.1 Lists, 6.2 Filters and search (period filter, month filter, chips, URL parameters) | the screen has a table, a list, a filter, a search, or a period |
@@ -35,7 +35,7 @@ This file is the index. The detailed rules live in the topic files in `system/`,
 | `voice-tone.md` | 11. Voice and tone, the glossary of the business's words, the standard strings | you write any text the user reads |
 | `screen-index.md` | 12. Screen index (every screen, route, and spec; the URL parameters), 13. How to write a screen spec | you look for the spec of a screen or a route, or write a new spec |
 | `decisions-decided-1.md`, `decisions-decided-2.md`, `decisions-decided-3.md`, `decisions-decided-4.md` | 14. Decisions, 14.1 Decided: Q1 to Q73, Q34 to Q88, Q69 to Q123, and Q124 to Q151 | a spec cites a question (Q15, Q66, Q99...) or you need why something is the way it is |
-| `decisions-open-1.md`, `decisions-open-2.md` | 14.2 Open: Q10 to Q61 and Q67 to Q107, with the options and the recommendation each screen was designed with | you design something that depends on an undecided point |
+| `decisions-open-1.md`, `decisions-open-2.md` | 14.2 Open: Q10 to Q61 and Q67 to Q107 (and Q152 to Q156), with the options and the recommendation each screen was designed with | you design something that depends on an undecided point |
 
 ---
 

@@ -38,7 +38,7 @@ A screen may ask for **whole numbers** (`decimals={0}`): no decimal separator is
 
 ### 7.4 Dates and times
 
-- **Display:** dates `dd/MM/yyyy`; time `HH:mm` (24 h); together in running text "14/10/2026 às 14:30", in tables "14/10/2026 14:30". Always in `America/Sao_Paulo`, through `date-fns` with `@date-fns/tz`. No relative times ("há 3 dias") in data.
+- **Display:** dates `dd/MM/yyyy`; time `HH:mm` (24 h); together in running text "14/10/2026 às 14:30", in tables "14/10/2026 14:30". Always in `America/Sao_Paulo`, through `date-fns` with `@date-fns/tz`. No relative times ("há 3 dias") in data. One exception, set by an acceptance criterion: the last copy of a backup (`screens/admin/backups.md`, platform-admin AC-9) reads "hoje, 03:01" and "ontem, 03:00", and the full date from two days back; never "há".
 - **Dates without time** come as `yyyy-MM-dd` and are parsed as calendar dates, never through `new Date('2026-10-14')` (which shifts the day in Brasília).
 - **Hint format** in helpers: "dd/mm/aaaa".
 - **Audit screens** (many records happen within the same minute) show seconds: "14/10/2026 14:30:07".

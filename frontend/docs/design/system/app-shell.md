@@ -2,13 +2,14 @@
 
 ## 3. App shell
 
-Three layouts exist. Nothing else is allowed.
+Four layouts exist. Nothing else is allowed.
 
 | Layout | Used by | Contains |
 |---|---|---|
 | **Public** | `/entrar`, `/cadastro`, `/confirmar` | brand mark, one centered card |
 | **Bare** | `/companhias`, `/companhias/nova`, and `/perfil*` while there is no active company; `/companhias/removidas`, `/companhias/removidas/{id}/apagar`, and `/companhias/exportacoes` always (3.7) | header with brand mark and user menu; no sidebar, no company switcher; the connection banner (3.4) |
 | **App** | everything else, with an active company | sidebar, header with company switcher and user menu, banner slot, content |
+| **Admin** | `/admin/*`, the platform admin's area (3.8) | its own sidebar and header (no company switcher), the connection banner only, content; nothing of it is drawn until the admin check passes |
 
 The shell decides which one to render from `GET /me` and the active company: no session is a redirect to `/entrar?retorno={path}`; a session without an active company in a company page opens the picker (`/companhias`).
 
@@ -108,6 +109,7 @@ The same list is used by the `CompanyPickerDialog` that opens on `400 company_re
 | Meu perfil | `/perfil` |
 | Minhas sessões | `/perfil/sessoes` |
 | Dados exportados | `/companhias/exportacoes`; shown only when the user has an export being built or ready (3.7) |
+| Falar com o suporte | opens the support dialog (`LifeBuoy`; `screens/admin/support-contact.md`); shown only when the platform has a contact set (`GET /support-contact`), in the App and the Bare layouts. A `Separator` follows it |
 | Sair | ends the current session (`DELETE /auth/sessions/current`), clears the cache and `active_company_id`, goes to `/entrar`. A 401 or a 404 `not_found` ("the session is no longer active") means it was already over, so it is handled as done |
 
 There is no theme item: the colors follow the system (see 2.1).
@@ -179,3 +181,14 @@ The shell offers the way into them only when they have something to show, so mos
 Both reads happen once after the first paint, with `staleTime` 5 minutes, refreshed after the person removes a company, asks for a purge, or opens either page. An error or a slow answer hides the entry and shows nothing: the pages are also reachable by their address.
 
 ---
+
+### 3.8 Admin layout (the platform's area)
+
+The platform admin's pages (`/admin/*`, `docs/product/features/platform-admin.md`) sit above the companies, so they never use the App layout. The full spec is `screens/admin/admin-shell.md`; the rules every admin page follows:
+
+- **A gate first.** The layout calls `GET /admin/me` before drawing anything: a 404 renders the ordinary "Página não encontrada" (6.7), identical to an unknown route, so the area is not revealed (AC-1); a "second factor required" answer renders the authenticator step (`screens/admin/admin-verify.md`) in place, keeping the address; a 401 goes to `/entrar?retorno=...` as everywhere. While it checks, only the background and a hidden "Carregando." show.
+- **Its own sidebar and registry** (`AdminSidebar`, `lib/admin-navigation.ts`), the same composition and amber marker as 3.2, with "Administração" under the brand. No `kinds`, no `requires`.
+- **Header:** `SidebarTrigger`, `ShieldCheck` + "Administração da plataforma" (text, so the place never depends on color), "Voltar para o sistema" (`/`), and `AdminUserMenu` (name, e-mail, when the code will be asked again, "Sair"). No company switcher, no company banners; only the connection banner.
+- **No company context:** admin calls never send `X-Company-Id`, use their own query keys, and leave `active_company_id` as it was.
+- `<title>` is "{Página} · Administração · {APP_NAME}".
+

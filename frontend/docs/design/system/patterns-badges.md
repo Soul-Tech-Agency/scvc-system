@@ -220,3 +220,6 @@ A day with no punch is the text "Sem marcação" in `text-muted-foreground`, not
 | Cancelada | `outline` neutral | `Ban` | canceled; the products are back; it does not count in the cost |
 
 **Drying** (the log). The period of a shift is an `outline` neutral badge: **Dia** (`Sun`) and **Noite** (`Moon`); API values `day` and `night`. **Em andamento** is the badge of safras and shifts above; a shift is never "closed" (a paper sheet can be typed later), so there is no badge for it. Nothing about a reading is a badge: its slot's words ("Sem leitura", "Ainda não chegou", "Já tem leitura") are plain text.
+
+**Platform** (the admin area, `screens/admin/`). A company in the directory: **Ativa** (`success`, `CheckCircle2`), **Exclusão agendada** (`warning`, `CalendarClock`), **Removida** (`secondary`, `Archive`); API `active`, `purge_scheduled`, `removed`. Its kind is the `outline` neutral **Fazenda** or **Cerealista** of the company switcher. A backup: **Em dia** (`success`, `CheckCircle2`), **Atrasado** (`destructive`, `TriangleAlert`), **Sem consulta** (`destructive`, `CloudOff`: the bucket could not be listed); API `on_time`, `late`, `unreachable`. A restore test: **Funcionou** (`success`, `CheckCircle2`) or **Falhou** (`destructive`, `XCircle`); API `worked`, `failed`.
+
