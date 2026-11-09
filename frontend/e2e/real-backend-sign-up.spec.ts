@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { randomAlphanumericCnpj, randomCpf } from "./support/documents";
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
-import { BACKEND_LOG, codeFor, newPerson, typeCode } from "./support/real-backend";
+import { BACKEND_LOG, codeFor, logInViaApi, newPerson, registerViaApi, typeCode } from "./support/real-backend";
 
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
 
@@ -66,7 +66,8 @@ test("signs up by e-mail, confirms, and creates a company right away with an alp
 
   const company = (await created).status();
   expect(company).toBe(201);
-  await page.waitForURL((url) => !["/companhias/nova", "/"].includes(url.pathname));
+  await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
   await page.waitForLoadState("load");
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem("active_company_id")))
@@ -78,29 +79,21 @@ test("tells which e-mail, celular, or document is taken, then confirms with the 
   playwright,
 }) => {
   test.setTimeout(90_000);
-  const owner = newPerson("taken");
   const request = await playwright.request.newContext();
-  const created = await request.post(`${API_URL}/users`, {
-    data: {
-      name: owner.name,
-      document: owner.document,
-      email: owner.email,
-      phone: owner.phone,
-      confirmation_channel: "email",
-    },
-  });
-  expect(created.status()).toBe(201);
+  const owner = await registerViaApi(request, newPerson("taken"));
+  await logInViaApi(request, owner, owner.email, "sign_up");
   const fresh = newPerson("fresh");
 
   await page.goto("/cadastro");
   await waitForHydration(page);
   await fillSignUp(page, { document: fresh.document, email: owner.email, mobile: fresh.mobile });
+  await page.getByRole("radio", { name: "E-mail" }).check();
   await page.getByRole("button", { name: "Criar conta" }).click();
   const email = page.getByRole("textbox", { name: "E-mail" });
   await expect(email).toBeFocused();
   await expect(email).toHaveAttribute("aria-invalid", "true");
   await expect(email).toHaveAccessibleDescription(
-    /^Este e-mail já está em uso por outra conta\. Se a conta é sua e ainda não foi confirmada, use Entrar para receber um novo código\.$/,
+    /^Este e-mail já está em uso por outra conta\. Se a conta é sua e ainda não foi confirmada, use Entrar com o contato pelo qual escolheu receber o código\.$/,
   );
   await expect(page.getByRole("link", { name: "Entrar" }).first()).toHaveAttribute("href", "/entrar");
 
@@ -119,7 +112,6 @@ test("tells which e-mail, celular, or document is taken, then confirms with the 
   await expect(document).toHaveAccessibleDescription(/^Este CPF ou CNPJ já está em uso por outra conta\./);
 
   await document.fill(randomCpf());
-  await page.getByRole("radio", { name: "E-mail" }).check();
   const registered = registrationOf(page);
   await page.getByRole("button", { name: "Criar conta" }).click();
   const user = (await (await registered).json()) as { data: { id: string } };

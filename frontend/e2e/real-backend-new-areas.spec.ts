@@ -499,7 +499,8 @@ test.describe("The weighing, finance, commercial, and purge areas against the re
     await page.goto("/companhia/apagar");
     await waitForHydration(page);
     await expect(page.getByText("Apagar é definitivo.")).toBeVisible();
-    await page.getByRole("radio", { name: /E-mail/ }).check();
+    await expect(page.getByRole("radio")).toHaveCount(0);
+    await expect(page.getByText(/O código vai por e-mail para .*Seu celular ainda não foi confirmado\./)).toBeVisible();
     await page.getByRole("button", { name: "Receber código" }).click();
     await expect(page.getByRole("heading", { name: "Confirme o pedido" })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Código de 6 dígitos" })).toBeVisible();

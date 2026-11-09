@@ -1,30 +1,11 @@
-import { readFileSync } from "node:fs";
-
 import { expect, test, type Page } from "@playwright/test";
 
 import { randomCpf, randomMobile } from "./support/documents";
+import { codeFor, codesSent, hasNewCode } from "./support/real-backend";
 
 const LOG = process.env.E2E_BACKEND_LOG;
-const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
 test.skip(!LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
-
-async function codeFor(userId: string, purpose: "sign_up" | "login"): Promise<string> {
-  const pattern = new RegExp(`user_id=${userId} purpose=${purpose} code="(\\d{6})"`, "g");
-  let code: string | null = null;
-  await expect
-    .poll(
-      () => {
-        const text = readFileSync(LOG ?? "", "utf8").replace(ANSI, "");
-        const matches = [...text.matchAll(pattern)];
-        code = matches.at(-1)?.[1] ?? null;
-        return code;
-      },
-      { timeout: 10_000 },
-    )
-    .not.toBeNull();
-  return code ?? "";
-}
 
 async function typeCode(page: Page, code: string): Promise<void> {
   await page.getByRole("textbox", { name: "Código de 6 dígitos" }).fill(code);
@@ -33,7 +14,7 @@ async function typeCode(page: Page, code: string): Promise<void> {
 test("signs up, confirms, creates a company, renames it, sees the sessions, and signs out", async ({
   page,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(240_000);
   const suffix = Date.now().toString(36);
   const email = `e2e-${suffix}@example.com`;
   const mobile = randomMobile();
@@ -64,7 +45,8 @@ test("signs up, confirms, creates a company, renames it, sees the sessions, and 
   await page.getByRole("textbox", { name: "CPF ou CNPJ" }).fill(randomCpf());
   await page.getByRole("radio", { name: "Fazenda" }).check();
   await page.getByRole("button", { name: "Criar companhia" }).click();
-  await expect(page).toHaveURL(/\/estoque\/saldos$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
 
   await page.goto("/companhia");
   await expect(page.getByRole("heading", { level: 1, name: "Dados da companhia" })).toBeVisible();
@@ -85,11 +67,27 @@ test("signs up, confirms, creates a company, renames it, sees the sessions, and 
   await page.getByRole("menuitem", { name: "Sair" }).click();
   await expect(page).toHaveURL(/\/entrar$/);
 
-  await page.getByRole("textbox", { name: "E-mail ou celular" }).fill(mobile);
-  await page.getByRole("button", { name: "Receber código" }).click();
+  const seen = codesSent(user.data.id, "login");
+  for (let attempt = 0; ; attempt += 1) {
+    await page.goto("/entrar");
+    await page.getByRole("textbox", { name: "E-mail ou celular" }).fill(email);
+    const asked = page.waitForResponse(
+      (response) => response.url().endsWith("/auth/codes") && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Receber código" }).click();
+    const status = (await asked).status();
+    if (status !== 429) {
+      expect(status).toBe(202);
+      if (await hasNewCode(user.data.id, seen)) break;
+    }
+    expect(attempt, "the login code was held back on every attempt").toBeLessThan(2);
+    await page.waitForTimeout(65_000);
+  }
   await expect(page.getByRole("heading", { level: 1, name: "Digite o código" })).toBeVisible();
-  await typeCode(page, await codeFor(user.data.id, "login"));
-  await expect(page).toHaveURL(/\/estoque\/saldos$/, { timeout: 15_000 });
+  const loginCode = await codeFor(user.data.id, "login", seen);
+  await typeCode(page, loginCode);
+  await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
   await page.goto("/companhia");
   await expect(page.getByRole("textbox", { name: "Nome da companhia" })).toHaveValue("Fazenda E2E Renomeada");
 });

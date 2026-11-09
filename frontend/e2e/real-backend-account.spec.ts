@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { randomAlphanumericCnpj, randomCpf } from "./support/documents";
 import { waitForHydration } from "./support/hydration";
 import { API_URL } from "./support/mock-api";
-import { BACKEND_LOG, codeFor, codesSent, logInViaApi, newPerson, registerViaApi } from "./support/real-backend";
+import { BACKEND_LOG, logInViaApi, newPerson, registerViaApi, requestLoginCode } from "./support/real-backend";
 
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
 
@@ -41,7 +41,8 @@ async function createCompany(
   const response = await created;
   expect(response.status()).toBe(201);
   const body = (await response.json()) as { data: { id: string } };
-  await page.waitForURL((url) => !["/companhias/nova", "/"].includes(url.pathname));
+  await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
   await page.waitForLoadState("load");
   return body.data.id;
 }
@@ -50,7 +51,7 @@ test("works the companies and the sessions against the real API", async ({
   page,
   playwright,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const request = page.context().request;
   const person = await registerViaApi(request, newPerson("account"));
   await logInViaApi(request, person, person.email, "sign_up");
@@ -112,11 +113,8 @@ test("works the companies and the sessions against the real API", async ({
   await removing.getByRole("button", { name: "Fechar" }).click();
 
   const other = await playwright.request.newContext({ userAgent: IPHONE });
-  const seen = codesSent(person.id, "login");
-  const asked = await other.post(`${API_URL}/auth/codes`, { data: { contact: person.phone } });
-  expect(asked.status()).toBe(202);
   const created = await other.post(`${API_URL}/auth/sessions`, {
-    data: { contact: person.phone, code: await codeFor(person.id, "login", seen) },
+    data: { contact: person.email, code: await requestLoginCode(other, person, person.email) },
   });
   expect(created.status()).toBe(201);
 

@@ -50,6 +50,36 @@ export async function codeFor(
   return code ?? "";
 }
 
+// The API holds a code back, still answering 202, when the contact got one in the last minute
+// (1/min and 5/h per contact). Only that silent hold and a 429 are retried; any other status fails.
+const CODE_HOLD_WAIT_MS = 65_000;
+
+export async function hasNewCode(userId: string, seen: number): Promise<boolean> {
+  try {
+    await expect.poll(() => codesSent(userId, "login"), { timeout: 3_000 }).toBeGreaterThan(seen);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function requestLoginCode(
+  request: APIRequestContext,
+  person: Person,
+  contact: string,
+): Promise<string> {
+  const seen = codesSent(person.id, "login");
+  for (let attempt = 0; ; attempt += 1) {
+    const asked = await request.post(`${API_URL}/auth/codes`, { data: { contact } });
+    if (asked.status() !== 429) {
+      expect(asked.status()).toBe(202);
+      if (await hasNewCode(person.id, seen)) return codeFor(person.id, "login", seen);
+    }
+    expect(attempt, "the login code was held back on every attempt").toBeLessThan(2);
+    await new Promise((resolve) => setTimeout(resolve, CODE_HOLD_WAIT_MS));
+  }
+}
+
 export function newPerson(label: string): Person {
   const suffix = `${label}-${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
   const mobile = randomMobile();
@@ -84,12 +114,8 @@ export async function logInViaApi(
   contact: string,
   purpose: "sign_up" | "login",
 ): Promise<void> {
-  const seen = purpose === "login" ? codesSent(person.id, purpose) : 0;
-  if (purpose === "login") {
-    const asked = await request.post(`${API_URL}/auth/codes`, { data: { contact } });
-    expect(asked.status()).toBe(202);
-  }
-  const code = await codeFor(person.id, purpose, seen);
+  const code =
+    purpose === "login" ? await requestLoginCode(request, person, contact) : await codeFor(person.id, purpose);
   const created = await request.post(`${API_URL}/auth/sessions`, { data: { contact, code } });
   expect(created.status()).toBe(201);
 }
