@@ -66,7 +66,8 @@ test("signs up by e-mail, confirms, and creates a company right away with an alp
 
   const company = (await created).status();
   expect(company).toBe(201);
-  await page.waitForURL((url) => !["/companhias/nova", "/"].includes(url.pathname));
+  await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1, name: "Resumo" })).toBeVisible();
   await page.waitForLoadState("load");
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem("active_company_id")))
@@ -100,7 +101,7 @@ test("tells which e-mail, celular, or document is taken, then confirms with the 
   await expect(email).toBeFocused();
   await expect(email).toHaveAttribute("aria-invalid", "true");
   await expect(email).toHaveAccessibleDescription(
-    /^Este e-mail já está em uso por outra conta\. Se a conta é sua e ainda não foi confirmada, use Entrar para receber um novo código\.$/,
+    /^Este e-mail já está em uso por outra conta\. Se a conta é sua e ainda não foi confirmada, use Entrar com o contato pelo qual escolheu receber o código\.$/,
   );
   await expect(page.getByRole("link", { name: "Entrar" }).first()).toHaveAttribute("href", "/entrar");
 

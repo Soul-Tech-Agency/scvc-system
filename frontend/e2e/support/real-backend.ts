@@ -50,6 +50,21 @@ export async function codeFor(
   return code ?? "";
 }
 
+export async function requestLoginCode(
+  request: APIRequestContext,
+  person: Person,
+  contact: string,
+): Promise<string> {
+  const seen = codesSent(person.id, "login");
+  let code = "";
+  await expect(async () => {
+    const asked = await request.post(`${API_URL}/auth/codes`, { data: { contact } });
+    expect(asked.status()).toBe(202);
+    code = await codeFor(person.id, "login", seen);
+  }).toPass({ timeout: 150_000, intervals: [0, 65_000] });
+  return code;
+}
+
 export function newPerson(label: string): Person {
   const suffix = `${label}-${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
   const mobile = randomMobile();
@@ -84,12 +99,8 @@ export async function logInViaApi(
   contact: string,
   purpose: "sign_up" | "login",
 ): Promise<void> {
-  const seen = purpose === "login" ? codesSent(person.id, purpose) : 0;
-  if (purpose === "login") {
-    const asked = await request.post(`${API_URL}/auth/codes`, { data: { contact } });
-    expect(asked.status()).toBe(202);
-  }
-  const code = await codeFor(person.id, purpose, seen);
+  const code =
+    purpose === "login" ? await requestLoginCode(request, person, contact) : await codeFor(person.id, purpose);
   const created = await request.post(`${API_URL}/auth/sessions`, { data: { contact, code } });
   expect(created.status()).toBe(201);
 }
