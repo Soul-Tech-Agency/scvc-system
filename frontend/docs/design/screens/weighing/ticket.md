@@ -151,6 +151,8 @@ One block, always first. Its title is the situation's word (as in 6.9), with the
 | Desfazendo no estoque | "O estoque está desfazendo o lançamento. Costuma levar poucos segundos." plus 6.13 | none |
 | Lançamento desfeito | "O ticket não conta mais no estoque. Corrija o que for preciso e relance o ticket." | "Relançar no estoque" (`default`) |
 
+A ticket that is **No estoque** with `stock_negative_balance` also shows the alert "Saldo do produtor negativo" (with or without the quantity, by `stock_balance:read`) and its buttons: `inventory/negative-balance.md`, section 1.
+
 A ticket that is **No estoque** and has a `stock_rejection` is one whose last reversal the stock refused (it went back to `posted`). The block then adds an `Alert` (destructive) inside it: "Não foi possível desfazer o lançamento." + the cause for a reversal (table below).
 
 **`stock_rejection` is read in two situations only.** The API keeps the last refusal until the next relaunch clears it, so the code can still be there when it no longer explains anything: after a refused reversal, a new "Desfazer lançamento" makes the ticket Desfazendo no estoque and then Lançamento desfeito with the old code still on it. The page uses `stock_rejection` only for Recusado pelo estoque (the cause of the refusal) and for No estoque (the cause of a refused reversal). In Aguardando o estoque, Desfazendo no estoque, Lançamento desfeito, Aguardando vínculo, and Fora do estoque it is ignored, and the correction page does the same (`ticket-correction.md`).
@@ -169,7 +171,8 @@ When there are two missing links, the first button is `default` and the second `
 
 | Code | Text | Extra buttons |
 |---|---|---|
-| `insufficient_stock` | "O produtor não tem essa quantidade no estoque. Se ele vai comprar a diferença, registre a venda para ele e relance o ticket." | link "Registrar a venda" (to `/estoque/movimentos/novo?tipo=transfer&produto={id}`, with `movement:create`) |
+| `insufficient_stock` when the producer is the company's own stock (`own_stock`) | "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra." | none besides "Relançar no estoque" (#72) |
+| `insufficient_stock` for a partner's product that is not grain | "O produtor não tem essa quantidade no estoque. Se ele vai comprar a diferença, registre a venda para ele e relance o ticket." | link "Registrar a venda" (to `/estoque/movimentos/novo?tipo=transfer&produto={id}`, with `movement:create`) |
 | `product_not_found` | "O produto vinculado não existe mais no estoque. Vincule o código da balança a outro produto e relance o ticket." | "Trocar o produto vinculado" (link dialog) |
 | `product_unit_not_kilogram` | "O produto vinculado não é medido em quilos, e a balança pesa em quilos. Vincule o código a um produto em quilos e relance o ticket." | "Trocar o produto vinculado" |
 | `owner_not_found` | "O produtor vinculado não existe mais no sistema. Vincule o código do produtor a outro parceiro e relance o ticket." | "Trocar o produtor vinculado" |
