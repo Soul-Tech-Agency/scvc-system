@@ -48,7 +48,9 @@ const FILE_PART: &str = "file";
 const TEXT_PART_LIMIT: usize = 16 * 1024;
 const MAX_PARTS: usize = 64;
 const IDEMPOTENCY_HEADER: &str = "idempotency-key";
-const SANDBOX_POLICY: &str = "default-src 'none'; sandbox";
+/// Exactly `sandbox`: `app`'s response-headers middleware keeps a download's sandbox only for this
+/// value and adds the `default-src` itself.
+const SANDBOX_POLICY: &str = "sandbox";
 
 pub type DocumentsState = State<std::sync::Arc<DocumentsHttp>>;
 
@@ -61,7 +63,7 @@ fn finance_documents(state: &DocumentsHttp) -> Documents {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct MemberData {
+pub struct DocumentMemberData {
     user_id: Uuid,
     #[schema(required = true, example = "Ana")]
     name: Option<String>,
@@ -77,7 +79,7 @@ pub struct DocumentVersionData {
     content_type: String,
     size_bytes: i64,
     sha256: String,
-    uploaded_by: MemberData,
+    uploaded_by: DocumentMemberData,
     uploaded_at: DateTime<Utc>,
 }
 
@@ -96,7 +98,7 @@ pub struct DocumentLinkData {
     label: String,
     #[schema(example = "payable")]
     title_kind: String,
-    linked_by: MemberData,
+    linked_by: DocumentMemberData,
     linked_at: DateTime<Utc>,
 }
 
@@ -171,8 +173,8 @@ pub struct DocumentData {
     signature: Option<String>,
 }
 
-fn member(user_id: Uuid, answer: &DocumentAnswer) -> MemberData {
-    MemberData {
+fn member(user_id: Uuid, answer: &DocumentAnswer) -> DocumentMemberData {
+    DocumentMemberData {
         user_id,
         name: answer.names.get(&user_id).cloned(),
     }
@@ -1031,6 +1033,7 @@ pub struct XmlPreviewForm {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "May not attach anywhere (`forbidden`)", body = ErrorBody),
         (status = 422, description = "Not an NF-e, a homologation note, over 1 MB, or hostile XML (`invalid` on `file`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn xml_preview(
@@ -1108,8 +1111,10 @@ pub struct DuplicatesQuery {
     responses(
         (status = 200, description = "Documents of the company with the same file (the browser's SHA-256), access key or transaction id; a warning, never a block. Folha-restricted ones are left out for a caller without Folha; others the caller may not see count in `restricted_count`", body = DuplicatesBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 403, description = "May not attach anywhere (`forbidden`)", body = ErrorBody),
         (status = 422, description = "None of the three given, or one malformed (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn duplicates(
@@ -1164,10 +1169,12 @@ pub struct DocumentListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(DocumentListQuery),
     responses(
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 200, description = "The documents the caller may see, latest first", body = DocumentListBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
         (status = 422, description = "Invalid page, type or period (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn list(
@@ -1213,6 +1220,8 @@ pub async fn list(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` and `settlement:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Another company's, purged, removed from the screens, or one the caller may not see (`not_found`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn get(
@@ -1254,6 +1263,7 @@ fn patch_value(value: &Value) -> Result<Option<String>, ()> {
         (status = 404, description = "No such document the caller may see (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`), the key held by another note (`access_key_in_use`) or by a restricted one (`restricted_note`)", body = ErrorBody),
         (status = 422, description = "`invalid` on a field, or `field_read_from_file`", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn update(
@@ -1334,6 +1344,8 @@ pub struct LinkDocumentBody {
         (status = 403, description = "Missing `settlement:create`, or the Folha permission (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such document or target (`not_found`), or the document was purged", body = ErrorBody),
         (status = 422, description = "`invalid` on `links`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`", body = ErrorBody),
+        (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn link(
@@ -1385,6 +1397,8 @@ pub struct UnlinkBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create`, or the Folha permission (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such document or visible link (`not_found`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn unlink(
@@ -1487,6 +1501,8 @@ async fn serve(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` and `settlement:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such document the caller may see (`not_found`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn file(
@@ -1509,6 +1525,9 @@ pub async fn file(
         (status = 200, description = "A photo's preview (JPEG, 320 px), with the same headers as the file", content_type = "image/jpeg"),
         (status = 304, description = "`If-None-Match` holds the `ETag`"),
         (status = 404, description = "No such document, or not a photo (`not_found`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn preview(
@@ -1554,6 +1573,9 @@ pub struct PriorVersionsBody {
         (status = 200, description = "The prior versions (AC-28)", body = PriorVersionsBody),
         (status = 403, description = "Not the owner (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such document (`not_found`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn versions(
@@ -1601,6 +1623,9 @@ pub async fn versions(
         (status = 200, description = "A prior version's file, with the same headers as the file", content_type = "application/octet-stream"),
         (status = 403, description = "Not the owner (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such document or version (`not_found`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn version_file(
@@ -1683,7 +1708,7 @@ impl SettlementDocumentsData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct TitleDocumentsData {
+pub struct TitleDocumentGroupsData {
     own: Vec<DocumentData>,
     settlements: Vec<SettlementDocumentsData>,
     /// Counts by type of the documents shown (AC-4)
@@ -1697,7 +1722,7 @@ pub struct TitleDocumentsData {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TitleDocumentsBody {
-    data: TitleDocumentsData,
+    data: TitleDocumentGroupsData,
 }
 
 #[utoipa::path(
@@ -1712,6 +1737,8 @@ pub struct TitleDocumentsBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn title_documents(
@@ -1723,7 +1750,7 @@ pub async fn title_documents(
         .handle(&actor, id)
         .await?;
     Ok(Json(TitleDocumentsBody {
-        data: TitleDocumentsData {
+        data: TitleDocumentGroupsData {
             own: response.own.iter().map(DocumentData::of).collect(),
             settlements: response
                 .settlements
@@ -1773,6 +1800,8 @@ pub struct SettlementOnlyDocumentsData {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company (`not_found`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
 pub async fn settlement_documents(

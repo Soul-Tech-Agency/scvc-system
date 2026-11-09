@@ -1296,10 +1296,49 @@ mod tests {
         for method in ["GET", "POST", "PATCH", "DELETE"] {
             assert!(methods.contains(method), "{method}");
         }
-        for header in ["content-type", "authorization", "x-company-id"] {
+        for header in [
+            "content-type",
+            "authorization",
+            "x-company-id",
+            "idempotency-key",
+        ] {
             assert!(headers.contains(header), "{header}");
         }
         assert!(!headers.contains('*'));
+    }
+
+    #[sqlx::test]
+    async fn the_preflight_of_a_document_upload_allows_the_idempotency_key(pool: PgPool) {
+        for path in [
+            "/documents",
+            "/documents/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/replace",
+        ] {
+            let request = Request::options(path)
+                .header("origin", "https://app.example.com")
+                .header("access-control-request-method", "POST")
+                .header(
+                    "access-control-request-headers",
+                    "content-type,x-company-id,idempotency-key",
+                )
+                .body(Body::empty())
+                .unwrap();
+
+            let response = send(&router(&pool), request).await;
+
+            assert!(response.status().is_success(), "{path}");
+            assert_eq!(
+                response.headers()["access-control-allow-origin"],
+                "https://app.example.com",
+                "{path}"
+            );
+            assert!(
+                response.headers()["access-control-allow-headers"]
+                    .to_str()
+                    .unwrap()
+                    .contains("idempotency-key"),
+                "{path}"
+            );
+        }
     }
 
     fn preflight(origin: &str) -> Request<Body> {

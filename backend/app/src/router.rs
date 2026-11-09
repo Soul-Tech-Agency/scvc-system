@@ -14,7 +14,7 @@ use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
     FarmingPlantingDirectory, FinanceCostDirectory, FinancePlantingExpenses,
-    FinanceSalaryDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
+    FinanceSalaryDirectory, FiscalNoteDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
     PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
     PartyUserDirectory, StaffEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
@@ -294,6 +294,22 @@ fn api_routes(
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
+            finance::documents_router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                gateways.file_storage.clone(),
+                Arc::new(FiscalNoteDirectory::new(pool.clone())),
+                fiscal::signature_anchors()?,
+            ),
+            finance::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
             tasks::router(
                 pool.clone(),
                 gateways.file_storage.clone(),
@@ -429,7 +445,9 @@ pub fn build(
 
 #[cfg(test)]
 mod tests {
+    mod documents_app_integration;
     mod e2e_nfe_approval;
+    mod qa_documents_app;
     mod qa_s2_small_upload;
 
     use axum::body::{Body, to_bytes};

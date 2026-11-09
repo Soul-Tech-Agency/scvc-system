@@ -16,6 +16,8 @@ Each job calls a usecase of its module as `System`. A run takes `pg_try_advisory
 | Scheduled company purges | every minute | `party`'s `StartScheduledCompanyPurgesUseCase`: purge requests whose 24 hours have passed |
 | Company exports | every minute | `data_export`'s `BuildCompanyExportsUseCase`: builds the .zip of the exports waiting |
 | Expired exports | daily | `data_export`'s `ExpireCompanyExportsUseCase`: deletes the files whose 30 days have passed |
+| Expired documents | daily, at 03:00 Brasília time | `finance`'s `PurgeExpiredDocumentsUseCase` (`purge_expired_documents`, ADR 0016 Decision 4): purges the documents whose retention ended and retries the stored objects of purged versions that were not deleted; it also sweeps the upload idempotency keys older than 24 hours |
+| Fiscal note snapshots | once, one minute after each startup, only when the NF-e gateway started | `fiscal`'s `publish_fiscal_note_snapshots`: replays a `FiscalNoteChanged` snapshot of every note so finance's projection of the fiscal notes (ADR 0016 Decision 6) catches up; idempotent, so every restart may repeat it |
 | Routine runs | every 15 minutes | `tasks`' `CreateRoutineRunsUseCase`: the runs due from 6 days ago up to today that don't exist yet |
 | Salary launch | daily, at 00:05 Brasília time, and once, one minute after startup (a second job with its own lock, `salary_launch_startup`) | `staff`'s `launch_salaries`: requests the scheduled-salary payables of every employee with a salary from `finance` by event (ADR 0015); idempotent, so the two runs never conflict |
 | Daily report | daily, at 18:00 Brasília time | `tasks`' `SendDailyReportsUseCase`: publishes each company's day's report for its recipients |
