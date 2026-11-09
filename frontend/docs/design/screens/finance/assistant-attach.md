@@ -1,6 +1,6 @@
 # Anexar pelo assistente
 
-**Route:** `/anexar` with the link's parameters [names proposed here; the contract is the Architect's (Prancheta): `empresa` = company id, `alvo` = `conta` | `baixa` | `contrato`, `ids` = 1 to 50 target ids separated by commas (one for `contrato`), `tipo` = the suggested document type, optional] · **Layout:** Bare (no sidebar: the page is a single task opened from a chat; the header shows "Empresa: {nome}" and the ghost link "Ir para o sistema", 3.7) · **Users:** a member who asked the assistant to attach a file, often on a phone · **Permission:** behind the member's login; the attach right on every target: a conta, owner or `settlement:create` or `title:update`; a baixa, owner or `settlement:create`; a contract, owner or `contract:update` · **Company kinds:** every kind that has `finance`
+**Route:** `/anexar` with the link's parameters [ADR 0023 Decision 2: `empresa` = company id, `alvo` = `conta` | `baixa` | `contrato`, `ids` = 1 to 50 target ids separated by commas (one for `contrato`), `tipo` = the suggested document type, optional] · **Layout:** Bare (no sidebar: the page is a single task opened from a chat; the header shows "Empresa: {nome}" and the ghost link "Ir para o sistema", 3.7) · **Users:** a member who asked the assistant to attach a file, often on a phone · **Permission:** behind the member's login; the attach right on every target: a conta, owner or `settlement:create` or `title:update`; a baixa, owner or `settlement:create`; a contract, owner or `contract:update` · **Company kinds:** every kind that has `finance`
 
 Feature: `docs/product/features/assistant-document-upload.md`, S1 (AC-1 to AC-13) and S2 (AC-14). Rules reused: `docs/product/features/document-attachments.md`, ADR 0016 Decision 11, ADR 0018 Decision 11 (the import's link, the pattern reused here). Screens reused: `document-attachments.md` 3 (`AttachDocumentDialog`: file, type, fields, duplicates, errors), `contract-signed-copies.md` (`SignedCopiesField` and the file states), `screens/fiscal/import.md` 2 (the assistant's link behind the login). Patterns: `design-system.md` 3.7, 6.6, 6.7, 6.12, 6.17, 6.20, 8, 9. The assistant's words for the link are in `system/assistant-texts.md` 15.2.
 
@@ -113,6 +113,9 @@ One `li` per target, in words, read-only:
 
 The `Select` of `document-attachments.md` 3.2 with the options of the target kind. Default: the link's `tipo` when it is a valid option for the kind; else empty (required, "Escolha o tipo do documento."). With a suggestion, the helper "Sugerido pelo assistente. Você pode trocar." One type applies to every file of the page, except an NF-e XML, which is always Nota fiscal (3.1): its row says "Nota fiscal (lida do XML)". A contract has no type (the file is the signed copy).
 
+- **The options are the types the route returns** (`types` of `GET /attach-targets`: the types every target accepts). A `tipo` in the link that is not among them is dropped with no message, and the helper "Sugerido pelo assistente…" is not shown.
+- **A compensation baixa** ("Compensado na troca", `offset` on the target): the route returns only "Outro", so the `Select` has that one option, already chosen, and the helper says: "Esta baixa é uma compensação da troca: não houve pagamento, então o tipo é Outro." (several baixas: "Uma das baixas é uma compensação da troca: não houve pagamento, então o tipo é Outro."). The target's row also shows the badge "Compensado na troca" (`secondary`).
+
 ### Arquivos (AC-6)
 
 - **Contas and baixas:** `FileInput` multiple, the accept and limits of 3.1 (PDF, JPG, PNG, HEIC, XML; 20 MB; the device checks and messages of 3.1). Button "Escolher arquivos" (44 px; no camera requested, the phone's picker offers it).
@@ -130,17 +133,18 @@ Sticky at the bottom on a phone (`FormActions` 6.3 rules), at the end of the for
 
 | Action | What it does | Call |
 |---|---|---|
-| Open | session check; then the company and the targets | no session: `/entrar?retorno={this URL}` and back; then `GET /company` with the link's company, and per target `GET /titles/{id}` (a conta, or the conta of a baixa) or `GET /contracts/{id}` [one read of all targets is the Architect's choice] and the targets' documents count |
-| Anexar | sends each file, at most 2 at once, as the screens: one document per file, created on the first target and linked to the others in the same request (the many-to-many of 3.4, AC-6 of document-attachments) | the screens' upload routes, unchanged (AC-7): the documents upload with its targets, `Idempotency-Key` per file; the contract's signed-copy upload (S2) |
+| Open | session check; then the company and the targets | no session: `/entrar?retorno={this URL}` and back; the company is checked against the memberships the shell already holds (no call when it is not among them); then one read, `GET /attach-targets?target=title|settlement|contract&ids=…&type=` with `X-Company-Id: {empresa}`: labels, counts, states (`ok`, `not_found`, `reversed`, `full`), `offset`, and `types` (ADR 0023 Decisions 2 and 5) |
+| Anexar | sends each file, at most 2 at once: **one `POST /documents` per file with `links` = every target** and its own `Idempotency-Key` (atomic: never half-linked; a retry replays); a contract: one `POST /contracts/{id}/attachments` per file. The page never calls `/documents/{id}/links` | as the screens (AC-7) |
 | Tentar de novo (a failed file) | resends that file only, same `Idempotency-Key` | same |
 | Remover (a file before or after a failure) | takes it out of the list | none |
-| After all files end | the targets' documents are read again for the summary | `GET /titles/{id}/documents` / the contract's read |
+| After all files end | the counts and the targets' documents are read again for the summary | `GET /attach-targets` again, and `GET /titles/{id}/documents` / the contract's read for the indicators |
 
 ## States and texts
 
 | State | What the member sees |
 |---|---|
 | No session (AC-5) | the login (`/entrar?retorno=…`); after it, this page opens again with the same parameters. A member who logs in as someone else gets the states below as that person |
+| Link incompleto (a parameter missing or malformed, an unknown `alvo`, no `ids` or more than 50, more than 1 for a contract; ADR 0023 Decision 2) | page state (6.7), checked before any call: icon `LinkOff`, title "Link incompleto", text "Peça um novo link ao assistente.", button "Ir para o sistema". Unknown extra parameters are ignored, not an error |
 | Loading | the Bare header with a `Skeleton` for the company; the title; `Skeleton` blocks for the targets |
 | Company the member does not have (not a member, or a removed company) | page state (6.7): title "Este link não é para você", text "Ele é de uma empresa que você não acessa. Peça um novo link ao assistente, entrando com a conta certa.", button "Ir para o sistema". Nothing of the company or targets is shown |
 | Target not found (removed, another company's, or never existed; AC-4, AC-5) | page state 6.7: "Não encontramos onde anexar", "A conta, a baixa ou o contrato deste link não existe mais ou não é desta empresa. Peça um novo link ao assistente.", button "Ir para o sistema". With several targets and only some missing: the same state (the link is one request; the page does not attach to part of it) |
@@ -183,6 +187,6 @@ AC-3 (1 to 50 targets of one kind; the suggested type, editable), AC-4 and AC-5 
 
 ## Open points (for the Architect, Prancheta)
 
-1. The parameter names (`empresa`, `alvo`, `ids`, `tipo`) and whether the targets are in the URL or behind an id the assistant creates (the import's pattern, `/fiscal/importar/{id}`). The page needs only: the company, the kind, the targets, and the suggested type.
-2. One read for all the targets (up to 50) with each one's documents count, reversed state, and attach right, instead of one read per target.
-3. Whether one upload request can carry the targets list (one document linked to all), as the dialog's block 4 does, or the page uploads to the first and links to the rest: the page's behavior is the same either way; the second is two calls per file and must not leave a document half-linked.
+1. Answered (ADR 0023 Decision 2): `empresa`, `alvo`, `ids`, `tipo` in the URL, no id; the malformed link is the "Link incompleto" state.
+2. Answered: one read, `GET /attach-targets` (Decisions 2 and 5). Its `full` text is "Este destino já tem 10 documentos. Desvincule um antes de anexar outro."; the page keeps its own wording above, which names the target.
+3. Answered: one `POST /documents` per file with every target in `links` (atomic).
