@@ -583,6 +583,10 @@ This is one definition, agreed with the payroll Architect (`build/arch-payroll`)
   - QA [Security] checks that a name holding a CPF is not considered a reason to block. It is the member's own data under `title:read`, as on the screen (AC-8 of mcp-assistant: reads return what the screens show).
   - The CI tests (`every_operation_of_the_spec_has_exactly_one_line…`, `the_catalog_equals_the_file_for_each_scope`) force the classification.
 - Redeploying the api and the mcp is needed.
+- **Amended by [ADR 0023](0023-assistant-document-upload.md)** (proposed, 2026-11-09):
+  - `finance_document_link` becomes `write_s` (user Q-5 (a): link only, with a preview and "via assistente").
+  - The new `GET /attach-targets` (`finance_attach_target_list`) is `internal`.
+  - New files reach documents through the upload link and the `/anexar` page, which call `POST /documents` with the member's session. Every other line above is unchanged.
 
 ## Decision 12: phase-2 extension points (OCR, NFC-e QR), designed, not built
 
