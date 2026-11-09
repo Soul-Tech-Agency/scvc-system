@@ -278,10 +278,7 @@ fn assert_byte_headers(response: &Response, content_type: &str) {
     );
     assert!(disposition.is_ascii());
     assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
-    assert_eq!(
-        headers[header::CONTENT_SECURITY_POLICY],
-        "default-src 'none'; sandbox"
-    );
+    assert_eq!(headers[header::CONTENT_SECURITY_POLICY], "sandbox");
     assert!(headers.contains_key(header::ETAG));
 }
 

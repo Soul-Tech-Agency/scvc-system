@@ -168,6 +168,8 @@ O compose não consegue configurar estes pontos; são do Traefik do EasyPanel:
    O teste do `curl` acima é a prova; repita-o depois de cada mudança no EasyPanel.
 2. **`idleConnTimeout` do Traefik abaixo de 10 s** (por exemplo 5 s) nas conexões para a API; o padrão (90 s) pode causar 502 intermitentes (`backend/app/docs/startup.md`).
 3. **Upload lento** (`POST /observations/{id}/attachments`): limite de tempo do corpo da requisição e taxa mínima, para um cliente lento não segurar um slot por 10 minutos.
+   - Vale também para os uploads de documentos financeiros (ADR 0016): `POST /documents`, `POST /documents/xml-preview` e `POST /documents/{id}/replace`. Eles usam o mesmo limite de 21 MB de corpo, o mesmo timeout de 10 minutos e os mesmos slots de upload dos anexos de contrato; acima do limite a API responde 503 `busy`, e se o proxy cortar a conexão antes (corpo lento) o usuário vê um 502/503 do proxy, sem corpo JSON.
+   - Depois do deploy, confira: `curl -s -o /dev/null -w '%{http_code}' https://api.<domínio>/documents` deve responder **401** (404 significa que as rotas de documentos não foram montadas).
 4. **Uma instância de cada serviço.** Não aumente as réplicas (os limites de taxa são em memória).
 
 ## Backups

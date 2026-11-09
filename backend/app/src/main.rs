@@ -217,6 +217,7 @@ fn subscribers(
         Arc::new(FarmingPlantingDirectory::new(pool.clone())),
         gateways.file_storage.clone(),
     ));
+    subscribers.push(finance::fiscal_note_subscriber(pool.clone()));
     subscribers.extend(fiscal::subscribers(
         pool.clone(),
         gateways.file_storage.clone(),

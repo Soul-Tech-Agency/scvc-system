@@ -274,6 +274,18 @@ mod tests {
             &Method::PATCH,
             "/invoice-imports/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/files"
         ));
+        for path in [
+            "/documents",
+            "/documents/xml-preview",
+            "/documents/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/replace",
+        ] {
+            assert!((media.applies)(&Method::POST, path), "{path}");
+            assert!(!(media.applies)(&Method::GET, path), "{path}");
+        }
+        assert!(!(media.applies)(
+            &Method::POST,
+            "/documents/0192f1c2-7a3b-7c4d-8e5f-60718293a4b5/links"
+        ));
         assert!(!(media.applies)(&Method::POST, "/invoices"));
         assert!(!(UploadLimit::new().applies)(
             &Method::POST,

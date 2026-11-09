@@ -3,6 +3,7 @@ mod auth_clean_up;
 mod awaiting_alerts;
 mod certificate_expiry;
 mod company_exports;
+mod expired_documents;
 mod expired_exports;
 mod fiscal_note_snapshots;
 mod fiscal_retention;
@@ -112,6 +113,7 @@ pub fn all(
         scheduled_company_purges::job(),
         company_exports::job(gateways.file_storage.clone()),
         expired_exports::job(gateways.file_storage.clone()),
+        expired_documents::job(gateways.file_storage.clone()),
         salary_launch::daily(chrono::Utc::now()),
         salary_launch::at_startup(),
     ];
@@ -291,6 +293,7 @@ mod tests {
                 ("scheduled_company_purges", MINUTE),
                 ("company_exports", MINUTE),
                 ("expired_exports", DAY),
+                ("expired_documents", DAY),
                 ("salary_launch", DAY),
                 ("salary_launch_startup", DAY),
             ]
@@ -315,7 +318,9 @@ mod tests {
         for job in all(&gateways(), HOURLY, false) {
             match job.name {
                 "audit_partitions" => assert_eq!(job.first_run_after, Duration::ZERO),
-                "certificate_expiry" | "salary_launch" => assert!(job.first_run_after <= DAY),
+                "certificate_expiry" | "salary_launch" | "expired_documents" => {
+                    assert!(job.first_run_after <= DAY)
+                }
                 "ticket_reposts" => {
                     assert_eq!(job.first_run_after, Duration::from_secs(5 * 60))
                 }

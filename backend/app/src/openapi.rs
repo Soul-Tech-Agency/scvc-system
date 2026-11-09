@@ -78,6 +78,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         inventory::ApiDoc::openapi(),
         weighing::ApiDoc::openapi(),
         finance::ApiDoc::openapi(),
+        finance::DocumentsApiDoc::openapi(),
         fiscal::ApiDoc::openapi(),
         tasks::ApiDoc::openapi(),
         staff::ApiDoc::openapi(),
@@ -266,11 +267,23 @@ mod tests {
                         .map(|status| status >= 400)
                         .unwrap_or(false);
                     if is_error && !matches!(path.as_str(), "/oauth/token" | "/oauth/revoke") {
-                        assert_eq!(
-                            response["content"]["application/json"]["schema"]["$ref"],
-                            "#/components/schemas/ErrorBody",
-                            "{method} {path} {status}"
-                        );
+                        let schema = &response["content"]["application/json"]["schema"]["$ref"];
+                        // The documents' 409 bodies carry `error` (an `ErrorDetail`) plus the
+                        // fields the screen needs to resend (ADR 0016): `duplicates`, `existing_document`.
+                        let extends_the_error = matches!(
+                            schema.as_str(),
+                            Some(
+                                "#/components/schemas/PossibleDuplicateBody"
+                                    | "#/components/schemas/ExistingDocumentBody"
+                            )
+                        ) && status == "409"
+                            && path.starts_with("/documents");
+                        if !extends_the_error {
+                            assert_eq!(
+                                schema, "#/components/schemas/ErrorBody",
+                                "{method} {path} {status}"
+                            );
+                        }
                     }
                 }
             }

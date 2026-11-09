@@ -131,6 +131,19 @@ finance_contract_next_number               read       -        Consultar próxim
 finance_contract_register                  write      -        Cadastrar contrato
 finance_contract_remove                    write      soft     Remover contrato
 finance_contract_update                    write      -        Atualizar contrato
+finance_document_create                    closed     -        -
+finance_document_duplicates                closed     -        -
+finance_document_file                      closed     -        -
+finance_document_get                       read       -        Consultar documento
+finance_document_link                      closed     -        -
+finance_document_list                      read       -        Listar documentos
+finance_document_preview                   closed     -        -
+finance_document_replace                   closed     -        -
+finance_document_unlink                    closed     soft     -
+finance_document_update                    closed     -        -
+finance_document_version_file              closed     -        -
+finance_document_versions                  closed     -        -
+finance_document_xml_preview               closed     -        -
 finance_employee_payment_cancel            closed     soft     Cancelar pagamento de funcionário
 finance_employee_payment_get               full_read  -        Consultar pagamento de funcionário
 finance_employee_payment_list              full_read  -        Listar pagamentos de funcionários
@@ -192,9 +205,11 @@ finance_settings_get                       read       -        Consultar configu
 finance_settings_update                    write_s    -        Atualizar configurações financeiras
 finance_settlement_get                     read       -        Consultar baixa
 finance_settlement_list                    read       -        Listar baixas
+finance_settlement_documents               read       -        Listar documentos da baixa
 finance_settlement_register                write_s    -        Dar baixa
 finance_settlement_remove                  write_s    soft     Estornar baixa
 finance_title_get                          read       -        Consultar título
+finance_title_documents                    read       -        Listar documentos do título
 finance_title_list                         read       -        Listar títulos
 finance_title_purge                        purge      physical Excluir título de vez
 finance_title_register                     write_pt   -        Cadastrar título

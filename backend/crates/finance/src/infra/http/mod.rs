@@ -400,7 +400,7 @@ pub fn documents_router(
         document::settlement_documents,
     ),
     components(schemas(
-        document::MemberData,
+        document::DocumentMemberData,
         document::DocumentVersionData,
         document::DocumentLinkData,
         document::DivergenceSettlementData,
@@ -428,7 +428,7 @@ pub fn documents_router(
         document::OffsetNoteData,
         document::OffsetLinkData,
         document::SettlementDocumentsData,
-        document::TitleDocumentsData,
+        document::TitleDocumentGroupsData,
         document::TitleDocumentsBody,
         document::SettlementOnlyDocumentsData,
         document::SettlementDocumentsBody,
@@ -437,8 +437,7 @@ pub fn documents_router(
         document::XmlPreviewBody,
         document::XmlPreviewForm,
     )),
-    modifiers(&ActiveCompanyHeader),
-    tags((name = "finance", description = "Document attachments on payables, receivables and settlements"))
+    modifiers(&ActiveCompanyHeader)
 )]
 pub struct DocumentsApiDoc;
 

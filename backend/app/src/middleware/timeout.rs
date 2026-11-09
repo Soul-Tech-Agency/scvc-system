@@ -59,24 +59,38 @@ pub fn is_file_upload(method: &Method, path: &str) -> bool {
 }
 
 pub fn is_media_upload(method: &Method, path: &str) -> bool {
-    method == Method::POST
-        && [
-            "/observations/",
-            "/contracts/",
-            "/partner-contracts/",
-            "/invoice-imports/",
-        ]
-        .iter()
-        .any(|prefix| {
-            let suffix = if *prefix == "/invoice-imports/" {
-                "/files"
-            } else {
-                "/attachments"
-            };
-            path.strip_prefix(prefix)
-                .and_then(|rest| rest.strip_suffix(suffix))
-                .is_some_and(|id| !id.is_empty() && !id.contains('/'))
-        })
+    method == Method::POST && (is_document_upload(path) || is_attachment_upload(path))
+}
+
+/// The finance documents' uploads (ADR 0016): the first version, a replacement and the XML
+/// preview, which also receives the file.
+fn is_document_upload(path: &str) -> bool {
+    path == "/documents"
+        || path == "/documents/xml-preview"
+        || path
+            .strip_prefix("/documents/")
+            .and_then(|rest| rest.strip_suffix("/replace"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+
+fn is_attachment_upload(path: &str) -> bool {
+    [
+        "/observations/",
+        "/contracts/",
+        "/partner-contracts/",
+        "/invoice-imports/",
+    ]
+    .iter()
+    .any(|prefix| {
+        let suffix = if *prefix == "/invoice-imports/" {
+            "/files"
+        } else {
+            "/attachments"
+        };
+        path.strip_prefix(prefix)
+            .and_then(|rest| rest.strip_suffix(suffix))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+    })
 }
 
 fn calls_sefaz(method: &Method, path: &str) -> bool {
@@ -231,6 +245,38 @@ mod tests {
     fn the_sefaz_routes_get_three_minutes_for_two_certificate_turns_and_one_sefaz_call() {
         assert_eq!(SEFAZ, Duration::from_secs(180));
         assert!(SEFAZ >= Duration::from_secs(2 * 30 + 90));
+    }
+
+    #[test]
+    fn the_document_uploads_get_the_media_timeout_and_the_other_document_routes_the_default() {
+        let timeouts = Timeouts::new();
+        let id = "0192f1c2-7a3b-7c4d-8e5f-60718293a4b5";
+
+        for path in [
+            "/documents".to_string(),
+            "/documents/xml-preview".to_string(),
+            format!("/documents/{id}/replace"),
+        ] {
+            assert_eq!(
+                timeouts.for_request(&Method::POST, &path),
+                MEDIA_UPLOAD,
+                "{path}"
+            );
+        }
+        for (method, path) in [
+            (Method::GET, "/documents".to_string()),
+            (Method::GET, format!("/documents/{id}/file")),
+            (Method::PATCH, format!("/documents/{id}")),
+            (Method::POST, format!("/documents/{id}/links")),
+            (Method::POST, "/documents//replace".to_string()),
+            (Method::POST, format!("/documents/{id}/x/replace")),
+        ] {
+            assert_eq!(
+                timeouts.for_request(&method, &path),
+                DEFAULT,
+                "{method} {path}"
+            );
+        }
     }
 
     #[test]
