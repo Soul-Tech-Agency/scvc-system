@@ -1,6 +1,6 @@
 # Finance entry correction
 
-**Status:** S1 ready · S2 ready · S3 blocked (Q-A) · S4 blocked (Q-B) · **Modules:** `finance` (transactions, transfers, settlements, accounts); `auth` (two new permissions); the assistant ([mcp-assistant](mcp-assistant.md)) through the same usecases · **Company kinds:** every kind that has `finance` · **Backlog:** to be numbered by the Maestro
+**Status:** S1 ready · S2 ready · S3 ready · S4 ready (all questions answered 2026-11-09) · **Modules:** `finance` (transactions, transfers, settlements, accounts); `auth` (two new permissions); the assistant ([mcp-assistant](mcp-assistant.md)) through the same usecases · **Company kinds:** every kind that has `finance` · **Backlog:** to be numbered by the Maestro
 
 Rules reused: [finance, Accounts and transactions](../../../backend/crates/finance/docs/accounts-and-transactions.md), [finance, Titles, installments, and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [planting expenses](../../../backend/crates/finance/docs/planting-expenses.md), [categories and report](../../../backend/crates/finance/docs/categories-and-report.md), [expense report](../../../backend/crates/finance/docs/expense-report.md), [finance Audit](../../../backend/crates/finance/docs/integration.md#audit), [document-attachments](document-attachments.md) (settlement receipts and their indicators).
 
@@ -31,6 +31,9 @@ Real cases given by the user [fact]:
 | 5 | No date lock (the account's opening date still applies); a finance period close is a future idea | confirmed |
 | 6 | The existing audit only; no "corrigido em" mark and no required reason | confirmed |
 | 7 | New permissions to edit a lançamento and a settlement, the owner's by default, grantable to members | confirmed |
+| Q-A (a) | An account's opening balance is always correctable; its opening date only if it stays on or before the first lançamento; the kind stays locked; once the account has lançamentos, only the owner. Rejected: `account:update` for it; opening balance only | confirmed |
+| Q-B (a) | No batch screen now: one by one on the screen (S2), batches through the assistant (preview, up to 100 per batch, each settlement with its own date and account). Rejected for now: a screen action moving selected settlements at once (a later slice if the assistant's batches aren't enough); one by one only | confirmed |
+| Date warning | Yes: the assistant's settlement tool tells the member that the date is the payment's, not the note's | confirmed |
 
 Names below such as `transaction:update`, `settlement:update`, and new error codes are PO proposals; the Software Architect may rename them, keeping the messages.
 
@@ -40,10 +43,10 @@ Names below such as `transaction:update`, `settlement:update`, and new error cod
 |---|---|---|---|
 | S1 | Correct a manual lançamento and a transfer | nothing | ready |
 | S2 | Correct a settlement (and its lançamento) | nothing; independent of S1 | ready |
-| S3 | Correct an account's opening balance and opening date | Q-A | blocked |
-| S4 | Correct many settlements at once | Q-B; S2 | blocked |
+| S3 | Correct an account's opening balance and opening date | nothing | ready |
+| S4 | Correct many settlements at once through the assistant, and the payment-date warning | S2 (its usecase) | ready |
 
-User priority signal: cases 1–3 are S2; case 4 is S3. Proposed order: S2 and S3 first (they cover all four real cases), then S1, then S4.
+User priority signal: cases 1–3 are S2; case 4 is S3. Proposed order: S2 and S3 first (they cover all four real cases), then S1, then S4 (needs S2's usecase).
 
 ## Acceptance criteria
 
@@ -81,35 +84,32 @@ Example: receivable "Venda soja RK", partner RK, installment 1 of R$ 50.000,00 d
 - **AC-23** The audit record has before and after of every changed field, with the title's partner as its subject (none for a payee-less title), as the settlement's other records.
 - **AC-24** The assistant may correct a settlement through the same usecase, only with its preview (partner, title, installment, before → after of date, account, amount, interest, discount, and the installment's open amount after) and confirmation; a batch counts each item as a write ([mcp-assistant](mcp-assistant.md) AC-35, AC-42).
 
-### S3 — Account opening (blocked by Q-A)
+### S3 — Account opening
 
-Proposed, pending Q-A (recommended option):
+Decision Q-A (a).
 
 - **AC-25** Given account "Sicredi PJ" with opening balance R$ 945.000,00 and 175 lançamentos, when the owner corrects it to R$ 395,00, then the account's balance and every `balance_after` fall by R$ 944.605,00, and no lançamento or settlement changes (real case 4).
 - **AC-26** The opening date can be corrected to a date not after the account's first lançamento; a later date answers 422 `account_has_transactions` with "A data de abertura não pode ficar depois do primeiro lançamento ({data})." The kind (banco/caixa) still can't change after the first lançamento.
 - **AC-27** Only the owner corrects the opening balance or date once the account has lançamentos (403 otherwise); before the first lançamento, `account:update` as today. The audit record has before and after.
 
-### S4 — Many settlements at once (blocked by Q-B)
+### S4 — Many settlements at once, through the assistant
 
-Criteria after the answer.
+Decisions Q-B (a) and the date warning. Example: 30 receivable settlements of RK registered on "Banco do Brasil PF" with each note's date; the member gives the assistant the bank statement of "Sicredi PJ" with the PIX dates.
+
+- **AC-28** Given the example, when the member asks the assistant to correct them, then the assistant prepares one preview listing, per settlement: the partner, the title, the installment, before → after of each changed field (date, account, amount, interest, discount), and the installment's open amount after; plus the number of settlements and, per account, how its balance changes. Nothing changes until the member confirms; each settlement has its own date and account, never one value forced on all ([mcp-assistant](mcp-assistant.md) P-6, AC-35).
+- **AC-29** A batch has at most 100 settlements, and each counts as a write in the assistant's limits; more than 100 are split into several previews ([mcp-assistant](mcp-assistant.md) AC-42).
+- **AC-30** Each item goes through S2's correction with all its rules (AC-13 to AC-21): an item refused (e.g. `settlement_exceeds_installment`, `settlement_is_offset`, a stale title `version`, a date before the account's opening) is reported with its message and changes nothing; the others are saved, and the answer says which were corrected and which weren't [proposal: per-item result, as the assistant's other batches].
+- **AC-31** The batch needs `settlement:update` for each item (AC-22); the audit has one record per settlement, marked "via assistente", as AC-23 and [mcp-assistant](mcp-assistant.md) AC-40.
+- **AC-32** Given the assistant registering or correcting a settlement, one or in a batch, then its tool tells the member, and its preview shows, that the date is the payment's (the day the money came in or left the account: PIX, transferência, boleto), not the note's issue date nor the installment's due date; the preview labels it "Data do pagamento". This changes the existing settlement tool too, not only the correction [decision of 2026-11-09; the exact wording is the Product Designer's, in pt-BR].
+- **AC-33** No batch-correction screen in this slice; the screen corrects one settlement at a time (S2).
 
 ## Open questions for the user
 
-**Q-A (S3) — Correcting an account's opening.** Today kind, opening balance, and opening date lock after the first lançamento. Since the balance is always computed, correcting the opening balance only shifts every balance by the difference; nothing else changes.
-- (a) ★ Allow the opening balance always; the opening date only if it stays on or before the first lançamento; the kind stays locked. Owner only once the account has lançamentos.
-- (b) Same as (a), but with `account:update` (any member allowed to edit accounts).
-- (c) Opening balance only; the date stays locked.
-Recommendation: (a). It solves case 4 in one step, keeps the rule "no lançamento before the opening date", and a change that moves every balance of the account stays with the owner.
-
-**Q-B (S4) — Correcting many settlements at once.** Case 4 (175 settlements) disappears with S3, since nothing else has to change. Cases 1 and 2 can affect many settlements, but each PIX date is different, so a screen "set the same date on all the selected" fits case 2 (wrong account) better than case 1.
-- (a) ★ No batch screen now: one-by-one on the screen (S2), and batches through the assistant, with its preview and up to 100 items per batch, each with its own date and account (it can read them from a bank statement the member gives it).
-- (b) (a) plus a screen action: select settlements in the list and move them to another account (and/or one same date) at once, with a summary before confirming.
-- (c) Only one by one.
-Recommendation: (a) now, (b) as a later slice if the batches through the assistant are not enough.
+None. Q-A and Q-B were answered on 2026-11-09 (see Decisions).
 
 ## Finding: the NF-e date on settlements (case 1)
 
-[fact, from the repository] No import in the system creates settlements. The invoice import ([invoice-import](invoice-import.md)) keeps the note only (AC-24) and "Criar conta a pagar/receber a partir das duplicatas" (AC-25) creates the title with installments, never a settlement. The settlement screen proposes Brasília's today as the date; the assistant (MCP) sends the date its caller gives and shows it in the preview ("Dá baixa de R$ … na parcela … (em {data})") before the member confirms. So a settlement dated with the NF-e date came from whoever entered it (most likely a batch through the assistant or the integration key fed with the notes' data), not from a rule or a defect of `finance`. [assumption] Which path it was can be confirmed in the audit (records "via assistente" or by an integration key) — a read of production data that needs the user's authorization. No bug to open in `finance`; if it was the assistant, an improvement could be its settlement tool telling the member that the date is the payment date, not the note's (proposal, not a defect).
+[fact, from the repository] No import in the system creates settlements. The invoice import ([invoice-import](invoice-import.md)) keeps the note only (AC-24) and "Criar conta a pagar/receber a partir das duplicatas" (AC-25) creates the title with installments, never a settlement. The settlement screen proposes Brasília's today as the date; the assistant (MCP) sends the date its caller gives and shows it in the preview ("Dá baixa de R$ … na parcela … (em {data})") before the member confirms. So a settlement dated with the NF-e date came from whoever entered it (most likely a batch through the assistant or the integration key fed with the notes' data), not from a rule or a defect of `finance`. [assumption] Which path it was can be confirmed in the audit (records "via assistente" or by an integration key) — a read of production data that needs the user's authorization. No bug to open in `finance`. The user accepted the improvement: the assistant's settlement tool warns that the date is the payment's (AC-32).
 
 ## Out of scope
 
@@ -122,4 +122,5 @@ Recommendation: (a) now, (b) as a later slice if the batches through the assista
 ## Next owners
 
 - S1, S2: Software Architect (update usecases, concurrency for a lançamento without `version`, error codes, permission names, audit shape), Product Designer (the "Editar" on the statement, the transfer, and the settlement; pt-BR texts above), then backend and frontend; QA with the AC.
-- S3, S4: after Q-A and Q-B.
+- S3: Software Architect (who may change the opening once the account has lançamentos), Product Designer (the account form), backend and frontend.
+- S4: Software Architect and the assistant's developer (batch correction tool, the "Data do pagamento" wording in the register and correct tools), Product Designer for the pt-BR wording.
