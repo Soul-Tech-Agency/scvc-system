@@ -138,6 +138,7 @@ db_env() {
 }
 db() { db_env sh "$tmp/backup-db-script" "$@"; }
 dumps() { find "$tmp/s3/bucket/scvc" -name 'scvc_*.enc' | sort; }
+markers() { find "$tmp/s3/bucket/scvc" -name '*.rejected' | wc -l; }
 
 check "postgres backup once" db once
 check "a good run pings the heartbeat" grep -qx 'https://hc.invalid/db' "$HEARTBEAT_LOG"
@@ -169,7 +170,7 @@ owner -d scvc -c "TRUNCATE app.item CASCADE"
 sleep 1
 before=$(dumps | wc -l)
 check_fails "a dump under MIN_SIZE_PERCENT of the previous one fails" db once
-has "under 50% of the previous one" && ok "the shrink is explained in the log" || not_ok "the shrink is explained in the log"
+has "under 50% of the previous good one" && ok "the shrink is explained in the log" || not_ok "the shrink is explained in the log"
 [ "$(dumps | wc -l)" -eq $((before + 1)) ] && ok "the shrunk dump is kept and nothing is removed" || not_ok "the shrunk dump is kept and nothing is removed"
 small=$(dumps | tail -n 1)
 rm "$small"
@@ -234,20 +235,27 @@ sleep 2
 head -c 20000000 /dev/zero > "$bigdump"
 before=$(dumps | wc -l)
 check_fails "pre-deploy backup is barred by the size guard" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
-has "is under 50% of the previous one" && has "pre-deploy backup: FAILED" && has "NOT started" && ok "the guard is explained and the api is not started" || not_ok "the guard is explained and the api is not started"
+has "is under 50% of the previous good one" && has "pre-deploy backup: FAILED" && has "NOT started" && ok "the guard is explained and the api is not started" || not_ok "the guard is explained and the api is not started"
 has "could not be validated" && ok "the failure says the uploaded dump is not trusted" || not_ok "the failure says the uploaded dump is not trusted"
-rm -f "$(dumps | tail -n 1)" # the barred run left its own dump in the bucket: take it out so the next attempt faces the same guard
+has "is marked rejected" && ok "the log says the dump is marked rejected" || not_ok "the log says the dump is marked rejected"
+check "the barred dump got a .rejected marker beside it" test "$(markers)" -ge 1
+check "the marker says why" sh -c "cat \"\$(find \"$tmp/s3/bucket/scvc\" -name '*.rejected' | head -n 1)\" | grep -q 'under 50%'"
+m_before=$(markers)
 # the escapes count only with today's UTC date: "force" or another date is ignored (the guard still bars), today's date works
+sleep 1
 check_fails "a literal 'force' no longer counts as the escape" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy force
 has "escape ignored: value must be today's UTC date" && has "pre-deploy backup: FAILED" && ok "the ignored escape is logged and the guard still bars" || not_ok "the ignored escape is logged and the guard still bars"
-rm -f "$(dumps | tail -n 1)"
+[ "$(markers)" -eq $((m_before + 1)) ] && ok "a second try with the same small database is barred again and marked too (the first small dump is not the reference)" || not_ok "a second try with the same small database is barred again and marked too"
+sleep 1
 check_fails "another date does not count as the escape" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy 2020-01-01
 has "escape ignored: value must be today's UTC date" && ok "a stale date is logged as ignored" || not_ok "a stale date is logged as ignored"
-rm -f "$(dumps | tail -n 1)"
+m_force=$(markers)
 : > "$HEARTBEAT_LOG"
+sleep 1
 check "predeploy with today's date accepts the smaller dump once" db_env HEARTBEAT_URL= PREDEPLOY_ALERT_URL=https://hc.invalid/db sh "$tmp/backup-db-script" predeploy "$today_utc"
 has "pre-deploy backup: FORCED by escape ($today_utc)" && has "pre-deploy backup: ok, dump scvc_" && ok "the forced run is loud and says the update goes on" || not_ok "the forced run is loud and says the update goes on"
 check "using the force escape pings /fail on the monitor" grep -qx 'https://hc.invalid/db/fail' "$HEARTBEAT_LOG"
+[ "$(markers)" -eq "$m_force" ] && ok "a forced run is not marked rejected" || not_ok "a forced run is not marked rejected"
 rm -f "$bigdump"
 : > "$HEARTBEAT_LOG"
 check "a normal pre-deploy run pings no monitor even with the monitor URL set" db_env HEARTBEAT_URL= PREDEPLOY_ALERT_URL=https://hc.invalid/db sh "$tmp/backup-db-script" predeploy
@@ -261,7 +269,10 @@ check "a newer 1-byte dump of another run does not fail the scheduled run either
 head -c 20000000 /dev/zero > "$other"
 bigstamp=$(date -u +%Y-%m-%dT%H:%M:%SZ); bigdump="$tmp/s3/bucket/scvc/scvc_$bigstamp.sql.gz.enc"; sleep 2; head -c 20000000 /dev/zero > "$bigdump"
 check_fails "the size guard judges this run's dump even when a newer big dump of another run exists" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
-has "is under 50% of the previous one" && ok "the guard compared this run's dump with the one before it" || not_ok "the guard compared this run's dump with the one before it"
+has "is under 50% of the previous good one" && ok "the guard compared this run's dump with the one before it" || not_ok "the guard compared this run's dump with the one before it"
+m_once=$(markers)
+check_fails "the scheduled run is barred by the guard too" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" once
+[ "$(markers)" -eq $((m_once + 1)) ] && ok "the scheduled run marks the rejected dump too" || not_ok "the scheduled run marks the rejected dump too"
 rm -f "$other" "$bigdump"
 # only the retention cleanup fails (the old dump is under a bucket lock): the dump of this deploy is stored, so the deploy goes on
 old="$tmp/s3/bucket/scvc/scvc_2025-01-01T00:00:00Z.sql.gz.enc"
@@ -273,6 +284,11 @@ check_fails "the scheduled run still fails on the same retention problem" db_env
 check_fails "a pre-deploy run whose dump never got stored still fails (upload)" db_env HEARTBEAT_URL= FAKE_S3=/dev/null/nope sh "$tmp/backup-db-script" predeploy
 has "no dump of this deploy was stored" && ok "the failure says no dump was stored" || not_ok "the failure says no dump was stored"
 rm -f "$old" "$old.locked"
+# a rejected dump past KEEP_DAYS goes by age together with its marker
+oldrej="$tmp/s3/bucket/scvc/scvc_2025-02-02T00:00:00Z.sql.gz.enc"
+printf 'old' > "$oldrej"; printf 'rejected' > "$oldrej.rejected"
+check "a run removes a rejected dump past KEEP_DAYS" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
+[ ! -e "$oldrej" ] && [ ! -e "$oldrej.rejected" ] && ok "the rejected dump and its marker are removed together" || not_ok "the rejected dump and its marker are removed together"
 # the lock of the same container is busy (a run going on): FAILED with exit 1, not "parameter not set" (exit 2)
 sleep 30 & busy=$!
 rm -rf "$tmp/run-db/backup-db.lock"; mkdir "$tmp/run-db/backup-db.lock"; echo "$busy" > "$tmp/run-db/backup-db.lock/pid"

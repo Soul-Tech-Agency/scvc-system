@@ -414,18 +414,28 @@ configs:
           heartbeat /fail
           return 1
         fi
-        pos=$$(awk -v n="$$mine" '$$2 == n { print NR; exit }' "$$work/dumps")
+        # A dump the size guard refused gets a small <name>.rejected object beside it (the dump itself cannot be deleted
+        # or renamed under the bucket lock). Rejected dumps are never the reference ("previous") of a later run: the guard
+        # always compares with the last good dump, so a second try with the same small database is refused again.
+        awk '$$4 ~ /[.]rejected$/ { sub(/[.]rejected$/, "", $$4); print $$4 }' "$$work/listing" | sort > "$$work/rejected"
+        awk -v bad="$$(tr '\n' ' ' < "$$work/rejected")" 'BEGIN { n = split(bad, a, " "); for (i = 1; i <= n; i++) r[a[i]] = 1 } !($$2 in r)' "$$work/dumps" > "$$work/good"
+        pos=$$(awk -v n="$$mine" '$$2 == n { print NR; exit }' "$$work/good")
         if [ -z "$$pos" ]; then
-          echo "postgres backup: the dump this run uploaded ($$mine) is not in the listing of $$prefix/: nothing was deleted"
+          echo "postgres backup: the dump this run uploaded ($$mine) is not in the listing of $$prefix/ (or already carries a rejected marker): nothing was deleted"
           heartbeat /fail
           return 1
         fi
-        total=$$(wc -l < "$$work/dumps")
-        newest=$$(sed -n "$${pos}p" "$$work/dumps" | cut -d ' ' -f 1)
+        total=$$(wc -l < "$$work/good")
+        newest=$$(sed -n "$${pos}p" "$$work/good" | cut -d ' ' -f 1)
         if [ "$$pos" -ge 2 ]; then
-          previous=$$(sed -n "$$(( pos - 1 ))p" "$$work/dumps" | cut -d ' ' -f 1)
+          previous=$$(sed -n "$$(( pos - 1 ))p" "$$work/good" | cut -d ' ' -f 1)
           if [ $$(( newest * 100 )) -lt $$(( previous * MIN_SIZE_PERCENT )) ] && [ "$$force" != force ]; then
-            echo "postgres backup: the new dump ($$newest bytes) is under $$MIN_SIZE_PERCENT% of the previous one ($$previous bytes): check the database; nothing was deleted"
+            echo "postgres backup: the new dump ($$newest bytes) is under $$MIN_SIZE_PERCENT% of the previous good one ($$previous bytes): check the database; nothing was deleted"
+            if printf 'rejected %s: %s bytes is under %s%% of the previous good dump (%s bytes)\n' "$$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$newest" "$$MIN_SIZE_PERCENT" "$$previous" > "$$work/marker" && s3 cp "$$work/marker" "$$prefix/$$mine.rejected" > /dev/null; then
+              echo "postgres backup: $$mine is marked rejected ($$mine.rejected): later runs compare with the last good dump, not with it"
+            else
+              echo "postgres backup: WARNING: could not write $$mine.rejected: the next run would compare with this small dump and could accept it; check the database before trying again"
+            fi
             heartbeat /fail
             return 1
           fi
@@ -434,16 +444,21 @@ configs:
         stored=yes
         stored_name=$$mine
         cutoff=$$(date -u -d "@$$(( $$(date -u +%s) - KEEP_DAYS * 86400 ))" +%Y-%m-%dT%H:%M:%SZ)
+        # Good dumps: all but the newest KEEP_MIN may go by age. Rejected dumps do not count as kept and go by age too,
+        # together with their marker.
         if [ "$$total" -gt "$$KEEP_MIN" ]; then
-          head -n $$(( total - KEEP_MIN )) "$$work/dumps" > "$$work/candidates"
+          head -n $$(( total - KEEP_MIN )) "$$work/good" > "$$work/candidates"
         else
           : > "$$work/candidates"
         fi
+        awk -v bad="$$(tr '\n' ' ' < "$$work/rejected")" 'BEGIN { n = split(bad, a, " "); for (i = 1; i <= n; i++) r[a[i]] = 1 } ($$2 in r)' "$$work/dumps" >> "$$work/candidates"
         while read -r size name; do
           stamp=$${name#"$${db}_"}
           stamp=$${stamp%.sql.gz.enc}
           older "$$stamp" "$$cutoff" || continue
-          if [ $$(( size * MIN_SIZE_PERCENT )) -gt $$(( newest * 100 )) ] && [ "$$force" != force ]; then
+          is_rejected=
+          if grep -qxF "$$name" "$$work/rejected"; then is_rejected=yes; fi
+          if [ -z "$$is_rejected" ] && [ $$(( size * MIN_SIZE_PERCENT )) -gt $$(( newest * 100 )) ] && [ "$$force" != force ]; then
             echo "postgres backup: kept $$name: the newest dump is under $$MIN_SIZE_PERCENT% of its size"
             status=failed
             [ -n "$$retention_reason" ] || retention_reason="kept $$name: the newest dump is under $$MIN_SIZE_PERCENT% of its size"
@@ -454,6 +469,13 @@ configs:
             echo "postgres backup: could not delete $$name (bucket lock longer than BACKUP_KEEP_DAYS?)"
             status=failed
             [ -n "$$retention_reason" ] || retention_reason="could not delete $$name (bucket lock longer than BACKUP_KEEP_DAYS?)"
+          elif [ -n "$$is_rejected" ]; then
+            echo "removing $$name.rejected"
+            if ! s3 rm "$$prefix/$$name.rejected" > /dev/null; then
+              echo "postgres backup: could not delete $$name.rejected"
+              status=failed
+              [ -n "$$retention_reason" ] || retention_reason="could not delete $$name.rejected (bucket lock longer than BACKUP_KEEP_DAYS?)"
+            fi
           fi
         done < "$$work/candidates"
         echo "postgres backup: $$status"
