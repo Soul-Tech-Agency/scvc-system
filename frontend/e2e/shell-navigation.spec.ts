@@ -98,6 +98,7 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Pagamentos a funcionários",
       "Categorias",
       "Resumo por categoria",
+      "Relatório de gastos",
       "Configurações",
     ]);
     expect(await wcagViolations(page)).toEqual([]);
