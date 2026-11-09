@@ -40,6 +40,16 @@ Corrige a baixa da parcela 1 de RK (Venda soja RK)
 
 **A batch** (S4, AC-28; up to 100 per preview, AC-29) starts with "Corrige {n} baixas" ("Dá baixa em {n} parcelas" for a register), then one line per account whose balance changes ("Sicredi PJ: o saldo sobe R$ 1.440.000,00", "Banco do Brasil PF: o saldo cai R$ 1.440.000,00"), then the blocks above. After the batch, the answer lists "Corrigidas: {n}" and "Não corrigidas: {n}", each refused one with its parcela and the API's message (AC-30).
 
+**The due-date check** (decision Q-2 (a), 2026-11-09; the assistant only, not the screens): when `settled_on` is the installment's due date, the preview adds, under that settlement's line or block, one line that does not block the confirmation:
+
+```
+Atenção: a data do pagamento é igual ao vencimento da parcela (30/09/2026). Confira no extrato do banco se o dinheiro entrou ou saiu nesse dia.
+```
+
+It applies to dar baixa and to editar a baixa, one or in a batch (in a batch it stays per settlement, and the batch's first line adds "{n} com a data igual ao vencimento." when n > 0). The note's issue date is not checked: the preview does not read the note.
+
+**A saved account removed** (decision Q-1 (a)): the correction of a settlement whose account was removed can change only the date, and juros and desconto when the total does not change; otherwise the item is refused with the API's message, "A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes."
+
 **Labels** of the preview's fields:
 
 | Key | Label |
