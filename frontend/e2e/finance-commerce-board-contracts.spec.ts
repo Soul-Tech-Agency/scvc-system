@@ -274,6 +274,7 @@ for (const dataset of DATASETS) {
     });
 
     test("keeps the new contract form inside the screen with the sentence of the payment", async ({ page }) => {
+      test.slow(); // six axe scans of the form (~6 s each under load) outlast the 30 s default
       await open(page, "/comercial/contratos/novo?tipo=sale", dataset, nextNumberReads);
       await expect(page.getByRole("heading", { level: 1, name: "Novo contrato" })).toBeVisible();
       await expectAccessible(page);
