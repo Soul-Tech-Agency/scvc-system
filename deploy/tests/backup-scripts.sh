@@ -49,15 +49,14 @@ for service in backup backup-files backup-role; do
   done
 done
 check "backup dumps as the read-only role backup" jq -e '.services.backup.environment.POSTGRES_USER == "backup"' "$tmp/compose.json"
-# the backup before each deploy: the api waits for it, it needs the role and the database, and it is the same dump as the scheduled one
-check "the api waits for a completed pre-deploy backup" jq -e '.services.api.depends_on["backup-predeploy"] == {condition: "service_completed_successfully", required: true}' "$tmp/compose.json"
-check "the pre-deploy backup waits for postgres and for backup-role" jq -e '.services["backup-predeploy"].depends_on == {postgres: {condition: "service_healthy", required: true}, "backup-role": {condition: "service_completed_successfully", required: true}}' "$tmp/compose.json"
-check "the pre-deploy backup runs once and is not restarted" jq -e '.services["backup-predeploy"].restart == "no"' "$tmp/compose.json"
-check "the pre-deploy backup has a time limit" jq -e '.services["backup-predeploy"].entrypoint[0:3] == ["timeout", "-k", "30"] and .services["backup-predeploy"].entrypoint[3] == "900"' "$tmp/compose.json"
-check "the pre-deploy backup uses the same image, script and read-only role as backup" jq -e '.services["backup-predeploy"] as $p | .services.backup as $b | $p.image == $b.image and $p.configs == $b.configs and $p.environment.POSTGRES_USER == "backup" and $p.environment.S3_BUCKET == $b.environment.S3_BUCKET and $p.command[0] == "predeploy"' "$tmp/compose.json"
-check "the pre-deploy backup does not ping the schedule monitor" jq -e '.services["backup-predeploy"].environment.HEARTBEAT_URL == ""' "$tmp/compose.json"
-check "the pre-deploy backup never gets the database owner password" jq -e '.services["backup-predeploy"].environment | to_entries | all(.value != "test-POSTGRES_PASSWORD")' "$tmp/compose.json"
-check "the pre-deploy backup has no fixed container name (no clash with scvc-backup)" jq -e '.services["backup-predeploy"].container_name == null' "$tmp/compose.json"
+# the pre-deploy backup is a command (docker exec scvc-backup sh /backup-db.sh predeploy), NOT a gate in the compose:
+# no extra service, and the api depends on exactly what it did before
+check "there is no backup-predeploy service" jq -e '.services | has("backup-predeploy") | not' "$tmp/compose.json"
+check "the api depends only on postgres and the optional rustfs, as before" jq -e '.services.api.depends_on == {postgres: {condition: "service_healthy", required: true}, rustfs: {condition: "service_healthy", required: false}}' "$tmp/compose.json"
+check "the scheduled backup keeps the container name the command is run in" jq -e '.services.backup.container_name == "scvc-backup"' "$tmp/compose.json"
+check "the scheduled backup still runs the script as the read-only role backup" jq -e '.services.backup.entrypoint == ["/bin/sh", "/backup-db.sh"] and .services.backup.command == ["schedule"] and .services.backup.environment.POSTGRES_USER == "backup"' "$tmp/compose.json"
+check "the script has the predeploy mode and tells it in the usage" sh -c "grep -q '^ *predeploy)$' '$tmp/backup-db-script' && grep -q 'predeploy \[<today' '$tmp/backup-db-script'"
+check "no PREDEPLOY variable is needed in the compose or in env.example" sh -c "! grep -q 'BACKUP_PREDEPLOY' '$deploy/env.example' && ! jq -e '[.services[].environment // {} | keys[] | select(startswith(\"BACKUP_PREDEPLOY\") or startswith(\"PREDEPLOY\"))] | length > 0' '$tmp/compose.json' > /dev/null"
 for service in backup backup-files; do
   check "$service never gets the database owner password" jq -e --arg s "$service" '.services[$s].environment | to_entries | all(.value != "test-POSTGRES_PASSWORD")' "$tmp/compose.json"
 done
@@ -189,32 +188,26 @@ sleep 1
 check "a lock held by the script's own pid is taken over" db_env sh -c 'echo $$ > "$BACKUP_TMP/backup-db.lock/pid"; exec sh "$0" once' "$tmp/backup-db-script"
 [ ! -e "$tmp/run-db/backup-db.lock" ] && ok "the lock is released after the run" || not_ok "the lock is released after the run"
 
-# --- the backup before each deploy: ok lets the api start, any failure stops it --------------------------
-# (what Compose then does with the exit code is service_completed_successfully, checked in the static contract)
+# --- the backup before each deploy: run by hand with docker exec in the scheduled container; ok = click Deploy, anything else = do not --------
 before=$(dumps | wc -l)
 : > "$HEARTBEAT_LOG"
 sleep 1
-check "pre-deploy backup ok" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
-has "pre-deploy backup: start" && has "postgres backup: ok" && has "pre-deploy backup: ok, dump scvc_" && ok "the ok run says so in the log" || not_ok "the ok run says so in the log"
+check "pre-deploy backup ok" db_env sh "$tmp/backup-db-script" predeploy
+has "pre-deploy backup: start" && has "postgres backup: ok" && has "pre-deploy backup: ok, dump scvc_" && has "(took " && has "you can click Deploy now" && ok "the ok run says so in the log" || not_ok "the ok run says so in the log"
 [ "$(dumps | wc -l)" -eq $((before + 1)) ] && ok "the pre-deploy backup stored one new dump" || not_ok "the pre-deploy backup stored one new dump"
-[ ! -s "$HEARTBEAT_LOG" ] && ok "the pre-deploy backup pings no monitor" || not_ok "the pre-deploy backup pings no monitor"
+[ ! -s "$HEARTBEAT_LOG" ] && ok "the pre-deploy backup pings no monitor, even with the scheduled monitor URL set" || not_ok "the pre-deploy backup pings no monitor, even with the scheduled monitor URL set"
 newest_pre=$(dumps | tail -n 1)
 check "the pre-deploy dump decrypts and has the data" sh -c "openssl enc -aes-256-cbc -d -pbkdf2 -iter 100000 -in '$newest_pre' -pass pass:db-passphrase | gunzip | grep -q 'CREATE TABLE app.item'"
 before=$(dumps | wc -l)
 check_fails "pre-deploy backup fails when the database refuses the role" db_env HEARTBEAT_URL= POSTGRES_PASSWORD=wrong sh "$tmp/backup-db-script" predeploy
-has "pre-deploy backup: FAILED" && has "NOT started" && ok "a failed run says the api is not started" || not_ok "a failed run says the api is not started"
+has "pre-deploy backup: FAILED" && has "do NOT deploy yet" && ok "a failed run says not to deploy" || not_ok "a failed run says not to deploy"
 [ "$(dumps | wc -l)" -eq "$before" ] && ok "a failed pre-deploy backup stores nothing" || not_ok "a failed pre-deploy backup stores nothing"
 check_fails "pre-deploy backup fails when the bucket cannot be written" db_env HEARTBEAT_URL= FAKE_S3=/dev/null/nope sh "$tmp/backup-db-script" predeploy
 has "pre-deploy backup: FAILED" && ok "an upload failure is a failure" || not_ok "an upload failure is a failure"
-mkdir "$tmp/slowbin"; printf '#!/bin/sh\nsleep 30\n' > "$tmp/slowbin/pg_dump"; chmod +x "$tmp/slowbin/pg_dump"
-check_fails "pre-deploy backup that outlives its time limit fails" db_env HEARTBEAT_URL= PATH="$tmp/slowbin:$PATH" timeout -k 5 3 sh "$tmp/backup-db-script" predeploy
-[ "$(dumps | wc -l)" -eq "$before" ] && ok "a timed out pre-deploy backup stores nothing" || not_ok "a timed out pre-deploy backup stores nothing"
-# the stopped container keeps its /tmp: a lock left by a killed run must not block the next deploy
-check "the next pre-deploy backup takes over the lock a timeout left behind" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
 before=$(dumps | wc -l)
 today_utc=$(date -u +%Y-%m-%d)
 : > "$HEARTBEAT_LOG"
-check "the emergency escape (today's UTC date) skips the backup, loudly" db_env HEARTBEAT_URL= PREDEPLOY_ALERT_URL=https://hc.invalid/db BACKUP_PREDEPLOY_SKIP="$today_utc" sh "$tmp/backup-db-script" predeploy
+check "the emergency escape (today's UTC date) skips the backup, loudly" db_env BACKUP_PREDEPLOY_SKIP="$today_utc" sh "$tmp/backup-db-script" predeploy
 has "SKIPPED by escape ($today_utc)" && has "NO fresh backup" && ok "the skip is logged as such" || not_ok "the skip is logged as such"
 check "using the skip escape pings /fail on the monitor" grep -qx 'https://hc.invalid/db/fail' "$HEARTBEAT_LOG"
 [ "$(dumps | wc -l)" -eq "$before" ] && ok "a skipped pre-deploy backup stores nothing" || not_ok "a skipped pre-deploy backup stores nothing"
@@ -222,12 +215,7 @@ check_fails "an ignored skip value runs the backup (and fails here: wrong passwo
 has "BACKUP_PREDEPLOY_SKIP escape ignored: value must be today's UTC date" && has "pre-deploy backup: FAILED" && ok "yes/true are logged as ignored and the backup still runs" || not_ok "yes/true are logged as ignored and the backup still runs"
 check_fails "the old value yes no longer skips" db_env HEARTBEAT_URL= BACKUP_PREDEPLOY_SKIP=yes POSTGRES_PASSWORD=wrong sh "$tmp/backup-db-script" predeploy
 check_fails "a stale date does not skip" db_env HEARTBEAT_URL= BACKUP_PREDEPLOY_SKIP=2020-01-01 POSTGRES_PASSWORD=wrong sh "$tmp/backup-db-script" predeploy
-# the scheduled run holds its lock in its own container: a pre-deploy backup does not wait for it nor fail because of it
-mkdir -p "$tmp/run-other/backup-db.lock"; sleep 30 & other=$!; echo "$other" > "$tmp/run-other/backup-db.lock/pid"
-check "a scheduled run in another container does not block the pre-deploy backup" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
-kill "$other" 2> /dev/null || true; wait "$other" 2> /dev/null || true
 # the size guard bars the deploy; "predeploy force" accepts the smaller dump once
-check "timeout -k works in busybox (the applet of the pinned image's shell, same flags as GNU)" sh -c "'$busybox' timeout -k 1 1 true && ! '$busybox' timeout -k 1 1 sleep 5"
 # the guard compares the two newest dumps by name: the big "previous" one is stamped now, the new dump a few seconds later
 bigstamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 bigdump="$tmp/s3/bucket/scvc/scvc_$bigstamp.sql.gz.enc"
@@ -235,7 +223,7 @@ sleep 2
 head -c 20000000 /dev/zero > "$bigdump"
 before=$(dumps | wc -l)
 check_fails "pre-deploy backup is barred by the size guard" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
-has "is under 50% of the previous good one" && has "pre-deploy backup: FAILED" && has "NOT started" && ok "the guard is explained and the api is not started" || not_ok "the guard is explained and the api is not started"
+has "is under 50% of the previous good one" && has "pre-deploy backup: FAILED" && has "do NOT deploy yet" && ok "the guard is explained and the run says not to deploy" || not_ok "the guard is explained and the run says not to deploy"
 has "could not be validated" && ok "the failure says the uploaded dump is not trusted" || not_ok "the failure says the uploaded dump is not trusted"
 has "is marked rejected" && ok "the log says the dump is marked rejected" || not_ok "the log says the dump is marked rejected"
 check "the barred dump got a .rejected marker beside it" test "$(markers)" -ge 1
@@ -252,13 +240,13 @@ has "escape ignored: value must be today's UTC date" && ok "a stale date is logg
 m_force=$(markers)
 : > "$HEARTBEAT_LOG"
 sleep 1
-check "predeploy with today's date accepts the smaller dump once" db_env HEARTBEAT_URL= PREDEPLOY_ALERT_URL=https://hc.invalid/db sh "$tmp/backup-db-script" predeploy "$today_utc"
-has "pre-deploy backup: FORCED by escape ($today_utc)" && has "pre-deploy backup: ok, dump scvc_" && ok "the forced run is loud and says the update goes on" || not_ok "the forced run is loud and says the update goes on"
+check "predeploy with today's date accepts the smaller dump once" db_env sh "$tmp/backup-db-script" predeploy "$today_utc"
+has "pre-deploy backup: FORCED by escape ($today_utc)" && has "pre-deploy backup: ok, dump scvc_" && ok "the forced run is loud and says to deploy" || not_ok "the forced run is loud and says to deploy"
 check "using the force escape pings /fail on the monitor" grep -qx 'https://hc.invalid/db/fail' "$HEARTBEAT_LOG"
 [ "$(markers)" -eq "$m_force" ] && ok "a forced run is not marked rejected" || not_ok "a forced run is not marked rejected"
 rm -f "$bigdump"
 : > "$HEARTBEAT_LOG"
-check "a normal pre-deploy run pings no monitor even with the monitor URL set" db_env HEARTBEAT_URL= PREDEPLOY_ALERT_URL=https://hc.invalid/db sh "$tmp/backup-db-script" predeploy
+check "a normal pre-deploy run pings no monitor even with the monitor URL set" db_env sh "$tmp/backup-db-script" predeploy
 [ ! -s "$HEARTBEAT_LOG" ] && ok "no ping without an escape" || not_ok "no ping without an escape"
 # a dump of another run (the scheduled container) that is newer than this run's: the run judges ITS OWN file
 other="$tmp/s3/bucket/scvc/scvc_2099-01-01T00:00:00Z.sql.gz.enc"
@@ -295,11 +283,12 @@ rm -rf "$tmp/run-db/backup-db.lock"; mkdir "$tmp/run-db/backup-db.lock"; echo "$
 before=$(dumps | wc -l)
 rc=0; db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy > "$tmp/last" 2>&1 || rc=$?
 [ "$rc" -eq 1 ] && ok "pre-deploy backup with the lock busy exits 1" || { not_ok "pre-deploy backup with the lock busy exits 1 (got $rc)"; sed 's/^/       /' "$tmp/last"; }
-has "another backup or restore is running" && has "pre-deploy backup: FAILED" && has "no dump of this deploy was stored" && ok "the busy lock is reported as a failed pre-deploy backup" || not_ok "the busy lock is reported as a failed pre-deploy backup"
+has "another backup or restore is running" && has "pre-deploy backup: FAILED" && has "no dump of this deploy was stored" && has "wait for it to end" && has "do NOT deploy yet" && ok "the busy lock is reported as a failed pre-deploy backup" || not_ok "the busy lock is reported as a failed pre-deploy backup"
 grep -q 'parameter not set' "$tmp/last" && not_ok "no unset-variable error on the busy lock path" || ok "no unset-variable error on the busy lock path"
 [ "$(dumps | wc -l)" -eq "$before" ] && ok "a pre-deploy backup refused by the lock stores nothing" || not_ok "a pre-deploy backup refused by the lock stores nothing"
 kill "$busy" 2> /dev/null || true; wait "$busy" 2> /dev/null || true
-rm -rf "$tmp/run-db/backup-db.lock"
+sleep 1
+check "the pre-deploy backup runs once the other run is gone (its stale lock is taken over)" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
 
 dump=$(basename "$(dumps | tail -n 1)")
 check_fails "restore without the owner password refuses" db restore "$dump" scvc_teste

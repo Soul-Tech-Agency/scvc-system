@@ -54,10 +54,6 @@ services:
       rustfs:
         condition: service_healthy
         required: false
-      # The api runs the migrations when it starts: it only starts after a good backup of this deploy
-      # (docs/deploy/easypanel.md, "Backup antes de cada deploy"). If the backup fails, the api is not touched.
-      backup-predeploy:
-        condition: service_completed_successfully
     environment:
       DATABASE_URL: postgres://scvc:${POSTGRES_PASSWORD}@postgres:5432/scvc
       DATABASE_MAX_CONNECTIONS: ${DATABASE_MAX_CONNECTIONS:-20}
@@ -222,7 +218,7 @@ services:
   backup:
     <<: [*restart, *hardening]
     container_name: scvc-backup
-    image: &backup-image itbm/postgres-backup-s3:1.4.0@sha256:5665479ff0a96cb25669f2a54268da28adcc1544b046b7b7caeecc08d1d60ab3
+    image: itbm/postgres-backup-s3:1.4.0@sha256:5665479ff0a96cb25669f2a54268da28adcc1544b046b7b7caeecc08d1d60ab3
     entrypoint: ["/bin/sh", "/backup-db.sh"]
     command: ["schedule"]
     depends_on:
@@ -233,7 +229,7 @@ services:
     configs:
       - source: backup-db-script
         target: /backup-db.sh
-    environment: &backup-environment
+    environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
       POSTGRES_DATABASE: scvc
@@ -253,35 +249,6 @@ services:
       HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
       USE_CUSTOM_FORMAT: "no"
     stop_grace_period: 60s
-
-  # One backup of postgres on every deploy, before the api (which runs the migrations) is touched.
-  # It runs once and ends (Exited (0) is normal); the api waits for it with service_completed_successfully, so
-  # a failed backup stops the update with the old api still serving. Same script, image and read-only role as
-  # `backup`; it needs backup-role to have run. It has its own container, so it does not share the scheduled
-  # run's lock: two dumps at the same time are harmless (read-only, timestamped names).
-  # Knobs (all optional): BACKUP_PREDEPLOY_TIMEOUT (seconds, 900); two escapes that count ONLY when their value is
-  # today's UTC date (AAAA-MM-DD), so a forgotten variable does nothing the next day: BACKUP_PREDEPLOY_FORCE (accept a
-  # much smaller dump once) and BACKUP_PREDEPLOY_SKIP (emergency only: deploys with NO fresh backup). Using either
-  # is logged loudly and pings /fail on BACKUP_HEARTBEAT_URL (PREDEPLOY_ALERT_URL) so the monitor warns.
-  backup-predeploy:
-    <<: *hardening
-    image: *backup-image
-    restart: "no"
-    entrypoint: ["timeout", "-k", "30", "${BACKUP_PREDEPLOY_TIMEOUT:-900}", "/bin/sh", "/backup-db.sh"]
-    command: ["predeploy", "${BACKUP_PREDEPLOY_FORCE:-}"]
-    depends_on:
-      postgres:
-        condition: service_healthy
-      backup-role:
-        condition: service_completed_successfully
-    configs:
-      - source: backup-db-script
-        target: /backup-db.sh
-    environment:
-      <<: *backup-environment
-      HEARTBEAT_URL: ""
-      BACKUP_PREDEPLOY_SKIP: ${BACKUP_PREDEPLOY_SKIP:-}
-      PREDEPLOY_ALERT_URL: ${BACKUP_HEARTBEAT_URL:-}
 
   backup-files:
     <<: [*restart, *hardening]
@@ -577,8 +544,16 @@ configs:
         schedule) exec go-cron "$$SCHEDULE" /bin/sh /backup-db.sh once ;;
         once) force=$${2:-}; backup_once ;;
         predeploy)
-          # The escapes are not sticky: they count only when their value is today's UTC date (AAAA-MM-DD), so a
-          # variable left in the Environment after the emergency does nothing on the next deploy day.
+          # Run by hand on the server, in this (scheduled) container, before clicking Deploy:
+          #   docker exec scvc-backup sh /backup-db.sh predeploy [<today's UTC date, AAAA-MM-DD>]
+          # It shares /tmp, and so the lock, with the scheduled run: if that one is going, this refuses and says so.
+          # There is no time limit on purpose: killing it halfway could leave a cut dump in the bucket; it reports how
+          # long it took, and a stuck run is cleared with docker restart scvc-backup.
+          # A normal pre-deploy run pings no monitor (an extra OK ping would hide a stopped schedule); only an escape
+          # pings /fail, on the URL the scheduled backup uses.
+          PREDEPLOY_ALERT_URL=$${HEARTBEAT_URL:-}
+          HEARTBEAT_URL=
+          # The escapes are not sticky: they count only when their value is today's UTC date (AAAA-MM-DD).
           today=$$(date -u +%Y-%m-%d)
           alert() {
             [ -n "$${PREDEPLOY_ALERT_URL:-}" ] || return 0
@@ -588,39 +563,46 @@ configs:
           if [ -n "$${2:-}" ]; then
             if [ "$$2" = "$$today" ]; then
               force=force
-              echo "pre-deploy backup: FORCED by escape ($$today): the size guard is off for this run; remove BACKUP_PREDEPLOY_FORCE now"
+              echo "pre-deploy backup: FORCED by escape ($$today): the size guard is off for this run only"
               alert
             else
-              echo "pre-deploy backup: BACKUP_PREDEPLOY_FORCE escape ignored: value must be today's UTC date ($$today, AAAA-MM-DD)"
+              echo "pre-deploy backup: force escape ignored: value must be today's UTC date ($$today, AAAA-MM-DD)"
             fi
           fi
           if [ -n "$${BACKUP_PREDEPLOY_SKIP:-}" ]; then
             if [ "$$BACKUP_PREDEPLOY_SKIP" = "$$today" ]; then
-              echo "pre-deploy backup: SKIPPED by escape ($$today): this deploy goes ahead with NO fresh backup; remove BACKUP_PREDEPLOY_SKIP now"
+              echo "pre-deploy backup: SKIPPED by escape ($$today): NO fresh backup was made; deploying now is at your own risk"
               alert
               exit 0
             fi
             echo "pre-deploy backup: BACKUP_PREDEPLOY_SKIP escape ignored: value must be today's UTC date ($$today, AAAA-MM-DD)"
           fi
-          echo "pre-deploy backup: start $$(date -u +%Y-%m-%dT%H:%M:%SZ), the api starts (and migrates) only after this ends well"
-          if backup_once; then
-            echo "pre-deploy backup: ok, dump $$stored_name stored, the update goes on"
+          started=$$(date +%s)
+          echo "pre-deploy backup: start $$(date -u +%Y-%m-%dT%H:%M:%SZ): click Deploy in EasyPanel only after the line 'pre-deploy backup: ok'"
+          rc=0
+          backup_once || rc=$$?
+          secs=$$(( $$(date +%s) - started ))
+          if [ "$$rc" -eq 0 ]; then
+            echo "pre-deploy backup: ok, dump $$stored_name stored (took $${secs}s): you can click Deploy now"
+          elif [ "$$rc" -eq 4 ]; then
+            echo "pre-deploy backup: FAILED: no dump of this deploy was stored: another backup or a restore is running in this container (the scheduled one runs at 06:00 UTC); wait for it to end (docker logs scvc-backup) and run this command again; do NOT deploy yet"
+            exit 1
           elif [ "$$stored" = yes ]; then
             # The dump of this deploy is stored and past the size guard: only the cleanup of old dumps failed. The
-            # scheduled run still fails on it, and warns, as before; here it must not hold the update back.
-            echo "pre-deploy backup: WARNING: dump stored ($$stored_name), retention cleanup failed: $$retention_reason; the update goes on, look at the cleanup before the next scheduled run"
+            # scheduled run still fails on it, and warns, as before; here it must not hold the deploy back.
+            echo "pre-deploy backup: WARNING: dump stored ($$stored_name, took $${secs}s), retention cleanup failed: $$retention_reason; you can click Deploy, but look at the cleanup before the next scheduled run"
           else
             if [ "$$uploaded" = yes ]; then
-              echo "pre-deploy backup: FAILED: a dump was uploaded but could not be validated (listing or size guard above): it is not trusted as the restore point; the api and the migrations are NOT started; the running version stays. Fix the cause in the log above and deploy again (BACKUP_PREDEPLOY_FORCE=today's UTC date AAAA-MM-DD if only the size guard stopped it; BACKUP_PREDEPLOY_SKIP=the same date only in an emergency)"
+              echo "pre-deploy backup: FAILED: a dump was uploaded but could not be validated (listing or size guard above): it is not trusted as the restore point; do NOT deploy yet. Fix the cause in the log above and run this command again (only if just the size guard stopped it and the shrink is expected: add today's UTC date as the last argument, docker exec scvc-backup sh /backup-db.sh predeploy $$today)"
             else
-              echo "pre-deploy backup: FAILED: no dump of this deploy was stored; the api and the migrations are NOT started; the running version stays. Fix the cause in the log above and deploy again (BACKUP_PREDEPLOY_FORCE=today's UTC date AAAA-MM-DD if only the size guard stopped it; BACKUP_PREDEPLOY_SKIP=the same date only in an emergency)"
+              echo "pre-deploy backup: FAILED: no dump of this deploy was stored; do NOT deploy yet. Fix the cause in the log above (the database, the R2 endpoint or the keys) and run this command again"
             fi
             exit 1
           fi ;;
         restore) [ $$# -ge 3 ] || { echo "usage: backup-db.sh restore <dump name> <database> [replace]"; exit 2; }; mode=$${4:-}; restore "$$2" "$$3" ;;
         counts) [ $$# -ge 2 ] || { echo "usage: backup-db.sh counts <database>"; exit 2; }; counts "$$2" ;;
         list) s3 ls "$$prefix/" ;;
-        *) echo "usage: backup-db.sh [schedule|once [force]|predeploy [force]|list|restore <dump> <database> [replace]|counts <database>]"; exit 2 ;;
+        *) echo "usage: backup-db.sh [schedule|once [force]|predeploy [<today's UTC date>]|list|restore <dump> <database> [replace]|counts <database>]"; exit 2 ;;
       esac
 
   backup-files-script:
