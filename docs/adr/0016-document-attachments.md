@@ -479,7 +479,8 @@ All records are written through the outbox in the same transaction. They carry m
 | See a settlement's documents | owner or `settlement:read` |
 | Attach to a title | owner, `settlement:create`, or `title:update` |
 | Attach to a settlement | owner or `settlement:create` (AC-39) |
-| Link, unlink, edit fields, replace | owner or `settlement:create` (brief §6; the PO confirms whether `title:update` may also unlink and edit on account documents, as the brief gives it only "attach") |
+| Link, unlink, edit fields, replace | owner or `settlement:create` (brief §6; **PO answer, spec @ 97d7c914: `title:update` attaches only**, and never unlinks, edits fields, replaces or links an existing document; Erratum 1 and AC-60 cover the implicit link) |
+| A new document to several targets | the attach right on **each** target (PO, 97d7c914) |
 | See prior versions | owner only |
 | **Payroll titles** (Decision 9) | every row above also needs the payroll permission (or owner) |
 
@@ -994,3 +995,58 @@ Possible later expand/contract steps, not part of this ADR: contract attachments
   - `captured_at` bounds; the stored JPEG has no EXIF (frontend test); the request carries no GPS.
   - An offset settlement shows the barter link and never counts as "sem comprovante".
   - S6: no `CompanyPurged` before a complete download is recorded, and an interrupted download records nothing.
+
+## Erratum 1 (2026-11-06): the implicit "link existing" path and Decision 8
+
+**Source.** The recheck of finance documents delta 1 @ 260b0f85 (`inbox/reports/cr-sec-be-attachments-s1.md`, "Recheck", finding 1; earlier S-2). `POST /documents` with an access key that an existing document already holds links that document to the upload's targets (`create.rs` `key_path` → `link_existing`). It is authorized on the **attach** right of each target, while Decision 8 gives "Link" to the owner or `settlement:create` only.
+
+**What the code does today** (read at 260b0f85). The holder is linked in three cases:
+1. **Proof of possession.** The upload is the same content: the same signed digest (`same_content`), or the same bytes (the `sha256` of the current version). This is AC-46's "one record per key" for someone who holds the file.
+2. **No proof.** The new side has no digest: a typed key, or a photo or PDF of the DANFE, whose key matches. `create.rs` compares digests only when both are known, so this falls through to `KeyPath::Link`.
+3. **Override.** The XML has a **different** digest, and the form sends `link_existing=true`, which the `conflicting_content` answer offers (Amendment 5, M8).
+
+The recheck judged the path safe because "the caller must already hold the file and key". That holds for case 1 only. In cases 2 and 3, a member with only `title:update` who knows a key (the key is printed on every DANFE) links an existing document to a title they may attach to. Through that title they can then read the document's fields and file, even when its other links are on targets they cannot see (for example a settlement, without `settlement:read`). Restricted (Folha) holders are still refused, and every link is audited. This is a **read widening**, not only a policy inconsistency. It stays Low: the key is needed, it is limited to the company, and it is audited.
+
+**Ruling for case 1 (decided here; nothing changes for a member).**
+- Decision 8 gains a row: **"Implicit link on upload, when the upload is the same content as the holder (same signed digest or same bytes): the attach right of each target."** Holding the identical file is the proof that explicit linking otherwise needs. AC-46 requires the link, and the code already behaves this way.
+- Decision 8's "Link" row applies to every other link: the explicit `POST /documents/{id}/links`, and cases 2 and 3 once the PO answers below.
+
+**Cases 2 and 3: options for the PO.** These change what a `title:update`-only member can do, so this erratum does not decide them.
+- **(1) Recommended: require the link right (owner or `settlement:create`).** With only the attach right, case 2 answers `409 note_already_attached` and keeps nothing. Case 3 answers `conflicting_content` without the `link_existing` offer.
+  - Suggested texts, the PO's to word: "Esta nota já está anexada a outra conta. Quem pode vincular documentos consegue ligá-la a esta conta." Members with the link right see no change.
+  - Cost: a member who only attaches to accounts, and wants a paper DANFE (photo or PDF) of an already attached note on a second account, must ask someone who can link.
+- **(2) Keep today's behaviour.** The attach right links on the key alone, and Decision 8 is amended to say so. The read widening above is accepted and recorded as a risk.
+- **(3) Rejected: link, but hide the document from the caller.** It would add a new visibility rule (a link the caller made but cannot read) for one path.
+
+**Until the PO answers.** The slice is not blocked; the recheck approved it. If (1) is chosen, it is a small finance delta in `key_path`:
+- `require_manage` before `KeyPath::Link` when there is no proof of possession, and before honouring `link_existing`;
+- three tests: a typed key, a DANFE photo, and a `link_existing` override, each by a `title:update`-only member.
+
+If (2) is chosen, nothing changes in the code, and this erratum is amended.
+
+### Erratum 1, addition (2026-11-06): the PO's choice, and a key held only by a fiscal note
+
+**The PO chose option (1)** (spec @ 3f7bb304, AC-60).
+- Cases 2 and 3 above need the **link right**: owner or `settlement:create`.
+- A member with only the attach right gets `409 note_already_attached`, with the PO's text. On a conflict, no `link_existing` offer is made.
+- Case 1, same content, keeps the attach right.
+- The finance delta is the one described above: `require_manage` in `key_path` before `KeyPath::Link` without proof of possession, and before honouring `link_existing`, plus the three tests.
+
+**A key held only by a fiscal note** (imported or issued, with no finance document holding it). This is the PO's follow-up, read at `build/be-attachments-s1` @ 260b0f85, `create.rs` `key_path`, the `fiscal` branch.
+
+**What the code does.** Finance does not link anything there. It **creates a new finance document** from the caller's own upload (their bytes, or their typed fields), and only sets `document_invoices.fiscal_invoice_id` to the note's id.
+
+**No read widening.** Of the fiscal note, the caller receives only:
+- its id (`fiscal_invoice_id` in the answer, `fiscal_note.invoice_id` in `xml-preview`);
+- the fact that a note with that key exists.
+
+The caller holds the key already. Every field, file and link of the fiscal note is still behind fiscal's own rules: `GET /invoices/{id}` and its byte routes need owner or `invoice:read`. A payroll-hidden note answers 404 there, as ADR 0018 Decision 12 says. The title's "sem nota fiscal" indicator turns off, which is the intended effect of attaching a note. AC-60's rule is therefore **not needed** on this path, and the attach right stays enough.
+
+**One correctness gap on this path (no change to what a member can do).**
+- **Today.** `create.rs` refuses a different signed digest with `conflicting_content` (`existing: None`) unless the form sends `link_existing=true`. With that flag it **keeps the conflicting XML** as a new document pointing at the fiscal note. Amendment 5, M8 says "the new file is not kept", so one key would end up with two different contents in one record.
+- **Why it is not reachable from the screen.** The answer offers `link_existing` only when a finance document exists (`existing: Some`). Only a hand-made request reaches it.
+- **Ruling.** When the holder is a fiscal note only, `link_existing` is **ignored**: a different digest always answers `409 conflicting_content` and keeps nothing. There is no finance document to link to.
+- **Test:** `link_existing_on_a_fiscal_only_conflict_keeps_nothing`.
+- **Delivery.** Same finance delta as AC-60.
+
+**ADR 0018 does not change.** Its side, the import of a key held only by a finance attachment (AC-33, user decision 2a), needs `invoice:create`. It shows `attached_to` under Amendment 1, M3's visibility (a generic text without `title:read` or Folha), so the mirror case is already covered.
