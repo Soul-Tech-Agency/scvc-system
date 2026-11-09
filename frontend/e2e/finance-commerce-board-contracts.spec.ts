@@ -51,7 +51,8 @@ for (const dataset of DATASETS) {
           return { status: 500, body: errorBody("internal", "Erro interno. Tente novamente.") };
         },
       }));
-      await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible();
+      // A 500 is retried twice (lib/query-client.ts shouldRetry, 1 s + 2 s backoff) before the error shows.
+      await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible({ timeout: 15_000 });
       await expect(page.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
       await expectAccessible(page);
     });
@@ -325,6 +326,8 @@ for (const dataset of DATASETS) {
 
 test.describe("Comercial: the document titles of the lousa and the contracts", () => {
   test("names the tab after the lousa and the contract", async ({ page }) => {
+    // Several page loads with an axe pass each: over the 30 s default under load.
+    test.slow();
     await open(page, "/comercial/lousa", LONG);
     await expect(page).toHaveTitle("Lousa · SCVC Sistemas");
     await page.goto(`/comercial/contratos/${CONTRACT_ID}`);

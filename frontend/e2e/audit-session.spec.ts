@@ -150,7 +150,8 @@ test.describe("Auditoria and the session", () => {
       },
     });
 
-    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible();
+    // A 500 is retried twice (lib/query-client.ts shouldRetry, 1 s + 2 s backoff) before the error shows.
+    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible({ timeout: 15_000 });
     expect(await wcagViolations(page)).toEqual([]);
     await page.getByRole("button", { name: "Tentar de novo" }).click();
     await expect(page.getByRole("link", { name: "Alteração de parceiro" })).toBeVisible();
@@ -167,7 +168,8 @@ test.describe("Auditoria and the session", () => {
       },
     });
 
-    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible();
+    // A 500 is retried twice (lib/query-client.ts shouldRetry, 1 s + 2 s backoff) before the error shows.
+    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Tentar de novo" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Envio de /partners" })).toBeVisible();
   });

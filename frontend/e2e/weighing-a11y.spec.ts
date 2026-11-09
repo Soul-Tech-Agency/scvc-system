@@ -39,6 +39,8 @@ test.describe("Balanças: accessibility in every state", () => {
   });
 
   test("the empty list and the error list", async ({ page }) => {
+    // Several page loads with an axe pass each: over the 30 s default under load.
+    test.slow();
     await openAs(page, "/balanca/balancas", weighing({ "GET /scales": () => ({ status: 200, body: pageOf([]) }) }));
     await expect(page.getByText("Nenhuma balança cadastrada")).toBeVisible();
     await expect(page.getByRole("link", { name: "Cadastrar balança" })).toBeVisible();
@@ -49,7 +51,8 @@ test.describe("Balanças: accessibility in every state", () => {
       "/balanca/balancas",
       weighing({ "GET /scales": () => ({ status: 500, body: errorBody("internal", "Erro interno. Tente novamente.") }) }),
     );
-    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible();
+    // A 500 is retried twice (lib/query-client.ts shouldRetry, 1 s + 2 s backoff) before the error shows.
+    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
     await expectAccessible(page);
   });
@@ -159,6 +162,8 @@ test.describe("Tickets: accessibility in every state", () => {
   });
 
   test("the list when filtered to nothing, with a chip, and when it fails", async ({ page }) => {
+    // Several page loads with an axe pass each: over the 30 s default under load.
+    test.slow();
     await openAs(
       page,
       "/balanca/tickets?participante=a15&periodo=todos&sentido=inbound",
@@ -187,7 +192,8 @@ test.describe("Tickets: accessibility in every state", () => {
         },
       }),
     );
-    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible();
+    // A 500 is retried twice (lib/query-client.ts shouldRetry, 1 s + 2 s backoff) before the error shows.
+    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible({ timeout: 15_000 });
     await expectAccessible(page);
   });
 
@@ -319,6 +325,8 @@ test.describe("Um ticket: accessibility in every situation", () => {
   });
 
   test("the avulsa dialogs, marking and unmarking, with an error under the reason", async ({ page }) => {
+    // Several page loads with an axe pass each: over the 30 s default under load.
+    test.slow();
     await openAs(page, `/balanca/tickets/${rejected.id}`, weighing({
       "PATCH /tickets/*": () => ({ status: 422, body: errorBody("invalid", "O motivo é inválido.", "reason") }),
     }));
@@ -351,6 +359,8 @@ test.describe("Um ticket: accessibility in every situation", () => {
   });
 
   test("the link dialogs for a product and for a participant, with their errors", async ({ page }) => {
+    // Several page loads with an axe pass each: over the 30 s default under load.
+    test.slow();
     await openAs(page, `/balanca/tickets/${awaiting.id}`, weighing({
       "PATCH /product-aliases/*": () => ({
         status: 422,
@@ -543,6 +553,8 @@ test.describe("Códigos da balança: accessibility in every state", () => {
   });
 
   test("the discounts list, empty and with an error", async ({ page }) => {
+    // Three page loads with an axe pass each, plus the retries before the 500 shows: over the 30 s default under load.
+    test.slow();
     await openAs(page, "/balanca/codigos/descontos");
     await expect(page.getByRole("heading", { level: 1, name: "Descontos da balança" })).toBeVisible();
     await expectAccessible(page);
@@ -556,7 +568,8 @@ test.describe("Códigos da balança: accessibility in every state", () => {
       "/balanca/codigos/descontos",
       weighing({ "GET /discount-aliases": () => ({ status: 500, body: errorBody("internal", "Erro interno. Tente novamente.") }) }),
     );
-    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible();
+    // A 500 is retried twice (lib/query-client.ts shouldRetry, 1 s + 2 s backoff) before the error shows.
+    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible({ timeout: 15_000 });
     await expectAccessible(page);
   });
 
