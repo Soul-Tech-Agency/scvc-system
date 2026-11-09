@@ -429,15 +429,15 @@ test.describe("form: masks while editing", () => {
     expect(caret, "the caret jumped to the end while editing in the middle").toBeLessThan(10);
   });
 
-  test("keeps a money value past the safe limit as typed and says it is too large", async ({ page }) => {
+  test("keeps a money value past the cap at the cap and says the maximum", async ({ page }) => {
     await open(page);
     const field = page.getByLabel("Preço");
 
     await field.pressSequentially("99999999999999999999");
     await field.blur();
 
-    await expect(field).toHaveValue("999.999.999.999.999.999,99");
-    await expect(field).toHaveAccessibleDescription("Valor grande demais. Confira o número.");
+    await expect(field).toHaveValue("100.000.000.000,00");
+    await expect(field).toHaveAccessibleDescription("Informe um valor de até R$ 100.000.000.000,00.");
   });
 });
 
