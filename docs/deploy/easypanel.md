@@ -238,7 +238,12 @@ Antes de clicar em **Deploy** no EasyPanel, rode no servidor:
 docker exec scvc-backup sh /backup-db.sh predeploy
 ```
 
-É o mesmo `/backup-db.sh` do backup diário, dentro do mesmo contêiner (`scvc-backup`; confira o nome com `docker ps --format '{{.Names}}'`), com as mesmas proteções e o mesmo papel só de leitura `backup`. **Não é uma trava do compose**: nada impede o Deploy se você pular o passo, por isso ele é um passo obrigatório de "Atualizar para uma nova versão". Só clique em Deploy depois de ver o resultado abaixo.
+É o mesmo `/backup-db.sh` do backup diário, dentro do mesmo contêiner (`scvc-backup`; confira o nome com `docker ps --format '{{.Names}}'`), com as mesmas proteções e o mesmo papel só de leitura `backup`. **Não é uma trava do compose**: nada impede o Deploy se você pular o passo, por isso ele é um passo obrigatório de "Atualizar para uma nova versão". Só clique em Deploy depois de ver o resultado abaixo. Este passo vale para as **atualizações**; no **primeiro deploy** o `scvc-backup` ainda não existe e não há dados a proteger, então o passo não se aplica (siga o "Passo a passo" e o checklist de "Depois da primeira subida").
+
+**Dois cuidados ao rodar**
+
+- **Horário:** evite rodar o passo entre **05:55 e 06:10 UTC (02:55 a 03:10 de Brasília)**. O backup agendado do dia corre nessa janela (`0 6 * * *`); se ele pegar o lock com o seu comando em andamento, é o **agendado** que seria recusado e ficaria sem backup naquele dia. Se o seu comando recusar porque o agendado está rodando, espere e repita.
+- **Conexão:** rode dentro de `tmux`/`screen`, ou guardando a saída: `docker exec scvc-backup sh /backup-db.sh predeploy | tee /tmp/predeploy-AAAA-MM-DD.log`. Se a conexão cair no meio, **não rode de novo às cegas**: o dump pode ter sido enviado mesmo assim. Confira o resultado antes: `docker exec scvc-backup sh /backup-db.sh list` (procure o dump pelo nome novo, com a data e a hora de agora) e `docker logs --tail 50 scvc-backup`; só repita se não houver dump novo ou se o log mostrar falha.
 
 **O que a última linha diz e o que fazer**
 
@@ -249,7 +254,7 @@ docker exec scvc-backup sh /backup-db.sh predeploy
 | `pre-deploy backup: FAILED: no dump of this deploy was stored; do NOT deploy yet. ...` | Nenhum dump novo foi guardado (erro do dump, do envio ao R2 ou das credenciais; o log acima diz qual). | **Não faça o Deploy.** Corrija: o `backup-role` precisa ter rodado (veja o log dele), confira `BACKUP_S3_ENDPOINT`/chaves/bucket e o `BACKUP_ENCRYPTION_PASSPHRASE`; rode o comando de novo. |
 | `... FAILED: no dump of this deploy was stored: another backup or a restore is running in this container ...` | O backup agendado (06:00 UTC) ou uma restauração está rodando agora no mesmo contêiner. O comando **recusa na hora**, não espera. | **Não faça o Deploy.** Espere o outro terminar (`docker logs --tail 20 scvc-backup`) e rode de novo. |
 | `... FAILED: a dump was uploaded but could not be validated (listing or size guard above) ...` | Um dump subiu, mas a listagem falhou ou a proteção de tamanho o barrou (`is under 50% of the previous good one`): o banco encolheu. | **Não faça o Deploy.** Confira o banco (contagens) antes de qualquer coisa. O dump barrado ganha um `<nome>.rejected` ao lado e não vale como ponto de volta (veja abaixo). Se a queda for esperada e conferida, rode de novo com a data de hoje (UTC) no fim: `docker exec scvc-backup sh /backup-db.sh predeploy AAAA-MM-DD`. |
-| nada acontece / o comando não volta | Dump ou envio travado (rede, R2). Não há limite de tempo (de propósito: matar no meio poderia deixar um dump cortado no bucket). | `docker restart scvc-backup` (o lock deixado pela execução interrompida é retomado) e rode de novo. Se travar outra vez, é problema de rede/R2: **não faça o Deploy**. |
+| nada acontece / o comando não volta | Dump ou envio travado (rede, R2). Não há limite de tempo (de propósito: matar no meio poderia deixar um dump cortado no bucket). | `docker restart scvc-backup` (o lock deixado pela execução interrompida é retomado) e rode de novo. **Antes de clicar em Deploy, compare no `docker exec scvc-backup sh /backup-db.sh list` o tamanho do dump novo com o do anterior:** a execução interrompida pode ter deixado um dump cortado ou incompleto, e um tamanho muito menor que o anterior é sinal disso (nesse caso não faça o Deploy e confira o banco). Se travar outra vez, é problema de rede/R2: **não faça o Deploy**. |
 
 **Anote neste deploy o tempo do dump** (o `took Ns` da última linha) e o tamanho do arquivo (`docker exec scvc-backup sh /backup-db.sh list`) no registro de entrega: vamos medir para decidir se vale ligar esse backup ao Deploy de forma automática.
 
@@ -454,7 +459,7 @@ Faça uma vez, na ordem, e marque cada item:
 ## Atualizar para uma nova versão
 
 1. Leia o registro de entrega da versão (`docs/delivery/`) e as notas de lançamento.
-2. **No servidor, faça o backup do Postgres e só continue se der ok:** `docker exec scvc-backup sh /backup-db.sh predeploy` (seção "Backup antes de cada deploy", com o que fazer em cada falha). **Só clique em Deploy no EasyPanel depois de ver `pre-deploy backup: ok, dump <nome> stored`** (ou o `WARNING` só da limpeza). Anote o `took Ns` no registro de entrega. Não há trava automática: o passo é seu.
+2. **No servidor (a partir da segunda versão; no primeiro deploy o `scvc-backup` ainda não existe), faça o backup do Postgres e só continue se der ok:** `docker exec scvc-backup sh /backup-db.sh predeploy` (seção "Backup antes de cada deploy", com o que fazer em cada falha). **Só clique em Deploy no EasyPanel depois de ver `pre-deploy backup: ok, dump <nome> stored`** (ou o `WARNING` só da limpeza). Anote o `took Ns` no registro de entrega. Não há trava automática: o passo é seu.
 3. Antes de versões que o pedem, rode as verificações em produção (por exemplo `docs/ops/weighing-stale-kg.sql` antes da migração que remove as colunas `*_kg`: os dois números têm de ser 0, senão a migração para sem apagar nada). Só importam quando já há dados.
 4. No EasyPanel, **só depois do passo 2 com `ok`**: atualize a branch/tag (ou faça o pull) do serviço Compose e **Deploy**. O build roda no servidor, a API aplica as migrações ao subir e o contêiner antigo cai com `SIGTERM` (até 45 s para terminar as requisições).
 5. Confira `/health`, o login e o `mcp` como no primeiro boot.
