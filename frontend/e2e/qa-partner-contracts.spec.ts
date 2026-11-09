@@ -160,6 +160,18 @@ test.describe("QA ADR 0019 S2: detail", () => {
   });
 });
 
+// cmdk re-renders its list while it settles, which can detach an option between
+// locating and clicking it. Re-open (if needed), re-query and click until the
+// popover closes with the choice applied.
+async function pickOption(page: Page, combobox: string, option: string | RegExp) {
+  const trigger = page.getByRole("combobox", { name: combobox, exact: true });
+  await expect(async () => {
+    if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+    await page.getByRole("option", { name: option }).click({ timeout: 2_000 });
+    await expect(trigger).toHaveAttribute("aria-expanded", "false", { timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+}
+
 test.describe("QA ADR 0019 S2: new form", () => {
   test("labels, axe, keyboard-only registration, and no overflow", async ({ page }) => {
     let posted: Record<string, unknown> | null = null;
@@ -180,14 +192,10 @@ test.describe("QA ADR 0019 S2: new form", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     expect(await wcagViolations(page)).toEqual([]);
 
-    await page.getByRole("combobox", { name: "Vendedor (sócio)" }).click();
-    await page.getByRole("option", { name: "Marco" }).click();
-    await page.getByRole("combobox", { name: "Comprador" }).click();
-    await page.getByRole("option", { name: /Trading Y/ }).click();
-    await page.getByRole("combobox", { name: "Produto" }).click();
-    await page.getByRole("option", { name: /Soja/ }).click();
-    await page.getByRole("combobox", { name: "Safra" }).click();
-    await page.getByRole("option", { name: /Soja 2025\/26/ }).click();
+    await pickOption(page, "Vendedor (sócio)", "Marco");
+    await pickOption(page, "Comprador", /Trading Y/);
+    await pickOption(page, "Produto", /Soja/);
+    await pickOption(page, "Safra", /Soja 2025\/26/);
     await page.getByRole("textbox", { name: "Quantidade" }).fill("5000");
     await page.getByRole("textbox", { name: "Preço por saca" }).fill("12100");
     await page.getByRole("button", { name: "Cadastrar contrato de sócio" }).click();
