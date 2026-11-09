@@ -240,10 +240,14 @@ docker exec scvc-backup sh /backup-db.sh predeploy
 
 É o mesmo `/backup-db.sh` do backup diário, dentro do mesmo contêiner (`scvc-backup`; confira o nome com `docker ps --format '{{.Names}}'`), com as mesmas proteções e o mesmo papel só de leitura `backup`. **Não é uma trava do compose**: nada impede o Deploy se você pular o passo, por isso ele é um passo obrigatório de "Atualizar para uma nova versão". Só clique em Deploy depois de ver o resultado abaixo. Este passo vale para as **atualizações**; no **primeiro deploy** o `scvc-backup` ainda não existe e não há dados a proteger, então o passo não se aplica (siga o "Passo a passo" e o checklist de "Depois da primeira subida").
 
+**Na primeira atualização que traz o modo `predeploy`**, a produção ainda roda o script antigo: o comando acima responde só o `usage` e termina com saída 2. Nesse deploy, rode `docker exec scvc-backup sh /backup-db.sh once` e **só clique em Deploy se a última linha for `postgres backup: ok`**. Daí em diante (com o script novo no ar) vale o comando `predeploy`.
+
 **Dois cuidados ao rodar**
 
 - **Horário:** evite rodar o passo entre **05:55 e 06:10 UTC (02:55 a 03:10 de Brasília)**. O backup agendado do dia corre nessa janela (`0 6 * * *`); se ele pegar o lock com o seu comando em andamento, é o **agendado** que seria recusado e ficaria sem backup naquele dia. Se o seu comando recusar porque o agendado está rodando, espere e repita.
 - **Conexão:** rode dentro de `tmux`/`screen`, ou guardando a saída: `docker exec scvc-backup sh /backup-db.sh predeploy | tee /tmp/predeploy-AAAA-MM-DD.log`. Se a conexão cair no meio, **não rode de novo às cegas**: o dump pode ter sido enviado mesmo assim. Confira o resultado antes: `docker exec scvc-backup sh /backup-db.sh list` (procure o dump pelo nome novo, com a data e a hora de agora) e `docker logs --tail 50 scvc-backup`; só repita se não houver dump novo ou se o log mostrar falha.
+- **Onde rodar:** além do SSH, dá para rodar pelo console do EasyPanel (terminal do serviço `backup`), com o mesmo comando.
+- **Quando clicar:** clique em Deploy logo depois do `ok`; quanto mais tempo passa entre o backup e o Deploy, mais defasado fica o ponto de volta.
 
 **O que a última linha diz e o que fazer**
 
