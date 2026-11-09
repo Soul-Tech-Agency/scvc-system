@@ -104,6 +104,8 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Registrar ou editar frete | `/financeiro/fretes/novo`, `/financeiro/fretes/{id}` | `screens/finance/freight-form.md` |
 | Categorias (with the dialog to create and rename) | `/financeiro/categorias` | `screens/finance/categories.md` |
 | Resumo por categoria | `/financeiro/resumo-por-categoria` | `screens/finance/category-report.md` |
+| Relatório de gastos (for the sócios: total, comparisons, top 5, categories, suppliers; #76) | `/financeiro/relatorio-de-gastos` | `screens/finance/expense-report.md` |
+| Relatório de gastos para impressão (A4, page 1 the summary; saved as PDF by the browser) | `/financeiro/relatorio-de-gastos/imprimir` | `screens/finance/expense-report-print.md` |
 | Configurações do financeiro (with the sections Sócios and Prazos de pagamento, reached by `#socios` and `#prazos`) | `/financeiro/configuracoes` | `screens/finance/settings.md` |
 
 There is no list of baixas of its own: a baixa is read in its conta (`title.md`) and in the account's extrato (`transactions.md`), which are the two places people look for it.

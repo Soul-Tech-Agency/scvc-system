@@ -73,6 +73,7 @@ Entries defined by the finance and contract specs (backlog #9 and #10). `finance
 | Financeiro | Fretes | `/financeiro/fretes` | `Truck` | `freight:read` | both |
 | Financeiro | Categorias | `/financeiro/categorias` | `Tags` | `category:read` | both |
 | Financeiro | Resumo por categoria | `/financeiro/resumo-por-categoria` | `ChartColumn` (or its alias in the installed `lucide-react`) | `finance_report:read` | both |
+| Financeiro | Relatório de gastos | `/financeiro/relatorio-de-gastos` | `Presentation` | `finance_report:read` (#76, Q-7 of `partner-expense-report.md` pending) | both (`screens/finance/expense-report.md`) |
 | Financeiro | Configurações | `/financeiro/configuracoes` | `SlidersHorizontal` | any of `sale:read`, `withdrawal:read` | `grain_merchant` only |
 
 Entries added by the batch-1 specs (taxes withheld from purchases, brokers on contracts, quality standard of sale contracts); both groups serve both company kinds, and **Impostos retidos** is `grain_merchant` only. **Padrões de classificação** closes the group Comercial, because it is set-up that the contracts use. **Impostos retidos** and **Comissões** sit in Financeiro after "Fretes", the order of the money that is owed:
@@ -98,7 +99,7 @@ Entries defined by the employee-pay specs (backlog #37); the group Financeiro se
 |---|---|---|---|---|
 | Financeiro | Pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios` (the page has a `SectionNav` named "Pagamentos a funcionários": "Pagamentos" and "Resumo", `/financeiro/pagamentos-a-funcionarios/resumo`) | `WalletCards` | `employee_payment:read` |
 
-**The order inside Comercial** is: Contratos, Lousa, Capacidade de recebimento, Compras, Vendas, Retiradas, Posição da safra, Padrões de classificação. **The order inside Financeiro** is: Contas a pagar, Contas a receber, Contas e caixa, Lançamentos, Compras de insumos, Fretes, Impostos retidos, Comissões, Pagamentos a funcionários, Categorias, Resumo por categoria, Configurações.
+**The order inside Comercial** is: Contratos, Lousa, Capacidade de recebimento, Compras, Vendas, Retiradas, Posição da safra, Padrões de classificação. **The order inside Financeiro** is: Contas a pagar, Contas a receber, Contas e caixa, Lançamentos, Compras de insumos, Fretes, Impostos retidos, Comissões, Pagamentos a funcionários, Categorias, Resumo por categoria, Relatório de gastos, Configurações.
 
 **The entry Compras is one screen with two tabs** (`screens/finance/purchases.md` and `screens/procurement/purchase-requests.md`; decided by the user, Q143). The Comercial entry "Compras" holds two lists as two tabs, with no new group. The tabs are links to sibling routes drawn with `SectionNav` (not `Tabs`: 5.1), under the `PageHeader` of each page:
 
