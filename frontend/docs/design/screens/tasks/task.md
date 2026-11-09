@@ -107,7 +107,7 @@ The person who is only a responsible sees only what the menu lets him: Concluir,
 | Área | name; a removed area keeps showing its name | `area.name` |
 | Setor | name, or "—" | `sector` |
 | Quem pediu | the name; "{nome} (não é mais membro)" when `member` is false; "—" when the user was purged (name `null`) | `requester` |
-| Responsáveis | the names separated by commas, each with "(não é mais membro)" when it applies (AC-8) | `responsibles` |
+| Responsáveis | the names separated by commas, each with its mark when it applies: "(não é mais membro)" (AC-8), and for employees "(sem acesso)", "(desligado)", or "Funcionário removido" (#77, the marks table of `employee-responsibles.md`) | `responsibles` |
 | Criada em | "10/10/2026 às 09:12" | `created_at` |
 | Origem | only when the task came from a finding: "Aberta por uma observação da vistoria"; a link to `/tarefas/observacoes/{id}` for who can read observations, plain text otherwise | `origin` |
 | Descrição | text with line breaks kept; "—" when empty | `description` |

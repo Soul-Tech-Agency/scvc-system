@@ -30,7 +30,7 @@ flowchart TD
     D -->|"404 sem campo"| G["Alert no topo da etapa 2: Atualizar listas"]
 ```
 
-- **No `Conferir`.** The consequence is one line in step 2, above the buttons: "A tarefa recebe o próximo número e aparece nas tarefas de quem for responsável."
+- **No `Conferir`.** The consequence is one line in step 2, above the buttons: "A tarefa recebe o próximo número e aparece em Minhas tarefas dos responsáveis com acesso." (#77)
 - **`formId`** `tarefa`, `draftVersion` 1. **Sensitive:** none (titles, texts, ids). No link presets, so a saved draft always restores.
 - **Opens** on the first step with a required question empty: step 1 for a new entry.
 - **Phone:** the standard 6.20 layout; every field full width, 44 px; the bar with `Voltar` and `Continuar` sticky.
@@ -97,7 +97,7 @@ Step 2, phone (360 px):
 | Área | `AreaSelect`; placeholder "Escolha a área" | yes | empty (with a single area, it is preselected) | "Escolha uma área ativa." | `area_id` |
 | Setor (opcional) | `SectorSelect` of the chosen area's sectors; placeholder "Sem setor"; disabled until an area is chosen, with the helper "Escolha a área primeiro." | no | empty | "Escolha um setor ativo desta área." | `sector_id` |
 | Descrição (opcional) | `Textarea`, 3 rows, up to 2,000 characters | no | empty | "Use até 2.000 caracteres." | `description` |
-| Responsáveis | `MemberCombobox` `multiple`, 1 to 10; chips of the chosen names | yes | empty | "Escolha pelo menos um responsável." · "Escolha no máximo 10 responsáveis." · "Escolha um membro da companhia." | `responsible_ids` |
+| Responsáveis | `ResponsibleCombobox` `multiple`, 1 to 10 (members and current employees, "sem acesso" marked; `employee-responsibles.md`, #77); chips of the chosen labels | yes | empty | "Escolha pelo menos um responsável." · "Escolha no máximo 10 responsáveis." · "Escolha um membro ou um funcionário atual da companhia." | `responsibles` (`[{ kind, id }]`) |
 | Prazo (opcional) | `DateInput` (7.5); any date | no | empty | "Data inválida. Use dd/mm/aaaa." | `deadline` (`yyyy-MM-dd`) |
 | Prioridade | `RadioGroup`: Alta, Média, Baixa (bordered options, 44 px) | yes | Média | "Escolha a prioridade." | `priority` (`high`, `medium`, `low`) |
 | Quem pediu | `MemberCombobox` single | yes | the person registering | "Escolha um membro da companhia." | `requester_id` |
@@ -107,7 +107,7 @@ Step 2, phone (360 px):
 - **A past deadline** is allowed and makes the task Atrasada at once; a helper appears under the field when the date is before today: "Esta data já passou. A tarefa será registrada como atrasada." (not an error).
 - **No areas yet:** the "Área" field is replaced by an `Alert` (info) "A companhia ainda não tem áreas. Cadastre as áreas para registrar tarefas." with the button "Cadastrar áreas" (to `/tarefas/areas`) for who holds `sector:create` or is an owner, or "Peça a um dono para cadastrar as áreas." for the others; `Continuar` of step 1 stays blocked by the area's own validation.
 - **People pickers:** "Responsáveis" and "Quem pediu" read `GET /member-names`, which any member can read (Q124, 14.1), so the clerk who registers tasks needs no `member:read`.
-- **The responsible who is chosen is not warned about:** there is no message to a responsible in this version (tasks Pending 2); the helper under "Responsáveis" is "Cada responsável vê esta tarefa em Minhas tarefas."
+- **The responsible who is chosen is not warned about:** there is no message to a responsible in this version (tasks Pending 2); the helper under "Responsáveis" is "Quem tem acesso vê a tarefa em Minhas tarefas. Quem está sem acesso não recebe aviso: combine com a pessoa." When every chosen person is "sem acesso", the status note of `employee-responsibles.md` appears (#77).
 
 ## Actions (new)
 
@@ -133,7 +133,7 @@ Step 2, phone (360 px):
 
 - **Only what changed is sent**: `PATCH /tasks/{id}` with the dirty fields (`tasks_task_update`); a save with nothing changed sends nothing and the toast is still "Alterações salvas.".
 - **The task's area was removed:** "Área" shows its name followed by "(removida)" as the current value; the person need not change it to save other fields; to change it he chooses an active area ("Escolha uma área ativa." if the API refuses).
-- **A former member** among the responsibles or as the requester stays as a chip "Pedro (não é mais membro)" until the person removes it; he cannot be added again (AC-8). The save is blocked by "Escolha pelo menos um responsável." if nobody who is a member remains.
+- **A former member** among the responsibles or as the requester stays as a chip "Pedro (não é mais membro)" until the person removes it; he cannot be added again (AC-8). A terminated or purged employee among the responsibles does the same, as "Pedro (desligado)" or "Funcionário removido" (#77, `employee-responsibles.md`). The save is blocked by "Escolha pelo menos um responsável." if nobody who is a member remains.
 - **409 `conflict`** (the task changed at the same time): `Alert` (destructive) at the top of the form with the API's message and "Atualizar", which loads the task again (the party specs' rule, section 9).
 - **Without `task:update`** the route is a `ForbiddenState`; the responsible with no permission never reaches it.
 - **Dirty form:** `Cancelar` asks "Descartar as alterações?" (6.3); no draft on the edit page (6.20).
