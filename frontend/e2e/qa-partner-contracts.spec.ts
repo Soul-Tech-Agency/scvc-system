@@ -44,6 +44,7 @@ function api(extra: Handlers = {}): Handlers {
       status: 200,
       body: pageOf([aPartnerContractItem(), aPartnerContractItem({ id: "x2", number: "002/2026", seller_name: "Carlos", delivered: 5200 * SACK, to_deliver: 0, over_delivered: 200 * SACK })], 20),
     }),
+    "GET /partner-contracts/eligible-sellers": () => ({ status: 200, body: { data: [{ partner_id: SELLER_ID, name: "Marco" }] } }),
     "GET /partner-contracts/sellers": () => ({ status: 200, body: { data: [{ id: SELLER_ID, name: "Marco" }] } }),
     "GET /partner-contracts/next-number": () => ({ status: 200, body: { data: { number: "004/2026" } } }),
     "GET /partner-contracts/seller-balance": () => ({ status: 200, body: { data: null } }),
@@ -174,7 +175,7 @@ test.describe("QA ADR 0019 S2: new form", () => {
     );
     await expect(page.getByRole("heading", { level: 1, name: "Novo contrato de sócio" })).toBeVisible();
     for (const label of ["Número do contrato", "Vendedor (sócio)", "Comprador", "Produto", "Safra", "Quantidade", "Preço por saca", "De", "Até", "Observações"]) {
-      await expect(page.getByLabel(label, { exact: false }).first()).toBeVisible();
+      await expect(page.locator("form").getByLabel(label, { exact: false }).first()).toBeVisible();
     }
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     expect(await wcagViolations(page)).toEqual([]);
