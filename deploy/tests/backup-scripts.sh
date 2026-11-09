@@ -49,6 +49,15 @@ for service in backup backup-files backup-role; do
   done
 done
 check "backup dumps as the read-only role backup" jq -e '.services.backup.environment.POSTGRES_USER == "backup"' "$tmp/compose.json"
+# the backup before each deploy: the api waits for it, it needs the role and the database, and it is the same dump as the scheduled one
+check "the api waits for a completed pre-deploy backup" jq -e '.services.api.depends_on["backup-predeploy"] == {condition: "service_completed_successfully", required: true}' "$tmp/compose.json"
+check "the pre-deploy backup waits for postgres and for backup-role" jq -e '.services["backup-predeploy"].depends_on == {postgres: {condition: "service_healthy", required: true}, "backup-role": {condition: "service_completed_successfully", required: true}}' "$tmp/compose.json"
+check "the pre-deploy backup runs once and is not restarted" jq -e '.services["backup-predeploy"].restart == "no"' "$tmp/compose.json"
+check "the pre-deploy backup has a time limit" jq -e '.services["backup-predeploy"].entrypoint[0:3] == ["timeout", "-k", "30"] and .services["backup-predeploy"].entrypoint[3] == "900"' "$tmp/compose.json"
+check "the pre-deploy backup uses the same image, script and read-only role as backup" jq -e '.services["backup-predeploy"] as $p | .services.backup as $b | $p.image == $b.image and $p.configs == $b.configs and $p.environment.POSTGRES_USER == "backup" and $p.environment.S3_BUCKET == $b.environment.S3_BUCKET and $p.command[0] == "predeploy"' "$tmp/compose.json"
+check "the pre-deploy backup does not ping the schedule monitor" jq -e '.services["backup-predeploy"].environment.HEARTBEAT_URL == ""' "$tmp/compose.json"
+check "the pre-deploy backup never gets the database owner password" jq -e '.services["backup-predeploy"].environment | to_entries | all(.value != "test-POSTGRES_PASSWORD")' "$tmp/compose.json"
+check "the pre-deploy backup has no fixed container name (no clash with scvc-backup)" jq -e '.services["backup-predeploy"].container_name == null' "$tmp/compose.json"
 for service in backup backup-files; do
   check "$service never gets the database owner password" jq -e --arg s "$service" '.services[$s].environment | to_entries | all(.value != "test-POSTGRES_PASSWORD")' "$tmp/compose.json"
 done
@@ -174,6 +183,37 @@ mkdir "$tmp/run-db/backup-db.lock"; echo 999999 > "$tmp/run-db/backup-db.lock/pi
 sleep 1
 check "a lock held by the script's own pid is taken over" db_env sh -c 'echo $$ > "$BACKUP_TMP/backup-db.lock/pid"; exec sh "$0" once' "$tmp/backup-db-script"
 [ ! -e "$tmp/run-db/backup-db.lock" ] && ok "the lock is released after the run" || not_ok "the lock is released after the run"
+
+# --- the backup before each deploy: ok lets the api start, any failure stops it --------------------------
+# (what Compose then does with the exit code is service_completed_successfully, checked in the static contract)
+before=$(dumps | wc -l)
+: > "$HEARTBEAT_LOG"
+check "pre-deploy backup ok" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
+has "pre-deploy backup: start" && has "postgres backup: ok" && has "pre-deploy backup: ok, the update goes on" && ok "the ok run says so in the log" || not_ok "the ok run says so in the log"
+[ "$(dumps | wc -l)" -eq $((before + 1)) ] && ok "the pre-deploy backup stored one new dump" || not_ok "the pre-deploy backup stored one new dump"
+[ ! -s "$HEARTBEAT_LOG" ] && ok "the pre-deploy backup pings no monitor" || not_ok "the pre-deploy backup pings no monitor"
+newest_pre=$(dumps | tail -n 1)
+check "the pre-deploy dump decrypts and has the data" sh -c "openssl enc -aes-256-cbc -d -pbkdf2 -iter 100000 -in '$newest_pre' -pass pass:db-passphrase | gunzip | grep -q 'CREATE TABLE app.item'"
+before=$(dumps | wc -l)
+check_fails "pre-deploy backup fails when the database refuses the role" db_env HEARTBEAT_URL= POSTGRES_PASSWORD=wrong sh "$tmp/backup-db-script" predeploy
+has "pre-deploy backup: FAILED" && has "NOT started" && ok "a failed run says the api is not started" || not_ok "a failed run says the api is not started"
+[ "$(dumps | wc -l)" -eq "$before" ] && ok "a failed pre-deploy backup stores nothing" || not_ok "a failed pre-deploy backup stores nothing"
+check_fails "pre-deploy backup fails when the bucket cannot be written" db_env HEARTBEAT_URL= FAKE_S3=/dev/null/nope sh "$tmp/backup-db-script" predeploy
+has "pre-deploy backup: FAILED" && ok "an upload failure is a failure" || not_ok "an upload failure is a failure"
+mkdir "$tmp/slowbin"; printf '#!/bin/sh\nsleep 30\n' > "$tmp/slowbin/pg_dump"; chmod +x "$tmp/slowbin/pg_dump"
+check_fails "pre-deploy backup that outlives its time limit fails" db_env HEARTBEAT_URL= PATH="$tmp/slowbin:$PATH" timeout -k 5 3 sh "$tmp/backup-db-script" predeploy
+[ "$(dumps | wc -l)" -eq "$before" ] && ok "a timed out pre-deploy backup stores nothing" || not_ok "a timed out pre-deploy backup stores nothing"
+# the stopped container keeps its /tmp: a lock left by a killed run must not block the next deploy
+check "the next pre-deploy backup takes over the lock a timeout left behind" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
+before=$(dumps | wc -l)
+check "the emergency switch skips the backup, loudly" db_env HEARTBEAT_URL= BACKUP_PREDEPLOY_SKIP=yes sh "$tmp/backup-db-script" predeploy
+has "SKIPPED" && has "NO fresh backup" && ok "the skip is logged as such" || not_ok "the skip is logged as such"
+[ "$(dumps | wc -l)" -eq "$before" ] && ok "a skipped pre-deploy backup stores nothing" || not_ok "a skipped pre-deploy backup stores nothing"
+check_fails "any other value of the switch does not skip" db_env HEARTBEAT_URL= BACKUP_PREDEPLOY_SKIP=true POSTGRES_PASSWORD=wrong sh "$tmp/backup-db-script" predeploy
+# the scheduled run holds its lock in its own container: a pre-deploy backup does not wait for it nor fail because of it
+mkdir -p "$tmp/run-other/backup-db.lock"; sleep 30 & other=$!; echo "$other" > "$tmp/run-other/backup-db.lock/pid"
+check "a scheduled run in another container does not block the pre-deploy backup" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
+kill "$other" 2> /dev/null || true; wait "$other" 2> /dev/null || true
 
 dump=$(basename "$(dumps | tail -n 1)")
 check_fails "restore without the owner password refuses" db restore "$dump" scvc_teste

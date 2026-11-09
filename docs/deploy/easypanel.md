@@ -14,6 +14,7 @@ Guia para quem publica o SCVC Sistemas pela primeira vez. O que roda e como o MC
 | `web` | Next.js (standalone), porta 3000 | sim, domínio `app.<domínio>` |
 | `rustfs` + `rustfs-setup` | armazenamento S3 próprio (RustFS), volume `rustfsdata`; o `rustfs-setup` só cria o bucket e sai. Ativo com `COMPOSE_PROFILES=rustfs` | só a porta 9000, em `s3.<domínio>` com HTTPS (a API exige `https://`) |
 | `backup` + `backup-role` | backup diário do Postgres, criptografado, para um bucket privado do Cloudflare R2 (imagem `itbm/postgres-backup-s3`, com o papel só de leitura `backup`); o `backup-role` só cria ou atualiza esse papel e sai (veja "Backups") | não, nenhuma porta; só fala com o `postgres` pela rede interna e com o R2 pela internet |
+| `backup-predeploy` | um backup do Postgres a cada deploy, antes de a `api` (que roda as migrações) ser tocada; roda uma vez e sai, e a `api` só sobe depois dele (veja "Backup antes de cada deploy") | não, nenhuma porta |
 | `backup-files` | cópia diária, criptografada, do bucket de arquivos (fotos, vídeos, PDFs, exportações) para o mesmo bucket do R2, guardando por 30 dias o que foi apagado ou trocado (imagem `rclone/rclone`; veja "Backups") | não, nenhuma porta; lê o `rustfs` pela rede interna |
 
 Nenhuma porta é publicada no host: o proxy do EasyPanel (Traefik) encontra os serviços pelo nome e cuida do HTTPS.
@@ -228,7 +229,30 @@ O log termina em `postgres backup: ok`, e o arquivo aparece no bucket como `scvc
 docker exec scvc-backup sh /backup-db.sh list
 ```
 
-Faça também um backup manual antes de cada deploy com migração.
+O backup antes de cada deploy é automático (próxima seção): não é preciso fazê-lo à mão.
+
+### Backup antes de cada deploy
+
+O serviço `backup-predeploy` roda `/backup-db.sh predeploy` (o mesmo script, a mesma imagem e o mesmo papel só de leitura `backup` do `backup` agendado) a cada deploy e termina (`Exited (0)` é normal). A `api` declara `depends_on: backup-predeploy` com `condition: service_completed_successfully`, e é a `api` que roda as migrações ao subir. Resultado:
+
+- **Backup bom** (`pre-deploy backup: ok` no log do `backup-predeploy`): a `api` sobe e migra; `mcp` e `web` seguem como sempre.
+- **Backup ruim** (erro do dump, R2 fora do ar ou com credencial errada, tempo esgotado, dump muito menor que o anterior): o `backup-predeploy` sai com erro, o Deploy falha com "dependency failed to start" e a `api` **não é recriada nem migra**; a versão que já estava no ar continua atendendo e o banco não é tocado. O log termina em `pre-deploy backup: FAILED`. Corrija a causa e faça o Deploy de novo.
+- **Ordem:** o `backup-predeploy` precisa do `postgres` saudável e do `backup-role` concluído (é ele que cria o papel `backup`); o Compose cuida disso. O dump é feito com a `api` antiga ainda no ar: não há parada extra por causa do backup.
+
+Decisões e variáveis (todas opcionais, no Environment):
+
+| O que | Comportamento |
+|---|---|
+| Concorrência com o backup agendado | O `backup-predeploy` é outro contêiner, com o próprio `/tmp`, então **não divide o lock** com o `backup` agendado: se coincidirem, dois dumps correm ao mesmo tempo. É inofensivo (leitura apenas, nomes com data e hora, a limpeza é idempotente). Ele **não espera nem falha** por causa do agendado (06:00 UTC). Dentro do mesmo contêiner o lock continua valendo. |
+| Tempo limite | `BACKUP_PREDEPLOY_TIMEOUT` (padrão 900 s). Passado o limite o processo é morto e o backup conta como falho. Aumente se o dump ficar mais lento que isso (veja quanto o `backup` agendado leva no log). |
+| Deploy sem mudança | O Compose inicia de novo o `backup-predeploy` (como faz com o `backup-role`), então sai mais um backup, mesmo sem código novo. É só um arquivo a mais; a limpeza por idade (`BACKUP_KEEP_DAYS`, `BACKUP_KEEP_MIN`) continua valendo. Se o EasyPanel nem recriar nada, não há migração e, portanto, não há o que proteger. |
+| Dump muito menor que o anterior | A proteção `BACKUP_MIN_SIZE_PERCENT` também vale aqui e **barra o deploy**. Se a queda for esperada e conferida, faça o Deploy com `BACKUP_PREDEPLOY_FORCE=force` e tire a variável depois. |
+| Emergência | `BACKUP_PREDEPLOY_SKIP=yes` faz o `backup-predeploy` sair com sucesso **sem backup** (o log diz `SKIPPED ... NO fresh backup`). Use só quando o backup não puder rodar e o deploy não puder esperar (por exemplo, o R2 fora do ar durante um incidente), com o último backup diário conferido, e **tire a variável logo depois**. Qualquer outro valor não pula. |
+| Monitor de parada | O `backup-predeploy` não manda ping para `BACKUP_HEARTBEAT_URL`: um ping extra no dia do deploy esconderia um agendamento parado. A falha dele aparece como Deploy falho. |
+
+Só o Postgres é coberto aqui; o bucket de arquivos continua na cópia diária do `backup-files`. Como a migração é o que muda o banco, o dump anterior ao deploy é o ponto de volta (restauração em "Postgres: restaurar num banco de teste"); voltar o código não desfaz migração.
+
+**Conferir no primeiro deploy com este serviço** (não foi possível subir o Compose num servidor ao escrever isto; os testes cobrem o script e o desenho do compose, não o comportamento do EasyPanel): (1) o `backup-predeploy` aparece em `docker ps -a` com `Exited (0)` e a hora de início igual à do deploy; (2) o arquivo novo `scvc_AAAA-MM-DDTHH:MM:SSZ.sql.gz.enc` está no R2; (3) a `api` só começou depois (compare as horas de início); (4) teste uma vez a falha num deploy sem importância, por exemplo com `BACKUP_S3_SECRET_ACCESS_KEY` errada: o Deploy tem de falhar e a `api` antiga continuar respondendo em `/health`. Se o EasyPanel não iniciar o `backup-predeploy` de novo num deploy com código novo, avise: então o backup por deploy precisa de outro gatilho.
 
 O dump e a cópia criptografada dele ficam um instante juntos em `/tmp` do contêiner (no disco do servidor, fora do volume `pgdata`); na restauração, o arquivo baixado e o descriptografado também. Conte com espaço livre de duas vezes o tamanho do backup compactado.
 
@@ -378,7 +402,7 @@ Para trocar a senha: mude a `BACKUP_POSTGRES_PASSWORD` no Environment (e no cofr
 - **RustFS:** o `backup-files` já copia o bucket para o R2 todo dia. Uma cópia extra do volume, se quiser: o volume `rustfsdata` guarda as fotos e exportações. Copie-o fora do servidor, de preferência com o `rustfs` parado: `docker run --rm -v <volume>:/data -v $PWD:/backup busybox tar czf /backup/rustfs-$(date +%F).tgz -C /data .`; ou copie o bucket com `rclone sync rustfs:<bucket> <outro-destino>` (mais seguro com o sistema no ar). Teste a restauração em outro volume.
 - **S3 externo:** ligue o versionamento ou a replicação do provedor, se o plano oferecer; a API só apaga arquivos de empresas removidas.
 - **Segredos:** guarde `CERTIFICATE_KEY`, `AUTH_CODE_SECRET`, a senha do Postgres, a `BACKUP_POSTGRES_PASSWORD`, a `BACKUP_ENCRYPTION_PASSPHRASE` e a `BACKUP_FILES_ENCRYPTION_PASSPHRASE` em um cofre de senhas.
-- Reverter o código não desfaz alterações no banco: antes de um deploy com migração, faça o backup.
+- Reverter o código não desfaz alterações no banco: por isso o `backup-predeploy` faz um backup antes de cada deploy e barra a atualização se ele falhar.
 
 ## Console do banco (psql, somente leitura)
 
@@ -419,7 +443,7 @@ Faça uma vez, na ordem, e marque cada item:
 ## Atualizar para uma nova versão
 
 1. Leia o registro de entrega da versão (`docs/delivery/`) e as notas de lançamento.
-2. **Faça o backup do Postgres** (`docker exec scvc-backup sh /backup-db.sh once`).
+2. **O backup do Postgres é automático**: o `backup-predeploy` roda a cada deploy e a `api` só sobe se ele terminar bem (veja "Backup antes de cada deploy"). Se quiser um ponto de volta extra antes de um deploy arriscado, `docker exec scvc-backup sh /backup-db.sh once` continua valendo.
 3. Antes de versões que o pedem, rode as verificações em produção (por exemplo `docs/ops/weighing-stale-kg.sql` antes da migração que remove as colunas `*_kg`: os dois números têm de ser 0, senão a migração para sem apagar nada). Só importam quando já há dados.
 4. No EasyPanel: atualize a branch/tag (ou faça o pull) do serviço Compose e **Deploy**. O build roda no servidor, a API aplica as migrações ao subir e o contêiner antigo cai com `SIGTERM` (até 45 s para terminar as requisições).
 5. Confira `/health`, o login e o `mcp` como no primeiro boot.

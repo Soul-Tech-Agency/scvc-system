@@ -54,6 +54,10 @@ services:
       rustfs:
         condition: service_healthy
         required: false
+      # The api runs the migrations when it starts: it only starts after a good backup of this deploy
+      # (docs/deploy/easypanel.md, "Backup antes de cada deploy"). If the backup fails, the api is not touched.
+      backup-predeploy:
+        condition: service_completed_successfully
     environment:
       DATABASE_URL: postgres://scvc:${POSTGRES_PASSWORD}@postgres:5432/scvc
       DATABASE_MAX_CONNECTIONS: ${DATABASE_MAX_CONNECTIONS:-20}
@@ -218,7 +222,7 @@ services:
   backup:
     <<: [*restart, *hardening]
     container_name: scvc-backup
-    image: itbm/postgres-backup-s3:1.4.0@sha256:5665479ff0a96cb25669f2a54268da28adcc1544b046b7b7caeecc08d1d60ab3
+    image: &backup-image itbm/postgres-backup-s3:1.4.0@sha256:5665479ff0a96cb25669f2a54268da28adcc1544b046b7b7caeecc08d1d60ab3
     entrypoint: ["/bin/sh", "/backup-db.sh"]
     command: ["schedule"]
     depends_on:
@@ -229,7 +233,7 @@ services:
     configs:
       - source: backup-db-script
         target: /backup-db.sh
-    environment:
+    environment: &backup-environment
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
       POSTGRES_DATABASE: scvc
@@ -249,6 +253,32 @@ services:
       HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
       USE_CUSTOM_FORMAT: "no"
     stop_grace_period: 60s
+
+  # One backup of postgres on every deploy, before the api (which runs the migrations) is touched.
+  # It runs once and ends (Exited (0) is normal); the api waits for it with service_completed_successfully, so
+  # a failed backup stops the update with the old api still serving. Same script, image and read-only role as
+  # `backup`; it needs backup-role to have run. It has its own container, so it does not share the scheduled
+  # run's lock: two dumps at the same time are harmless (read-only, timestamped names).
+  # Knobs (all optional): BACKUP_PREDEPLOY_TIMEOUT (seconds, 900), BACKUP_PREDEPLOY_FORCE (force: accept a
+  # much smaller dump once), BACKUP_PREDEPLOY_SKIP (yes: emergency only, deploys with NO fresh backup, loudly logged).
+  backup-predeploy:
+    <<: *hardening
+    image: *backup-image
+    restart: "no"
+    entrypoint: ["timeout", "-k", "30", "${BACKUP_PREDEPLOY_TIMEOUT:-900}", "/bin/sh", "/backup-db.sh"]
+    command: ["predeploy", "${BACKUP_PREDEPLOY_FORCE:-}"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backup-role:
+        condition: service_completed_successfully
+    configs:
+      - source: backup-db-script
+        target: /backup-db.sh
+    environment:
+      <<: *backup-environment
+      HEARTBEAT_URL: ""
+      BACKUP_PREDEPLOY_SKIP: ${BACKUP_PREDEPLOY_SKIP:-}
 
   backup-files:
     <<: [*restart, *hardening]
@@ -493,10 +523,23 @@ configs:
       case "$${1:-schedule}" in
         schedule) exec go-cron "$$SCHEDULE" /bin/sh /backup-db.sh once ;;
         once) force=$${2:-}; backup_once ;;
+        predeploy)
+          force=$${2:-}
+          if [ "$${BACKUP_PREDEPLOY_SKIP:-}" = yes ]; then
+            echo "pre-deploy backup: SKIPPED by BACKUP_PREDEPLOY_SKIP=yes: this deploy goes ahead with NO fresh backup (remove the variable after the emergency)"
+            exit 0
+          fi
+          echo "pre-deploy backup: start $$(date -u +%Y-%m-%dT%H:%M:%SZ), the api starts (and migrates) only after this ends well"
+          if backup_once; then
+            echo "pre-deploy backup: ok, the update goes on"
+          else
+            echo "pre-deploy backup: FAILED: the api and the migrations are NOT started; the running version stays. Fix the cause in the log above and deploy again (BACKUP_PREDEPLOY_FORCE=force if only the size guard stopped it; BACKUP_PREDEPLOY_SKIP=yes only in an emergency)"
+            exit 1
+          fi ;;
         restore) [ $$# -ge 3 ] || { echo "usage: backup-db.sh restore <dump name> <database> [replace]"; exit 2; }; mode=$${4:-}; restore "$$2" "$$3" ;;
         counts) [ $$# -ge 2 ] || { echo "usage: backup-db.sh counts <database>"; exit 2; }; counts "$$2" ;;
         list) s3 ls "$$prefix/" ;;
-        *) echo "usage: backup-db.sh [schedule|once [force]|list|restore <dump> <database> [replace]|counts <database>]"; exit 2 ;;
+        *) echo "usage: backup-db.sh [schedule|once [force]|predeploy [force]|list|restore <dump> <database> [replace]|counts <database>]"; exit 2 ;;
       esac
 
   backup-files-script:
