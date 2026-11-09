@@ -11,6 +11,7 @@ Pending items this resolves: [party, Pending 1 (document dispute)](../../../back
 | earlier | Proposed for three support needs (account recovery, records without a company, document dispute); postponed by the user: "Por enquanto não quero pensar sobre uma página somente de recuperação de conta mas num futuro próximo, vamos fazer." |
 | 2026-11-04 | Picked up by the user: "eu quero que haja uma parte 'administrativa' da aplicação, onde eu consiga fazer atendimento com os donos das companhias, que eu consiga configurar serviços de backup do banco de dados, imagens, etc". Same day, decided: the general backup goes to Cloudflare R2, encrypted, by a `backup` service in the production compose (branch `build/deploy-backup-r2`, in progress, configured by `BACKUP_*` env vars in EasyPanel); **no per-company backup** ("não precisa ter essa opção de backup individual na companhia"). |
 | 2026-11-04 | The user answered the six questions with the recommendations (see Decisions). |
+| 2026-11-05 | The user answered the open questions Q1–Q5 and the token question of ADR 0014 ("todas como recomendado"; see Decisions D7–D12). Q1–Q5 are decided, none pending. |
 
 ## Problem
 
@@ -36,8 +37,14 @@ Nothing sits above a company: every user acts inside a company, as its owner or 
 | D1 | Who is an admin, how they sign in | A list of admins in `party` (`party.platform_admins`), changed only by the binary's commands in the EasyPanel console (`grant-admin`, `revoke-admin`); entering `/admin` asks an authenticator-app code (TOTP), again every 12 hours; `/admin` in the same web app and API (no subdomain for now) |
 | D2 | Atendimento | Slice 1: a "Falar com o suporte" link opening the platform's WhatsApp, plus the directory of companies and owners. Slice 2: support requests (chamados) inside the system, owners only at first, notices by e-mail and WhatsApp without the content |
 | D3 | Seeing a company's data | Never, for now. The admin sees only the directory and the requests. Support access granted by the owner is not planned |
-| D4 | Backups on the screen | Status only: last copy, size, copies kept, late alert by e-mail and WhatsApp, the restore tests' log. Keys, passphrase, schedule, and retention stay in EasyPanel; the API gets a separate read-only R2 token |
+| D4 | Backups on the screen | Status only: last copy, size, copies kept, late alert by e-mail and WhatsApp, the restore tests' log. Keys, passphrase, schedule, and retention stay in EasyPanel; the API gets a separate read-only R2 token (D12: "Object Read only", scoped to the backup bucket) |
 | D5 | Files backup | A second compose service copies RustFS to R2 daily, encrypted, keeping deleted files 30 days; done now as deploy work. The privacy policy must say that backups keep data up to 30 days |
+| D7 | Where "Falar com o suporte" lives (Q1, 2026-11-05) | In the user menu, for every member |
+| D8 | Link to the admin area (Q2, 2026-11-05) | A "Área administrativa" link in the user menu, shown only to active admins |
+| D9 | Lost authenticator (Q3, 2026-11-05) | The operator reruns `grant-admin` from the EasyPanel console, which issues a new TOTP secret; no API route resets it |
+| D10 | Restore test record (Q4, 2026-11-05) | Recorded in the database, and the form must say what was tested: "Banco de dados" or "Arquivos" (required); the 90-day reminder is per backup. Rejected: recording files only |
+| D11 | Support contact when locked out (Q5, 2026-11-05) | The support contact also shows on the sign-in (`/entrar`) and code-confirmation (`/confirmar`) screens |
+| D12 | R2 token of the panel (ADR 0014 Q-2, 2026-11-05) | "Object Read only", scoped to the backup bucket |
 | D6 | Order | Slice 1 = admin sign-in + directory + backup panel + support link; slice 2 = support requests; then account recovery and the document dispute |
 
 The options below are kept as the record of what was weighed; the chosen one is marked **Decided**.
@@ -67,7 +74,7 @@ What it can mean, smallest first:
 | Piece | What | Notes |
 |---|---|---|
 | **Directory** | list of companies: name, document, kind, created at, status (active, purge scheduled, removed), owners (name, e-mail, phone), number of members, last activity (date of the last request), assistant enabled or not | no business data; the owner's contacts let the admin call or message him at once |
-| **"Falar com o suporte"** | a link in the app's help menu to the platform's WhatsApp (`wa.me`) and e-mail | almost free; no history in the system |
+| **"Falar com o suporte"** | a link in the app's user menu (D7) to the platform's WhatsApp (`wa.me`) and e-mail | almost free; no history in the system |
 | **Support requests (chamados)** | an owner opens a request (subject, message, the active company attached automatically); the admin answers in `/admin`; statuses `Aberto`, `Aguardando você`, `Resolvido`; the owner sees his requests and replies | history in the system; tied to the company; audited |
 | Notifications | new request → e-mail and WhatsApp to the admins; admin reply → e-mail and WhatsApp to the requester, with a link (no message content in WhatsApp, only "Você tem uma resposta do suporte") | existing `notification` module (Resend, Evolution) |
 | Attachments (screenshots) | photos in requests, through the kernel's file storage | later slice |
@@ -169,7 +176,7 @@ Rules will move to `party` (admins, directory), `auth` (second factor), `audit` 
 ### Slice 1: access, directory, backups
 
 - **AC-1** Given a user who isn't an active admin, when they call any `/admin/*` route or open `/admin`, then 404 (the screen shows "Página não encontrada").
-- **AC-2** Given the operator runs `grant-admin --email ana@example.com --reason "..."` in the console, then the command prints the TOTP setup (secret and QR as text) once, a change record by `System` exists, and Ana's next request to `/admin/*` asks for the authenticator code. After `revoke-admin`, her next admin request gets 404.
+- **AC-2** Given the operator runs `grant-admin --email ana@example.com --reason "..."` in the console, then the command prints the TOTP setup (secret and QR as text) once, a change record by `System` exists, and Ana's next request to `/admin/*` asks for the authenticator code. After `revoke-admin`, her next admin request gets 404. Given Ana lost her authenticator, when the operator reruns `grant-admin` for her in the console, then a new TOTP secret is printed once, the old one stops working, and a change record by `System` exists (D9).
 - **AC-3** Given an admin whose second factor was confirmed more than 12 hours ago, when they open `/admin`, then they are asked "Digite o código do seu aplicativo autenticador." again; a wrong code answers "Código inválido." and counts toward the existing caps of wrong tries.
 - **AC-4** No API route creates or revokes an admin, or resets an admin's TOTP.
 - **AC-5** Given an active admin, when they call a company route with `X-Company-Id` of a company they aren't a member of, then 404 as for any user (the admin area gives no company access).
@@ -177,11 +184,22 @@ Rules will move to `party` (admins, directory), `auth` (second factor), `audit` 
 - **AC-7** The directory shows no partners, products, stock, tickets, money, notes, certificates, settings, or a company's audit records.
 - **AC-8** Every admin request is a `RequestHandled` with actor `Admin` (a new `ActorKind`); the directory's `search` is recorded as `[anonymized]`.
 - **AC-9** Given the last database copy in R2 is from 03:01 today, when the admin opens "Backups", then "Banco de dados" shows "Último backup: hoje, 03:01", its size, the number of copies kept, and the destination as bucket and prefix, never the keys.
-- **AC-10** Given the last copy of either backup is older than 26 hours, then the panel shows it as "Atrasado" and the admins receive once that day, by e-mail and WhatsApp, "O backup de <banco de dados|arquivos> está atrasado desde <data>. Confira o serviço no EasyPanel."
+- **AC-10** Given the last copy of either backup is older than 26 hours, then the panel shows it as "Atrasado" and the admins receive once that day, by e-mail and WhatsApp, the texts of the table below (PO decision 2026-11-05, proposal pending the user's veto: wording only).
+
+  | Case | E-mail subject | Message |
+  |---|---|---|
+  | Late, with a last success | "Backup de <banco de dados\|arquivos> atrasado" | "O backup de <banco de dados\|arquivos> está atrasado: a última cópia é de <data>. Confira o serviço no EasyPanel." |
+  | Late, no success ever seen | "Backup de <banco de dados\|arquivos> atrasado" | "O backup de <banco de dados\|arquivos> está atrasado. Confira o serviço no EasyPanel." |
+  | Destination unreachable (AC-11) | "Não foi possível consultar o backup de <banco de dados\|arquivos>" | "Não foi possível consultar o destino do backup de <banco de dados\|arquivos>. Confira o serviço no EasyPanel." |
+
+  `<data>` is the date of the last successful copy (dd/mm/aaaa, Brasília time), not the moment it became late: it tells the admin how old the newest copy is. This replaces the earlier wording "atrasado desde <data>", which suggested the date the delay began.
 - **AC-11** Given the read-only token can't list the bucket, then the panel shows "Não foi possível consultar o destino do backup." and the late alert is sent as if late.
-- **AC-12** Given an admin records a restore test (date, result "Funcionou" or "Falhou", notes up to 1,000 characters), then it appears in the panel's history with who recorded it, and a change record with actor `Admin` exists; with no successful test in 90 days, the panel shows "Faça um teste de restauração."
+- **AC-12** Given an admin records a restore test (what was tested, "Banco de dados" or "Arquivos", required; date; result "Funcionou" or "Falhou"; notes up to 1,000 characters), then it appears in the panel's history with what was tested and who recorded it, and a change record with actor `Admin` exists; a record without what was tested gets 422 `invalid`. With no successful test of a given backup in 90 days, the panel shows "Faça um teste de restauração." on that backup ("Banco de dados" and "Arquivos" each have their own reminder; a test of one does not clear the other's).
+  Restore-test form rules (PO decision 2026-11-05): the tested date cannot be before 01/01/2026; otherwise 422 `invalid` on `tested_on` with "A data não pode ser antes de 01/01/2026.".
 - **AC-13** The panel shows the console command for a manual backup and no button that runs, restores, or changes a backup; no backup credential or passphrase is readable through any route.
-- **AC-14** Given a member in any company, when they open the help menu, then "Falar com o suporte" opens the platform's WhatsApp and e-mail (set by the operator in env).
+- **AC-14** Given a member in any company, when they open the user menu, then "Falar com o suporte" opens the platform's WhatsApp and e-mail (set by the operator in env) (D7). Given a person on the sign-in (`/entrar`) or code-confirmation (`/confirmar`) screen, then the same support contact is visible there too, without signing in (D11).
+- **AC-28** Given an active admin, when they open the user menu, then it shows "Área administrativa" leading to `/admin`; given any other user, then the link is not shown (D8; the 404 of AC-1 still applies to a direct visit).
+- **AC-29** (proposal, slice 1 follow-up; backlog item to add) Given an admin who is later purged (`UserPurged`), then the notes of the restore tests they recorded are cleared and the recorder shown as "Administrador removido", keeping date, what was tested and result, so the history and the 90-day reminder still work. Until this is built, the notes of a purged admin stay in `platform.restore_tests` (only the audit copy is anonymized); the retention is the life of the platform's own records and the notes must not hold personal data (the form says so). Source: security review L-5 on B4. Needs the user's confirmation of the rule and a database architect check.
 
 ### Slice 2: support requests
 
