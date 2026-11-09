@@ -238,6 +238,17 @@ check_fails "the scheduled run still fails on the same retention problem" db_env
 check_fails "a pre-deploy run whose dump never got stored still fails (upload)" db_env HEARTBEAT_URL= FAKE_S3=/dev/null/nope sh "$tmp/backup-db-script" predeploy
 has "no dump of this deploy was stored" && ok "the failure says no dump was stored" || not_ok "the failure says no dump was stored"
 rm -f "$old" "$old.locked"
+# the lock of the same container is busy (a run going on): FAILED with exit 1, not "parameter not set" (exit 2)
+sleep 30 & busy=$!
+rm -rf "$tmp/run-db/backup-db.lock"; mkdir "$tmp/run-db/backup-db.lock"; echo "$busy" > "$tmp/run-db/backup-db.lock/pid"
+before=$(dumps | wc -l)
+rc=0; db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy > "$tmp/last" 2>&1 || rc=$?
+[ "$rc" -eq 1 ] && ok "pre-deploy backup with the lock busy exits 1" || { not_ok "pre-deploy backup with the lock busy exits 1 (got $rc)"; sed 's/^/       /' "$tmp/last"; }
+has "another backup or restore is running" && has "pre-deploy backup: FAILED" && has "no dump of this deploy was stored" && ok "the busy lock is reported as a failed pre-deploy backup" || not_ok "the busy lock is reported as a failed pre-deploy backup"
+grep -q 'parameter not set' "$tmp/last" && not_ok "no unset-variable error on the busy lock path" || ok "no unset-variable error on the busy lock path"
+[ "$(dumps | wc -l)" -eq "$before" ] && ok "a pre-deploy backup refused by the lock stores nothing" || not_ok "a pre-deploy backup refused by the lock stores nothing"
+kill "$busy" 2> /dev/null || true; wait "$busy" 2> /dev/null || true
+rm -rf "$tmp/run-db/backup-db.lock"
 
 dump=$(basename "$(dumps | tail -n 1)")
 check_fails "restore without the owner password refuses" db restore "$dump" scvc_teste

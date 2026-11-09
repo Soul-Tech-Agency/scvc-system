@@ -379,15 +379,15 @@ configs:
       }
 
       backup_once() {
+        stored=
+        stored_name=
+        retention_reason=
+        uploaded=
         if ! take_lock; then
           heartbeat /fail
           return 4
         fi
         status=ok
-        stored=
-        stored_name=
-        retention_reason=
-        uploaded=
         if ! DELETE_OLDER_THAN='**None**' sh "$${image_dir}backup.sh"; then
           echo "postgres backup: the dump or the upload failed"
           heartbeat /fail
