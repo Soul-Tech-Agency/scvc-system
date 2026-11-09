@@ -115,6 +115,30 @@ Batches 1, 2, 3 (tasks, farming) run in parallel after batch 0; batch 4 takes th
 
 The screen specs that describe a bar (`screens/*/<list>.md`) carry the old wireframe. The designer updates each wireframe and the "Filters" paragraph of a screen when its batch is approved, so the specs follow the code. `patterns-lists.md` 6.2 points to this file for the bar and the phone rule meanwhile.
 
+## 6.26a density: per-screen notes (2026-11-04)
+
+Measured on `build/first-round` with mocks (report `inbox/reports/design-filters-layout.md`). The shared fixes of 6.26a (widths, two lines, one trigger look, phone rows) are done once in `components/shared/`; these are the screen-specific points.
+
+| Screen | Seen | To do |
+|---|---|---|
+| Contratos | 1280 px: "Mais filtros" alone on line 2 (bar 88 px); filtered: "Limpar filtros" alone on a line, chips on a 3rd (128 px); phone filtered: 372 px of 800 | shared fixes only; the "Totais dos contratos" block is **collapsed to one 44 px line with "Ver totais"** (user decision 2026-11-05, Q2 c; `contracts-totals.md` "Collapsed by default"); the table starts right under the bar and chips |
+| Tarefas | 1280 px: "Mais filtros" alone on line 2; "Responsável" combobox 224 px with a different trigger look | shared fixes only |
+| Tickets | desktop fine (1 line); the "Tickets que precisam de você" alert is above the bar, correct | shared fixes only |
+| Compras / Vendas / Retiradas | 1 line at every desktop width; period trigger bold, comboboxes another look | shared fixes only |
+| Auditoria (alterações) | 768 px: wraps to 2 lines | shared fixes only |
+| Movimentos, Lançamentos, Parceiros | 1 line from 768 px | shared fixes only |
+| Turnos (`shifts-page.tsx:308`) | the period is still passed in `search` (6.26 moved it to a main filter) | pass it in `renderFilters` inside `FilterField kind="period"` |
+| Custo da secagem (`cost-page.tsx:505`) | `PeriodFilter` still has `className="max-md:w-full"` (6.26 dropped it from pages) | remove it; the component is `w-full` below 768 px by itself |
+
+### 6.26a frontend handoff: contracts totals line (2026-11-05)
+
+Part of the same 6.26a delivery, `frontend-dev` `Owns: finance`, reviewed by `frontend-qa`:
+
+1. `ContractsTotalsPanel` renders the closed row first (44 px, heading + summary + "Ver totais"), the content inside a `Collapsible` (`hidden` when closed), local open state kept while the page is open, default closed, not reset by filters. Spec: `screens/finance/contracts-totals.md` "Collapsed by default".
+2. Summary: one product, its line; several, "{n} produtos em {m} safras"; never sums two products.
+3. Error, loading, empty stay on the 44 px line (phone: the two lines of the closed row, at most 88 px); "Tentar de novo" replaces "Ver totais" on error.
+4. QA: axe closed and open, keyboard (one tab stop, focus stays), 360 px (max 88 px), dark, first row of the table y at 1440 × 900 (about 60 px higher than with the block).
+
 ## Open points
 
 1. The 4-visible exception (a list with 4 filters shows all) and the "never one filter inside Mais" rule are the designer's choice; the user may prefer a hard "3 and the rest in Mais".
