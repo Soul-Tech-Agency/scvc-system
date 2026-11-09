@@ -13,8 +13,9 @@ The law requires keeping the XML of every note for 5 years, but the duty is the 
 1. An owner asks to purge the company and picks where the code goes (e-mail or WhatsApp). A code confirms the request.
 2. For 24 hours, the company works as usual; every member sees a banner with the date and time, and any owner can cancel. Every owner is told when it is scheduled and when it is canceled.
 3. After 24 hours, the company goes away (nobody opens it, its integration keys stop working), and `data_export` builds the .zip.
-4. When the .zip is saved, the company's data is deleted in every module; the owner who asked gets a message that the file is ready, for 30 days, and the other owners get a notice that the company was purged.
-5. The owner who asked downloads the .zip in the app, logged in, for 30 days; then the file is deleted.
+4. When the .zip is saved, the company stays **blocked**: no use and no edits for anyone, and the only access is **downloading the .zip**. The owner who asked gets a message that the file is ready; the other owners get a notice that the company was closed and is waiting for the download. Nothing is deleted yet. (User decision 2026-11-05, ADR 0016 Amendment 1.)
+5. The owner who asked downloads the .zip in the app, logged in. The system records **who downloaded it and when**; only then is the company's data deleted in every module, and the other owners get a notice that the company was purged. The .zip stays downloadable for 30 days after the first download, then the file is deleted.
+6. While nobody downloads it, the system sends reminders to the company's owners at **7, 30 and 60 days** after the .zip is saved, and at **90 days** a notice to the **platform owner**, who decides what to do (purge anyway, or keep waiting); the system never purges by itself without a download and never keeps the data forever without that decision.
 
 ## Decisions
 
@@ -26,7 +27,7 @@ The law requires keeping the XML of every note for 5 years, but the duty is the 
 | During the 24 hours | normal use, a banner for every member, a cancel button for every owner (proposed, see below) |
 | Where it lives | a new module, `data_export` |
 | Storage | S3-compatible object storage, private |
-| How long | 30 days |
+| How long | the company waits blocked until the .zip is downloaded (reminders at 7, 30, 60 days; platform owner's notice at 90 days); the file stays 30 days after the first download |
 | Format | CSV in pt-BR, plus the notes' files and the contracts' and partner contracts' attachments as stored |
 | Other owners | only a notice |
 | Members' contacts | included in the .zip |
@@ -50,13 +51,13 @@ The law requires keeping the XML of every note for 5 years, but the duty is the 
 - **AC-7** Given a scheduled purge, when another owner asks again, then 422 `purge_already_scheduled`.
 - **AC-8** Given the 24 hours passed and whoever asked is no longer an owner, then the purge is canceled, and the owners are told.
 - **AC-9** Given the 24 hours passed, then the company disappears from every member's list, its integration keys stop working, and the purge can't be canceled anymore.
-- **AC-10** When the .zip is saved, the company's data is deleted in every module; the owner who asked gets "Os dados da companhia {company_name} estão prontos"; the other owners get "A companhia {company_name} foi apagada".
+- **AC-10** (amended 2026-11-05, see AC-17 to AC-21) When the .zip is saved, the company is blocked and the data is deleted in every module only after the download is recorded; the owner who asked gets "Os dados da companhia {company_name} estão prontos"; the other owners get "A companhia {company_name} foi apagada".
 - **AC-11** Given building the .zip fails, then nothing is deleted, and it is retried on the next run.
 - **AC-12** The .zip has `LEIA-ME.txt` and the folders `companhia/`, `estoque/`, `balanca/` (grain merchants), `financeiro/`, `fiscal/`, and `auditoria/`, with each module's files; every issued note's authorized XML and DANFE, and the cancellation XML of a canceled note; every kept signed copy of a contract and every kept note of a partner contract, in `financeiro/`, each listed with the removed ones in `anexos_dos_contratos.csv` and `anexos_dos_contratos_de_socios.csv` (the latter without `Nome original` and with `Id da carga`); never the certificate, keys, sessions, codes, or request records ([data_export, Contents](../../../backend/crates/data_export/docs/contents-and-format.md#contents)).
 - **AC-13** Opening `balanca/tickets.csv` in Excel shows pt-BR headers, accents, and decimal commas correctly ([data_export, Format](../../../backend/crates/data_export/docs/contents-and-format.md#format)).
 - **AC-14** `companhia/membros.csv` has each member's e-mail and phone.
 - **AC-15** After the purge, the company's change records in the audit keep who did what and when, but no `before` or `after` ([audit](../../../backend/crates/audit/CLAUDE.md#anonymization)).
-- **AC-16** Only the owner who asked lists and downloads the export, logged in; anyone else gets 404. After 30 days, the download gets 404 and the file is gone from storage.
+- **AC-16** Only the owner who asked lists and downloads the export, logged in; anyone else gets 404. After 30 days **from the first download**, the download gets 404 and the file is gone from storage (amended, AC-19).
 
 ## Out of scope
 
@@ -68,3 +69,13 @@ The law requires keeping the XML of every note for 5 years, but the duty is the 
 
 1. During the 24 hours, the company works as usual, with a banner for every member, and any owner can cancel, not only the one who asked. If whoever asked is no longer an owner when the 24 hours end, the request is canceled.
 2. An owner can ask for the purge of a company they removed, from the list of their removed companies (see A removed company, in Purging a company in [party](../../../backend/crates/party/docs/company-purge.md#purging-a-company)).
+- **AC-17** (user decision 2026-11-05) Given the .zip is saved, then the company is **blocked**: no member can use it or change anything, integration keys stay stopped, and the only thing available to the owner who asked is the download of the .zip; the other owners see that the company waits for the download. Nothing is deleted at this point.
+- **AC-18** Given the .zip is downloaded by the owner who asked, then the audit records **who and when**, and then the company's data is deleted in every module (AC-10); the other owners get "A companhia {company_name} foi apagada". Given the download fails or is cut, nothing is recorded and nothing is deleted.
+- **AC-19** The .zip file is kept for 30 days after the first recorded download, then deleted (replaces "30 days" from the building).
+- **AC-20** Given the .zip stays undownloaded, then the company's owners get a reminder at **7, 30 and 60 days** after the .zip is saved, and at **90 days** the platform owner gets a notice; the platform owner decides (purge anyway, or keep waiting) and the decision is audited; there is no automatic purge at 90 days and no automatic keep-forever.
+- **AC-21** Given the retained documents of [document-attachments](document-attachments.md) (invoices, boletos, receipts and the signed contracts' files), then they go in the same .zip and the 5-year legal duty passes to the company with the delivered .zip; the platform keeps no fiscal document after the purge.
+
+## Open points of this change
+
+- Who receives the 7/30/60-day reminders: recommended default, every owner of the company (the user wrote "the company owner"); needs the user only if he wants the owner who asked alone.
+- The blocked company and the members' lists: recommended default, the company stays in the owners' list showing only "Aguardando o download do arquivo"; other members see it blocked.
