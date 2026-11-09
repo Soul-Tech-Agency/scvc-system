@@ -4,7 +4,7 @@ import { aScale } from "@/features/weighing/test/factories";
 import { aMember, errorBody, pageOf } from "@/test/factories";
 
 import { focusIndicatorProblems } from "./support/axe";
-import { tabTo } from "./support/keyboard";
+import { skipToContent, tabTo } from "./support/keyboard";
 import {
   awaiting,
   isPhone,
@@ -80,11 +80,17 @@ test.describe("Balança with the keyboard only", () => {
       }),
     );
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("combobox", { name: "Responsável" }));
     await page.keyboard.press("Enter");
-    await page.keyboard.press("ArrowDown", { delay: 80 });
-    await page.keyboard.press("Enter", { delay: 80 });
+    const ana = page.getByRole("option", { name: /Ana Souza/ });
+    await expect(ana).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await expect(ana).toHaveAttribute("data-highlighted", "");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
     await expect(page.getByRole("combobox", { name: "Responsável" })).toContainText("Ana Souza");
+    await expect(page.getByRole("combobox", { name: "Responsável" })).toBeFocused();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Salvar" })).toBeFocused();
@@ -95,6 +101,8 @@ test.describe("Balança with the keyboard only", () => {
   });
 
   test("opens a row menu, marks a ticket as avulsa, and gets the focus back on the row's button", async ({ page }) => {
+    // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
+    test.slow();
     let body: unknown = null;
     await openAs(
       page,
@@ -108,6 +116,7 @@ test.describe("Balança with the keyboard only", () => {
     );
 
     const menuButton = page.getByRole("button", { name: "Ações do ticket 48210" }).first();
+    await skipToContent(page);
     await tabTo(page, menuButton);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menu")).toBeVisible();
@@ -152,6 +161,8 @@ test.describe("Balança with the keyboard only", () => {
   });
 
   test("undoes a launch from the status block and lands the focus on the status heading", async ({ page }) => {
+    // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
+    test.slow();
     await openAs(
       page,
       `/balanca/tickets/${posted.id}`,
@@ -164,6 +175,7 @@ test.describe("Balança with the keyboard only", () => {
     );
 
     const undo = page.getByRole("button", { name: "Desfazer lançamento" });
+    await skipToContent(page);
     await tabTo(page, undo);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
@@ -204,15 +216,19 @@ test.describe("Balança with the keyboard only", () => {
     );
 
     const link = page.getByRole("button", { name: "Vincular produtor Marco" });
+    await skipToContent(page);
     await tabTo(page, link);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Vincular «Marco»" });
     const picker = dialog.getByRole("combobox", { name: "Parceiro" });
     await expect(picker).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("option", { name: "Estoque da companhia" })).toBeVisible();
+    const own = page.getByRole("option", { name: "Estoque da companhia" });
+    await expect(own).toBeVisible();
+    await expect(own).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Enter");
     await expect(picker).toContainText("Estoque da companhia");
+    await expect(picker).toBeFocused();
     await dialog.getByRole("button", { name: "Vincular" }).focus();
     await page.keyboard.press("Enter");
 
@@ -221,6 +237,8 @@ test.describe("Balança with the keyboard only", () => {
   });
 
   test("corrects a refused ticket with the keyboard, sending only what changed", async ({ page }) => {
+    // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
+    test.slow();
     let body: unknown = null;
     await openAs(
       page,
@@ -234,6 +252,7 @@ test.describe("Balança with the keyboard only", () => {
     );
 
     const plate = page.getByRole("textbox", { name: "Placa do cavalo (opcional)" });
+    await skipToContent(page);
     await tabTo(page, plate);
     await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type("abc-1d24");
@@ -279,6 +298,7 @@ test.describe("Balança with the keyboard only", () => {
     await openAs(page, `/balanca/tickets/${rejected.id}/corrigir`);
 
     const add = page.getByRole("button", { name: "Adicionar placa da carreta" });
+    await skipToContent(page);
     await tabTo(page, add);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("textbox", { name: "Placa 3 da carreta" })).toBeFocused();
@@ -325,12 +345,15 @@ test.describe("Balança with the keyboard only", () => {
   });
 
   test("removes a ticket by keyboard through the confirmation", async ({ page }) => {
+    // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
+    test.slow();
     await openAs(
       page,
       `/balanca/tickets/${skipped.id}`,
       weighing({ "DELETE /tickets/*": () => ({ status: 200, body: { data: skipped } }) }),
     );
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("button", { name: "Mais ações" }));
     await page.keyboard.press("Enter");
     await page.getByRole("menuitem", { name: "Remover" }).focus();
@@ -345,6 +368,8 @@ test.describe("Balança with the keyboard only", () => {
   });
 
   test("shows a visible focus indicator on every stop of the tickets list", async ({ page }) => {
+    // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
+    test.slow();
     await openAs(page, "/balanca/tickets");
 
     await expect(page.getByRole("link", { name: "48213" }).first()).toBeVisible();
@@ -352,6 +377,8 @@ test.describe("Balança with the keyboard only", () => {
   });
 
   test("shows a visible focus indicator on every stop of the ticket page", async ({ page }) => {
+    // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
+    test.slow();
     await openAs(page, `/balanca/tickets/${awaiting.id}`);
 
     await expect(page.getByRole("heading", { level: 1, name: "Ticket 48212" })).toBeVisible();
@@ -359,6 +386,8 @@ test.describe("Balança with the keyboard only", () => {
   });
 
   test("shows a visible focus indicator on every stop of the correction form", async ({ page }) => {
+    // Long keyboard walk: Tab by Tab under CI load needs more than the default 30s.
+    test.slow();
     await openAs(page, `/balanca/tickets/${rejected.id}/corrigir`);
 
     await expect(page.getByRole("heading", { level: 1, name: "Corrigir ticket 48210" })).toBeVisible();
@@ -369,6 +398,7 @@ test.describe("Balança with the keyboard only", () => {
     await openAs(page, "/balanca/tickets?participante=a15&periodo=todos");
 
     const chip = page.getByRole("button", { name: /^Só este participante.* \(remover filtro\)$/ });
+    await skipToContent(page);
     await tabTo(page, chip);
     await page.keyboard.press("Enter");
     const phone = (page.viewportSize()?.width ?? 1280) < 768;
@@ -394,12 +424,17 @@ test.describe("Balança with the keyboard only", () => {
     );
 
     const button = page.getByRole("button", { name: "Vincular o código 15, Marco" }).first();
+    await skipToContent(page);
     await tabTo(page, button);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Vincular «Marco»" });
-    await expect(dialog.getByRole("combobox", { name: "Parceiro" })).toBeFocused();
+    const picker = dialog.getByRole("combobox", { name: "Parceiro" });
+    await expect(picker).toBeFocused();
     await page.keyboard.press("Enter");
+    const own = page.getByRole("option", { name: "Estoque da companhia" });
+    await expect(own).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Enter");
+    await expect(picker).toContainText("Estoque da companhia");
     await dialog.getByRole("button", { name: "Vincular" }).focus();
     await page.keyboard.press("Enter");
 
@@ -415,7 +450,11 @@ test.describe("Balança with the keyboard only", () => {
       weighing({ "GET /product-aliases": () => ({ status: 500, body: errorBody("internal", "Erro interno. Tente novamente.") }) }),
     );
 
-    await tabTo(page, page.getByRole("button", { name: "Tentar de novo" }));
-    await expect(page.getByRole("button", { name: "Tentar de novo" })).toBeFocused();
+    // The query client retries a 500 twice (1s + 2s) before the error page shows up.
+    const retry = page.getByRole("button", { name: "Tentar de novo" });
+    await expect(retry).toBeVisible({ timeout: 15_000 });
+    await skipToContent(page);
+    await tabTo(page, retry);
+    await expect(retry).toBeFocused();
   });
 });
