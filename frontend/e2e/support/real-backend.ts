@@ -50,19 +50,34 @@ export async function codeFor(
   return code ?? "";
 }
 
+// The API holds a code back, still answering 202, when the contact got one in the last minute
+// (1/min and 5/h per contact). Only that silent hold and a 429 are retried; any other status fails.
+const CODE_HOLD_WAIT_MS = 65_000;
+
+export async function hasNewCode(userId: string, seen: number): Promise<boolean> {
+  try {
+    await expect.poll(() => codesSent(userId, "login"), { timeout: 3_000 }).toBeGreaterThan(seen);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function requestLoginCode(
   request: APIRequestContext,
   person: Person,
   contact: string,
 ): Promise<string> {
   const seen = codesSent(person.id, "login");
-  let code = "";
-  await expect(async () => {
+  for (let attempt = 0; ; attempt += 1) {
     const asked = await request.post(`${API_URL}/auth/codes`, { data: { contact } });
-    expect(asked.status()).toBe(202);
-    code = await codeFor(person.id, "login", seen);
-  }).toPass({ timeout: 150_000, intervals: [0, 65_000] });
-  return code;
+    if (asked.status() !== 429) {
+      expect(asked.status()).toBe(202);
+      if (await hasNewCode(person.id, seen)) return codeFor(person.id, "login", seen);
+    }
+    expect(attempt, "the login code was held back on every attempt").toBeLessThan(2);
+    await new Promise((resolve) => setTimeout(resolve, CODE_HOLD_WAIT_MS));
+  }
 }
 
 export function newPerson(label: string): Person {
