@@ -32,7 +32,7 @@ export async function fetchAttachmentFile(
 export async function sendContractAttachment(
   contractId: string,
   file: Blob,
-  options: { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal } = {},
+  options: { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal; companyId?: string } = {},
 ): Promise<ContractAttachment> {
   const body = await uploadWithProgress<components["schemas"]["ContractAttachmentBody"]>(`/contracts/${contractId}/attachments`, file, options);
   return body.data;
