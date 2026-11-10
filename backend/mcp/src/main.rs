@@ -1,4 +1,5 @@
 mod api;
+mod attach;
 mod catalog;
 mod config;
 mod enrichers;

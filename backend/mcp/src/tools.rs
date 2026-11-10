@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::api::{Api, Identity, MAX_RESPONSE_BYTES, TOO_LARGE, TOO_MANY, ToolFailure};
+use crate::attach;
 use crate::catalog::{Catalog, Operation};
 use crate::limits::{Directory, Limiter, Rejected};
 use crate::operations::Class;
@@ -135,6 +136,17 @@ operation_id, rótulo, método e tipo (read ou write). Filtre por kind e por sea
         )
         .annotate(read_only.clone()),
     ];
+    if identity.is_some_and(has_full_company) {
+        tools.push(
+            Tool::new(
+                attach::TOOL,
+                attach::DESCRIPTION,
+                object(with_company(attach::input_schema(), true)),
+            )
+            .with_title(attach::TITLE)
+            .annotate(read_only.clone()),
+        );
+    }
     if identity.is_some_and(writes::can_write) {
         tools.push(
             Tool::new(
@@ -449,6 +461,26 @@ enum Pick {
     OnlyIfGiven,
 }
 
+/// What the picked company must allow: `Write` for the writes, `Full` for
+/// the attach link (ADR 0023 Decision 4: only a company consented `full`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Read,
+    Write,
+    Full,
+}
+
+fn is_full(scope: &str) -> bool {
+    scope.split(' ').any(|scope| scope == "full")
+}
+
+fn has_full_company(identity: &Identity) -> bool {
+    identity
+        .companies
+        .iter()
+        .any(|company| is_full(&company.scope))
+}
+
 pub struct Company {
     pub id: Uuid,
     pub name: String,
@@ -542,7 +574,7 @@ impl Assistant {
         identity: &Identity,
         arguments: &Map<String, Value>,
         mode: Pick,
-        writing: bool,
+        access: Access,
     ) -> Result<Option<(Identity, Company)>, ToolFailure> {
         let refuse = |failure: ToolFailure| {
             if self.state.limiter.allow_member(identity.user_id) {
@@ -565,7 +597,12 @@ impl Assistant {
         let Some(scoped) = identity.in_company(id) else {
             return Err(refuse(ToolFailure::new(NOT_IN_CONNECTION)));
         };
-        if writing && !writes::can_write_here(&scoped) {
+        let allowed = match access {
+            Access::Read => true,
+            Access::Write => writes::can_write_here(&scoped),
+            Access::Full => is_full(&scoped.scope),
+        };
+        if !allowed {
             return Err(refuse(ToolFailure::new(READ_ONLY_COMPANY)));
         }
         if !self.state.limiter.allow(scoped.user_id, id) {
@@ -598,12 +635,36 @@ impl Assistant {
                 | "read"
                 | "list_operations"
                 | "describe_operation"
-        ) || (writing && writes::can_write(identity));
+        ) || (writing && writes::can_write(identity))
+            || (name == attach::TOOL && has_full_company(identity));
         if !known {
             return None;
         }
+        let attaching = name == attach::TOOL;
+        let request = if attaching {
+            match attach::parse_request(arguments) {
+                Ok(request) => Some(request),
+                Err(failure) => {
+                    let failure = if self.state.limiter.allow_member(identity.user_id) {
+                        failure
+                    } else {
+                        too_many(None)
+                    };
+                    return Some((None, Err(failure)));
+                }
+            }
+        } else {
+            None
+        };
+        let access = if attaching {
+            Access::Full
+        } else if writing {
+            Access::Write
+        } else {
+            Access::Read
+        };
         let mode = match name {
-            _ if writing => Pick::Required,
+            _ if writing || attaching => Pick::Required,
             "whoami" => Pick::OnlyIfGiven,
             _ => Pick::Optional,
         };
@@ -613,7 +674,7 @@ impl Assistant {
             }
             return Some((None, self.list_companies(identity).await));
         }
-        let (scoped, company) = match self.pick(identity, arguments, mode, writing).await {
+        let (scoped, company) = match self.pick(identity, arguments, mode, access).await {
             Ok(Some((scoped, company))) => (scoped, Some(company)),
             Ok(None) => {
                 if !self.state.limiter.allow_member(identity.user_id) {
@@ -632,6 +693,13 @@ impl Assistant {
             "describe_operation" => self.describe_operation(&scoped, arguments).await,
             "preview_write" => self.preview_write(&scoped, arguments).await,
             "apply_confirmed" => self.apply_confirmed(&scoped, arguments).await,
+            attach::TOOL => match &request {
+                Some(request) => {
+                    self.attachment_upload_link(&scoped, shown.unwrap_or_default(), request)
+                        .await
+                }
+                None => return None,
+            },
             other => match WRITE_TOOLS.iter().find(|tool| tool.name == other) {
                 Some(tool) => self.preview(&scoped, tool, arguments).await,
                 None => return None,
