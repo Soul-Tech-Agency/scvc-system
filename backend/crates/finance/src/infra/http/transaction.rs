@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::FinanceState;
+use super::common::{FinanceState, present};
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::usecases::Labels;
 use crate::application::usecases::transaction::get::{
@@ -22,6 +22,9 @@ use crate::application::usecases::transaction::register::{
 };
 use crate::application::usecases::transaction::remove::{
     RemoveTransactionRequest, RemoveTransactionUseCase,
+};
+use crate::application::usecases::transaction::update::{
+    UpdateTransactionRequest, UpdateTransactionUseCase,
 };
 use crate::enterprise::entities::transaction::Transaction;
 
@@ -40,10 +43,41 @@ pub struct RegisterTransactionBody {
     planting_id: Option<Uuid>,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateTransactionBody {
+    /// The transaction's version as read (a transfer: either side's; both are equal)
+    #[schema(example = 0)]
+    version: i64,
+    /// Accepted only to refuse a change (422 `invalid` when different)
+    #[schema(example = "out")]
+    direction: Option<String>,
+    /// Cents, > 0, capped
+    #[schema(example = 58_000)]
+    amount: Option<i64>,
+    #[schema(example = "2026-10-12")]
+    occurred_on: Option<NaiveDate>,
+    #[schema(example = "Conserto do secador")]
+    description: Option<String>,
+    /// Manual only
+    account_id: Option<Uuid>,
+    /// Manual only; same kind as the direction
+    category_id: Option<Uuid>,
+    /// Manual Out only; `null` clears
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    planting_id: Option<Option<Uuid>>,
+    /// Transfer only: the Out side's account
+    from_account_id: Option<Uuid>,
+    /// Transfer only: the In side's account
+    to_account_id: Option<Uuid>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TransactionData {
     id: Uuid,
     account_id: Uuid,
+    /// The account's name, also when the account was removed; `null` only when no account with this id exists in the company
     #[schema(required = true, example = "Caixa")]
     account_name: Option<String>,
     #[schema(example = "out")]
@@ -63,6 +97,7 @@ pub struct TransactionData {
     title_id: Option<Uuid>,
     #[schema(required = true)]
     counterpart_account_id: Option<Uuid>,
+    /// The other side's account name on a transfer side, also when that account was removed
     #[schema(required = true)]
     counterpart_account_name: Option<String>,
     #[schema(required = true, example = 68_000)]
@@ -71,6 +106,9 @@ pub struct TransactionData {
     planting_id: Option<Uuid>,
     #[schema(required = true, example = "Talhão A · Soja 2025/26")]
     planting_name: Option<String>,
+    /// Concurrency token for `PATCH /transactions/{id}`
+    #[schema(example = 0)]
+    version: i64,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
@@ -96,6 +134,7 @@ impl TransactionData {
             balance_after: None,
             planting_id: transaction.planting_id(),
             planting_name: None,
+            version: transaction.version(),
             created_at: transaction.created_at(),
             deleted_at: transaction.deleted_at(),
         }
@@ -320,5 +359,55 @@ pub async fn remove(
         .await?;
     Ok(Json(TransactionBody {
         data: TransactionData::base(&response.data),
+    }))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/transactions/{id}",
+    operation_id = "finance_transaction_update",
+    tag = "finance",
+    description = "Corrects a manual transaction or a transfer (either side) in place. Partial body: only the fields that change, plus `version`. A transfer is corrected as a whole (both sides, one commit), always in its own direction: `from_account_id` is the Out side's account and `to_account_id` the In side's, whichever side `{id}` is. A body that changes nothing writes nothing. Owner or `transaction:update`.",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "A manual transaction, or either side of a transfer")),
+    request_body = UpdateTransactionBody,
+    responses(
+        (status = 200, description = "The side addressed, as `GET` answers it (`balance_after`, names, counterpart, new `version`)", body = TransactionBody),
+        (status = 400, description = "Malformed id or body, an unknown field such as `title_id` or `origin` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `transaction:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such transaction in the company, or it was removed; or the new account or category doesn't exist in the company or was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "`version` is not the saved one (a transfer: either side's), or a concurrent write won (`conflict`). Nothing written", body = ErrorBody),
+        (status = 422, description = "A settlement's transaction (`transaction_from_settlement`); `invalid` on `direction` (a different direction), on a field of the other shape, on `amount`, `description`, `planting_id`, on `to_account_id` (same account on both sides), on `occurred_on` (before the account's opening), or on `account_id` (the amount or an account changes while a saved account was removed); `category_kind_mismatch`", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateTransactionBody>,
+) -> Result<Json<TransactionBody>, UseCaseError> {
+    let response =
+        UpdateTransactionUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                UpdateTransactionRequest {
+                    id,
+                    version: body.version,
+                    direction: body.direction,
+                    amount: body.amount,
+                    occurred_on: body.occurred_on,
+                    description: body.description,
+                    account_id: body.account_id,
+                    category_id: body.category_id,
+                    planting_id: body.planting_id,
+                    from_account_id: body.from_account_id,
+                    to_account_id: body.to_account_id,
+                },
+            )
+            .await?;
+    Ok(Json(TransactionBody {
+        data: TransactionData::new(&response.data, &response.labels),
     }))
 }

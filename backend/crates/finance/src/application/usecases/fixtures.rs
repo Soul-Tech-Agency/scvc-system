@@ -621,6 +621,32 @@ impl Kit {
             .seed(|state| state.transactions.push(transaction.clone()));
         transaction
     }
+
+    pub fn out_transaction(
+        &self,
+        account: &crate::enterprise::entities::account::Account,
+        amount: i64,
+        occurred_on: &str,
+        description: &str,
+    ) -> crate::enterprise::entities::transaction::Transaction {
+        use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+        use crate::enterprise::value_objects::cash_direction::CashDirection;
+        use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+        let transaction = Transaction::new(TransactionDraft {
+            company_id: self.company_id,
+            account_id: account.id(),
+            direction: CashDirection::Out,
+            amount,
+            occurred_on: date(occurred_on),
+            description,
+            origin: TransactionOrigin::Manual(self.expense().id()),
+        })
+        .unwrap();
+        self.store
+            .seed(|state| state.transactions.push(transaction.clone()));
+        transaction
+    }
 }
 
 impl Kit {

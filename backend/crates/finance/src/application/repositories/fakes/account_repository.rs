@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -103,6 +104,24 @@ impl AccountRepository for FakeFinance {
         Ok(self.state().transactions.iter().any(|transaction| {
             transaction.company_id() == company_id && transaction.account_id() == id
         }))
+    }
+
+    async fn first_transaction_on(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<NaiveDate>, RepositoryError> {
+        Ok(self
+            .state()
+            .transactions
+            .iter()
+            .filter(|transaction| {
+                transaction.company_id() == company_id
+                    && transaction.account_id() == id
+                    && !transaction.is_removed()
+            })
+            .map(|transaction| transaction.occurred_on())
+            .min())
     }
 
     async fn name_taken(

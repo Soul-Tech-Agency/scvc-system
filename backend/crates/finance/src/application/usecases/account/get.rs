@@ -1,3 +1,4 @@
+use chrono::NaiveDate;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -10,6 +11,7 @@ pub struct GetAccountRequest {
 
 pub struct GetAccountResponse {
     pub data: AccountView,
+    pub first_transaction_on: Option<NaiveDate>,
 }
 
 pub struct GetAccountUseCase {
@@ -35,7 +37,16 @@ impl GetAccountUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("account"))?;
 
-        Ok(GetAccountResponse { data: view })
+        let first_transaction_on = self
+            .repositories
+            .accounts
+            .first_transaction_on(actor.company_id(), view.account.id())
+            .await?;
+
+        Ok(GetAccountResponse {
+            data: view,
+            first_transaction_on,
+        })
     }
 }
 

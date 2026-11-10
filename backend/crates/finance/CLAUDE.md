@@ -52,9 +52,9 @@ Exported in `pub const PERMISSIONS`:
 
 ```
 account:create  account:read  account:update  account:delete
-transaction:create  transaction:read  transaction:delete
+transaction:create  transaction:read  transaction:update  transaction:delete
 title:create  title:read  title:update  title:delete
-settlement:create  settlement:read  settlement:delete
+settlement:create  settlement:read  settlement:update  settlement:delete
 contract:create  contract:read  contract:update  contract:delete
 fixation:create  fixation:read  fixation:delete
 contract_link:create  contract_link:read  contract_link:update  contract_link:delete

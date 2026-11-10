@@ -96,11 +96,13 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Uma conta (parcelas e baixas) | `/financeiro/{tipo}/{id}` | `screens/finance/title.md` |
 | Registrar ou editar conta | `/financeiro/{tipo}/nova`, `/financeiro/{tipo}/{id}/editar` | `screens/finance/title-form.md` |
 | Dar baixa e estornar a baixa (dialogs opened from the lists and the conta) | none | `screens/finance/settlement-dialog.md` |
+| Editar a baixa (dialog opened from the conta's Baixas) | none | `screens/finance/settlement-edit-dialog.md` |
 | Documentos das contas (section of the conta, attach dialog, comprovante on the baixa, markers and 3 filters in the lists; payroll restriction) | none (section of `title.md`, dialogs, `titles.md`) | `screens/finance/document-attachments.md` |
 | Contas e caixa | `/financeiro/contas` | `screens/finance/accounts.md` |
 | Cadastrar ou editar conta bancária ou caixa | `/financeiro/contas/nova`, `/financeiro/contas/{id}` | `screens/finance/account-form.md` |
 | Lançamentos | `/financeiro/lancamentos` | `screens/finance/transactions.md` |
 | Novo lançamento (entrada, saída, transferência) | `/financeiro/lancamentos/novo` | `screens/finance/transaction-form.md` |
+| Editar lançamento (manual or transfer) | `/financeiro/lancamentos/{id}/editar` | `screens/finance/transaction-edit.md` |
 | Compras de insumos | `/financeiro/compras-de-insumos` | `screens/finance/input-purchases.md` |
 | Registrar compra de insumos | `/financeiro/compras-de-insumos/nova` | `screens/finance/input-purchase-form.md` |
 | Uma compra de insumos | `/financeiro/compras-de-insumos/{id}` | `screens/finance/input-purchase.md` |

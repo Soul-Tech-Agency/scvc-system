@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
@@ -42,6 +43,12 @@ pub trait AccountRepository: Send + Sync {
     ) -> Result<HashMap<Uuid, String>, RepositoryError>;
 
     async fn has_transactions(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
+
+    async fn first_transaction_on(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<NaiveDate>, RepositoryError>;
 
     async fn name_taken(
         &self,

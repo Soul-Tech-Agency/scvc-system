@@ -208,6 +208,7 @@ finance_settlement_list                    read       -        Listar baixas
 finance_settlement_documents               read       -        Listar documentos da baixa
 finance_settlement_register                write_s    -        Dar baixa
 finance_settlement_remove                  write_s    soft     Estornar baixa
+finance_settlement_update                  closed     -        Corrigir baixa
 finance_title_get                          read       -        Consultar título
 finance_title_documents                    read       -        Listar documentos do título
 finance_title_list                         read       -        Listar títulos
@@ -219,6 +220,7 @@ finance_transaction_get                    read       -        Consultar lançam
 finance_transaction_list                   read       -        Listar lançamentos
 finance_transaction_register               write      -        Cadastrar lançamento
 finance_transaction_remove                 write      soft     Remover lançamento
+finance_transaction_update                 closed     -        Corrigir lançamento
 finance_withdrawal_cancel                  write      soft     Cancelar retirada
 finance_withdrawal_get                     read       -        Consultar retirada
 finance_withdrawal_list                    read       -        Listar retiradas
