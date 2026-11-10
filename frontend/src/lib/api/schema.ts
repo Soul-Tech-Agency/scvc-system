@@ -900,6 +900,182 @@ export interface paths {
         patch: operations["weighing_discount_alias_update"];
         trace?: never;
     };
+    "/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_document_list"];
+        put?: never;
+        post: operations["finance_document_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_document_duplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/xml-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_document_xml_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_document_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["finance_document_update"];
+        trace?: never;
+    };
+    "/documents/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_document_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_document_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["finance_document_unlink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_document_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_document_replace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_document_versions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/versions/{number}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_document_version_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dryers": {
         parameters: {
             query?: never;
@@ -3620,6 +3796,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settlements/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_settlement_documents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/silos": {
         parameters: {
             query?: never;
@@ -4018,6 +4210,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["finance_title_update"];
+        trace?: never;
+    };
+    "/titles/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_title_documents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/titles/{id}/purge": {
@@ -5732,6 +5940,32 @@ export interface components {
             /** Format: date */
             to: string;
         };
+        /** @description The parts before `file` of `POST /documents` and `POST /documents/{id}/replace`. */
+        CreateDocumentForm: {
+            /** @description ISO 8601, photos only ("Foto tirada em") */
+            captured_at?: string | null;
+            confirm_duplicate?: boolean | null;
+            confirm_unverified_signature?: boolean | null;
+            /** @description Contrato, pedido and outro only (up to 200) */
+            description?: string | null;
+            /**
+             * Format: binary
+             * @description The typed fields go as parts named after them (`amount`, `paid_on`, `access_key`, ...)
+             */
+            file: string;
+            link_existing?: boolean | null;
+            /**
+             * @description JSON `[ { "target": "title" | "settlement", "id" } ]`, 1 to 50
+             * @example [{"target":"settlement","id":"0192f1c2-7a3b-7c4d-8e5f-60718293a4b5"}]
+             */
+            links: string;
+            /**
+             * @description `nota_fiscal`, `boleto`, `cupom`, `contrato`, `pedido`, `comprovante`, `recibo`, `outro`
+             * @example comprovante
+             */
+            type: string;
+            upgrade_existing?: boolean | null;
+        };
         DailyReportBody: {
             data: components["schemas"]["DailyReportData"];
         };
@@ -5834,6 +6068,130 @@ export interface components {
             /** Format: uuid */
             punch_id: string;
         };
+        DivergenceData: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: int64 */
+            linked_net_total: number;
+            settlements: components["schemas"]["DivergenceSettlementData"][];
+        };
+        DivergenceSettlementData: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            net: number;
+        };
+        DocumentBody: {
+            data: components["schemas"]["DocumentData"];
+            /** @description The nota fiscal was already attached: the same document was linked instead */
+            linked_existing: boolean;
+        };
+        DocumentData: {
+            /**
+             * Format: date-time
+             * @description "Foto tirada em", sent by the device
+             */
+            captured_at: string | null;
+            current_version: components["schemas"]["DocumentVersionData"];
+            description: string | null;
+            /** @description The type's fields, `null` for a type without fields */
+            fields: Record<string, never> | null;
+            /** @example manual */
+            fields_source: string | null;
+            /**
+             * @description The standardized name used for downloads: `<tipo>-<ref>-<n>.<ext>`
+             * @example comprovante-2026-11-01-1.pdf
+             */
+            file_name: string;
+            /** Format: uuid */
+            fiscal_invoice_id: string | null;
+            /** Format: uuid */
+            id: string;
+            links: components["schemas"]["DocumentLinkData"][];
+            links_count: number;
+            locked_fields: string[];
+            /** @description The name the user's file had (personal free text; never in a header) */
+            original_name: string | null;
+            /**
+             * Format: int64
+             * @description Owner only, else omitted
+             */
+            previous_versions_count?: number | null;
+            /**
+             * @description A nota fiscal read from an XML: the stored verdict (`valid`, `valid_unchained`,
+             *     `invalid`, `absent`); anything but `valid` shows "Assinatura não verificada"
+             * @example valid
+             */
+            signature: string | null;
+            /** @example comprovante */
+            type: string;
+            /**
+             * Format: int64
+             * @description The optimistic-lock counter for `PATCH` (unrelated to file versions)
+             */
+            version: number;
+            warnings: components["schemas"]["DocumentWarningsData"];
+        };
+        DocumentLinkData: {
+            /** Format: uuid */
+            id: string;
+            /** @description The title's description, to name the target */
+            label: string;
+            /** Format: date-time */
+            linked_at: string;
+            linked_by: components["schemas"]["DocumentMemberData"];
+            /** Format: uuid */
+            settlement_id: string | null;
+            /** @description "baixa estornada": the receipt stays, and no longer counts */
+            settlement_reversed: boolean;
+            /** @example settlement */
+            target: string;
+            /**
+             * Format: uuid
+             * @description The title: the target itself, or the settlement's
+             */
+            title_id: string;
+            /** @example payable */
+            title_kind: string;
+        };
+        DocumentListBody: {
+            data: components["schemas"]["DocumentData"][];
+            meta: components["schemas"]["DocumentListMeta"];
+        };
+        DocumentListMeta: {
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            per_page: number;
+            /** Format: int64 */
+            total: number;
+        };
+        DocumentMemberData: {
+            /** @example Ana */
+            name: string | null;
+            /** Format: uuid */
+            user_id: string;
+        };
+        DocumentVersionData: {
+            /** @example application/pdf */
+            content_type: string;
+            /** Format: uuid */
+            id: string;
+            /** @example pdf */
+            media: string;
+            /** Format: int32 */
+            number: number;
+            sha256: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** Format: date-time */
+            uploaded_at: string;
+            uploaded_by: components["schemas"]["DocumentMemberData"];
+        };
+        DocumentWarningsData: {
+            divergence: components["schemas"]["DivergenceData"] | null;
+            duplicates: components["schemas"]["DuplicateWarningData"][];
+        };
         DraftAddressData: {
             city: string | null;
             /** @example 4106902 */
@@ -5877,6 +6235,42 @@ export interface components {
         DryerListBody: {
             data: components["schemas"]["DryerData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        DuplicateData: {
+            /** Format: uuid */
+            document_id: string;
+            file_name: string;
+            /** @example same_file */
+            reason: string;
+            targets: components["schemas"]["DuplicateTargetData"][];
+            type: string;
+        };
+        DuplicateTargetData: {
+            /** Format: uuid */
+            id: string;
+            /** @description The title's description and kind, to name and link the target */
+            label: string;
+            /** @example title */
+            target: string;
+            /** Format: uuid */
+            title_id: string;
+            /** @example payable */
+            title_kind: string;
+        };
+        DuplicateWarningData: {
+            /** Format: uuid */
+            document_id: string;
+            file_name: string;
+            more_targets: number;
+            /** @example same_file */
+            reason: string;
+            /** @description Up to 3 targets the caller may see ("e mais {n}" for the rest) */
+            targets: components["schemas"]["DuplicateTargetData"][];
+        };
+        DuplicatesBody: {
+            duplicates: components["schemas"]["DuplicateData"][];
+            /** @description Matches the caller may not see in detail */
+            restricted_count: number;
         };
         EligibleSellerData: {
             /** @example Marco */
@@ -6050,6 +6444,15 @@ export interface components {
             field?: string | null;
             message: string;
             reason?: string | null;
+        };
+        ExistingDocumentBody: {
+            error: components["schemas"]["ErrorDetail"];
+            existing_document: components["schemas"]["ExistingDocumentData"] | null;
+        };
+        ExistingDocumentData: {
+            file_name: string;
+            /** Format: uuid */
+            id: string;
         };
         /** @description Cents. `offset_paid` is the part of `paid` that came from barter offsets. */
         ExpenseAmountsData: {
@@ -6892,6 +7295,10 @@ export interface components {
             reference_month: string;
             status: components["schemas"]["SalaryLaunchStatusData"];
         };
+        LinkDocumentBody: {
+            /** @description 1 to 50 targets */
+            links: components["schemas"]["LinkTargetBody"][];
+        };
         LinkPartnerContractBody: {
             /**
              * Format: uuid
@@ -6910,6 +7317,12 @@ export interface components {
             /** @example purchase */
             kind: string;
             label: string;
+        };
+        LinkTargetBody: {
+            /** Format: uuid */
+            id: string;
+            /** @example settlement */
+            target: string;
         };
         LinkableBody: {
             data: components["schemas"]["LinkableData"];
@@ -7230,6 +7643,21 @@ export interface components {
         };
         /** @enum {string} */
         ObservationSituationData: "ok" | "done" | "minor" | "moderate" | "severe";
+        OffsetLinkData: {
+            /** Format: uuid */
+            contract_id: string;
+            contract_number: string | null;
+            fiscal_notes: components["schemas"]["OffsetNoteData"][];
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            sale_id: string;
+        };
+        OffsetNoteData: {
+            access_key: string | null;
+            /** Format: uuid */
+            invoice_id: string;
+        };
         OpenedTaskData: {
             caller_is_responsible: boolean;
             /** Format: date */
@@ -7941,6 +8369,11 @@ export interface components {
             data: components["schemas"]["PlantingData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        PossibleDuplicateBody: {
+            duplicates: components["schemas"]["DuplicateData"][];
+            error: components["schemas"]["ErrorDetail"];
+            restricted_count: number;
+        };
         PreviewMonthData: {
             /** @example 2026-11 */
             due_month: string;
@@ -7958,6 +8391,29 @@ export interface components {
              * @example 12000
              */
             price_per_sack: number | null;
+        };
+        PriorVersionData: {
+            content_type: string;
+            file_name: string;
+            /** Format: uuid */
+            id: string;
+            /** @example pdf */
+            media: string;
+            /** Format: int32 */
+            number: number;
+            original_name: string | null;
+            sha256: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** Format: date-time */
+            superseded_at: string | null;
+            /** Format: date-time */
+            uploaded_at: string;
+            /** Format: uuid */
+            uploaded_by: string;
+        };
+        PriorVersionsBody: {
+            data: components["schemas"]["PriorVersionData"][];
         };
         /** @enum {string} */
         PriorityData: "high" | "medium" | "low";
@@ -9379,6 +9835,12 @@ export interface components {
             /** @example Faltou a saída do dia 16 */
             reason?: string | null;
         };
+        ReplaceDocumentForm: {
+            captured_at?: string | null;
+            confirm_unverified_signature?: boolean | null;
+            /** Format: binary */
+            file: string;
+        };
         ReplacedCompany: {
             /** Format: uuid */
             company_id: string;
@@ -9930,6 +10392,26 @@ export interface components {
             /** Format: uuid */
             title_id: string;
         };
+        SettlementDocumentsBody: {
+            data: components["schemas"]["SettlementOnlyDocumentsData"];
+        };
+        SettlementDocumentsData: {
+            /**
+             * @description `null` without `settlement:read`, or on an account touched by documents the caller may
+             *     not see
+             */
+            documents: components["schemas"]["DocumentData"][] | null;
+            /** @example payment */
+            kind: string;
+            /** Format: int64 */
+            net: number;
+            offset: components["schemas"]["OffsetLinkData"] | null;
+            reversed: boolean;
+            /** Format: date */
+            settled_on: string;
+            /** Format: uuid */
+            settlement_id: string;
+        };
         SettlementListBody: {
             data: components["schemas"]["SettlementData"][];
             meta: components["schemas"]["PageMeta"];
@@ -9941,6 +10423,14 @@ export interface components {
             id: string;
             /** Format: uuid */
             sale_id: string;
+        };
+        SettlementOnlyDocumentsData: {
+            documents: components["schemas"]["DocumentData"][];
+            /** Format: int64 */
+            net: number;
+            reversed: boolean;
+            /** Format: uuid */
+            settlement_id: string;
         };
         ShareholderData: {
             /** Format: uuid */
@@ -10497,6 +10987,21 @@ export interface components {
         TitleDetailData: components["schemas"]["TitleData"] & {
             settlements: components["schemas"]["TitleSettlementData"][];
         };
+        TitleDocumentGroupsData: {
+            /** @description Counts by type of the documents shown (AC-4) */
+            by_type: Record<string, never>;
+            documents_restricted: boolean;
+            /**
+             * @description Fiscal's notes counting for the account (issued for its sale or imported and linked),
+             *     for "Nota fiscal: registrada em Notas fiscais" linking to `/invoices/{invoice_id}`
+             */
+            fiscal_notes: components["schemas"]["OffsetNoteData"][];
+            own: components["schemas"]["DocumentData"][];
+            settlements: components["schemas"]["SettlementDocumentsData"][];
+        };
+        TitleDocumentsBody: {
+            data: components["schemas"]["TitleDocumentGroupsData"];
+        };
         /** @description What a title in the list and the get carries about its documents (ADR 0016). */
         TitleDocumentsData: {
             /**
@@ -10777,6 +11282,18 @@ export interface components {
         TransferPurpose: "purchase" | "sale" | "correction";
         TransferResultBody: {
             data: components["schemas"]["TransferData"];
+        };
+        UnlinkBody: {
+            data: components["schemas"]["UnlinkData"];
+        };
+        UnlinkData: {
+            /** @description The document's last visible link went */
+            last_link: boolean;
+            /**
+             * @description `kept` (other links remain), `retained` (legal retention), `purged` (an `outro`)
+             * @example retained
+             */
+            outcome: string;
         };
         UpdateAccountBody: {
             bank?: components["schemas"]["BankBody"] | null;
@@ -11462,6 +11979,41 @@ export interface components {
         WithholdingTaxListBody: {
             data: components["schemas"]["WithholdingTaxData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        XmlPreviewBody: {
+            data: components["schemas"]["XmlPreviewData"];
+        };
+        XmlPreviewData: {
+            duplicates: components["schemas"]["DuplicateData"][];
+            existing_document: components["schemas"]["ExistingDocumentData"] | null;
+            /** @description The nota fiscal fields read from the XML (they would be locked) */
+            fields: Record<string, never>;
+            fiscal_note: components["schemas"]["XmlPreviewFiscalNoteData"] | null;
+            restricted_count: number;
+            /**
+             * @description The real verdict of the shared verifier: `valid`, `valid_legacy_chain` (verified),
+             *     `valid_unchained`, `invalid` or `absent` (not verified: saving needs
+             *     `confirm_unverified_signature=true`)
+             * @example valid
+             */
+            signature: string;
+            /**
+             * @description What to show for a signature that is not verified (one text per verdict, invoice-import
+             *     AC-35); `null` when verified
+             */
+            signature_text: string | null;
+            verified: boolean;
+        };
+        XmlPreviewFiscalNoteData: {
+            /** Format: uuid */
+            invoice_id: string;
+        };
+        XmlPreviewForm: {
+            /**
+             * Format: binary
+             * @description The NF-e XML, up to 1 MB
+             */
+            file: string;
         };
     };
     responses: {
@@ -18028,6 +18580,1081 @@ export interface operations {
             };
             /** @description The code was changed at the same time (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_document_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /**
+                 * @description The document type
+                 * @example comprovante
+                 */
+                type?: string;
+                /** @description The document's own date (issue, due or payment date; else the upload day) */
+                from?: string;
+                to?: string;
+                /** @description Documents of this account, its own and its settlements' */
+                title_id?: string;
+                settlement_id?: string;
+                /** @description Searches the original file name, case- and accent-insensitive */
+                q?: string;
+                /** @description `true`: only documents with a possible duplicate */
+                duplicate?: boolean;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The documents the caller may see, latest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `title:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page, type or period (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_document_create: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description A UUID per attempt, kept for "Tentar enviar de novo" */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Parts in this order: `type`, the typed fields by their names, `links`, the optional `description`, `captured_at` and flags, then `file` last (PDF up to 20 MB, JPEG/PNG up to 10 MB, NF-e XML up to 1 MB, told apart by its bytes). The file's name is kept as `original_name`, never in a header */
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["CreateDocumentForm"];
+            };
+        };
+        responses: {
+            /** @description A replay of the same `Idempotency-Key`, the same bytes already on every target, or a nota fiscal already attached that was linked instead (`linked_existing`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentBody"];
+                };
+            };
+            /** @description The document, its first version and its links */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentBody"];
+                };
+            };
+            /** @description Not a multipart form, an unknown part, a part after `file`, a missing or malformed `Idempotency-Key` (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description May not attach to a target: `settlement:create`, or `title:update` for an account; the Folha permission for a payroll account (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A target doesn't exist in the company or was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `possible_duplicate` (with `duplicates` and `restricted_count`; resend with `confirm_duplicate=true`), `conflicting_content` (with `existing_document` when the caller may link it: resend with `link_existing=true`; the message follows the caller's link right), `verified_xml_available` (with `existing_document`; resend with `upgrade_existing=true`), `note_already_attached` (the key is held, no proof of the same content and no link right; nothing kept), `restricted_note`, or `conflict` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PossibleDuplicateBody"];
+                };
+            };
+            /** @description `invalid` (the file's type, size or content, a field, `links`), `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["TimeoutOrBusy"];
+        };
+    };
+    finance_document_duplicates: {
+        parameters: {
+            query?: {
+                sha256?: string;
+                access_key?: string;
+                transaction_id?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Documents of the company with the same file (the browser's SHA-256), access key or transaction id; a warning, never a block. Folha-restricted ones are left out for a caller without Folha; others the caller may not see count in `restricted_count` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicatesBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description May not attach anywhere (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description None of the three given, or one malformed (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_document_xml_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One part `file`: the NF-e XML. Nothing is stored */
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["XmlPreviewForm"];
+            };
+        };
+        responses: {
+            /** @description The fields, the real signature verdict, the fiscal note and the attached nota fiscal of the same key, and possible duplicates of the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["XmlPreviewBody"];
+                };
+            };
+            /** @description Not a multipart form or an unknown part (`bad_request`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description May not attach anywhere (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an NF-e, a homologation note, over 1 MB, or hostile XML (`invalid` on `file`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["TimeoutOrBusy"];
+        };
+    };
+    finance_document_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The document's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The document */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentBody"];
+                };
+            };
+            /** @description Malformed id or parameter (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `title:read` and `settlement:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another company's, purged, removed from the screens, or one the caller may not see (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_document_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The document's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Flat: the type's fields that change (`null` clears), `description` (contrato, pedido, outro), and `version`, which must be the current one when sent */
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The document with the changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentBody"];
+                };
+            };
+            /** @description An unknown field or a wrong JSON type (`bad_request`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, or the Folha permission (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such document the caller may see (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Changed at the same time (`conflict`), the key held by another note (`access_key_in_use`) or by a restricted one (`restricted_note`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on a field, or `field_read_from_file` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_document_file: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The document's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current file: the stored type, `Content-Disposition: attachment` with the system name, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, `Cache-Control: private, no-cache`, `ETag` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description `If-None-Match` holds the `ETag` */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id or parameter (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `title:read` and `settlement:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such document the caller may see (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_document_link: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The document's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkDocumentBody"];
+            };
+        };
+        responses: {
+            /** @description The document with its links ("Ligar a mais contas"); a target already linked is left as is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentBody"];
+                };
+            };
+            /** @description Malformed id or parameter (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, or the Folha permission (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such document or target (`not_found`), or the document was purged */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `links`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_document_unlink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The document's id */
+                id: string;
+                /** @description The link's id */
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unlinked from that target only (Q-3) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnlinkBody"];
+                };
+            };
+            /** @description Malformed id or parameter (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, or the Folha permission (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such document or visible link (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_document_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The document's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A photo's preview (JPEG, 320 px), with the same headers as the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description `If-None-Match` holds the `ETag` */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id or parameter (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such document, or not a photo (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_document_replace: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description A UUID per attempt */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description The document's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `captured_at` and `confirm_unverified_signature` optional, then `file`. An XML re-reads a nota fiscal's fields */
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ReplaceDocumentForm"];
+            };
+        };
+        responses: {
+            /** @description The document with its new current version; the previous one is kept for the owner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentBody"];
+                };
+            };
+            /** @description Malformed form or `Idempotency-Key` (`bad_request`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, or the Folha permission for a payroll document (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such document the caller may see (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `file`, `signature_not_verified`, or `idempotency_key_reused` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The file storage failed (`gateway`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["TimeoutOrBusy"];
+        };
+    };
+    finance_document_versions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The document's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The prior versions (AC-28) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriorVersionsBody"];
+                };
+            };
+            /** @description Malformed id or parameter (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the owner (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such document (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_document_version_file: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The document's id */
+                id: string;
+                /** @description The prior version's number */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A prior version's file, with the same headers as the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Malformed id or parameter (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the owner (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such document or version (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -39815,6 +41442,78 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_settlement_documents: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The settlement's id, reversed ones included */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One settlement's documents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementDocumentsBody"];
+                };
+            };
+            /** @description Malformed id or parameter (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such settlement in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     drying_silo_list: {
         parameters: {
             query?: {
@@ -43466,6 +45165,78 @@ export interface operations {
             };
             /** @description Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_title_documents: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The title's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's documents (`own`) and each settlement's, reversed ones included, with the barter link of an offset */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleDocumentsBody"];
+                };
+            };
+            /** @description Malformed id or parameter (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `title:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such title in the company, or it was removed (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
