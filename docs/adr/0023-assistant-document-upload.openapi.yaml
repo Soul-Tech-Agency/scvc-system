@@ -112,7 +112,7 @@ paths:
                           label: { kind: sale, number: 004/2026, status: open, partner_name: Agro Comércio }
         '401': { $ref: '#/components/responses/Error' }
         '403':
-          description: '`forbidden`. For now the generic text "Você não tem permissão para esta ação."; per-kind texts ("…anexar arquivos nesta baixa." / "…nesta conta." / "…neste contrato.") follow once ForbiddenBecause lands (ADR 0022 Delta 4)'
+          description: '`forbidden` (ForbiddenBecause, built at 64df4b71): per kind "Você não tem permissão para anexar arquivos nesta conta." / "… nesta baixa." / "… neste contrato."; the body is identical for existing, missing and foreign ids'
           content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
         '422':
           description: '`invalid` on `target`, `ids` or `type`'
