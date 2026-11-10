@@ -3,6 +3,7 @@
 # Nothing is published on the host: EasyPanel's proxy reaches web (3000), api (8080) and mcp (8081) by domain.
 # backup and backup-files send an encrypted daily copy of postgres and of the files bucket to Cloudflare R2;
 # backup-role keeps the read-only role backup that the dump uses (docs/deploy/easypanel.md, "Backups").
+# backup-gate is a one-shot that takes a dump on every Deploy: the api starts (and migrates) only after it exits 0.
 name: scvc
 
 x-restart: &restart
@@ -13,6 +14,26 @@ x-hardening: &hardening
     - no-new-privileges:true
   cap_drop:
     - ALL
+
+x-backup-db-env: &backup-db-env
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DATABASE: scvc
+  POSTGRES_USER: backup
+  POSTGRES_PASSWORD: ${BACKUP_POSTGRES_PASSWORD:?set BACKUP_POSTGRES_PASSWORD (openssl rand -hex 24, the password of the read-only role backup)}
+  S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:?set BACKUP_S3_ENDPOINT (https://<account id>.r2.cloudflarestorage.com)}
+  S3_REGION: auto
+  S3_BUCKET: ${BACKUP_S3_BUCKET:?set BACKUP_S3_BUCKET (the private R2 bucket for backups)}
+  S3_PREFIX: ${BACKUP_S3_PREFIX:-scvc}
+  S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?set BACKUP_S3_ACCESS_KEY_ID (R2 API token restricted to the backup bucket)}
+  S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?set BACKUP_S3_SECRET_ACCESS_KEY}
+  ENCRYPTION_PASSWORD: ${BACKUP_ENCRYPTION_PASSPHRASE:?set BACKUP_ENCRYPTION_PASSPHRASE (openssl rand -base64 48, keep it in the password vault)}
+  SCHEDULE: ${BACKUP_SCHEDULE:-0 6 * * *}
+  KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+  KEEP_MIN: ${BACKUP_KEEP_MIN:-7}
+  MIN_SIZE_PERCENT: ${BACKUP_MIN_SIZE_PERCENT:-50}
+  HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
+  USE_CUSTOM_FORMAT: "no"
 
 services:
   postgres:
@@ -54,6 +75,8 @@ services:
       rustfs:
         condition: service_healthy
         required: false
+      backup-gate:
+        condition: service_completed_successfully
     environment:
       DATABASE_URL: postgres://scvc:${POSTGRES_PASSWORD}@postgres:5432/scvc
       DATABASE_MAX_CONNECTIONS: ${DATABASE_MAX_CONNECTIONS:-20}
@@ -218,7 +241,7 @@ services:
   backup:
     <<: [*restart, *hardening]
     container_name: scvc-backup
-    image: itbm/postgres-backup-s3:1.4.0@sha256:5665479ff0a96cb25669f2a54268da28adcc1544b046b7b7caeecc08d1d60ab3
+    image: &backup-image itbm/postgres-backup-s3:1.4.0@sha256:5665479ff0a96cb25669f2a54268da28adcc1544b046b7b7caeecc08d1d60ab3
     entrypoint: ["/bin/sh", "/backup-db.sh"]
     command: ["schedule"]
     depends_on:
@@ -229,26 +252,33 @@ services:
     configs:
       - source: backup-db-script
         target: /backup-db.sh
-    environment:
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: "5432"
-      POSTGRES_DATABASE: scvc
-      POSTGRES_USER: backup
-      POSTGRES_PASSWORD: ${BACKUP_POSTGRES_PASSWORD:?set BACKUP_POSTGRES_PASSWORD (openssl rand -hex 24, the password of the read-only role backup)}
-      S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:?set BACKUP_S3_ENDPOINT (https://<account id>.r2.cloudflarestorage.com)}
-      S3_REGION: auto
-      S3_BUCKET: ${BACKUP_S3_BUCKET:?set BACKUP_S3_BUCKET (the private R2 bucket for backups)}
-      S3_PREFIX: ${BACKUP_S3_PREFIX:-scvc}
-      S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?set BACKUP_S3_ACCESS_KEY_ID (R2 API token restricted to the backup bucket)}
-      S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?set BACKUP_S3_SECRET_ACCESS_KEY}
-      ENCRYPTION_PASSWORD: ${BACKUP_ENCRYPTION_PASSPHRASE:?set BACKUP_ENCRYPTION_PASSPHRASE (openssl rand -base64 48, keep it in the password vault)}
-      SCHEDULE: ${BACKUP_SCHEDULE:-0 6 * * *}
-      KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
-      KEEP_MIN: ${BACKUP_KEEP_MIN:-7}
-      MIN_SIZE_PERCENT: ${BACKUP_MIN_SIZE_PERCENT:-50}
-      HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
-      USE_CUSTOM_FORMAT: "no"
+    environment: *backup-db-env
     stop_grace_period: 60s
+
+  # Runs on every Deploy (a stopped one-shot is started again by each "up") and holds the api back until the dump is stored.
+  # Same image (digest), script and database environment as backup, and so the same read-only role and R2 write key: the api
+  # gets none of them. The two escapes are valid only with today's UTC date, only here, and are set in the Environment for one
+  # Deploy (docs/deploy/easypanel.md, "Emergência"). No container_name: nobody execs into it.
+  backup-gate:
+    <<: *hardening
+    image: *backup-image
+    restart: "no"
+    entrypoint: ["/bin/sh", "/backup-db.sh"]
+    command: ["gate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backup-role:
+        condition: service_completed_successfully
+    configs:
+      - source: backup-db-script
+        target: /backup-db.sh
+    environment:
+      <<: *backup-db-env
+      BACKUP_GATE_TIMEOUT: ${BACKUP_GATE_TIMEOUT:-300}
+      BACKUP_PREDEPLOY_SKIP: ${BACKUP_PREDEPLOY_SKIP:-}
+      BACKUP_PREDEPLOY_FORCE: ${BACKUP_PREDEPLOY_FORCE:-}
+    stop_grace_period: 30s
 
   backup-files:
     <<: [*restart, *hardening]
@@ -599,10 +629,115 @@ configs:
             fi
             exit 1
           fi ;;
+        gate)
+          # Run by Compose on every Deploy, in its own container (service backup-gate): the api starts only if this exits 0.
+          # It makes the same dump as predeploy (backup_once: the verdict is about the file THIS run uploaded, the size guard
+          # compares it with the last good dump, a retention-only failure still counts as stored), but nobody runs it: the
+          # escapes come from the Environment, and it has a time ceiling, because Compose waits for a one-shot with no timeout.
+          # This container has its own /tmp, so it shares no lock with the scheduled one: the two can run at the same time.
+          # A good run pings no monitor (an extra OK ping would hide a stopped schedule); every failure and every escape pings /fail.
+          GATE_ALERT_URL=$${HEARTBEAT_URL:-}
+          today=$$(date -u +%Y-%m-%d)
+          gate_alert() {
+            [ -n "$${GATE_ALERT_URL:-}" ] || return 0
+            curl -fsS -m 15 -o /dev/null "$$GATE_ALERT_URL/fail" || echo "heartbeat to the monitor failed"
+          }
+          # Both escapes count only when their value is today's UTC date (AAAA-MM-DD), so a forgotten one stops working at 00:00 UTC.
+          if [ -n "$${BACKUP_PREDEPLOY_SKIP:-}" ]; then
+            if [ "$$BACKUP_PREDEPLOY_SKIP" = "$$today" ]; then
+              echo "backup gate: SKIPPED by escape ($$today): NO fresh backup was made; the api starts at your own risk. Delete BACKUP_PREDEPLOY_SKIP right after this deploy"
+              gate_alert
+              exit 0
+            fi
+            echo "backup gate: BACKUP_PREDEPLOY_SKIP escape ignored: value must be today's UTC date ($$today, AAAA-MM-DD)"
+          fi
+          if [ -n "$${BACKUP_PREDEPLOY_FORCE:-}" ]; then
+            if [ "$$BACKUP_PREDEPLOY_FORCE" = "$$today" ]; then
+              GATE_FORCE=force
+              export GATE_FORCE
+              echo "backup gate: FORCED by escape ($$today): the size guard is off for this run only; the dump must still be stored. Delete BACKUP_PREDEPLOY_FORCE right after this deploy"
+              gate_alert
+            else
+              echo "backup gate: BACKUP_PREDEPLOY_FORCE escape ignored: value must be today's UTC date ($$today, AAAA-MM-DD)"
+            fi
+          fi
+          # The ceiling: BACKUP_GATE_TIMEOUT seconds, at least BACKUP_GATE_MIN_TIMEOUT (60; the variable exists for the tests).
+          floor=$${BACKUP_GATE_MIN_TIMEOUT:-60}
+          limit=$${BACKUP_GATE_TIMEOUT:-300}
+          case "$$limit" in
+            ''|*[!0-9]*) echo "backup gate: BACKUP_GATE_TIMEOUT=$$limit is not a number of seconds: using 300"; limit=300 ;;
+          esac
+          if [ "$$limit" -lt "$$floor" ]; then
+            echo "backup gate: BACKUP_GATE_TIMEOUT=$$limit is under the minimum: using $$floor"
+            limit=$$floor
+          fi
+          GATE_LIMIT=$$limit
+          export GATE_LIMIT
+          started=$$(date +%s)
+          echo "backup gate: start $$(date -u +%Y-%m-%dT%H:%M:%SZ), limit $${limit}s: the api starts only after the line 'backup gate: ok'"
+          # The work runs as its own process group (setsid); at the ceiling the whole group (pg_dump, gzip, openssl, aws) gets TERM,
+          # and KILL 15 s later, so nothing of this run is left behind (in the container the end of PID 1 ends everything anyway).
+          # A cut dump never reaches the bucket (pipefail), and an unfinished upload is not visible there. Without setsid
+          # only the work shell itself is signalled.
+          gate_flag=$${BACKUP_TMP:-/tmp}/backup-gate.timeout
+          rm -f "$$gate_flag"
+          grp=
+          if command -v setsid > /dev/null 2>&1; then grp=-; setsid sh "$$0" gate-work & else sh "$$0" gate-work & fi
+          work=$$!
+          trap 'kill -TERM -- "$$grp$$work" 2> /dev/null; echo "backup gate: stopped by a signal"; exit 1' TERM INT
+          if [ -n "$$grp" ]; then
+            setsid sh -c 'sleep "$$1"; : > "$$3"; kill -TERM -- "$$2" 2> /dev/null; sleep 15; kill -KILL -- "$$2" 2> /dev/null' sh "$$limit" "$$grp$$work" "$$gate_flag" &
+          else
+            sh -c 'sleep "$$1"; : > "$$3"; kill -TERM -- "$$2" 2> /dev/null; sleep 15; kill -KILL -- "$$2" 2> /dev/null' sh "$$limit" "$$work" "$$gate_flag" &
+          fi
+          dog=$$!
+          rc=0
+          wait "$$work" || rc=$$?
+          kill -TERM -- "$$grp$$dog" 2> /dev/null || true
+          if [ -e "$$gate_flag" ]; then
+            rm -f "$$gate_flag"
+            echo "backup gate: TIMEOUT after $$(( $$(date +%s) - started ))s (limit BACKUP_GATE_TIMEOUT=$${limit}s): this run was stopped and no dump of it counts as good; the api will NOT start. Click Deploy again if R2 was slow, or raise BACKUP_GATE_TIMEOUT if the database grew"
+            gate_alert
+            exit 124
+          fi
+          if [ "$$rc" -ne 0 ]; then
+            gate_alert
+            exit "$$rc"
+          fi ;;
+        gate-work)
+          # Internal: the part of gate that runs under the time ceiling. Not for the command line.
+          force=$${GATE_FORCE:-}
+          HEARTBEAT_URL=
+          started=$$(date +%s)
+          rc=0
+          backup_once || rc=$$?
+          secs=$$(( $$(date +%s) - started ))
+          if [ "$$rc" -eq 0 ] || { [ "$$rc" -ne 4 ] && [ "$$stored" = yes ]; }; then
+            if [ "$$rc" -eq 0 ]; then
+              echo "backup gate: ok, dump $$stored_name stored ($${newest:-?} bytes, took $${secs}s): the api can start"
+            else
+              # The dump of this deploy is stored and past the size guard: only the cleanup of old dumps failed. The scheduled
+              # run still fails on it, and warns; here it must not hold the deploy back.
+              echo "backup gate: WARNING: dump stored ($$stored_name, $${newest:-?} bytes, took $${secs}s), retention cleanup failed: $$retention_reason; the api starts, but look at the cleanup before the next scheduled run"
+            fi
+            if [ $(( secs * 2 )) -gt "$${GATE_LIMIT:-300}" ]; then
+              echo "backup gate: WARNING: the backup took $${secs}s, over half of BACKUP_GATE_TIMEOUT ($${GATE_LIMIT:-300}s): raise BACKUP_GATE_TIMEOUT before the database grows more"
+            fi
+          elif [ "$$rc" -eq 4 ]; then
+            echo "backup gate: FAILED: no dump of this deploy was stored: another backup is running in this container; the api will NOT start. Click Deploy again"
+            exit 1
+          else
+            if [ "$$uploaded" = yes ]; then
+              echo "backup gate: FAILED: a dump was uploaded but could not be validated (listing or size guard above): it is not trusted as the restore point; the api will NOT start. Check the database first (docker exec scvc-backup sh /backup-db.sh counts scvc). Only if the shrink is expected: BACKUP_PREDEPLOY_FORCE=<today's UTC date>, then Deploy"
+            else
+              echo "backup gate: FAILED: no dump of this deploy was stored; the api will NOT start. Fix the cause in the log above (the database, the R2 endpoint or the keys) and click Deploy again"
+            fi
+            exit 1
+          fi ;;
         restore) [ $$# -ge 3 ] || { echo "usage: backup-db.sh restore <dump name> <database> [replace]"; exit 2; }; mode=$${4:-}; restore "$$2" "$$3" ;;
         counts) [ $$# -ge 2 ] || { echo "usage: backup-db.sh counts <database>"; exit 2; }; counts "$$2" ;;
         list) s3 ls "$$prefix/" ;;
-        *) echo "usage: backup-db.sh [schedule|once [force]|predeploy [<today's UTC date>]|list|restore <dump> <database> [replace]|counts <database>]"; exit 2 ;;
+        *) echo "usage: backup-db.sh [schedule|once [force]|predeploy [<today's UTC date>]|gate|list|restore <dump> <database> [replace]|counts <database>]"; exit 2 ;;
       esac
 
   backup-files-script:

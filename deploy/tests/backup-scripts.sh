@@ -39,7 +39,7 @@ done
 compose_service() { jq --arg s "$1" '.services[$s]' "$tmp/compose.json"; }
 
 # --- static contract ------------------------------------------------------------------------------------
-for service in backup backup-files backup-role; do
+for service in backup backup-gate backup-files backup-role; do
   for name in BACKUP_FILE DROP_DATABASE CREATE_DATABASE HOOK_ S3_SSL_VERIFY POSTGRES_EXTRA_OPTS POSTGRES_EXTRA_DUMP_OPTS DELETE_OLDER_THAN; do
     if compose_service "$service" | jq -e --arg n "$name" '.environment // {} | keys | any(startswith($n))' > /dev/null; then
       not_ok "$service does not map $name"
@@ -49,15 +49,29 @@ for service in backup backup-files backup-role; do
   done
 done
 check "backup dumps as the read-only role backup" jq -e '.services.backup.environment.POSTGRES_USER == "backup"' "$tmp/compose.json"
-# the pre-deploy backup is a command (docker exec scvc-backup sh /backup-db.sh predeploy), NOT a gate in the compose:
-# no extra service, and the api depends on exactly what it did before
+# the gate: a one-shot service that runs on every Deploy and holds the api back (the manual predeploy command stays too)
 check "there is no backup-predeploy service" jq -e '.services | has("backup-predeploy") | not' "$tmp/compose.json"
-check "the api depends only on postgres and the optional rustfs, as before" jq -e '.services.api.depends_on == {postgres: {condition: "service_healthy", required: true}, rustfs: {condition: "service_healthy", required: false}}' "$tmp/compose.json"
+check "backup-gate uses the same image (digest) as backup" jq -e '.services["backup-gate"].image == .services.backup.image and (.services.backup.image | test("@sha256:[0-9a-f]{64}$"))' "$tmp/compose.json"
+check "backup-gate is a one-shot that runs the script in gate mode, with no ports and no fixed name" jq -e '.services["backup-gate"] | .restart == "no" and .entrypoint == ["/bin/sh", "/backup-db.sh"] and .command == ["gate"] and (has("ports") | not) and (has("container_name") | not) and (has("expose") | not)' "$tmp/compose.json"
+check "backup-gate has the hardening of the other services" jq -e '.services["backup-gate"] | .security_opt == ["no-new-privileges:true"] and .cap_drop == ["ALL"]' "$tmp/compose.json"
+check "backup-gate mounts the same script as backup" jq -e '.services["backup-gate"].configs == .services.backup.configs' "$tmp/compose.json"
+check "backup-gate waits for postgres healthy and the backup role" jq -e '.services["backup-gate"].depends_on == {postgres: {condition: "service_healthy", required: true}, "backup-role": {condition: "service_completed_successfully", required: true}}' "$tmp/compose.json"
+check "the api waits for backup-gate to complete successfully (required), besides postgres and the optional rustfs" jq -e '.services.api.depends_on == {postgres: {condition: "service_healthy", required: true}, rustfs: {condition: "service_healthy", required: false}, "backup-gate": {condition: "service_completed_successfully", required: true}}' "$tmp/compose.json"
+check "mcp and web still wait for a healthy api (so the gate holds them back too)" jq -e '.services.mcp.depends_on.api.condition == "service_healthy" and .services.web.depends_on.api.condition == "service_healthy"' "$tmp/compose.json"
+check "the gate database environment is the one of backup (read-only role, R2 write key, passphrase) plus its own settings" jq -e '.services["backup-gate"].environment | del(.BACKUP_GATE_TIMEOUT, .BACKUP_PREDEPLOY_SKIP, .BACKUP_PREDEPLOY_FORCE) == $b and .POSTGRES_USER == "backup"' --argjson b "$(jq '.services.backup.environment' "$tmp/compose.json")" "$tmp/compose.json"
+check "the gate has exactly three settings of its own" jq -e '.services["backup-gate"].environment | keys - ($b | keys) == ["BACKUP_GATE_TIMEOUT", "BACKUP_PREDEPLOY_FORCE", "BACKUP_PREDEPLOY_SKIP"]' --argjson b "$(jq '.services.backup.environment' "$tmp/compose.json")" "$tmp/compose.json"
+check "the gate timeout defaults to 300 s and both escapes to empty" jq -e '.services["backup-gate"].environment | .BACKUP_GATE_TIMEOUT == "300" and .BACKUP_PREDEPLOY_SKIP == "" and .BACKUP_PREDEPLOY_FORCE == ""' "$tmp/compose.json"
+# the api gets no backup credential and no escape: only the read-only status key it already had
+check "the api environment has no backup write credential and no escape" jq -e '.services.api.environment | keys | map(select(. == "BACKUP_S3_ACCESS_KEY_ID" or . == "BACKUP_S3_SECRET_ACCESS_KEY" or . == "BACKUP_ENCRYPTION_PASSPHRASE" or . == "ENCRYPTION_PASSWORD" or . == "BACKUP_POSTGRES_PASSWORD" or . == "S3_ACCESS_KEY_ID_BACKUP" or startswith("BACKUP_PREDEPLOY") or startswith("BACKUP_GATE"))) == []' "$tmp/compose.json"
+check "the api still gets only the status keys and the R2 location for the backup status" jq -e '.services.api.environment | keys | map(select(startswith("BACKUP_"))) == ["BACKUP_FILES_S3_PREFIX", "BACKUP_S3_BUCKET", "BACKUP_S3_ENDPOINT", "BACKUP_S3_PREFIX", "BACKUP_STATUS_ACCESS_KEY_ID", "BACKUP_STATUS_SECRET_ACCESS_KEY"]' "$tmp/compose.json"
+check "the api never gets the R2 write key value" jq -e '.services.api.environment | to_entries | all(.value != "test-BACKUP_S3_ACCESS_KEY_ID" and .value != "test-BACKUP_S3_SECRET_ACCESS_KEY" and .value != "test-BACKUP_ENCRYPTION_PASSPHRASE" and .value != "test-BACKUP_POSTGRES_PASSWORD")' "$tmp/compose.json"
 check "the scheduled backup keeps the container name the command is run in" jq -e '.services.backup.container_name == "scvc-backup"' "$tmp/compose.json"
 check "the scheduled backup still runs the script as the read-only role backup" jq -e '.services.backup.entrypoint == ["/bin/sh", "/backup-db.sh"] and .services.backup.command == ["schedule"] and .services.backup.environment.POSTGRES_USER == "backup"' "$tmp/compose.json"
 check "the script has the predeploy mode and tells it in the usage" sh -c "grep -q '^ *predeploy)$' '$tmp/backup-db-script' && grep -q 'predeploy \[<today' '$tmp/backup-db-script'"
-check "no PREDEPLOY variable is needed in the compose or in env.example" sh -c "! grep -q 'BACKUP_PREDEPLOY' '$deploy/env.example' && ! jq -e '[.services[].environment // {} | keys[] | select(startswith(\"BACKUP_PREDEPLOY\") or startswith(\"PREDEPLOY\"))] | length > 0' '$tmp/compose.json' > /dev/null"
-for service in backup backup-files; do
+check "the script has the gate mode and tells it in the usage" sh -c "grep -q '^ *gate)$' '$tmp/backup-db-script' && grep -q 'predeploy \\[<today.*|gate|' '$tmp/backup-db-script'"
+check "the PREDEPLOY and GATE variables are set only on backup-gate" jq -e '[.services | to_entries[] | select(.value.environment // {} | keys | any(startswith("BACKUP_PREDEPLOY") or startswith("PREDEPLOY") or startswith("BACKUP_GATE"))) | .key] == ["backup-gate"]' "$tmp/compose.json"
+check "env.example sets no escape (they are for one Deploy, in the Environment, never saved)" sh -c "! grep -v '^ *#' '$deploy/env.example' | grep -q 'BACKUP_PREDEPLOY'"
+for service in backup backup-gate backup-files; do
   check "$service never gets the database owner password" jq -e --arg s "$service" '.services[$s].environment | to_entries | all(.value != "test-POSTGRES_PASSWORD")' "$tmp/compose.json"
 done
 missing=$(grep -v '^ *#' "$deploy/docker-compose.yml" | grep -o '\${[A-Z0-9_]*:?' | sed 's/^\${//; s/:?$//' | sort -u | while read -r name; do grep -q "^$name=" "$deploy/env.example" || echo "$name"; done)
@@ -100,7 +114,7 @@ path() { echo "$FAKE_S3/${1#s3://}"; }
 case "$cmd" in
   cp) case "$1" in
         s3://*) cp "$(path "$1")" "$2" ;;
-        *) mkdir -p "$(dirname "$(path "$2")")"; cp "$1" "$(path "$2")" ;;
+        *) [ -z "${FAKE_AWS_SLEEP:-}" ] || sleep "$FAKE_AWS_SLEEP"; mkdir -p "$(dirname "$(path "$2")")"; cp "$1" "$(path "$2")" ;;
       esac ;;
   ls) d=$(path "$1"); found=1
       for f in "$d"*; do
@@ -258,6 +272,7 @@ head -c 20000000 /dev/zero > "$other"
 bigstamp=$(date -u +%Y-%m-%dT%H:%M:%SZ); bigdump="$tmp/s3/bucket/scvc/scvc_$bigstamp.sql.gz.enc"; sleep 2; head -c 20000000 /dev/zero > "$bigdump"
 check_fails "the size guard judges this run's dump even when a newer big dump of another run exists" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
 has "is under 50% of the previous good one" && ok "the guard compared this run's dump with the one before it" || not_ok "the guard compared this run's dump with the one before it"
+sleep 1
 m_once=$(markers)
 check_fails "the scheduled run is barred by the guard too" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" once
 [ "$(markers)" -eq $((m_once + 1)) ] && ok "the scheduled run marks the rejected dump too" || not_ok "the scheduled run marks the rejected dump too"
@@ -265,6 +280,7 @@ rm -f "$other" "$bigdump"
 # only the retention cleanup fails (the old dump is under a bucket lock): the dump of this deploy is stored, so the deploy goes on
 old="$tmp/s3/bucket/scvc/scvc_2025-01-01T00:00:00Z.sql.gz.enc"
 printf 'old' > "$old"; : > "$old.locked"
+sleep 1
 check "pre-deploy backup with only the retention cleanup failing exits 0" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
 has "pre-deploy backup: WARNING: dump stored (scvc_" && has "retention cleanup failed: could not delete scvc_2025-01-01T00:00:00Z" && ok "the warning names the stored dump and the cleanup failure" || not_ok "the warning names the stored dump and the cleanup failure"
 has "pre-deploy backup: FAILED" && not_ok "a retention-only failure is not reported as FAILED" || ok "a retention-only failure is not reported as FAILED"
@@ -290,6 +306,140 @@ kill "$busy" 2> /dev/null || true; wait "$busy" 2> /dev/null || true
 sleep 1
 check "the pre-deploy backup runs once the other run is gone (its stale lock is taken over)" db_env HEARTBEAT_URL= sh "$tmp/backup-db-script" predeploy
 
+
+# --- the backup gate: the same dump, run by Compose on every Deploy; exit 0 = the api may start, anything else = it does not -------------
+gate() { db_env "$@" sh "$tmp/backup-db-script" gate; }
+fails_pinged() { [ "$(grep -c . "$HEARTBEAT_LOG")" -eq 1 ] && grep -qx 'https://hc.invalid/db/fail' "$HEARTBEAT_LOG"; }
+before=$(dumps | wc -l)
+: > "$HEARTBEAT_LOG"
+sleep 1
+check "gate ok" gate
+has "backup gate: start" && has "backup gate: ok, dump scvc_" && has "bytes, took " && has "the api can start" && ok "the ok run says so in the log" || not_ok "the ok run says so in the log"
+[ "$(dumps | wc -l)" -eq $((before + 1)) ] && ok "the gate stored one new dump" || not_ok "the gate stored one new dump"
+[ ! -s "$HEARTBEAT_LOG" ] && ok "a good gate pings no monitor, even with the monitor URL set" || not_ok "a good gate pings no monitor, even with the monitor URL set"
+[ ! -e "$tmp/run-db/backup-db.lock" ] && ok "the gate releases the lock" || not_ok "the gate releases the lock"
+newest_gate=$(dumps | tail -n 1)
+check "the gate dump decrypts and has the data" sh -c "openssl enc -aes-256-cbc -d -pbkdf2 -iter 100000 -in '$newest_gate' -pass pass:db-passphrase | gunzip | grep -q 'CREATE TABLE app.item'"
+# R2 or the database fails: the gate fails, stores nothing, pings /fail once
+before=$(dumps | wc -l)
+: > "$HEARTBEAT_LOG"
+check_fails "gate fails when the bucket cannot be written" gate FAKE_S3=/dev/null/nope
+has "backup gate: FAILED: no dump of this deploy was stored" && has "the api will NOT start" && ok "an R2 failure says the api will not start" || not_ok "an R2 failure says the api will not start"
+check "a failed gate pings /fail once" fails_pinged
+: > "$HEARTBEAT_LOG"
+check_fails "gate fails when the database refuses the role" gate POSTGRES_PASSWORD=wrong
+has "backup gate: FAILED" && ok "a database failure is a failure" || not_ok "a database failure is a failure"
+check "a failed gate pings /fail once (database)" fails_pinged
+[ "$(dumps | wc -l)" -eq "$before" ] && ok "a failed gate stores nothing" || not_ok "a failed gate stores nothing"
+# the lock of its own container is busy (cannot happen in the container, but it must fail closed)
+sleep 30 & busy=$!
+rm -rf "$tmp/run-db/backup-db.lock"; mkdir "$tmp/run-db/backup-db.lock"; echo "$busy" > "$tmp/run-db/backup-db.lock/pid"
+: > "$HEARTBEAT_LOG"
+rc=0; gate > "$tmp/last" 2>&1 || rc=$?
+[ "$rc" -eq 1 ] && has "backup gate: FAILED: no dump of this deploy was stored: another backup is running" && ok "a busy lock fails the gate with exit 1" || { not_ok "a busy lock fails the gate with exit 1 (got $rc)"; sed 's/^/       /' "$tmp/last"; }
+check "a gate refused by the lock pings /fail once" fails_pinged
+kill "$busy" 2> /dev/null || true; wait "$busy" 2> /dev/null || true
+sleep 1
+# the size guard bars the gate; FORCE with today's date accepts the smaller dump once, anything else is ignored
+bigstamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+bigdump="$tmp/s3/bucket/scvc/scvc_$bigstamp.sql.gz.enc"
+sleep 2
+head -c 20000000 /dev/zero > "$bigdump"
+before=$(dumps | wc -l)
+m_before=$(markers)
+: > "$HEARTBEAT_LOG"
+check_fails "gate is barred by the size guard" gate
+has "is under 50% of the previous good one" && has "backup gate: FAILED: a dump was uploaded but could not be validated" && has "the api will NOT start" && ok "the guard is explained and the api does not start" || not_ok "the guard is explained and the api does not start"
+check "a gate barred by the guard pings /fail once" fails_pinged
+[ "$(markers)" -eq $((m_before + 1)) ] && ok "the barred gate dump got a .rejected marker" || not_ok "the barred gate dump got a .rejected marker"
+sleep 1
+: > "$HEARTBEAT_LOG"
+check_fails "FORCE with another date is ignored and the guard still bars" gate BACKUP_PREDEPLOY_FORCE=2020-01-01
+has "BACKUP_PREDEPLOY_FORCE escape ignored: value must be today's UTC date" && ok "a stale FORCE is logged as ignored" || not_ok "a stale FORCE is logged as ignored"
+check "a barred gate with an ignored FORCE pings /fail once" fails_pinged
+sleep 1
+check_fails "FORCE true no longer counts" gate BACKUP_PREDEPLOY_FORCE=true
+m_force=$(markers)
+: > "$HEARTBEAT_LOG"
+sleep 1
+check "FORCE with today's date accepts the smaller dump once" gate BACKUP_PREDEPLOY_FORCE="$today_utc"
+has "backup gate: FORCED by escape ($today_utc)" && has "backup gate: ok, dump scvc_" && ok "the forced gate is loud and lets the api start" || not_ok "the forced gate is loud and lets the api start"
+check "using FORCE pings /fail" grep -qx 'https://hc.invalid/db/fail' "$HEARTBEAT_LOG"
+[ "$(markers)" -eq "$m_force" ] && ok "a forced gate is not marked rejected" || not_ok "a forced gate is not marked rejected"
+# FORCE does not skip the backup: with the bucket unwritable it still fails
+check_fails "FORCE never skips the dump (the upload must still succeed)" gate BACKUP_PREDEPLOY_FORCE="$today_utc" FAKE_S3=/dev/null/nope
+rm -f "$bigdump"
+# SKIP with today's date: no backup, loud, /fail, exit 0
+before=$(dumps | wc -l)
+: > "$HEARTBEAT_LOG"
+check "SKIP with today's date lets the api start without a backup, loudly" gate BACKUP_PREDEPLOY_SKIP="$today_utc"
+has "backup gate: SKIPPED by escape ($today_utc)" && has "NO fresh backup" && ok "the skip is logged as such" || not_ok "the skip is logged as such"
+check "using SKIP pings /fail once" fails_pinged
+[ "$(dumps | wc -l)" -eq "$before" ] && ok "a skipped gate stores nothing" || not_ok "a skipped gate stores nothing"
+check_fails "SKIP with another date is a normal run (and fails here: wrong password)" gate BACKUP_PREDEPLOY_SKIP=2020-01-01 POSTGRES_PASSWORD=wrong
+has "BACKUP_PREDEPLOY_SKIP escape ignored: value must be today's UTC date" && has "backup gate: FAILED" && ok "a stale SKIP is logged as ignored and the backup runs" || not_ok "a stale SKIP is logged as ignored and the backup runs"
+check_fails "SKIP yes/true do not skip" gate BACKUP_PREDEPLOY_SKIP=yes POSTGRES_PASSWORD=wrong
+# first install: nothing in the prefix yet, so there is no guard and the small dump is accepted
+check "first install (empty prefix) stores the first dump" gate S3_PREFIX=fresh
+[ "$(find "$tmp/s3/bucket/fresh" -name 'scvc_*.enc' | wc -l)" -eq 1 ] && ok "the first install has exactly one dump" || not_ok "the first install has exactly one dump"
+# an empty database on an existing installation: its dump is far under the last good one, so the api does not start
+owner -d postgres -c "CREATE DATABASE scvc_empty"
+mkdir -p "$tmp/s3/bucket/emptytest"
+head -c 20000000 /dev/zero > "$tmp/s3/bucket/emptytest/scvc_empty_2020-01-01T06:00:00Z.sql.gz.enc"
+check_fails "an empty database with an earlier good dump blocks the gate" gate S3_PREFIX=emptytest POSTGRES_DATABASE=scvc_empty
+has "is under 50% of the previous good one" && has "the api will NOT start" && ok "the empty database is explained" || not_ok "the empty database is explained"
+# only the retention cleanup fails (an old dump is under a bucket lock): the dump of this deploy is stored, so the api starts
+old="$tmp/s3/bucket/scvc/scvc_2025-01-01T00:00:00Z.sql.gz.enc"
+printf 'old' > "$old"; : > "$old.locked"
+: > "$HEARTBEAT_LOG"
+sleep 1
+check "gate with only the retention cleanup failing exits 0" gate
+has "backup gate: WARNING: dump stored (scvc_" && has "retention cleanup failed: could not delete scvc_2025-01-01T00:00:00Z" && ok "the warning names the stored dump and the cleanup failure" || not_ok "the warning names the stored dump and the cleanup failure"
+has "backup gate: FAILED" && not_ok "a retention-only failure is not reported as FAILED" || ok "a retention-only failure is not reported as FAILED"
+[ ! -s "$HEARTBEAT_LOG" ] && ok "a retention-only warning pings nothing" || not_ok "a retention-only warning pings nothing"
+rm -f "$old" "$old.locked"
+# the ceiling: a stuck upload is killed, the gate exits 124 within limit + kill-after, nothing of the run is left, no dump counts
+before=$(dumps | wc -l)
+: > "$HEARTBEAT_LOG"
+sleep 1
+t0=$(date +%s)
+rc=0; gate BACKUP_GATE_TIMEOUT=3 BACKUP_GATE_MIN_TIMEOUT=1 FAKE_AWS_SLEEP=61 > "$tmp/last" 2>&1 || rc=$?
+elapsed=$(( $(date +%s) - t0 ))
+[ "$rc" -eq 124 ] && ok "a stuck gate exits 124" || { not_ok "a stuck gate exits 124 (got $rc)"; sed 's/^/       /' "$tmp/last"; }
+[ "$elapsed" -le 25 ] && ok "the gate stops within the limit plus the kill-after (${elapsed}s)" || not_ok "the gate stops within the limit plus the kill-after (${elapsed}s)"
+has "backup gate: TIMEOUT after" && has "limit BACKUP_GATE_TIMEOUT=3s" && has "the api will NOT start" && ok "the timeout is explained" || not_ok "the timeout is explained"
+check "a timed out gate pings /fail once" fails_pinged
+if pgrep -f 'sleep 61' > /dev/null; then not_ok "no process of the killed run is left"; else ok "no process of the killed run is left"; fi
+[ "$(dumps | wc -l)" -eq "$before" ] && ok "a timed out gate leaves no dump" || not_ok "a timed out gate leaves no dump"
+[ ! -e "$tmp/run-db/backup-db.lock" ] && ok "a timed out gate releases the lock" || not_ok "a timed out gate releases the lock"
+# the floor: a limit under 60 s is raised to 60 (the run itself is quick, so it passes)
+sleep 1
+check "a limit under the floor is raised to 60 s" gate BACKUP_GATE_TIMEOUT=5
+has "BACKUP_GATE_TIMEOUT=5 is under the minimum: using 60" && has "limit 60s" && ok "the floor is logged" || not_ok "the floor is logged"
+sleep 1
+check "a limit that is not a number falls back to 300 s" gate BACKUP_GATE_TIMEOUT=abc
+has "is not a number of seconds: using 300" && has "limit 300s" && ok "the bad limit is logged" || not_ok "the bad limit is logged"
+# the early warning: over half of the limit and still ok
+sleep 1
+check "a gate over half of its limit still exits 0" gate BACKUP_GATE_TIMEOUT=10 BACKUP_GATE_MIN_TIMEOUT=1 FAKE_AWS_SLEEP=6
+has "backup gate: ok, dump scvc_" && has "over half of BACKUP_GATE_TIMEOUT (10s)" && ok "the slow run warns and passes" || not_ok "the slow run warns and passes"
+sleep 1
+check "a quick gate does not warn" gate BACKUP_GATE_TIMEOUT=10 BACKUP_GATE_MIN_TIMEOUT=1
+has "over half" && not_ok "no warning on a quick run" || ok "no warning on a quick run"
+# the scheduled run and the gate at the same time (separate containers: separate /tmp, so no shared lock): both succeed, neither removes the other's dump
+mkdir -p "$tmp/img2" "$tmp/imgtmp2" "$tmp/run-db2"
+cp "$tmp/img/backup.sh" "$tmp/img/hooks.sh" "$tmp/img2/"
+sed -i "s|/imgtmp/|/imgtmp2/|g" "$tmp/img2/backup.sh"
+before=$(dumps | wc -l)
+: > "$HEARTBEAT_LOG"
+sleep 1
+db_env FAKE_AWS_SLEEP=4 sh "$tmp/backup-db-script" once > "$tmp/conc-once.log" 2>&1 & conc=$!
+sleep 1
+rc=0; gate BACKUP_TMP="$tmp/run-db2" BACKUP_IMAGE_DIR="$tmp/img2/" > "$tmp/last" 2>&1 || rc=$?
+conc_rc=0; wait "$conc" || conc_rc=$?
+[ "$rc" -eq 0 ] && [ "$conc_rc" -eq 0 ] && ok "the scheduled run and the gate at the same time both succeed" || { not_ok "the scheduled run and the gate at the same time both succeed (gate $rc, once $conc_rc)"; sed 's/^/       /' "$tmp/last" "$tmp/conc-once.log"; }
+has "backup gate: ok, dump scvc_" && ok "the concurrent gate says ok" || not_ok "the concurrent gate says ok"
+[ "$(dumps | wc -l)" -eq $((before + 2)) ] && ok "both runs stored their own dump and neither removed the other's" || not_ok "both runs stored their own dump and neither removed the other's"
 dump=$(basename "$(dumps | tail -n 1)")
 check_fails "restore without the owner password refuses" db restore "$dump" scvc_teste
 check "restore into a new database" db_env RESTORE_POSTGRES_PASSWORD=owner-pw sh "$tmp/backup-db-script" restore "scvc/$dump" scvc_teste
