@@ -1,6 +1,7 @@
 # ADR 0023: Attaching documents through the assistant (upload link, attach page, linking an existing document)
 
 **Status:** proposed (2026-11-09). Not built.
+**Deltas (2026-11-10, closeout as built and reviewed):** Decision 2: the 403 carries the generic text until `ForbiddenBecause` lands (ADR 0022 Delta 4), and `documents_count` is `null` for a title **or a settlement** under the Folha rule. Decision 5: the page lives in `features/finance/attach/`, and the post-upload re-read is a refetch of `GET /attach-targets` plus the `warnings` of each `POST /documents`. Decision 6: the confirmed body carries only the **new** links, and the last line counts N listed targets "({k} novas)" (design f4e9c84e). Release: `attachment_upload_link` ships with `GET /attach-targets` or after it. YAML: `label.number` of a contract is nullable.
 **Spec:** [assistant-document-upload](../product/features/assistant-document-upload.md) @ 4b78cfdd, S1 (AC-1 to AC-13), S2 (AC-14) and S3 (user Q-5 (a), 2026-11-09, relayed by the Maestro; its ACs are still to be written by the PO).
 **Design:** `frontend/docs/design/screens/finance/assistant-attach.md` and `system/assistant-texts.md` §15.2 (Moldura, `wt/design-assistant-upload`).
 **Study:** `inbox/reports/prancheta-assistant-upload-feasibility.md`. S1 and S2 use option C1 and S3 uses option C2.
@@ -94,6 +95,8 @@ No existing route answers up to 50 targets with the count, the reversal and the 
    - "Você não tem permissão para anexar arquivos nesta conta." for a title (owner, `settlement:create` or `title:update`);
    - "…nesta baixa." for a settlement (owner or `settlement:create`);
    - "…neste contrato." for a contract (owner or `contract:update`).
+
+   **As built for now (2026-11-10): the 403 carries the generic `Forbidden` text** ("Você não tem permissão para esta ação."). The texts per kind above need `UseCaseError::ForbiddenBecause`, which arrives in `shared_kernel` with finance-entry-correction S3 (ADR 0022 Delta 4). **Follow-up:** once that is merged, switch to `ForbiddenBecause` with the per-kind texts. The status, the code and the check order do not change, and the page and the tool show the API's message as is.
 4. **200**, with a **state per target**:
 
 | `state` | When | Fields |
@@ -106,7 +109,7 @@ No existing route answers up to 50 targets with the count, the reversal and the 
 **Fields of a target:**
 - `id` and `state`.
 - `offset` (settlement: `kind = offset`).
-- `documents_count`: live links, or attachments not removed. It is `null` when the title has a Folha-restricted document and the caller lacks Folha, mirroring `documents_count` (ADR 0016 Decision 9). The `full` state still shows, as `attachment_limit` would on the upload.
+- `documents_count`: live links, or attachments not removed. It is `null` for a **title or a settlement** whose documents include a Folha-restricted one when the caller lacks Folha, mirroring `documents_count` (ADR 0016 Decision 9). The `full` state still shows, as `attachment_limit` would on the upload.
 - `limit` = 10.
 - `partner_ids`, for the MCP's employee rule:
   - title: its partner;
@@ -115,7 +118,7 @@ No existing route answers up to 50 targets with the count, the reversal and the 
 - `label`, the words of the page and §15.2:
   - title: `{ kind: payable|receivable, description, partner_name }`;
   - settlement: `{ net, settled_on, installment_number, title_id, title_kind, title_description, partner_name }`;
-  - contract: `{ kind: purchase|sale, number, status, partner_name }`.
+  - contract: `{ kind: purchase|sale, number, status, partner_name }`, where `number` is `null` when the contract has none.
   - `partner_name` is `null` without a partner ("Sem favorecido").
 
 **Fields of the answer:**
@@ -169,7 +172,7 @@ It is a dedicated tool, like `whoami` and `list_companies`. It is not an API ope
 
 ## Decision 5: what the page calls (Moldura point 3: one `POST /documents` per file, with every target)
 
-`/anexar` is a frontend route behind the login, in the Bare layout, in `features/finance/assistant-attach/`. **Every call carries `X-Company-Id: {empresa}` explicitly**: through the client's explicit header and `uploadWithProgress({ companyId })`. The page **never writes `active_company_id`** (AC-5).
+`/anexar` is a frontend route behind the login, in the Bare layout, in `features/finance/attach/` (ratified 2026-11-10; the first text said `features/finance/assistant-attach/`). **Every call carries `X-Company-Id: {empresa}` explicitly**: through the client's explicit header and `uploadWithProgress({ companyId })`. The page **never writes `active_company_id`** (AC-5).
 
 | Step | Call |
 |---|---|
@@ -179,7 +182,7 @@ It is a dedicated tool, like `whoami` and `list_companies`. It is not an API ope
 | Choose files | As `AttachDocumentDialog`: `GET /documents/duplicates?sha256=…` per file, and `POST /documents/xml-preview` for an XML |
 | **Anexar (accounts and settlements)** | **One `POST /documents` per file, with `links` = every target of the link** (1 to 50) and an `Idempotency-Key` per file, reused by "Tentar de novo". At most 2 at a time. `confirm_duplicate=true` only after "Anexar mesmo assim" |
 | **Anexar (contract, S2)** | One `POST /contracts/{id}/attachments` per file (no key: the same bytes answer 200) |
-| After the files | `GET /attach-targets` again for the counts, then `GET /titles/{id}/documents` or `GET /settlements/{id}/documents` for the indicators (divergence, duplicate); for a contract, `GET /contracts/{id}` |
+| After the files | **A refetch of `GET /attach-targets`** for the counts and states, plus the **`warnings` of each `POST /documents` answer** (divergence, duplicates) for the indicators. No `GET /titles/{id}/documents` or `/settlements/{id}/documents` read. For a contract, the same refetch; the contract's `signed` mark follows from its count (accepted by CR, 2026-11-10) |
 
 **Why one request and not upload + links:**
 - `POST /documents` already takes 1 to 50 targets.
@@ -212,13 +215,18 @@ It is a dedicated tool, like `whoami` and `list_companies`. It is not an API ope
    - "Documento: {Tipo} · {file_name} · {original_name} · {data}", plus the amount when its fields carry one;
    - one line per target, with the page's text;
    - targets already linked marked "(já ligado; fica como está)";
-   - the last line: **"O mesmo arquivo fica ligado a {N} contas/baixas; nada é copiado."**, where N counts the **new** links. The Designer confirms whether N should count new links or every link.
-4. **Version.** None is bound: the route has no token. The batch hash binds the document id and `links`. A change in between (unlinked, purged, reversed, full) fails at apply with the API's error, as `failed`.
+   - the last line, in Moldura's text (design f4e9c84e, `assistant-texts.md` §15.2): **"O mesmo arquivo fica ligado a {N} {baixas|contas|contas e baixas} ({k} novas); nada é copiado."**
+     - **N** counts every target the preview lists that the document will be on after the confirmation, the ones already linked included. Links the document has elsewhere, not named in the request, are not counted.
+     - **k** counts the new links. With none already linked, the parentheses are left out.
+     - "contas e baixas" appears only for "Outro" linked to both kinds.
+     - Singular forms: "a 1 baixa", "(1 nova)".
+4. **The confirmed body carries only the new links** (approved in code review). The enricher drops the targets already linked from `links` before the confirmation is registered. They stay in the preview's lines, as "(já ligado; fica como está)" and in N, but not in the body that `apply` sends. When nothing new is left, the preview is blocked (step 2, "O documento já está em todas essas contas/baixas.").
+5. **Version.** None is bound: the route has no token. The batch hash binds the document id and the **new** `links`. A change in between (unlinked, purged, reversed, full) fails at apply with the API's error, as `failed`.
 
 **Apply** (`apply_confirmed`):
 - The item is sent with `Assistant-Confirmation`, as for every write.
 - 403, 404 and 422 give `failed` with the API's message. A network failure or 5xx gives `unconfirmed`.
-- Sending it again is safe, because a target that is already linked is left as is (200).
+- Sending it again is safe, because a target that is already linked is left as is (200). This covers a link made by someone else between the preview and the apply.
 
 **Concurrency.** `checked_targets` runs again in the usecase, and the repository's `link` rechecks the limit and the reversal under the title rows' locks taken **in ascending id order**, as `POST /documents` does. **To verify in E1 (Bigorna):** that `DocumentRepository::link` takes those locks in that order, with a test of two concurrent links to the same targets.
 
@@ -265,6 +273,7 @@ It is a dedicated tool, like `whoami` and `list_companies`. It is not an API ope
 - **S1 and S2** ship after the upload incident is closed (AC-13), and with 0 to 3 done.
 - **S3** ships when 0, 1, 2 and 5 are done, independent of the incident.
 - The API and the MCP are redeployed together.
+- **`attachment_upload_link` ships together with `GET /attach-targets` or after it, never before.** The tool calls the route; without it, every link would fail. The API carrying the route and the MCP carrying the tool go in the **same deploy**. The `finance_document_link` enricher (S3) depends on the same route and follows the same rule.
 
 ## Validation expectations
 
@@ -296,6 +305,6 @@ It is a dedicated tool, like `whoami` and `list_companies`. It is not an API ope
 
 ## Open
 
-- The Designer's wording: the incomplete-link state, the S3 lines and the type-mismatch texts, and whether N counts new links or every link.
+- The Designer's wording: the incomplete-link state and the type-mismatch texts. The S3 last line and N/k are settled by design f4e9c84e (Decision 6, step 3).
 - An `offset` settlement on the page: only "Outro" is offered. Moldura adds the hint.
 - E1 verifies the lock order of `DocumentRepository::link` (Decision 6).
