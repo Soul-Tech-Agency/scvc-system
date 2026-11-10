@@ -260,6 +260,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/attach-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_attach_target_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/assistant/authorizations/{id}": {
         parameters: {
             query?: never;
@@ -3773,6 +3789,7 @@ export interface paths {
         };
         get: operations["finance_settlement_list"];
         put?: never;
+        /** @description Registers a settlement (baixa) of an installment. The settlement date is the payment date (see `settled_on`). */
         post: operations["finance_settlement_register"];
         delete?: never;
         options?: never;
@@ -3793,7 +3810,8 @@ export interface paths {
         delete: operations["finance_settlement_remove"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** @description Corrects a settlement (baixa) in place; its transaction follows in the same commit. Partial body: only the fields that change. The installment and the title never change (moving a payment is a reversal and a new settlement), and a barter offset is never corrected. `version` is the title's version, as in `POST /settlements`. A body that changes nothing writes nothing. Owner or `settlement:update`. The settlement date is the payment date (see `settled_on`). */
+        patch: operations["finance_settlement_update"];
         trace?: never;
     };
     "/settlements/{id}/documents": {
@@ -4273,7 +4291,8 @@ export interface paths {
         delete: operations["finance_transaction_remove"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** @description Corrects a manual transaction or a transfer (either side) in place. Partial body: only the fields that change, plus `version`. A transfer is corrected as a whole (both sides, one commit), always in its own direction: `from_account_id` is the Out side's account and `to_account_id` the In side's, whichever side `{id}` is. A body that changes nothing writes nothing. Owner or `transaction:update`. */
+        patch: operations["finance_transaction_update"];
         trace?: never;
     };
     "/users": {
@@ -4427,6 +4446,17 @@ export interface components {
             opening_balance: number;
             /** Format: date */
             opening_on: string;
+        };
+        AccountDetailBody: {
+            data: components["schemas"]["AccountDetailData"];
+        };
+        AccountDetailData: components["schemas"]["AccountData"] & {
+            /**
+             * Format: date
+             * @description The first live transaction's date; `null` when none. The latest allowed `opening_on`
+             * @example 2026-10-10
+             */
+            first_transaction_on: string | null;
         };
         AccountListBody: {
             data: components["schemas"]["AccountData"][];
@@ -4710,6 +4740,44 @@ export interface components {
             total?: number | null;
             /** Format: binary */
             xml?: string | null;
+        };
+        AttachLabelData: components["schemas"]["TitleLabelData"] | components["schemas"]["SettlementLabelData"] | components["schemas"]["ContractLabelData"];
+        AttachTargetData: {
+            /**
+             * Format: int64
+             * @description Live documents (account, settlement) or attachments not removed (contract); `null` for `not_found`, or when the account holds a Folha-restricted document and the caller lacks Folha
+             */
+            documents_count: number | null;
+            /** Format: uuid */
+            id: string;
+            label: components["schemas"]["AttachLabelData"] | null;
+            /**
+             * Format: int64
+             * @example 10
+             */
+            limit: number;
+            /** @description The API's own text for `reversed` and `full`; `null` otherwise */
+            message: string | null;
+            /** @description Settlements only: `kind = offset` */
+            offset: boolean | null;
+            partner_ids: string[];
+            /**
+             * @description `ok`, `not_found`, `reversed` or `full`
+             * @example ok
+             */
+            state: string;
+        };
+        AttachTargetsBody: {
+            data: components["schemas"]["AttachTargetsData"];
+        };
+        AttachTargetsData: {
+            /** @description The `/anexar` link, only when every target is `ok` */
+            attach_url: string | null;
+            /** @example settlement */
+            target: string;
+            targets: components["schemas"]["AttachTargetData"][];
+            /** @description The `doc_type`s every `ok` target accepts; `[]` for a contract */
+            types: string[];
         };
         AttachmentBody: {
             data: components["schemas"]["AttachmentData"];
@@ -5788,6 +5856,19 @@ export interface components {
             uncovered: number;
             /** Format: int64 */
             unpriced_delivered: number | null;
+        };
+        ContractLabelData: {
+            /** @example sale */
+            kind: string;
+            /** @example 004/2026 */
+            number: string | null;
+            /** @example Agro Comércio */
+            partner_name: string | null;
+            /**
+             * @description `open` or `closed`
+             * @example open
+             */
+            status: string;
         };
         ContractLinkBody: {
             data: components["schemas"]["ContractLinkData"];
@@ -9623,6 +9704,7 @@ export interface components {
             interest?: number;
             /**
              * Format: date
+             * @description `settled_on` is the payment date: the day the money entered or left the account (PIX, bank transfer, boleto), as on the bank statement. It is never the invoice (NF-e) issue date nor the installment's due date. When the member has not given the payment date, ask for it; do not take it from a note. Tell the member, before the preview: "A data da baixa é a data do pagamento: o dia em que o dinheiro entrou ou saiu da conta (PIX, transferência, boleto), como no extrato do banco. Não é a data de emissão da nota nem o vencimento da parcela."
              * @example 2026-04-10
              */
             settled_on: string;
@@ -10366,7 +10448,10 @@ export interface components {
         SettlementData: {
             /** Format: uuid */
             account_id: string | null;
-            /** @example Caixa */
+            /**
+             * @description The account's name, also when the account was removed; `null` for an offset or when no account with this id exists in the company
+             * @example Caixa
+             */
             account_name: string | null;
             /** Format: int64 */
             amount: number;
@@ -10411,6 +10496,25 @@ export interface components {
             settled_on: string;
             /** Format: uuid */
             settlement_id: string;
+        };
+        SettlementLabelData: {
+            /** Format: int32 */
+            installment_number: number;
+            /**
+             * Format: int64
+             * @description Cents: amount + interest - discount
+             * @example 5000000
+             */
+            net: number;
+            /** @example RK */
+            partner_name: string | null;
+            /** Format: date */
+            settled_on: string;
+            title_description: string;
+            /** Format: uuid */
+            title_id: string;
+            /** @example receivable */
+            title_kind: string;
         };
         SettlementListBody: {
             data: components["schemas"]["SettlementData"][];
@@ -11027,6 +11131,13 @@ export interface components {
             /** @description "Divergência": a receipt's amount differs from what its active payments total */
             receipt_mismatch: boolean;
         };
+        TitleLabelData: {
+            description: string;
+            /** @example receivable */
+            kind: string;
+            /** @example RK */
+            partner_name: string | null;
+        };
         TitleListBody: {
             data: components["schemas"]["TitleData"][];
             meta: components["schemas"]["TitleListMeta"];
@@ -11214,7 +11325,10 @@ export interface components {
         TransactionData: {
             /** Format: uuid */
             account_id: string;
-            /** @example Caixa */
+            /**
+             * @description The account's name, also when the account was removed; `null` only when no account with this id exists in the company
+             * @example Caixa
+             */
             account_name: string | null;
             /** Format: int64 */
             amount: number;
@@ -11229,6 +11343,7 @@ export interface components {
             category_name: string | null;
             /** Format: uuid */
             counterpart_account_id: string | null;
+            /** @description The other side's account name on a transfer side, also when that account was removed */
             counterpart_account_name: string | null;
             /** Format: date-time */
             created_at: string;
@@ -11251,6 +11366,12 @@ export interface components {
             planting_name: string | null;
             /** Format: uuid */
             title_id: string | null;
+            /**
+             * Format: int64
+             * @description Concurrency token for `PATCH /transactions/{id}`
+             * @example 0
+             */
+            version: number;
         };
         TransactionListBody: {
             data: components["schemas"]["TransactionData"][];
@@ -11694,6 +11815,36 @@ export interface components {
              */
             withdrawal_markup_per_sack?: number | null;
         };
+        UpdateSettlementBody: {
+            /** Format: uuid */
+            account_id?: string | null;
+            /**
+             * Format: int64
+             * @example 5000000
+             */
+            amount?: number | null;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            discount?: number | null;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            interest?: number | null;
+            /**
+             * Format: date
+             * @description `settled_on` is the payment date: the day the money entered or left the account (PIX, bank transfer, boleto), as on the bank statement. It is never the invoice (NF-e) issue date nor the installment's due date. When the member has not given the payment date, ask for it; do not take it from a note. Tell the member, before the preview: "A data da baixa é a data do pagamento: o dia em que o dinheiro entrou ou saiu da conta (PIX, transferência, boleto), como no extrato do banco. Não é a data de emissão da nota nem o vencimento da parcela."
+             * @example 2026-10-03
+             */
+            settled_on?: string | null;
+            /**
+             * Format: int64
+             * @example 4
+             */
+            version?: number | null;
+        };
         UpdateShiftBody: {
             helper_name?: string | null;
             notes?: string | null;
@@ -11773,6 +11924,57 @@ export interface components {
              * @example 0
              */
             version?: number | null;
+        };
+        UpdateTransactionBody: {
+            /**
+             * Format: uuid
+             * @description Manual only
+             */
+            account_id?: string | null;
+            /**
+             * Format: int64
+             * @description Cents, > 0, capped
+             * @example 58000
+             */
+            amount?: number | null;
+            /**
+             * Format: uuid
+             * @description Manual only; same kind as the direction
+             */
+            category_id?: string | null;
+            /** @example Conserto do secador */
+            description?: string | null;
+            /**
+             * @description Accepted only to refuse a change (422 `invalid` when different)
+             * @example out
+             */
+            direction?: string | null;
+            /**
+             * Format: uuid
+             * @description Transfer only: the Out side's account
+             */
+            from_account_id?: string | null;
+            /**
+             * Format: date
+             * @example 2026-10-12
+             */
+            occurred_on?: string | null;
+            /**
+             * Format: uuid
+             * @description Manual Out only; `null` clears
+             */
+            planting_id?: string | null;
+            /**
+             * Format: uuid
+             * @description Transfer only: the In side's account
+             */
+            to_account_id?: string | null;
+            /**
+             * Format: int64
+             * @description The transaction's version as read (a transfer: either side's; both are equal)
+             * @example 0
+             */
+            version: number;
         };
         UpdateUserBody: {
             name?: string | null;
@@ -12247,13 +12449,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The account, with its balance */
+            /** @description The account, with its balance and `first_transaction_on` */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AccountBody"];
+                    "application/json": components["schemas"]["AccountDetailBody"];
                 };
             };
             /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
@@ -12407,20 +12609,20 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `bank: null` clears the bank details (a `cash` account). The kind, the opening balance, and the opening date change only before the first transaction */
+        /** @description Only the fields that change; `bank: null` clears the bank details (a `cash` account). Once the account has transactions (`has_transactions`), the kind never changes, and the opening balance (any value) and the opening date (not after `first_transaction_on`) change by the owner only; before that, with `account:update` as any field */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateAccountBody"];
             };
         };
         responses: {
-            /** @description The account with the changes */
+            /** @description The account with the changes and `first_transaction_on` */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AccountBody"];
+                    "application/json": components["schemas"]["AccountDetailBody"];
                 };
             };
             /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
@@ -12441,7 +12643,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `account:update` (`forbidden`) */
+            /** @description Missing `account:update`, or the opening balance or date of an account with transactions changed by someone other than the owner (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12459,7 +12661,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another account has this name (`account_name_in_use`), or it was changed at the same time (`conflict`) */
+            /** @description Another account has this name (`account_name_in_use`), or it was changed at the same time, or a transaction was written before the new opening date meanwhile (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12468,7 +12670,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The kind or the opening changes after a transaction (`account_has_transactions`), or invalid data (`invalid`, with `field`) */
+            /** @description The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -13721,6 +13923,88 @@ export interface operations {
             };
             /** @description Not an assistant caller, or the assistant is off (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_attach_target_list: {
+        parameters: {
+            query?: {
+                /**
+                 * @description `title`, `settlement` or `contract`
+                 * @example settlement
+                 */
+                target?: string;
+                /** @description 1 to 50 UUIDs separated by commas (exactly 1 for `contract`); duplicates are dropped and the order kept */
+                ids?: string;
+                /**
+                 * @description A suggested document type, echoed into `attach_url` only when every `ok` target accepts it; refused for `contract`
+                 * @example comprovante
+                 */
+                type?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One entry per target, in the order of `ids` after duplicates are dropped. Another company's, removed or (without Folha) payroll targets answer `not_found`. Read-only: no lock, no audit */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachTargetsBody"];
+                };
+            };
+            /** @description Malformed query string or no active company (`bad_request`, `company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The caller lacks the attach right for the kind (`forbidden`): `settlement:create` or `title:update` for titles, `settlement:create` for settlements, `contract:update` for contracts, checked before any target is looked up */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `target`, `ids` or `type` missing or invalid (`invalid`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -41442,6 +41726,100 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_settlement_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The settlement's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSettlementBody"];
+            };
+        };
+        responses: {
+            /** @description The corrected settlement (same id); read the title again for the statuses */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementBody"];
+                };
+            };
+            /** @description Malformed id or body, an unknown field such as `title_id` or `installment_number` (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such settlement in the company, or it was reversed; or the account doesn't exist in the company, or was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `version` is not the title's, or a concurrent write on the title won (`conflict`). Nothing written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A barter offset (`settlement_is_offset`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` ("A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.": the saved account was removed and the account, the amount, or the net changes) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_settlement_documents: {
         parameters: {
             query?: never;
@@ -45662,6 +46040,100 @@ export interface operations {
                 };
             };
             /** @description A settlement's transaction, removed only with its settlement (`transaction_from_settlement`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_transaction_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description A manual transaction, or either side of a transfer */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTransactionBody"];
+            };
+        };
+        responses: {
+            /** @description The side addressed, as `GET` answers it (`balance_after`, names, counterpart, new `version`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionBody"];
+                };
+            };
+            /** @description Malformed id or body, an unknown field such as `title_id` or `origin` (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `transaction:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such transaction in the company, or it was removed; or the new account or category doesn't exist in the company or was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `version` is not the saved one (a transfer: either side's), or a concurrent write won (`conflict`). Nothing written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A settlement's transaction (`transaction_from_settlement`); `invalid` on `direction` (a different direction), on a field of the other shape, on `amount`, `description`, `planting_id`, on `to_account_id` (same account on both sides), on `occurred_on` (before the account's opening), or on `account_id` (the amount or an account changes while a saved account was removed); `category_kind_mismatch` */
             422: {
                 headers: {
                     [name: string]: unknown;
