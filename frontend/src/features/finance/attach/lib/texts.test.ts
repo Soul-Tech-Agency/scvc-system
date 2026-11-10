@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+
+import type { AttachTargetItem } from "../api/paths";
+import { describeTarget, forbiddenText, sharedLine, titleOfPage } from "./texts";
+
+const base = { id: "i", state: "ok", message: null, offset: false, documents_count: 0, limit: 10, partner_ids: [] as string[] } as const;
+
+describe("attach texts", () => {
+  it("describes a settlement in words (AC-6)", () => {
+    const item: AttachTargetItem = {
+      ...base,
+      label: { net: 5000000, settled_on: "2026-10-03", installment_number: 2, title_id: "t", title_kind: "receivable", title_description: "Venda soja RK", partner_name: "RK" },
+    };
+    expect(describeTarget("baixa", item).replace(/ /g, " ")).toBe("Baixa de R$ 50.000,00 de 03/10/2026 · parcela 2 · Venda soja RK · RK");
+  });
+
+  it("says Sem favorecido without a partner and names the account kind", () => {
+    const item: AttachTargetItem = { ...base, label: { kind: "payable", description: "Energia", partner_name: null } };
+    expect(describeTarget("conta", item)).toBe("Conta a pagar Energia · Sem favorecido");
+  });
+
+  it("describes a contract", () => {
+    const item: AttachTargetItem = { ...base, label: { kind: "sale", number: "004/2026", status: "open", partner_name: "Agro Comércio" } };
+    expect(describeTarget("contrato", item)).toBe("Contrato de venda 004/2026 · Agro Comércio");
+  });
+
+  it("titles, the shared line and the 403 text follow the design", () => {
+    expect(titleOfPage("contrato", null)).toBe("Anexar via assinada");
+    expect(titleOfPage("baixa", "comprovante")).toBe("Anexar comprovante");
+    expect(titleOfPage("conta", "boleto")).toBe("Anexar documento");
+    expect(sharedLine("baixa", 5)).toBe("Cada arquivo fica ligado às 5 baixas.");
+    expect(forbiddenText("baixa")).toBe("Você não tem permissão para anexar arquivos nesta baixa.");
+  });
+});

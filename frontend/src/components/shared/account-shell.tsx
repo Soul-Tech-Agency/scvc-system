@@ -55,6 +55,7 @@ import { isUnauthenticated } from "@/lib/query-client";
 import { isActiveHref } from "@/lib/navigation";
 import {
   ALWAYS_BARE_PATHS,
+  ASSISTANT_ATTACH_PATH,
   CREATE_COMPANY_PATH,
   HOME_PATH,
   PICKER_PATH,
@@ -274,7 +275,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
 
   if (alwaysBare) {
     return (
-      <BareShell userMenu={userMenu} activeCompanyName={active?.name ?? null}>
+      <BareShell userMenu={userMenu} activeCompanyName={isActiveHref(pathname, ASSISTANT_ATTACH_PATH) ? null : (active?.name ?? null)}>
         {children}
         {pickerDialog}
       </BareShell>

@@ -20,7 +20,8 @@ export const COMPANY_PURGE_PATH = "/companhia/apagar";
 export const FISCAL_PROFILE_PATH = "/fiscal/perfil";
 export const CERTIFICATE_UPLOAD_HREF = `${FISCAL_PROFILE_PATH}?certificado=enviar`;
 export const ASSISTANT_CONSENT_PATH = "/conectar-assistente";
-export const ALWAYS_BARE_PATHS = [REMOVED_COMPANIES_PATH, COMPANY_EXPORTS_PATH, ASSISTANT_CONSENT_PATH] as const;
+export const ASSISTANT_ATTACH_PATH = "/anexar";
+export const ALWAYS_BARE_PATHS = [REMOVED_COMPANIES_PATH, COMPANY_EXPORTS_PATH, ASSISTANT_CONSENT_PATH, ASSISTANT_ATTACH_PATH] as const;
 
 export function removedCompanyPurgePath(companyId: string): string {
   return `${REMOVED_COMPANIES_PATH}/${companyId}/apagar`;
