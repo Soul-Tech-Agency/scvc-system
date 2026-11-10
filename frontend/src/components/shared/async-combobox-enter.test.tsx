@@ -25,10 +25,12 @@ function Host({
   answers,
   answered,
   isLoading = false,
+  isError = false,
 }: {
   answers: Record<string, ComboboxOption[]>;
   answered: string;
   isLoading?: boolean;
+  isError?: boolean;
 }) {
   const [value, setValue] = useState<string | null>(null);
   const [asked, setAsked] = useState("");
@@ -43,6 +45,7 @@ function Host({
         options={answers[answered] ?? []}
         onSearchChange={setAsked}
         isLoading={isLoading}
+        isError={isError}
         isRefreshing={asked !== answered}
         placeholder="Escolha a pessoa"
         searchLabel="Buscar pessoa"
@@ -123,6 +126,20 @@ describe("AsyncCombobox, Enter while the search is still in flight", () => {
     });
 
     view.rerender(<Host answers={{ ...ANSWERS, anab: [BETO] }} answered="anab" />);
+
+    expect(chosen()).toHaveTextContent("nenhuma");
+  });
+
+  it("forgets the held Enter when the search fails, even if the query recovers by itself", async () => {
+    const view = render(<Host answers={ANSWERS} answered="" />);
+    const u = await openAndType("ana");
+    act(() => {
+      vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
+    });
+    await u.keyboard("{Enter}");
+
+    view.rerender(<Host answers={ANSWERS} answered="" isError />);
+    view.rerender(<Host answers={ANSWERS} answered="ana" />);
 
     expect(chosen()).toHaveTextContent("nenhuma");
   });

@@ -220,6 +220,15 @@ export function AsyncCombobox({
     if (enterHeld.current && settled) applyPendingEnter();
   }, [settled]);
 
+  // A failed search drops the held Enter: if the query recovers on its own later (refetch on focus),
+  // the person's old keystroke must not pick from a list they never saw.
+  useEffect(() => {
+    if (isError && enterHeld.current) {
+      enterHeld.current = false;
+      setEnterPending(false);
+    }
+  }, [isError]);
+
   const holdEnter = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing || settled || isError) return;
     event.preventDefault();
