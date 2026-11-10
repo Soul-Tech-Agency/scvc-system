@@ -14,7 +14,7 @@ const CHECK_PDF: &str = "Confira os dados do PDF na página de envio.";
 const UNKNOWN_FILE: &str = "Há um item para um arquivo que não está no lote.";
 const MAX_TEXT: usize = 120;
 
-fn clean(value: &Value) -> String {
+pub(crate) fn clean(value: &Value) -> String {
     value
         .as_str()
         .unwrap_or("?")

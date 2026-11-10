@@ -97,6 +97,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Registrar ou editar conta | `/financeiro/{tipo}/nova`, `/financeiro/{tipo}/{id}/editar` | `screens/finance/title-form.md` |
 | Dar baixa e estornar a baixa (dialogs opened from the lists and the conta) | none | `screens/finance/settlement-dialog.md` |
 | Editar a baixa (dialog opened from the conta's Baixas) | none | `screens/finance/settlement-edit-dialog.md` |
+| Anexar pelo assistente (the page of the assistant's link: contas, baixas, via assinada) | `/anexar` | `screens/finance/assistant-attach.md` |
 | Documentos das contas (section of the conta, attach dialog, comprovante on the baixa, markers and 3 filters in the lists; payroll restriction) | none (section of `title.md`, dialogs, `titles.md`) | `screens/finance/document-attachments.md` |
 | Contas e caixa | `/financeiro/contas` | `screens/finance/accounts.md` |
 | Cadastrar ou editar conta bancária ou caixa | `/financeiro/contas/nova`, `/financeiro/contas/{id}` | `screens/finance/account-form.md` |

@@ -517,6 +517,9 @@ impl Assistant {
                     Err(_) => Value::Null,
                 };
                 let mut done = json!({ "index": index, "status": "done", "data": data });
+                if crate::attach::linked_document(path).is_some() {
+                    done["message"] = json!(crate::attach::linked_message(&item["body"]));
+                }
                 if let Some(operation_id) = invoice {
                     self.invoice_outcome(identity, &employees, operation_id, &mut done)
                         .await;
@@ -626,6 +629,14 @@ pub fn write_timeout(method: &Method, path: &str) -> std::time::Duration {
 
 fn unconfirmed_item(index: usize, invoice: Option<&str>, path: &str, body: &Value) -> Value {
     let mut item = json!({ "index": index, "status": "unconfirmed", "message": UNCONFIRMED });
+    if let Some(document) = crate::attach::linked_document(path) {
+        item["message"] = json!(crate::attach::LINK_UNCONFIRMED);
+        item["check"] = json!({
+            "operation_id": "finance_document_get",
+            "path": { "id": document },
+        });
+        return item;
+    }
     let check = match invoice {
         Some(enrichers::INVOICE_ISSUE) => json!({
             "operation_id": "fiscal_invoice_list",

@@ -18,7 +18,7 @@ pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 
-pub const ENRICHED: [&str; 15] = [
+pub const ENRICHED: [&str; 16] = [
     SETTLEMENT_REGISTER,
     SETTLEMENT_REMOVE,
     ACCOUNT_TRANSFER,
@@ -34,6 +34,7 @@ pub const ENRICHED: [&str; 15] = [
     INVOICE_ISSUE,
     INVOICE_RETRY,
     INVOICE_CANCEL,
+    crate::attach::DOCUMENT_LINK,
 ];
 
 /// Read by an enricher only, never a tool: a `full_read` that is a `POST`.
@@ -104,7 +105,7 @@ pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
 /// Whether the generic preview reads the record the write starts from. An
 /// issue creates a note, so the list of notes at its parent path is no record.
 pub fn reads_before(operation_id: &str) -> bool {
-    operation_id != INVOICE_ISSUE
+    operation_id != INVOICE_ISSUE && operation_id != crate::attach::DOCUMENT_LINK
 }
 
 /// Whether the generic line of a soft removal is shown: a canceled note stays
@@ -451,6 +452,7 @@ impl Assistant {
                     .await
             }
             INVOICE_CANCEL => Ok(Self::invoice_cancel(before, body)),
+            crate::attach::DOCUMENT_LINK => self.document_link(identity, path_args, body).await,
             _ => Ok(Enriched::default()),
         }
     }

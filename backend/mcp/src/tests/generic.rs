@@ -470,7 +470,20 @@ fn every_sensitive_operation_has_an_enricher_or_is_listed_as_pending() {
     for id in PENDING {
         assert!(!crate::enrichers::has(id), "{id} is pending but has one");
     }
+    // ADR 0023 Decision 6: the enricher lands before the regenerated
+    // `openapi.json` and its `assistant-operations.txt` line (contract change 1).
+    // Once the line exists it must be `write_s` like every other.
+    const AWAITING_LINE: [&str; 1] = [crate::attach::DOCUMENT_LINK];
+    for id in AWAITING_LINE {
+        assert!(
+            classes.get(id).is_none(),
+            "{id} now has its line: remova AWAITING_LINE e exija write_s"
+        );
+    }
     for id in crate::enrichers::ENRICHED {
+        if AWAITING_LINE.contains(&id) {
+            continue;
+        }
         assert!(
             classes
                 .get(id)

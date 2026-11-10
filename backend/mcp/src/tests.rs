@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::Config;
 
+mod attach;
 mod companies;
 mod generic;
 mod invoices;
