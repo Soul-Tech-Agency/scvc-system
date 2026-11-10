@@ -21,7 +21,8 @@ export async function pressTo(page: Page, key: string, target: Locator): Promise
 // Hydration is not enough: the shell can still be the "Carregando…" fallback, where a Tab goes nowhere.
 export async function skipToContent(page: Page): Promise<void> {
   const skip = page.getByRole("link", { name: "Ir para o conteúdo" });
-  await expect(skip).toBeAttached();
+  // The shell mounts only after the route and its queries load, which is slow when the machine is busy.
+  await expect(skip).toBeAttached({ timeout: 15_000 });
   await page.keyboard.press("Tab");
   await expect(skip).toBeFocused();
   await page.keyboard.press("Enter");

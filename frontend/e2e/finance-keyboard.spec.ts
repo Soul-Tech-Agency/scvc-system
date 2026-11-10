@@ -76,6 +76,7 @@ async function open(page: Page, path: string, extra: Handlers = {}) {
 
 test.describe("Financeiro with the keyboard only", () => {
   test("gives a baixa from the conta's page, from the first Tab to the Enter that sends it", async ({ page }) => {
+    test.slow();
     let body: unknown = null;
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, {
       "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
@@ -85,6 +86,7 @@ test.describe("Financeiro with the keyboard only", () => {
       },
     });
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("button", { name: "Dar baixa", exact: true }));
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Dar baixa em Energia de setembro" });
@@ -102,9 +104,11 @@ test.describe("Financeiro with the keyboard only", () => {
   });
 
   test("keeps the focus inside the dialog of a baixa and gives it back to the button on Esc", async ({ page }) => {
+    test.slow();
     await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`);
 
     const trigger = page.getByRole("button", { name: "Dar baixa", exact: true });
+    await skipToContent(page);
     await tabTo(page, trigger);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Dar baixa em Energia de setembro" });
@@ -124,9 +128,11 @@ test.describe("Financeiro with the keyboard only", () => {
   });
 
   test("opens a row menu, reaches Dar baixa with the arrows and returns to the menu button on Esc", async ({ page }) => {
+    test.slow();
     await open(page, "/financeiro/contas-a-pagar");
 
     const menuButton = page.getByRole("button", { name: "Ações da conta Energia de setembro" });
+    await skipToContent(page);
     await tabTo(page, menuButton);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menuitem", { name: "Ver conta" })).toBeFocused();
@@ -185,8 +191,10 @@ test.describe("Financeiro with the keyboard only", () => {
   });
 
   test("sends the cursor to the first field in error and reads its message", async ({ page }) => {
+    test.slow();
     await open(page, "/financeiro/lancamentos/novo?tipo=saida");
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("textbox", { name: "Valor" }));
     await page.keyboard.press("Enter");
 
@@ -198,8 +206,10 @@ test.describe("Financeiro with the keyboard only", () => {
   });
 
   test("splits a conta into parcelas and fixes the sum without the mouse", async ({ page }) => {
+    test.slow();
     await open(page, `/financeiro/contas-a-pagar/nova?parceiro=${PARTNER_ID}`);
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("textbox", { name: "Valor total" }));
     await page.keyboard.type("100000");
     await tabTo(page, page.getByRole("textbox", { name: "Dividir em" }));

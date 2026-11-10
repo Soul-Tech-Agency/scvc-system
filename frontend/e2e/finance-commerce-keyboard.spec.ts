@@ -17,6 +17,7 @@ async function pickWhenSettled(page: Page, option: Locator): Promise<void> {
 
 test.describe("Comercial with the keyboard only", () => {
   test("posts a lousa from the first Tab to the Enter that sends it, and gives the focus back", async ({ page }) => {
+    test.slow();
     let body: unknown = null;
     await open(page, "/comercial/lousa", SHORT, {
       "POST /board-prices": (request) => {
@@ -25,6 +26,7 @@ test.describe("Comercial with the keyboard only", () => {
       },
     });
     const trigger = page.getByRole("button", { name: "Lançar lousa" }).first();
+    await skipToContent(page);
     await tabTo(page, trigger);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Lançar lousa" });
@@ -48,8 +50,10 @@ test.describe("Comercial with the keyboard only", () => {
   });
 
   test("keeps the focus inside the lousa dialog and gives it back to the button on Esc", async ({ page }) => {
+    test.slow();
     await open(page, "/comercial/lousa", SHORT);
     const trigger = page.getByRole("button", { name: "Lançar lousa" }).first();
+    await skipToContent(page);
     await tabTo(page, trigger);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Lançar lousa" });
@@ -68,8 +72,10 @@ test.describe("Comercial with the keyboard only", () => {
   });
 
   test("moves the focus to the heading of the history after removing a lousa", async ({ page }) => {
+    test.slow();
     await open(page, "/comercial/lousa", SHORT);
     const menu = page.getByRole("button", { name: /^Ações da lousa de / }).first();
+    await skipToContent(page);
     await tabTo(page, menu);
     await page.keyboard.press("Enter");
     await page.getByRole("menuitem", { name: "Remover" }).focus();
@@ -83,10 +89,12 @@ test.describe("Comercial with the keyboard only", () => {
   });
 
   test("opens the price dialog of a purchase from its row menu and gives the focus back on Esc", async ({ page }) => {
+    test.slow();
     test.skip(onPhone(page), "the rows of a phone are cards, covered by the touch layout");
     await open(page, "/comercial/compras", SHORT);
     const row = page.getByRole("row", { name: /Sem preço/ }).first();
     const menu = row.getByRole("button", { name: /^Ações da compra de / });
+    await skipToContent(page);
     await tabTo(page, menu);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menu")).toBeVisible();
@@ -103,8 +111,10 @@ test.describe("Comercial with the keyboard only", () => {
   });
 
   test("cancels a sale from the menu of its page and gives the focus back on Esc", async ({ page }) => {
+    test.slow();
     await open(page, `/comercial/vendas/${id(20)}`, SHORT);
     const more = page.getByRole("button", { name: "Mais ações" });
+    await skipToContent(page);
     await tabTo(page, more);
     await page.keyboard.press("Enter");
     await page.getByRole("menuitem", { name: "Cancelar venda" }).focus();

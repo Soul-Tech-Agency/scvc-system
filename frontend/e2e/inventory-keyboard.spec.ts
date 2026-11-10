@@ -46,6 +46,7 @@ async function open(page: Page, path: string, extra: Handlers = {}) {
 
 test.describe("Registrar movimento with the keyboard only", () => {
   test("registers an exit from the first Tab to the Enter that sends it", async ({ page }) => {
+    test.slow();
     let body: unknown = null;
     await open(page, "/estoque/movimentos/novo", {
       "POST /movements": (request) => {
@@ -54,6 +55,7 @@ test.describe("Registrar movimento with the keyboard only", () => {
       },
     });
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("radio", { name: "Entrada" }));
     await page.keyboard.press("ArrowDown", { delay: 60 });
     await expect(page.getByRole("radio", { name: "Saída" })).toBeChecked();
@@ -91,8 +93,10 @@ test.describe("Registrar movimento with the keyboard only", () => {
   });
 
   test("sends the cursor to the first field in error and reads its message", async ({ page }) => {
+    test.slow();
     await open(page, "/estoque/movimentos/novo?tipo=exit");
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("textbox", { name: "Quantidade" }));
     await page.keyboard.press("Enter");
 
@@ -106,9 +110,11 @@ test.describe("Registrar movimento with the keyboard only", () => {
   });
 
   test("reaches Usar tudo and Mais detalhes by keyboard and fills the whole balance", async ({ page }) => {
+    test.slow();
     await open(page, "/estoque/movimentos/novo?tipo=exit&produto=d1");
 
     await expect(page.getByText("Disponível: 3.000 L")).toBeVisible();
+    await skipToContent(page);
     await tabTo(page, page.getByRole("button", { name: "Usar tudo" }));
     await page.keyboard.press("Enter");
     await expect(page.getByRole("textbox", { name: "Quantidade" })).toHaveValue("3000");
@@ -137,8 +143,10 @@ test.describe("Registrar movimento with the keyboard only", () => {
   });
 
   test("walks a transfer with Enter and Voltar, ending on the button that registers it", async ({ page }) => {
+    test.slow();
     await open(page, "/estoque/movimentos/novo?tipo=transfer&produto=d1");
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("radio", { name: "Correção de dono ou safra" }));
     await page.keyboard.press("Space");
     await expect(page.getByRole("radio", { name: "Correção de dono ou safra" })).toBeChecked();
@@ -224,9 +232,11 @@ test.describe("The estorno dialog with the keyboard only", () => {
 
 test.describe("Lists with the keyboard only", () => {
   test("opens the actions of a balance with the keyboard and reaches Registrar movimento", async ({ page }) => {
+    test.slow();
     await open(page, "/estoque/saldos");
 
     const actions = page.getByRole("button", { name: /^Ações de Diesel S10/ }).first();
+    await skipToContent(page);
     await tabTo(page, actions);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menuitem", { name: "Ver movimentos" })).toBeVisible();

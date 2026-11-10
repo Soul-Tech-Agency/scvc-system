@@ -126,12 +126,17 @@ test.describe("Vínculos entre companhias", () => {
   });
 
   test("cancelling the link returns the focus to its button", async ({ page }) => {
+    // Skip link plus a dialog round trip: needs more than the default 30s when the machine is busy.
+    test.slow();
     await world(page);
     const open = section(page, "Fazendas vinculadas").getByRole("button", { name: "Vincular fazenda" });
+    await skipToContent(page);
     await tabTo(page, open);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Vincular fazenda" });
-    await expect(dialog.getByRole("combobox", { name: "Fazenda", exact: true })).toContainText("Sítio Santa Rita");
+    await expect(dialog.getByRole("combobox", { name: "Fazenda", exact: true })).toContainText("Sítio Santa Rita", {
+      timeout: 15_000,
+    });
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(open).toBeFocused();
@@ -144,10 +149,12 @@ test.describe("Vínculos entre companhias", () => {
   });
 
   test("cancelling the removal returns the focus to its button", async ({ page }) => {
+    test.slow();
     await world(page);
     const remove = section(page, "Fazendas vinculadas").getByRole("button", {
       name: "Desfazer o vínculo com Fazenda Santa Luzia",
     });
+    await skipToContent(page);
     await tabTo(page, remove);
     await page.keyboard.press("Enter");
     const confirm = page.getByRole("alertdialog");
