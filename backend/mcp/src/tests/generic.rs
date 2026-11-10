@@ -569,7 +569,7 @@ async fn an_estorno_shows_the_settlement_and_the_open_amount_after() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|line| line == "Total estornado: R$ 3,00 em 1 itens"),
+            .any(|line| line == "Total estornado: R$ 3,00 em 1 item"),
         "{answer}"
     );
     assert_eq!(ledger.lock().unwrap().previews.len(), 1);

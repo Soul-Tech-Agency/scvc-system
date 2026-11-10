@@ -13,6 +13,7 @@ use crate::config::Config;
 
 mod attach;
 mod companies;
+mod corrections;
 mod generic;
 mod invoices;
 mod writes;
