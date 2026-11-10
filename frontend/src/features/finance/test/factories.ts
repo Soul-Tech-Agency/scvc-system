@@ -1,7 +1,8 @@
 import type { components } from "@/lib/api/schema";
 
+import type { AccountDetailData, VersionedTransaction } from "../api/correction-contract";
+
 type AccountData = components["schemas"]["AccountData"];
-type TransactionData = components["schemas"]["TransactionData"];
 type CategoryData = components["schemas"]["CategoryData"];
 type CategoryReportLineData = components["schemas"]["CategoryReportLineData"];
 type SettingsData = components["schemas"]["SettingsData"];
@@ -117,6 +118,14 @@ export function anAccount(overrides: Partial<AccountData> = {}): AccountData {
   };
 }
 
+/** `GET`/`PATCH /accounts/{id}` answer: the account plus `first_transaction_on` (ADR 0022). */
+export function anAccountDetail(
+  account: AccountData = anAccount(),
+  firstTransactionOn: string | null = null,
+): AccountDetailData {
+  return { ...account, first_transaction_on: firstTransactionOn };
+}
+
 export function aCashBox(overrides: Partial<AccountData> = {}): AccountData {
   return anAccount({
     id: CASH_ID,
@@ -130,7 +139,7 @@ export function aCashBox(overrides: Partial<AccountData> = {}): AccountData {
   });
 }
 
-export function aTransaction(overrides: Partial<TransactionData> = {}): TransactionData {
+export function aTransaction(overrides: Partial<VersionedTransaction> = {}): VersionedTransaction {
   return {
     id: "01960000-0000-7000-8000-0000000000d1",
     account_id: ACCOUNT_ID,
@@ -151,6 +160,7 @@ export function aTransaction(overrides: Partial<TransactionData> = {}): Transact
     balance_after: 11_996_200,
     created_at: "2026-10-09T12:00:00Z",
     deleted_at: null,
+    version: 0,
     ...overrides,
   };
 }

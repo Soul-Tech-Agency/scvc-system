@@ -47,9 +47,11 @@ export function settlementNet(amount: number, interest: number, discount: number
 export function settlementFormSchema({
   owedOf,
   direction,
+  fixedNet = null,
 }: {
   owedOf: (installment: number) => number | null;
   direction: "in" | "out";
+  fixedNet?: { net: number; message: string } | null;
 }) {
   return z
     .object({
@@ -84,7 +86,9 @@ export function settlementFormSchema({
           discount.success ? (discount.data ?? 0) : 0,
         );
         if (owed !== null && amount.data > owed) add("amount", SETTLEMENT_MESSAGES.exceeds(owed));
-        else if (interest.success && discount.success && net <= 0) {
+        else if (interest.success && discount.success && fixedNet !== null && net !== fixedNet.net) {
+          add("interest", fixedNet.message);
+        } else if (interest.success && discount.success && net <= 0) {
           add("amount", direction === "in" ? SETTLEMENT_MESSAGES.netIn : SETTLEMENT_MESSAGES.netOut);
         }
       }

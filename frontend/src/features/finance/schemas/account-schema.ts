@@ -6,6 +6,7 @@ import {
   nameSchema,
   type NumberFieldValue,
 } from "@/lib/form-schemas";
+import { formatCalendarDate } from "@/lib/formatters";
 
 import { ACCOUNT_KINDS, type AccountKind } from "../lib/labels";
 
@@ -17,6 +18,8 @@ export const ACCOUNT_MESSAGES = {
   number: "Informe o número da conta.",
   openingBalance: "Informe o saldo inicial. Use R$ 0,00 se a conta começa zerada.",
   openingOn: "Informe a data do saldo inicial.",
+  afterFirst: (date: string) =>
+    `A data de abertura não pode ficar depois do primeiro lançamento (${formatCalendarDate(date)}).`,
 };
 
 const accountName = nameSchema({ requiredMessage: ACCOUNT_MESSAGES.name });
@@ -53,7 +56,10 @@ function firstMessage(result: { success: boolean; error?: z.ZodError }, fallback
   return result.error?.issues[0]?.message ?? fallback;
 }
 
-export const accountFormSchema = z
+export const accountFormSchema = accountFormSchemaFor(null);
+
+export function accountFormSchemaFor(latestOpeningOn: string | null) {
+  return z
   .object({
     kind: z.enum(ACCOUNT_KINDS).nullable(),
     name: z.string(),
@@ -85,6 +91,9 @@ export const accountFormSchema = z
     }
     const date = openingOn.safeParse(values.opening_on);
     if (!date.success) issues.push(["opening_on", firstMessage(date, ACCOUNT_MESSAGES.openingOn)]);
+    else if (latestOpeningOn !== null && date.data > latestOpeningOn) {
+      issues.push(["opening_on", ACCOUNT_MESSAGES.afterFirst(latestOpeningOn)]);
+    }
     for (const [path, message] of issues) {
       context.addIssue({ code: "custom", message, path: [path], input: values[path] });
     }
@@ -100,3 +109,4 @@ export const accountFormSchema = z
       opening_on: date.data,
     };
   });
+}

@@ -3,6 +3,7 @@
 import { Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { parseAsString, useQueryState } from "nuqs";
 import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -20,7 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
-import { formatCalendarDate } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
@@ -64,6 +65,13 @@ import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
+import {
+  SETTLEMENT_EDIT_TEXTS,
+  SettlementEditDialog,
+  canEditSettlement,
+  settlementActionName,
+  type EditableSettlement,
+} from "./settlement-edit-dialog";
 import { TextLink } from "@/components/shared/text-link";
 import { TitleOrigin, useOriginHref } from "./title-origin";
 
@@ -402,14 +410,18 @@ function SettlementsSection({
   title,
   kind,
   canReverse,
+  canEdit,
   headingRef,
   onReverse,
+  onEdit,
 }: {
   title: TitleDetail;
   kind: TitleKind;
   canReverse: boolean;
+  canEdit: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   onReverse: (settlement: Settlement) => void;
+  onEdit: (settlement: EditableSettlement) => void;
 }) {
   const isDesktop = useMediaQuery("(min-width: 1280px)", true);
   const restrictedDocuments = documentInfoOf(title).documents_restricted;
@@ -421,11 +433,29 @@ function SettlementsSection({
         type="button"
         variant="outline"
         size={wide ? "default" : "sm"}
-        aria-label={`${settlement.offset ? "Estornar a compensação" : "Estornar a baixa"} de ${formatCalendarDate(settlement.settled_on)}`}
+        aria-label={settlementActionName(
+          settlement.offset ? "Estornar a compensação" : "Estornar a baixa",
+          settlement,
+          title.settlements,
+        )}
         onClick={() => onReverse(settlement)}
-        className={cn(wide && "h-11 w-full")}
+        className={cn(wide && "h-11 flex-1")}
       >
         Estornar
+      </Button>
+    ) : null;
+  const editButton = (settlement: EditableSettlement, wide: boolean) =>
+    canEdit && canEditSettlement(settlement) ? (
+      <Button
+        type="button"
+        variant="outline"
+        size={wide ? "default" : "sm"}
+        aria-label={settlementActionName("Editar a baixa", settlement, title.settlements)}
+        data-settlement-edit={settlement.id}
+        onClick={() => onEdit(settlement)}
+        className={cn(wide && "h-11 flex-1")}
+      >
+        {SETTLEMENT_EDIT_TEXTS.edit}
       </Button>
     ) : null;
   return (
@@ -495,7 +525,12 @@ function SettlementsSection({
                   <TableCell className="px-2 text-right">
                     <MovedValue settlement={settlement} />
                   </TableCell>
-                  <TableCell className="px-2 text-right">{reverseButton(settlement, false)}</TableCell>
+                  <TableCell className="px-2 text-right">
+                    <span className="flex justify-end gap-2">
+                      {editButton(settlement, false)}
+                      {reverseButton(settlement, false)}
+                    </span>
+                  </TableCell>
                 </TableRow>
                 {showsReceiptLine(settlement) ? (
                   <TableRow className="hover:bg-transparent">
@@ -562,7 +597,12 @@ function SettlementsSection({
                   </>
                 ) : null}
               </dl>
-              {reverseButton(settlement, true)}
+              {(canEdit && canEditSettlement(settlement)) || canReverse ? (
+                <div className="flex gap-2">
+                  {editButton(settlement, true)}
+                  {reverseButton(settlement, true)}
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -577,10 +617,29 @@ function SettlementsSection({
   );
 }
 
+function useBaixaParam(title: TitleDetail, canEdit: boolean) {
+  const [baixa, setBaixa] = useQueryState("baixa", parseAsString);
+  const checked = useRef<string | null>(null);
+  useEffect(() => {
+    if (baixa === null) {
+      checked.current = null;
+      return;
+    }
+    if (checked.current === baixa) return;
+    checked.current = baixa;
+    const found = title.settlements.find((each) => each.id === baixa);
+    if (found && canEdit && canEditSettlement(found)) return;
+    if (!found) notify.info(SETTLEMENT_EDIT_TEXTS.notHere);
+    void setBaixa(null);
+  }, [baixa, canEdit, setBaixa, title.settlements]);
+  return [baixa, setBaixa] as const;
+}
+
 function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: TitleKind }) {
   const router = useRouter();
   const canSettle = useCan("settlement:create");
   const canReverse = useCan("settlement:delete");
+  const canEditSettlements = useCan("settlement:update");
   const canUpdate = useCan("title:update");
   const canDelete = useCan("title:delete");
   const canSeeHistory = useCan("change_record:read");
@@ -591,6 +650,9 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
   const reversed = useRef(false);
   const [settling, setSettling] = useState<{ number: number | null } | null>(null);
   const [reversing, setReversing] = useState<Settlement | null>(null);
+  const [editingId, setEditingId] = useBaixaParam(title, canEditSettlements);
+  const editing = editingId ? (title.settlements.find((each) => each.id === editingId) ?? null) : null;
+  const lastEdited = useRef<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const listPath = titleListPath(kind);
 
@@ -691,8 +753,10 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
         title={title}
         kind={kind}
         canReverse={canReverse}
+        canEdit={canEditSettlements}
         headingRef={settlementsHeading}
         onReverse={setReversing}
+        onEdit={(settlement) => void setEditingId(settlement.id)}
       />
       <DocumentsSection title={title} />
       {canSeeHistory ? (
@@ -715,6 +779,22 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
           settled.current = false;
           event.preventDefault();
           installmentsHeading.current?.focus();
+        }}
+      />
+      <SettlementEditDialog
+        title={title}
+        settlement={editing && canEditSettlement(editing) ? editing : null}
+        onOpenChange={(open) => {
+          if (open) return;
+          lastEdited.current = editingId;
+          void setEditingId(null);
+        }}
+        onCloseAutoFocus={(event) => {
+          const id = lastEdited.current;
+          const button = id ? document.querySelector<HTMLElement>(`[data-settlement-edit="${id}"]`) : null;
+          if (!button) return;
+          event.preventDefault();
+          button.focus();
         }}
       />
       <ReverseSettlementDialog
