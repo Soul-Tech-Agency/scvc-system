@@ -50,7 +50,7 @@ pub use infra::database::queries::{
 };
 pub use infra::events::{fiscal_note_subscriber, subscribers};
 pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_note_titles_router};
-pub use infra::http::{ApiDoc, DocumentsApiDoc, documents_router, router};
+pub use infra::http::{ApiDoc, DocumentsApiDoc, attach_targets_router, documents_router, router};
 
 /// The daily "Expired documents" job (ADR 0016 Decision 4, H2), run by `app` as `System`
 /// under its advisory lock at 03:00 Brasília (slice S3). `today` is Brasília's date.

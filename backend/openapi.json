@@ -2255,6 +2255,121 @@
         ]
       }
     },
+    "/attach-targets": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_attach_target_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "description": "`title`, `settlement` or `contract`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "settlement"
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "description": "1 to 50 UUIDs separated by commas (exactly 1 for `contract`); duplicates are dropped and the order kept",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "A suggested document type, echoed into `attach_url` only when every `ok` target accepts it; refused for `contract`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "comprovante"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One entry per target, in the order of `ids` after duplicates are dropped. Another company's, removed or (without Folha) payroll targets answer `not_found`. Read-only: no lock, no audit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachTargetsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query string or no active company (`bad_request`, `company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the attach right for the kind (`forbidden`): `settlement:create` or `title:update` for titles, `settlement:create` for settlements, `contract:update` for contracts, checked before any target is looked up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`target`, `ids` or `type` missing or invalid (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/auth/assistant/authorizations/{id}": {
       "get": {
         "tags": [
@@ -47247,6 +47362,133 @@
           }
         }
       },
+      "AttachLabelData": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/TitleLabelData"
+          },
+          {
+            "$ref": "#/components/schemas/SettlementLabelData"
+          },
+          {
+            "$ref": "#/components/schemas/ContractLabelData"
+          }
+        ]
+      },
+      "AttachTargetData": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "message",
+          "offset",
+          "documents_count",
+          "limit",
+          "partner_ids",
+          "label"
+        ],
+        "properties": {
+          "documents_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Live documents (account, settlement) or attachments not removed (contract); `null` for `not_found`, or when the account holds a Folha-restricted document and the caller lacks Folha"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AttachLabelData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64",
+            "example": 10
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The API's own text for `reversed` and `full`; `null` otherwise"
+          },
+          "offset": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Settlements only: `kind = offset`"
+          },
+          "partner_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "state": {
+            "type": "string",
+            "description": "`ok`, `not_found`, `reversed` or `full`",
+            "example": "ok"
+          }
+        }
+      },
+      "AttachTargetsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AttachTargetsData"
+          }
+        }
+      },
+      "AttachTargetsData": {
+        "type": "object",
+        "required": [
+          "target",
+          "types",
+          "attach_url",
+          "targets"
+        ],
+        "properties": {
+          "attach_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `/anexar` link, only when every target is `ok`"
+          },
+          "target": {
+            "type": "string",
+            "example": "settlement"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttachTargetData"
+            }
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The `doc_type`s every `ok` target accepts; `[]` for a contract"
+          }
+        }
+      },
       "AttachmentBody": {
         "type": "object",
         "required": [
@@ -50458,6 +50700,40 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "ContractLabelData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "number",
+          "status",
+          "partner_name"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "example": "sale"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "004/2026"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Agro Comércio"
+          },
+          "status": {
+            "type": "string",
+            "description": "`open` or `closed`",
+            "example": "open"
           }
         }
       },
@@ -63974,6 +64250,52 @@
           }
         }
       },
+      "SettlementLabelData": {
+        "type": "object",
+        "required": [
+          "net",
+          "settled_on",
+          "installment_number",
+          "title_id",
+          "title_kind",
+          "title_description",
+          "partner_name"
+        ],
+        "properties": {
+          "installment_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "net": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents: amount + interest - discount",
+            "example": 5000000
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "RK"
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "title_description": {
+            "type": "string"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title_kind": {
+            "type": "string",
+            "example": "receivable"
+          }
+        }
+      },
       "SettlementListBody": {
         "type": "object",
         "required": [
@@ -65975,6 +66297,30 @@
           "receipt_mismatch": {
             "type": "boolean",
             "description": "\"Divergência\": a receipt's amount differs from what its active payments total"
+          }
+        }
+      },
+      "TitleLabelData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "description",
+          "partner_name"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "example": "receivable"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "RK"
           }
         }
       },

@@ -12,7 +12,8 @@ use uuid::Uuid;
 use crate::application::repositories::traits::document_repository::{
     DocumentFilter, DocumentRepository, DocumentView, DuplicateMatch, DuplicateQuery, FiscalNote,
     Idempotency, IdempotencyCaller, KeyHolder, NewDocument, PurgeAction, Saved, SettlementBrief,
-    SettlementDocuments, StoredIdempotency, TargetInfo, TitleDocuments, Unlinked, Visibility,
+    SettlementDocuments, StoredIdempotency, TargetInfo, TargetLabel, TitleDocuments, Unlinked,
+    Visibility,
 };
 use crate::enterprise::entities::document::{
     Document, DocumentLink, DocumentVersion, LinkTarget, Satellite,
@@ -23,6 +24,14 @@ pub struct NoDocuments;
 #[async_trait]
 impl DocumentRepository for NoDocuments {
     async fn targets(&self, _: Uuid, _: &[LinkTarget]) -> Result<Vec<TargetInfo>, RepositoryError> {
+        Ok(Vec::new())
+    }
+
+    async fn target_labels(
+        &self,
+        _: Uuid,
+        _: &[LinkTarget],
+    ) -> Result<Vec<TargetLabel>, RepositoryError> {
         Ok(Vec::new())
     }
 
