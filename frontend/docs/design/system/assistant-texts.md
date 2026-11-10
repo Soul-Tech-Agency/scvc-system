@@ -36,7 +36,10 @@ Corrige a baixa da parcela 1 de RK (Venda soja RK)
   Conta: Banco do Brasil PF → Sicredi PJ
   Valor: R$ 48.000,00 → R$ 50.000,00
   Falta na parcela depois: R$ 0,00
+  Id da conta a receber: 3f2a9c1e-7b4d-4e8a-9a51-0c6d2e8f1b47
 ```
+
+Each block ends with one technical line that ties the item to its conta (the title), so the member and the model can tell which one was corrected: "Id da conta a pagar: {uuid}" or "Id da conta a receber: {uuid}", by the conta's kind (as the `title` label). It never says "Conta: …" alone, which is the bank account. The uuid is shown whole, not formatted.
 
 **A batch** (S4, AC-28; up to 100 per preview, AC-29) starts with "Corrige {n} baixas" ("Dá baixa em {n} parcelas" for a register), then one line per account whose balance changes ("Sicredi PJ: o saldo sobe R$ 1.440.000,00", "Banco do Brasil PF: o saldo cai R$ 1.440.000,00"), then the blocks above. After the batch, the answer lists "Corrigidas: {n}", "Não corrigidas: {n}", and "Sem confirmação: {n}" (each line only when n > 0); each refused one with its parcela and the API's message (AC-30); the unconfirmed ones (network, 5xx) with their parcela and "Não consegui confirmar estas; vou conferir." and the assistant reads them before saying whether they were corrected.
 
