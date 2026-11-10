@@ -96,7 +96,7 @@ No existing route answers up to 50 targets with the count, the reversal and the 
    - "…nesta baixa." for a settlement (owner or `settlement:create`);
    - "…neste contrato." for a contract (owner or `contract:update`).
 
-   **As built for now (2026-11-10): the 403 carries the generic `Forbidden` text** ("Você não tem permissão para esta ação."). The texts per kind above need `UseCaseError::ForbiddenBecause`, which arrives in `shared_kernel` with finance-entry-correction S3 (ADR 0022 Delta 4). **Follow-up:** once that is merged, switch to `ForbiddenBecause` with the per-kind texts. The status, the code and the check order do not change, and the page and the tool show the API's message as is.
+   **As built (2026-11-10, build/be-attach-targets-forbidden @ 64df4b71):** the 403 uses `UseCaseError::ForbiddenBecause` with the per-kind texts above: "Você não tem permissão para anexar arquivos nesta conta." / "… nesta baixa." / "… neste contrato.". The body is identical for existing, missing and foreign ids, so it reveals nothing. The status, the code and the check order are unchanged, and the page and the tool show the API's message as is. (Replaces the earlier note that the generic `Forbidden` text was used pending ADR 0022 Delta 4.)
 4. **200**, with a **state per target**:
 
 | `state` | When | Fields |
