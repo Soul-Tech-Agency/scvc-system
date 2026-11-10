@@ -433,6 +433,10 @@ async fn without_the_attach_right_of_the_kind_the_answer_is_403_and_probes_nothi
         let (status, body) = ask(&docs, &reader, &format!("target={target}&ids={id}")).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(body["error"]["code"], "forbidden");
+        assert_eq!(
+            body["error"]["message"],
+            "Você não tem permissão para anexar arquivos nesta conta."
+        );
         assert!(body.get("data").is_none());
     }
     let (existing, first) = ask(
@@ -695,6 +699,15 @@ async fn qa_a_403_body_is_the_same_for_existing_missing_and_foreign_targets(pool
             let (status, body) = ask(&docs, &nobody, &format!("target={target}&ids={id}")).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{target} {id}");
             assert_eq!(body["error"]["code"], "forbidden");
+            assert_eq!(
+                body["error"]["message"],
+                match target {
+                    "title" => "Você não tem permissão para anexar arquivos nesta conta.",
+                    "settlement" => "Você não tem permissão para anexar arquivos nesta baixa.",
+                    _ => "Você não tem permissão para anexar arquivos neste contrato.",
+                },
+                "{target}"
+            );
             bodies.push(body);
         }
         assert!(bodies.windows(2).all(|pair| pair[0] == pair[1]), "{target}");

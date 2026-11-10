@@ -49,6 +49,15 @@ impl AttachKind {
         }
     }
 
+    /// The 403 text of ADR 0023 D2, the same one the screens show; it names the kind, never a target.
+    fn forbidden_message(self) -> &'static str {
+        match self {
+            Self::Title => "Você não tem permissão para anexar arquivos nesta conta.",
+            Self::Settlement => "Você não tem permissão para anexar arquivos nesta baixa.",
+            Self::Contract => "Você não tem permissão para anexar arquivos neste contrato.",
+        }
+    }
+
     fn page_name(self) -> &'static str {
         match self {
             Self::Title => "conta",
@@ -400,14 +409,22 @@ fn domain_message(error: shared_kernel::DomainError) -> String {
 
 /// The attach right of the kind, checked before any target is looked up (so ids cannot be
 /// probed): Decision 8 of ADR 0016 for titles and settlements, `contract:update` for contracts.
-// TODO(ADR 0023 D2): the 403 stays generic until ForbiddenBecause (S3 of the entries correction); then use the per-kind texts.
 fn require_right(actor: &Actor, kind: AttachKind) -> Result<(), UseCaseError> {
-    match kind {
-        AttachKind::Title if may_attach(actor, TargetKind::Title) => Ok(()),
-        AttachKind::Title => Err(UseCaseError::Forbidden("title:update")),
-        AttachKind::Settlement if may_attach(actor, TargetKind::Settlement) => Ok(()),
-        AttachKind::Settlement => Err(UseCaseError::Forbidden("settlement:create")),
-        AttachKind::Contract => actor.require("contract:update"),
+    let (allowed, permission) = match kind {
+        AttachKind::Title => (may_attach(actor, TargetKind::Title), "title:update"),
+        AttachKind::Settlement => (
+            may_attach(actor, TargetKind::Settlement),
+            "settlement:create",
+        ),
+        AttachKind::Contract => (actor.has("contract:update"), "contract:update"),
+    };
+    if allowed {
+        Ok(())
+    } else {
+        Err(UseCaseError::ForbiddenBecause {
+            permission,
+            message: kind.forbidden_message().to_string(),
+        })
     }
 }
 
