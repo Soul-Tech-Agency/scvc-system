@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -24,7 +24,11 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { applyApiError } from "@/lib/form-errors";
+import { cn } from "@/lib/utils";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -35,14 +39,14 @@ import {
   useAccount,
   useRegisterAccount,
   useUpdateAccount,
-  type Account,
+  type AccountDetail as Account,
   type UpdateAccountBody,
 } from "../api/accounts";
 import { ACCOUNT_KIND_LABELS, isAccountKind } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { FINANCE_PATHS } from "../lib/paths";
 import {
-  accountFormSchema,
+  accountFormSchemaFor,
   type AccountFormInput,
   type AccountFormValues,
   type BankValues,
@@ -58,13 +62,25 @@ const NEW_TITLE = "Nova conta";
 export const ACCOUNT_FORM_TEXTS = {
   cashDescription: "Dinheiro guardado na própria companhia.",
   openingHelp: "O saldo que a conta tinha na data acima. Os lançamentos contam a partir dela.",
-  locked: "Não podem mudar depois do primeiro lançamento.",
   negative: "Saldo negativo",
   bankShown: "Campos da conta bancária mostrados",
   bankHidden: "Campos da conta bancária ocultos",
   created: "Conta cadastrada.",
   saved: "Alterações salvas.",
   readOnly: "Você pode ver estes dados, mas não pode alterá-los.",
+  kindLocked: "O tipo não muda depois do primeiro lançamento.",
+  ownerOnly: "Depois do primeiro lançamento, só o dono da companhia pode corrigir o saldo inicial e a data.",
+  correctionHelp:
+    "Corrigir o saldo inicial muda o saldo atual e o saldo depois de cada lançamento pela mesma diferença. Nenhum lançamento ou baixa muda.",
+  dateLimit: (date: string) => `Pode ir até ${formatCalendarDate(date)}, a data do primeiro lançamento.`,
+  openingCorrected: "Abertura da conta corrigida.",
+  confirmTitle: (name: string) => `Corrigir a abertura de ${name}?`,
+  confirm: "Corrigir abertura",
+  confirmPending: "Corrigindo…",
+  nothingElse: "Nenhum lançamento ou baixa muda.",
+  dateOnly: "Os saldos não mudam: só a data de abertura.",
+  shift: (diff: number) =>
+    `O saldo depois de cada lançamento ${diff < 0 ? "cai" : "sobe"} ${formatMoney(Math.abs(diff))}.`,
 };
 
 const KIND_OPTIONS = [
@@ -78,7 +94,7 @@ const KIND_NAMES: Readonly<Record<string, string>> = {
 };
 
 const API_ERRORS: ApiErrorOptions<AccountFormInput> = {
-  codes: { account_name_in_use: "name", account_has_transactions: "none" },
+  codes: { account_name_in_use: "name", account_has_transactions: "none", forbidden: "none" },
   fields: {
     "bank.bank_code": "bank_code",
     "bank.branch": "branch",
@@ -121,11 +137,11 @@ function sameBank(a: BankValues | null, b: BankValues | null): boolean {
   return a.bank_code === b.bank_code && a.branch === b.branch && a.number === b.number;
 }
 
-function changesOf(account: Account, values: AccountFormValues): UpdateAccountBody {
+function changesOf(account: Account, values: AccountFormValues, owner: boolean): UpdateAccountBody {
   const body: UpdateAccountBody = {};
   if (values.name !== account.name) body.name = values.name;
   if (account.kind === "bank" && !sameBank(account.bank, values.bank)) body.bank = values.bank;
-  if (!account.has_transactions) {
+  if (!account.has_transactions || owner) {
     if (values.opening_balance !== account.opening_balance) {
       body.opening_balance = values.opening_balance;
     }
@@ -144,8 +160,67 @@ function LockedOpening({ account }: { account: Account }) {
           value={<DateTime value={account.opening_on} format="date" />}
         />
       </LabeledValueList>
-      <p className="text-sm text-muted-foreground">{ACCOUNT_FORM_TEXTS.locked}</p>
+      <p className="text-sm text-muted-foreground">{ACCOUNT_FORM_TEXTS.ownerOnly}</p>
     </div>
+  );
+}
+
+function BeforeAfter({ label, before, after }: { label: string; before: ReactNode; after: ReactNode }) {
+  return (
+    <span className="grid grid-cols-[minmax(0,9rem)_1fr] gap-x-3 text-foreground tabular-nums">
+      <span className="text-muted-foreground">{label}</span>{" "}
+      <span>
+        {before}
+        <span aria-hidden="true">{" → "}</span>
+        <span className="sr-only"> passa para </span>
+        {after}
+      </span>
+    </span>
+  );
+}
+
+function SignedMoney({ value }: { value: number }) {
+  return (
+    <span className={cn(value < 0 && "text-destructive")}>
+      <Money value={value} />
+    </span>
+  );
+}
+
+export function openingCorrection(account: Account, body: UpdateAccountBody): ReactNode {
+  const balance = body.opening_balance ?? account.opening_balance;
+  const diff = balance - account.opening_balance;
+  const date = body.opening_on ?? account.opening_on;
+  return (
+    <span className="flex flex-col gap-3">
+      <span className="flex flex-col gap-1">
+        {diff !== 0 ? (
+          <>
+            <BeforeAfter
+              label="Saldo inicial"
+              before={<SignedMoney value={account.opening_balance} />}
+              after={<SignedMoney value={balance} />}
+            />
+            <BeforeAfter
+              label="Saldo atual"
+              before={<SignedMoney value={account.balance} />}
+              after={<SignedMoney value={account.balance + diff} />}
+            />
+          </>
+        ) : null}
+        {date !== account.opening_on ? (
+          <BeforeAfter
+            label="Data de abertura"
+            before={formatCalendarDate(account.opening_on)}
+            after={formatCalendarDate(date)}
+          />
+        ) : null}
+      </span>
+      <span className="flex flex-col">
+        <span>{diff !== 0 ? ACCOUNT_FORM_TEXTS.shift(diff) : ACCOUNT_FORM_TEXTS.dateOnly}</span>
+        <span>{ACCOUNT_FORM_TEXTS.nothingElse}</span>
+      </span>
+    </span>
   );
 }
 
@@ -159,23 +234,31 @@ function AccountForm({ account }: { account: Account | null }) {
   const alertRef = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(account);
   const [locked, setLocked] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<UpdateAccountBody | null>(null);
+  const owner = useIsOwner();
+  const dateHelpId = useId();
   const [announcement, setAnnouncement] = useState("");
+  const editing = current !== null;
+  const hasTransactions = current?.has_transactions === true;
+  const openingLocked = hasTransactions && !owner;
+  const correcting = hasTransactions && owner;
+  const firstOn = current?.first_transaction_on ?? null;
+  const schema = useMemo(() => accountFormSchemaFor(correcting ? firstOn : null), [correcting, firstOn]);
   const form = useForm<AccountFormInput, unknown, AccountFormValues>({
-    resolver: zodResolver(accountFormSchema),
+    resolver: zodResolver(schema),
     mode: "onTouched",
     defaultValues: defaultsOf(account),
   });
   const kind = useWatch({ control: form.control, name: "kind" });
-  const editing = current !== null;
-  const openingLocked = current?.has_transactions === true;
 
   useEffect(() => {
     if (!editing) form.setFocus("name");
   }, [editing, form]);
 
   useEffect(() => {
-    if (locked) alertRef.current?.focus();
-  }, [locked]);
+    if (locked || forbidden) alertRef.current?.focus();
+  }, [locked, forbidden]);
 
   const chooseKind = (next: string) => {
     if (next === "cash") {
@@ -195,10 +278,55 @@ function AccountForm({ account }: { account: Account | null }) {
     setCurrent(fresh);
     form.reset(defaultsOf(fresh));
     setLocked(null);
+    setForbidden(null);
+  };
+
+  const rereadAccount = async () => {
+    if (!current) return;
+    try {
+      setCurrent(await queryClient.fetchQuery({ ...accountQueryOptions(current.id), staleTime: 0 }));
+    } catch {
+      return;
+    }
+  };
+
+  const showRefusal = (error: unknown, opening: boolean): boolean => {
+    if (!isApiError(error)) return false;
+    if (error.code === "account_has_transactions" && error.field === "opening_on") {
+      form.setError("opening_on", { type: error.code, message: error.message }, { shouldFocus: true });
+      void rereadAccount();
+      return true;
+    }
+    if (error.code === "account_has_transactions") {
+      setLocked(error.message);
+      return true;
+    }
+    if (error.status === 403) {
+      setForbidden(opening ? `${error.message} ${ACCOUNT_FORM_TEXTS.ownerOnly}` : error.message);
+      return true;
+    }
+    return false;
+  };
+
+  const save = async (body: UpdateAccountBody, opening: boolean) => {
+    if (Object.keys(body).length > 0) await update.mutateAsync(body);
+    notify.success(opening ? ACCOUNT_FORM_TEXTS.openingCorrected : ACCOUNT_FORM_TEXTS.saved);
+    router.push(LIST_PATH);
+  };
+
+  const confirmCorrection = async () => {
+    if (!confirming) return;
+    try {
+      await save(confirming, true);
+    } catch (error) {
+      setConfirming(null);
+      if (!showRefusal(error, true)) applyApiError(form, error, API_ERRORS);
+    }
   };
 
   const onSubmit = async (values: AccountFormValues) => {
     setLocked(null);
+    setForbidden(null);
     if (!current) {
       await register.mutateAsync({
         name: values.name,
@@ -211,17 +339,18 @@ function AccountForm({ account }: { account: Account | null }) {
       router.push(LIST_PATH);
       return;
     }
-    const body = changesOf(current, values);
-    if (Object.keys(body).length > 0) {
-      try {
-        await update.mutateAsync(body);
-      } catch (error) {
-        if (isApiError(error) && error.code === "account_has_transactions") setLocked(error.message);
-        throw error;
-      }
+    const body = changesOf(current, values, owner);
+    const opening = body.opening_balance !== undefined || body.opening_on !== undefined;
+    if (correcting && opening) {
+      setConfirming(body);
+      return;
     }
-    notify.success(ACCOUNT_FORM_TEXTS.saved);
-    router.push(LIST_PATH);
+    try {
+      await save(body, false);
+    } catch (error) {
+      showRefusal(error, opening);
+      throw error;
+    }
   };
 
   const showBank = editing ? current.kind === "bank" : kind === "bank";
@@ -233,11 +362,20 @@ function AccountForm({ account }: { account: Account | null }) {
       </p>
       {locked ? (
         <RefreshAlert alertRef={alertRef} message={locked} onRefresh={() => void refresh()} />
+      ) : forbidden ? (
+        <RefreshAlert
+          alertRef={alertRef}
+          message={forbidden}
+          onRefresh={() => void refresh()}
+        />
       ) : null}
       {editing ? (
-        <LabeledValueList>
-          <LabeledValue label="Tipo" value={kindName(current.kind)} />
-        </LabeledValueList>
+        <div className="flex flex-col gap-2">
+          <LabeledValueList>
+            <LabeledValue label="Tipo" value={kindName(current.kind)} />
+          </LabeledValueList>
+          {hasTransactions ? <p className="text-sm text-muted-foreground">{ACCOUNT_FORM_TEXTS.kindLocked}</p> : null}
+        </div>
       ) : (
         <RadioField
           control={form.control}
@@ -339,7 +477,9 @@ function AccountForm({ account }: { account: Account | null }) {
               render={({ field, controlProps }) => (
                 <DateInput
                   {...controlProps}
-                  aria-describedby={[controlProps["aria-describedby"], helpId].filter(Boolean).join(" ")}
+                  aria-describedby={[controlProps["aria-describedby"], correcting && firstOn ? dateHelpId : null, helpId]
+                    .filter(Boolean)
+                    .join(" ")}
                   ref={field.ref}
                   name={field.name}
                   value={field.value}
@@ -349,8 +489,13 @@ function AccountForm({ account }: { account: Account | null }) {
               )}
             />
           </div>
+          {correcting && firstOn ? (
+            <p id={dateHelpId} className="text-sm text-muted-foreground">
+              {ACCOUNT_FORM_TEXTS.dateLimit(firstOn)}
+            </p>
+          ) : null}
           <p id={helpId} className="text-sm text-muted-foreground">
-            {ACCOUNT_FORM_TEXTS.openingHelp}
+            {correcting ? ACCOUNT_FORM_TEXTS.correctionHelp : ACCOUNT_FORM_TEXTS.openingHelp}
           </p>
         </div>
       )}
@@ -359,6 +504,20 @@ function AccountForm({ account }: { account: Account | null }) {
         pendingLabel={editing ? "Salvando…" : "Cadastrando…"}
         onCancel={() => router.push(LIST_PATH)}
       />
+      {current ? (
+        <ConfirmDialog
+          open={confirming !== null}
+          onOpenChange={(open) => {
+            if (!open) setConfirming(null);
+          }}
+          title={ACCOUNT_FORM_TEXTS.confirmTitle(current.name)}
+          description={confirming ? openingCorrection(current, confirming) : null}
+          confirmLabel={ACCOUNT_FORM_TEXTS.confirm}
+          pendingLabel={ACCOUNT_FORM_TEXTS.confirmPending}
+          variant="default"
+          onConfirm={confirmCorrection}
+        />
+      ) : null}
     </Form>
   );
 }

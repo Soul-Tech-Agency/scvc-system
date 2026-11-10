@@ -49,6 +49,25 @@ describe("audit labels", () => {
     expect(actionFitsEntity("finance.partner_contract_attachment.update", "partner_contract_attachment")).toBe(true);
   });
 
+  it("names the finance corrections and the transfer record (ADR 0022 Decision 6)", () => {
+    expect(entityLabel("transfer")).toBe("Transferência");
+    expect(actionLabel("finance.transaction.update")).toBe("Correção de lançamento");
+    expect(actionLabel("finance.transfer.update")).toBe("Correção de transferência");
+    expect(actionLabel("finance.settlement.update")).toBe("Correção de baixa");
+    expect(actionFitsEntity("finance.transfer.update", "transfer")).toBe(true);
+    expect(actionOptions("transfer").map((option) => option.value)).toEqual(["finance.transfer.update"]);
+    expect(actionOptions("settlement").map((option) => option.value)).toEqual([
+      "finance.settlement.register",
+      "finance.settlement.update",
+      "finance.settlement.remove",
+    ]);
+    expect(actionOptions("transaction").map((option) => option.value)).toEqual([
+      "finance.transaction.register",
+      "finance.transaction.update",
+      "finance.transaction.remove",
+    ]);
+  });
+
   it("shows an unknown action as it came", () => {
     expect(actionLabel("weighing.partner_purged")).toBe("weighing.partner_purged");
     expect(actionLabel("fiscal.invoice.register")).toBe("fiscal.invoice.register");

@@ -11,7 +11,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { ACCOUNT_ID, aCashBox, anAccount } from "../test/factories";
+import { ACCOUNT_ID, aCashBox, anAccount, anAccountDetail } from "../test/factories";
 import { renderPage, serveAccounts } from "../test/helpers";
 import { AccountCreatePage, AccountEditPage } from "./account-form";
 
@@ -33,7 +33,7 @@ function capture(method: "post" | "patch") {
     server.use(
       http.patch("/accounts/{id}", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: anAccount() });
+        return response(200).json({ data: anAccountDetail() });
       }),
     );
   }
@@ -162,11 +162,11 @@ describe("AccountCreatePage", () => {
 describe("AccountEditPage", () => {
   beforeEach(() => resetNavigation());
 
-  it("locks the type and the opening after the first lançamento and saves only what changed", async () => {
+  it("locks the type and, for a member who is not the owner, the opening after the first lançamento (AC-27)", async () => {
     serveAccounts([anAccount()]);
     const bodies = capture("patch");
     const success = vi.spyOn(notify, "success");
-    renderPage(<AccountEditPage id={ACCOUNT_ID} />);
+    renderPage(<AccountEditPage id={ACCOUNT_ID} />, { membership: restrictedTo("account:read", "account:update") });
 
     expect(await screen.findByRole("heading", { level: 1, name: "Sicredi Principal" })).toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
@@ -174,7 +174,7 @@ describe("AccountEditPage", () => {
     expect(screen.getByText("Conta bancária")).toBeInTheDocument();
     expect(screen.getByText("R$ 100.000,00")).toBeInTheDocument();
     expect(screen.getByText("01/10/2026")).toBeInTheDocument();
-    expect(screen.getByText("Não podem mudar depois do primeiro lançamento.")).toBeInTheDocument();
+    expect(screen.getByText("Depois do primeiro lançamento, só o dono da companhia pode corrigir o saldo inicial e a data.")).toBeInTheDocument();
 
     const branch = screen.getByRole("textbox", { name: "Agência" });
     await userEvent.clear(branch);
@@ -213,7 +213,7 @@ describe("AccountEditPage", () => {
     let fresh = false;
     server.use(
       http.get("/accounts/{id}", ({ response }) =>
-        response(200).json({ data: aCashBox({ has_transactions: fresh }) }),
+        response(200).json({ data: anAccountDetail(aCashBox({ has_transactions: fresh })) }),
       ),
       http.patch("/accounts/{id}", ({ response }) => {
         fresh = true;
@@ -225,7 +225,7 @@ describe("AccountEditPage", () => {
         );
       }),
     );
-    renderPage(<AccountEditPage id={aCashBox().id} />);
+    renderPage(<AccountEditPage id={aCashBox().id} />, { membership: restrictedTo("account:read", "account:update") });
     const balance = await screen.findByRole("textbox", { name: "Saldo inicial" });
     await userEvent.clear(balance);
     await userEvent.type(balance, "1");
@@ -237,7 +237,7 @@ describe("AccountEditPage", () => {
     );
     await waitFor(() => expect(alert).toHaveFocus());
     await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
-    expect(await screen.findByText("Não podem mudar depois do primeiro lançamento.")).toBeInTheDocument();
+    expect(await screen.findByText("Depois do primeiro lançamento, só o dono da companhia pode corrigir o saldo inicial e a data.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Saldo inicial" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

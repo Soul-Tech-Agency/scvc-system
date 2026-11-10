@@ -24,6 +24,11 @@ export function historyPath(entity: string, id: string): string {
   return `/auditoria/alteracoes?entidade=${entity}&registro=${id}`;
 }
 
+export function transactionEditPath(id: string, back?: string): string {
+  const path = `${FINANCE_PATHS.transactions}/${id}/editar`;
+  return back ? `${path}?voltar=${encodeURIComponent(back)}` : path;
+}
+
 export function statementPath(accountId: string): string {
   return `${FINANCE_PATHS.transactions}?conta=${accountId}`;
 }

@@ -220,15 +220,63 @@ describe("TransactionsPage", () => {
     await waitFor(() => expect(lastQuery(served).has("direction")).toBe(false));
   });
 
+  it("offers Editar first on a manual lançamento and a transfer, keeping the extrato to come back to (S1)", async () => {
+    setup([fee, transferOut]);
+    renderPage(<TransactionsPage />, { searchParams: `?conta=${ACCOUNT_ID}` });
+    let menu = await openMenu("Tarifa bancária");
+    const edit = within(menu).getAllByRole("menuitem")[0];
+    expect(edit).toHaveTextContent("Editar");
+    expect(edit.getAttribute("href")).toMatch(new RegExp(`^/financeiro/lancamentos/${fee.id}/editar\\?voltar=`));
+    await userEvent.keyboard("{Escape}");
+    menu = await openMenu("Transferência para o caixa");
+    expect(within(menu).getAllByRole("menuitem")[0]).toHaveTextContent("Editar");
+  });
+
+  it("does not offer Editar without transaction:update (S1, AC-9)", async () => {
+    setup([fee]);
+    renderPage(<TransactionsPage />, {
+      membership: restrictedTo("transaction:read", "transaction:create", "transaction:delete", "account:read"),
+    });
+    const menu = await openMenu("Tarifa bancária");
+    expect(within(menu).queryByRole("menuitem", { name: "Editar" })).not.toBeInTheDocument();
+  });
+
+  it("disables Editar on a baixa's lançamento for a member who cannot edit baixas (S1, AC-6)", async () => {
+    setup([settlement]);
+    renderPage(<TransactionsPage />, {
+      membership: restrictedTo("transaction:read", "transaction:update", "title:read", "account:read"),
+    });
+    const menu = await openMenu("Pagamento Compra de Soja");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Ver a conta",
+      "EditarVem de uma baixa: edite a baixa na conta.",
+    ]);
+    expect(within(menu).getByRole("menuitem", { name: /Editar/ })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("offers Editar a baixa only with settlement:update (finance-entry-correction S2, AC-22)", async () => {
+    setup([settlement]);
+    renderPage(<TransactionsPage />, {
+      membership: restrictedTo("transaction:read", "title:read", "account:read", "settlement:create", "settlement:delete"),
+    });
+    const menu = await openMenu("Pagamento Compra de Soja");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Ver a conta"]);
+  });
+
   it("explains why a baixa's lançamento is not removed here", async () => {
     setup([settlement]);
     renderPage(<TransactionsPage />);
     const menu = await openMenu("Pagamento Compra de Soja");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Ver a conta",
+      "Editar a baixa",
       "Ver histórico",
       "RemoverVem de uma baixa: estorne a baixa na conta.",
     ]);
+    expect(within(menu).getByRole("menuitem", { name: "Editar a baixa" })).toHaveAttribute(
+      "href",
+      "/financeiro/contas-a-pagar/t1?baixa=s1",
+    );
     const remove = within(menu).getByRole("menuitem", { name: /Remover/ });
     expect(remove).toHaveAttribute("aria-disabled", "true");
   });

@@ -8,6 +8,8 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany } from "@/test/render";
 
+import { anAccountDetail } from "./factories";
+
 type AccountData = components["schemas"]["AccountData"];
 type CategoryData = components["schemas"]["CategoryData"];
 type TransactionData = components["schemas"]["TransactionData"];
@@ -57,7 +59,7 @@ export function serveAccounts(rows: AccountData[], total?: number): Served {
     }),
     http.get("/accounts/{id}", ({ params, response }) => {
       const account = rows.find((row) => row.id === params.id);
-      return account ? response(200).json({ data: account }) : response(404).json(NOT_FOUND);
+      return account ? response(200).json({ data: anAccountDetail(account) }) : response(404).json(NOT_FOUND);
     }),
   );
   return record;

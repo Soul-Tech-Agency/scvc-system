@@ -16,6 +16,10 @@ import {
   type TransactionListParams,
 } from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import { plantingKeys } from "@/lib/records/plantings";
+
+import type { UpdateTransactionBody, VersionedTransaction } from "./correction-contract";
+import { expenseReportKeys } from "./expense-report";
 
 export type Transaction = components["schemas"]["TransactionData"];
 export type TransactionPage = components["schemas"]["TransactionListBody"];
@@ -34,6 +38,41 @@ export async function registerTransaction(body: RegisterTransactionBody): Promis
 
 export async function removeTransaction(id: string): Promise<Transaction> {
   return dataOf(await api.DELETE("/transactions/{id}", { params: { path: { id } } })).data;
+}
+
+export async function fetchTransaction(id: string, signal?: AbortSignal): Promise<VersionedTransaction> {
+  return dataOf(await api.GET("/transactions/{id}", { params: { path: { id } }, signal })).data;
+}
+
+export async function updateTransaction(id: string, body: UpdateTransactionBody): Promise<VersionedTransaction> {
+  return dataOf(await api.PATCH("/transactions/{id}", { params: { path: { id } }, body })).data;
+}
+
+export function transactionQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: transactionKeys.detail(id),
+    queryFn: ({ signal }) => fetchTransaction(id, signal),
+  });
+}
+
+export function useTransaction(id: string, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...transactionQueryOptions(id), enabled, retry: false });
+}
+
+export function useUpdateTransaction(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdateTransactionBody) => updateTransaction(id, body),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(transactionKeys.detail(id), saved);
+      return Promise.all([
+        refreshAfterMoney(queryClient),
+        queryClient.invalidateQueries({ queryKey: expenseReportKeys.all }),
+        queryClient.invalidateQueries({ queryKey: plantingKeys.all }),
+      ]);
+    },
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
 }
 
 export function transactionListQueryOptions(params: TransactionListParams) {

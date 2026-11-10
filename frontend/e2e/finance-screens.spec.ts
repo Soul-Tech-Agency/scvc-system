@@ -140,11 +140,12 @@ test.describe("Contas e caixa", () => {
     expect(body).toMatchObject({ name: "Caixa da balança", kind: "cash", opening_balance: 0 });
   });
 
-  test("shows a used account with its opening locked", async ({ page }) => {
+  test("shows a used account with its type locked and its opening correctable by the owner", async ({ page }) => {
     await openAs(page, `/financeiro/contas/${ACCOUNT_ID}`);
 
     await expect(page.getByRole("heading", { level: 1, name: "Sicredi Principal" })).toBeVisible();
-    await expect(page.getByText("Não podem mudar depois do primeiro lançamento.")).toBeVisible();
+    await expect(page.getByText("O tipo não muda depois do primeiro lançamento.")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Saldo inicial", exact: true })).toBeVisible();
     await expectAccessible(page);
   });
 });
