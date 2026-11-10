@@ -136,7 +136,7 @@ finance_document_create                    closed     -        -
 finance_document_duplicates                closed     -        -
 finance_document_file                      closed     -        -
 finance_document_get                       read       -        Consultar documento
-finance_document_link                      write_s    -        -
+finance_document_link                      write_s    -        Ligar documento a mais contas ou baixas
 finance_document_list                      read       -        Listar documentos
 finance_document_preview                   closed     -        -
 finance_document_replace                   closed     -        -
