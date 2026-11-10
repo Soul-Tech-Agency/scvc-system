@@ -9,7 +9,7 @@ use crate::application::repositories::traits::company_data_repository::{
     CompanyDataRepository, CompanyFinanceCounts,
 };
 
-const PURGE_ORDER: [&str; 43] = [
+const PURGE_ORDER: [&str; 44] = [
     // ADR 0016 M1: the documents first, before settlements and titles; categories stay last.
     "DELETE FROM finance.document_idempotency WHERE company_id = $1",
     "DELETE FROM finance.document_links WHERE company_id = $1",
@@ -31,6 +31,8 @@ const PURGE_ORDER: [&str; 43] = [
     "DELETE FROM finance.offsets WHERE company_id = $1",
     "DELETE FROM finance.barter_purchases WHERE company_id = $1",
     "DELETE FROM finance.transactions WHERE company_id = $1",
+    // installments_title_company_fkey (composite, NO ACTION): children before the titles.
+    "DELETE FROM finance.installments WHERE company_id = $1",
     "DELETE FROM finance.titles WHERE company_id = $1",
     "DELETE FROM finance.commissions WHERE company_id = $1",
     "DELETE FROM finance.brokerages WHERE company_id = $1",
