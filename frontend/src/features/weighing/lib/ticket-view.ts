@@ -54,7 +54,7 @@ const OWN_STOCK_REFUSAL: Omit<RejectionCause, "code"> = {
 };
 
 const NON_GRAIN_REFUSAL: Omit<RejectionCause, "code"> = {
-  text: "O produtor não tem essa quantidade deste produto no estoque, e só o grão pode ficar com saldo negativo. Registre a entrada do produto para ele e relance o ticket.",
+  text: "O produtor não tem essa quantidade deste produto no estoque, e só grão pode ficar com saldo negativo. Registre a entrada do produto para ele, ou a venda se ele comprou da empresa, e depois relance o ticket.",
   short: "o produtor não tem essa quantidade deste produto no estoque.",
   fix: null,
 };

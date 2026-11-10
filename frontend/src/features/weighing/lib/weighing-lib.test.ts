@@ -73,7 +73,7 @@ describe("ticket view", () => {
     expect(rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [own] })).text).toMatch(/^O estoque da companhia/);
 
     const nonGrain = rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [partner] }));
-    expect(nonGrain.text).toMatch(/só o grão pode ficar com saldo negativo/);
+    expect(nonGrain.text).toMatch(/só grão pode ficar com saldo negativo/);
     expect(nonGrain.fix).toBeNull();
 
     expect(rejectionCause("insufficient_stock", aTicket({ product: grain, participants: [partner] })).fix).toBe("sale");
