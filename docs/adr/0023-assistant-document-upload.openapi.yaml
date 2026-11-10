@@ -112,7 +112,7 @@ paths:
                           label: { kind: sale, number: 004/2026, status: open, partner_name: Agro Comércio }
         '401': { $ref: '#/components/responses/Error' }
         '403':
-          description: '`forbidden`: "Você não tem permissão para anexar arquivos nesta baixa." (…nesta conta. / …neste contrato.)'
+          description: '`forbidden`. For now the generic text "Você não tem permissão para esta ação."; per-kind texts ("…anexar arquivos nesta baixa." / "…nesta conta." / "…neste contrato.") follow once ForbiddenBecause lands (ADR 0022 Delta 4)'
           content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
         '422':
           description: '`invalid` on `target`, `ids` or `type`'
@@ -170,7 +170,7 @@ components:
           description: settlements only (kind = offset); null for other kinds and for not_found
         documents_count:
           type: [integer, 'null']
-          description: live documents (title/settlement) or attachments not removed (contract); null for not_found, or when the title holds a Folha-restricted document and the caller lacks Folha
+          description: live documents (title/settlement) or attachments not removed (contract); null for not_found, or when the title or settlement holds a Folha-restricted document and the caller lacks Folha
         limit: { type: integer, const: 10 }
         partner_ids:
           type: array
@@ -205,6 +205,6 @@ components:
       required: [kind, number, status, partner_name]
       properties:
         kind: { type: string, enum: [purchase, sale] }
-        number: { type: string }
+        number: { type: [string, 'null'], description: null when the contract has no number }
         status: { type: string, enum: [open, closed] }
         partner_name: { type: [string, 'null'] }
