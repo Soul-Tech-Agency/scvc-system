@@ -13994,7 +13994,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The caller lacks the attach right for the kind (`forbidden`): `settlement:create` or `title:update` for titles, `settlement:create` for settlements, `contract:update` for contracts, checked before any target is looked up */
+            /** @description The caller lacks the attach right for the kind (`forbidden`): `settlement:create` or `title:update` for titles, `settlement:create` for settlements, `contract:update` for contracts, checked before any target is looked up. The message names the kind ("nesta conta", "nesta baixa", "neste contrato") and is the same for existing, missing and foreign ids */
             403: {
                 headers: {
                     [name: string]: unknown;
