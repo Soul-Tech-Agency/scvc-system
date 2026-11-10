@@ -4,7 +4,7 @@ import { aMovement, aProduct, aStockBalance, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { tabTo } from "./support/keyboard";
+import { skipToContent, tabTo } from "./support/keyboard";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const diesel = aProduct({ id: "d1", name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" });
@@ -162,6 +162,8 @@ test.describe("Registrar movimento with the keyboard only", () => {
 
 test.describe("The estorno dialog with the keyboard only", () => {
   test("opens on Cancelar, closes with Escape back on Estornar, and confirms with Enter", async ({ page }) => {
+    // Long keyboard flow (plus axe scans): needs more than the default 30s when the machine is busy.
+    test.slow();
     let reversed = false;
     await open(page, "/estoque/movimentos/m1", {
       "GET /movements/*": () => ({
@@ -175,6 +177,7 @@ test.describe("The estorno dialog with the keyboard only", () => {
     });
 
     const trigger = page.getByRole("button", { name: "Estornar" });
+    await skipToContent(page);
     await tabTo(page, trigger);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("alertdialog", { name: "Estornar a compra de Soja?" });

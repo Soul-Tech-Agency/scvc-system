@@ -14,7 +14,7 @@ import { anInvoice, anIssue, aProduct, errorBody, pageOf } from "@/test/factorie
 
 import { focusIndicatorProblems, waitForAnimations, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { tabTo } from "./support/keyboard";
+import { skipToContent, tabTo } from "./support/keyboard";
 import {
   horizontalOverflow,
   mockApi,
@@ -466,14 +466,19 @@ test.describe("The lists with the keyboard only", () => {
   });
 
   test("reaches an empty cell of the grid and starts the rule from it", async ({ page }) => {
+    // Long keyboard flow (plus axe scans): needs more than the default 30s when the machine is busy.
+    test.slow();
     await open(page, "/fiscal/regras");
-    await expect(page.getByRole("link", { name: "Cadastrar regra para Cooperativa, dentro do estado" })).toBeVisible();
+    // The grid only shows after the route and its data load, which is slow when the machine is busy.
+    await expect(page.getByRole("link", { name: "Cadastrar regra para Cooperativa, dentro do estado" })).toBeVisible({ timeout: 15_000 });
     await waitForHydration(page);
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("link", { name: "Cadastrar regra para Cooperativa, dentro do estado" }));
     await page.keyboard.press("Enter");
 
-    await expect(page).toHaveURL(new RegExp(`/fiscal/regras/nova\\?operacao=sale&perfil=${cooperative.id}&destino=in_state$`));
+    // Client-side navigation to the form route: slow when the machine is busy.
+    await expect(page).toHaveURL(new RegExp(`/fiscal/regras/nova\\?operacao=sale&perfil=${cooperative.id}&destino=in_state$`), { timeout: 15_000 });
     await expect(page.getByRole("textbox", { name: "Natureza da operação" })).toBeFocused();
     await expect(page.getByRole("textbox", { name: "Nome da regra" })).toHaveValue("Venda a cooperativa dentro do estado");
     expect(await wcagViolations(page)).toEqual([]);

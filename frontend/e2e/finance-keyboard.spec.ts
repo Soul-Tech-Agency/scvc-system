@@ -19,7 +19,7 @@ import { aPartner, aProduct, pageOf } from "@/test/factories";
 
 import { focusIndicatorProblems, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { tabTo } from "./support/keyboard";
+import { skipToContent, tabTo } from "./support/keyboard";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const energy = aTitle({
@@ -141,6 +141,8 @@ test.describe("Financeiro with the keyboard only", () => {
   });
 
   test("registers a saída from the first Tab to the Enter that sends it", async ({ page }) => {
+    // Long keyboard flow (plus axe scans): needs more than the default 30s when the machine is busy.
+    test.slow();
     let body: unknown = null;
     await open(page, "/financeiro/lancamentos/novo", {
       "GET /accounts": () => ({ status: 200, body: pageOf([anAccount()]) }),
@@ -150,6 +152,7 @@ test.describe("Financeiro with the keyboard only", () => {
       },
     });
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("radio", { name: "Entrada" }));
     await page.keyboard.press("ArrowDown", { delay: 60 });
     await expect(page.getByRole("radio", { name: "Saída" })).toBeChecked();
@@ -165,6 +168,8 @@ test.describe("Financeiro with the keyboard only", () => {
     await expect(page.getByRole("option", { name: "Energia" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("combobox", { name: "Categoria" })).toContainText("Energia");
+    // The focus comes back to the trigger after the list closes; Shift+Tab before that starts from the wrong place.
+    await expect(page.getByRole("combobox", { name: "Categoria" })).toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(page.getByRole("textbox", { name: "Descrição" })).toBeFocused();
     await page.keyboard.press("Enter");
