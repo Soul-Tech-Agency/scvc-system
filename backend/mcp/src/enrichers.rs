@@ -364,7 +364,11 @@ pub fn total_line(operation_id: &str, items: &[Enriched]) -> Option<String> {
     } else {
         "Total das baixas"
     };
-    Some(format!("{what}: {} em {} itens", brl(total), amounts.len()))
+    let count = match amounts.len() {
+        1 => "1 item".to_owned(),
+        n => format!("{n} itens"),
+    };
+    Some(format!("{what}: {} em {count}", brl(total)))
 }
 
 fn record_path(collection: &str, id: &Value) -> Result<String, ToolFailure> {
@@ -704,6 +708,10 @@ mod tests {
         assert_eq!(
             total_line(SETTLEMENT_REGISTER, &items).unwrap(),
             "Total das baixas: R$ 35,50 em 2 itens"
+        );
+        assert_eq!(
+            total_line(SETTLEMENT_REMOVE, &items[..1]).unwrap(),
+            "Total estornado: R$ 10,00 em 1 item"
         );
         assert!(total_line(ACCOUNT_TRANSFER, &[Enriched::default()]).is_none());
     }
