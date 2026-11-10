@@ -200,6 +200,63 @@ fn settlement(title_id: Uuid, account_id: Uuid, amount: i64) -> RegisterSettleme
 }
 
 #[sqlx::test(migrations = false)]
+async fn purging_a_title_removes_its_installments_and_settlements_without_orphans_every_time(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let categories = pg.categories().await;
+    let account = pg.account("Caixa", 0).await;
+    let register = RegisterSettlementUseCase::new(pg.repositories.clone(), pg.ports());
+    let kept = pg.title(TitleKind::Payable, &categories[4], &[("2026-04-10", 3_000)]);
+    pg.save_title(&kept).await;
+
+    // Repeated rounds: the result must not depend on the order of the RI triggers.
+    for _ in 0..ROUNDS {
+        let purged = pg.title(
+            TitleKind::Payable,
+            &categories[4],
+            &[("2026-04-10", 1_000), ("2026-05-10", 2_000)],
+        );
+        pg.save_title(&purged).await;
+        register
+            .handle(&pg.owner(), settlement(purged.id(), account.id(), 400))
+            .await
+            .unwrap();
+        // A reversed settlement stays as a soft-deleted row; only live ones refuse the purge.
+        sqlx::query("UPDATE finance.settlements SET deleted_at = now() WHERE title_id = $1")
+            .bind(purged.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let mut changes = pg.audited(purged.id());
+        changes.purged_titles.push(purged.clone());
+        pg.save(changes).await;
+
+        for table in [
+            "titles WHERE id",
+            "installments WHERE title_id",
+            "settlements WHERE title_id",
+        ] {
+            let sql: &'static str =
+                Box::leak(format!("SELECT count(*) FROM finance.{table} = $1").into_boxed_str());
+            assert_eq!(pg.count(sql, purged.id()).await, 0, "{table}");
+        }
+    }
+
+    let installments = "SELECT count(*) FROM finance.installments WHERE title_id = $1";
+    assert_eq!(pg.count(installments, kept.id()).await, 1);
+    let orphans: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM finance.installments i
+         WHERE NOT EXISTS (SELECT 1 FROM finance.titles t WHERE t.id = i.title_id)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(orphans, 0);
+}
+
+#[sqlx::test(migrations = false)]
 async fn two_settlements_racing_on_one_title_never_lose_an_update(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let categories = pg.categories().await;

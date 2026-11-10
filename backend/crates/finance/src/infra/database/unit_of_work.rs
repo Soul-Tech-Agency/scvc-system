@@ -454,6 +454,14 @@ async fn purge_title(
         audited_links,
     )
     .await?;
+    // installments_title_company_fkey (composite, NO ACTION) can fire before the legacy CASCADE
+    // trigger: delete the installments explicitly, never rely on the RI trigger order. A title
+    // with a live settlement is refused below and the whole unit of work rolls back.
+    sqlx::query("DELETE FROM finance.installments WHERE title_id = $1 AND company_id = $2")
+        .bind(title.id())
+        .bind(title.company_id())
+        .execute(&mut *conn)
+        .await?;
     let deleted = sqlx::query(
         "DELETE FROM finance.titles t
          WHERE t.id = $1 AND t.company_id = $2
