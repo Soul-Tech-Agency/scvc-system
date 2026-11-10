@@ -209,7 +209,7 @@ fn body_of(answer: AttachTargets) -> AttachTargetsBody {
         (status = 200, description = "One entry per target, in the order of `ids` after duplicates are dropped. Another company's, removed or (without Folha) payroll targets answer `not_found`. Read-only: no lock, no audit", body = AttachTargetsBody),
         (status = 400, description = "Malformed query string or no active company (`bad_request`, `company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "The caller lacks the attach right for the kind (`forbidden`): `settlement:create` or `title:update` for titles, `settlement:create` for settlements, `contract:update` for contracts, checked before any target is looked up", body = ErrorBody),
+        (status = 403, description = "The caller lacks the attach right for the kind (`forbidden`): `settlement:create` or `title:update` for titles, `settlement:create` for settlements, `contract:update` for contracts, checked before any target is looked up. The message names the kind (\"nesta conta\", \"nesta baixa\", \"neste contrato\") and is the same for existing, missing and foreign ids", body = ErrorBody),
         (status = 422, description = "`target`, `ids` or `type` missing or invalid (`invalid`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
