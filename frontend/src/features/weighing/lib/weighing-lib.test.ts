@@ -59,6 +59,29 @@ describe("ticket view", () => {
     expect(linksComplete(aTicket({ participants: [aTicketParticipant({ partner_id: null, own_stock: true })] }))).toBe(true);
   });
 
+  it("tells the three insufficient_stock refusals apart by the producer alias and the product category", () => {
+    const grain = aTicketProduct({ product_category: "grain" });
+    const seed = aTicketProduct({ product_category: "seed" });
+    const own = aTicketParticipant({ partner_type: "producer", partner_id: null, own_stock: true });
+    const partner = aTicketParticipant({ partner_type: "producer", partner_id: "p1", own_stock: false });
+
+    const ownStock = rejectionCause("insufficient_stock", aTicket({ product: grain, participants: [own] }));
+    expect(ownStock.text).toBe(
+      "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra.",
+    );
+    expect(ownStock.fix).toBeNull();
+    expect(rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [own] })).text).toMatch(/^O estoque da companhia/);
+
+    const nonGrain = rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [partner] }));
+    expect(nonGrain.text).toMatch(/só grão pode ficar com saldo negativo/);
+    expect(nonGrain.fix).toBeNull();
+
+    expect(rejectionCause("insufficient_stock", aTicket({ product: grain, participants: [partner] })).fix).toBe("sale");
+    expect(refusedBeforeText("insufficient_stock", aTicket({ product: grain, participants: [own] }))).toBe(
+      "O estoque recusou este ticket antes: o estoque da companhia não tem essa quantidade.",
+    );
+  });
+
   it("explains the refusals and keeps an unknown code", () => {
     expect(rejectionCause("product_unit_not_kilogram").fix).toBe("product");
     expect(rejectionCause("anything")).toMatchObject({ code: "anything", fix: null });

@@ -413,7 +413,7 @@ describe("TicketPage", () => {
 
     await userEvent.click(within(await findStatus("Recusado pelo estoque")).getByRole("button", { name: "Relançar no estoque" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("O estoque recusou este ticket antes: o produtor não tem essa quantidade no estoque.");
+    expect(dialog).toHaveTextContent("O estoque recusou este ticket antes: o produtor não tem essa quantidade deste produto no estoque.");
     expect(within(dialog).queryByText("Safra")).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Relançar no estoque" }));
 

@@ -300,7 +300,7 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
   const canLinkProduct = useCan("product_alias:update");
   const canLinkParticipant = useCan("participant_alias:update");
   const canRegisterSale = useCan("movement:create");
-  const cause = rejectionCause(ticket.stock_rejection ?? "");
+  const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
   const producer = participantOf(ticket, "producer");
   const product = productCode(ticket);
   let fix: ReactNode = null;
