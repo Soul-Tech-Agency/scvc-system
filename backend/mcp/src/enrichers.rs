@@ -7,7 +7,7 @@ use crate::catalog::Operation;
 use crate::privacy;
 use crate::tools::Assistant;
 
-const SETTLEMENT_REGISTER: &str = "finance_settlement_register";
+use crate::corrections::{self, Batch, SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, TRANSACTION_UPDATE};
 const SETTLEMENT_REMOVE: &str = "finance_settlement_remove";
 const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
 const COMPANY_REMOVE: &str = "party_company_remove";
@@ -18,8 +18,10 @@ pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 
-pub const ENRICHED: [&str; 15] = [
+pub const ENRICHED: [&str; 17] = [
     SETTLEMENT_REGISTER,
+    SETTLEMENT_UPDATE,
+    TRANSACTION_UPDATE,
     SETTLEMENT_REMOVE,
     ACCOUNT_TRANSFER,
     "party_company_update",
@@ -43,7 +45,7 @@ pub const PREVIEW_ONLY: [&str; 2] = [
     "fiscal_invoice_retry_preview",
 ];
 
-const BATCHED: [&str; 2] = [SETTLEMENT_REGISTER, SETTLEMENT_REMOVE];
+const BATCHED: [&str; 3] = [SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, SETTLEMENT_REMOVE];
 
 const NO_ENABLING: &str = "O assistente não pode ativar o assistente da empresa.";
 const OWN_CONNECTION_ONLY: &str =
@@ -371,7 +373,7 @@ pub fn total_line(operation_id: &str, items: &[Enriched]) -> Option<String> {
     Some(format!("{what}: {} em {count}", brl(total)))
 }
 
-fn record_path(collection: &str, id: &Value) -> Result<String, ToolFailure> {
+pub(crate) fn record_path(collection: &str, id: &Value) -> Result<String, ToolFailure> {
     id.as_str()
         .and_then(|id| Uuid::parse_str(id).ok())
         .map(|id| format!("/{collection}/{id}"))
@@ -380,7 +382,7 @@ fn record_path(collection: &str, id: &Value) -> Result<String, ToolFailure> {
 
 const MAX_CENTS: i64 = 10_000_000_000_000;
 
-fn capped(values: &[&Value]) -> Result<(), ToolFailure> {
+pub(crate) fn capped(values: &[&Value]) -> Result<(), ToolFailure> {
     if values
         .iter()
         .any(|value| cents(value).unsigned_abs() > MAX_CENTS.unsigned_abs())
@@ -393,16 +395,20 @@ fn capped(values: &[&Value]) -> Result<(), ToolFailure> {
     Ok(())
 }
 
-fn text(value: &Value) -> &str {
+pub(crate) fn text(value: &Value) -> &str {
     value.as_str().unwrap_or("?")
 }
 
-fn cents(value: &Value) -> i64 {
+pub(crate) fn cents(value: &Value) -> i64 {
     value.as_i64().unwrap_or_default()
 }
 
 impl Assistant {
-    async fn record(&self, identity: &Identity, path: &str) -> Result<Value, ToolFailure> {
+    pub(crate) async fn record(
+        &self,
+        identity: &Identity,
+        path: &str,
+    ) -> Result<Value, ToolFailure> {
         let operation = if path.starts_with("/titles/") {
             "finance_title_get"
         } else {
@@ -420,9 +426,13 @@ impl Assistant {
         path_args: &Map<String, Value>,
         body: &Value,
         before: Option<&Value>,
+        batch: &mut Batch,
     ) -> Result<Enriched, ToolFailure> {
         match operation.id.as_str() {
-            SETTLEMENT_REGISTER => self.settlement_register(identity, body).await,
+            SETTLEMENT_REGISTER => self.settlement_register(identity, body, batch).await,
+            SETTLEMENT_UPDATE => self.settlement_update(identity, body, before, batch).await,
+            TRANSACTION_UPDATE => self.transaction_update(identity, body, before).await,
+            corrections::ACCOUNT_UPDATE => Ok(corrections::account_update(body, before)),
             SETTLEMENT_REMOVE => self.settlement_remove(identity, before).await,
             ACCOUNT_TRANSFER => self.account_transfer(identity, path_args, body).await,
             "party_company_cancel_purge" => self.cancel_purge(identity).await,
@@ -554,56 +564,6 @@ impl Assistant {
         Ok(Enriched {
             lines: vec![line],
             detail: json!({ "company": company["name"], "purge": purge }),
-            ..Enriched::default()
-        })
-    }
-
-    async fn settlement_register(
-        &self,
-        identity: &Identity,
-        body: &Value,
-    ) -> Result<Enriched, ToolFailure> {
-        capped(&[&body["amount"], &body["interest"], &body["discount"]])?;
-        let title = self
-            .record(identity, &record_path("titles", &body["title_id"])?)
-            .await?;
-        let account = self
-            .record(identity, &record_path("accounts", &body["account_id"])?)
-            .await?;
-        let number = body["installment_number"].as_i64().unwrap_or_default();
-        let installment = title["installments"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|installment| installment["number"].as_i64() == Some(number))
-            .ok_or_else(|| ToolFailure::new("Essa parcela não existe nesta conta."))?;
-        let amount = cents(&body["amount"]);
-        let open = cents(&installment["open"]);
-        let net = amount
-            .saturating_add(cents(&body["interest"]))
-            .saturating_sub(cents(&body["discount"]));
-        let partner = title["partner_name"].as_str().unwrap_or("Sem favorecido");
-        Ok(Enriched {
-            lines: vec![format!(
-                "Dá baixa de {} na parcela {number} de {partner} (em {})",
-                brl(amount),
-                text(&body["settled_on"])
-            )],
-            detail: json!({
-                "partner": title["partner_name"],
-                "title": title["description"],
-                "installment": number,
-                "installment_amount": installment["amount"],
-                "installment_open": installment["open"],
-                "settled": amount,
-                "interest": body["interest"],
-                "discount": body["discount"],
-                "net": net,
-                "settled_on": body["settled_on"],
-                "account": account["name"],
-                "open_after": open.saturating_sub(amount),
-            }),
-            amount: Some(amount),
             ..Enriched::default()
         })
     }
