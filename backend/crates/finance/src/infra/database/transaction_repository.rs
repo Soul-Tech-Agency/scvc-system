@@ -15,7 +15,7 @@ use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 macro_rules! select_transactions {
     () => {
         "SELECT id, company_id, account_id, direction, amount, occurred_on, description, origin,
-                origin_id, category_id, planting_id, created_at, deleted_at
+                origin_id, category_id, planting_id, version, created_at, deleted_at
          FROM finance.transactions"
     };
 }
@@ -24,8 +24,8 @@ macro_rules! entries {
     () => {
         "WITH ledger AS (
            SELECT t.id, t.company_id, t.account_id, t.direction, t.amount, t.occurred_on,
-                  t.description, t.origin, t.origin_id, t.category_id, t.planting_id, t.created_at,
-                  t.deleted_at,
+                  t.description, t.origin, t.origin_id, t.category_id, t.planting_id, t.version,
+                  t.created_at, t.deleted_at,
                   (a.opening_balance + SUM(CASE WHEN t.direction = 'in' THEN t.amount ELSE -t.amount END)
                      OVER (PARTITION BY t.account_id ORDER BY t.occurred_on, t.created_at, t.id))::bigint
                     AS balance_after
@@ -71,6 +71,7 @@ pub(super) struct TransactionRow {
     origin_id: Option<Uuid>,
     category_id: Option<Uuid>,
     planting_id: Option<Uuid>,
+    version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -88,6 +89,7 @@ impl TransactionRow {
             origin: TransactionOrigin::new(&self.origin, self.origin_id, self.category_id)
                 .map_err(corrupt)?,
             planting_id: self.planting_id,
+            version: self.version,
             created_at: self.created_at,
             deleted_at: self.deleted_at,
         })

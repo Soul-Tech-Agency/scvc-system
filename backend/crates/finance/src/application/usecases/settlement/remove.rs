@@ -69,6 +69,12 @@ impl RemoveSettlementUseCase {
             .find_any(actor.company_id(), stored.title_id())
             .await?
             .ok_or(UseCaseError::NotFound("title"))?;
+        let stored = self
+            .repositories
+            .settlements
+            .find(actor.company_id(), request.id)
+            .await?
+            .ok_or(UseCaseError::NotFound("settlement"))?;
         title.unsettle(stored.installment_number(), stored.amount())?;
         let transaction = self
             .repositories

@@ -216,32 +216,47 @@ async fn write_account(
             .bind(account.company_id())
             .fetch_optional(&mut *conn)
             .await?;
-            let Some((kind, opening_balance, opening_on, deleted_at, version)) = stored else {
+            let Some((kind, _, opening_on, deleted_at, version)) = stored else {
                 return Err(conflict("accounts"));
             };
             if version != account.version() {
                 return Err(conflict("accounts"));
             }
-            let reshaped = kind != account.kind().as_str()
-                || opening_balance != account.opening_balance()
-                || opening_on != account.opening_on();
-            if reshaped || (deleted_at.is_none() && account.is_removed()) {
-                let (has_transactions, movement): (bool, i64) = sqlx::query_as(
-                    "SELECT count(*) > 0,
-                            COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END)
-                              FILTER (WHERE deleted_at IS NULL), 0)::bigint
-                     FROM finance.transactions WHERE account_id = $1",
+            if kind != account.kind().as_str() {
+                let has_transactions: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM finance.transactions WHERE account_id = $1)",
                 )
                 .bind(account.id())
                 .fetch_one(&mut *conn)
                 .await?;
-                if reshaped && has_transactions {
+                if has_transactions {
                     return Err(conflict("transactions"));
                 }
-                if deleted_at.is_none()
-                    && account.is_removed()
-                    && account.opening_balance() + movement != 0
-                {
+            }
+            if opening_on != account.opening_on() {
+                let earlier: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (
+                       SELECT 1 FROM finance.transactions
+                       WHERE account_id = $1 AND deleted_at IS NULL AND occurred_on < $2)",
+                )
+                .bind(account.id())
+                .bind(account.opening_on())
+                .fetch_one(&mut *conn)
+                .await?;
+                if earlier {
+                    return Err(conflict("transactions"));
+                }
+            }
+            if deleted_at.is_none() && account.is_removed() {
+                let movement: i64 = sqlx::query_scalar(
+                    "SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END),
+                                     0)::bigint
+                     FROM finance.transactions WHERE account_id = $1 AND deleted_at IS NULL",
+                )
+                .bind(account.id())
+                .fetch_one(&mut *conn)
+                .await?;
+                if account.opening_balance() + movement != 0 {
                     return Err(conflict("transactions"));
                 }
             }
@@ -281,16 +296,17 @@ async fn write_transaction(
 ) -> Result<(), RepositoryError> {
     match change {
         Stored::New(transaction) => {
-            let account: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
-                "SELECT deleted_at FROM finance.accounts
+            let account: Option<(Option<DateTime<Utc>>, NaiveDate)> = sqlx::query_as(
+                "SELECT deleted_at, opening_on FROM finance.accounts
                  WHERE id = $1 AND company_id = $2 FOR SHARE",
             )
             .bind(transaction.account_id())
             .bind(transaction.company_id())
             .fetch_optional(&mut *conn)
             .await?;
-            if account != Some(None) {
-                return Err(conflict("accounts"));
+            match account {
+                Some((None, opening_on)) if transaction.occurred_on() >= opening_on => {}
+                _ => return Err(conflict("accounts")),
             }
             if let Some(category_id) = transaction.origin().category_id() {
                 require_live_category(conn, transaction.company_id(), category_id).await?;
@@ -319,17 +335,110 @@ async fn write_transaction(
             .map_err(write_error)?;
         }
         Stored::Changed(transaction) => {
+            if transaction.deleted_at().is_none() {
+                lock_corrected_accounts(conn, transaction).await?;
+            }
             let updated = sqlx::query(
-                "UPDATE finance.transactions SET deleted_at = $3
-                 WHERE id = $1 AND company_id = $2",
+                "UPDATE finance.transactions
+                 SET account_id = $3, amount = $4, occurred_on = $5, description = $6,
+                     category_id = $7, planting_id = $8, deleted_at = $9, version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND version = $10",
             )
             .bind(transaction.id())
             .bind(transaction.company_id())
+            .bind(transaction.account_id())
+            .bind(transaction.amount())
+            .bind(transaction.occurred_on())
+            .bind(transaction.description())
+            .bind(transaction.origin().category_id())
+            .bind(transaction.planting_id())
             .bind(transaction.deleted_at())
+            .bind(transaction.version())
             .execute(&mut *conn)
-            .await?;
+            .await
+            .map_err(write_error)?;
             expect_one(updated.rows_affected(), "transactions")?;
         }
+    }
+    Ok(())
+}
+
+async fn lock_changed_transactions(
+    conn: &mut PgConnection,
+    changes: &[Stored<Transaction>],
+) -> Result<(), RepositoryError> {
+    let mut ids: Vec<Uuid> = changes
+        .iter()
+        .filter_map(|change| match change {
+            Stored::Changed(transaction) => Some(transaction.id()),
+            Stored::New(_) => None,
+        })
+        .collect();
+    if ids.len() < 2 {
+        return Ok(());
+    }
+    ids.sort();
+    sqlx::query("SELECT id FROM finance.transactions WHERE id = ANY($1) ORDER BY id FOR UPDATE")
+        .bind(&ids)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+type LockedAccount = (Uuid, Option<DateTime<Utc>>, NaiveDate);
+
+async fn lock_corrected_accounts(
+    conn: &mut PgConnection,
+    transaction: &Transaction,
+) -> Result<(), RepositoryError> {
+    let saved: Option<(Uuid, NaiveDate, Option<Uuid>, i64)> = sqlx::query_as(
+        "SELECT account_id, occurred_on, category_id, amount FROM finance.transactions
+         WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND version = $3 FOR UPDATE",
+    )
+    .bind(transaction.id())
+    .bind(transaction.company_id())
+    .bind(transaction.version())
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((saved_account, saved_on, saved_category, saved_amount)) = saved else {
+        return Err(conflict("transactions"));
+    };
+    let mut ids = vec![saved_account, transaction.account_id()];
+    ids.sort();
+    ids.dedup();
+    let locked: Vec<LockedAccount> = sqlx::query_as(
+        "SELECT id, deleted_at, opening_on FROM finance.accounts
+         WHERE id = ANY($1) AND company_id = $2 ORDER BY id FOR SHARE",
+    )
+    .bind(&ids)
+    .bind(transaction.company_id())
+    .fetch_all(&mut *conn)
+    .await?;
+    let Some((_, deleted_at, opening_on)) = locked
+        .iter()
+        .find(|(id, _, _)| *id == transaction.account_id())
+    else {
+        return Err(conflict("accounts"));
+    };
+    let saved_removed = locked
+        .iter()
+        .any(|(id, deleted_at, _)| *id == saved_account && deleted_at.is_some());
+    if saved_removed
+        && (saved_account != transaction.account_id() || saved_amount != transaction.amount())
+    {
+        return Err(conflict("accounts"));
+    }
+    let moved = saved_account != transaction.account_id() || saved_on != transaction.occurred_on();
+    if saved_account != transaction.account_id() && deleted_at.is_some() {
+        return Err(conflict("accounts"));
+    }
+    if moved && transaction.occurred_on() < *opening_on {
+        return Err(conflict("accounts"));
+    }
+    if let Some(category_id) = transaction.origin().category_id()
+        && Some(category_id) != saved_category
+    {
+        require_live_category(conn, transaction.company_id(), category_id).await?;
     }
     Ok(())
 }
@@ -498,13 +607,22 @@ async fn write_settlement(
         }
         Stored::Changed(settlement) => {
             let updated = sqlx::query(
-                "UPDATE finance.settlements SET deleted_at = $3 WHERE id = $1 AND company_id = $2",
+                "UPDATE finance.settlements
+                 SET deleted_at = $3, account_id = $4, amount = $5, interest = $6, discount = $7,
+                     settled_on = $8
+                 WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
             )
             .bind(settlement.id())
             .bind(settlement.company_id())
             .bind(settlement.deleted_at())
+            .bind(settlement.account_id())
+            .bind(settlement.amount())
+            .bind(settlement.interest())
+            .bind(settlement.discount())
+            .bind(settlement.settled_on())
             .execute(&mut *conn)
-            .await?;
+            .await
+            .map_err(write_error)?;
             expect_one(updated.rows_affected(), "settlements")?;
         }
     }
@@ -1735,6 +1853,29 @@ async fn enqueue(
 #[async_trait]
 impl UnitOfWork for PgUnitOfWork {
     async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
+        self.apply(changes).await.map_err(contention_is_conflict)
+    }
+}
+
+const DEADLOCK_DETECTED: &str = "40P01";
+const LOCK_NOT_AVAILABLE: &str = "55P03";
+
+fn contention_is_conflict(error: RepositoryError) -> RepositoryError {
+    let RepositoryError::Unexpected(source) = &error else {
+        return error;
+    };
+    let code = source
+        .downcast_ref::<sqlx::Error>()
+        .and_then(|error| error.as_database_error())
+        .and_then(|database| database.code().map(|code| code.into_owned()));
+    match code.as_deref() {
+        Some(DEADLOCK_DETECTED | LOCK_NOT_AVAILABLE) => conflict("contention"),
+        _ => error,
+    }
+}
+
+impl PgUnitOfWork {
+    async fn apply(&self, changes: Changes) -> Result<bool, RepositoryError> {
         let mut tx = self.pool.begin().await?;
         if let Some(entry) = &changes.inbox
             && !inbox::record(&mut tx, INBOX, entry).await?
@@ -1865,6 +2006,7 @@ impl UnitOfWork for PgUnitOfWork {
         for change in &changes.settlements {
             write_settlement(&mut tx, change).await?;
         }
+        lock_changed_transactions(&mut tx, &changes.transactions).await?;
         for change in &changes.transactions {
             write_transaction(&mut tx, change).await?;
         }

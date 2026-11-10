@@ -27,8 +27,20 @@ pub(crate) struct Books<'a> {
 impl<'a> Books<'a> {
     pub(crate) fn new(kit: &'a Kit) -> Self {
         kit.categories();
-        let account = kit.account("Caixa", 0).id();
-        Self { kit, account }
+        let account = crate::enterprise::entities::account::Account::new(
+            kit.company_id,
+            "Caixa",
+            crate::enterprise::value_objects::account_kind::AccountKind::Cash,
+            None,
+            0,
+            date("2020-01-01"),
+        )
+        .unwrap();
+        kit.store.seed(|state| state.accounts.push(account.clone()));
+        Self {
+            kit,
+            account: account.id(),
+        }
     }
 
     pub(crate) fn category(&self, name: &str, payroll: bool) -> Category {

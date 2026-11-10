@@ -492,6 +492,8 @@ fn kind_of(error: &UseCaseError) -> String {
         UseCaseError::Repository(RepositoryError::Unexpected(_)) => "unexpected".to_string(),
         UseCaseError::Unauthenticated => "unauthenticated".to_string(),
         UseCaseError::Forbidden(permission) => format!("forbidden:{permission}"),
+        UseCaseError::ForbiddenBecause { permission, .. } => format!("forbidden:{permission}"),
+        UseCaseError::FieldRule { code, field, .. } => format!("rule:{code}:{field}"),
         UseCaseError::NotFound(entity) => format!("not_found:{entity}"),
         UseCaseError::Conflict { code, .. } => format!("conflict:{code}"),
         UseCaseError::RateLimited { code, .. } => format!("rate_limited:{code}"),

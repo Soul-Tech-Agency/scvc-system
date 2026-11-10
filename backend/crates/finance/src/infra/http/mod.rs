@@ -96,7 +96,9 @@ pub fn router(
         )
         .route(
             "/transactions/{id}",
-            get(transaction::get).delete(transaction::remove),
+            get(transaction::get)
+                .patch(transaction::update)
+                .delete(transaction::remove),
         )
         .route("/categories", post(category::register).get(category::list))
         .route(
@@ -141,7 +143,9 @@ pub fn router(
         )
         .route(
             "/settlements/{id}",
-            get(settlement::get).delete(settlement::remove),
+            get(settlement::get)
+                .patch(settlement::update)
+                .delete(settlement::remove),
         )
         .route(
             "/board-prices",
@@ -456,6 +460,7 @@ pub struct DocumentsApiDoc;
         transaction::list,
         transaction::get,
         transaction::remove,
+        transaction::update,
         category::register,
         category::list,
         category::get,
@@ -473,6 +478,7 @@ pub struct DocumentsApiDoc;
         settlement::list,
         settlement::get,
         settlement::remove,
+        settlement::update,
         board_price::register,
         board_price::list,
         board_price::get,
@@ -579,10 +585,13 @@ pub struct DocumentsApiDoc;
         account::BankData,
         account::AccountData,
         account::AccountBody,
+        account::AccountDetailData,
+        account::AccountDetailBody,
         account::AccountListBody,
         account::TransferData,
         account::TransferResultBody,
         transaction::RegisterTransactionBody,
+        transaction::UpdateTransactionBody,
         transaction::TransactionData,
         transaction::TransactionBody,
         transaction::TransactionListBody,
@@ -625,6 +634,7 @@ pub struct DocumentsApiDoc;
         title::TitleListBody,
         title::RemovedTitleBody,
         settlement::RegisterSettlementBody,
+        settlement::UpdateSettlementBody,
         settlement::SettlementData,
         settlement::SettlementOffsetData,
         settlement::SettlementBody,

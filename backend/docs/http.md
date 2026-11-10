@@ -9,7 +9,9 @@ Errors are only `shared_kernel` types, written with `thiserror`. Modules never d
 | `DomainError::Invalid { field, message }` | invalid data in a value object or entity | 422 `invalid` |
 | `DomainError::Rule { code, message }` | a broken business rule (`code` e.g. `insufficient_stock`) | 422, the rule's `code` |
 | `UseCaseError::Unauthenticated` | a `&Caller` usecase that needs a user got an anonymous caller | 401 `unauthenticated` |
-| `UseCaseError::Forbidden(_)` | a missing permission (returned by `require`) | 403 `forbidden` |
+| `UseCaseError::Forbidden(_)` | a missing permission (returned by `require`) | 403 `forbidden`, the generic message |
+| `UseCaseError::ForbiddenBecause { permission, message }` | a refusal the screen must explain (e.g. an owner-only part of an update, ADR 0022) | 403 `forbidden`, with `message` |
+| `UseCaseError::FieldRule { code, field, message }` | a broken business rule tied to one input field; built with `UseCaseError::from(rule).on_field("field")` from a `DomainError::Rule` | 422, the rule's `code`, with `field` |
 | `UseCaseError::NotFound(entity)` | a record, or a reference to another module, that doesn't exist in the company | 404 `not_found` |
 | `UseCaseError::Conflict { code, message }` | a conflict the usecase detects (e.g., a ticket resent with other data) | 409, the conflict's `code` |
 | `UseCaseError::RateLimited { code, message }` | a per-user limit the usecase detects | 429, the limit's `code` |

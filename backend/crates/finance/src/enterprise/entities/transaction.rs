@@ -18,6 +18,7 @@ pub struct Transaction {
     description: String,
     origin: TransactionOrigin,
     planting_id: Option<Uuid>,
+    version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
 }
@@ -42,8 +43,25 @@ pub struct TransactionRecord {
     pub description: String,
     pub origin: TransactionOrigin,
     pub planting_id: Option<Uuid>,
+    pub version: i64,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+}
+
+pub struct TransactionCorrection<'a> {
+    pub account_id: Uuid,
+    pub amount: i64,
+    pub occurred_on: NaiveDate,
+    pub description: &'a str,
+    pub category_id: Uuid,
+    pub planting_id: Option<Uuid>,
+}
+
+pub fn other_shape(field: &'static str) -> DomainError {
+    DomainError::Invalid {
+        field,
+        message: "Este campo não vale para este tipo de lançamento.".to_string(),
+    }
 }
 
 fn check_amount(amount: i64) -> Result<(), DomainError> {
@@ -69,6 +87,7 @@ impl Transaction {
             description: DESCRIPTION.required(draft.description)?,
             origin: draft.origin,
             planting_id: None,
+            version: 0,
             created_at: Utc::now(),
             deleted_at: None,
         })
@@ -86,6 +105,7 @@ impl Transaction {
             description: DESCRIPTION.required(&record.description)?,
             origin: record.origin,
             planting_id: record.planting_id,
+            version: record.version,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
         })
@@ -141,6 +161,16 @@ impl Transaction {
         Ok(())
     }
 
+    pub fn version(&self) -> i64 {
+        self.version
+    }
+
+    #[cfg(test)]
+    pub fn next_version(mut self) -> Self {
+        self.version += 1;
+        self
+    }
+
     pub fn created_at(&self) -> DateTime<Utc> {
         self.created_at
     }
@@ -158,6 +188,70 @@ impl Transaction {
         if self.deleted_at.is_none() {
             self.deleted_at = Some(Utc::now());
         }
+    }
+
+    pub fn correct(&mut self, correction: TransactionCorrection<'_>) -> Result<bool, DomainError> {
+        if !matches!(self.origin, TransactionOrigin::Manual(_)) {
+            return Err(other_shape("origin"));
+        }
+        check_amount(correction.amount)?;
+        let mut corrected = Self {
+            account_id: correction.account_id,
+            amount: correction.amount,
+            occurred_on: correction.occurred_on,
+            description: DESCRIPTION.required(correction.description)?,
+            origin: TransactionOrigin::Manual(correction.category_id),
+            ..self.clone()
+        };
+        corrected.plant(correction.planting_id)?;
+        let changed = corrected != *self;
+        *self = corrected;
+        Ok(changed)
+    }
+
+    pub fn correct_transfer_side(
+        &mut self,
+        account_id: Uuid,
+        amount: i64,
+        occurred_on: NaiveDate,
+        description: &str,
+    ) -> Result<bool, DomainError> {
+        if !matches!(self.origin, TransactionOrigin::Transfer(_)) {
+            return Err(other_shape("origin"));
+        }
+        check_amount(amount)?;
+        let corrected = Self {
+            account_id,
+            amount,
+            occurred_on,
+            description: DESCRIPTION.required(description)?,
+            ..self.clone()
+        };
+        let changed = corrected != *self;
+        *self = corrected;
+        Ok(changed)
+    }
+
+    pub fn follow_settlement(
+        &mut self,
+        account_id: Uuid,
+        amount: i64,
+        occurred_on: NaiveDate,
+    ) -> Result<bool, DomainError> {
+        if !matches!(self.origin, TransactionOrigin::Settlement(_)) {
+            return Err(DomainError::Invalid {
+                field: "origin",
+                message: "Este lançamento não é de uma baixa.".to_string(),
+            });
+        }
+        check_amount(amount)?;
+        let changed = self.account_id != account_id
+            || self.amount != amount
+            || self.occurred_on != occurred_on;
+        self.account_id = account_id;
+        self.amount = amount;
+        self.occurred_on = occurred_on;
+        Ok(changed)
     }
 }
 
@@ -208,6 +302,157 @@ mod tests {
 
         assert!(transaction.is_removed());
         assert_eq!(transaction.deleted_at(), first);
+    }
+
+    #[test]
+    fn a_settlement_transaction_follows_its_settlement_and_keeps_the_rest() {
+        let mut transaction = Transaction::new(TransactionDraft {
+            direction: CashDirection::In,
+            origin: TransactionOrigin::Settlement(Uuid::now_v7()),
+            ..draft(4_800_000, "Venda soja RK")
+        })
+        .unwrap();
+        let before = transaction.clone();
+        let account_id = Uuid::now_v7();
+
+        assert!(
+            transaction
+                .follow_settlement(account_id, 5_000_000, "2026-10-03".parse().unwrap())
+                .unwrap()
+        );
+        assert_eq!(transaction.id(), before.id());
+        assert_eq!(transaction.account_id(), account_id);
+        assert_eq!(transaction.amount(), 5_000_000);
+        assert_eq!(transaction.occurred_on(), "2026-10-03".parse().unwrap());
+        assert_eq!(transaction.direction(), CashDirection::In);
+        assert_eq!(transaction.description(), "Venda soja RK");
+        assert_eq!(transaction.origin(), before.origin());
+        assert!(
+            !transaction
+                .follow_settlement(account_id, 5_000_000, "2026-10-03".parse().unwrap())
+                .unwrap()
+        );
+    }
+
+    fn correction(amount: i64, description: &str) -> TransactionCorrection<'_> {
+        TransactionCorrection {
+            account_id: Uuid::now_v7(),
+            amount,
+            occurred_on: "2026-10-12".parse().unwrap(),
+            description,
+            category_id: Uuid::now_v7(),
+            planting_id: None,
+        }
+    }
+
+    #[test]
+    fn a_manual_correction_keeps_the_id_the_direction_and_the_version() {
+        let mut transaction = Transaction::new(draft(85_000, "Conta de energia")).unwrap();
+        let before = transaction.clone();
+        let fix = correction(58_000, " Conserto do secador ");
+        let (account_id, category_id) = (fix.account_id, fix.category_id);
+
+        assert!(transaction.correct(fix).unwrap());
+
+        assert_eq!(transaction.id(), before.id());
+        assert_eq!(transaction.direction(), CashDirection::Out);
+        assert_eq!(transaction.version(), before.version());
+        assert_eq!(transaction.account_id(), account_id);
+        assert_eq!(transaction.amount(), 58_000);
+        assert_eq!(transaction.description(), "Conserto do secador");
+        assert_eq!(transaction.origin(), TransactionOrigin::Manual(category_id));
+        let same = TransactionCorrection {
+            account_id,
+            amount: 58_000,
+            occurred_on: transaction.occurred_on(),
+            description: "Conserto do secador",
+            category_id,
+            planting_id: None,
+        };
+        assert!(!transaction.correct(same).unwrap());
+    }
+
+    #[test]
+    fn a_manual_correction_checks_like_a_new_transaction_and_holds_the_planting_rule() {
+        let mut out = Transaction::new(draft(1, "Luz")).unwrap();
+        let before = out.clone();
+        for (fix, field) in [
+            (correction(0, "Luz"), "amount"),
+            (correction(1, "  "), "description"),
+        ] {
+            match out.correct(fix) {
+                Err(DomainError::Invalid { field: got, .. }) => assert_eq!(got, field),
+                other => panic!("expected invalid {field}, got {other:?}"),
+            }
+            assert_eq!(out, before);
+        }
+        let planting = Some(Uuid::now_v7());
+        assert!(
+            out.correct(TransactionCorrection {
+                planting_id: planting,
+                ..correction(1, "Pulverização")
+            })
+            .unwrap()
+        );
+        assert_eq!(out.planting_id(), planting);
+
+        let mut incoming = Transaction::new(TransactionDraft {
+            direction: CashDirection::In,
+            ..draft(1, "Venda")
+        })
+        .unwrap();
+        assert!(matches!(
+            incoming.correct(TransactionCorrection {
+                planting_id: planting,
+                ..correction(1, "Venda")
+            }),
+            Err(DomainError::Invalid {
+                field: "planting_id",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_transfer_side_is_corrected_only_as_a_transfer_side() {
+        let mut side = Transaction::new(TransactionDraft {
+            origin: TransactionOrigin::Transfer(Uuid::now_v7()),
+            ..draft(500_000, "Transferência")
+        })
+        .unwrap();
+        let account_id = Uuid::now_v7();
+
+        assert!(
+            side.correct_transfer_side(
+                account_id,
+                450_000,
+                "2026-10-11".parse().unwrap(),
+                "Retirada"
+            )
+            .unwrap()
+        );
+        assert_eq!(side.account_id(), account_id);
+        assert_eq!(side.amount(), 450_000);
+        assert!(side.correct(correction(1, "x")).is_err());
+
+        let mut manual = Transaction::new(draft(1, "Luz")).unwrap();
+        assert!(
+            manual
+                .correct_transfer_side(account_id, 1, "2026-10-11".parse().unwrap(), "x")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn only_a_settlement_transaction_follows_a_settlement() {
+        let mut manual = Transaction::new(draft(1, "Luz")).unwrap();
+
+        assert!(
+            manual
+                .follow_settlement(Uuid::now_v7(), 2, "2026-03-10".parse().unwrap())
+                .is_err()
+        );
+        assert_eq!(manual.amount(), 1);
     }
 
     #[test]
