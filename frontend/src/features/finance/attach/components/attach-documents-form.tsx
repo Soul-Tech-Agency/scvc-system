@@ -248,12 +248,12 @@ export function AttachDocumentsForm({
   }, [rows, sent, busy, onDone]);
 
   useEffect(() => {
-    if (rows.some((row) => row.status !== "sent")) {
+    if (pending > 0) {
       const warn = (event: BeforeUnloadEvent) => event.preventDefault();
       window.addEventListener("beforeunload", warn);
       return () => window.removeEventListener("beforeunload", warn);
     }
-  }, [rows]);
+  }, [pending]);
 
   const changeType = (next: string) => {
     const nextType = next as DocumentType;

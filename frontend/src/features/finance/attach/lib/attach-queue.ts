@@ -370,12 +370,6 @@ export function useAttachQueue({
   }, []);
 
   const busy = rows.some(isRowBusy);
-  useEffect(() => {
-    if (!busy) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [busy]);
 
   return { rows, add, patch, remove, clear, resetFields, send, retry, attachAnyway, busy };
 }

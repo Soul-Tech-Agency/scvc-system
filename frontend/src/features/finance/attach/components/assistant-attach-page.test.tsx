@@ -13,6 +13,7 @@ import { renderWithProviders } from "@/test/render";
 
 import type { AttachTargetItem, AttachTargets } from "../api/paths";
 import { AssistantAttachPage } from "./assistant-attach-page";
+import { AttachSuccess } from "./attach-success";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 vi.setConfig({ testTimeout: 60_000 });
@@ -105,6 +106,27 @@ function servePost(reply: (index: number) => Response): Posted[] {
 const created = () => HttpResponse.json({ data: aDocument({ id: "new" }) }, { status: 201 });
 
 describe("AssistantAttachPage: blocking states", () => {
+  it("renders the company loading state without a skeleton inside a paragraph (valid HTML, no hydration error)", async () => {
+    server.use(rawHttp.get(URL_OF("/companies"), () => new Promise<Response>(() => undefined)));
+    const { container } = open(LINK);
+    const loading = await screen.findAllByText("Carregando…");
+    for (const item of loading) expect(item.closest("p")).toBeNull();
+    expect(container.querySelector("p [data-slot='skeleton']")).toBeNull();
+    for (const paragraph of container.querySelectorAll("p")) {
+      expect(paragraph.querySelector("div")).toBeNull();
+    }
+  });
+
+  it("lists two attached files that share a name without duplicate React keys", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    renderWithProviders(
+      <AttachSuccess kind="baixa" targets={[settlement(A, 1)]} names={["pix.pdf", "pix.pdf"]} documents={[]} canView={false} onAnother={() => undefined} />,
+    );
+    expect(screen.getAllByText("pix.pdf")).toHaveLength(2);
+    expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key|unique "key"/);
+    error.mockRestore();
+  });
+
   it("shows Link incompleto before any call (AC-3)", async () => {
     const calls = serve(() => HttpResponse.json(body([])));
     open(`empresa=${COMPANY}&alvo=baixa`);

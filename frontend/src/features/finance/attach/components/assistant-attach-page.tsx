@@ -14,11 +14,9 @@ import { useCompanies } from "@/lib/account/queries";
 import { useActiveCompanyId } from "@/lib/active-company";
 import { isApiError } from "@/lib/api/api-error";
 
-import type { DocumentType } from "../../documents/api/types";
-import { TYPE_LABELS } from "../../documents/lib/labels";
 import { attachKeys, useAttachTargets } from "../api/attach-targets";
 import type { AttachTargetItem } from "../api/paths";
-import { parseAttachLink, type AttachLink } from "../lib/link";
+import { isDocumentType, parseAttachLink, type AttachLink } from "../lib/link";
 import { ATTACH_TEXTS, forbiddenText, fullText, otherCompanyText, titleOfPage } from "../lib/texts";
 import { AttachContractForm } from "./attach-contract-form";
 import { AttachDocumentsForm, type AttachedSummary } from "./attach-documents-form";
@@ -30,7 +28,14 @@ type Blocked = { kind: "forbidden" | "gone"; message: string; attached: string[]
 function CompanyLine({ name }: { name: string | null }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-sm font-medium">{name ? `Empresa: ${name}` : <Skeleton className="h-5 w-40" />}</p>
+      {name ? (
+        <p className="text-sm font-medium">{`Empresa: ${name}`}</p>
+      ) : (
+        <div role="status" aria-busy="true">
+          <span className="sr-only">Carregando…</span>
+          <Skeleton className="h-5 w-40" />
+        </div>
+      )}
       <GoToSystem variant="ghost" />
     </div>
   );
@@ -46,10 +51,6 @@ function Frame({ company, children }: { company: string | null; children: React.
   );
 }
 
-
-function isDocumentType(value: string): value is DocumentType {
-  return value in TYPE_LABELS;
-}
 
 export function AssistantAttachPage() {
   const params = useSearchParams();

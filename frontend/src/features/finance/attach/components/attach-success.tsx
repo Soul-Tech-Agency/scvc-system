@@ -60,8 +60,8 @@ export function AttachSuccess({
         </p>
       </div>
       <ul className="flex flex-col gap-1 text-sm" aria-label="Arquivos anexados">
-        {names.map((name) => (
-          <li key={name} className="wrap-anywhere">{name}</li>
+        {names.map((name, index) => (
+          <li key={`${index}-${name}`} className="wrap-anywhere">{name}</li>
         ))}
       </ul>
       {divergences.map((divergence, index) => (
