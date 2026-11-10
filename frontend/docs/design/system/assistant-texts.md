@@ -159,4 +159,38 @@ Se forem várias, diga quais (por exemplo, "1 e 2").
 
 **What the assistant does not offer** (AC-8, AC-10): opening, reading, or downloading a stored file ("Não consigo abrir o conteúdo dos arquivos guardados. Veja na tela da conta."); replacing, unlinking, linking an existing document, editing its fields, or removing it ("Isso é feito na tela da conta: {link da conta}.").
 
-**Operation label** (`backend/assistant-operations.txt`): "Criar link para anexar documento".
+**Tool title** (`attachment_upload_link`, ADR 0023 Decision 4; it needs no `assistant-operations.txt` line): "Criar link para anexar documento".
+
+### 15.3 Ligar um documento que já está no sistema (S3, Q-5 (a), ADR 0023 Decision 6)
+
+The operation `finance_document_link` (a write, with preview and confirmation; one document per confirmation, up to 50 targets). **Label** (`assistant-operations.txt`): "Ligar documento a mais contas ou baixas". Unlink stays on the screens: "Para desligar um documento, use a tela da conta."
+
+**Preview lines**, in this order:
+
+```
+Empresa: Fazenda Boa Vista
+Documento: Comprovante de pagamento · comprovante-rk-2026-10-03.pdf · pix-rk-0310.pdf · 03/10/2026 · R$ 50.000,00
+Baixa de R$ 10.000,00 de 03/10/2026 · parcela 1 · Venda soja RK · RK (já ligado; fica como está)
+Baixa de R$ 10.000,00 de 03/10/2026 · parcela 2 · Venda soja RK · RK
+Baixa de R$ 10.000,00 de 03/10/2026 · parcela 3 · Venda soja RK · RK
+O mesmo arquivo fica ligado a 3 baixas (2 novas); nada é copiado.
+```
+
+- "Documento:" is "{Tipo} · {nome ao baixar} · {nome original} · {data}" plus the amount when its fields carry one; the original name is left out when it is the same as the download name. The date is the one its fields carry (issue or payment date), else the date it was sent.
+- Each target with the page's text (15.2); a target already linked ends with "(já ligado; fica como está)".
+- **The last line (decided): N counts every target the document will be on after the confirmation**, the ones already linked included, so the sentence "fica ligado a N" is true as read; the new ones go in parentheses: "O mesmo arquivo fica ligado a {N} {baixas|contas|contas e baixas} ({k} novas); nada é copiado." With no target already linked, the parentheses are left out. "contas e baixas" only for "Outro" linked to both kinds. Singular: "a 1 baixa", "(1 nova)". The targets are the ones the preview lists: links the document has elsewhere, not named in the request, are not counted.
+
+**Refusals of the preview** (`ready: false`, no confirmation offered):
+
+| Case | Text |
+|---|---|
+| The document not found (missing, purged, restricted without "Folha") | "Não encontrei esse documento nesta empresa." |
+| A target not found, or an employee's | "Não encontrei essa conta, baixa ou contrato nesta empresa." |
+| A target reversed or full | the API's message, as it comes |
+| Type that only fits settlements, sent to a conta | "Um comprovante de pagamento só pode ficar em baixas." · "Um recibo só pode ficar em baixas." |
+| Type that only fits contas, sent to a baixa | "Uma nota fiscal só pode ficar em contas." · "Um boleto só pode ficar em contas." · "Uma notinha ou cupom só pode ficar em contas." · "Um contrato só pode ficar em contas." · "Um pedido só pode ficar em contas." |
+| A comprovante or recibo to a compensation baixa | the API's `offset_has_no_payment` message, as it comes |
+| Every target already linked | "O documento já está em todas essas baixas." ("…contas.", "…contas e baixas.") |
+| 403 | the API's message |
+
+After the confirmation: "Pronto: o documento ficou ligado a mais {k} {baixas|contas|contas e baixas}." ("a mais 1 baixa") for `applied`; `failed` gives the API's message; `unconfirmed` (network, 5xx): "Não consegui confirmar se o documento foi ligado. Vou conferir." and the assistant reads the document's links before saying anything else.
