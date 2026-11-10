@@ -46,6 +46,19 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
   },
 };
 
+// insufficient_stock after ADR 0013 is only the company's own stock (D9 text) or a partner's non-grain product.
+const OWN_STOCK_REFUSAL: Omit<RejectionCause, "code"> = {
+  text: "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra.",
+  short: "o estoque da companhia não tem essa quantidade.",
+  fix: null,
+};
+
+const NON_GRAIN_REFUSAL: Omit<RejectionCause, "code"> = {
+  text: "O produtor não tem essa quantidade deste produto no estoque, e só o grão pode ficar com saldo negativo. Registre a entrada do produto para ele e relance o ticket.",
+  short: "o produtor não tem essa quantidade deste produto no estoque.",
+  fix: null,
+};
+
 const UNKNOWN_REJECTION =
   "O estoque recusou este ticket. Tente relançar; se recusar de novo, avise quem cuida do sistema.";
 
@@ -61,7 +74,11 @@ const UNKNOWN_REVERSAL_REJECTION = "O estoque recusou desfazer o lançamento.";
 
 export const REFUSED_BEFORE = "O estoque recusou este ticket antes";
 
-export function rejectionCause(code: string): RejectionCause {
+export function rejectionCause(code: string, ticket?: Pick<Ticket, "product" | "participants">): RejectionCause {
+  if (code === "insufficient_stock" && ticket) {
+    if (participantOf(ticket, "producer")?.own_stock) return { ...OWN_STOCK_REFUSAL, code: null };
+    if (ticket.product !== null && !isGrainTicket(ticket)) return { ...NON_GRAIN_REFUSAL, code: null };
+  }
   const known = Object.hasOwn(REJECTIONS, code) ? REJECTIONS[code] : undefined;
   if (known) return { ...known, code: null };
   return { text: UNKNOWN_REJECTION, short: null, fix: null, code };
@@ -72,8 +89,8 @@ export function reversalRejection(code: string): { text: string; code: string | 
   return known ? { text: known, code: null } : { text: UNKNOWN_REVERSAL_REJECTION, code };
 }
 
-export function refusedBeforeText(code: string): string {
-  const { short } = rejectionCause(code);
+export function refusedBeforeText(code: string, ticket?: Pick<Ticket, "product" | "participants">): string {
+  const { short } = rejectionCause(code, ticket);
   return short ? `${REFUSED_BEFORE}: ${short}` : `${REFUSED_BEFORE}.`;
 }
 
