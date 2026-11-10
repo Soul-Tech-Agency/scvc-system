@@ -2118,6 +2118,62 @@ mod purge_and_defaults {
         assert_eq!(audits, 1);
     }
 
+    // installments_title_company_fkey (title_id, company_id) is NO ACTION: the installments
+    // must go before the titles or the purge aborts halfway.
+    #[sqlx::test(migrations = false)]
+    async fn purging_a_company_removes_its_titles_with_installments_and_keeps_another_ones(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let other = Uuid::now_v7();
+        for company_id in [pg.company_id(), other] {
+            let (category, title) = (Uuid::now_v7(), Uuid::now_v7());
+            for statement in [
+                "INSERT INTO finance.categories (id, company_id, name, kind, system_key, created_at)
+                 VALUES ($2, $1, 'Compra de grão', 'expense', 'grain_purchase', now())",
+                "INSERT INTO finance.titles
+                   (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+                    created_at)
+                 VALUES ($3, $1, 'payable', $1, 'Título', $2, 'manual', NULL, now())",
+                "INSERT INTO finance.installments
+                   (title_id, company_id, number, due_on, amount, settled)
+                 VALUES ($3, $1, 1, '2026-03-10', 3000000, 0)",
+            ] {
+                sqlx::query(statement)
+                    .bind(company_id)
+                    .bind(category)
+                    .bind(title)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+        }
+        let usecase = PurgeCompanyFinanceUseCase::new(
+            Arc::new(PgCompanyDataRepository::new(pool.clone())),
+            pg.repositories.unit_of_work.clone(),
+            pg.kit.storage.clone(),
+        );
+
+        usecase
+            .handle(
+                &pg.kit.system(),
+                PurgeCompanyFinanceRequest {
+                    inbox: inbox("finance.CompanyPurged"),
+                },
+            )
+            .await
+            .unwrap();
+
+        for table in ["titles", "installments"] {
+            assert_eq!(rows(&pool, table).await, 1, "{table}");
+        }
+        let left: Option<Uuid> = sqlx::query_scalar("SELECT company_id FROM finance.installments")
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+        assert_eq!(left, Some(other));
+    }
+
     #[sqlx::test(migrations = false)]
     async fn purging_a_company_removes_its_harvest_closings_and_keeps_another_ones(pool: PgPool) {
         let pg = Pg::new(&pool).await;
