@@ -259,7 +259,7 @@ Não há passo manual. Como a `api` antiga já está parada durante o backup, ni
 | `backup gate: WARNING: dump stored (...), retention cleanup failed: <motivo>` | O dump está guardado; só a limpeza dos backups **antigos** falhou. A `api` sobe. | Olhe a limpeza antes da próxima execução das 06:00 UTC (o agendado continua falhando e avisando). |
 | `backup gate: WARNING: the backup took Ns, over half of BACKUP_GATE_TIMEOUT` | Passou, mas perto do limite. | Suba o `BACKUP_GATE_TIMEOUT` antes que o banco cresça mais. |
 | `backup gate: FAILED: no dump of this deploy was stored; the api will NOT start` | Nenhum dump novo foi guardado (banco, R2, chaves ou senha de criptografia; o log acima diz qual). | Corrija a causa e clique em **Deploy** de novo. Em emergência, veja "Emergência" abaixo. |
-| `backup gate: FAILED: ... another backup is running ...` | Outro backup segurava a trava do mesmo contêiner (não deve acontecer: o agendado tem contêiner próprio). | Clique em **Deploy** de novo. |
+| `backup gate: FAILED: ... another backup is running ...` | Não deve acontecer: o `backup-gate` apaga, ao iniciar, a trava que uma execução anterior interrompida deixou no contêiner dele, e o agendado tem contêiner próprio. | Clique em **Deploy** de novo. Se aparecer em Deploys seguidos, remova o contêiner do gate (`docker rm <nome do backup-gate>`) e clique em Deploy. |
 | `backup gate: FAILED: a dump was uploaded but could not be validated ...` | Um dump subiu, mas a listagem falhou ou a proteção de tamanho o barrou (`is under 50% of the previous good one`): o banco encolheu. | **Confira o banco primeiro:** `docker exec scvc-backup sh /backup-db.sh counts scvc`. Se a queda é esperada, use `BACKUP_PREDEPLOY_FORCE` (abaixo). Se não, **não force**: veja "Banco vazio". |
 | `backup gate: TIMEOUT after Ns (limit BACKUP_GATE_TIMEOUT=...)` | O backup passou do limite e foi interrompido; nenhum dump dele vale. | Clique em **Deploy** de novo (R2 lento); se o banco cresceu, suba o `BACKUP_GATE_TIMEOUT`. |
 | `backup gate: SKIPPED by escape (...)` ou `FORCED by escape (...)` | Você usou um escape (abaixo). | Apague a variável logo depois do Deploy. |
@@ -270,9 +270,9 @@ Toda falha do `backup-gate` e todo escape mandam **ping `/fail`** para a `BACKUP
 **Comportamentos novos que você precisa conhecer**
 
 - **O R2 passa a ser obrigatório antes do primeiro Deploy.** Bucket, token, senhas de criptografia e `BACKUP_*` (veja "Criar o bucket e o token no R2") têm de existir antes: sem eles o compose nem sobe, e com eles errados o `backup-gate` falha e a `api` não inicia. Antes, o backup podia ser configurado depois.
-- **Falha do backup é queda.** Se o `backup-gate` falha num Deploy em que a `api` foi recriada, a `api` antiga já foi parada e a nova não inicia: o sistema fica fora do ar até um Deploy que passe (ou um escape). O banco não é tocado e nenhuma migração roda.
+- **Falha do backup é queda.** Se o `backup-gate` falha num Deploy em que a `api` foi recriada, a `api` antiga já foi parada e a nova não inicia: o sistema fica fora do ar até um Deploy que passe (ou um escape). O banco não é tocado e nenhuma migração roda. **Depois de uma falha, a `api` só volta por um Deploy** (causa corrigida, ou um escape): a `api` nova fica no estado `Created` com migrações pendentes, e **Restart, Start (do EasyPanel ou do serviço) ou `docker start` nela sobem a `api` e rodam as migrações SEM backup**. Nunca faça isso.
 - **Deploy só da `web` também depende do R2.** O `backup-gate` roda em **todo** Deploy. Se ele falhar num Deploy que só mudou a `web`, a `api` continua atendendo (não foi tocada), mas a `web` nova (a antiga já foi parada) não sobe: a tela fica fora do ar até o Deploy seguinte.
-- **Banco vazio bloqueia a `api`.** Se o volume foi perdido ou o banco foi recriado vazio numa instalação que já tem backups, o dump vazio fica abaixo de 50 % do último bom e é barrado: a `api` **não sobe** e **não migra** um banco vazio (antes ela subia e criava tabelas vazias sem alarme). **Não use `BACKUP_PREDEPLOY_FORCE` nesse caso.** O caminho é a recuperação de desastre: restaure o último dump bom com o `scvc-backup` (ele não depende do `backup-gate`; veja "Desastre" em "Postgres: restaurar num banco de teste") e só então faça o Deploy.
+- **Banco vazio bloqueia a `api`.** Se o volume foi perdido ou o banco foi recriado vazio numa instalação que já tem backups, o dump vazio fica abaixo de 50 % do último bom e é barrado: a `api` **não sobe** e **não migra** um banco vazio (antes ela subia e criava tabelas vazias sem alarme). **Não use `BACKUP_PREDEPLOY_FORCE` nesse caso.** O caminho é a recuperação de desastre: restaure o último dump bom com o `scvc-backup` (ele não depende do `backup-gate`; veja "Desastre" em "Postgres: restaurar num banco de teste"). Um servidor cujo banco `scvc` está **vazio** (volume perdido) segue os mesmos passos desse "Desastre"; o "nunca no servidor em uso" vale para um banco que ainda tem dados e só então faça o Deploy.
 - **Falha do `backup-role` também bloqueia a `api`.** O `backup-gate` depende do `backup-role`; se o papel não pôde ser criado ou a senha não foi aplicada, o `backup-gate` nem inicia e a `api` não sobe. Corrija pelo log do `backup-role` e faça o Deploy.
 - **O botão Restart do EasyPanel não roda o `backup-gate`.** Reiniciar não traz imagem nova nem migração, e (provavelmente) o `docker compose restart` não aplica as condições de `depends_on`. Também não roda se o Docker reinicia os contêineres sozinho (queda ou reboot do servidor). Só o **Deploy** roda o backup.
 - **Convive com o backup agendado.** O `backup-gate` tem contêiner e `/tmp` próprios: não divide a trava com o `scvc-backup`, então não espera nem recusa se o agendado (06:00 UTC) estiver rodando, e os dois podem rodar ao mesmo tempo sem apagar o dump um do outro. Só um nome de arquivo igual (mesmo segundo) seria recusado pelo bloqueio do bucket e falharia o gate: nesse caso, clique em Deploy de novo. Se puder, evite o Deploy entre 05:55 e 06:10 UTC.
@@ -280,7 +280,7 @@ Toda falha do `backup-gate` e todo escape mandam **ping `/fail`** para a `BACKUP
 
 **Emergência: Deploy com o backup falhando**
 
-Um clique em Deploy não leva argumentos, então os dois escapes ficam na aba **Environment** do serviço Compose, **só valem com a data de hoje em UTC** (`AAAA-MM-DD`; depois das 21:00 de Brasília já é o dia seguinte) e só têm efeito no `backup-gate`. Mudar essas variáveis recria só o `backup-gate`, não a `api`. Qualquer outro valor (`true`, `yes`, outra data) é **ignorado** e o backup roda normalmente. Se as duas estiverem preenchidas, o `SKIP` vale.
+Um clique em Deploy não leva argumentos, então os dois escapes ficam na aba **Environment** do serviço Compose, **só valem com a data de hoje em UTC** (`AAAA-MM-DD`; depois das 21:00 de Brasília já é o dia seguinte) e só têm efeito no `backup-gate`. Mudar essas variáveis recria o `backup-gate`; o Compose também pode recriar a `api`, que depende dele (não verificado, veja a lista no fim da seção). Em ambos os casos o Deploy roda o backup antes da `api`. Qualquer outro valor (`true`, `yes`, outra data) é **ignorado** e o backup roda normalmente. Se as duas estiverem preenchidas, o `SKIP` vale.
 
 - `BACKUP_PREDEPLOY_SKIP=<data de hoje UTC>`: **sem backup**. Imprime `SKIPPED by escape ... NO fresh backup`, avisa o monitor e deixa a `api` subir. É por sua conta e risco: uso típico, o R2 fora do ar e uma correção urgente a publicar.
 - `BACKUP_PREDEPLOY_FORCE=<data de hoje UTC>`: desliga a proteção de tamanho só nesse Deploy. O dump e o envio **continuam obrigatórios** (não é um "pular"). Use só depois de conferir o banco e confirmar que o encolhimento é esperado (por exemplo, uma empresa grande removida). **Nunca num banco vazio ou recriado.**
@@ -302,9 +302,25 @@ Um clique em Deploy não leva argumentos, então os dois escapes ficam na aba **
 - A duração real do backup com a `api` parada e o dump em produção.
 - Que o nome gerado do contêiner do `backup-gate` não colide com `scvc-backup`.
 - Que o Restart do EasyPanel realmente não roda o `backup-gate`.
-- Que o `setsid` e o `sleep` da imagem do backup funcionam como nos testes (o limite de tempo mata o grupo do backup).
+- Que o `setsid` e o `sleep` da imagem do backup funcionam como nos testes (o limite de tempo mata o grupo do backup). A leitura das camadas da imagem indica Alpine com BusyBox, onde ambos existem; nos testes o `setsid` é o do util-linux do servidor.
+- Que a linha `backup gate: start <data e hora>` é **nova a cada Deploy** (um `Exited (0)` antigo, sem rodar de novo, também satisfaria a condição da `api`).
+- Se o EasyPanel recria ou reaproveita o contêiner do `backup-gate` entre Deploys (o gate apaga a trava ao iniciar, então os dois casos funcionam).
+- O que o Restart e o Start do EasyPanel (e o `docker start`) fazem com uma `api` em `Created` depois de uma falha do gate (esperado: sobem a `api` e migram sem backup; por isso a regra é só Deploy).
+- O que acontece se um Deploy for clicado enquanto outro roda, ou se um Deploy for cancelado com o gate em execução.
+- Que mudar só `BACKUP_PREDEPLOY_*` ou `BACKUP_GATE_TIMEOUT` no Environment recria só o `backup-gate`, e não a `api`.
+- Que o `scvc-backup` está de pé depois de um `up` que falhou no gate.
 
 Não há como testar a falha em produção sem derrubar a `api` de propósito; o primeiro Deploy real é o teste do caminho de sucesso, e o de falha se confirma nos logs na primeira falha natural. A falha é coberta pelos testes de `deploy/tests/backup-scripts.sh`.
+
+**Roteiro de observação do primeiro Deploy com o `backup-gate`** (para quem faz o Deploy; as respostas vão para o registro de entrega):
+
+Antes: (1) fora de 05:55 a 06:10 UTC, com `BACKUP_PREDEPLOY_SKIP` e `BACKUP_PREDEPLOY_FORCE` **vazios**; (2) anote a hora (UTC) do clique.
+
+Durante: (3) a `api` antiga para, o `backup-gate` aparece rodando e a `api` nova só inicia depois dele (`docker ps -a --format '{{.Names}} {{.Status}}' | grep -E 'backup-gate|api'`); (4) o log do `backup-gate` aparece no EasyPanel (senão, `docker logs <nome do gate>`) e a última linha é `backup gate: ok, dump scvc_... stored (N bytes, took Ns)`; a linha `backup gate: start` tem a hora do clique.
+
+Depois: (5) o `backup-gate` está em `Exited (0)` e o nome dele não colide com `scvc-backup`; (6) `docker exec scvc-backup sh /backup-db.sh list` mostra o dump novo, com a hora logo depois do clique e tamanho parecido com o anterior (cerca de 4 MB); (7) anote o `took Ns`, o tamanho, o tempo total fora do ar (do clique até `/health` 200) e quanto a migração levou; (8) o EasyPanel mostrou o Deploy como sucesso e não apareceu limite de tempo próprio dele; (9) se possível, anote o comando ou as opções que o EasyPanel mostra no log do Deploy (`up -d`, `--build`, `--remove-orphans`, `--wait`); (10) no dia seguinte, o backup agendado das 06:00 UTC termina em `postgres backup: ok` e o monitor está verde.
+
+Não faça: Restart ou Start na `api` se o gate falhar (o caminho é corrigir e clicar em Deploy); nem provoque uma falha de propósito em produção.
 
 ### Backup manual antes do Deploy (`predeploy`)
 
@@ -370,7 +386,7 @@ gunzip scvc.sql.gz
 
 O `scvc.sql` resultante é um dump em SQL puro, **com dados pessoais em claro**. Restaure-o num banco vazio com `sed '1,60{/^SET transaction_timeout = /d;}' scvc.sql | psql -v ON_ERROR_STOP=1 --single-transaction -d <banco vazio>` (psql 16.10 ou mais novo) e apague o arquivo depois. Com a senha errada o `openssl` quase sempre para com `bad decrypt`; se passar, o `gunzip` acusa (`not in gzip format`).
 
-**Desastre (servidor novo, nunca no servidor em uso):** faça o deploy do compose com as mesmas variáveis (o mesmo bucket do R2). O banco novo está vazio e o `backup-gate` o **barra** (o dump vazio é bem menor que o último bom do bucket; ele guarda esse dump pequeno com um marcador `.rejected`): a `api` **não sobe** e não cria tabelas vazias. Isso é o esperado; **não use `BACKUP_PREDEPLOY_FORCE`**. Se o `scvc-backup` não estiver rodando, suba-o pelo EasyPanel antes. Troque o banco vazio pelo backup:
+**Desastre (servidor novo, nunca no servidor em uso):** faça o deploy do compose com as mesmas variáveis (o mesmo bucket do R2). O banco novo está vazio e o `backup-gate` o **barra** (o dump vazio é bem menor que o último bom do bucket; ele guarda esse dump pequeno com um marcador `.rejected`): a `api` **não sobe** e não cria tabelas vazias. Isso é o esperado; **não use `BACKUP_PREDEPLOY_FORCE`**. O `scvc-backup` deve estar de pé (depende só do `postgres` e do `backup-role`); confira com `docker ps` e, se não estiver, `docker start scvc-backup`. Troque o banco vazio pelo backup:
 
 ```
 read -rs RESTORE_POSTGRES_PASSWORD; export RESTORE_POSTGRES_PASSWORD
@@ -380,7 +396,7 @@ unset RESTORE_POSTGRES_PASSWORD
 
 O `replace` só mexe no `scvc` atual **depois** que o backup inteiro carregou sem erro em `scvc_restoring`. Aí ele renomeia o `scvc` para `scvc_replaced`, o `scvc_restoring` para `scvc` e só então apaga o `scvc_replaced`; se a troca falhar no meio, ele tenta desfazê-la e diz onde está cada cópia. Se sobrar um `scvc_replaced` de uma tentativa anterior, o comando para e explica o que fazer antes de rodar de novo (nunca apaga essa cópia sozinho).
 
-Em seguida, **com `api`, `mcp` e `web` ainda paradas**, restaure os arquivos ("Arquivos: restaurar tudo") e confira que o comando terminou. Só então inicie a `api` (ela aplica as migrações mais novas que o backup, se houver), depois `mcp` e `web`: assim ninguém vê anexos faltando. Não faça a restauração do banco nem a dos arquivos perto das 06:00 e 06:30 UTC (03:00 e 03:30 em Brasília), quando rodam o backup e a cópia agendados: a cópia das 06:30 pode mover para `deleted/` arquivos que ainda não voltaram. Nunca use `replace` no servidor em produção para "voltar no tempo": restaure num banco de teste e decida com calma.
+Em seguida, **com `api`, `mcp` e `web` ainda paradas**, restaure os arquivos ("Arquivos: restaurar tudo") e confira que o comando terminou. Só então clique em **Deploy**: o `backup-gate` faz o dump do banco restaurado (passa na proteção de tamanho, pois é parecido com o último dump bom), a `api` aplica as migrações mais novas que o backup, se houver, e depois sobem `mcp` e `web`: assim ninguém vê anexos faltando. Não inicie a `api` à mão: isso migraria sem backup. Não faça a restauração do banco nem a dos arquivos perto das 06:00 e 06:30 UTC (03:00 e 03:30 em Brasília), quando rodam o backup e a cópia agendados: a cópia das 06:30 pode mover para `deleted/` arquivos que ainda não voltaram. Nunca use `replace` no servidor em produção para "voltar no tempo": restaure num banco de teste e decida com calma.
 
 ### Arquivos: como funciona
 

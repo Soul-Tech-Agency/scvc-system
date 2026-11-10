@@ -196,6 +196,7 @@ check_fails "a second run while one is going refuses to start" db once
 has "another backup or restore is running" && ok "the lock is explained" || not_ok "the lock is explained"
 check "a run refused by the lock pings the heartbeat with /fail" grep -qx 'https://hc.invalid/db/fail' "$HEARTBEAT_LOG"
 kill "$sleeper" 2> /dev/null || true; wait "$sleeper" 2> /dev/null || true
+sleep 1
 check "a stale lock is taken over" db once
 mkdir "$tmp/run-db/backup-db.lock"; echo 999999 > "$tmp/run-db/backup-db.lock/pid"
 sleep 1
@@ -331,13 +332,17 @@ check_fails "gate fails when the database refuses the role" gate POSTGRES_PASSWO
 has "backup gate: FAILED" && ok "a database failure is a failure" || not_ok "a database failure is a failure"
 check "a failed gate pings /fail once (database)" fails_pinged
 [ "$(dumps | wc -l)" -eq "$before" ] && ok "a failed gate stores nothing" || not_ok "a failed gate stores nothing"
-# the lock of its own container is busy (cannot happen in the container, but it must fail closed)
+# a lock left in the gate's own /tmp by an earlier killed gate (the one-shot container is started again, not recreated, so /tmp persists)
+# is cleared, even when its pid is alive now: the gate runs instead of saying "another backup is running" on every Deploy
 sleep 30 & busy=$!
 rm -rf "$tmp/run-db/backup-db.lock"; mkdir "$tmp/run-db/backup-db.lock"; echo "$busy" > "$tmp/run-db/backup-db.lock/pid"
+mkdir -p "$tmp/run-db/backup-db"; : > "$tmp/run-db/backup-db/leftover"
+before=$(dumps | wc -l)
 : > "$HEARTBEAT_LOG"
-rc=0; gate > "$tmp/last" 2>&1 || rc=$?
-[ "$rc" -eq 1 ] && has "backup gate: FAILED: no dump of this deploy was stored: another backup is running" && ok "a busy lock fails the gate with exit 1" || { not_ok "a busy lock fails the gate with exit 1 (got $rc)"; sed 's/^/       /' "$tmp/last"; }
-check "a gate refused by the lock pings /fail once" fails_pinged
+sleep 1
+check "a lock left by a killed gate in its own container is cleared and the gate runs" gate
+has "backup gate: ok, dump scvc_" && ok "the gate ran after clearing the lock" || not_ok "the gate ran after clearing the lock"
+[ "$(dumps | wc -l)" -eq $((before + 1)) ] && [ ! -s "$HEARTBEAT_LOG" ] && ok "it stored one dump and pinged nothing" || not_ok "it stored one dump and pinged nothing"
 kill "$busy" 2> /dev/null || true; wait "$busy" 2> /dev/null || true
 sleep 1
 # the size guard bars the gate; FORCE with today's date accepts the smaller dump once, anything else is ignored
@@ -398,7 +403,7 @@ has "backup gate: WARNING: dump stored (scvc_" && has "retention cleanup failed:
 has "backup gate: FAILED" && not_ok "a retention-only failure is not reported as FAILED" || ok "a retention-only failure is not reported as FAILED"
 [ ! -s "$HEARTBEAT_LOG" ] && ok "a retention-only warning pings nothing" || not_ok "a retention-only warning pings nothing"
 rm -f "$old" "$old.locked"
-# the ceiling: a stuck upload is killed, the gate exits 124 within limit + kill-after, nothing of the run is left, no dump counts
+# the ceiling (the test uses the host util-linux setsid; the image's busybox setsid is not exercised here): a stuck upload is killed, the gate exits 124 within limit + kill-after, nothing of the run is left, no dump counts
 before=$(dumps | wc -l)
 : > "$HEARTBEAT_LOG"
 sleep 1
@@ -409,9 +414,33 @@ elapsed=$(( $(date +%s) - t0 ))
 [ "$elapsed" -le 25 ] && ok "the gate stops within the limit plus the kill-after (${elapsed}s)" || not_ok "the gate stops within the limit plus the kill-after (${elapsed}s)"
 has "backup gate: TIMEOUT after" && has "limit BACKUP_GATE_TIMEOUT=3s" && has "the api will NOT start" && ok "the timeout is explained" || not_ok "the timeout is explained"
 check "a timed out gate pings /fail once" fails_pinged
-if pgrep -f 'sleep 61' > /dev/null; then not_ok "no process of the killed run is left"; else ok "no process of the killed run is left"; fi
+if pgrep -f 'sleep 61' > /dev/null; then not_ok "the stuck upload (sleep 61) is killed with the run: no process is left"; else ok "the stuck upload (sleep 61) is killed with the run: no process is left"; fi
 [ "$(dumps | wc -l)" -eq "$before" ] && ok "a timed out gate leaves no dump" || not_ok "a timed out gate leaves no dump"
 [ ! -e "$tmp/run-db/backup-db.lock" ] && ok "a timed out gate releases the lock" || not_ok "a timed out gate releases the lock"
+# the verdict needs the success marker too: a work that exits 0 without writing it (here: the line that writes it is cut out) fails closed
+grep -v 'GATE_OK_FILE"' "$tmp/backup-db-script" > "$tmp/backup-db-script-nomarker"
+grep -q 'GATE_OK_FILE"' "$tmp/backup-db-script" && ! grep -q 'GATE_OK_FILE"' "$tmp/backup-db-script-nomarker" && ok "the test copy of the script has no marker write" || not_ok "the test copy of the script has no marker write"
+before=$(dumps | wc -l)
+: > "$HEARTBEAT_LOG"
+sleep 1
+check_fails "a gate whose work exits 0 without the success marker fails" db_env sh "$tmp/backup-db-script-nomarker" gate
+has "ended without its success marker" && has "the api will NOT start" && ok "the missing marker is explained" || not_ok "the missing marker is explained"
+check "a gate without the marker pings /fail once" fails_pinged
+sleep 1
+check "a good gate leaves no marker behind" gate
+[ ! -e "$tmp/run-db/backup-gate.ok" ] && ok "the success marker is cleared after a good gate" || not_ok "the success marker is cleared after a good gate"
+# a setsid that forks and returns 0 at once (as BusyBox's does when the caller is a group leader) must not pass the gate: no token, no pass
+real_setsid=$(command -v setsid)
+mkdir -p "$tmp/fakesetsid"
+printf '#!/bin/sh\ncase "$*" in *gate-work*) "$@" > /dev/null 2>&1 & exit 0 ;; esac\nexec %s "$@"\n' "$real_setsid" > "$tmp/fakesetsid/setsid"
+chmod +x "$tmp/fakesetsid/setsid"
+: > "$HEARTBEAT_LOG"
+sleep 1
+check_fails "a setsid that forks and returns 0 does not pass the gate" gate BACKUP_GATE_SETSID="$tmp/fakesetsid/setsid"
+has "ended without its success marker" && has "the api will NOT start" && ok "the missing marker is explained" || not_ok "the missing marker is explained"
+check "a gate without the marker pings /fail once" fails_pinged
+w=0; while [ -e "$tmp/run-db/backup-db.lock" ] && [ "$w" -lt 40 ]; do sleep 1; w=$((w + 1)); done
+sleep 1
 # the floor: a limit under 60 s is raised to 60 (the run itself is quick, so it passes)
 sleep 1
 check "a limit under the floor is raised to 60 s" gate BACKUP_GATE_TIMEOUT=5
