@@ -305,12 +305,15 @@ mod tests {
     ];
     const COMPANY_PURGE_CONFIRMATION: &str = "auth_login_code_confirm_company_purge";
     const REMOVING_WORDS: [&str; 4] = ["remove", "cancel", "revert", "reverse"];
-    const SENSITIVE: [&str; 15] = [
+    const SENSITIVE: [&str; 18] = [
         "auth_assistant_connection_remove",
         "finance_account_transfer",
+        "finance_document_link",
         "finance_settings_update",
         "finance_settlement_register",
         "finance_settlement_remove",
+        "finance_settlement_update",
+        "finance_transaction_update",
         "fiscal_invoice_cancel",
         "fiscal_invoice_issue",
         "fiscal_invoice_retry",
