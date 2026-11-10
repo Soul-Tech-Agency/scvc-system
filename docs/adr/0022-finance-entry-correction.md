@@ -1,8 +1,8 @@
 # ADR 0022: Correcting finance entries in place (lançamentos, transfers, settlements)
 
 **Status:** **proposed** (2026-11-09). Not accepted, not built.
-**Deltas:** Delta 1 (2026-11-09): the DBA's review is **approved with conditions C1 to C5** (`inbox/reports/dba-review-adr-0022.md`). The conditions are binding on E1 and are folded into Decisions 4 and 10. `first_transaction_on` is only in `GET /accounts/{id}`. See "Delta 1" at the end. Delta 2 (2026-11-09): the user's decisions Q-1 (a) (rows on a removed account) and Q-2 (a) (the assistant's due-date line). See "Delta 2". Delta 3 (2026-11-09, additive, asked by the frontend): account names are returned for removed accounts too. See "Delta 3".
-**Spec:** `docs/product/features/finance-entry-correction.md` on `build/po-finance-entry-correction`. S1 (AC-1 to AC-11) and S2 (AC-12 to AC-24) as of f6c5c5b5. S3 (AC-25 to AC-27) and S4 (AC-28 to AC-33) come from the working copy being updated by the PO on 2026-11-09, after the user's answers Q-A (a) and Q-B (a). Re-check the AC numbers against the PO's commit.
+**Deltas:** Delta 1 (2026-11-09): the DBA's review is **approved with conditions C1 to C5** (`inbox/reports/dba-review-adr-0022.md`). The conditions are binding on E1 and are folded into Decisions 4 and 10. `first_transaction_on` is only in `GET /accounts/{id}`. See "Delta 1" at the end. Delta 2 (2026-11-09): the user's decisions Q-1 (a) (rows on a removed account) and Q-2 (a) (the assistant's due-date line). See "Delta 2". Delta 3 (2026-11-09, additive, asked by the frontend): account names are returned for removed accounts too. See "Delta 3". Delta 4 (2026-11-09, as implemented in E1/S3): `first_transaction_on` is also in the `PATCH /accounts/{id}` answer, and two additive `shared_kernel` error variants carry Decision 10's 403 and 422. See "Delta 4". Delta 5 (2026-11-10): S4 batch rules (the title-id line of every correction block, bound by the hash; pending after a non-`done` item of the same title; offset and duplicates refused at the preview; no mixing; §15.1 as display contract). See "Delta 5".
+**Spec:** `docs/product/features/finance-entry-correction.md` on `build/po-finance-entry-correction`. As of the PO's d478504e (spec v3): S1 (AC-1 to AC-11, plus AC-34 for a removed saved account), S2 (AC-12 to AC-24, plus AC-35), S3 (AC-25 to AC-27) and S4 (AC-28 to AC-33, plus AC-36 for the due-date line). AC-34 to AC-36 carry Q-1 and Q-2.
 **User decisions:** `docs/delivery/decisions.md`, 2026-11-09, "todas ★" (spec, Decisions 1 to 7). Q-A (a) and Q-B (a) plus the payment-date warning were added the same day.
 **Design:** `frontend/docs/design/screens/finance/transaction-edit.md` and `settlement-edit-dialog.md` on `wt/design-finance-entry-correction` (not committed). This ADR answers their open points (Decision 9).
 **Contract:** `docs/adr/0022-finance-entry-correction.openapi.yaml` (OpenAPI 3.1 fragment with examples, for the backend and for MSW).
@@ -10,7 +10,7 @@
 - the migration;
 - the widened `UPDATE`s and the account locks (Decision 4);
 - the opening re-checks (Decisions 4 and 10);
-- `first_transaction_on` (Decision 10; Delta 1: get by id only, not in `select_accounts`).
+- `first_transaction_on` (Decision 10; Delta 1: by id only, not in `select_accounts`; Delta 4: the get and the PATCH answer).
 **Topic docs (rules linked, not copied):** `backend/crates/finance/docs/accounts-and-transactions.md`, `titles-and-settlements.md`, `integration.md` (Concurrency, Audit), `documents.md`, `planting-expenses.md`, `expense-report.md`, `categories-and-report.md`; ADR 0003 (barter offset); ADR 0004/0005 (assistant writes).
 
 ## Context
@@ -74,7 +74,7 @@ The usecase is `UpdateTransactionUseCase`. Its checks run in this order (first f
 | 6 | `direction` present and ≠ the row's (a transfer side: its own direction) | 422 `invalid` on `direction`, "Não é possível trocar entrada por saída. Remova o lançamento e lance de novo." |
 | 7 | `amount` ≤ 0 or above the cap; `description` empty, over 200 characters, or with a control character | 422 `invalid` on the field (the `register`/`transfer` messages) |
 | 8 | new account not in the company or removed; category not in the company or removed | 404 `not_found` (as `register`) |
-| 8a | **the saved account is removed** (a transfer: either side's) and the body changes that side's account (`account_id`, `from_account_id`, `to_account_id`) or `amount` | 422 `invalid` on `account_id`, "A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes." with the removed account's name (Delta 2, Q-1 (a)). A transfer answers on `account_id` too. Date, description, category and plantio stay correctable |
+| 8a | **the saved account is removed** (a transfer: either side's) and the body changes `amount` or an account (`account_id`; for a transfer, **either** `from_account_id` or `to_account_id`, both sides locked, spec AC-34) | 422 `invalid` on `account_id`, "A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes." with the removed account's name (Delta 2, Q-1 (a)). A transfer answers on `account_id` too. Date, description, category and plantio stay correctable |
 | 9 | category of the other kind | 422 `category_kind_mismatch` (as `register`) |
 | 10 | `planting_id` set on an `In`, or a plantio `PlantingDirectory` refuses | 422 `invalid` on `planting_id` (as `register`, AC-2) |
 | 11 | `from_account_id` = `to_account_id` after applying the body | 422 `invalid` on `to_account_id`, "Escolha uma conta de destino diferente da de origem." (as `transfer`) |
@@ -222,7 +222,7 @@ Backend QA verifies each row of this table against the spec's examples (Validati
 | 4 | Title settlements: offset or not, and whether receipts are attached | **Already there** (fact 8): `kind` (`offset` means no "Editar"), and `documents_count` (> 0 shows "Os comprovantes continuam ligados…"). `documents_count` is `null` when the title's documents are restricted for the caller: then the line is not shown |
 | 5 | Names `transaction:update` / `settlement:update`, labels | Kept as proposed. The labels come out of the existing matrix (Decision 8) |
 
-| 6 | (S3, `account-form.md`) The first lançamento's date in `GET /accounts/{id}` | **Added (Delta 1):** `first_transaction_on` (date or `null`), only in `GET /accounts/{id}` (`AccountDetailData`, Decision 10). The helper "Pode ir até {data}…" uses it. The member's 403 and the owner's 422 states match Decision 10's checks 4 and 6 |
+| 6 | (S3, `account-form.md`) The first lançamento's date in `GET /accounts/{id}` | **Added (Delta 1):** `first_transaction_on` (date or `null`), in `GET /accounts/{id}` (`AccountDetailData`, Decision 10) and, since Delta 4, in the `PATCH /accounts/{id}` answer. The helper "Pode ir até {data}…" uses it. The member's 403 and the owner's 422 states match Decision 10's checks 4 and 6 |
 
 Two additions for the design. The "Ver histórico" link of a transfer uses `entidade=transfer&registro={origin_id}` (Decision 6). Q-1 (a) (Delta 2) changes the "Conta removida" state of the settlement dialog and of the lançamento edit page. The account can't be changed and the value fields can't move the net; the page explains instead of forcing a new account. The Designer revises it.
 
@@ -256,8 +256,8 @@ Two additions for the design. The "Ver histórico" link of a transfer uses `enti
 The `opening_balance` alone needs no row check, and the `SUM` scan runs only for a kind change, an `opening_on` change, or a remove. `FOR UPDATE` here and the `FOR SHARE` taken by every new or corrected transaction (Decision 4, with its opening-date re-check) serialize the two. So a correction can't place a row before the new opening date, and the opening can't move past a row being written.
 
 **Response field (Delta 1).** `first_transaction_on: date | null` is the first live lançamento's date: `(SELECT MIN(occurred_on) FROM finance.transactions WHERE account_id = $id AND deleted_at IS NULL)`.
-- It appears **only in `GET /accounts/{id}`**, as the schema `AccountDetailData` (= `AccountData` + `first_transaction_on`) in `AccountDetailBody`.
-- The list, register, update and remove answers keep `AccountData` unchanged, and `select_accounts` gets no subquery.
+- It appears in **`GET /accounts/{id}` and in the `PATCH /accounts/{id}` answer** (Delta 4, as implemented), as the schema `AccountDetailData` (= `AccountData` + `first_transaction_on`) in `AccountDetailBody`.
+- The list, register and remove answers keep `AccountData` unchanged, and `select_accounts` gets no subquery.
 - The only consumer is the account form (`account-form.md`), which opens with `GET /accounts/{id}` and uses it for the helper "Pode ir até {data}." and its own check. The API's 422 stays the authority.
 - `has_transactions` keeps its meaning.
 - No new index. A partial index `(account_id, occurred_on) WHERE deleted_at IS NULL` is added only on measured evidence (DBA §6).
@@ -273,17 +273,22 @@ The `opening_balance` alone needs no row check, and the `SUM` scan runs only for
 | Rule | How |
 |---|---|
 | ≤ 100 items per batch (AC-29) | the existing limit (`assistant-confirmations.md`: more than 100 answers 429, nothing registered). The tool's description tells the model to split larger sets into several previews |
-| settlements together | `finance_settlement_update` joins the settlements' exception to "sensitive writes go alone". It may be mixed with `finance_settlement_register` and `_remove` items, as those already are |
+| settlements together | `finance_settlement_update` joins the settlements' exception to "sensitive writes go alone". **A batch of corrections holds only `finance_settlement_update` items** (Delta 5): it is never mixed with `finance_settlement_register` or `_remove`. A mixed batch is refused at the preview, and nothing is registered. The register and remove batches stay as they are |
 | each item a write (AC-29) | the existing per-item write counting |
 | per-item result (AC-30) | `apply_confirmed` already answers each item `done` / `failed` / `unconfirmed` / `pending`. A refused item (`settlement_exceeds_installment`, `settlement_is_offset`, 409 `conflict`, `invalid` on `settled_on`) is `failed` with the API's message, and the others go on. Items are separate commits: there is no all-or-nothing, as AC-30 asks |
 | permission (AC-31) | the gate checks `settlement:update` per item from the requirements fixture, and the usecase checks it again |
 | audit (AC-31) | one `finance.settlement.update` per item, with the assistant mark the confirmation header already adds (as for every assistant write) |
 | two items on one title | the enricher binds the title `version` on the first item of each title only (Decision 7). They apply in order, so a later item sees the first item's result |
+| the title of each item (Delta 5) | every correction block of the preview ends with the line "Id da conta a pagar/receber: {title_id}". It is part of the summary the confirmation hash binds, so the apply reads the title from the confirmed summary, not from the model. A changed or missing line changes the hash, and the API refuses the confirmation. **Fail-closed:** an apply item `PATCH /settlements/{id}` whose summary has no such line refuses the whole batch ("O lote mudou depois da prévia. Gere uma nova prévia."), with nothing sent |
+| an earlier item of the same title did not end `done` (Delta 5) | every later item of that title is **`pending`** (it can be sent again), never applied, with the reason "Parou: a correção anterior deste título não foi aplicada". An item without the bound `version` is applied only after its title's first item answered `done` in this apply, so a correction never reaches a title without the version check. Sent again, the batch resumes from the first non-`done` item with the same confirmation, as `pending` items are today |
+| the same settlement twice in a batch (Delta 5) | refused at the preview ("Item {n}: Esta baixa aparece mais de uma vez no lote. Junte as mudanças dela num item só."), nothing registered |
+| an offset settlement in the batch (Delta 5) | refused **at the preview**. The enricher sees `kind = offset` in the `GET /titles/{id}` it already reads, and the whole batch preview is blocked (`ready: false`, `check: { code: "settlement_is_offset", message }` with the API's text naming the parcela; `apply: null`; nothing registered). The member asks again without it. At the apply, `settlement_is_offset` (a race) stays `failed` |
 
 **Preview (AC-28), in the MCP enricher for `finance_settlement_update`:**
 - Per item: partner (or "Sem favorecido"), title, installment, before → after of each changed field among "Data do pagamento", account, amount, interest and discount, and the installment's open amount after.
 - Batch lines: the number of settlements. For each account touched, the net change of its balance: the old account loses the saved `net` (signed by the title's direction) and the new one gains the new `net`. When only the date changes, the line says the balance at the end doesn't change. These lines are computed by the MCP from the reads it already makes (`GET /titles/{id}` per distinct title and `GET /settlements/{id}`), with no new API read.
 - The "open amount after" of items of the same installment is computed in sequence in the preview, so the total matches what the apply will give.
+- The last line of each block is "Id da conta a pagar/receber: {title_id}" (Delta 5). It is what binds the item to its title at the apply.
 
 ## Decision 12: the payment-date warning (AC-32)
 
@@ -297,6 +302,7 @@ This applies to the register **and** the correction of a settlement, for one ite
   - the correction block, with only the changed fields and "Falta na parcela depois";
   - the batch header "Corrige {n} baixas" / "Dá baixa em {n} parcelas" and the per-account lines "{conta}: o saldo sobe/cai R$ …" (Decision 11);
   - the post-apply "Corrigidas: {n}" / "Não corrigidas: {n}", with each refused item's parcela and API message.
+- **Display contract (Delta 5).** The final texts of §15.1 (design worktree, as committed) are the **display contract** of the assistant's settlement previews and results. The MCP uses them verbatim. A change of wording is a design change through the Designer, not an MCP choice, and the MCP's tests assert them. The title-id line "Id da conta a pagar/receber: {title_id}" was added by the MCP without a design text (the Designer was told by CR): its label may change through the Designer, as long as the line keeps the id the apply reads.
 - The screens keep "Data da baixa". Both labels mean `settled_on`.
 - **Due-date line (Delta 2, Q-2 (a), MCP only).** When an item's resulting `settled_on` equals its installment's `due_on`, the preview of `finance_settlement_register` and `finance_settlement_update` (single and batch) adds under that item §15.1's non-blocking line: "Atenção: a data do pagamento é igual ao vencimento da parcela. Confira no extrato do banco." It is computed from the title the enricher already reads. It blocks nothing and has no API change. The note's issue date is not checked.
 - No API behaviour changes: the server can't tell a note date from a payment date.
@@ -305,7 +311,7 @@ This applies to the register **and** the correction of a settlement, for one ite
 
 | Area | Change | Owner |
 |---|---|---|
-| `backend/crates/finance` | enterprise methods, two usecases, two routes, the write paths, the migration, `TransactionData.version`, `AccountDetailData.first_transaction_on` (get by id only), the account update rules (S3), the `settled_on` descriptions (Decision 12), `PERMISSIONS`, docs (`accounts-and-transactions.md`, `titles-and-settlements.md`, `integration.md` Concurrency/Audit, `CLAUDE.md` permissions) | backend-dev (finance) |
+| `backend/crates/finance` | enterprise methods, two usecases, two routes, the write paths, the migration, `TransactionData.version`, `AccountDetailData.first_transaction_on` (get and PATCH by id, Delta 4), the account update rules (S3), the `settled_on` descriptions (Decision 12), `PERMISSIONS`, docs (`accounts-and-transactions.md`, `titles-and-settlements.md`, `integration.md` Concurrency/Audit, `CLAUDE.md` permissions) | backend-dev (finance) |
 | `backend/app`, `backend/assistant-operations.txt`, `openapi.json` | requirements fixture, `SENSITIVE`, catalog lines (`closed` first), OpenAPI regen | backend integration |
 | `backend/mcp` | enrichers (correction previews, batch lines of S4, the opening-balance line of S3, "Data do pagamento" in register and correction, the due-date line of Delta 2), the settlements' batch exception extended to `_update`, catalog copy, `write_s` switch | MCP owner (after the backend) |
 | `frontend/src/features/finance` | edit page, settlement dialog, extrato menu, title page, account form (opening fields for the owner once the account has lançamentos, S3) | frontend-dev (finance) |
@@ -322,11 +328,11 @@ This applies to the register **and** the correction of a settlement, for one ite
 
 ## Validation expectations
 
-- **Usecase tests (fakes).** Every row of both check tables, and the spec's examples AC-1, AC-5, AC-12 and AC-14 with balances and statuses asserted. A transfer is corrected from its In side. No-change bodies write nothing. Audit shapes and personal paths follow Decision 6. Owner vs member for each permission, and `:create`/`:delete` alone are refused. Removed saved account (Delta 2): date, description, category and plantio pass; amount or account fails; a settlement's interest/discount passes only with the same net. A transfer with one removed side refuses amount and that side's account.
+- **Usecase tests (fakes).** Every row of both check tables, and the spec's examples AC-1, AC-5, AC-12 and AC-14 with balances and statuses asserted. A transfer is corrected from its In side. No-change bodies write nothing. Audit shapes and personal paths follow Decision 6. Owner vs member for each permission, and `:create`/`:delete` alone are refused. Removed saved account (Delta 2): date, description, category and plantio pass; amount or account fails; a settlement's interest/discount passes only with the same net. A transfer with one removed side refuses the amount and **both** sides' accounts, and accepts only date and description.
 - **Postgres tests.** A stale `version` gives 409 and nothing written. Two concurrent corrections of one row give one 200 and one 409. A correction racing `account remove` either fails, or the remove sees the new balance. A settlement correction racing a title update gives 409. The `CHECK`s still hold. `balance_after` is right after a date move across other rows.
 - **DBA (C3, C5, §9).** Two concurrent corrections of one transfer from opposite sides give one 200, one 409 and zero `40P01`. The opening-date race is tested. A legacy row earlier than its account's opening still accepts a description-only edit and a remove. A guard test ensures no other `UPDATE finance.transactions` exists (C2). After deploy, `SELECT count(*) FROM finance.transactions WHERE version <> 0` = 0.
 - **S3.** AC-25 with 175 rows: the balance and every `balance_after` shift, and no other row changes. The opening date can move to the first live row's date and fails a day later with the date in the message. The kind stays locked. A member with `account:update` gets 403 on the opening fields with lançamentos and keeps working without them. An opening date racing a new transaction or a correction ends with one 409 and no row before the opening.
-- **S4 (MCP tests).** A batch of 30 with different dates and accounts. The per-account lines are checked. 101 items are refused. One failed item leaves the others done. Two items of one title both apply. The "Data do pagamento" wording appears in register and correction previews. The due-date line appears only when `settled_on` = `due_on`, in single and batch previews, and never blocks.
+- **S4 (MCP tests).** A batch of 30 with different dates and accounts. The per-account lines are checked. 101 items are refused. One failed item leaves the items of **other** titles done, and the later items of its own title `pending` (Delta 5). Two items of one title both apply when the first ends `done`. Every block carries the title-id line, and an apply item without it sends nothing. An offset, a duplicated settlement, and a batch mixed with register or remove are refused at the preview. The "Data do pagamento" wording appears in register and correction previews. The due-date line appears only when `settled_on` = `due_on`, in single and batch previews, and never blocks.
 - **HTTP.** The OpenAPI matches the YAML (names, required fields, error codes). Unknown fields give 400.
 - **Frontend.** MSW handlers from the YAML examples, covering 200, 409, 422 (each code) and 404.
 - **Security QA.** Company isolation on every read: transaction, counterpart, settlement, title, accounts, category, plantio. Permission gates. The audit marks typed text.
@@ -359,7 +365,7 @@ Source: `inbox/reports/dba-review-adr-0022.md` (review of 6401df1b). None of the
 
 Other changes taken from the review:
 - `write_account` uses `EXISTS` for both checks and skips the `SUM` scan when only the opening balance changes.
-- `first_transaction_on` is only in `GET /accounts/{id}` (`AccountDetailData`). The list and the other account answers are unchanged, and `select_accounts` gets no subquery. Reason: the account form, its only consumer, reads by id. This costs nothing on the list, which already scans every account's rows.
+- `first_transaction_on` is only in `GET /accounts/{id}` (`AccountDetailData`); Delta 4 adds the `PATCH /accounts/{id}` answer. The list and the other account answers are unchanged, and `select_accounts` gets no subquery. Reason: the account form, its only consumer, reads by id. This costs nothing on the list, which already scans every account's rows.
 
 Contract: `0022-finance-entry-correction.openapi.yaml` was updated to match (`AccountDetailData` / `AccountDetailBody` on `GET /accounts/{id}`; `AccountData` unchanged).
 
@@ -370,11 +376,12 @@ Contract: `0022-finance-entry-correction.openapi.yaml` was updated to match (`Ac
 | Row | Allowed | Refused: 422 `invalid` on `account_id`, "A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes." |
 |---|---|---|
 | manual lançamento | `occurred_on`, `description`, `category_id`, `planting_id` | `account_id` or `amount` changes |
-| transfer (one or both sides on a removed account) | `occurred_on`, `description`; the live side's account | `amount`, or the removed side's account (`from_account_id` / `to_account_id`) changes |
+| transfer (one or both sides on a removed account) | `occurred_on`, `description` | `amount`, or **either** side's account (`from_account_id` / `to_account_id`) changes: both sides are locked (spec AC-34, canonical; design) |
 | settlement | `settled_on`; `interest` / `discount` when the net stays the same | `account_id` or `amount` changes, or the net changes |
 
 - **Where it is checked.** The usecase checks it after loading the saved account with `find_any` (it includes removed accounts), as checks 8a / 6a. `{nome}` is the removed account's name.
-- **Infra backstop** in `write_transaction`: the saved account is already locked `FOR SHARE` (Decision 4). If it is removed and the row's `account_id` or `amount` changes, answer `Conflict`.
+- **Infra backstop** in `write_transaction`: the saved account is already locked `FOR SHARE` (Decision 4). If it is removed and the row's `account_id` or `amount` changes, answer `Conflict`. For a transfer, the usecase refuses an account or amount change on **both** rows when either side's saved account is removed. The backstop sees only each row's own saved account. It therefore catches an amount change, which touches both rows, and an account change on the removed side. An account change on the live side alone is refused by the usecase only.
+- **Correction (2026-11-09, aligned to spec AC-34 and the design).** The first text of this Delta allowed the live side's account to change in a transfer with a removed side. That was wrong. Both sides' account and the amount are locked; only `occurred_on` and `description` change.
 - **The opening re-check** (C5) still applies when the date changes.
 - **Screens (Designer to revise).** The edit page and the settlement dialog show the removed account as a `LabeledValue` "{nome} (removida)". Account and value are locked, with the message above as help. Other fields stay editable. For a settlement, interest/discount may change only when the net stays the same: the screen can pre-check this, and the API is the authority.
 - **Contract:** the 422 example `removed_account` was added to both PATCH routes in the YAML. The routes and bodies did not change.
@@ -403,3 +410,33 @@ The change is to make it contractual:
 The transfer answer built by `TransactionData::transfer_side` uses live accounts only, so nothing changes there.
 
 **Q-1 message.** The 422 `{nome}` is the removed account's name, read with `find_any` in the usecase (Delta 2). It is the same name the screen now shows.
+
+## Delta 4 (2026-11-09): as implemented in E1/S3 (`wt/be-finance-entry-correction`)
+
+**`first_transaction_on` in the PATCH answer.**
+- `PATCH /accounts/{id}` answers `AccountDetailBody` (`AccountData` plus `first_transaction_on`), like `GET /accounts/{id}`. This is additive: the existing fields are unchanged.
+- The Maestro decided to keep it, which closes CR L2 by recording it here. The frontend still re-reads the detail (`GET /accounts/{id}`) after the PATCH, and the PATCH answer carries the same value.
+- Cost: one `MIN(occurred_on)` over one account's live rows, per update, in the same request. The list (`select_accounts`) is still untouched.
+- The YAML fragment is updated to match.
+
+**`shared_kernel` error variants (additive; reviewed in `inbox/reports/prancheta-shared-kernel-review.md`).** Decision 10's errors are carried by two new `UseCaseError` variants. Their bodies are exactly what this ADR already specified.
+- **Check 3** (the kind) and **check 6** (`opening_on` after the first lançamento): `UseCaseError::FieldRule { code: "account_has_transactions", field, message }`, giving 422 `{ code, message, field }`. `field` is `kind` or `opening_on`.
+  - It is built with `UseCaseError::from(rule).on_field(…)`, so the entity keeps returning `DomainError::Rule` and the usecase names the field.
+- **Check 4** (opening fields, a member who is not the owner): `UseCaseError::ForbiddenBecause { permission: "owner", message }`, giving 403 `forbidden` with Decision 10's message instead of the generic one.
+- `DomainError`, `DomainError::Rule` and `UseCaseError::Forbidden` keep their shape and bodies. `ErrorBody` (`field` was already optional) does not change.
+- The rule from now on:
+  - `Invalid` is for a malformed value.
+  - `FieldRule` is for a business rule tied to one input field, with its own code.
+  - `ForbiddenBecause` is for a refusal the screen must explain.
+  - The kernel docs (`errors-and-http.md`, `backend/docs/http.md`) are the reference.
+
+## Delta 5 (2026-11-10): S4 batch rules (Decisions 7, 11 and 12)
+
+1. **Same title, an earlier item not `done`.** For a title with several items in one batch, only the first one carries the title's `version` (Decision 7). If that item, or any earlier item of the same title, ends `failed`, `unconfirmed` or `pending`, every later item of that title answers **`pending`** ("Parou: a correção anterior deste título não foi aplicada"). It can be sent again with the same confirmation and is never applied. An item without the `version` is applied only after its title's first item answered `done`. A correction therefore never runs without the concurrency check. Items of other titles go on.
+   - **How the apply knows the title:** every correction block of the preview ends with "Id da conta a pagar/receber: {title_id}", a line of the summary the confirmation hash binds. The apply reads the id from the confirmed summary, so the model can't alter it without changing the hash. **Fail-closed:** an apply item `PATCH /settlements/{id}` without that line refuses the whole batch ("O lote mudou depois da prévia. Gere uma nova prévia."), nothing sent.
+2. **Offset in a batch.** An offset settlement (`kind = offset`) is refused **at the preview**, and it blocks the whole batch preview (`ready: false`, `settlement_is_offset`, `apply: null`, nothing registered). The member asks again without it. At the apply, a race still gives `failed` for that item.
+3. **No mixing.** A batch of `finance_settlement_update` items holds no `finance_settlement_register` or `_remove` item. A mixed batch is refused at the preview. This replaces Decision 11's earlier "may be mixed".
+4. **§15.1 as display contract.** The final texts of `assistant-texts.md` §15.1 are the contract for the assistant's settlement previews and results, used verbatim and asserted in the MCP's tests. The title-id line of item 1 has no design text yet: its label may change through the Designer, the id stays.
+5. **The same settlement twice in a batch** is refused at the preview ("Item {n}: Esta baixa aparece mais de uma vez no lote. Junte as mudanças dela num item só."), so the sequence of "Falta na parcela depois" stays unambiguous.
+
+Owner: the MCP developer (`corrections.rs` / `writes.rs`, with tests for 1, 2, 3 and 5). No API change. As built and reviewed in `wt/mcp-finance-correction` (`inbox/reports/cinzel-mcp-finance-correction.md`, QA BE and CR deltas of 2026-11-10).

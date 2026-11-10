@@ -4,8 +4,9 @@
 #   - new: PATCH /transactions/{id} (finance_transaction_update)
 #   - new: PATCH /settlements/{id}  (finance_settlement_update)
 #   - changed rules only: PATCH /accounts/{id} (finance_account_update), S3
-#   - additive fields: TransactionData.version; first_transaction_on only in GET /accounts/{id}
-#     (new schema AccountDetailData = AccountData + first_transaction_on; Delta 1, DBA review)
+#   - additive fields: TransactionData.version; first_transaction_on in GET /accounts/{id} and the
+#     PATCH /accounts/{id} answer (schema AccountDetailData = AccountData + first_transaction_on;
+#     Delta 1, DBA review; Delta 4, as implemented)
 #   - Delta 3 (description only, behaviour made contractual): account_name / counterpart_account_name
 #     carry the name of a REMOVED account too (SettlementData, TitleSettlementData, TransactionData);
 #     null only when no such account exists in the company.
@@ -216,7 +217,7 @@ paths:
             examples:
               ac25: { summary: "AC-25, owner fixes the opening balance", value: { opening_balance: 39500 } }
       responses:
-        '200': { description: "The account with its new balance (AccountData, unchanged; no first_transaction_on)", content: { application/json: { schema: { $ref: '#/components/schemas/AccountBody' } } } }
+        '200': { description: "The account with its new balance and first_transaction_on (AccountDetailBody, Delta 4, as implemented)", content: { application/json: { schema: { $ref: '#/components/schemas/AccountDetailBody' } } } }
         '403':
           description: "Not `account:update`; or opening fields of an account with lançamentos by a non-owner (`forbidden`)"
           content:
@@ -272,7 +273,7 @@ components:
           properties:
             version: { type: integer, format: int64, example: 0, description: "Concurrency token for PATCH /transactions/{id}" }
     AccountDetailData:
-      description: "GET /accounts/{id} only: the existing AccountData plus `first_transaction_on` (required, nullable). List and other account answers keep AccountData unchanged."
+      description: "GET /accounts/{id} and the PATCH /accounts/{id} answer (Delta 4): the existing AccountData plus `first_transaction_on` (required, nullable). List, register and remove answers keep AccountData unchanged."
       allOf:
         - $ref: '#/components/schemas/AccountDataExisting'
         - type: object
