@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, type QueryKey } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, type QueryKey } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState, type ReactNode, type Ref } from "react";
 
@@ -124,6 +124,7 @@ export function RecordCombobox<TRecord>({
     queryKey: source.listKey(search),
     queryFn: ({ signal }) => source.fetchList(search, signal),
     enabled: canRead && opened,
+    placeholderData: keepPreviousData,
     ...(createInNewTab ? { refetchOnWindowFocus: "always" as const } : {}),
   });
 
@@ -206,6 +207,7 @@ export function RecordCombobox<TRecord>({
         if (open) setOpened(true);
       }}
       isLoading={list.isPending && opened}
+      isRefreshing={list.isPlaceholderData}
       isError={list.isError}
       onRetry={() => void list.refetch()}
       hasMore={hasMore}
