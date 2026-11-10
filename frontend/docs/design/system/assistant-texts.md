@@ -12,7 +12,7 @@ The assistant (`docs/product/features/mcp-assistant.md`) has no screen of this a
 
 Rules: the preview names things with the screen's words (glossary, 11); money and dates follow 7.1 and 7.4 ("R$ 48.000,00", "03/10/2026"); a before → after is written "{antes} → {depois}"; a field that did not change is not listed; the API's error messages are passed on as they come.
 
-### 15.1 Baixas: dar baixa and editar a baixa (AC-32 of `finance-entry-correction.md`)
+### 15.1 Baixas and lançamentos: dar baixa, editar a baixa, corrigir um lançamento (AC-32 of `finance-entry-correction.md`)
 
 **Why:** settlements were registered through the assistant with the note's issue date instead of the PIX date (real case 1). The date of a baixa is always the payment's. This applies to the existing tool `finance_settlement_register`, to the correction of S2, and to the batches of S4, one settlement or many.
 
@@ -38,7 +38,9 @@ Corrige a baixa da parcela 1 de RK (Venda soja RK)
   Falta na parcela depois: R$ 0,00
 ```
 
-**A batch** (S4, AC-28; up to 100 per preview, AC-29) starts with "Corrige {n} baixas" ("Dá baixa em {n} parcelas" for a register), then one line per account whose balance changes ("Sicredi PJ: o saldo sobe R$ 1.440.000,00", "Banco do Brasil PF: o saldo cai R$ 1.440.000,00"), then the blocks above. After the batch, the answer lists "Corrigidas: {n}" and "Não corrigidas: {n}", each refused one with its parcela and the API's message (AC-30).
+**A batch** (S4, AC-28; up to 100 per preview, AC-29) starts with "Corrige {n} baixas" ("Dá baixa em {n} parcelas" for a register), then one line per account whose balance changes ("Sicredi PJ: o saldo sobe R$ 1.440.000,00", "Banco do Brasil PF: o saldo cai R$ 1.440.000,00"), then the blocks above. After the batch, the answer lists "Corrigidas: {n}", "Não corrigidas: {n}", and "Sem confirmação: {n}" (each line only when n > 0); each refused one with its parcela and the API's message (AC-30); the unconfirmed ones (network, 5xx) with their parcela and "Não consegui confirmar estas; vou conferir." and the assistant reads them before saying whether they were corrected.
+
+**The balance lines** (one block or a batch, baixas and lançamentos alike): one line per account whose balance today changes, "{conta}: o saldo sobe {valor}" / "{conta}: o saldo cai {valor}", after the first line. Only the account and the money move a balance: a correction of the date, the description, the category, or the talhão has no balance line, and instead says once, after the first line, "O saldo da conta não muda." ("Os saldos das contas não mudam." for a transfer or a batch). The date moves the lançamento in the extrato, not today's balance.
 
 **The due-date check** (decision Q-2 (a), 2026-11-09; the assistant only, not the screens): when `settled_on` is the installment's due date, the preview adds, under that settlement's line or block, one line that does not block the confirmation:
 
@@ -46,7 +48,7 @@ Corrige a baixa da parcela 1 de RK (Venda soja RK)
 Atenção: a data do pagamento é igual ao vencimento da parcela (30/09/2026). Confira no extrato do banco se o dinheiro entrou ou saiu nesse dia.
 ```
 
-It applies to dar baixa and to editar a baixa, one or in a batch (in a batch it stays per settlement, and the batch's first line adds "{n} com a data igual ao vencimento." when n > 0). The note's issue date is not checked: the preview does not read the note.
+It applies to dar baixa and to editar a baixa, one or in a batch (in a batch it stays per settlement, and the batch's first line adds " · {n} com a data igual ao vencimento" when n > 0: "Corrige 30 baixas · 3 com a data igual ao vencimento"; like the other preview lines, no final period). The note's issue date is not checked: the preview does not read the note.
 
 **A saved account removed** (decision Q-1 (a)): the correction of a settlement whose account was removed can change only the date, and juros and desconto when the total does not change; otherwise the item is refused with the API's message, "A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes."
 
@@ -69,3 +71,46 @@ It applies to dar baixa and to editar a baixa, one or in a batch (in a batch it 
 **"Data do pagamento" vs. "Data da baixa":** the screens keep "Data da baixa" (`settlement-dialog.md`, `settlement-edit-dialog.md`), where the date is typed beside the account and today is proposed; the assistant says "Data do pagamento" because it fills the date from documents and must not take it from a note. Both mean `settled_on`.
 
 The estorno's preview ("Estorna a baixa de {valor} de {parceiro} (parcela {n}, {data})") is not changed by AC-32.
+
+**Preview of corrigir um lançamento** (S1, a manual entrada or saída; `transaction-edit.md`). The first line names the lançamento by its saved values, in the shape of the baixa's block; then the balance lines; then only the fields that change, "{antes} → {depois}":
+
+```
+Corrige a saída de R$ 580,00 de 12/10/2026 na conta Caixa (Conserto do secador)
+Caixa: o saldo cai R$ 270,00
+  Valor: R$ 580,00 → R$ 850,00
+  Data: 12/10/2026 → 14/10/2026
+  Categoria: Manutenção → Combustível
+```
+
+- An entrada: "Corrige a entrada de …". The description goes in parentheses, as the screen writes it.
+- A change of account: "Conta: Caixa → Sicredi PJ" and two balance lines ("Caixa: o saldo sobe R$ 580,00", "Sicredi PJ: o saldo cai R$ 580,00"; an entrada the other way).
+- The talhão: "Talhão: {talhão} ({safra}) → {talhão} ({safra})"; set: "Talhão: nenhum → …"; cleared: "Talhão: … → nenhum".
+- Description: "Descrição: Conserto do secador → Conserto do secador de grãos".
+- Only the date, description, category, or talhão: "O saldo da conta não muda." in place of the balance lines.
+
+**Preview of corrigir uma transferência** (S1; both sides in one commit). The first line follows the register's "Transfere {valor} de {origem} para {destino} em {data}":
+
+```
+Corrige a transferência de R$ 4.500,00 de 11/10/2026, de Sicredi PJ para Caixa (Retirada)
+Sicredi PJ: o saldo sobe R$ 4.500,00
+Banco do Brasil PF: o saldo cai R$ 4.500,00
+  Sai da conta: Sicredi PJ → Banco do Brasil PF
+```
+
+- The value: "Valor: R$ 4.500,00 → R$ 5.000,00", the origin "o saldo cai R$ 500,00", the destination "o saldo sobe R$ 500,00".
+- Only the date or the description: "Os saldos das contas não mudam."
+
+A removed account (Q-1): the item is refused with the API's message, as for a baixa. A baixa's lançamento: the API's `transaction_from_settlement` message, and the assistant offers the correction of the baixa.
+
+**Labels** of the lançamento's and transfer's fields [keys are Cinzel's; the labels are these]:
+
+| Field | Label |
+|---|---|
+| the kind | Entrada / Saída / Transferência (only in the first line, never changed) |
+| the account (entrada, saída) | Conta |
+| the transfer's origin / destination | Sai da conta / Entra na conta |
+| the amount | Valor |
+| `occurred_on` | Data |
+| the description | Descrição |
+| the category | Categoria |
+| the planting | Talhão (the screen's word; not "Plantio") |
