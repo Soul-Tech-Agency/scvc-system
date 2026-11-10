@@ -13,8 +13,8 @@ use super::corrupt;
 use crate::application::repositories::traits::document_repository::{
     DocumentFilter, DocumentRepository, DocumentView, DuplicateMatch, DuplicateQuery,
     DuplicateReason, FiscalNote, Idempotency, IdempotencyCaller, KeyHolder, LinkView, LinkedNet,
-    NewDocument, PurgeAction, Saved, SettlementBrief, SettlementDocuments, StoredIdempotency,
-    TargetInfo, TitleDocuments, Unlinked, Visibility,
+    NewDocument, PurgeAction, Saved, SettlementBrief, SettlementDocuments, SettlementLabel,
+    StoredIdempotency, TargetInfo, TargetLabel, TitleDocuments, Unlinked, Visibility,
 };
 use crate::enterprise::entities::document::{
     BoletoFields, Document, DocumentLink, DocumentRecord, DocumentVersion, FieldSource, Fields,
@@ -1079,6 +1079,61 @@ impl DocumentRepository for PgDocumentRepository {
     ) -> Result<Vec<TargetInfo>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
         target_rows(&mut conn, company_id, targets).await
+    }
+
+    async fn target_labels(
+        &self,
+        company_id: Uuid,
+        targets: &[LinkTarget],
+    ) -> Result<Vec<TargetLabel>, RepositoryError> {
+        let title_ids: Vec<Uuid> = targets.iter().filter_map(|t| t.title_id()).collect();
+        let settlement_ids: Vec<Uuid> = targets.iter().filter_map(|t| t.settlement_id()).collect();
+        let mut labels = Vec::new();
+        if !title_ids.is_empty() {
+            for (id, kind, description) in sqlx::query_as::<_, (Uuid, String, String)>(
+                "SELECT id, kind, description FROM finance.titles
+                 WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
+            )
+            .bind(company_id)
+            .bind(&title_ids)
+            .fetch_all(&self.pool)
+            .await?
+            {
+                labels.push(TargetLabel {
+                    target: LinkTarget::Title(id),
+                    title_kind: kind,
+                    title_description: description,
+                    settlement: None,
+                });
+            }
+        }
+        if !settlement_ids.is_empty() {
+            for (id, kind, description, installment_number, net, settled_on) in
+                sqlx::query_as::<_, (Uuid, String, String, i16, i64, NaiveDate)>(
+                    "SELECT s.id, t.kind, t.description, s.installment_number,
+                            (s.amount + s.interest - s.discount)::bigint, s.settled_on
+                     FROM finance.settlements s
+                     JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
+                     WHERE s.company_id = $1 AND s.id = ANY($2) AND t.deleted_at IS NULL",
+                )
+                .bind(company_id)
+                .bind(&settlement_ids)
+                .fetch_all(&self.pool)
+                .await?
+            {
+                labels.push(TargetLabel {
+                    target: LinkTarget::Settlement(id),
+                    title_kind: kind,
+                    title_description: description,
+                    settlement: Some(SettlementLabel {
+                        installment_number,
+                        net,
+                        settled_on,
+                    }),
+                });
+            }
+        }
+        Ok(labels)
     }
 
     async fn views(

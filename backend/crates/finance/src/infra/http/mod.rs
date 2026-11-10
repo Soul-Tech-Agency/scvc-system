@@ -1,4 +1,5 @@
 mod account;
+mod attach_targets;
 mod board_price;
 mod category;
 mod commission;
@@ -53,6 +54,8 @@ use crate::documents::nfe::KernelNfeReader;
 use crate::infra::database::repositories;
 use common::Finance;
 use shared_kernel::nfe::TrustAnchors;
+
+pub use attach_targets::attach_targets_router;
 
 #[allow(clippy::too_many_arguments)]
 pub fn router(
@@ -468,6 +471,7 @@ pub struct DocumentsApiDoc;
         category::report,
         expense_report::report,
         title::register,
+        attach_targets::list,
         title::list,
         title::get,
         title::update,
@@ -807,6 +811,13 @@ pub struct DocumentsApiDoc;
         quality_standard::QualityStandardData,
         quality_standard::QualityStandardBody,
         quality_standard::QualityStandardListBody,
+        attach_targets::AttachTargetsBody,
+        attach_targets::AttachTargetsData,
+        attach_targets::AttachTargetData,
+        attach_targets::AttachLabelData,
+        attach_targets::TitleLabelData,
+        attach_targets::SettlementLabelData,
+        attach_targets::ContractLabelData,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "finance", description = "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, freight, the taxes withheld on purchases, and the brokers' commissions"))
@@ -837,6 +848,8 @@ impl Modify for ActiveCompanyHeader {
     }
 }
 
+#[cfg(test)]
+mod attach_targets_tests;
 #[cfg(test)]
 mod document_tests;
 #[cfg(test)]

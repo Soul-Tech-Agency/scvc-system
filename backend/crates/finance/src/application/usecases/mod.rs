@@ -1,4 +1,5 @@
 pub mod account;
+pub mod attach_target;
 pub mod barter;
 pub mod board_price;
 pub mod brokerage;

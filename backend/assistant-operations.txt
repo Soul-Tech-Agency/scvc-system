@@ -103,6 +103,7 @@ finance_account_register                   write      -        Cadastrar conta
 finance_account_remove                     write      soft     Remover conta
 finance_account_transfer                   write_s    -        Transferir entre contas
 finance_account_update                     write      -        Atualizar conta
+finance_attach_target_list                 internal   -        -
 finance_board_price_get                    read       -        Consultar preço da lousa
 finance_board_price_list                   read       -        Listar preços da lousa
 finance_board_price_register               write      -        Cadastrar preço da lousa
