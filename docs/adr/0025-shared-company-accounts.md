@@ -1,0 +1,364 @@
+# ADR 0025: Accounts shared between companies of the same owner (#78)
+
+**Status:** **proposed** (Software Architect, 2026-11-11). Not accepted, not built. The S2 contract (section "S2 first") is final enough to build now. The S1 tables need the **Database Architect's review** before S1-B's migration.
+**Backlog:** #78 · **Spec:** [shared-company-accounts](../product/features/shared-company-accounts.md), `build/po-shared-accounts` @ `29628cad` (AC-1 to AC-27, OQ-1 to OQ-3) · **User decisions:** `docs/delivery/decisions.md`, 2026-11-11 ~16:20 (Q1 to Q11, all (a) except Q2 (b) and Q5 (b)) · **PO discovery:** `inbox/reports/bussola-shared-accounts.md`.
+**Contract:** [`0025-shared-company-accounts.openapi.yaml`](0025-shared-company-accounts.openapi.yaml) (OpenAPI 3.1 fragment with examples, for the backend and for MSW).
+**Amends:** [ADR 0005](0005-mcp-multi-company-connection.md) Decision 2's sentence "there is no route that reads or writes two companies at once" (Decision 9 below). **Precedents:** [ADR 0002](0002-company-links.md) (company links, #61: audit in both companies, the membership check), [ADR 0003](0003-barter-offset.md) (a settlement kind with no account of its own company), inventory's transfer between companies (one transaction, rows of two companies, purge kept until the last side). **Interacts with:** [ADR 0004](0004-mcp-full-access.md) (classes, Decision 7 deny rules), [ADR 0022](0022-finance-entry-correction.md) (correction in place), [ADR 0024](0024-customer-credit.md) (settlement kind `credit`, on its own branch).
+**Rules kept (linked, not copied):** `backend/crates/finance/docs/accounts-and-transactions.md`, `titles-and-settlements.md`, `categories-and-report.md`, `expense-report.md`, `receiving-capacity.md`; `backend/docs/events-and-queries.md`, `database.md`, `production-data.md`; `backend/crates/party/docs/company-links.md`.
+
+## S2 first: the card as an account kind (AC-15 to AC-17), contract for immediate start
+
+Independent of everything below. Owners: the `finance` backend developer, the frontend, and the DBA (a CHECK change only).
+
+- **Enum value:** `AccountKind::Card`, stored and sent as **`card`**. `AccountKind` = `bank` | `cash` | `card`. pt-BR label **"Cartão"** in the export (`labels::account_kind`) and in the screens (frontend label map).
+- **Validation (same `register`/`update` usecases, same permissions `account:create`/`account:update`):**
+  - `bank` details are **absent** for `card`, as for `cash`. Sending `bank` with `card` gets 422 `invalid` on `bank` ("Cartão não tem banco, agência e número."). The name is unique among the company's accounts not removed (`account_name_in_use`, as today).
+  - Opening balance and date as for any account, and a negative opening balance is allowed (as today). Kind, opening balance and date are locked after the first entry (`account_has_transactions`, as today; ADR 0022 Decision 10 relaxes the opening fields for the owner and applies to cards unchanged).
+  - No closing day, due day or bill (#47, out of scope).
+- **Behaviour:** the balance, statement, settlements, transfers, removal (zero balance) and purge are those of any account (AC-16). Paying the bill is an ordinary transfer from a bank account to the card ([A] in the spec).
+- **Wire:** `AccountData.kind` and `RegisterAccountBody.kind` gain `card` in the enum. This is additive for readers that treat the kind as display data. The frontend must not assume `bank_code` exists for a non-`cash` account.
+- **Migration (finance, DBA ack):** replace the unnamed inline CHECK, Postgres name `accounts_kind_check`, with a named `accounts_kind_check CHECK (kind IN ('bank','cash','card'))`.
+  - Add it `NOT VALID`, then `VALIDATE` in the same migration. The table is small and `lock_timeout = '5s'` applies.
+  - **Down:** refuses while any `card` row exists (production-data rule). Otherwise it restores the two-value CHECK.
+- **Export:** the accounts CSV's kind column writes "Cartão". There is no new column.
+- **Assistant:** no new operation. `finance_account_register`/`_update` accept the new value through the generic preview. The preview shows the kind label.
+- **Tests:**
+  - `text_enum_tests!(AccountKind)` with the third value;
+  - register a card without `bank`, and with `bank` (422);
+  - lock of the kind after an entry;
+  - the export label;
+  - the migration's up and down (down refused with a card row);
+  - HTTP: `POST /accounts` with `kind: card` returns 201 and `bank: null`.
+- **Open for the PO/user (does not block S2): Q-S2-1.** `GET /finance/reports/receiving-capacity` sums **every** account not removed into "Caixa" (`receiving-capacity.md`). So a card's negative balance (an open bill) will lower "Caixa" and the capacity. Is that wanted, or are cards left out of "Caixa"? The default as built is "included" (the account rule). Excluding them is a one-line filter if the user asks.
+
+## Context: facts from the code (`build/first-round` @ `07001523`)
+
+Confirmed in the code. The PO could not find these in the documents.
+
+| Topic | What exists |
+|---|---|
+| **Cash flow** | **No cash-flow report.** The routes under `/finance/reports/` are `categories`, `expenses`, `contracts-totals`, `harvest-position` and `receiving-capacity`. Money in an account shows in its **balance**, which is never stored but computed from `finance.transactions`, in the **statement** (`GET /transactions?account_id=`, with `balance_after`), and in receiving capacity's "Caixa" (the sum of account balances). So "the account owner's cash flow" (Q6) means A's balance, A's statement and A's "Caixa". All three follow automatically from a transaction in A |
+| **Bank reconciliation** | **None.** The two `reconcile` hits are internal arithmetic (`brokerage.rs`, `purchase/reject.rs`), not bank reconciliation |
+| **Closed periods** | **None in any module.** The only "closing" is `harvest_closing` (`finance/docs/harvest-position.md`). It is the grain position at the end of a harvest: owner-reopenable, it never blocks a finance entry, and it is not an accounting period. No `period`/`lock_date` exists in code or migrations. **OQ-2 is answered "no": AC-24 has nothing to check today** (Decision 8) |
+| Accounts | One company each (`company_id`), kinds `bank`/`cash`. A new transaction locks its account `FOR SHARE` and refuses a removed one. Removing an account locks it `FOR UPDATE` and refuses a non-zero balance (`unit_of_work.rs`) |
+| Settlements | Kinds `payment { account_id }` and `offset { offset_id }` (ADR 0003). `credit` is added by ADR 0024 on `build/be-71-credit-s3b2`. Only barter offsets and credit compensations are removed automatically; a `payment` settlement is removed only by `DELETE /settlements/{id}`. Every guard on a title with settlements goes through `Title::has_settlements()` |
+| One commit, two companies | The finance unit of work (`Changes` → `commit`) writes every row with its **own** `company_id` in one Postgres transaction. Inventory's transfer between companies already writes rows of two companies in one commit |
+| Cross-module | Events go through a **transactional outbox** and are delivered **asynchronously** (`events-and-queries.md`). A party change can therefore not remove finance rows in the same transaction. Queries between modules use ports implemented in `app` (`PartyMembershipDirectory` exists) |
+| Reports | The category report and the expense report count the settlements of **the company's own** payables, and the expense report counts **all kinds** (`s.kind` is used only to split `offset_paid`), plus manual `Out` transactions. Receiving capacity counts only receivables of origin `Sale`/`Fixation` and payables of origin `Purchase`. The expense report has an "outside" mechanism by `system_key` |
+| Titles | A receivable and every generated payable need `partner_id` (`titles_partner_check`). `(origin, origin_id)` is unique among titles not removed, **across companies** |
+
+## Decision 1: where the link and the offers live: `finance`
+
+| Option | For | Against |
+|---|---|---|
+| **A. Link and offers in `finance`** (`finance.sharing_links`, `finance.account_offers`); party only answers "is this user an owner of company X" through a port | Removing a link withdraws its offers, and a settlement checks the link and the offer under row locks in **the same transaction** as its writes, so "no new use at once" (AC-21) holds with no window. One module owns the whole money rule. No async gap | "Company relation" data outside `party` |
+| B. Link in `party`, offers in `finance` | The link sits next to companies and memberships | Link removal reaches finance only through the async outbox: offers would outlive the link for seconds to minutes, and a settlement would need a port read outside its transaction (a check-then-write race). Two modules to purge in lockstep |
+| C. Reuse #61's `party.company_links` | One "link" concept | Different meaning: Farm↔GrainMerchant only, tied to a partner record, read-only grain balance, created by the grain merchant's owner. The PO keeps it unchanged |
+
+**Decision: A.** The link is a **finance sharing link** ("vínculo de contas entre empresas"), not a general "same owner" declaration. #61's `CompanyLink` is untouched. `party` gains nothing but the port implementation in `app`.
+
+### Who may do what
+
+| Act | Who | Check (in order) | Refusal |
+|---|---|---|---|
+| Create a link (AC-8) | a **user** who is an **owner of both** companies | `caller.require_user()`; `actor.require_owner()` in the active company; `OwnerDirectory::is_owner(other_company_id, user_id)` (party port, live) | 403 `forbidden`, the same for "not an owner there", "not a member there" and "no such company" (no oracle, #61 precedent); 422 `invalid` on `company_id` for the active company itself; 409 `company_link_exists` "Estas empresas já estão vinculadas." for a live pair |
+| Remove a link (AC-21) | an owner of **either** side | `require_user`, `require_owner` in the active company, which must be a side (otherwise 404) | — |
+| Offer an account (AC-9) | an owner of the **account's** company | `require_owner`. The link is live and the active company is a side. The account is the active company's and not removed (otherwise 404) | 409 `account_already_offered` for a live offer of that account on that link |
+| Withdraw an offer (AC-22) | an owner of the account's company | the same | — |
+| See the accounts offered **to** the active company (AC-9, AC-12) | an owner, or a member with `shared_account:use` | — | 403 |
+| See the links and the active company's own offers | an owner | the screen is owner-only | 403 |
+
+Integration keys, `System` and the assistant never create or remove a link or an offer (`require_user` plus the `closed` class, Decision 9).
+
+- **The client never sends the other company's id except when creating a link.** There the caller must prove ownership of it. Every later request names the **link id** or an **account id**, resolved server-side through a live offer to the active company (Decision 3).
+- **What crosses** (AC-2, Q4): the other company's **name** and the offered accounts' **names**. No balance, statement, kind, bank data or other company id is sent. Links are answered as `{ id, other_company: { name }, ... }` without the other company's id.
+
+## Decision 2: the specific permission (Q5) and OQ-3
+
+- **New permission `shared_account:use`** in `finance::PERMISSIONS` ("Usar conta de outra empresa" in `frontend/src/lib/permissions.ts`; wording for the Designer). An owner has it, as every permission. Integration keys never get it (their fixed lists don't include it).
+- **Register** (AC-3): `settlement:create` **and** `shared_account:use` in the **paying company B** (the expense's company, the active one).
+- **Reversal** (AC-10): `settlement:delete` **and** `shared_account:use` in B.
+
+**OQ-3, the Architect's opinion: the default is acceptable for the isolation boundary, with four conditions.**
+- **The default:** no membership in A; the authorization is the owners' link plus A's offer.
+- **Why it is acceptable:**
+  - A's consent is explicit, per account, per target company, and revocable at once. An owner of both made the link, and an owner of A made the offer.
+  - What B's member reaches in A is narrow: one `Out` transaction on an offered account, plus one receivable that records B's debt. They read nothing of A but names.
+  - The system records payments; it does not move money (paying through the bank is out of scope). The risk is the **integrity of A's books**, not theft through the system, and A sees every such entry, labelled, with who made it.
+  - Requiring membership in A would make a second permission administration necessary. It adds nothing in the user's case (the same owner, member of both).
+- **The conditions:**
+  1. Every write is audited **in A** with the actor's user id and the request's company (B), in a copy of the action (Decision 7). A's audit screen must render a non-member actor's name. To check in S1: the audit read resolves names from `party.users`, not only from A's members.
+  2. The offer and the link are checked **live, under a row lock, in the same transaction** as the write (Decision 3), so a withdrawal stops new uses at once.
+  3. The **assistant** is stricter: write consent (`full`) on **both** companies (Decision 9), which in practice requires membership in A.
+  4. QA Security tests the forged-id cases of Decision 3 before S1 is marked built.
+- **Residual risk:** any owner of B, including one with no tie to A, and any member B's owners grant `shared_account:use`, can record entries in A's offered accounts. The stricter alternative, for the user to choose: "also a member of A with `shared_account:use` there". That is one extra port check (`MembershipDirectory::allows(A, user, "shared_account:use")`) and changes no table, so it can be switched later without migration.
+
+## Decision 3: the payment that writes in two companies (S1, AC-4 to AC-6, AC-11 to AC-13)
+
+### Resource
+
+A new aggregate **`IntercompanyPayment`** ("pagamento com conta de outra empresa"), route **`POST /intercompany-payments`** (`finance_intercompany_payment_register`), issued in the **expense's company B**.
+- **Not** an extension of `POST /settlements`. The ordinary route keeps "an account of the company" exactly as today, so its isolation tests stay valid, and a foreign account id there still answers 404.
+- Every cross-company write gets its **own operation id**, which gives it its own permission, class, enricher, audit action and deny rule (Decision 9). It never hides behind an ordinary route. This is the lesson of #71's settlement-estorno gap (ADR 0024 Delta 5).
+
+Body (B's view, no company id): `{ title_id, installment_number, account_id, amount, interest, discount, settled_on, version? }`.
+
+### Checks, in order (all in B's usecase `RegisterIntercompanyPaymentUseCase`)
+
+1. `caller.require_user()`. `actor.require("settlement:create")` and `actor.require("shared_account:use")`, giving 403 and nothing written (AC-3).
+2. The title is found by `(B, title_id)`, not removed, otherwise 404. It must be a **payable**: a receivable gets 422 `intercompany_payable_only`, "Só contas a pagar podem ser pagas com a conta de outra empresa." (S1 scope; receiving into A's account is a PO question, Q-1 below). An inter-company title of origin `intercompany_*` gets 422 `intercompany_title_own_account`, "Dê baixa no acerto entre as empresas com uma conta da própria empresa." (no circular debts). The version is checked as today.
+3. **The account is resolved only through an offer to B.** A live offer (`account_id`, `offered_to_company_id = B`, `withdrawn_at IS NULL`) on a live link, with A not removed (`OwnerDirectory`/company-directory check), gives `account_company_id = A`, read from the offer row and **never from the client**.
+   - No offer row to B for that account, ever: **404 `not_found`**. That covers an own account of B (use `POST /settlements`), another company's account never offered, a forged id, or a company with no link (AC-1).
+   - An offer to B that was withdrawn, or whose link was removed: **422 `account_not_offered`**, "Esta conta não está disponível para esta empresa." (AC-6, AC-21). This tells nothing new: B saw that name when it was offered.
+   - The account is read with A's id. If it is removed: 422 `account_not_offered` (the same: a removed account is no longer offered). Before its opening date: the same `account.check_date` error as for an own account (AC-6).
+4. `Title::settle` as today: `settlement_exceeds_installment`, and `net = amount + interest − discount > 0`.
+
+### What one commit writes (AC-4)
+
+| Row | Company | Content |
+|---|---|---|
+| `Settlement` | B | kind **`intercompany { intercompany_payment_id }`**, `account_id` NULL (as `offset`), amount, interest, discount, settled_on. B's title is saved with its version |
+| `Transaction` | **A** | `Out` of `net` on the offered account, `occurred_on = settled_on`, origin **`intercompany(payment_id)`**, description = the B title's description. A's balance, statement and "Caixa" follow (Q6, AC-18) |
+| `Title` receivable | **A** | origin **`intercompany_receivable(payment_id)`**, one installment of `net`, due `settled_on` ([A] AC-5), system category `IntercompanyReceivable`, `partner_id` NULL |
+| `Title` payable | B | origin **`intercompany_payable(payment_id)`**, the same shape, system category `IntercompanyPayable`, `partner_id` NULL |
+| `IntercompanyPayment` | both (one row) | the ids above, both company ids, the account id, the link id, `net`, settled_on, and **name snapshots**: the expense company's, the account company's and the account's names at creation (Q10: "readable as it was"; AC-23) |
+
+- **Partner-less inter-company titles.** `titles_partner_check` gains `OR origin IN ('intercompany_receivable','intercompany_payable')`. The counterpart is the other company, shown by its snapshot name through the payment row. No partner record is created in either company: that would be a write into `party`, and the other company may not be a partner at all. If the user wants the debt under an existing partner record (e.g. the farm is already a producer at the grain merchant), that is Q-2 below.
+- **Two origins, not one.** `(origin, origin_id)` is unique across companies, so the two titles cannot share one origin value.
+- **System categories** `intercompany_receivable` (income) and `intercompany_payable` (expense) are created per company like the existing system ones. They are **left out of** the category report, the expense report (as "outside", never in `total`) and every revenue or expense total (AC-5, AC-19). Names are for the Designer/PO, e.g. "Acerto entre empresas (a receber)" / "(a pagar)".
+- **The B expense still counts in B** (AC-19): the expense report already counts every settlement kind of B's payables. **A's reports don't move**: A's `Out` has origin `intercompany`, not `manual`, and the category report counts only manual transactions and settlements of A's own titles.
+- **Paying off the debt** (OQ-1 default): the two inter-company titles are ordinary titles, settled later by ordinary `POST /settlements` in each company. Those settlements also stay out of the reports through the categories. An "acerto" that settles both at once is S7, if the user asks.
+
+### Labels (AC-11)
+
+These are computed at read time from the payment row's snapshots; nothing is stored as text on the transaction.
+- **A's transaction** carries `intercompany: { payment_id, company_name: B }`. The screen labels it "Pagamento da {B}: {descrição}".
+- **B's settlement** carries `intercompany: { payment_id, account_name, company_name: A }`. The screen labels it "Paga com a conta {conta} da {A}".
+- **Each inter-company title** carries `counterpart_company_name`.
+- No answer to B contains A's account id beyond the one B sent, nor A's transaction or receivable ids.
+
+### Concurrency and lock order (AC-13)
+
+The finance unit of work takes the locks in **one global order**, which every write that touches these rows follows:
+
+`sharing_link` → `account_offer` → `account` (A) → `title` rows (by id) → `intercompany_payment` → inserts.
+
+| Write | Locks |
+|---|---|
+| Payment register | link `FOR SHARE` (live), offer `FOR SHARE` (live), A's account `FOR SHARE` (not removed; this already exists in `write_transaction`), B's title by version (`UPDATE ... WHERE version`) |
+| Link removal | link `FOR UPDATE`, then its offers `FOR UPDATE` (withdrawn in the same commit) |
+| Offer withdrawal | link `FOR SHARE`, offer `FOR UPDATE` |
+| Account removal in A | account `FOR UPDATE` only, **unchanged**. It does not touch offers: a removed account's offer is simply unusable (step 3), so no account → offer lock order exists and nothing can deadlock against a payment |
+| Payment reversal | payment row `FOR UPDATE`, then the titles in id order |
+
+- Two payments of the same installment from accounts of two companies: B's title version makes the second one 409 `conflict`. Nothing is settled above the installment (AC-13, as today).
+- A link removed or an offer withdrawn while a payment is in flight: one of them waits for the other's lock. A payment that committed first stays, as a past use (AC-21). One that runs after finds the row withdrawn and answers 422.
+- **DBA to confirm** the order against the existing `write_*` order in `unit_of_work.rs`.
+
+### Reversal (AC-10)
+
+**`DELETE /intercompany-payments/{id}`** (`finance_intercompany_payment_remove`), only from **B**, with `settlement:delete` + `shared_account:use`.
+- From A, the answer is 403 `forbidden`: A's owner stops future uses by withdrawing the offer. Whether A may reverse is Q-3 below.
+- **One commit:** B's settlement removed (its title reopens), A's transaction removed, both inter-company titles removed, and the payment row `deleted_at`/`deleted_by`. Everything is soft, as today.
+- **Refused** with 422 `intercompany_title_has_settlements`, "O acerto entre as empresas já tem baixas. Estorne-as antes.", when either inter-company title has a settlement not removed. Nothing changes.
+- **Allowed with the offer withdrawn or the link removed** (reversing a past use is not a new use). **Refused** when A is purged: the side is gone, so the answer is 422 `intercompany_payment_side_purged`, "A outra empresa foi excluída; este pagamento não pode mais ser estornado.", for the PO to confirm.
+
+**Indirect paths closed** (each refuses and changes nothing):
+
+| Path | Answer |
+|---|---|
+| `DELETE /settlements/{id}` of kind `intercompany` | 422 `settlement_intercompany`, "Esta baixa foi paga com a conta de outra empresa. Estorne pelo pagamento." (not a delegation, so the assistant gate and the permission stay on one operation) |
+| `DELETE /transactions/{id}` of origin `intercompany` | 422 `transaction_from_intercompany_payment`, "Este lançamento é de um pagamento para outra empresa: o estorno é feito na empresa da despesa." |
+| Removing an inter-company title | already refused: it is generated (`title_generated`) |
+| Editing an inter-company title | the total is fixed (`title_total_fixed`, as today); description and due date are editable while unsettled (as for any generated title) |
+| **ADR 0022** `PATCH /settlements/{id}` on kind `intercompany` | 422 `settlement_intercompany` (reverse and register again). Changing an ordinary settlement's `account_id` to another company's account gets 404, as today |
+| **ADR 0022** `PATCH /transactions/{id}` of origin `intercompany` | the same 422 as the transaction removal |
+| Automatic removals (barter `undo`, ADR 0024 credit undo) | they touch only `offset`/`credit` settlements. A title with an `intercompany` settlement is guarded by `has_settlements()`, as with any payment |
+
+## Decision 4: reads and what the other company sees (AC-2, AC-9, AC-12, Q4)
+
+| Route | Who | Answers |
+|---|---|---|
+| `GET /sharing-links` | owner | the links where the active company is a side: `id`, `other_company.name`, `created_at`, `offered_by_us: [{ account_id, account_name }]` (own accounts, full ids), `offered_to_us: [{ account_id, account_name }]` (names) |
+| `GET /offered-accounts` | owner or `shared_account:use` | the account picker's second group (AC-12): live offers to the active company: `account_id`, `account_name`, `company_name`. No kind, balance or bank data |
+| `GET /intercompany-payments`, `GET /intercompany-payments/{id}` | `settlement:read` | the payments where the active company is **either** side, each in **that side's view**: B sees its settlement, title and payable plus A's name and account name; A sees its transaction and receivable plus B's name and the B title's **description only**, never B's title id or partner |
+
+Q4 holds by construction: no route answers another company's balance, statement or rows. `GET /accounts`, `GET /transactions` and `GET /settlements?account_id=` stay single-company, so B's `account_id` filter on A's account answers nothing.
+
+## Decision 5: views, reports, exports (S3, AC-18 to AC-20)
+
+| Where | A (the account's company) | B (the expense's company) |
+|---|---|---|
+| Balance, statement, "Caixa" | the `Out` is there (automatic) | nothing changes |
+| Category and expense reports | nothing (origin `intercompany`; the receivable's category is excluded) | the expense is counted (its settlement); the inter-company payable is excluded |
+| Payable/receivable lists | the inter-company receivable, with B's name | the inter-company payable, with A's name |
+| Receiving capacity | unchanged (only `Sale`/`Fixation` receivables count) | unchanged |
+| Export (`data_export`) | transactions: `origin = intercompany` with "Pagamento da {B}"; titles: the receivable with "Empresa: {B}"; links and offers with the other company's **name** | settlements: kind `intercompany` and a column **"Conta de outra empresa"** = "{conta} ({A})", no bank data; the payable with "Empresa: {A}"; links with names |
+
+The export never carries the other company's ids, only its names. Its column names are for the data-export owner, with the PO.
+
+## Decision 6: removal and purge (S4, AC-21 to AC-23)
+
+- **Link removed:** soft (`removed_at`, `removed_by`), and its live offers withdrawn in the same commit. Payments stay (AC-21). A new link of the pair starts with **no offers** (Q1 default).
+- **Offer withdrawn / account removed in A** (AC-22): new uses stop (Decision 3, step 3). Past payments stay. Account removal keeps its zero-balance rule. A's `Out` entries are A's own transactions and count in that balance as any other.
+- **Company removed (soft):** its links are left out of the other company's lists, and payments with it are refused (step 3: the other company must not be removed). Past rows stay.
+- **Company purged** (`CompanyPurged`, finance's existing subscriber, AC-23), in one transaction:
+  - it deletes the purged company's own rows (transactions, titles, settlements: today's purge);
+  - it deletes the links where it is a side and every offer of those links;
+  - in `intercompany_payments` it sets **that side's** columns to NULL (company id, account id, its settlement/transaction/title ids, `link_id`), keeping the name snapshots;
+  - it deletes a payment row whose two sides are both NULL.
+
+  So the other company keeps its settlement/transaction and its inter-company title, readable with the purged company's **name as text**, and no id of the purged company stays (AC-23). This is the inventory transfer's "kept until the last side" rule, applied per column. The purge's export includes the purged company's own rows of this feature (it runs before the deletion, as today).
+- **No foreign key crosses companies on a side column that a purge nulls.** The DBA decides between `ON DELETE SET NULL` FKs and none plus the subscriber.
+
+## Decision 7: audit (AC-7)
+
+- Each write records **one `ActionPerformed` per company** (the #61 precedent). Each copy carries its own `company_id`, the actor, `assistant_connection_id`, and **only that company's record ids**, plus the other company's **name**.
+  - `finance.sharing_link.create` / `.remove`
+  - `finance.account_offer.create` / `.remove`
+  - `finance.intercompany_payment.create` / `.remove`
+- A's copy of a payment names A's transaction and receivable. B's copy names B's settlement, title and payable.
+- The `RequestHandled` record stays in B (the request's company), as ADR 0005 says.
+
+## Decision 8: closed periods (S6, AC-24)
+
+None exist (Context). **S6 becomes a requirement on the future closing feature, not code now:** when a period closing exists, it exposes one `finance` check `PeriodGuard::is_open(company_id, date)`, and the payment register and reversal call it for **both** companies before writing (422 `period_closed`, AC-24). So that ADR must name this usecase as a caller. S6 stays blocked as specified; nothing in S1 changes for it.
+
+## Decision 9: the assistant (S5, AC-25 to AC-27) and the amendment to ADR 0005
+
+**Classification** (`backend/assistant-operations.txt`):
+
+| Operation | Class | Delete | Label |
+|---|---|---|---|
+| `finance_intercompany_payment_register` | `write_s` | - | Pagar com conta de outra empresa |
+| `finance_intercompany_payment_remove` | `write_s` | soft | Estornar pagamento com conta de outra empresa |
+| `finance_intercompany_payment_list` / `_get` | `read` | - | Listar / Ver pagamentos com conta de outra empresa |
+| `finance_offered_account_list` | `read` | - | Listar contas oferecidas por outras empresas |
+| `finance_sharing_link_list` | `read` | - | Listar vínculos de contas entre empresas |
+| `finance_sharing_link_register` / `_remove`, `finance_account_offer_register` / `_remove` | `closed` | - (`remove` soft) | - |
+
+**Deny rule in `app`'s gate (ADR 0004 Decision 7 pattern), "write consent on both" (AC-26):**
+- **When:** for an assistant caller, on `finance_intercompany_payment_register` and `_remove`, at confirmation registration **and** at the write.
+- **How:** `app` resolves the account's company with a new `finance` public query.
+  - Register: `finance::find_offered_account_company(pool, active_company, account_id) -> Option<Uuid>`, through a live offer to the active company only.
+  - Remove: `finance::find_intercompany_payment_account_company(pool, active_company, payment_id)`.
+  - When it is `Some(A)`, the request is refused unless **the connection has an active `full` row for A** and the member is still a member of A (`party::find_membership`, live).
+  - When it is `None`, the request goes on to the usecase, which answers 404/422.
+- **Answer:** 403 `forbidden`, "O assistente só usa a conta de outra empresa quando a conexão tem acesso completo às duas empresas.". Nothing is registered or written.
+- **Why the gate:** consent is `auth`/`app` data, and the confirmation must be refused before the member confirms.
+- **Rate limits** count in B only, the request's company.
+
+**MCP (Cinzel), enricher for `finance_intercompany_payment_register`** (AC-25). The preview names:
+- both companies: line 1 "Empresa: {B}", and "Conta de {A}: {conta}";
+- the title, installment, amount, interest, discount and net;
+- the lines "Cria uma conta a receber de R$ {x} na {A} contra a {B}" and "Cria uma conta a pagar de R$ {x} na {B} para a {A}".
+
+The reversal's enricher names the same and "Remove o lançamento na conta {conta} da {A} e as contas do acerto". Each is alone in its confirmation (ADR 0004 Decision 5).
+
+**AC-27:** an injected instruction read in A builds nothing in B by itself (ADR 0005 Decision 4 tool rules). A payment is always B's own preview and confirmation. A's audit copy carries the connection id, so A's owner sees it as an assistant write.
+
+**Amendment to ADR 0005 Decision 2:**
+- **New text:** "A request names one company. One route writes rows in a second company: `finance_intercompany_payment_register`/`_remove`, and only through a live offer of that company's owner (ADR 0025); for an assistant caller only when the connection holds `full` on both."
+- Reads still never merge two companies' data: they answer names only.
+
+## Migration (DBA review before S1-B)
+
+All additive, in `finance`. Sketch for the DBA, not final DDL:
+
+```sql
+CREATE TABLE finance.sharing_links (
+  id UUID PRIMARY KEY,
+  low_company_id  UUID NOT NULL,          -- the pair in uuid order, so (A,B) = (B,A)
+  high_company_id UUID NOT NULL,
+  created_by UUID NOT NULL, created_at TIMESTAMPTZ NOT NULL,
+  removed_at TIMESTAMPTZ, removed_by UUID,
+  CONSTRAINT sharing_links_pair CHECK (low_company_id < high_company_id),
+  CONSTRAINT sharing_links_removed CHECK ((removed_at IS NULL) = (removed_by IS NULL))
+);
+CREATE UNIQUE INDEX sharing_links_live_uq ON finance.sharing_links (low_company_id, high_company_id) WHERE removed_at IS NULL;
+CREATE INDEX sharing_links_high_idx ON finance.sharing_links (high_company_id);
+
+CREATE TABLE finance.account_offers (
+  id UUID PRIMARY KEY,
+  link_id UUID NOT NULL REFERENCES finance.sharing_links (id) ON DELETE CASCADE,
+  account_id UUID NOT NULL, account_company_id UUID NOT NULL,   -- FK (account_id, account_company_id) -> accounts (id, company_id)
+  offered_to_company_id UUID NOT NULL,
+  created_by UUID NOT NULL, created_at TIMESTAMPTZ NOT NULL,
+  withdrawn_at TIMESTAMPTZ, withdrawn_by UUID,
+  CONSTRAINT account_offers_other CHECK (account_company_id <> offered_to_company_id)
+);
+CREATE UNIQUE INDEX account_offers_live_uq ON finance.account_offers (account_id, offered_to_company_id) WHERE withdrawn_at IS NULL;
+CREATE INDEX account_offers_to_idx ON finance.account_offers (offered_to_company_id) WHERE withdrawn_at IS NULL;
+
+CREATE TABLE finance.intercompany_payments (
+  id UUID PRIMARY KEY,
+  link_id UUID,                                              -- NULL once the link is purged
+  expense_company_id UUID, account_company_id UUID,          -- NULL once that side is purged
+  account_id UUID, settlement_id UUID, payable_title_id UUID, transaction_id UUID, receivable_title_id UUID,
+  expense_company_name TEXT NOT NULL, account_company_name TEXT NOT NULL, account_name TEXT NOT NULL,
+  amount BIGINT NOT NULL CHECK (amount > 0), settled_on DATE NOT NULL,
+  created_by UUID NOT NULL, created_at TIMESTAMPTZ NOT NULL, deleted_at TIMESTAMPTZ, deleted_by UUID
+);
+-- indexes on expense_company_id and account_company_id (lists per side), settlement_id, transaction_id
+```
+
+- **`finance.settlements`:**
+  - `kind` gains `intercompany`;
+  - add `intercompany_payment_id UUID`;
+  - widen the kind/account CHECK: `intercompany` has a payment id, no account and no offset.
+- **`finance.transactions`:** `origin` gains `intercompany` (CHECK widened; `origin_id` = the payment id).
+- **`finance.titles`:**
+  - `origin` gains `intercompany_receivable` / `intercompany_payable`;
+  - `titles_partner_check` widened for them.
+- **`finance.categories`:** system keys `intercompany_receivable` / `intercompany_payable`.
+- **Coordination:** ADR 0024 adds settlement kind `credit` and its CHECK on `build/be-71-credit-s3b2`. Whichever merges second rebases its CHECK change onto the other's. One named constraint is changed per migration.
+- **Downs:**
+  - each refuses while a row uses a new value;
+  - the new tables' down refuses while any row exists (production-data rule);
+  - no data is backfilled (nothing exists yet).
+
+## Slices, owners and parallel start
+
+The contract first: this ADR and the YAML. Frontend starts on **MSW** from the YAML's examples as soon as this commit exists.
+
+| # | What | Owner | After | Parallel with |
+|---|---|---|---|---|
+| **S2** | card kind (section "S2 first") | finance backend developer, frontend; DBA ack (CHECK) | now | everything |
+| S1-A | `sharing_links` + `account_offers`: usecases, routes, audit in both companies, `OwnerDirectory` port in `app`, `shared_account:use` in `PERMISSIONS` and the frontend label map | finance backend developer | DBA review of the tables | S1-C |
+| S1-B | `IntercompanyPayment` register/reversal/reads, the settlement kind, transaction origin, title origins, system categories, report exclusions, the indirect-path refusals (Decision 3) | finance backend developer (the same as S1-A, or a second one after S1-A's tables merge) | S1-A tables | S1-C |
+| S1-C | screens: link (owner of both), offers, the account picker's second group, the payment, the labels | frontend, on MSW | this YAML; Designer | S1-A/B |
+| S3 | export columns and labels; statement/settlement labels (if not done in S1-B) | finance + data_export owner, frontend | S1-B | S4, S5 |
+| S4 | purge per column, link/offer/account removal effects, company-removed check | finance backend developer | S1-B | S3, S5 |
+| S5 | classification lines; the gate rule plus the two `finance` queries (`app`); the MCP enrichers | Trilho/`app` integration; Cinzel (`mcp`) | S1-B | S3, S4 |
+| S6 | blocked (Decision 8) | — | a closing feature | — |
+
+**Validation expectations:**
+- **Unit tests** for each refusal of Decision 3, including the indirect paths, and for the lock order (two concurrent payments on one installment give one 409).
+- **Router tests per AC-1 forged-id case:**
+  - an account of a non-linked company;
+  - an account of a linked company but not offered;
+  - an offer to a third company;
+  - B's own account on the intercompany route;
+  - an A-only member;
+  - the A-side reversal.
+- **The export** of both sides.
+- **Purge** of A and of B in either order.
+- **Assistant:** the gate test with `full`/`read`/absent on A, at registration and at the write.
+- **QA Security** signs off S1, S4 and S5.
+
+## Open questions (for the PO/user; nothing here is decided by the Architect)
+
+- **Q-1 (PO):** S1 handles only **payables** (B's expense paid from A's account; the spec's case). Should a **receivable** of B be received **into** A's account (the money enters A, A owes B)? The design supports it symmetrically (a new direction, the same rows), and it is out of S1.
+- **Q-2 (PO/user):** the inter-company titles have **no partner**; they name the other company. If the farm is already a partner (producer) at the grain merchant, should B's payable be under that partner record (for instance to see it next to the producer's other titles)? The default is no.
+- **Q-3 (PO):** may **A's owner** reverse a payment made with A's account? The default, per AC-10, is no: only B, and A withdraws the offer.
+- **Q-4 (PO):** may a payment be reversed after the other company was **purged**? The default is no (`intercompany_payment_side_purged`).
+- **Q-5 (PO):** the names on old entries are snapshots taken at creation (the company and account names "as they were"), not the current names after a rename. Is that OK?
+- **Q-S2-1 (user):** does a card's negative balance count in receiving capacity's "Caixa"? (section S2).
+- **OQ-1, OQ-2, OQ-3:** OQ-1 keeps the PO default. OQ-2 is answered by the code: no closings exist. OQ-3 has the opinion of Decision 2 and stays the user's choice.
+
+## Consequences
+
+- One finance route writes rows of two companies, guarded by a live offer, a specific permission and, for the assistant, consent on both. Every other route keeps the single-company rule unchanged.
+- Two new title origins and two system categories keep the inter-company debt out of every revenue/expense figure. Every report query that filters by category must respect the exclusion, and S1-B's tests cover the two existing reports.
+- The link is a finance concept. A later general "same owner" relation in `party` would map to it, not replace it silently.
+- Reversible: the tables are additive. Turning the feature off means withdrawing the offers, and past rows stay readable.
