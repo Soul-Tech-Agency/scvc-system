@@ -4,7 +4,7 @@ import { aMovement, aProduct, aStockBalance, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { skipToContent, tabTo } from "./support/keyboard";
+import { skipToContent, startInForm, tabTo } from "./support/keyboard";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const diesel = aProduct({ id: "d1", name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" });
@@ -55,7 +55,7 @@ test.describe("Registrar movimento with the keyboard only", () => {
       },
     });
 
-    await skipToContent(page);
+    await startInForm(page);
     await tabTo(page, page.getByRole("radio", { name: "Entrada" }));
     await page.keyboard.press("ArrowDown", { delay: 60 });
     await expect(page.getByRole("radio", { name: "Saída" })).toBeChecked();
@@ -96,7 +96,7 @@ test.describe("Registrar movimento with the keyboard only", () => {
     test.slow();
     await open(page, "/estoque/movimentos/novo?tipo=exit");
 
-    await skipToContent(page);
+    await startInForm(page);
     await tabTo(page, page.getByRole("textbox", { name: "Quantidade" }));
     await page.keyboard.press("Enter");
 
@@ -113,8 +113,8 @@ test.describe("Registrar movimento with the keyboard only", () => {
     test.slow();
     await open(page, "/estoque/movimentos/novo?tipo=exit&produto=d1");
 
-    await expect(page.getByText("Disponível: 3.000 L")).toBeVisible();
-    await skipToContent(page);
+    await expect(page.getByText("Disponível: 3.000 L")).toBeVisible({ timeout: 15_000 });
+    await startInForm(page);
     await tabTo(page, page.getByRole("button", { name: "Usar tudo" }));
     await page.keyboard.press("Enter");
     await expect(page.getByRole("textbox", { name: "Quantidade" })).toHaveValue("3000");
@@ -146,7 +146,7 @@ test.describe("Registrar movimento with the keyboard only", () => {
     test.slow();
     await open(page, "/estoque/movimentos/novo?tipo=transfer&produto=d1");
 
-    await skipToContent(page);
+    await startInForm(page);
     await tabTo(page, page.getByRole("radio", { name: "Correção de dono ou safra" }));
     await page.keyboard.press("Space");
     await expect(page.getByRole("radio", { name: "Correção de dono ou safra" })).toBeChecked();

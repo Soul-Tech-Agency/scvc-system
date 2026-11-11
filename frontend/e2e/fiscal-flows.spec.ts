@@ -14,7 +14,7 @@ import { anInvoice, anIssue, aProduct, errorBody, pageOf } from "@/test/factorie
 
 import { focusIndicatorProblems, waitForAnimations, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { skipToContent, tabTo } from "./support/keyboard";
+import { skipToContent, startInForm, tabTo } from "./support/keyboard";
 import {
   horizontalOverflow,
   mockApi,
@@ -534,7 +534,7 @@ test.describe("The lists with the keyboard only", () => {
     await waitForHydration(page);
 
     const pdf = page.getByLabel("PDF da nota (opcional)");
-    await skipToContent(page);
+    await startInForm(page);
     await tabTo(page, pdf);
     await expect
       .poll(() =>

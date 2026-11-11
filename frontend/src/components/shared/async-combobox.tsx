@@ -72,7 +72,6 @@ export type AsyncComboboxProps = {
   searchDelay?: number;
   onOpenChange?: (open: boolean) => void;
   isLoading?: boolean;
-  /** The options still belong to a previous search: a newer one is on its way. */
   isRefreshing?: boolean;
   isError?: boolean;
   onRetry?: () => void;
@@ -151,8 +150,6 @@ export function AsyncCombobox({
   };
   const debounced = useDebouncedCallback(deliver, searchDelay);
 
-  // Enter pressed while the list is not the server's answer to what was typed: it must not pick
-  // from the stale list. It waits, and picks the first option once the list settles.
   const [enterPending, setEnterPending] = useState(false);
   const enterHeld = useRef(false);
   const holdUntilSettled = (held: boolean) => {
@@ -220,8 +217,6 @@ export function AsyncCombobox({
     if (enterHeld.current && settled) applyPendingEnter();
   }, [settled]);
 
-  // A failed search drops the held Enter: if the query recovers on its own later (refetch on focus),
-  // the person's old keystroke must not pick from a list they never saw.
   useEffect(() => {
     if (isError && enterHeld.current) {
       enterHeld.current = false;

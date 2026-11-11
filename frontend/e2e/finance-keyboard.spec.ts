@@ -19,7 +19,7 @@ import { aPartner, aProduct, pageOf } from "@/test/factories";
 
 import { focusIndicatorProblems, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { skipToContent, tabTo } from "./support/keyboard";
+import { skipToContent, startInForm, tabTo } from "./support/keyboard";
 import { mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 
 const energy = aTitle({
@@ -194,7 +194,7 @@ test.describe("Financeiro with the keyboard only", () => {
     test.slow();
     await open(page, "/financeiro/lancamentos/novo?tipo=saida");
 
-    await skipToContent(page);
+    await startInForm(page);
     await tabTo(page, page.getByRole("textbox", { name: "Valor" }));
     await page.keyboard.press("Enter");
 
@@ -209,7 +209,7 @@ test.describe("Financeiro with the keyboard only", () => {
     test.slow();
     await open(page, `/financeiro/contas-a-pagar/nova?parceiro=${PARTNER_ID}`);
 
-    await skipToContent(page);
+    await startInForm(page);
     await tabTo(page, page.getByRole("textbox", { name: "Valor total" }));
     await page.keyboard.type("100000");
     await tabTo(page, page.getByRole("textbox", { name: "Dividir em" }));
