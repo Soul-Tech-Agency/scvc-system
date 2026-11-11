@@ -447,6 +447,7 @@ pub fn build(
 mod tests {
     mod documents_app_integration;
     mod e2e_nfe_approval;
+    mod fix_invoice_detail_matching;
     mod qa_documents_app;
     mod qa_s2_small_upload;
 
