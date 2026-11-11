@@ -489,11 +489,58 @@ mod tests {
         }
     }
 
+    /// A `LocalFileStorage` in its own temp directory that is removed when the last clone of the
+    /// storage is dropped (the router keeps one), so a test run leaves nothing in `/tmp`.
+    struct ScratchStorage {
+        root: std::path::PathBuf,
+        inner: crate::gateways::LocalFileStorage,
+    }
+
+    impl ScratchStorage {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(format!("router-{}", uuid::Uuid::now_v7()));
+            Self {
+                inner: crate::gateways::LocalFileStorage::new(root.clone()),
+                root,
+            }
+        }
+    }
+
+    impl Drop for ScratchStorage {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl shared_kernel::storage::FileStorage for ScratchStorage {
+        async fn put(
+            &self,
+            key: &str,
+            body: shared_kernel::storage::ByteStream,
+        ) -> Result<(), UseCaseError> {
+            self.inner.put(key, body).await
+        }
+
+        async fn get(
+            &self,
+            key: &str,
+        ) -> Result<Option<shared_kernel::storage::StoredFile>, UseCaseError> {
+            self.inner.get(key).await
+        }
+
+        async fn delete(&self, key: &str) -> Result<(), UseCaseError> {
+            self.inner.delete(key).await
+        }
+
+        async fn delete_prefix(&self, prefix: &str) -> Result<u64, UseCaseError> {
+            self.inner.delete_prefix(prefix).await
+        }
+    }
+
     fn gateways() -> Gateways {
         Gateways {
-            file_storage: Arc::new(crate::gateways::LocalFileStorage::new(
-                std::env::temp_dir().join(format!("router-{}", uuid::Uuid::now_v7())),
-            )),
+            file_storage: Arc::new(ScratchStorage::new()),
             fiscal: None,
             client_metadata: Arc::new(ClaudeMetadata),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
