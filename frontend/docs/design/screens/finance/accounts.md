@@ -67,6 +67,7 @@ The menu button is named "Ações da conta {nome}".
 | Action | What it does | Call |
 |---|---|---|
 | Nova conta (`account:create`) | goes to `/financeiro/contas/nova` | none |
+| Contas entre companhias (owner only; `outline`, `Building2`, beside "Nova conta"; under it on a phone) | goes to `/financeiro/contas/entre-companhias` (`shared-accounts.md`, #78) | none |
 | Open the list | loads the accounts with their `balance` (opening balance plus the lançamentos not removed); the list takes only `page` and `per_page` | `GET /accounts?page=1&per_page=100` (`finance_account_list`) |
 | Remover | the confirmation above | `DELETE /accounts/{id}` (`finance_account_remove`; 422 `account_has_balance` when the balance is not zero; 409 `conflict` when it changed at the same time) |
 

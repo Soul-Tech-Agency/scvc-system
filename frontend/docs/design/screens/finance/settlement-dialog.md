@@ -71,7 +71,7 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Parcela | `Select` of the parcelas not settled: "{n} · vence {data} · falta {valor}" | yes | the parcela the button came from, else the next one open | "Escolha a parcela." | `installment_number` |
-| Pagar com a conta (a receber: Receber na conta) | `AccountSelect` | yes | the only account, when there is one; else empty | "Escolha a conta." · from the API when the account was removed: its message | `account_id` |
+| Pagar com a conta (a receber: Receber na conta) | `AccountSelect`; for a conta a pagar and an owner or a member with `shared_account:use`, a second group "De outras companhias" with the accounts other companies offer (#78, `intercompany-payment.md` section 1) | yes | the only own account, when there is one; else empty (an offered account is never preselected) | "Escolha a conta." · from the API when the account was removed: its message | `account_id` |
 | Valor pago (a receber: Valor recebido) | `MoneyInput` | yes | what the chosen parcela still owes | "Informe o valor." · "Informe um valor maior que zero." · "O valor não pode passar do que falta: R$ 10.980,00." (the screen's own check; the API's `settlement_exceeds_installment`, "O valor passa do que falta pagar desta parcela.", lands under the same field when the parcela changed meanwhile) | `amount` |
 | Data da baixa | `DateInput` | yes | today | "Informe a data da baixa." · "Data inválida. Use dd/mm/aaaa." · from the API: a date before the account's opening is refused ("A data não pode ser antes da abertura da conta.") | `settled_on` |
 | Juros e multa | `MoneyInput`, zero allowed | no | R$ 0,00 | — | `interest` |
@@ -110,6 +110,8 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 - **Success:** toast "Baixa estornada."; the conta page reloads; the parcela shows its new situation. Focus goes to the "Baixas" heading.
 - **Error:** a 404 (someone estornou first) closes the dialog with the toast "Essa baixa não existe mais." and reloads the conta; a 409 `conflict` (the conta changed at the same time) is an `Alert` inside the dialog with the API's message and "Atualizar"; any other error is a toast with the API's message, and the dialog stays open (section 9). A baixa that came from a conta can be estornada only from the conta: the lançamento it made cannot be removed on its own (`transaction_from_settlement`, `transactions.md`).
 - A reason is not asked, because the API takes none (Q39).
+
+**Conta de outra companhia (#78):** choosing an offered account shows the notice "Conta de outra companhia", names the other company in "Sai da conta", and submits `POST /intercompany-payments` instead of `POST /settlements`; the estorno of such a baixa is `DELETE /intercompany-payments/{id}`. All in `intercompany-payment.md` (sections 2 and 3).
 
 **Troca por insumos (barter, #60 slice 1):** the estorno of a baixa "Compensado na troca" ("Estornar a compensação") is specified in `contract-barter.md`.
 
