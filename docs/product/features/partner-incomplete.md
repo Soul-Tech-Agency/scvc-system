@@ -12,7 +12,7 @@ Labels: **[confirmed]** the user said it · **[proposal]** my recommendation · 
 
 | # | Slice | Depends on | State |
 |---|---|---|---|
-| 1 | **Backend: optional document, derived flag, filter** (AC-1 to AC-12) | the Database Architect's plan for the nullable document and its uniqueness (Q-3) | **ready** |
+| 1 | **Backend: optional document, derived flag, filter** (AC-1 to AC-12) | the Database Architect's plan for the nullable document and its uniqueness (Q-7) | **ready** |
 | 2 | **Frontend: form notice, list badge and filter, detail banner, picker icon** (AC-13 to AC-19) | slice 1 contract (`incomplete`, `missing_fields`); the designer for layout | **ready** |
 | 3 | **Fiscal guardrail** (AC-20 to AC-23) | slice 1; Q-1 for every action other than NF-e issue | NF-e issue **ready**; the rest **[blocker: Q-1]** |
 | 4 | **Assistant (MCP) partner tools** (AC-24, AC-25) | slice 1 | **ready** |
