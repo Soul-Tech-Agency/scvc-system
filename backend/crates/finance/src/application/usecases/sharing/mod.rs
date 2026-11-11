@@ -186,13 +186,19 @@ async fn views(
             .filter(|offer| offer.offer.link_id() == link.id());
         let (by_us, to_us): (Vec<&NamedOffer>, Vec<&NamedOffer>) =
             on_link.partition(|offer| offer.offer.account_company_id() == company_id);
+        let shared_owner = sharing.owners.share_an_owner(company_id, other).await?;
+        let offered_to_us = if shared_owner {
+            to_us.into_iter().map(named).collect()
+        } else {
+            Vec::new()
+        };
         views.push(SharingLinkView {
             id: link.id(),
             other_company_name,
-            shared_owner: sharing.owners.share_an_owner(company_id, other).await?,
+            shared_owner,
             created_at: link.created_at(),
             offered_by_us: by_us.into_iter().map(named).collect(),
-            offered_to_us: to_us.into_iter().map(named).collect(),
+            offered_to_us,
         });
     }
     Ok(views)

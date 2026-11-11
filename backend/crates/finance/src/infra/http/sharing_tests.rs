@@ -534,4 +534,17 @@ async fn without_a_shared_owner_the_offer_is_422_and_the_account_is_not_listed(p
         .call(api.farm, Who::Owner, Method::GET, "/sharing-links", None)
         .await;
     assert_eq!(links["data"][0]["shared_owner"], false);
+    assert_eq!(
+        links["data"][0]["offered_by_us"],
+        json!([{ "account_id": card, "account_name": "Cartão SCVC" }])
+    );
+    let (_, links) = api
+        .call(api.grain, Who::Owner, Method::GET, "/sharing-links", None)
+        .await;
+    assert_eq!(links["data"][0]["shared_owner"], false);
+    assert_eq!(
+        links["data"][0]["other_company"]["name"],
+        "Fazenda São Carlos"
+    );
+    assert_eq!(links["data"][0]["offered_to_us"], json!([]));
 }

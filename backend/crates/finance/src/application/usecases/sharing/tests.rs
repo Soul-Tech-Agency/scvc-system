@@ -534,6 +534,14 @@ async fn an_offer_is_hidden_and_the_link_flagged_when_the_shared_owner_is_gone()
         .unwrap();
     assert_eq!(links.len(), 1);
     assert!(!links[0].shared_owner);
+    assert_eq!(links[0].other_company_name, FARM);
+    assert!(links[0].offered_to_us.is_empty());
+    let farm_links = ListSharingLinksUseCase::new(kit.sharing.clone())
+        .handle(&kit.owner_in(kit.farm))
+        .await
+        .unwrap();
+    assert!(!farm_links[0].shared_owner);
+    assert_eq!(farm_links[0].offered_by_us.len(), 1);
 
     kit.owners.own(kit.grain, second);
     assert_eq!(
@@ -543,6 +551,11 @@ async fn an_offer_is_hidden_and_the_link_flagged_when_the_shared_owner_is_gone()
             .len(),
         1
     );
+    let restored = ListSharingLinksUseCase::new(kit.sharing.clone())
+        .handle(&kit.owner_in(kit.grain))
+        .await
+        .unwrap();
+    assert_eq!(restored[0].offered_to_us.len(), 1);
 }
 
 #[tokio::test]
@@ -562,4 +575,53 @@ async fn the_links_are_seen_by_owners_only() {
     );
     let third_owner = Actor::user(None, Uuid::now_v7(), kit.third, true, BTreeSet::new());
     assert!(usecase.handle(&third_owner).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_removed_account_leaves_both_lists_cannot_be_offered_again_and_its_owner_still_withdraws_it()
+ {
+    let kit = Kit::new();
+    let link = kit.link().await;
+    let card = kit.account(kit.farm, "Cartão SCVC");
+    kit.offer(&kit.owner_in(kit.farm), link.id, card.id())
+        .await
+        .unwrap();
+    kit.store.seed(|state| {
+        if let Some(account) = state.accounts.iter_mut().find(|a| a.id() == card.id()) {
+            account.remove();
+        }
+    });
+    let lists = ListSharingLinksUseCase::new(kit.sharing.clone());
+
+    assert!(
+        kit.offered_to(&kit.owner_in(kit.grain))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let grain_view = lists.handle(&kit.owner_in(kit.grain)).await.unwrap();
+    assert!(grain_view[0].offered_to_us.is_empty());
+    let farm_view = lists.handle(&kit.owner_in(kit.farm)).await.unwrap();
+    assert!(farm_view[0].offered_by_us.is_empty());
+    assert!(is_not_found(
+        kit.offer(&kit.owner_in(kit.farm), link.id, card.id()).await
+    ));
+
+    RemoveAccountOfferUseCase::new(kit.sharing.clone())
+        .handle(
+            &kit.owner_in(kit.farm),
+            RemoveAccountOfferRequest {
+                link_id: link.id,
+                account_id: card.id(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        kit.store
+            .state()
+            .account_offers
+            .iter()
+            .all(|o| o.is_withdrawn())
+    );
 }

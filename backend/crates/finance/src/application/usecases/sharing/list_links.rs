@@ -12,7 +12,8 @@ impl ListSharingLinksUseCase {
     }
 
     /// Owners only (AC-29): the active company's live links with the other company's name, the
-    /// accounts each side offers by name, and `shared_owner` (D1.1).
+    /// accounts each side offers by name, and `shared_owner` (D1.1). Without a shared owner the
+    /// accounts offered to the active company are not answered (`offered_to_us: []`, Delta 6).
     pub async fn handle(&self, actor: &Actor) -> Result<Vec<SharingLinkView>, UseCaseError> {
         actor.require_owner()?;
         let links = self

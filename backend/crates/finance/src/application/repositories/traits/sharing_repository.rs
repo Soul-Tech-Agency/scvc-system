@@ -33,17 +33,20 @@ pub trait SharingRepository: Send + Sync {
     async fn links(&self, company_id: Uuid) -> Result<Vec<SharingLink>, RepositoryError>;
 
     /// The live offers on those links where the company is the account's or the target company,
-    /// with the account's name, ordered by the account's name.
+    /// with the account's name, ordered by the account's name. An offer of a removed account is
+    /// left out: a removed account is no longer offered (ADR 0025 Decision 3, step 3).
     async fn offers_on(
         &self,
         company_id: Uuid,
         link_ids: &[Uuid],
     ) -> Result<Vec<NamedOffer>, RepositoryError>;
 
-    /// The live offers to the company on live links, with the account's name.
+    /// The live offers to the company on live links, with the account's name; an offer of a
+    /// removed account is left out.
     async fn offers_to(&self, company_id: Uuid) -> Result<Vec<NamedOffer>, RepositoryError>;
 
-    /// The live offer of the company's own account on the link.
+    /// The live offer of the company's own account on the link, the account removed or not, so its
+    /// owner can still withdraw it.
     async fn live_offer(
         &self,
         account_company_id: Uuid,
@@ -51,7 +54,8 @@ pub trait SharingRepository: Send + Sync {
         account_id: Uuid,
     ) -> Result<Option<AccountOffer>, RepositoryError>;
 
-    /// The live offers on the link (to withdraw them with it).
+    /// The live offers on the link (to withdraw them with it). No company filter: call it only
+    /// with a link already found by `find_link` for the active company.
     async fn live_offers_of_link(
         &self,
         link_id: Uuid,

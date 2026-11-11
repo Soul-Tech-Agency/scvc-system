@@ -19,6 +19,7 @@ impl FakeFinance {
                     .find(|account| {
                         account.id() == offer.account_id()
                             && account.company_id() == offer.account_company_id()
+                            && !account.is_removed()
                     })
                     .map(|account| NamedOffer {
                         offer,

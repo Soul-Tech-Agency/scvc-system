@@ -77,7 +77,8 @@ pub struct SharingLinkData {
     created_at: DateTime<Utc>,
     /// The active company's accounts offered on this link
     offered_by_us: Vec<LinkAccountData>,
-    /// The other company's accounts offered to the active company, by name
+    /// The other company's accounts offered to the active company, by name; `[]` while
+    /// `shared_owner` is `false`
     offered_to_us: Vec<LinkAccountData>,
 }
 

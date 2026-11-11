@@ -157,6 +157,7 @@ impl SharingRepository for PgSharingRepository {
         }
         let rows: Vec<OfferRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "{SELECT_OFFERS} WHERE o.link_id = ANY($1) AND o.withdrawn_at IS NULL
+               AND a.deleted_at IS NULL
                AND (o.account_company_id = $2 OR o.offered_to_company_id = $2)
              ORDER BY a.name, o.id"
         )))
@@ -172,6 +173,7 @@ impl SharingRepository for PgSharingRepository {
             "{SELECT_OFFERS}
              JOIN finance.sharing_links l ON l.id = o.link_id AND l.removed_at IS NULL
              WHERE o.offered_to_company_id = $1 AND o.withdrawn_at IS NULL
+               AND a.deleted_at IS NULL
              ORDER BY a.name, o.id"
         )))
         .bind(company_id)
