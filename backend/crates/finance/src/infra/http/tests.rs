@@ -331,6 +331,37 @@ impl Api {
 }
 
 #[sqlx::test(migrations = false)]
+async fn ac_15_a_card_is_registered_without_bank_details_and_read_back(pool: PgPool) {
+    let api = api(&pool).await;
+
+    let card = api
+        .created(
+            "/accounts",
+            json!({ "name": "Cartão Visa", "kind": "card", "opening_balance": -25_000, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let refused = api
+        .owner(
+            Method::POST,
+            "/accounts",
+            Some(json!({
+                "name": "Cartão Elo", "kind": "card", "opening_balance": 0, "opening_on": "2026-01-01",
+                "bank": { "bank_code": "001", "branch": "1234", "number": "98765-0" }
+            })),
+        )
+        .await;
+    let accounts = api.ok(Method::GET, "/accounts", None).await;
+
+    assert_eq!(card["kind"], "card");
+    assert_eq!(card["bank"], Value::Null);
+    assert_eq!(card["balance"], -25_000);
+    assert_eq!(refused.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused.1["error"]["code"], "invalid");
+    assert_eq!(refused.1["error"]["field"], "bank");
+    assert_eq!(accounts["data"].as_array().unwrap().len(), 1);
+}
+
+#[sqlx::test(migrations = false)]
 async fn accounts_transactions_and_transfers_keep_the_balance(pool: PgPool) {
     let api = api(&pool).await;
     let cash = api

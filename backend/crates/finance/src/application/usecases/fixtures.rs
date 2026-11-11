@@ -452,6 +452,21 @@ impl Kit {
         account
     }
 
+    pub fn card_account(&self, name: &str, opening_balance: i64) -> Account {
+        let account = Account::new(
+            self.company_id,
+            name,
+            AccountKind::Card,
+            None,
+            opening_balance,
+            date("2026-01-01"),
+        )
+        .unwrap();
+        self.store
+            .seed(|state| state.accounts.push(account.clone()));
+        account
+    }
+
     pub fn bank_account(&self, name: &str, opening_balance: i64) -> Account {
         let account = Account::new(
             self.company_id,

@@ -4,7 +4,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 | Business term (pt-BR) | Code name |
 |---|---|
-| Conta bancária / caixa | `Account` (`AccountKind::Bank` / `Cash`) |
+| Conta bancária / caixa / cartão | `Account` (`AccountKind::Bank` / `Cash` / `Card`) |
 | Lançamento na conta | `Transaction` |
 | Transferência entre contas | `transfer`: two transactions with origin `Transfer` and the same `transfer_id` |
 | Conta a pagar / a receber | `Title` (`TitleKind::Payable` / `Receivable`) |

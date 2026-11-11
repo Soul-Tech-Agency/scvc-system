@@ -174,6 +174,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac_16_settles_a_payable_on_a_card_and_its_balance_goes_negative() {
+        let kit = Kit::new();
+        let card = kit.card_account("Cartão Visa", 0);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+
+        RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.member(&["settlement:create"]),
+                RegisterSettlementRequest {
+                    version: Some(0),
+                    ..request(title.id(), card.id(), 400)
+                },
+            )
+            .await
+            .unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(state.transactions[0].account_id(), card.id());
+        assert_eq!(state.transactions[0].direction(), CashDirection::Out);
+        assert_eq!(state.transactions[0].amount(), 430);
+    }
+
+    #[tokio::test]
     async fn a_title_without_a_payee_is_settled_and_reversed_like_any_other() {
         use crate::application::usecases::settlement::remove::{
             RemoveSettlementRequest, RemoveSettlementUseCase,

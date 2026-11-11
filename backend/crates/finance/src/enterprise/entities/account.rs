@@ -72,6 +72,10 @@ fn check_bank(kind: AccountKind, bank: Option<&BankDetails>) -> Result<(), Domai
             field: "bank",
             message: "Uma conta caixa não tem dados de banco.".to_string(),
         }),
+        (AccountKind::Card, Some(_)) => Err(DomainError::Invalid {
+            field: "bank",
+            message: "Cartão não tem banco, agência e número.".to_string(),
+        }),
         _ => Ok(()),
     }
 }
@@ -261,6 +265,31 @@ mod tests {
 
     fn bank() -> BankDetails {
         BankDetails::new("001", "1234-5", "98765-0").unwrap()
+    }
+
+    #[test]
+    fn a_card_takes_no_bank_details_and_may_open_negative() {
+        let new = |bank| {
+            Account::new(
+                Uuid::now_v7(),
+                "Cartão Visa",
+                AccountKind::Card,
+                bank,
+                -1_000,
+                date("2026-01-01"),
+            )
+        };
+
+        let card = new(None).unwrap();
+        assert_eq!(card.kind(), AccountKind::Card);
+        assert!(card.bank().is_none());
+        match new(Some(bank())) {
+            Err(DomainError::Invalid { field, message }) => {
+                assert_eq!(field, "bank");
+                assert_eq!(message, "Cartão não tem banco, agência e número.");
+            }
+            other => panic!("expected invalid bank, got {other:?}"),
+        }
     }
 
     #[test]

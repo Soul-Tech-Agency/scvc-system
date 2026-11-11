@@ -93,6 +93,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac_16_a_card_of_another_company_is_not_found() {
+        let kit = Kit::new();
+        let own = kit.card_account("Cartão Visa", -5_000);
+        let other = Kit::new().card_account("Cartão Elo", 0);
+        let usecase = GetAccountUseCase::new(kit.repositories.clone());
+
+        let view = usecase
+            .handle(&kit.owner(), GetAccountRequest { id: own.id() })
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(view.balance, -5_000);
+        assert!(matches!(
+            usecase
+                .handle(&kit.owner(), GetAccountRequest { id: other.id() })
+                .await,
+            Err(UseCaseError::NotFound("account"))
+        ));
+    }
+
+    #[tokio::test]
     async fn requires_account_read() {
         let kit = Kit::new();
 

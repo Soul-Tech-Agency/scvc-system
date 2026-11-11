@@ -9,8 +9,8 @@
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | name | `String` | required; unique within the company among accounts not removed |
-| kind | `AccountKind` | `Bank` or `Cash` |
-| bank | `Option<BankDetails>` | required for `Bank`, absent for `Cash`: `bank_code` (e.g., `001`), `branch`, and `number`, all required |
+| kind | `AccountKind` | `Bank`, `Cash` or `Card` |
+| bank | `Option<BankDetails>` | required for `Bank`, absent for `Cash` and `Card`: `bank_code` (e.g., `001`), `branch`, and `number`, all required |
 | opening_balance | `i64` | cents; can be negative |
 | opening_on | `NaiveDate` | the date of the opening balance; no transaction before it |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -39,7 +39,7 @@ Money in or out of an account.
 
 ### Value objects
 
-- `AccountKind`: `Bank` or `Cash`. Stored as `bank` / `cash`.
+- `AccountKind`: `Bank`, `Cash` or `Card` (Cartão, ADR 0025 S2). Stored as `bank` / `cash` / `card`. A card is an ordinary account: no bill, closing or due day (#47); it counts in the receiving capacity "Caixa" like any account; paying the bill is a transfer from a bank account to the card.
 - `CashDirection`: `In` or `Out`. Stored as `in` / `out`.
 - `TransactionOrigin`: `Manual(category_id)`, `Settlement(settlement_id)`, or `Transfer(transfer_id)`. Stored as `origin` (`manual` / `settlement` / `transfer`), `origin_id` (`NULL` for `manual`), and `category_id` (only for `manual`).
 
@@ -49,7 +49,7 @@ Money in or out of an account.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `account:create` | name unique within the company; bank details required for `Bank`, absent for `Cash` |
+| register | owner or `account:create` | name unique within the company; bank details required for `Bank`, absent for `Cash` and `Card` (422 `invalid` on `bank`) |
 | get / list | owner or `account:read` | with the balance; `list` is ordered by `name, id` |
 | update | owner or `account:update` | the name and the bank details at any time; before the first transaction (`has_transactions`, removed rows included) also `kind`, `opening_balance`, and `opening_on`. After it (ADR 0022, S3), in this order: the `kind` never changes (`account_has_transactions`, `field: kind`); `opening_balance` or `opening_on` change by the owner only (403 `forbidden`, "Só o dono pode corrigir o saldo inicial ou a data de abertura de uma conta com lançamentos."); `opening_balance` takes any value under the cap (negative included) and every balance follows, no row changes; `opening_on` may move up to the first live transaction's date (`account_has_transactions`, `field: opening_on`, "A data de abertura não pode ficar depois do primeiro lançamento ({dd/mm/aaaa})."). The audit is `finance.account.update`, before and after. Under its `FOR UPDATE`, `write_account` refuses (409) a kind change when any row exists and a new `opening_on` after a live row (`EXISTS`); a new or moved transaction re-checks its account's `opening_on` under its `FOR SHARE`, so the two never cross |
 | remove | owner or `account:delete` | only with a zero balance (`DomainError::Rule` with code `account_has_balance`) |

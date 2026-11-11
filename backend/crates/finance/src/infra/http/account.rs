@@ -193,7 +193,7 @@ pub struct AccountListQuery {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `account:create` (`forbidden`)", body = ErrorBody),
         (status = 409, description = "Another account of the company has this name (`account_name_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`): `bank` is required for `bank` and absent for `cash`", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`): `bank` is required for `bank` and absent for `cash` and `card`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -299,7 +299,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The account's id")),
     request_body(
         content = UpdateAccountBody,
-        description = "Only the fields that change; `bank: null` clears the bank details (a `cash` account). Once the account has transactions (`has_transactions`), the kind never changes, and the opening balance (any value) and the opening date (not after `first_transaction_on`) change by the owner only; before that, with `account:update` as any field"
+        description = "Only the fields that change; `bank: null` clears the bank details (a `cash` or `card` account). Once the account has transactions (`has_transactions`), the kind never changes, and the opening balance (any value) and the opening date (not after `first_transaction_on`) change by the owner only; before that, with `account:update` as any field"
     ),
     responses(
         (status = 200, description = "The account with the changes and `first_transaction_on`", body = AccountDetailBody),

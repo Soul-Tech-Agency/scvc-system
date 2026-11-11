@@ -212,6 +212,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac_17_a_card_keeps_its_kind_once_it_has_an_entry() {
+        let kit = Kit::new();
+        let card = kit.card_account("Cartão Visa", 0);
+        let usecase = UpdateAccountUseCase::new(kit.repositories.clone());
+        let to_cash = |id| UpdateAccountRequest {
+            kind: Some("cash".to_string()),
+            ..request(id)
+        };
+
+        assert_eq!(
+            usecase
+                .handle(&kit.owner(), to_cash(card.id()))
+                .await
+                .unwrap()
+                .data
+                .account
+                .kind(),
+            AccountKind::Cash
+        );
+        let card = kit.card_account("Cartão Elo", 0);
+        kit.manual_transaction(&card, CashDirection::Out, 100, "2026-02-01");
+
+        match usecase.handle(&kit.owner(), to_cash(card.id())).await {
+            Err(UseCaseError::FieldRule { code, field, .. }) => {
+                assert_eq!(code, "account_has_transactions");
+                assert_eq!(field, "kind");
+            }
+            Err(other) => panic!("expected account_has_transactions, got {other:?}"),
+            Ok(_) => panic!("expected account_has_transactions"),
+        }
+    }
+
+    #[tokio::test]
     async fn ac_26_the_opening_date_moves_up_to_the_first_live_transaction_and_the_kind_stays() {
         let kit = Kit::new();
         let account = kit.account("Caixa", 0);
