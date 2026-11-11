@@ -1,8 +1,6 @@
-//! Production incident 2026-11-11 (GET /invoices/{id} answered 502 "external service failed"):
-//! the detail of a received note reaches `FinanceDirectory::matching_operations` (the link
-//! suggestion) and `FinanceDirectory::title_by_fiscal_invoice` (a note whose duplicatas were
-//! read), both still not integrated in the app's finance adapter. End to end through the real
-//! router and the real adapters.
+//! The received-note detail and the import views through the real router and the real
+//! finance adapter: no link suggestion, the title made from the note when finance holds one,
+//! and a port that is not integrated answering 500 `internal`.
 #![allow(clippy::unwrap_used)]
 
 use shared_kernel::nfe::{AccessKey, check_digit};
@@ -162,8 +160,8 @@ impl World {
         id
     }
 
-    /// A payable made from the note (as `finance_title_from_fiscal_note` would), straight in
-    /// finance's tables: that route is not mounted yet.
+    /// A payable made from the note, as `finance_title_from_fiscal_note` would, straight in
+    /// finance's tables.
     async fn title_from_note(&self, invoice_id: &str) -> Uuid {
         let category_id = Uuid::now_v7();
         sqlx::query(
@@ -334,7 +332,6 @@ async fn the_import_of_a_registered_suppliers_note_answers_its_batch_view_and_su
     let world = World::start(pool).await;
     world.supplier().await;
     let note = access_key(75);
-    // `import` already asserts the upload, the batch view and the confirm answer 2xx.
     world.import(&note, &note_xml(&note, true)).await;
     let (_, batches) = world.call("GET", "/invoice-imports", None).await;
     let batch = batches["data"][0]["id"].as_str().unwrap().to_string();

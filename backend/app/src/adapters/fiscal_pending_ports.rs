@@ -1,7 +1,7 @@
 use shared_kernel::{RepositoryError, UseCaseError};
 
-/// A finance port the app does not answer yet. It is our gap, not an external failure: it
-/// answers 500 `internal` (never `Gateway`/502), and the kernel logs the port name.
+/// A port the app does not answer yet: an internal gap, not an external failure, so it answers
+/// 500 `internal` (never `Gateway`/502) and the kernel logs the port name.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[error("{port} is not integrated yet")]
 pub struct NotIntegrated {

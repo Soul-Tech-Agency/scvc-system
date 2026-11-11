@@ -112,9 +112,6 @@ impl fiscal::FinanceDirectory for FinanceOperationDirectory {
         Ok(finance::find_operation_ids(&self.pool, company_id, operation_kind(kind)?, ids).await?)
     }
 
-    // Hotfix 2026-11-11 (Architect ruling, prancheta-invoice-detail-matching.md): no link
-    // suggestion until finance's matching query is wired with its end-to-end QA (ADR 0018 S5
-    // part 2). `link_suggestion: null` already means "none"; nothing is written from it.
     async fn matching_operations(
         &self,
         _company_id: Uuid,
