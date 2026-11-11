@@ -14,7 +14,6 @@ export const attachKeys = {
   of: (link: AttachLink) => [...attachKeys.all, link.companyId, link.kind, link.ids.join(",")] as const,
 };
 
-// The company is always the link's, sent explicitly: the member's active company is never touched (AC-5).
 export async function fetchAttachTargets(link: AttachLink, signal?: AbortSignal): Promise<AttachTargets> {
   return dataOf(
     await attachApi.GET("/attach-targets", {

@@ -132,7 +132,6 @@ export function useAttachQueue({
   const [rows, dispatch] = useReducer(reducer, []);
   const keys = useRef(0);
   const inFlight = useRef(new Map<number, AbortController>());
-  // One ring per row: the key follows the request body, so an edited retry never reuses a key with another body.
   const rings = useRef(new Map<number, ReturnType<typeof createKeyRing>>());
   const timers = useRef(new Set<number>());
   const [tick, bump] = useReducer((count: number) => count + 1, 0);
@@ -241,9 +240,7 @@ export function useAttachQueue({
     dispatch({ type: "patchAll", patch: (row) => (row.preview ? {} : { values: emptyValues(next), errors: {} }) });
   }, []);
 
-  // Validates every file first; nothing is sent while a file has a problem (the member fixes it, then taps again).
   const send = useCallback((): boolean => {
-    // A row still being read is not sendable yet; skipping it would drop it without a word, so nothing goes out until it is ready.
     if (rows.some((row) => row.status === "preparing")) return false;
     let valid = true;
     const staged = rows.filter((row) => row.status === "ready" || row.status === "failed" || row.status === "duplicate");

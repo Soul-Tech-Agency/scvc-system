@@ -35,7 +35,6 @@ export function isDocumentType(value: string | null | undefined): value is Docum
   return DOCUMENT_TYPES.includes(value as DocumentType);
 }
 
-// Anything missing or malformed is an incomplete link (ADR 0023 Decision 2); unknown parameters are ignored.
 export function parseAttachLink(params: Params): AttachLink | null {
   const companyId = params.get("empresa");
   const kind = params.get("alvo");
