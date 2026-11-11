@@ -457,9 +457,7 @@ mod tests {
         let config =
             Config::from_lookup(|name| variables.get(name).map(|value| value.to_string())).unwrap();
         let gateways = Gateways {
-            file_storage: Arc::new(crate::gateways::LocalFileStorage::new(
-                std::env::temp_dir().join(format!("main-{}", Uuid::now_v7())),
-            )),
+            file_storage: Arc::new(crate::gateways::ScratchStorage::new("main")),
             fiscal: None,
             client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
@@ -509,9 +507,7 @@ mod tests {
             })
             .unwrap();
             let gateways = Gateways {
-                file_storage: Arc::new(crate::gateways::LocalFileStorage::new(
-                    std::env::temp_dir().join(format!("main-{}", Uuid::now_v7())),
-                )),
+                file_storage: Arc::new(crate::gateways::ScratchStorage::new("main")),
                 fiscal: None,
                 client_metadata: Arc::new(auth::HttpClientMetadataGateway::new().unwrap()),
                 scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
