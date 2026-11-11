@@ -3,6 +3,7 @@ mod assistant_rate_limit;
 mod audit;
 mod authentication;
 mod caller;
+mod catch_panic;
 mod client_ip;
 pub mod company_kind;
 mod cors;
@@ -90,6 +91,8 @@ fn apply_with(
             rate_limit::limit,
         ))
         .layer(from_fn_with_state(timeouts, timeout::limit))
+        // Inside CORS, the request id and the security headers: a panic answers a readable 500.
+        .layer(catch_panic::layer())
         .layer(cors::layer(&config.allowed_origins))
         .layer(from_fn_with_state(
             audit::Audit::new(pool.clone()),
@@ -183,6 +186,12 @@ mod tests {
             .unwrap_or_default()
     }
 
+    const PANIC_MESSAGE: &str = "row 3 has no price";
+
+    async fn panics() -> &'static str {
+        panic!("{PANIC_MESSAGE}");
+    }
+
     async fn not_found() -> Response {
         UseCaseError::NotFound("route").into_response()
     }
@@ -196,6 +205,7 @@ mod tests {
                 .route("/caller/kind", get(caller_kind_json))
                 .route("/actor", get(actor_of))
                 .route("/caller/request-id", get(caller_request_id))
+                .route("/panics", get(panics))
                 .fallback(not_found),
             &config(),
             pool,
@@ -2671,5 +2681,160 @@ mod tests {
 
         assert_eq!(read.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(change.status(), StatusCode::OK);
+    }
+
+    mod logs {
+        use std::io;
+        use std::sync::{Arc, Mutex};
+
+        #[derive(Clone, Default)]
+        pub struct Captured(Arc<Mutex<Vec<u8>>>);
+
+        impl Captured {
+            pub fn text(&self) -> String {
+                String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+            }
+        }
+
+        impl io::Write for Captured {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+    }
+
+    fn panic_call(origin: &str) -> Request<Body> {
+        Request::get("/panics?cpf=12345678909")
+            .header("origin", origin)
+            .header("x-forwarded-for", "203.0.113.7")
+            .body(Body::from("{\"secret\":\"body-secret\"}"))
+            .unwrap()
+    }
+
+    #[sqlx::test]
+    async fn a_panic_answers_the_internal_error_with_the_cors_headers_and_the_next_request_works(
+        pool: PgPool,
+    ) {
+        let router = router(&pool);
+
+        let response = send(&router, panic_call("https://app.example.com")).await;
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = body_of(response).await;
+        let next = send(&router, preflight("https://app.example.com")).await;
+        let again = send(
+            &router,
+            Request::get("/caller").body(Body::empty()).unwrap(),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            headers["access-control-allow-origin"],
+            "https://app.example.com"
+        );
+        assert_eq!(headers["access-control-allow-credentials"], "true");
+        assert!(headers.contains_key(request_id::HEADER));
+        assert_eq!(
+            body,
+            json!({ "error": { "code": "internal", "message": "Erro interno. Tente novamente." } })
+        );
+        assert!(!body.to_string().contains(PANIC_MESSAGE));
+        assert_eq!(next.status(), StatusCode::OK);
+        assert_eq!(
+            next.headers()["access-control-allow-origin"],
+            "https://app.example.com"
+        );
+        assert_eq!(again.status(), StatusCode::OK);
+    }
+
+    #[sqlx::test]
+    async fn a_panic_from_an_origin_that_is_not_listed_gets_no_cors_headers(pool: PgPool) {
+        let response = send(&router(&pool), panic_call("https://evil.example.com")).await;
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(
+            !response
+                .headers()
+                .contains_key("access-control-allow-origin")
+        );
+    }
+
+    #[sqlx::test]
+    async fn a_panic_is_logged_once_with_its_message_and_the_request_never_with_its_input(
+        pool: PgPool,
+    ) {
+        let captured = logs::Captured::default();
+        let writer = captured.clone();
+        // INFO: the `request` span that carries the request id, the method and the route is INFO.
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::INFO)
+            .with_writer(move || writer.clone())
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let router = router(&pool);
+
+        // Tests on other threads can cache a callsite's interest before this subscriber exists
+        // (as in the S3 gateway's log test): retry until the line shows, then count that request's.
+        let mut lines = Vec::new();
+        for _ in 0..5 {
+            tracing::callsite::rebuild_interest_cache();
+            let response = send(&router, panic_call("https://app.example.com")).await;
+            let request_id = response.headers()[request_id::HEADER]
+                .to_str()
+                .unwrap()
+                .to_string();
+            lines = captured
+                .text()
+                .lines()
+                .filter(|line| {
+                    line.contains("the request panicked")
+                        && line.contains(&format!("request_id={request_id}"))
+                })
+                .map(str::to_string)
+                .collect();
+            if !lines.is_empty() {
+                break;
+            }
+        }
+
+        assert_eq!(lines.len(), 1, "{}", captured.text());
+        let line = &lines[0];
+        assert!(line.contains("ERROR"), "{line}");
+        assert!(line.contains("method=GET"), "{line}");
+        assert!(line.contains("route=/panics"), "{line}");
+        assert!(line.contains(&format!("panic={PANIC_MESSAGE}")), "{line}");
+        for leaked in [
+            "12345678909",
+            "cpf",
+            "body-secret",
+            "203.0.113.7",
+            "app.example.com",
+        ] {
+            assert!(!line.contains(leaked), "{leaked} in {line}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn a_panic_is_recorded_as_a_request_handled_with_status_500(pool: PgPool) {
+        let response = send(&router(&pool), panic_call("https://app.example.com")).await;
+        let request_id = response.headers()[request_id::HEADER]
+            .to_str()
+            .unwrap()
+            .to_string();
+
+        let records = request_records(&pool).await;
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0]["request_id"], request_id.as_str());
+        assert_eq!(records[0]["route"], "/panics");
+        assert_eq!(records[0]["status"], 500);
+        assert!(!records[0].to_string().contains(PANIC_MESSAGE));
     }
 }
