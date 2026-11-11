@@ -1,6 +1,6 @@
 # Module: finance
 
-The company's money: bank and cash accounts, payables and receivables with their payments and categories, grain purchase and sale contracts with their price fixations and the links between them, the lousa's price history, the purchases, sales, and withdrawals that follow the stock, the purchases of supplies, and freight.
+The company's money: bank, cash and card accounts, payables and receivables with their payments and categories, grain purchase and sale contracts with their price fixations and the links between them, the lousa's price history, the purchases, sales, and withdrawals that follow the stock, the purchases of supplies, and freight.
 
 **Not this module's responsibility:**
 - Stock quantities and balances: `inventory` module (`finance` follows its movements)

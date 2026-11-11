@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use super::testing::migrate;
 
+const UP: &str = include_str!("../../../migrations/20261111170000_allow_card_accounts.up.sql");
 const DOWN: &str = include_str!("../../../migrations/20261111170000_allow_card_accounts.down.sql");
 
 async fn insert(pool: &PgPool, kind: &str) -> Result<(), sqlx::Error> {
@@ -71,7 +72,50 @@ async fn the_down_migration_refuses_while_a_card_exists_even_a_removed_one(pool:
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_migrations_refuse_a_missing_check(pool: PgPool) {
+async fn the_up_migration_refuses_a_missing_check(pool: PgPool) {
+    migrate(&pool).await;
+    sqlx::query("ALTER TABLE finance.accounts DROP CONSTRAINT accounts_kind_check")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(UP))
+        .execute(&pool)
+        .await
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        refused.contains("finance.accounts_kind_check is missing or not a CHECK"),
+        "{refused}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_up_migration_refuses_a_constraint_that_is_not_a_check(pool: PgPool) {
+    migrate(&pool).await;
+    sqlx::query("ALTER TABLE finance.accounts DROP CONSTRAINT accounts_kind_check")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "ALTER TABLE finance.accounts ADD CONSTRAINT accounts_kind_check UNIQUE (id, kind)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(UP))
+        .execute(&pool)
+        .await
+        .unwrap_err()
+        .to_string();
+
+    assert!(refused.contains("is missing or not a CHECK"), "{refused}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_down_migration_refuses_a_missing_check(pool: PgPool) {
     migrate(&pool).await;
     sqlx::query("ALTER TABLE finance.accounts DROP CONSTRAINT accounts_kind_check")
         .execute(&pool)
@@ -106,5 +150,10 @@ async fn the_down_migration_restores_the_two_value_check_when_no_card_exists(poo
     .execute(&mut *tx)
     .await;
 
-    assert!(card.is_err());
+    assert_eq!(
+        card.unwrap_err()
+            .as_database_error()
+            .and_then(|error| error.constraint()),
+        Some("accounts_kind_check")
+    );
 }

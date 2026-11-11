@@ -157,12 +157,15 @@ mod tests {
         let kit = Kit::new();
         kit.account("Cartão Visa", 0);
 
-        assert!(
+        assert!(matches!(
             RegisterAccountUseCase::new(kit.repositories.clone())
                 .handle(&kit.owner(), request("Cartão Visa", "card", None))
-                .await
-                .is_err()
-        );
+                .await,
+            Err(UseCaseError::Conflict {
+                code: "account_name_in_use",
+                ..
+            })
+        ));
     }
 
     #[tokio::test]
