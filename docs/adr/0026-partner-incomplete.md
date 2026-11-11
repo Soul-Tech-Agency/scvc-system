@@ -1,6 +1,6 @@
 # ADR 0026: A partner without CPF/CNPJ and without phone (derived "incomplete" flag, fiscal guardrail)
 
-**Status:** proposed (2026-11-11, Software Architect), not built. No decision below is approved until the user answers the open questions at the end (QA-1 to QA-6).
+**Status:** proposed (2026-11-11, Software Architect), not built. **Delta 1 (2026-11-12):** D6 approved by the DBA with changes (folded in), D4 decode notes added. No decision below is approved until the user answers the open questions at the end (QA-1 to QA-6).
 **Spec:** `docs/product/features/partner-incomplete.md` on `po/partner-incomplete` (backlog #79, AC-1 to AC-26 and AC-12a). The user's request is `inbox/request-1111-partner-incomplete.md`. The spec's questions Q-1 to Q-7 are referenced below.
 **Base:** `build/first-round` @ 07001523.
 **Supersedes:** in `backend/crates/party/docs/partners.md`, the rule "document: required" and "the document stays required" in `register`. The #74 phone rules (AC-48 to AC-51 and the deploy rules for the optional phone) are unchanged and reused here.
@@ -97,6 +97,14 @@ All of these live in `crates/party/src/infra/database/queries.rs`.
 
 **Main risk.** Without D4, one NULL document makes the whole batch query of that company fail with a 500. That includes the invoice list labels and the MCP write-confirmation employee gate (`app/src/middleware/assistant_confirmation.rs`). D4 is part of the same release as the migration, not a follow-up.
 
+**Decode rules (Delta 1, DBA):**
+- All three queries use runtime `sqlx::query_as`, so there is no `.sqlx` cache to regenerate.
+- **No SQL text changes.** Only the tuple or row types change: `document` becomes `Option<String>`.
+- **Each query gets a test with a NULL-document row.** A wrong type compiles and then fails at runtime.
+- **`find_partner_documents`** keeps tolerating a corrupt value: `document.and_then(|d| Document::new(&d).ok())`. It does not use `transpose().map_err(corrupt)`.
+- **`find_partner_details`** keeps `corrupt` only for a non-null invalid value.
+- **`document_taken`** is called only with `Some`. A comparison with NULL never matches, so it would wrongly report the document as free.
+
 ### D5. Fiscal guardrail: in `fiscal`, on the existing `PartnerDirectory` port
 
 - **Port.** `fiscal::PartnerInfo.document` becomes `Option<Document>` (`crates/fiscal/src/application/ports/partner_directory.rs`). The app adapter `app/src/adapters/party_partner_details.rs` passes it through.
@@ -116,29 +124,90 @@ All of these live in `crates/party/src/infra/database/queries.rs`.
 - **The phone never blocks anything** (AC-23). Stock, weighing, contracts and financial titles are never blocked (AC-12a).
 - Fiscal readers that only need names, or that show the document, tolerate `None`: invoice list labels (`invoice/mod.rs`), partner tax profiles (`partner_tax_profile/{get,list,update}`, whose HTTP `partner_document` is already `Option`), and `derived_key` (returns `None` without a document; in issuing, D5 has already refused).
 
-### D6. Migration (for the Database Architect)
+### D6. Migration (approved by the Database Architect with changes, Delta 1)
 
-One `party` migration, `ALTER` only, no data change:
+**Delta 1 (2026-11-12):** the DBA (Alicerce) approved D6 with changes. Source: `inbox/reports/alicerce-partner-incomplete.md`, section "Delta after ADR 0026". This version replaces the first D6.
+
+**One `party` migration:** `20261112100000_make_partner_document_optional`.
+- One sqlx transaction. It is not split: the table is small and the VALIDATEs run under the lock already held.
+- If SRE wants the scans out of the exclusive window, there is an optional split: `20261112100100_validate_partner_document_constraints` (VALIDATE only).
 
 ```sql
+-- up
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE party.partners ALTER COLUMN document DROP NOT NULL;
-ALTER TABLE party.partners ADD COLUMN person_kind TEXT
-  CHECK (person_kind IN ('individual', 'company'));
-ALTER TABLE party.partners ADD CONSTRAINT partners_document_or_person_kind
+ALTER TABLE party.partners ADD COLUMN person_kind TEXT;
+ALTER TABLE party.partners ADD CONSTRAINT partners_person_kind_check
+  CHECK (person_kind IN ('individual', 'company')) NOT VALID;
+ALTER TABLE party.partners ADD CONSTRAINT partners_document_not_blank_check
+  CHECK (btrim(document) <> '') NOT VALID;
+ALTER TABLE party.partners ADD CONSTRAINT partners_document_or_person_kind_check
   CHECK (document IS NOT NULL OR person_kind IS NOT NULL) NOT VALID;
-ALTER TABLE party.partners VALIDATE CONSTRAINT partners_document_or_person_kind;
+ALTER TABLE party.partners VALIDATE CONSTRAINT partners_person_kind_check;
+ALTER TABLE party.partners VALIDATE CONSTRAINT partners_document_not_blank_check;
+ALTER TABLE party.partners VALIDATE CONSTRAINT partners_document_or_person_kind_check;
 ```
 
-- **Uniqueness.** `partners_company_document_key` already enforces uniqueness only when a document is present, because PostgreSQL treats NULLs as distinct in a unique index. No index is rebuilt.
-  - The removed-partner index is a plain index and needs nothing.
-  - The DBA may prefer recreating the unique index with `AND document IS NOT NULL` for readability. I recommend not doing it: it is a rebuild with no change in behavior.
-- **No backfill.** Every existing row has a document, so the CHECK validates.
-- **Down file:** refuses (raises) while any row has `document IS NULL`. Otherwise it drops the constraint and the column and restores `NOT NULL`. This is the same guard as the partner-types down file.
-- **Deploy (Q-7):** the same rule as the #74 phone.
-  - An API built before this revision decodes `document` as `String`. One partner without a document breaks list, search, get, update, fiscal labels, exports and the MCP employee gate for that company.
-  - So there is no overlap of old and new API instances, and no rollback below this revision once any partner without a document exists.
-  - DevOps records it in the release notes. The migration itself is compatible with old code until such a row is written.
+```sql
+-- down
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE party.partners IN ACCESS EXCLUSIVE MODE;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM party.partners WHERE document IS NULL) THEN
+    RAISE EXCEPTION 'party.partners has partners without a document: the optional document migration cannot be reverted';
+  END IF;
+END $$;
+ALTER TABLE party.partners DROP CONSTRAINT partners_document_or_person_kind_check;
+ALTER TABLE party.partners DROP CONSTRAINT partners_document_not_blank_check;
+ALTER TABLE party.partners DROP CONSTRAINT partners_person_kind_check;
+ALTER TABLE party.partners DROP COLUMN person_kind;
+ALTER TABLE party.partners ALTER COLUMN document SET NOT NULL;
+```
+
+**`NULL` is the only "no document".**
+- `''` is never written.
+- `partners_document_not_blank_check` turns a missed mapping into a loud error.
+- Without it, a blank would be caught as a duplicate by the unique index (breaking AC-11).
+- Without it, a blank would also satisfy `partners_document_or_person_kind_check` and bypass it.
+- The domain (D1) already turns a blank into `None`. Every writer, including test inserts and exports, writes `NULL` and sets `person_kind` when the document is `NULL`.
+
+**Other rules:**
+- **Constraint names:** every constraint has an explicit, stable name (`<table>_<what>_check`). The down file and the tests use these names.
+- **No CHECK ties `person_kind` to the document's length.** The kind is derived by `Document` (whose formats still change, for example the alphanumeric CNPJ), and some tests store corrupt documents. Agreement between the two is the application's rule (D2: 422 on `document`).
+- **Uniqueness:** unchanged. `partners_company_document_key` treats NULLs as distinct (PG16), so a document is unique only when present. No index is rebuilt. The removed-partner index needs nothing.
+- **No backfill:** every existing row has a non-blank document, written through `Document::new`, so all three CHECKs validate.
+- **Down file:**
+  - It locks the table first.
+  - It refuses when any row has a NULL document, removed partners included (a soft-removed NULL row would break `SET NOT NULL`).
+  - Otherwise it drops the three constraints and the column and restores `NOT NULL`. Dropping `person_kind` loses nothing, because every remaining row derives its kind from its document.
+- **Locks:** the up file takes ACCESS EXCLUSIVE for the whole transaction. `ADD COLUMN` without a default and `DROP NOT NULL` are catalog-only, and the three VALIDATEs are scans of a small table. A 55P03 error on deploy means retry.
+- **Deploy (Q-7):** unchanged.
+  - The migration alone is compatible with the old binary.
+  - There is no overlap of old and new API instances once a NULL document can be written.
+  - There is no rollback below this revision after the first NULL.
+- **Order:** independent of #71 S5 (`group_id`). Out-of-order application of the lower `202611101x` versions must be confirmed once on the integration database; this is still open with the DBA.
+
+**Migration tests (B1, from the DBA's list):**
+1. After up:
+   - `document` is nullable.
+   - `person_kind` is a nullable `text` column.
+   - The three constraints exist and are validated.
+   - The unique index is unchanged.
+2. `person_kind` accepts `individual`, `company` and NULL (when a document exists). It refuses `other` and `''`.
+3. `document NULL AND person_kind NULL` is refused, on insert and on an update that clears the document. `document NULL` with a kind inserts. A document with a NULL kind inserts (the legacy shape).
+4. `''` and `'   '` are refused by `partners_document_not_blank_check`, even when `person_kind` is set.
+5. Two active NULL-document partners in one company both insert. A duplicate present document still conflicts. The same document in another company is independent.
+6. Down:
+   - It refuses with an active or a soft-removed NULL-document partner, and the test asserts the message.
+   - Otherwise it restores `NOT NULL` (a NULL insert then fails with `23502`) and drops the column and the constraints.
+   - A row with a document and a kind survives.
+7. Up on a database that already holds legacy rows validates.
+8. Repository: `register` and `save` write the effective kind. A partner whose document is cleared keeps its kind.
+
+**Variant for QA-1 (b) (no `person_kind`; kept until the user answers):**
+- Remove `ADD COLUMN person_kind`, `partners_person_kind_check`, `partners_document_or_person_kind_check` and their VALIDATEs from the up file, and their drops from the down file.
+- What remains is `DROP NOT NULL` plus `partners_document_not_blank_check`.
+- Consequence: a partner without a document has no PF/PJ at all. The API returns `person_kind: null` for it, or omits the field. D2 does not apply.
 
 ### D7. Inventory: every place that assumes a partner document
 
