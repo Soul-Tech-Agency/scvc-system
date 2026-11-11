@@ -52,7 +52,7 @@ Members and integration keys import received NF-e by XML, PDF (DANFE) or `.zip` 
 
 ## Ports wired in `app`
 
-`DocumentDirectory::by_access_key`, `MemberDirectory::names`, `PartnerDirectory::by_documents`, `FinanceDirectory::{matching_operations, title_by_fiscal_invoice, payroll_titles}`, `operation_ids(title)` and `IntegrationKeyDirectory::is_active` are **fail-closed stubs until S5**: they answer 502 `gateway_error` (`NotIntegrated`), so the routes that need them refuse instead of guessing.
+`DocumentDirectory::by_access_key`, `MemberDirectory::names`, `PartnerDirectory::by_documents` and `IntegrationKeyDirectory::is_active` are real adapters. `FinanceDirectory::title_by_fiscal_invoice` and `payroll_titles` read finance's public queries. `FinanceDirectory::matching_operations` answers no suggestion until S5 part 2 (`link_suggestion: null`). `FinanceDirectory::operation_ids(title)` is fail-closed until S5: it answers 500 `internal` (`NotIntegrated` inside `RepositoryError::Unexpected`), never 502, so linking a note to a title refuses instead of guessing.
 
 ## Tables
 

@@ -27,6 +27,16 @@ fn operation_kind(kind: fiscal::OperationKind) -> Result<finance::OperationKind,
     }
 }
 
+fn title_kind(kind: &str) -> Result<fiscal::TitleKind, UseCaseError> {
+    match kind {
+        "payable" => Ok(fiscal::TitleKind::Payable),
+        "receivable" => Ok(fiscal::TitleKind::Receivable),
+        _ => Err(UseCaseError::Repository(RepositoryError::Unexpected(
+            "finance answered a title kind fiscal does not know".into(),
+        ))),
+    }
+}
+
 fn freight_terms(terms: &str) -> Result<fiscal::FreightTerms, UseCaseError> {
     match terms {
         "cif" => Ok(fiscal::FreightTerms::Cif),
@@ -102,32 +112,39 @@ impl fiscal::FinanceDirectory for FinanceOperationDirectory {
         Ok(finance::find_operation_ids(&self.pool, company_id, operation_kind(kind)?, ids).await?)
     }
 
-    // TODO(S5): replace with finance's matching_operations public query (ADR 0018 S3).
     async fn matching_operations(
         &self,
         _company_id: Uuid,
         _queries: &[fiscal::MatchQuery],
         _visibility: fiscal::Visibility,
     ) -> Result<Vec<fiscal::OperationMatch>, UseCaseError> {
-        Err(not_integrated("FinanceDirectory::matching_operations"))
+        Ok(Vec::new())
     }
 
-    // TODO(S5): replace with finance's title_by_fiscal_invoice public query (ADR 0018 S3).
     async fn title_by_fiscal_invoice(
         &self,
-        _company_id: Uuid,
-        _invoice_id: Uuid,
+        company_id: Uuid,
+        invoice_id: Uuid,
     ) -> Result<Option<fiscal::TitleRef>, UseCaseError> {
-        Err(not_integrated("FinanceDirectory::title_by_fiscal_invoice"))
+        finance::find_title_by_fiscal_invoice(&self.pool, company_id, invoice_id)
+            .await?
+            .map(|title| {
+                Ok(fiscal::TitleRef {
+                    id: title.id,
+                    kind: title_kind(&title.kind)?,
+                    description: title.description,
+                    payroll: title.payroll,
+                })
+            })
+            .transpose()
     }
 
-    // TODO(S5): replace with finance's payroll titles public query (ADR 0018 S3).
     async fn payroll_titles(
         &self,
-        _company_id: Uuid,
-        _title_ids: &[Uuid],
+        company_id: Uuid,
+        title_ids: &[Uuid],
     ) -> Result<Vec<Uuid>, UseCaseError> {
-        Err(not_integrated("FinanceDirectory::payroll_titles"))
+        Ok(finance::find_payroll_title_ids(&self.pool, company_id, title_ids).await?)
     }
 }
 
@@ -254,8 +271,21 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_title_is_payable_or_receivable_and_anything_else_is_unexpected() {
+        assert_eq!(title_kind("payable").unwrap(), fiscal::TitleKind::Payable);
+        assert_eq!(
+            title_kind("receivable").unwrap(),
+            fiscal::TitleKind::Receivable
+        );
+        assert!(matches!(
+            title_kind("loan"),
+            Err(UseCaseError::Repository(RepositoryError::Unexpected(_)))
+        ));
+    }
+
     #[sqlx::test]
-    async fn matching_operations_are_refused_until_integrated(pool: PgPool) {
+    async fn matching_operations_answer_no_suggestion(pool: PgPool) {
         let directory = FinanceOperationDirectory::new(pool);
 
         let answer = directory
@@ -274,38 +304,96 @@ mod tests {
             )
             .await;
 
-        assert_eq!(
-            refused_by(answer.unwrap_err()),
-            Some("FinanceDirectory::matching_operations")
-        );
+        assert!(answer.unwrap().is_empty());
+    }
+
+    async fn manual_payable(
+        pool: &PgPool,
+        company_id: Uuid,
+        payroll: bool,
+        invoice_id: Option<Uuid>,
+    ) -> Uuid {
+        let category_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.categories (id, company_id, name, kind, is_payroll, created_at)
+             VALUES ($1, $2, $3, 'expense', $4, now())",
+        )
+        .bind(category_id)
+        .bind(company_id)
+        .bind(format!("Despesa {category_id}"))
+        .bind(payroll)
+        .execute(pool)
+        .await
+        .unwrap();
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, created_at,
+                fiscal_invoice_id)
+             VALUES ($1, $2, 'payable', $3, 'Conta manual', $4, 'manual', now(), $5)",
+        )
+        .bind(id)
+        .bind(company_id)
+        .bind(Uuid::now_v7())
+        .bind(category_id)
+        .bind(invoice_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
+             VALUES ($1, 1, DATE '2026-12-01', 150000, 0)",
+        )
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
     }
 
     #[sqlx::test]
-    async fn the_title_of_a_fiscal_invoice_is_refused_until_integrated(pool: PgPool) {
+    async fn the_title_made_from_a_note_and_the_payroll_ones_are_told_by_company(pool: PgPool) {
+        finance::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let invoice_id = Uuid::now_v7();
+        let made = manual_payable(&pool, company_id, false, Some(invoice_id)).await;
+        let payroll = manual_payable(&pool, company_id, true, None).await;
         let directory = FinanceOperationDirectory::new(pool);
 
-        let answer = directory
-            .title_by_fiscal_invoice(Uuid::now_v7(), Uuid::now_v7())
-            .await;
+        let title = directory
+            .title_by_fiscal_invoice(company_id, invoice_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let elsewhere = directory
+            .title_by_fiscal_invoice(Uuid::now_v7(), invoice_id)
+            .await
+            .unwrap();
+        let none = directory
+            .title_by_fiscal_invoice(company_id, Uuid::now_v7())
+            .await
+            .unwrap();
+        let payrolls = directory
+            .payroll_titles(company_id, &[made, payroll])
+            .await
+            .unwrap();
+        let other_company = directory
+            .payroll_titles(Uuid::now_v7(), &[made, payroll])
+            .await
+            .unwrap();
 
         assert_eq!(
-            refused_by(answer.unwrap_err()),
-            Some("FinanceDirectory::title_by_fiscal_invoice")
+            title,
+            fiscal::TitleRef {
+                id: made,
+                kind: fiscal::TitleKind::Payable,
+                description: "Conta manual".to_string(),
+                payroll: false,
+            }
         );
-    }
-
-    #[sqlx::test]
-    async fn payroll_titles_are_refused_until_integrated(pool: PgPool) {
-        let directory = FinanceOperationDirectory::new(pool);
-
-        let answer = directory
-            .payroll_titles(Uuid::now_v7(), &[Uuid::now_v7()])
-            .await;
-
-        assert_eq!(
-            refused_by(answer.unwrap_err()),
-            Some("FinanceDirectory::payroll_titles")
-        );
+        assert!(elsewhere.is_none() && none.is_none());
+        assert_eq!(payrolls, vec![payroll]);
+        assert!(other_company.is_empty());
     }
 
     struct Seeded {
