@@ -1,6 +1,15 @@
 # ADR 0026: A partner without CPF/CNPJ and without phone (derived "incomplete" flag, fiscal guardrail)
 
-**Status:** proposed (2026-11-11, Software Architect), not built. **Delta 1 (2026-11-12):** D6 approved by the DBA with changes (folded in), D4 decode notes added. No decision below is approved until the user answers the open questions at the end (QA-1 to QA-6).
+**Status:** **accepted, pending gates** (2026-11-12). Not built.
+- The user decided QA-1 to QA-6 (`docs/delivery/decisions.md`, entry "User decision (2026-11-12), #79"): every recommendation accepted, QA-3 adjusted.
+- The remaining gates are:
+  - the DBA reviews the committed B1 migration before merge;
+  - QA Security reviews B1, B2 and B5;
+  - the deploy conditions in D6 are met.
+
+**Deltas:**
+- **Delta 1 (2026-11-12):** the DBA approved D6 with changes (folded in), and D4 gained decode notes.
+- **Delta 2 (2026-11-12):** the user's decisions are applied. D5 now has messages that name the role, the new code `carrier_incomplete`, and a check of past invoices. The QA-1 (b) variant is removed. Q-2 (b) has an owner. The slice briefs are added.
 **Spec:** `docs/product/features/partner-incomplete.md` on `po/partner-incomplete` (backlog #79, AC-1 to AC-26 and AC-12a). The user's request is `inbox/request-1111-partner-incomplete.md`. The spec's questions Q-1 to Q-7 are referenced below.
 **Base:** `build/first-round` @ 07001523.
 **Supersedes:** in `backend/crates/party/docs/partners.md`, the rule "document: required" and "the document stays required" in `register`. The #74 phone rules (AC-48 to AC-51 and the deploy rules for the optional phone) are unchanged and reused here.
@@ -32,7 +41,7 @@ What the code shows about fiscal emission. Q-1 of the spec assumed several fisca
 - Uniqueness per company among partners not removed is unchanged and applies only when a document exists (409 `partner_document_in_use`). `None` is never a duplicate (AC-11, Q-2 default).
 - `Partner::missing_fields() -> Vec<MissingField>` is a pure entity method and the only place the rule lives. It returns `Document` when `document` is `None` and `Phone` when `phone()` is `None`, in that order. `incomplete() = !missing_fields().is_empty()`. Nothing about the flag is stored (AC-6).
 
-### D2. Person type (PF/PJ): a new `person_kind`, stored only when it cannot be derived [proposal, QA-1]
+### D2. Person type (PF/PJ): a new `person_kind`, stored only when it cannot be derived (QA-1 (a), decided)
 
 - A new nullable column `party.partners.person_kind TEXT CHECK (person_kind IN ('individual','company'))` and a table `CHECK (document IS NOT NULL OR person_kind IS NOT NULL)`.
 - **Effective kind:** taken from the document when there is one (`Cpf` → `individual`, `Cnpj` → `company`); otherwise from the column.
@@ -116,11 +125,48 @@ All of these live in `crates/party/src/infra/database/queries.rs`.
   - The four paths (issue, preview, retry, check_processing) all pass through it.
   - In `issue`, `prepare()` runs before a number is reserved and before the SEFAZ is called (AC-21). The `issue` slice must prove this with a test that asserts no number is consumed and no invoice row is written.
   - `retry` and `check_processing` work on a note that already has a number. They fail the same way they fail today when the address was removed after issue, and no new state is introduced.
-- **Error.** 422, `DomainError::Rule`, code `recipient_incomplete` (reused; QA-3), message exactly **"Não é possível emitir NF-e: o parceiro {nome} está sem CPF/CNPJ."**, where `{nome}` is the partner's name as registered.
-  - Reusing the code keeps the frontend's existing `invoice-refusal-fix.tsx` link to `/parceiros/{id}` working with no client change.
-  - The OpenAPI descriptions of issue, preview and retry already list `recipient_incomplete`.
-- **Carrier** (`issuing.rs` freight branch → `NfeCarrier.document`, `nfe_xml.rs` `transporta`): QA-4.
-  - Recommended: refuse with "Não é possível emitir NF-e: o transportador {nome} está sem CPF/CNPJ.", same code. This keeps `NfeCarrier.document: Document` and the XML unchanged.
+- **Errors** (QA-3 as adjusted by the user, Delta 2). Both are 422 `DomainError::Rule`. `{nome}` is the partner's name as registered.
+
+| Who has no document | Code | Message (exact) |
+|---|---|---|
+| Recipient (the sale's buyer) | `recipient_incomplete` (existing) | **"Não é possível emitir NF-e: o destinatário {nome} está sem CPF/CNPJ."** |
+| Carrier (the freight's `carrier_id`, when the partner exists) | **`carrier_incomplete`** (new) | **"Não é possível emitir NF-e: o transportador {nome} está sem CPF/CNPJ."** |
+
+- **Why a new code (the user delegated the choice):** a new code is the smaller and safer contract change.
+  - The error envelope (`shared_kernel::http::ErrorDetail`: `code`, `message`, optional `field` and `reason`) needs no change.
+  - The frontend's fix (`components/shared/invoice-refusal-fix.tsx`) receives only `(code, message)` and sends `recipient_incomplete` to the **buyer's** page.
+  - Reusing `recipient_incomplete` for the carrier would point an unchanged screen to the wrong partner. Reusing it safely would need a new role attribute **and** a change to the fix signature.
+  - With `carrier_incomplete`, an unchanged screen falls to `default` and shows only the message, which is safe.
+- **What each slice adds:**
+  - **B2:** adds `carrier_incomplete` to the OpenAPI descriptions of issue, preview and retry.
+  - **F2:** adds a `carrier_incomplete` case with one line, "Peça a quem cadastra parceiros para completar o CPF/CNPJ do transportador." (copy proposal for Traço/PO), and no link, because the component does not know the carrier's id.
+- **Carrier check placement:** in the freight branch of `prepare()`. When the carrier partner is found and `document` is `None`, `prepare()` refuses. `NfeCarrier.document` stays `Document`, and the XML is unchanged. A carrier that is not found keeps today's behavior (no `transporta` identity).
+- **Order inside `prepare()`:** the buyer check comes first, then the carrier check. So when both are missing, the buyer's message is shown. The B2 test fixes this order.
+- **The number:** `issue` only peeks (`profile.next_number()`) before `prepare()` and reserves (`issued_number()`) after it, so a refusal consumes no number (verified in `issue.rs`).
+
+#### Past invoices are not affected by clearing a document (QA-2 condition, verified in code at 07001523)
+
+**Stored snapshot:**
+- `IssuedDraft.recipient_document` and `issuer_document` are persisted in `fiscal` (`recipient_document TEXT` in `20261015140000_create_fiscal_tables.up.sql`, written by `note_writes.rs` and `invoice_repository.rs`).
+- The signed or authorized XML is stored as a file (`FileKind::SignedXml`).
+
+| Path | Re-reads the partner's current document? | Verdict |
+|---|---|---|
+| DANFE reprint (`infra/gateways/danfe/data.rs`) | no: reads the stored XML | U |
+| Download (`invoice/download.rs`, `file_content.rs`) | no: stored files and stored documents | U |
+| Invoice detail (`invoice/detail.rs`, `partner_draft.rs`) | no: matches a partner **from** the note's stored document | U |
+| Invoice get and list labels (`invoice/get.rs`, `invoice/mod.rs` `partners(...)`) | reads the buyer's **name** only, through `details()` | T (D4 makes it tolerate `None`) |
+| Fiscal export (`infra/database/export/mod.rs`) | no: stored `recipient_document` | U |
+| Cancel (`invoice/cancel.rs`) | no: works on the stored note | U |
+| Finance title from a note (`public_queries.rs::find_note_for_title`, `finance/.../title/from_fiscal_note.rs`) | no: stored `counterpart_document`, then `partner_id` and names | U |
+| `check_processing` with an access key and a signed XML | no: queries or re-sends the **stored** signed XML | U |
+| `check_processing` without an access key or signed XML (numbered, never signed or sent) | **yes**: calls `prepare()` again | **R** |
+| `retry` of a **rejected** note (not authorized) | **yes**: calls `prepare()` again | **R** |
+
+- **`check_processing`, R row:** no authorized XML exists yet. The job logs a warning, counts the note as `failed`, and leaves it unchanged for the next run, as it does today when an address was removed. Filling the document resolves it. B2 adds a test for this.
+- **`retry`, R row:** the member sees D5's message. This is correct, since the note was never authorized.
+
+**Conclusion:** no authorized note is ever rebuilt from the partner's current data. The user's condition holds.
 - **The phone never blocks anything** (AC-23). Stock, weighing, contracts and financial titles are never blocked (AC-12a).
 - Fiscal readers that only need names, or that show the document, tolerate `None`: invoice list labels (`invoice/mod.rs`), partner tax profiles (`partner_tax_profile/{get,list,update}`, whose HTTP `partner_document` is already `Option`), and `derived_key` (returns `None` without a document; in issuing, D5 has already refused).
 
@@ -204,11 +250,6 @@ ALTER TABLE party.partners ALTER COLUMN document SET NOT NULL;
 7. Up on a database that already holds legacy rows validates.
 8. Repository: `register` and `save` write the effective kind. A partner whose document is cleared keeps its kind.
 
-**Variant for QA-1 (b) (no `person_kind`; kept until the user answers):**
-- Remove `ADD COLUMN person_kind`, `partners_person_kind_check`, `partners_document_or_person_kind_check` and their VALIDATEs from the up file, and their drops from the down file.
-- What remains is `DROP NOT NULL` plus `partners_document_not_blank_check`.
-- Consequence: a partner without a document has no PF/PJ at all. The API returns `person_kind: null` for it, or omits the field. D2 does not apply.
-
 ### D7. Inventory: every place that assumes a partner document
 
 Legend: **U** unaffected · **T** must tolerate `None` · **R** must refuse with the PT-BR message.
@@ -234,7 +275,7 @@ Backend paths are under `backend/` and frontend paths under `frontend/src/`.
 | `crates/fiscal/src/application/ports/partner_directory.rs` `PartnerInfo.document` | `Document` | T → `Option` | B2 |
 | `crates/fiscal/src/application/ports/partner_directory.rs` `PartnerRef.document` | `Document` | U (comes only from a match) | — |
 | `crates/fiscal/src/application/usecases/invoice/issuing.rs` `prepare()` buyer (`recipient_document`, `NfeParty`, `IssuedDraft`) | NF-e recipient | **R** (D5) | B2 |
-| `crates/fiscal/src/application/usecases/invoice/issuing.rs` carrier → `NfeCarrier.document` → `nfe_xml.rs` `transporta` | NF-e carrier | **R** (QA-4 recommendation) | B2 |
+| `crates/fiscal/src/application/usecases/invoice/issuing.rs` carrier → `NfeCarrier.document` → `nfe_xml.rs` `transporta` | NF-e carrier | **R** (QA-4 decided; `carrier_incomplete`) | B2 |
 | `crates/fiscal/src/application/usecases/partner_tax_profile/mod.rs` `derived_key` | `document.kind()` | T (`None` → no derived profile) | B2 |
 | `crates/fiscal/src/application/usecases/invoice/mod.rs` (list labels via `details()`) | names | T | B2 |
 | `crates/fiscal/src/application/usecases/partner_tax_profile/{get,list,update}.rs`, `crates/fiscal/src/infra/http/partner_tax_profile.rs` | shows `partner_document` (already `Option` in HTTP) | T | B2 |
@@ -302,33 +343,122 @@ F1 can start its form and list work against the D3 contract before B4, but merge
 - F1, F2, F3: `pnpm test`, `pnpm build`. One e2e test: create without document/phone → badge → banner → complete → badge gone. Picker icon.
 - QA Security on B1, B2 and B5.
 
-## Open questions (decisions needed)
+## Decisions taken (user, 2026-11-12; `docs/delivery/decisions.md`)
 
-- **QA-1 PF/PJ without a document.** The user said "Person type (PF/PJ) stays mandatory", but it does not exist as a field; it is derived from the document.
-  - (a) D2: a new `person_kind`, stored and required only when there is no document; always returned.
-  - (b) No PF/PJ until the document is filled (`person_kind: null`); simplest, but it contradicts the user's sentence and AC-2.
-  - (c) `person_kind NOT NULL` for every partner, with a backfill from the document; this contradicts "no backfill".
-  - **Recommendation: (a).**
-- **QA-2 Clearing a document that was filled.**
-  - (a) Allowed (spec AC-7): `null` or blank in PATCH clears it.
-  - (b) Once filled, it can only be changed, never cleared.
-  - **Recommendation: (a)**, as the spec says. Issued notes keep their own `recipient_document`, so history is not affected.
-- **QA-3 Error code of the guardrail.**
-  - (a) Reuse `recipient_incomplete` with the user's exact message; the frontend fix link works as is.
-  - (b) A new code `partner_document_missing`.
-  - **Recommendation: (a).**
-- **QA-4 Carrier (transportador) without a document on the NF-e.**
-  - (a) Refuse: "Não é possível emitir NF-e: o transportador {nome} está sem CPF/CNPJ."
-  - (b) Issue the note without the carrier's CPF/CNPJ in `transporta`; needs an XML change and the Fiscal specialist's legal confirmation.
-  - **Recommendation: (a).**
-- **QA-5 The spec's Q-1 list.** In the code, the only document the system emits is the sale NF-e (issue, preview, retry, processing check). Boleto, CNAB, NF-e de entrada/produtor, CT-e and MDF-e do not exist, so the guardrail covers **only the NF-e (buyer and carrier)**. Every later fiscal emitter must call the same check. Prints, reports, previews and #71 buyers never block.
-  - Confirm, or name an existing action to add.
-  - **Recommendation: confirm.**
-- **QA-6 An invalid `incomplete` query value.** The spec (AC-8) says 422 on `incomplete`. Today a bad query value is 400 `bad_request` from the kernel's `ApiQuery` (`party/src/infra/http/mod.rs` test `an_unknown_partner_type_is_a_400`).
-  - (a) 400 `bad_request`, consistent with the rest of the API.
-  - (b) A custom 422.
-  - **Recommendation: (a).** The PO adjusts AC-8.
-- **For the PO, aligned with the spec:**
-  - Q-2 (duplicates without a document): technically (a) and (b) are both cheap. (b) is a client-side warning using `search` by name and needs no backend change.
-  - Q-3 (the company's own partner): the only such link in the code is #61, a farm ↔ its partner record in a cerealista (`company_link.rs`). It already requires the partner's document to equal the farm's, so a partner without a document is refused with the existing `link_partner_not_company`. That matches the PO's recommendation "no", with no new rule.
-  - Q-5 (employees): the staff employee form still requires a document (`staff-schemas.ts`), so nothing changes there.
+| # | Decision |
+|---|---|
+| QA-1 | (a) a new `person_kind`, required only when there is no document, always returned (D2, D6). Rejected: (b) and (c). |
+| QA-2 | (a) a filled document may be cleared, and the partner becomes incomplete again. The user's condition (past invoices unaffected) is verified in D5, "Past invoices". |
+| QA-3 | Messages name the role ("o destinatário" / "o transportador"). The code was left to the Architect: `recipient_incomplete` for the recipient and the new `carrier_incomplete` for the carrier (D5). Rejected: the generic "o parceiro {nome}". |
+| QA-4 | (a) refuse when the carrier has no CPF/CNPJ. |
+| QA-5 | The guardrail covers only NF-e issuance (recipient and carrier). Prints, reports, previews and #71 buyers never block. Every future issuer reuses it. |
+| QA-6 | (a) 400 `bad_request` for an invalid `incomplete` value (the PO adjusts AC-8). |
+| Q-2 (PO) | (b) a non-blocking warning, "Já existe um parceiro com este nome. Continuar?" (see below). |
+| Q-5 (PO) | Every partner type may lack a document. The staff employee form keeps requiring it. |
+| Q-6 (PO) | No periodic reminder. |
+
+**Q-2 (b), the duplicate-name warning: client-side only, no contract change, owned by F1.**
+- **Trigger:** on the partner form's save when the document is empty. F1 then calls the existing `GET /partners?search=<name>&per_page=100` and compares each item's name with the typed one, after lowercasing, removing accents and collapsing spaces (the frontend's approximation of the kernel's `normalize_for_search`).
+- **On a match:** F1 asks "Já existe um parceiro com este nome. Continuar?" before sending.
+- **Accepted limits:**
+  - `search` is a *contains* match on the normalized name, paged newest first, so a match beyond the first 100 results can be missed.
+  - The frontend normalization can differ from the kernel's on punctuation.
+  - Both only cost a missed warning, never a wrong block.
+- **Out of scope:** no backend uniqueness, and no warning in the MCP tools (the user asked for the form).
+- **When it would need a contract:** an exact-name lookup endpoint. Not needed now.
+
+**Deploy conditions accepted by the user** (for DevOps and the Maestro):
+- no overlap of old and new API instances (procedure and EasyPanel service checks to be given to the user);
+- a database backup right before the deploy;
+- the deploy outside office hours;
+- a post-deploy smoke checklist run by the user;
+- no deploy by the team.
+
+## Slice briefs (inputs; B1, B2, B3 may start now)
+
+Every slice:
+- branches from `build/first-round` @ 07001523 (or the integration head when the Maestro says);
+- reads this ADR (D1 to D7 and the decisions above), the spec `docs/product/features/partner-incomplete.md` (`po/partner-incomplete`), and its module's `CLAUDE.md` and topic docs;
+- does not push.
+
+**B1, backend party and migration.**
+- **Owns:** `backend/crates/party/**`.
+- **Builds:**
+  - D1 (`Option<Document>`, blank → `None`, `missing_fields`/`incomplete` on the entity).
+  - D2 (`person_kind`: required only without a document, "Informe se é pessoa física ou jurídica."; must agree with the document, "O CPF/CNPJ não corresponde ao tipo de pessoa." on `document`; always returned; the effective kind is stored on every write).
+  - D3 (register/update bodies, tri-state PATCH `document`, `PartnerData` with `document|null`, `person_kind`, `incomplete`, `missing_fields`, list `incomplete` filter with the phone half reading `p.phone = ''`).
+  - D4 (the three queries plus the export, as the decode rules say).
+  - D6 (migration `20261112100000_make_partner_document_optional`, exactly as written).
+  - `company_link.rs:46` compares with `Some(farm.document())`.
+  - Docs: `partners.md` (the document is optional, AC-48's sentence superseded, the incomplete rule, the filter) and `integration.md` (the query types).
+- **Tests:**
+  - the user's five tests;
+  - the 8 migration tests in D6;
+  - one NULL-row test per query;
+  - an audit record with `document: null`;
+  - a company export with an empty cell;
+  - the #61 link refused for a partner without a document;
+  - `incomplete=foo` → 400.
+- **Shared changes to request:** none (openapi is regenerated in B4).
+- **Gates:** the DBA reviews the migration, then QA Security.
+
+**B2, backend fiscal guardrail.**
+- **Owns:** `backend/crates/fiscal/**`.
+- **Builds:**
+  - `PartnerInfo.document: Option<Document>` (`PartnerRef` unchanged).
+  - In `prepare()`, the buyer check right after loading, before the address check and before `derived_key`, giving `recipient_incomplete` with the exact message.
+  - The carrier check in the freight branch, giving `carrier_incomplete` with the exact message.
+  - Tolerant readers: labels, partner tax profiles, `derived_key`.
+  - The OpenAPI descriptions list `carrier_incomplete`.
+  - Fiscal docs: the guardrail, a rule that every future issuer reuses it, and the two codes.
+- **Tests:**
+  - **issue:** refused for the recipient and for the carrier, asserting the exact message, no number consumed, no invoice row and no gateway call;
+  - **preview:** refused;
+  - **retry of a rejected note:** refused;
+  - **`check_processing` without a signed XML:** the note is left unchanged and counted as failed;
+  - **after the document is filled:** the note is issued (AC-22);
+  - **past invoices:** an authorized note's get, download and DANFE are unaffected after the partner's document is cleared;
+  - **both missing:** the buyer's error comes first.
+- **Gate:** QA Security.
+
+**B3, backend staff.**
+- **Owns:** `backend/crates/staff/**`.
+- **Builds:** `DirectoryPartner.document: Option<String>` and its fake, `employee/mod.rs::partner_document()` and the `time_sheet` header made tolerant. There is no rule change; the employee form keeps requiring a document.
+- **Tests:** an employee whose partner has no document reads with `partner_document: null`.
+
+**B4, backend integration** (after B1, B2 and B3 are approved).
+- **Owns:** `backend/app/**`, `backend/openapi.json`.
+- **Builds:**
+  - the adapters `party_partner_details.rs` (passes the `Option` through) and `party_partner_directory.rs` (staff);
+  - `assistant_confirmation.rs`;
+  - `router.rs` `AssistantEmployee.document: Option<String>`;
+  - openapi regenerated;
+  - the `staff_employee_directory.rs` test insert writes a document or sets `person_kind`.
+- **Tests:** the whole workspace, plus an app test with one NULL-document partner covering the fiscal labels, the MCP employee gate and the company export.
+
+**B5, MCP** (after B4).
+- **Owns:** `backend/mcp/**`.
+- **Builds:** the `PARTNERS` description (CPF/CNPJ and phone may be blank, and the partner is then "cadastro incompleto"; ask for `person_kind` when there is no document), an optional preview line built from `missing_fields`, and a privacy test with a null document.
+- **Gate:** QA Security.
+
+**F2, frontend integration** (after B4).
+- **Owns:** `frontend/src/lib/**`, `frontend/src/components/**`, `src/app/(app)/page.tsx`.
+- **Builds:**
+  - `schema.ts` regenerated, and `records/partners.ts` gains `incomplete`;
+  - `partner-combobox.tsx`: null-safe, with the warning icon and the accessible text "Cadastro incompleto";
+  - null-safe `maskDocument`/`documentTypeLabel`;
+  - the `carrier_incomplete` case in `invoice-refusal-fix.tsx`;
+  - the counter mounted.
+
+**F1, frontend party** (after F2's `schema.ts`, with Traço's layout).
+- **Owns:** `frontend/src/features/party/**`, `/parceiros` routes.
+- **Builds:**
+  - the schema, with `optionalDocumentSchema` and `person_kind` required when there is no document;
+  - the AC-14 notice, the badge and the "Só incompletos" filter, and the banner with AC-19;
+  - `link-farm-dialog.tsx` null-safe;
+  - the counter card;
+  - the **Q-2 (b) duplicate-name warning**.
+
+**F3, frontend touch-ups** (after F2).
+- **Owns:** `features/finance/components/contract-buyers-editor.tsx`, `features/staff/api/employees.ts`.
+- **Builds:** the type widening and `?.`.
