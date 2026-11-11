@@ -151,7 +151,7 @@ pub(crate) mod tests {
     use crate::application::repositories::fakes::tax_rule_repository::FakeTaxRuleRepository;
     use crate::application::usecases::fixtures::{
         BUYER_CNPJ, COMPANY_CNPJ, FARMER_CPF, certificate, member, partner, product_tax, profile,
-        ready_profile, sale, tax_profile, tax_rule,
+        ready_profile, sale, tax_profile, tax_rule, without_document,
     };
     use crate::application::usecases::invoice::issuing::HOMOLOGATION_RECIPIENT;
     use crate::enterprise::entities::customer_tax_profile::CustomerTaxProfile;
@@ -170,6 +170,7 @@ pub(crate) mod tests {
         pub invoices: Arc<FakeInvoiceRepository>,
         pub gateway: Arc<FakeNfeGateway>,
         pub tax_profiles: Arc<FakeCustomerTaxProfileRepository>,
+        pub partners: Arc<FakePartnerDirectory>,
         pub deps: Arc<IssuingDeps>,
     }
 
@@ -177,6 +178,7 @@ pub(crate) mod tests {
         pub profile: Option<FiscalProfile>,
         pub sale: Option<SaleInfo>,
         pub buyer: Option<PartnerInfo>,
+        pub partners: Vec<PartnerInfo>,
         pub rules: Vec<TaxRule>,
         pub set: Vec<PartnerTaxProfile>,
         pub extra_profiles: Vec<CustomerTaxProfile>,
@@ -193,6 +195,7 @@ pub(crate) mod tests {
                 profile: None,
                 sale: None,
                 buyer: None,
+                partners: Vec::new(),
                 rules: Vec::new(),
                 set: Vec::new(),
                 extra_profiles: Vec::new(),
@@ -253,6 +256,21 @@ pub(crate) mod tests {
         } else {
             vec![]
         };
+        let partners = Arc::new(options.partners.into_iter().fold(
+            FakePartnerDirectory::default().with(
+                company_id,
+                options.buyer.unwrap_or_else(|| {
+                    partner(
+                        buyer_id,
+                        "João da Silva",
+                        FARMER_CPF,
+                        Some("9012345678"),
+                        "PR",
+                    )
+                }),
+            ),
+            |directory, extra| directory.with(company_id, extra),
+        ));
         let deps = Arc::new(IssuingDeps {
             profiles: profiles.clone(),
             invoices: invoices.clone(),
@@ -268,18 +286,7 @@ pub(crate) mod tests {
                         .unwrap_or_else(|| sale(sale_id, buyer_id, product_id)),
                 ),
             ),
-            partners: Arc::new(FakePartnerDirectory::default().with(
-                company_id,
-                options.buyer.unwrap_or_else(|| {
-                    partner(
-                        buyer_id,
-                        "João da Silva",
-                        FARMER_CPF,
-                        Some("9012345678"),
-                        "PR",
-                    )
-                }),
-            )),
+            partners: partners.clone(),
             catalog: Arc::new(FakeProductCatalog::default().with(
                 company_id,
                 product_id,
@@ -299,6 +306,7 @@ pub(crate) mod tests {
             invoices,
             gateway,
             tax_profiles,
+            partners,
             deps,
         }
     }
@@ -932,6 +940,197 @@ pub(crate) mod tests {
             ..Options::default()
         });
         assert_eq!(rule_code(world_ncm.issue().await), "product_without_ncm");
+    }
+
+    pub const RECIPIENT_WITHOUT_DOCUMENT: &str =
+        "Não é possível emitir NF-e: o destinatário João da Silva está sem CPF/CNPJ.";
+    pub const CARRIER_WITHOUT_DOCUMENT: &str =
+        "Não é possível emitir NF-e: o transportador Transportes Rápido está sem CPF/CNPJ.";
+
+    pub fn refusal<T>(result: Result<T, UseCaseError>) -> (&'static str, String) {
+        match result {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => (code, message),
+            Err(other) => panic!("expected a rule, got {other:?}"),
+            Ok(_) => panic!("expected a rule, got a success"),
+        }
+    }
+
+    /// A sale whose freight is carried by `carrier`, and a world that knows him.
+    pub fn world_with_carrier(
+        (company_id, sale_id, buyer_id, product_id): (Uuid, Uuid, Uuid, Uuid),
+        buyer: PartnerInfo,
+        carrier: PartnerInfo,
+    ) -> World {
+        let mut with_freight = sale(sale_id, buyer_id, product_id);
+        with_freight.freight = Some(FreightInfo {
+            terms: FreightTerms::Cif,
+            carrier_id: carrier.id,
+        });
+        world((company_id, sale_id, buyer_id, product_id), |_| Options {
+            sale: Some(with_freight),
+            buyer: Some(buyer),
+            partners: vec![carrier],
+            ..Options::default()
+        })
+    }
+
+    pub fn buyer(id: Uuid) -> PartnerInfo {
+        partner(id, "João da Silva", FARMER_CPF, Some("9012345678"), "PR")
+    }
+
+    pub fn carrier(id: Uuid) -> PartnerInfo {
+        partner(
+            id,
+            "Transportes Rápido",
+            BUYER_CNPJ,
+            Some("1234567890"),
+            "PR",
+        )
+    }
+
+    fn assert_nothing_issued(world: &World) {
+        assert!(world.invoices.all().is_empty());
+        assert!(world.invoices.actions().is_empty());
+        assert!(world.gateway.calls().is_empty());
+        assert!(world.gateway.documents().is_empty());
+        assert_eq!(
+            world
+                .profiles
+                .stored(world.company_id)
+                .unwrap()
+                .next_number(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn a_recipient_without_a_document_is_refused_before_a_number_is_taken() {
+        let ids = ids();
+        let world = world(ids, |_| Options {
+            buyer: Some(without_document(buyer(ids.2))),
+            ..Options::default()
+        });
+
+        let (code, message) = refusal(world.issue().await);
+
+        assert_eq!(code, "recipient_incomplete");
+        assert_eq!(message, RECIPIENT_WITHOUT_DOCUMENT);
+        assert_nothing_issued(&world);
+    }
+
+    #[tokio::test]
+    async fn the_missing_document_is_named_before_the_missing_address_and_tax_profile() {
+        let ids = ids();
+        let mut incomplete = without_document(buyer(ids.2));
+        incomplete.address = None;
+        incomplete.state_registration = Some("P-0123".to_string());
+        let world = world(ids, |_| Options {
+            buyer: Some(incomplete),
+            without_system_profiles: true,
+            ..Options::default()
+        });
+
+        assert_eq!(
+            refusal(world.issue().await),
+            (
+                "recipient_incomplete",
+                RECIPIENT_WITHOUT_DOCUMENT.to_string()
+            )
+        );
+        assert_nothing_issued(&world);
+    }
+
+    #[tokio::test]
+    async fn a_carrier_without_a_document_is_refused_before_a_number_is_taken() {
+        let ids = ids();
+        let world =
+            world_with_carrier(ids, buyer(ids.2), without_document(carrier(Uuid::now_v7())));
+
+        let (code, message) = refusal(world.issue().await);
+
+        assert_eq!(code, "carrier_incomplete");
+        assert_eq!(message, CARRIER_WITHOUT_DOCUMENT);
+        assert_nothing_issued(&world);
+    }
+
+    #[tokio::test]
+    async fn without_both_documents_the_recipient_is_named_first() {
+        let ids = ids();
+        let world = world_with_carrier(
+            ids,
+            without_document(buyer(ids.2)),
+            without_document(carrier(Uuid::now_v7())),
+        );
+
+        assert_eq!(
+            refusal(world.issue().await),
+            (
+                "recipient_incomplete",
+                RECIPIENT_WITHOUT_DOCUMENT.to_string()
+            )
+        );
+        assert_nothing_issued(&world);
+    }
+
+    #[tokio::test]
+    async fn a_carrier_with_a_document_is_on_the_note_and_an_unknown_one_is_left_out() {
+        let ids = ids();
+        let carrier_id = Uuid::now_v7();
+        let known = world_with_carrier(ids, buyer(ids.2), carrier(carrier_id));
+
+        known.issue().await.unwrap();
+
+        let transport = &known.gateway.documents()[0].transport;
+        let on_note = transport.carrier.as_ref().unwrap();
+        assert_eq!(on_note.name, "Transportes Rápido");
+        assert_eq!(on_note.document.as_str(), BUYER_CNPJ);
+
+        let ids = self::ids();
+        let mut unknown = sale(ids.1, ids.2, ids.3);
+        unknown.freight = Some(FreightInfo {
+            terms: FreightTerms::Cif,
+            carrier_id: Uuid::now_v7(),
+        });
+        let left_out = world(ids, |_| Options {
+            sale: Some(unknown),
+            ..Options::default()
+        });
+
+        left_out.issue().await.unwrap();
+
+        assert!(left_out.gateway.documents()[0].transport.carrier.is_none());
+    }
+
+    #[tokio::test]
+    async fn once_the_documents_are_filled_the_same_sale_is_issued() {
+        let ids = ids();
+        let carrier_id = Uuid::now_v7();
+        let world = world_with_carrier(
+            ids,
+            without_document(buyer(ids.2)),
+            without_document(carrier(carrier_id)),
+        );
+        assert_eq!(refusal(world.issue().await).0, "recipient_incomplete");
+
+        world.partners.replace(world.company_id, buyer(ids.2));
+        assert_eq!(refusal(world.issue().await).0, "carrier_incomplete");
+        assert_nothing_issued(&world);
+
+        world
+            .partners
+            .replace(world.company_id, carrier(carrier_id));
+        let invoice = world.issue().await.unwrap();
+
+        assert_eq!(invoice.status(), Some(IssueStatus::Authorized));
+        assert_eq!(invoice.number(), "1");
+        assert_eq!(
+            world.gateway.documents()[0]
+                .recipient
+                .party
+                .document
+                .as_str(),
+            FARMER_CPF
+        );
     }
 
     #[tokio::test]

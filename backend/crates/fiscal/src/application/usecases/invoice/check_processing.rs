@@ -163,10 +163,11 @@ mod tests {
     };
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
+    use crate::application::usecases::fixtures::without_document;
     use crate::application::usecases::fixtures::{
         COMPANY_CNPJ, FARMER_CPF, date, document, member, owner, ready_profile, system,
     };
-    use crate::application::usecases::invoice::issue::tests::{Options, World, ids, world};
+    use crate::application::usecases::invoice::issue::tests::{Options, World, buyer, ids, world};
     use crate::application::usecases::invoice::issue::{IssueInvoiceRequest, IssueInvoiceUseCase};
     use crate::enterprise::entities::invoice::IssuedDraft;
     use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
@@ -291,6 +292,48 @@ mod tests {
             .filter(|call| matches!(call, Call::Sign { .. }))
             .count();
         assert_eq!(signs, 2);
+    }
+
+    #[tokio::test]
+    async fn a_never_signed_note_whose_recipient_lost_his_document_is_left_for_the_next_run() {
+        let ids = ids();
+        let world = world(ids, |_| Options {
+            gateway: FakeNfeGateway::authorizing().failing_signature(),
+            ..Options::default()
+        });
+        assert!(
+            IssueInvoiceUseCase::new(world.deps.clone())
+                .handle(
+                    &member(world.company_id, &["invoice:create"]),
+                    IssueInvoiceRequest {
+                        sale_id: world.sale_id,
+                        additional_info: None,
+                        document_sha256: None,
+                    },
+                )
+                .await
+                .is_err()
+        );
+        let before = world.invoices.all();
+        assert_eq!(before[0].status(), Some(IssueStatus::Processing));
+        assert!(before[0].access_key().is_none());
+        let calls = world.gateway.calls().len();
+        let actions = world.invoices.actions().len();
+        world
+            .partners
+            .replace(world.company_id, without_document(buyer(ids.2)));
+
+        let response = check(&world, 4).await;
+
+        assert!(response.data.is_empty());
+        assert_eq!(response.failed, 1);
+        assert_eq!(world.gateway.calls().len(), calls);
+        assert_eq!(world.invoices.actions().len(), actions);
+        let after = world.invoices.all();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].status(), Some(IssueStatus::Processing));
+        assert_eq!(after[0].number(), before[0].number());
+        assert!(after[0].access_key().is_none());
     }
 
     #[tokio::test]

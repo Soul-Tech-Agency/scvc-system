@@ -7,7 +7,8 @@ use uuid::Uuid;
 pub struct PartnerInfo {
     pub id: Uuid,
     pub name: String,
-    pub document: Document,
+    /// `None` when the partner was registered without a CPF/CNPJ (ADR 0026).
+    pub document: Option<Document>,
     pub state_registration: Option<String>,
     pub address: Option<Address>,
 }

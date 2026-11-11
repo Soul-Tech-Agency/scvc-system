@@ -151,10 +151,16 @@ pub fn partner(
     PartnerInfo {
         id,
         name: name.to_string(),
-        document: document(document_value),
+        document: Some(document(document_value)),
         state_registration: ie.map(str::to_string),
         address: Some(address(state)),
     }
+}
+
+/// The same partner, registered without a CPF/CNPJ (ADR 0026).
+pub fn without_document(mut partner: PartnerInfo) -> PartnerInfo {
+    partner.document = None;
+    partner
 }
 
 pub fn sale(id: Uuid, buyer_id: Uuid, product_id: Uuid) -> SaleInfo {

@@ -39,12 +39,12 @@ pub struct PartnerProfile {
     pub derived: Option<CustomerTaxProfile>,
 }
 
+/// `None` without a document or a readable state registration: the kind of
+/// person (PF/PJ) comes from the document, so nothing is derived without one.
 pub fn derived_key(partner: &PartnerInfo) -> Option<SystemTaxProfile> {
+    let kind = partner.document.as_ref()?.kind();
     let registration = StateRegistration::read(partner.state_registration.as_deref()).ok()?;
-    Some(SystemTaxProfile::derive(
-        partner.document.kind(),
-        registration.as_ref(),
-    ))
+    Some(SystemTaxProfile::derive(kind, registration.as_ref()))
 }
 
 pub async fn partners(
@@ -151,5 +151,13 @@ mod tests {
             derived_key(&partner(id, "João", FARMER_CPF, Some("P-0123"), "PR")),
             None
         );
+    }
+
+    #[test]
+    fn a_partner_without_a_document_derives_no_profile() {
+        let mut partner = partner(Uuid::now_v7(), "João", FARMER_CPF, Some("ISENTO"), "PR");
+        partner.document = None;
+
+        assert_eq!(derived_key(&partner), None);
     }
 }
