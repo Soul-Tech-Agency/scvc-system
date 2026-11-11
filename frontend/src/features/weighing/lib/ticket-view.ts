@@ -46,7 +46,6 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
   },
 };
 
-// insufficient_stock after ADR 0013 is only the company's own stock (D9 text) or a partner's non-grain product.
 const OWN_STOCK_REFUSAL: Omit<RejectionCause, "code"> = {
   text: "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra.",
   short: "o estoque da companhia não tem essa quantidade.",
