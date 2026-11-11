@@ -1,6 +1,6 @@
 # ADR 0025: Accounts shared between companies of the same owner (#78)
 
-**Status:** **final contract for S2, S1-A, S1-B and the frontend on MSW; DDL per Delta 3 (3a final for S1-A; 3b for S1-B, two DBA questions)** (Software Architect, 2026-11-11, after the user's second-round decisions U-1 to U-6; see Delta 2, which is the **binding summary** and overrides everything above it). Not built. The S1 tables still need the DBA's review before S1-B's migration. Earlier status: proposed. **Delta 1 (2026-11-11):** QA Security's design review (Vigia, GO WITH CONDITIONS): M-1 live shared-owner check, L-1 owner-only grant, L-2 to L-4, M-2 variants (user's decision), spec 83877318 (AC-28, AC-29). Delta 1 overrides the text above where they differ; see the end. The S2 contract (section "S2 first") is final enough to build now. The S1 tables need the **Database Architect's review** before S1-B's migration.
+**Status:** **final contract for S2, S1-A, S1-B and the frontend on MSW; DDL per Delta 3 as completed by Delta 4 (final for S1-A and S1-B)** (Software Architect, 2026-11-11, after the user's second-round decisions U-1 to U-6; see Delta 2, which is the **binding summary** and overrides everything above it). Not built. The S1 tables still need the DBA's review before S1-B's migration. Earlier status: proposed. **Delta 1 (2026-11-11):** QA Security's design review (Vigia, GO WITH CONDITIONS): M-1 live shared-owner check, L-1 owner-only grant, L-2 to L-4, M-2 variants (user's decision), spec 83877318 (AC-28, AC-29). Delta 1 overrides the text above where they differ; see the end. The S2 contract (section "S2 first") is final enough to build now. The S1 tables need the **Database Architect's review** before S1-B's migration.
 **Backlog:** #78 · **Spec:** [shared-company-accounts](../product/features/shared-company-accounts.md), `build/po-shared-accounts` @ `29628cad` (AC-1 to AC-27, OQ-1 to OQ-3) · **User decisions:** `docs/delivery/decisions.md`, 2026-11-11 ~16:20 (Q1 to Q11, all (a) except Q2 (b) and Q5 (b)) · **PO discovery:** `inbox/reports/bussola-shared-accounts.md`.
 **Contract:** [`0025-shared-company-accounts.openapi.yaml`](0025-shared-company-accounts.openapi.yaml) (OpenAPI 3.1 fragment with examples, for the backend and for MSW).
 **Amends:** [ADR 0005](0005-mcp-multi-company-connection.md) Decision 2's sentence "there is no route that reads or writes two companies at once" (Decision 9 below). **Precedents:** [ADR 0002](0002-company-links.md) (company links, #61: audit in both companies, the membership check), [ADR 0003](0003-barter-offset.md) (a settlement kind with no account of its own company), inventory's transfer between companies (one transaction, rows of two companies, purge kept until the last side). **Interacts with:** [ADR 0004](0004-mcp-full-access.md) (classes, Decision 7 deny rules), [ADR 0022](0022-finance-entry-correction.md) (correction in place), [ADR 0024](0024-customer-credit.md) (settlement kind `credit`, on its own branch).
@@ -747,3 +747,90 @@ CREATE INDEX intercompany_payments_account_list ON finance.intercompany_payments
 **Questions to the DBA (through the Maestro; nothing blocks S1-A except Q-D1's answer, and its default is safe):**
 - **Q-D1:** `account_offers_account`: a plain FK plus the account purge deleting offers first (the default), or `ON DELETE CASCADE`?
 - **Q-D2:** T8 in the pairwise form above, plus the `link_id` CHECK?
+
+## Delta 4 (2026-11-11): the DBA's answers to Delta 3, so 3b is final for S1-B
+
+**Source:** `inbox/reports/alicerce-shared-accounts.md`, Addendum 2 (review of `88d51881`). With this delta, **Delta 3a and 3b are final**. Where they differ, this delta overrides them. Agreed in full; no disagreement is left.
+
+### D4.1 Answers to Delta 3's questions
+
+- **Q-D1: a plain FK** for `account_offers_account`, no `ON DELETE CASCADE`. A cascade from the account would lock offers after the account, which breaks the binding invariant, and it would erase the offers' history silently. **Account purge rule (S1-A):**
+  - the account's offers, withdrawn ones included, are deleted at the **top of `commit()`**, in the link/offer prefix, before any account write;
+  - the order is offer `X`, then account `X`, the same order as the payment;
+  - test: purging an offered account succeeds and leaves no offer; without the offer delete the FK refuses it.
+- **Q-D2: the pairwise CHECKs** of Delta 3b and `intercompany_payments_link` are agreed. One `UPDATE` that nulls a side and `link_id` together is valid, because constraints are checked at the end of the statement.
+
+### D4.2 S1-A, repository code (no DDL change; already sent to Forja)
+
+- **Offer insert locks the link.** The `INSERT ... SELECT` of Delta 3a ends with **`FOR SHARE OF l`**. A link removal that commits at the same moment then waits and withdraws the new offer, so no live offer is left on a removed link. The order stays link, then account.
+- **Error mapping.** SQLSTATE 23503 on `account_offers_account` (the account is not the active company's) gives **404**. Unique violations give 409, as in Delta 3a.
+- **Migration names (assigned by the DBA):**
+  - `20261111180000_add_sharing_links_and_offers` (S1-A);
+  - `20261111190000_add_intercompany_payments_catalog` and `20261111200000_validate_intercompany_checks` (S1-B).
+
+  Rename upward only, never reuse a number already applied anywhere.
+
+### D4.3 S1-B, the purge, final (replaces Delta 3b's purge list)
+
+The order within the company purge's one transaction (`PURGE_ORDER`), with `$1` = the purged company:
+
+1. **At the top, the lock only:**
+   ```sql
+   SELECT id FROM finance.intercompany_payments
+    WHERE expense_company_id = $1 OR account_company_id = $1 ORDER BY id FOR UPDATE;
+   ```
+2. The existing statements run unchanged, among them `DELETE FROM finance.settlements`, transactions and titles. B's settlements reference the payment row through `settlements_intercompany_payment_fkey`, so **the payment rows are touched only after the settlements are gone (correction E)**.
+3. **Right after those deletes, first delete, then null (correction D)**, because nulling the second side would break `intercompany_payments_one_side`:
+   ```sql
+   -- 3a: rows whose other side is already gone are deleted
+   DELETE FROM finance.intercompany_payments
+    WHERE (account_company_id = $1 AND expense_company_id IS NULL)
+       OR (expense_company_id = $1 AND account_company_id IS NULL);
+   -- 3b: the remaining rows lose this company's side and link_id
+   UPDATE finance.intercompany_payments
+      SET account_company_id = NULL, account_id = NULL, transaction_id = NULL, receivable_title_id = NULL, link_id = NULL
+    WHERE account_company_id = $1;
+   UPDATE finance.intercompany_payments
+      SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL, link_id = NULL
+    WHERE expense_company_id = $1;
+   ```
+4. **Links, with the offers through the cascade (correction E, step 3; the same link → offer order as everyone else)**, before `DELETE FROM finance.accounts`:
+   ```sql
+   SELECT id FROM finance.sharing_links WHERE low_company_id = $1 OR high_company_id = $1 ORDER BY id FOR UPDATE;
+   DELETE FROM finance.sharing_links WHERE low_company_id = $1 OR high_company_id = $1;   -- offers go by ON DELETE CASCADE on link_id
+   ```
+   Every offer of the company, on the account side or the offered-to side, belongs to one of these links, so none is left for the accounts FK. Delta 3b's "offers, then links" is **withdrawn**: it reversed the global order.
+5. `DELETE FROM finance.accounts` and the rest, as today.
+6. **Last, the sweep:** statements 3a and 3b again, for a payment committed during the purge.
+
+- **Concurrent purges of A and B:** both lock the row in step 1, in id order. The second waits, then re-evaluates its 3a `DELETE` against the committed row and deletes it. Each row is deleted exactly once, in either order.
+- **Tests (QA Backend):**
+  - A then B, and B then A;
+  - both at once;
+  - three companies at once (the link locks);
+  - the first purged side holding a **reversed** (soft-deleted) payment;
+  - an offered account's own purge (D4.1).
+- `count()`'s appended fields and the purge export are unchanged from Delta 3b.
+
+### D4.4 Migration B-validate, explicit
+
+`20261111200000_validate_intercompany_checks` runs, in this order:
+1. the settlements partial index;
+2. `VALIDATE CONSTRAINT` on each widened CHECK of `titles`, `transactions` and `settlements` (the combined `settlements_kind_check` included);
+3. **`VALIDATE CONSTRAINT settlements_intercompany_payment_fkey`**, named explicitly.
+
+### D4.5 T12, the A-side system category (replaces Delta 3b's T12 paragraph)
+
+The category id is needed **before** `commit()`, because B's usecase builds A's receivable with it, so the upsert cannot run inside the payment's commit. The existing `ensure_categories` pattern is used instead:
+- a **separate small commit before the payment's**, taking the explicit company id (A), with `INSERT ... ON CONFLICT (company_id, system_key) WHERE system_key IS NOT NULL DO NOTHING`, then a re-read of the committed row;
+- a concurrent first payment into A waits on the unique index and reads the same id;
+- if the payment later fails, the category stays. That is harmless: a system category, created lazily, as today.
+- It is audited as `finance.category.register_system` in A, as today.
+
+### D4.6 Deploy
+
+The DBA agrees: migrate first, forward-fix after the first use, and **no feature flag needed** (the routes are inert until an owner of both creates a link). B-validate runs outside busy hours.
+
+### D4.7 Contract revision
+
+**S1-B builds against this commit.** S1-A's DDL is unchanged from Delta 3a; its code points are in D4.1 and D4.2. The routes, bodies and codes are unchanged from `88d51881`, and the YAML is unchanged.
