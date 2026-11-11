@@ -118,7 +118,6 @@ export function anAccount(overrides: Partial<AccountData> = {}): AccountData {
   };
 }
 
-/** `GET`/`PATCH /accounts/{id}` answer: the account plus `first_transaction_on` (ADR 0022). */
 export function anAccountDetail(
   account: AccountData = anAccount(),
   firstTransactionOn: string | null = null,
