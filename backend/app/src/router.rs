@@ -503,9 +503,7 @@ mod tests {
 
     fn gateways() -> Gateways {
         Gateways {
-            file_storage: Arc::new(crate::gateways::LocalFileStorage::new(
-                std::env::temp_dir().join(format!("router-{}", uuid::Uuid::now_v7())),
-            )),
+            file_storage: Arc::new(crate::gateways::ScratchStorage::new("router")),
             fiscal: None,
             client_metadata: Arc::new(ClaudeMetadata),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
