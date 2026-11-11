@@ -2,6 +2,8 @@ mod cached_scale_program;
 mod local_file_storage;
 mod s3_file_storage;
 mod scale_program_host;
+#[cfg(test)]
+mod scratch_storage;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,6 +15,8 @@ pub use cached_scale_program::CachedScaleProgramSource;
 pub use local_file_storage::LocalFileStorage;
 pub use s3_file_storage::{S3FileStorage, S3Settings};
 pub use scale_program_host::{HttpScaleProgramHost, UnconfiguredScaleProgramHost};
+#[cfg(test)]
+pub use scratch_storage::ScratchStorage;
 
 #[derive(Clone)]
 pub struct Gateways {
