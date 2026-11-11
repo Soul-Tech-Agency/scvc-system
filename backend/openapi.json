@@ -67920,7 +67920,7 @@
             "items": {
               "$ref": "#/components/schemas/LinkAccountData"
             },
-            "description": "The other company's accounts offered to the active company, by name"
+            "description": "The other company's accounts offered to the active company, by name; `[]` while\n`shared_owner` is `false`"
           },
           "other_company": {
             "$ref": "#/components/schemas/OtherCompanyData",

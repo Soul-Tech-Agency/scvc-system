@@ -9,9 +9,11 @@ use crate::application::repositories::traits::company_data_repository::{
     CompanyDataRepository, CompanyFinanceCounts,
 };
 
-const PURGE_ORDER: [&str; 45] = [
+const PURGE_ORDER: [&str; 46] = [
     // ADR 0025 (DBA Addendum 2): the links where the company is a side first; their offers, of
     // either company, follow by the link's cascade; never offers, then links; before the accounts.
+    "SELECT id FROM finance.sharing_links WHERE low_company_id = $1 OR high_company_id = $1
+     ORDER BY id FOR UPDATE",
     "DELETE FROM finance.sharing_links WHERE low_company_id = $1 OR high_company_id = $1",
     // ADR 0016 M1: the documents first, before settlements and titles; categories stay last.
     "DELETE FROM finance.document_idempotency WHERE company_id = $1",

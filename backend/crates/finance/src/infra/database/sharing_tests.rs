@@ -17,6 +17,7 @@ use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_G
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::account::purge::{PurgeAccountRequest, PurgeAccountUseCase};
 use crate::application::usecases::fixtures::{date, inbox};
+use crate::application::usecases::sharing::list_links::ListSharingLinksUseCase;
 use crate::application::usecases::sharing::list_offered::ListOfferedAccountsUseCase;
 use crate::application::usecases::sharing::register_link::{
     RegisterSharingLinkRequest, RegisterSharingLinkUseCase,
@@ -497,4 +498,59 @@ async fn the_s1a_migration_down_refuses_while_a_link_exists(pool: PgPool) {
             .unwrap();
     assert_eq!(table, None);
     migrator.run(&pool).await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_removed_account_is_left_out_of_every_list_and_cannot_be_offered_again(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let link = pg.link().await.unwrap();
+    let card = pg.account(pg.farm, "Cartão SCVC").await;
+    let cash = pg.account(pg.farm, "Caixa").await;
+    pg.offer(link.id, card.id()).await.unwrap();
+    pg.offer(link.id, cash.id()).await.unwrap();
+
+    sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
+        .bind(card.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let offered = ListOfferedAccountsUseCase::new(pg.sharing.clone())
+        .handle(&pg.owner_in(pg.grain))
+        .await
+        .unwrap();
+    assert_eq!(
+        offered
+            .iter()
+            .map(|o| o.account_name.as_str())
+            .collect::<Vec<_>>(),
+        ["Caixa"]
+    );
+    let lists = ListSharingLinksUseCase::new(pg.sharing.clone());
+    let grain_view = lists.handle(&pg.owner_in(pg.grain)).await.unwrap();
+    assert_eq!(grain_view[0].offered_to_us.len(), 1);
+    assert_eq!(grain_view[0].offered_to_us[0].account_id, cash.id());
+    let farm_view = lists.handle(&pg.owner_in(pg.farm)).await.unwrap();
+    assert_eq!(farm_view[0].offered_by_us.len(), 1);
+    assert_eq!(farm_view[0].offered_by_us[0].account_id, cash.id());
+    assert!(matches!(
+        pg.offer(link.id, card.id()).await,
+        Err(UseCaseError::NotFound(_))
+    ));
+
+    RemoveAccountOfferUseCase::new(pg.sharing.clone())
+        .handle(
+            &pg.owner_in(pg.farm),
+            RemoveAccountOfferRequest {
+                link_id: link.id,
+                account_id: card.id(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        pg.count("SELECT count(*) FROM finance.account_offers WHERE withdrawn_at IS NULL")
+            .await,
+        1
+    );
 }
