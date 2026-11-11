@@ -1,6 +1,5 @@
 import type { components } from "@/lib/api/schema";
 
-// Aliases over the generated contract (ADR 0023); never redeclare these shapes by hand.
 type Schemas = components["schemas"];
 
 export type AttachTargetsBody = Schemas["AttachTargetsBody"];

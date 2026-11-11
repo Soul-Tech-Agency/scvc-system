@@ -65,9 +65,6 @@ export function FocusedHeading({ children, id }: { children: ReactNode; id?: str
     const element = ref.current;
     if (!element) return;
     element.focus();
-    // Hydration and the router can drop the focus right after mount, at any point under load.
-    // For a few seconds, take it back whenever the heading loses it to nobody (body); a person
-    // who moved to another element, or started interacting, keeps theirs.
     const deadline = Date.now() + FOCUS_GUARD_MS;
     const retake = () => {
       const active = document.activeElement;

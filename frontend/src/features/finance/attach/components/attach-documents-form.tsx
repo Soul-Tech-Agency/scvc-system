@@ -235,7 +235,6 @@ export function AttachDocumentsForm({
   const counted = rows.filter((row) => row.status !== "refused").length;
   const sent = rows.filter((row) => row.status === "sent").length;
   const failed = rows.filter((row) => row.status === "failed").length;
-  // A tap while a file is still being read would send nothing and say nothing.
   const preparing = rows.some((row) => row.status === "preparing");
   const pending = rows.filter((row) => row.status !== "sent" && row.status !== "refused").length;
   const polite = sent > 0 && !busy ? ATTACH_TEXTS.progress(sent, rows.length) : "";
