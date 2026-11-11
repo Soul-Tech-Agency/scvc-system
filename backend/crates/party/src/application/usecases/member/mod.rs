@@ -9,7 +9,7 @@ pub mod update;
 use std::collections::BTreeSet;
 
 use serde_json::json;
-use shared_kernel::value_objects::Permission;
+use shared_kernel::value_objects::{OWNER_GRANTED_PERMISSIONS, Permission};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 
 use crate::enterprise::entities::member::Member;
@@ -40,11 +40,31 @@ fn parse_permissions(
         .collect()
 }
 
+pub const OWNER_GRANT_ONLY: &str = "Só um dono pode dar esta permissão.";
+
+/// The actor must hold every permission it grants, and only an owner grants the owner-granted ones
+/// (ADR 0025 D1.2). `granted` is what is added: removing a permission is never refused here.
 fn ensure_can_grant<'a>(
     actor: &Actor,
-    mut granted: impl Iterator<Item = &'a Permission>,
+    granted: impl Iterator<Item = &'a Permission>,
 ) -> Result<(), UseCaseError> {
-    if granted.all(|permission| actor.has(permission.as_str())) {
+    let granted: Vec<&Permission> = granted.collect();
+    if !actor.is_owner()
+        && let Some(permission) = granted.iter().find_map(|permission| {
+            OWNER_GRANTED_PERMISSIONS
+                .iter()
+                .find(|owner_granted| **owner_granted == permission.as_str())
+        })
+    {
+        return Err(UseCaseError::ForbiddenBecause {
+            permission,
+            message: OWNER_GRANT_ONLY.to_string(),
+        });
+    }
+    if granted
+        .iter()
+        .all(|permission| actor.has(permission.as_str()))
+    {
         Ok(())
     } else {
         Err(UseCaseError::Forbidden("permission"))
@@ -112,5 +132,26 @@ mod tests {
         assert!(ensure_can_grant(&actor, std::iter::empty()).is_ok());
         let owner = owner_of(&company, uuid::Uuid::now_v7());
         assert!(ensure_can_grant(&owner, both.iter()).is_ok());
+    }
+
+    #[test]
+    fn only_an_owner_grants_the_shared_account_permission() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let catalog = ["shared_account:use", "member:update"];
+        let shared = BTreeSet::from([Permission::new("shared_account:use", &catalog).unwrap()]);
+        let holder = restricted_in(
+            &company,
+            uuid::Uuid::now_v7(),
+            &["shared_account:use", "member:update"],
+        );
+        let owner = owner_of(&company, uuid::Uuid::now_v7());
+
+        assert!(matches!(
+            ensure_can_grant(&holder, shared.iter()),
+            Err(UseCaseError::ForbiddenBecause { permission: "shared_account:use", message })
+                if message == OWNER_GRANT_ONLY
+        ));
+        assert!(ensure_can_grant(&owner, shared.iter()).is_ok());
+        assert!(ensure_can_grant(&holder, std::iter::empty()).is_ok());
     }
 }

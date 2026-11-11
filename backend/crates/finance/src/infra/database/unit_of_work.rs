@@ -12,6 +12,9 @@ use super::monthly_withholding_repository::MonthRow;
 use super::partner_contract_attachment_repository as partner_attachments;
 use super::partner_contract_repository::write_partner_contract;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
+use super::sharing_repository::{
+    delete_offers_of_account, write_account_offer, write_sharing_link,
+};
 use super::title_repository::{TitleRow, assemble};
 use super::{INBOX, conflict, write_error};
 use crate::application::repositories::traits::unit_of_work::{
@@ -1889,6 +1892,15 @@ impl PgUnitOfWork {
             && !inbox::record(&mut tx, INBOX, entry).await?
         {
             return Ok(false);
+        }
+        for change in &changes.sharing_links {
+            write_sharing_link(&mut tx, change).await?;
+        }
+        for change in &changes.account_offers {
+            write_account_offer(&mut tx, change).await?;
+        }
+        for account in &changes.purged_accounts {
+            delete_offers_of_account(&mut tx, account.id(), account.company_id()).await?;
         }
         for contract in &changes.touched_contracts {
             touch_contract(&mut tx, contract).await?;

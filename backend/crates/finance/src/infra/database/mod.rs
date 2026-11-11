@@ -27,6 +27,7 @@ pub mod queries;
 pub mod sale_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
+pub mod sharing_repository;
 pub mod title_repository;
 pub mod transaction_repository;
 pub mod unit_of_work;
@@ -111,6 +112,7 @@ pub fn repositories(pool: &PgPool) -> Repositories {
         expense_report: Arc::new(expense_report_repository::PgExpenseReportRepository::new(
             pool.clone(),
         )),
+        sharing: Arc::new(sharing_repository::PgSharingRepository::new(pool.clone())),
         unit_of_work: Arc::new(unit_of_work::PgUnitOfWork::new(pool.clone())),
     }
 }
@@ -150,6 +152,8 @@ mod expense_report_tests;
 mod fiscal_note_title_tests;
 #[cfg(test)]
 mod partner_contract_tests;
+#[cfg(test)]
+mod sharing_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

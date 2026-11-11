@@ -98,6 +98,8 @@ farming_property_remove                    write      soft     Remover proprieda
 farming_property_update                    write      -        Atualizar propriedade
 finance_account_get                        read       -        Consultar conta
 finance_account_list                       read       -        Listar contas
+finance_account_offer_register             closed     -        -
+finance_account_offer_remove               closed     soft     -
 finance_account_purge                      purge      physical Excluir conta de vez
 finance_account_register                   write      -        Cadastrar conta
 finance_account_remove                     write      soft     Remover conta
@@ -170,6 +172,7 @@ finance_harvest_position                   read       -        Posição da safr
 finance_input_purchase_get                 read       -        Consultar compra de insumos
 finance_input_purchase_list                read       -        Listar compras de insumos
 finance_input_purchase_register            write      -        Cadastrar compra de insumos
+finance_offered_account_list               read       -        Listar contas oferecidas por outras companhias
 finance_partner_contract_attachment_file    closed     -        -
 finance_partner_contract_attachment_preview closed     -        -
 finance_partner_contract_attachment_remove  closed     soft     -
@@ -210,6 +213,9 @@ finance_settlement_documents               read       -        Listar documentos
 finance_settlement_register                write_s    -        Dar baixa
 finance_settlement_remove                  write_s    soft     Estornar baixa
 finance_settlement_update                  write_s    -        Corrigir baixa
+finance_sharing_link_list                  read       -        Listar vínculos de contas entre companhias
+finance_sharing_link_register              closed     -        -
+finance_sharing_link_remove                closed     soft     -
 finance_title_get                          read       -        Consultar título
 finance_title_documents                    read       -        Listar documentos do título
 finance_title_list                         read       -        Listar títulos

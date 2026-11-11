@@ -4,6 +4,7 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use uuid::Uuid;
 
 use crate::enterprise::entities::account::Account;
+use crate::enterprise::entities::account_offer::AccountOffer;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::category::Category;
@@ -26,6 +27,7 @@ use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStan
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::entities::sharing_link::SharingLink;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
@@ -66,6 +68,12 @@ pub struct SettingsChange {
 
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
+    /// ADR 0025: written first in the commit (link, then offers), before any account row. A
+    /// `Changed` link is a removal and withdraws its live offers in the same statement order.
+    pub sharing_links: Vec<Stored<SharingLink>>,
+    /// A `New` offer is inserted from its link (target computed in SQL, link `FOR SHARE`); a
+    /// `Changed` one is a withdrawal (link `FOR SHARE`, then the offer).
+    pub account_offers: Vec<Stored<AccountOffer>>,
     pub accounts: Vec<Stored<Account>>,
     pub purged_accounts: Vec<Account>,
     pub transactions: Vec<Stored<Transaction>>,

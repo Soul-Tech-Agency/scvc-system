@@ -4,6 +4,7 @@ use shared_kernel::RepositoryError;
 use super::contract_repository::highest_sequence;
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
 use super::{FakeFinance, State};
+use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::settings::Settings;
@@ -189,7 +190,72 @@ fn check_partner_contracts(state: &State, changes: &Changes) -> Result<(), Repos
     Ok(())
 }
 
+fn check_sharing(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for change in &changes.sharing_links {
+        if let Stored::New(link) = change
+            && state.sharing_links.iter().any(|stored| {
+                stored.low_company_id() == link.low_company_id()
+                    && stored.high_company_id() == link.high_company_id()
+                    && !stored.is_removed()
+            })
+        {
+            return Err(RepositoryError::Conflict(
+                "sharing_links_live_uq".to_string(),
+            ));
+        }
+        if let Stored::Changed(link) = change
+            && !state
+                .sharing_links
+                .iter()
+                .any(|stored| stored.id() == link.id() && !stored.is_removed())
+        {
+            return Err(conflict("sharing_links"));
+        }
+    }
+    for change in &changes.account_offers {
+        let offer = change.entity();
+        let link_live = state.sharing_links.iter().any(|link| {
+            link.id() == offer.link_id()
+                && !link.is_removed()
+                && link.other_side(offer.account_company_id())
+                    == Some(offer.offered_to_company_id())
+        });
+        match change {
+            Stored::New(offer) => {
+                let account_live = state.accounts.iter().any(|account| {
+                    account.id() == offer.account_id()
+                        && account.company_id() == offer.account_company_id()
+                        && !account.is_removed()
+                });
+                if !link_live || !account_live {
+                    return Err(RepositoryError::Conflict(OFFER_TARGET_GONE.to_string()));
+                }
+                if state.account_offers.iter().any(|stored| {
+                    stored.account_id() == offer.account_id()
+                        && stored.offered_to_company_id() == offer.offered_to_company_id()
+                        && !stored.is_withdrawn()
+                }) {
+                    return Err(RepositoryError::Conflict(
+                        "account_offers_live_uq".to_string(),
+                    ));
+                }
+            }
+            Stored::Changed(offer) => {
+                if !state
+                    .account_offers
+                    .iter()
+                    .any(|stored| stored.id() == offer.id() && !stored.is_withdrawn())
+                {
+                    return Err(conflict("account_offers"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    check_sharing(state, changes)?;
     check_versions!(state.accounts, &changes.accounts, "accounts");
     check_versions!(state.titles, &changes.titles, "titles");
     check_versions!(state.transactions, &changes.transactions, "transactions");
@@ -432,7 +498,9 @@ impl UnitOfWork for FakeFinance {
         }
         check(&state, &changes)?;
         let (new_months, month_titles) = plan_months(&state, &changes)?;
-        let writes = !changes.withholding_taxes.is_empty()
+        let writes = !changes.sharing_links.is_empty()
+            || !changes.account_offers.is_empty()
+            || !changes.withholding_taxes.is_empty()
             || !changes.producer_withholdings.is_empty()
             || !changes.cleared_producer_withholdings.is_empty()
             || !changes.monthly_withholdings.is_empty()
@@ -475,6 +543,8 @@ impl UnitOfWork for FakeFinance {
         );
 
         let Changes {
+            sharing_links,
+            account_offers,
             accounts,
             purged_accounts,
             transactions,
@@ -545,6 +615,35 @@ impl UnitOfWork for FakeFinance {
         state.producer_withholdings.extend(producer_withholdings);
         state.monthly_withholdings.extend(new_months);
 
+        for change in sharing_links {
+            let link = *change.entity();
+            if let Some(removal) = link.removal() {
+                for offer in state
+                    .account_offers
+                    .iter_mut()
+                    .filter(|offer| offer.link_id() == link.id())
+                {
+                    offer.withdraw(removal.removed_by, removal.removed_at);
+                }
+            }
+            state
+                .sharing_links
+                .retain(|stored| stored.id() != link.id());
+            state.sharing_links.push(link);
+        }
+        for change in account_offers {
+            let offer = *change.entity();
+            state
+                .account_offers
+                .retain(|stored| stored.id() != offer.id());
+            state.account_offers.push(offer);
+        }
+        state.account_offers.retain(|offer| {
+            !purged_accounts.iter().any(|purged| {
+                purged.id() == offer.account_id()
+                    && purged.company_id() == offer.account_company_id()
+            })
+        });
         apply_versioned!(state.accounts, accounts);
         state.accounts.retain(|stored| {
             !purged_accounts

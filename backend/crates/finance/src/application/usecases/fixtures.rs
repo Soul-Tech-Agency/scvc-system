@@ -249,6 +249,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
             crate::application::repositories::fakes::document_repository::NoDocuments,
         ),
         expense_report: store.clone(),
+        sharing: store.clone(),
         unit_of_work: store.clone(),
     }
 }
