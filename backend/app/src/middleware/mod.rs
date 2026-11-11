@@ -2837,4 +2837,262 @@ mod tests {
         assert_eq!(records[0]["status"], 500);
         assert!(!records[0].to_string().contains(PANIC_MESSAGE));
     }
+
+    /// QA (fix-catch-panic): what the panic catcher must not change, and what a panic in the
+    /// middle of an authenticated write leaves behind.
+    mod qa_catch_panic {
+        use axum::extract::State;
+
+        use super::*;
+
+        const ORIGIN: &str = "https://app.example.com";
+        const ROLLED_BACK: &str = "qa-rolled-back-write";
+        const COMMITTED_THEN_PANICKED: &str = "qa-committed-then-panicked";
+        const COMMITTED: &str = "qa-committed-write";
+
+        async fn write(
+            tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+            actor: &Actor,
+            marker: &str,
+        ) {
+            sqlx::query(
+                "INSERT INTO outbox.events (id, event_type, payload)
+                 VALUES ($1, 'ActionPerformed', $2)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(json!({ "payload": { "marker": marker, "company_id": actor.company_id() } }))
+            .execute(&mut **tx)
+            .await
+            .unwrap();
+        }
+
+        /// A use case that writes its first row (and its audit event) in the transaction and then
+        /// panics before `commit`, the way the unit of work's `pool.begin()`/`tx.commit()` runs.
+        async fn panics_mid_write(State(pool): State<PgPool>, actor: Actor) -> &'static str {
+            let mut tx = pool.begin().await.unwrap();
+            write(&mut tx, &actor, ROLLED_BACK).await;
+            panic!("qa: the use case failed after its first write");
+        }
+
+        async fn panics_after_commit(State(pool): State<PgPool>, actor: Actor) -> &'static str {
+            let mut tx = pool.begin().await.unwrap();
+            write(&mut tx, &actor, COMMITTED_THEN_PANICKED).await;
+            tx.commit().await.unwrap();
+            panic!("qa: the response failed after the commit");
+        }
+
+        async fn writes(State(pool): State<PgPool>, actor: Actor) -> &'static str {
+            let mut tx = pool.begin().await.unwrap();
+            write(&mut tx, &actor, COMMITTED).await;
+            tx.commit().await.unwrap();
+            "ok"
+        }
+
+        async fn panics_with_a_value() -> &'static str {
+            std::panic::panic_any(42_u32)
+        }
+
+        fn qa_router(pool: &PgPool) -> Router {
+            apply(
+                Router::new()
+                    .route("/qa/panics-mid-write", post(panics_mid_write))
+                    .route("/qa/panics-after-commit", post(panics_after_commit))
+                    .route("/qa/writes", post(writes))
+                    .route("/qa/panics-with-a-value", get(panics_with_a_value))
+                    .route("/caller/kind", get(caller_kind_json))
+                    .route("/things", post(|| async { "ok" }).get(|| async { "ok" }))
+                    .fallback(not_found)
+                    .with_state(pool.clone()),
+                &config(),
+                pool,
+            )
+        }
+
+        fn post_as_member(path: &str, cookie: &str, company_id: Uuid) -> Request<Body> {
+            Request::post(path)
+                .header("cookie", cookie)
+                .header("origin", ORIGIN)
+                .header("x-company-id", company_id.to_string())
+                .body(Body::empty())
+                .unwrap()
+        }
+
+        async fn events_with(pool: &PgPool, marker: &str) -> i64 {
+            sqlx::query_scalar(
+                "SELECT count(*) FROM outbox.events
+                 WHERE event_type = 'ActionPerformed' AND payload->'payload'->>'marker' = $1",
+            )
+            .bind(marker)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+        }
+
+        fn assert_internal(status: StatusCode, headers: &axum::http::HeaderMap, body: &Value) {
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+            assert_eq!(headers["access-control-allow-origin"], ORIGIN);
+            assert_eq!(headers["access-control-allow-credentials"], "true");
+            assert!(headers.contains_key(request_id::HEADER));
+            assert_eq!(
+                *body,
+                json!({ "error": { "code": "internal", "message": "Erro interno. Tente novamente." } })
+            );
+        }
+
+        #[sqlx::test]
+        async fn qa_a_panic_inside_an_authenticated_write_commits_nothing_and_leaks_no_connection(
+            pool: PgPool,
+        ) {
+            let (cookie, user_id, company_id) = member_session(&pool, "owner").await;
+            let router = qa_router(&pool);
+
+            // More panics than the test pool has connections: a transaction left open by the
+            // unwinding handler would exhaust the pool and hang the write below.
+            let mut request_ids = Vec::new();
+            for _ in 0..12 {
+                let response = send(
+                    &router,
+                    post_as_member("/qa/panics-mid-write", &cookie, company_id),
+                )
+                .await;
+                let (status, headers) = (response.status(), response.headers().clone());
+                let body = body_of(response).await;
+                assert_internal(status, &headers, &body);
+                assert!(!body.to_string().contains("qa:"));
+                request_ids.push(headers[request_id::HEADER].to_str().unwrap().to_string());
+            }
+            let next = tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                send(&router, post_as_member("/qa/writes", &cookie, company_id)),
+            )
+            .await
+            .expect("the pool still serves a write after the panics");
+
+            assert_eq!(next.status(), StatusCode::OK);
+            assert_eq!(events_with(&pool, ROLLED_BACK).await, 0);
+            assert_eq!(events_with(&pool, COMMITTED).await, 1);
+            let records = request_records(&pool).await;
+            assert_eq!(records.len(), 13, "{records:?}");
+            for (record, request_id) in records.iter().zip(&request_ids) {
+                assert_eq!(record["request_id"], request_id.as_str());
+                assert_eq!(record["route"], "/qa/panics-mid-write");
+                assert_eq!(record["method"], "POST");
+                assert_eq!(record["status"], 500);
+                assert_eq!(record["actor"], json!({ "kind": "user", "id": user_id }));
+                assert_eq!(record["company_id"], json!(company_id));
+                assert!(!record.to_string().contains("qa:"));
+            }
+            assert_eq!(records[12]["status"], 200);
+        }
+
+        #[sqlx::test]
+        async fn qa_a_panic_after_the_commit_keeps_the_committed_write_and_answers_500(
+            pool: PgPool,
+        ) {
+            let (cookie, _, company_id) = member_session(&pool, "owner").await;
+
+            let response = send(
+                &qa_router(&pool),
+                post_as_member("/qa/panics-after-commit", &cookie, company_id),
+            )
+            .await;
+            let (status, headers) = (response.status(), response.headers().clone());
+            let body = body_of(response).await;
+
+            // The catcher does not undo a commit: the client sees 500 for a write that happened.
+            assert_internal(status, &headers, &body);
+            assert_eq!(events_with(&pool, COMMITTED_THEN_PANICKED).await, 1);
+            let records = request_records(&pool).await;
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0]["status"], 500);
+        }
+
+        #[sqlx::test]
+        async fn qa_a_panic_without_a_text_payload_answers_the_same_internal_error(pool: PgPool) {
+            let response = send(
+                &qa_router(&pool),
+                get_with("/qa/panics-with-a-value", &[("origin", ORIGIN)]),
+            )
+            .await;
+            let (status, headers) = (response.status(), response.headers().clone());
+
+            assert_internal(status, &headers, &body_of(response).await);
+        }
+
+        #[sqlx::test]
+        async fn qa_a_preflight_a_404_and_a_401_answer_as_before_the_catcher(pool: PgPool) {
+            auth::migrate(&pool).await.unwrap();
+            let router = qa_router(&pool);
+
+            let preflight = send(&router, preflight(ORIGIN)).await;
+            let missing = send(&router, get_with("/nothing", &[("origin", ORIGIN)])).await;
+            let unauthenticated = send(
+                &router,
+                get_with(
+                    "/caller/kind",
+                    &[("origin", ORIGIN), ("cookie", "session=expired-or-unknown")],
+                ),
+            )
+            .await;
+
+            assert_eq!(preflight.status(), StatusCode::OK);
+            assert_eq!(preflight.headers()["access-control-allow-origin"], ORIGIN);
+            assert_eq!(
+                preflight.headers()["access-control-allow-credentials"],
+                "true"
+            );
+            let methods = preflight.headers()["access-control-allow-methods"]
+                .to_str()
+                .unwrap()
+                .to_string();
+            assert!(methods.contains("POST"), "{methods}");
+            assert!(
+                to_bytes(preflight.into_body(), usize::MAX)
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+
+            assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+            assert_eq!(missing.headers()["access-control-allow-origin"], ORIGIN);
+            assert!(missing.headers().contains_key(request_id::HEADER));
+            assert_eq!(
+                body_of(missing).await,
+                json!({ "error": { "code": "not_found", "message": "Registro não encontrado." } })
+            );
+
+            assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);
+            assert_eq!(
+                unauthenticated.headers()["access-control-allow-origin"],
+                ORIGIN
+            );
+            assert!(unauthenticated.headers().contains_key(request_id::HEADER));
+            assert!(
+                unauthenticated.headers()["set-cookie"]
+                    .to_str()
+                    .unwrap()
+                    .starts_with("session=;")
+            );
+            assert_eq!(
+                body_of(unauthenticated).await["error"]["code"],
+                "unauthenticated"
+            );
+
+            let records = request_records(&pool).await;
+            let answered: Vec<(&Value, &Value)> = records
+                .iter()
+                .filter(|record| record["method"] == "GET")
+                .map(|record| (&record["route"], &record["status"]))
+                .collect();
+            assert_eq!(
+                answered,
+                [
+                    (&json!("/nothing"), &json!(404)),
+                    (&json!("/caller/kind"), &json!(401))
+                ],
+                "{records:?}"
+            );
+            assert!(records.iter().all(|record| record["status"] != 500));
+        }
+    }
 }
