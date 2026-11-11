@@ -219,7 +219,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`): `bank` is required for `bank` and absent for `cash`",
+            "description": "Invalid data (`invalid`, with `field`): `bank` is required for `bank` and absent for `cash` and `card`",
             "content": {
               "application/json": {
                 "schema": {
@@ -482,7 +482,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change; `bank: null` clears the bank details (a `cash` account). Once the account has transactions (`has_transactions`), the kind never changes, and the opening balance (any value) and the opening date (not after `first_transaction_on`) change by the owner only; before that, with `account:update` as any field",
+          "description": "Only the fields that change; `bank: null` clears the bank details (a `cash` or `card` account). Once the account has transactions (`has_transactions`), the kind never changes, and the opening balance (any value) and the opening date (not after `first_transaction_on`) change by the owner only; before that, with `account:update` as any field",
           "content": {
             "application/json": {
               "schema": {
