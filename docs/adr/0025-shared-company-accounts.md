@@ -1,6 +1,6 @@
 # ADR 0025: Accounts shared between companies of the same owner (#78)
 
-**Status:** **proposed** (Software Architect, 2026-11-11). Not accepted, not built. **Delta 1 (2026-11-11):** QA Security's design review (Vigia, GO WITH CONDITIONS): M-1 live shared-owner check, L-1 owner-only grant, L-2 to L-4, M-2 variants (user's decision), spec 83877318 (AC-28, AC-29). Delta 1 overrides the text above where they differ; see the end. The S2 contract (section "S2 first") is final enough to build now. The S1 tables need the **Database Architect's review** before S1-B's migration.
+**Status:** **final contract for S2, S1-A, S1-B and the frontend on MSW** (Software Architect, 2026-11-11, after the user's second-round decisions U-1 to U-6; see Delta 2, which is the **binding summary** and overrides everything above it). Not built. The S1 tables still need the DBA's review before S1-B's migration. Earlier status: proposed. **Delta 1 (2026-11-11):** QA Security's design review (Vigia, GO WITH CONDITIONS): M-1 live shared-owner check, L-1 owner-only grant, L-2 to L-4, M-2 variants (user's decision), spec 83877318 (AC-28, AC-29). Delta 1 overrides the text above where they differ; see the end. The S2 contract (section "S2 first") is final enough to build now. The S1 tables need the **Database Architect's review** before S1-B's migration.
 **Backlog:** #78 · **Spec:** [shared-company-accounts](../product/features/shared-company-accounts.md), `build/po-shared-accounts` @ `29628cad` (AC-1 to AC-27, OQ-1 to OQ-3) · **User decisions:** `docs/delivery/decisions.md`, 2026-11-11 ~16:20 (Q1 to Q11, all (a) except Q2 (b) and Q5 (b)) · **PO discovery:** `inbox/reports/bussola-shared-accounts.md`.
 **Contract:** [`0025-shared-company-accounts.openapi.yaml`](0025-shared-company-accounts.openapi.yaml) (OpenAPI 3.1 fragment with examples, for the backend and for MSW).
 **Amends:** [ADR 0005](0005-mcp-multi-company-connection.md) Decision 2's sentence "there is no route that reads or writes two companies at once" (Decision 9 below). **Precedents:** [ADR 0002](0002-company-links.md) (company links, #61: audit in both companies, the membership check), [ADR 0003](0003-barter-offset.md) (a settlement kind with no account of its own company), inventory's transfer between companies (one transaction, rows of two companies, purge kept until the last side). **Interacts with:** [ADR 0004](0004-mcp-full-access.md) (classes, Decision 7 deny rules), [ADR 0022](0022-finance-entry-correction.md) (correction in place), [ADR 0024](0024-customer-credit.md) (settlement kind `credit`, on its own branch).
@@ -482,3 +482,75 @@ The user decides (Q-3, the Maestro is asking). The PO's current text (AC-10 @ `8
   - OQ-3 chosen by the user, with the residual risk as Vigia states it. Under the default, the conditions are D1.1, D1.2, D1.3 (b) and Decision 2's four.
   - **If the user keeps (a), the Architect's and Vigia's opinion on the OQ-3 default no longer holds as given.** Then the stricter OQ-3 option (membership of A with the permission there) should be chosen instead.
 - **S4/S5:** QA Security's tests 13 to 15.
+
+## Delta 2 (2026-11-11): the user's decisions U-1 to U-6, and the final contract
+
+**Source:** `docs/delivery/decisions.md`, 2026-11-11 ~17:10 (#78 second round). The PO's spec is `build/po-shared-accounts` @ `919abea0` (AC-30 to AC-34). **This delta is binding** and overrides Decisions 1 to 9 and Delta 1 where they differ.
+
+### D2.1 Decisions applied
+
+| User | Decision | In this ADR |
+|---|---|---|
+| **U-6 (b)** | an **owner of the account's company (A)** may also reverse the whole payment, and the expense is open again in B | **D1.3 variant (b) is the contract**, detailed in D2.2. Variant (a) is withdrawn |
+| **U-3 (a)** | `shared_account:use` only in the paying company B; no membership in A | **the OQ-3 default is final**, with its conditions: Decision 2's four, plus D1.1 (live shared owner), D1.2 (owner-only grant) and U-6 (b). Decision 2's "stricter alternative" is not built |
+| **U-1 (a)** | payments only | Q-1 is closed: `intercompany_payable_only` stays, and nothing receives into A's account |
+| **U-2 (a)** | cards count in "Caixa" | Q-S2-1 is closed: **no filter**, receiving capacity sums every account not removed, cards included |
+| **U-4 (a)** | inter-company titles show only the company name | Q-2 is closed: `partner_id` NULL and `counterpart_company_name`, as designed |
+| U-5 | open (how the companies settle the debt later) | the default stays: each company settles its own inter-company title with ordinary settlements. S7 only if the user asks. **Nothing in S1 depends on it** |
+| PO defaults | Q-4 (no reversal after a purge, AC-28), Q-5 (names as snapshots at creation, AC-11) | as designed |
+
+### D2.2 The reversal, final (AC-10, AC-30)
+
+`DELETE /intercompany-payments/{id}` (`finance_intercompany_payment_remove`) is **one route, answered by the active company's side**.
+
+| Active company | Who | Checks, in order | Effect |
+|---|---|---|---|
+| **B** (the expense's company) | `settlement:delete` **and** `shared_account:use` (an owner passes) | 1. 403 permission; 2. 404 not a payment of B, or already reversed; 3. 422 `intercompany_payment_side_purged` (A purged, AC-28); 4. 422 `account_not_offered` when A and B no longer share an owner (AC-31, D1.1); 5. 422 `intercompany_title_has_settlements` | **one commit:** B's settlement removed (B's installment open again), A's transaction removed, both inter-company titles removed, payment row `deleted_at`/`deleted_by` |
+| **A** (the account's company) | an **owner** of A only. No permission grants it, so a member of A, even with `settlement:delete`/`shared_account:use`, gets 403 | 1. `require_user` + `require_owner` (403); 2. 404 not a payment of A, or already reversed; 3. 422 `intercompany_payment_side_purged` (B purged); 4. 422 `intercompany_title_has_settlements`. **No shared-owner check on A's side** | the same commit |
+
+- Allowed after the offer was withdrawn or the link removed: undoing a past use is not a new use.
+- **Audit:** `finance.intercompany_payment.remove` in **both** companies (Decision 7). Each copy carries its own ids, the actor, and `side` (`expense`/`account`), so B sees "estornado pela {A}" (the label is the Designer's).
+- **Why A's side skips the shared-owner check.** U-6 exists so that A can remove wrong or abusive entries from its own books. The case that most needs it is when the shared ownership has ended (M-1's scenario), and there the check would block A exactly then. A acts only on its own books and on a payment that already names it, so nothing crosses that was not already there.
+  - **Alignment for the PO:** AC-31 lists "the reversal of AC-10 and AC-30". The contract applies it to **AC-10 (B's side) only**. Please change AC-31 to "register and B's reversal".
+- **Locks:** as in Decision 3: the payment row `FOR UPDATE`, then the titles by id. The two sides cannot both reverse: the second one finds the row reversed and gets 404.
+- **Assistant (S5):** `_remove` from either side needs `full` + live membership on **both** companies. The gate resolves the **other** company from the payment row with `finance::find_intercompany_payment_other_company(pool, active_company, payment_id) -> Option<Uuid>`, which replaces Decision 9's `find_intercompany_payment_account_company`. It does not depend on the offer's or link's state (D1.6). The enricher on A's side names both companies and adds "A conta a pagar volta a ficar em aberto na {B}".
+- **Tests (S1-B):**
+  - B reverses: 204, and everything is removed;
+  - an A owner reverses: 204, the same, and B's installment is open again;
+  - an A member who is not an owner: 403 (even holding `settlement:delete`/`shared_account:use`);
+  - A reverses after the shared ownership ended: 204;
+  - B reverses after it ended: 422 `account_not_offered`;
+  - either side with a settled inter-company title: 422;
+  - either side after the other was purged: 422 `intercompany_payment_side_purged`;
+  - concurrent B and A reversals: one 204, one 404;
+  - the audit copies in both companies.
+
+### D2.3 The opening-date refusal (AC-34 alignment)
+
+- **The contract keeps D1.4:** 422 `invalid` on `settled_on`, "A data é anterior à abertura desta conta.", with **no date**.
+- The PO's proposed AC-34 answers `account_not_offered` instead. Both hide the date. **Any** date-dependent refusal lets B learn by trying dates that A's account opened after some day: that is inherent, of low value, and accepted (Info).
+- `invalid` on the field tells the member what to change. `account_not_offered` would tell them, wrongly, that the account is gone.
+- **Alignment for the PO:** AC-34's example should be "a date before the opening answers 422 `invalid` on the date, without the opening date". Its second half, 403 before any state check, is the contract (D1.5).
+
+### D2.4 AC-33: closed as written in D1.6
+
+- category fixed: `title_category_fixed`;
+- credit and barter exclude inter-company titles explicitly;
+- a transfer with an offered account: 404;
+- the assistant's reversal through its own previewed operation, with A or B resolved from the payment row.
+
+### D2.5 The final contract that each slice builds against
+
+**Revision: this commit on `build/arch-shared-accounts`** (the hash is in the Architect's report, `inbox/reports/prancheta-shared-accounts.md`, "Delta 2").
+- `docs/adr/0025-shared-company-accounts.md`: Decisions 1 to 9 as amended by Delta 1 and this Delta 2;
+- `docs/adr/0025-shared-company-accounts.openapi.yaml` at the same commit.
+
+| Slice | Builds against | Still needed before it starts |
+|---|---|---|
+| **S2** (card) | section "S2 first"; Q-S2-1 = no filter (D2.1) | nothing (DBA ack of the CHECK) |
+| **S1-A** (links, offers, permission, grant rule, ports) | Decision 1 + D1.1 (`share_an_owner`), D1.2, D1.5 | the DBA's review of `sharing_links` and `account_offers` |
+| **S1-B** (payment, reversal both sides, refusals) | Decision 3 + D1.1, D1.4, D1.6, D2.2, D2.3 | the DBA's review of `intercompany_payments` and the settlement/transaction/title CHECK changes and lock order; S1-A's tables merged |
+| **Frontend on MSW** | the YAML's examples. Screens: links/offers (owner only, AC-29), the picker's second group (owner or `shared_account:use`), the payment, and the reversal **on B's settlement and on A's statement line (owner of A only)** | the Designer's screens |
+| S3, S4, S5 | Decisions 5, 6, 9 + D2.2's assistant rule | S1-B |
+
+**Change control:** any later change to these routes, bodies, codes or messages is a numbered delta of this ADR, sent to the owners through the Maestro.

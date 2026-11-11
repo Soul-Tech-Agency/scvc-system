@@ -5,6 +5,9 @@
 # Forged ids (account never offered to the active company, title/payment of another company) -> 404 not_found.
 # Delta 1 (2026-11-11, QA Security review): live shared-owner check (M-1), owner-only grant of shared_account:use (L-1),
 # no A data in errors (L-2), order of checks (L-3), more indirect paths (L-4), reversal variants (a)/(b) (M-2, user's decision).
+# Delta 2 (2026-11-11, user U-1..U-6): FINAL. Reversal = variant (b): the same DELETE answered by the active side (B with
+# settlement:delete + shared_account:use; A by an owner only, no shared-owner check on A's side). Payables only (U-1). Cards count in
+# Caixa (U-2, no filter). Inter-company titles name the company, no partner (U-4).
 openapi: 3.1.0
 info: { title: ADR 0025 shared company accounts fragment, version: "0025" }
 paths:
@@ -157,10 +160,16 @@ paths:
         '404': { description: "`not_found`: neither side is the active company" }
     delete:
       operationId: finance_intercompany_payment_remove
-      description: "Estorno. Variant (a), AC-10 as written: from B only, settlement:delete + shared_account:use; from A -> 403. Variant (b), Delta 1 M-2, if the user picks it: also from A by an OWNER of A (no permission grants it; no shared-owner check on A's side) -> 204. Same route either way. One commit removes B's settlement, A's transaction and both inter-company titles. Allowed with the offer withdrawn or the link removed; from B refused 422 account_not_offered when the companies no longer share an owner (M-1). Assistant: write_s + full on both, A resolved from the payment row (L-4)."
+      description: >-
+        Estorno (FINAL, ADR 0025 Delta 2 D2.2, user U-6 b). The same route, answered by the active company's side.
+        Side B (expense): settlement:delete + shared_account:use; order 403 -> 404 -> 422 side_purged -> 422 account_not_offered (no shared owner, AC-31) -> 422 intercompany_title_has_settlements.
+        Side A (account): an OWNER of A only (no permission grants it; a member gets 403); order 403 -> 404 -> 422 side_purged -> 422 intercompany_title_has_settlements; no shared-owner check.
+        Either side, one commit: B's settlement, A's transaction and both inter-company titles removed; B's installment is open again; audited in both companies with side.
+        Allowed after the offer was withdrawn or the link removed. A second reversal (either side) -> 404.
+        Assistant: write_s, full + live membership on both, the other company resolved from the payment row.
       responses:
         '204': { description: reversed }
-        '403': { description: "`forbidden`: missing permission; the account's company (A) side; assistant without full on both" }
+        '403': { description: "`forbidden`: side B without settlement:delete or shared_account:use; side A not an owner; assistant without full on both" }
         '404': { description: "`not_found`" }
         '422':
           description: errors
