@@ -270,7 +270,7 @@ function Account({ data }: { data: ReceivingCapacity }) {
             <MainRow
               sign="+"
               label={<MaybeLink href={accountsHref}>Caixa</MaybeLink>}
-              help="O saldo de todas as contas bancárias e de caixa."
+              help="O saldo de todas as contas bancárias, de caixa e de cartão."
               value={<Money value={data.cash} />}
             />
             {data.accounts.map((account) => (
