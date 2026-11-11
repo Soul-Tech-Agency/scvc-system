@@ -8,7 +8,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectoryPartner {
     pub name: String,
-    pub document: String,
+    pub document: Option<String>,
     pub types: Vec<PartnerType>,
 }
 
