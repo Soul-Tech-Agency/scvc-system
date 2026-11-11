@@ -51,8 +51,8 @@ paths:
       responses:
         '201': { description: link, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SharingLink' } } }, examples: { new: { value: { data: { id: "5a000000-0000-4000-8000-000000000001", other_company: { name: "Fazenda São Carlos" }, created_at: "2026-11-11T17:00:00Z", offered_by_us: [], offered_to_us: [] } } } } } } }
         '403': { description: "`forbidden`: not an owner of both, not a member of the other, or no such company (same body)" }
-        '409': { description: "company_link_exists", content: { application/json: { examples: { repeat: { value: { error: { code: company_link_exists, message: "Estas empresas já estão vinculadas." } } } } } } }
-        '422': { description: "invalid on company_id (the active company itself)", content: { application/json: { examples: { self: { value: { error: { code: invalid, field: company_id, message: "Escolha outra empresa." } } } } } } }
+        '409': { description: "company_link_exists", content: { application/json: { examples: { repeat: { value: { error: { code: company_link_exists, message: "Estas companhias já estão vinculadas." } } } } } } }
+        '422': { description: "invalid on company_id (the active company itself)", content: { application/json: { examples: { self: { value: { error: { code: invalid, field: company_id, message: "Escolha outra companhia." } } } } } } }
   /sharing-links/{id}:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     delete:
@@ -77,8 +77,8 @@ paths:
         '201': { description: "the link with offered_by_us updated", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SharingLink' } } } } } }
         '403': { description: "`forbidden`" }
         '404': { description: "`not_found`: link or account not of the active company, or removed" }
-        '422': { description: "link_owner_not_shared", content: { application/json: { examples: { not_shared: { value: { error: { code: link_owner_not_shared, message: "As empresas não têm mais um dono em comum." } } } } } } }
-        '409': { description: "account_already_offered", content: { application/json: { examples: { repeat: { value: { error: { code: account_already_offered, message: "Esta conta já está oferecida a esta empresa." } } } } } } }
+        '422': { description: "link_owner_not_shared", content: { application/json: { examples: { not_shared: { value: { error: { code: link_owner_not_shared, message: "As companhias não têm mais um dono em comum." } } } } } } }
+        '409': { description: "account_already_offered", content: { application/json: { examples: { repeat: { value: { error: { code: account_already_offered, message: "Esta conta já está oferecida a esta companhia." } } } } } } }
   /sharing-links/{id}/offers/{account_id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -127,7 +127,7 @@ paths:
           content:
             application/json:
               examples:
-                assistant: { value: { error: { code: forbidden, message: "O assistente só usa a conta de outra empresa quando a conexão tem acesso completo às duas empresas." } } }
+                assistant: { value: { error: { code: forbidden, message: "O assistente só usa a conta de outra companhia quando a conexão tem acesso completo às duas companhias." } } }
         '404': { description: "`not_found`: title not of the active company; account never offered to the active company (own account, forged id, no link)" }
         '409': { description: "`conflict`: the title's version changed (another settlement of the same installment)" }
         '422':
@@ -136,12 +136,12 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
               examples:
-                not_offered: { value: { error: { code: account_not_offered, message: "Esta conta não está disponível para esta empresa." } } }
-                receivable: { value: { error: { code: intercompany_payable_only, message: "Só contas a pagar podem ser pagas com a conta de outra empresa." } } }
-                circular: { value: { error: { code: intercompany_title_own_account, message: "Dê baixa no acerto entre as empresas com uma conta da própria empresa." } } }
+                not_offered: { value: { error: { code: account_not_offered, message: "Esta conta não está disponível para esta companhia." } } }
+                receivable: { value: { error: { code: intercompany_payable_only, message: "Só contas a pagar podem ser pagas com a conta de outra companhia." } } }
+                circular: { value: { error: { code: intercompany_title_own_account, message: "Dê baixa no acerto entre as companhias com uma conta da própria companhia." } } }
                 exceeds: { value: { error: { code: settlement_exceeds_installment, message: "O valor passa do que falta pagar desta parcela." } } }
                 before_opening: { value: { error: { code: invalid, field: settled_on, message: "A data é anterior à abertura desta conta." } }, description: "no date of A's account (Delta 1 L-2)" }
-                no_shared_owner: { value: { error: { code: account_not_offered, message: "Esta conta não está disponível para esta empresa." } }, description: "the companies no longer share an owner (Delta 1 M-1): same body as a withdrawn offer" }
+                no_shared_owner: { value: { error: { code: account_not_offered, message: "Esta conta não está disponível para esta companhia." } }, description: "the companies no longer share an owner (Delta 1 M-1): same body as a withdrawn offer" }
     get:
       operationId: finance_intercompany_payment_list
       description: "settlement:read. Payments where the active company is either side, each in that side's view. Filters: side (expense | account), from, to on settled_on. Order settled_on DESC, created_at DESC, id DESC. Paginated as every list."
@@ -178,9 +178,9 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
               examples:
-                no_shared_owner: { value: { error: { code: account_not_offered, message: "Esta conta não está disponível para esta empresa." } } }
-                settled: { value: { error: { code: intercompany_title_has_settlements, message: "O acerto entre as empresas já tem baixas. Estorne-as antes." } } }
-                purged: { value: { error: { code: intercompany_payment_side_purged, message: "A outra empresa foi excluída; este pagamento não pode mais ser estornado." } } }
+                no_shared_owner: { value: { error: { code: account_not_offered, message: "Esta conta não está disponível para esta companhia." } } }
+                settled: { value: { error: { code: intercompany_title_has_settlements, message: "O acerto entre as companhias já tem baixas. Estorne-as antes." } } }
+                purged: { value: { error: { code: intercompany_payment_side_purged, message: "A outra companhia foi excluída; este pagamento não pode mais ser estornado." } } }
 
   /titles/{id}:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
@@ -188,7 +188,7 @@ paths:
       operationId: finance_title_update
       description: "Delta only (Delta 1 L-4): the category of an inter-company title is fixed."
       responses:
-        '422': { description: title_category_fixed, content: { application/json: { examples: { category: { value: { error: { code: title_category_fixed, message: "A categoria do acerto entre empresas não muda." } } } } } } }
+        '422': { description: title_category_fixed, content: { application/json: { examples: { category: { value: { error: { code: title_category_fixed, message: "A categoria do acerto entre companhias não muda." } } } } } } }
   /accounts/{id}/transfer:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     post:
@@ -202,14 +202,14 @@ paths:
       operationId: finance_settlement_remove
       description: "Delta only: a settlement of kind intercompany is refused (reverse through DELETE /intercompany-payments/{id}). Same refusal on ADR 0022's PATCH /settlements/{id}."
       responses:
-        '422': { description: settlement_intercompany, content: { application/json: { examples: { intercompany: { value: { error: { code: settlement_intercompany, message: "Esta baixa foi paga com a conta de outra empresa. Estorne pelo pagamento." } } } } } } }
+        '422': { description: settlement_intercompany, content: { application/json: { examples: { intercompany: { value: { error: { code: settlement_intercompany, message: "Esta baixa foi paga com a conta de outra companhia. Estorne pelo pagamento." } } } } } } }
   /transactions/{id}:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     delete:
       operationId: finance_transaction_remove
       description: "Delta only: a transaction of origin intercompany is refused. Same refusal on ADR 0022's PATCH /transactions/{id}."
       responses:
-        '422': { description: transaction_from_intercompany_payment, content: { application/json: { examples: { intercompany: { value: { error: { code: transaction_from_intercompany_payment, message: "Este lançamento é de um pagamento para outra empresa: o estorno é feito na empresa da despesa." } } } } } } }
+        '422': { description: transaction_from_intercompany_payment, content: { application/json: { examples: { intercompany: { value: { error: { code: transaction_from_intercompany_payment, message: "Este lançamento é de um pagamento para outra companhia: estorne pelo pagamento." } } } } } } }
 
 components:
   schemas:

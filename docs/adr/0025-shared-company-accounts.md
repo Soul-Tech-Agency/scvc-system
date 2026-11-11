@@ -55,13 +55,13 @@ Confirmed in the code. The PO could not find these in the documents.
 | B. Link in `party`, offers in `finance` | The link sits next to companies and memberships | Link removal reaches finance only through the async outbox: offers would outlive the link for seconds to minutes, and a settlement would need a port read outside its transaction (a check-then-write race). Two modules to purge in lockstep |
 | C. Reuse #61's `party.company_links` | One "link" concept | Different meaning: Farm↔GrainMerchant only, tied to a partner record, read-only grain balance, created by the grain merchant's owner. The PO keeps it unchanged |
 
-**Decision: A.** The link is a **finance sharing link** ("vínculo de contas entre empresas"), not a general "same owner" declaration. #61's `CompanyLink` is untouched. `party` gains nothing but the port implementation in `app`.
+**Decision: A.** The link is a **finance sharing link** ("vínculo de contas entre companhias"), not a general "same owner" declaration. #61's `CompanyLink` is untouched. `party` gains nothing but the port implementation in `app`.
 
 ### Who may do what
 
 | Act | Who | Check (in order) | Refusal |
 |---|---|---|---|
-| Create a link (AC-8) | a **user** who is an **owner of both** companies | `caller.require_user()`; `actor.require_owner()` in the active company; `OwnerDirectory::is_owner(other_company_id, user_id)` (party port, live) | 403 `forbidden`, the same for "not an owner there", "not a member there" and "no such company" (no oracle, #61 precedent); 422 `invalid` on `company_id` for the active company itself; 409 `company_link_exists` "Estas empresas já estão vinculadas." for a live pair |
+| Create a link (AC-8) | a **user** who is an **owner of both** companies | `caller.require_user()`; `actor.require_owner()` in the active company; `OwnerDirectory::is_owner(other_company_id, user_id)` (party port, live) | 403 `forbidden`, the same for "not an owner there", "not a member there" and "no such company" (no oracle, #61 precedent); 422 `invalid` on `company_id` for the active company itself; 409 `company_link_exists` "Estas companhias já estão vinculadas." for a live pair |
 | Remove a link (AC-21) | an owner of **either** side | `require_user`, `require_owner` in the active company, which must be a side (otherwise 404) | — |
 | Offer an account (AC-9) | an owner of the **account's** company | `require_owner`. The link is live and the active company is a side. The account is the active company's and not removed (otherwise 404) | 409 `account_already_offered` for a live offer of that account on that link |
 | Withdraw an offer (AC-22) | an owner of the account's company | the same | — |
@@ -75,7 +75,7 @@ Integration keys, `System` and the assistant never create or remove a link or an
 
 ## Decision 2: the specific permission (Q5) and OQ-3
 
-- **New permission `shared_account:use`** in `finance::PERMISSIONS` ("Usar conta de outra empresa" in `frontend/src/lib/permissions.ts`; wording for the Designer). An owner has it, as every permission. Integration keys never get it (their fixed lists don't include it).
+- **New permission `shared_account:use`** in `finance::PERMISSIONS` ("Usar conta de outra companhia" in `frontend/src/lib/permissions.ts`; wording for the Designer). An owner has it, as every permission. Integration keys never get it (their fixed lists don't include it).
 - **Register** (AC-3): `settlement:create` **and** `shared_account:use` in the **paying company B** (the expense's company, the active one).
 - **Reversal** (AC-10): `settlement:delete` **and** `shared_account:use` in B.
 
@@ -97,7 +97,7 @@ Integration keys, `System` and the assistant never create or remove a link or an
 
 ### Resource
 
-A new aggregate **`IntercompanyPayment`** ("pagamento com conta de outra empresa"), route **`POST /intercompany-payments`** (`finance_intercompany_payment_register`), issued in the **expense's company B**.
+A new aggregate **`IntercompanyPayment`** ("pagamento com conta de outra companhia"), route **`POST /intercompany-payments`** (`finance_intercompany_payment_register`), issued in the **expense's company B**.
 - **Not** an extension of `POST /settlements`. The ordinary route keeps "an account of the company" exactly as today, so its isolation tests stay valid, and a foreign account id there still answers 404.
 - Every cross-company write gets its **own operation id**, which gives it its own permission, class, enricher, audit action and deny rule (Decision 9). It never hides behind an ordinary route. This is the lesson of #71's settlement-estorno gap (ADR 0024 Delta 5).
 
@@ -106,10 +106,10 @@ Body (B's view, no company id): `{ title_id, installment_number, account_id, amo
 ### Checks, in order (all in B's usecase `RegisterIntercompanyPaymentUseCase`)
 
 1. `caller.require_user()`. `actor.require("settlement:create")` and `actor.require("shared_account:use")`, giving 403 and nothing written (AC-3).
-2. The title is found by `(B, title_id)`, not removed, otherwise 404. It must be a **payable**: a receivable gets 422 `intercompany_payable_only`, "Só contas a pagar podem ser pagas com a conta de outra empresa." (S1 scope; receiving into A's account is a PO question, Q-1 below). An inter-company title of origin `intercompany_*` gets 422 `intercompany_title_own_account`, "Dê baixa no acerto entre as empresas com uma conta da própria empresa." (no circular debts). The version is checked as today.
+2. The title is found by `(B, title_id)`, not removed, otherwise 404. It must be a **payable**: a receivable gets 422 `intercompany_payable_only`, "Só contas a pagar podem ser pagas com a conta de outra companhia." (S1 scope; receiving into A's account is a PO question, Q-1 below). An inter-company title of origin `intercompany_*` gets 422 `intercompany_title_own_account`, "Dê baixa no acerto entre as companhias com uma conta da própria companhia." (no circular debts). The version is checked as today.
 3. **The account is resolved only through an offer to B.** A live offer (`account_id`, `offered_to_company_id = B`, `withdrawn_at IS NULL`) on a live link, with A not removed (`OwnerDirectory`/company-directory check), gives `account_company_id = A`, read from the offer row and **never from the client**.
    - No offer row to B for that account, ever: **404 `not_found`**. That covers an own account of B (use `POST /settlements`), another company's account never offered, a forged id, or a company with no link (AC-1).
-   - An offer to B that was withdrawn, or whose link was removed: **422 `account_not_offered`**, "Esta conta não está disponível para esta empresa." (AC-6, AC-21). This tells nothing new: B saw that name when it was offered.
+   - An offer to B that was withdrawn, or whose link was removed: **422 `account_not_offered`**, "Esta conta não está disponível para esta companhia." (AC-6, AC-21). This tells nothing new: B saw that name when it was offered.
    - The account is read with A's id. If it is removed: 422 `account_not_offered` (the same: a removed account is no longer offered). Before its opening date: the same `account.check_date` error as for an own account (AC-6).
 4. `Title::settle` as today: `settlement_exceeds_installment`, and `net = amount + interest − discount > 0`.
 
@@ -125,7 +125,7 @@ Body (B's view, no company id): `{ title_id, installment_number, account_id, amo
 
 - **Partner-less inter-company titles.** `titles_partner_check` gains `OR origin IN ('intercompany_receivable','intercompany_payable')`. The counterpart is the other company, shown by its snapshot name through the payment row. No partner record is created in either company: that would be a write into `party`, and the other company may not be a partner at all. If the user wants the debt under an existing partner record (e.g. the farm is already a producer at the grain merchant), that is Q-2 below.
 - **Two origins, not one.** `(origin, origin_id)` is unique across companies, so the two titles cannot share one origin value.
-- **System categories** `intercompany_receivable` (income) and `intercompany_payable` (expense) are created per company like the existing system ones. They are **left out of** the category report, the expense report (as "outside", never in `total`) and every revenue or expense total (AC-5, AC-19). Names are for the Designer/PO, e.g. "Acerto entre empresas (a receber)" / "(a pagar)".
+- **System categories** `intercompany_receivable` (income) and `intercompany_payable` (expense) are created per company like the existing system ones. They are **left out of** the category report, the expense report (as "outside", never in `total`) and every revenue or expense total (AC-5, AC-19). Names are for the Designer/PO, e.g. "Acerto entre companhias (a receber)" / "(a pagar)".
 - **The B expense still counts in B** (AC-19): the expense report already counts every settlement kind of B's payables. **A's reports don't move**: A's `Out` has origin `intercompany`, not `manual`, and the category report counts only manual transactions and settlements of A's own titles.
 - **Paying off the debt** (OQ-1 default): the two inter-company titles are ordinary titles, settled later by ordinary `POST /settlements` in each company. Those settlements also stay out of the reports through the categories. An "acerto" that settles both at once is S7, if the user asks.
 
@@ -160,15 +160,15 @@ The finance unit of work takes the locks in **one global order**, which every wr
 **`DELETE /intercompany-payments/{id}`** (`finance_intercompany_payment_remove`), only from **B**, with `settlement:delete` + `shared_account:use`.
 - From A, the answer is 403 `forbidden`: A's owner stops future uses by withdrawing the offer. Whether A may reverse is Q-3 below.
 - **One commit:** B's settlement removed (its title reopens), A's transaction removed, both inter-company titles removed, and the payment row `deleted_at`/`deleted_by`. Everything is soft, as today.
-- **Refused** with 422 `intercompany_title_has_settlements`, "O acerto entre as empresas já tem baixas. Estorne-as antes.", when either inter-company title has a settlement not removed. Nothing changes.
-- **Allowed with the offer withdrawn or the link removed** (reversing a past use is not a new use). **Refused** when A is purged: the side is gone, so the answer is 422 `intercompany_payment_side_purged`, "A outra empresa foi excluída; este pagamento não pode mais ser estornado.", for the PO to confirm.
+- **Refused** with 422 `intercompany_title_has_settlements`, "O acerto entre as companhias já tem baixas. Estorne-as antes.", when either inter-company title has a settlement not removed. Nothing changes.
+- **Allowed with the offer withdrawn or the link removed** (reversing a past use is not a new use). **Refused** when A is purged: the side is gone, so the answer is 422 `intercompany_payment_side_purged`, "A outra companhia foi excluída; este pagamento não pode mais ser estornado.", for the PO to confirm.
 
 **Indirect paths closed** (each refuses and changes nothing):
 
 | Path | Answer |
 |---|---|
-| `DELETE /settlements/{id}` of kind `intercompany` | 422 `settlement_intercompany`, "Esta baixa foi paga com a conta de outra empresa. Estorne pelo pagamento." (not a delegation, so the assistant gate and the permission stay on one operation) |
-| `DELETE /transactions/{id}` of origin `intercompany` | 422 `transaction_from_intercompany_payment`, "Este lançamento é de um pagamento para outra empresa: o estorno é feito na empresa da despesa." |
+| `DELETE /settlements/{id}` of kind `intercompany` | 422 `settlement_intercompany`, "Esta baixa foi paga com a conta de outra companhia. Estorne pelo pagamento." (not a delegation, so the assistant gate and the permission stay on one operation) |
+| `DELETE /transactions/{id}` of origin `intercompany` | 422 `transaction_from_intercompany_payment`, "Este lançamento é de um pagamento para outra companhia: estorne pelo pagamento." |
 | Removing an inter-company title | already refused: it is generated (`title_generated`) |
 | Editing an inter-company title | the total is fixed (`title_total_fixed`, as today); description and due date are editable while unsettled (as for any generated title) |
 | **ADR 0022** `PATCH /settlements/{id}` on kind `intercompany` | 422 `settlement_intercompany` (reverse and register again). Changing an ordinary settlement's `account_id` to another company's account gets 404, as today |
@@ -193,7 +193,7 @@ Q4 holds by construction: no route answers another company's balance, statement 
 | Category and expense reports | nothing (origin `intercompany`; the receivable's category is excluded) | the expense is counted (its settlement); the inter-company payable is excluded |
 | Payable/receivable lists | the inter-company receivable, with B's name | the inter-company payable, with A's name |
 | Receiving capacity | unchanged (only `Sale`/`Fixation` receivables count) | unchanged |
-| Export (`data_export`) | transactions: `origin = intercompany` with "Pagamento da {B}"; titles: the receivable with "Empresa: {B}"; links and offers with the other company's **name** | settlements: kind `intercompany` and a column **"Conta de outra empresa"** = "{conta} ({A})", no bank data; the payable with "Empresa: {A}"; links with names |
+| Export (`data_export`) | transactions: `origin = intercompany` with "Pagamento da {B}"; titles: the receivable with "Companhia: {B}"; links and offers with the other company's **name** | settlements: kind `intercompany` and a column **"Conta de outra companhia"** = "{conta} ({A})", no bank data; the payable with "Companhia: {A}"; links with names |
 
 The export never carries the other company's ids, only its names. Its column names are for the data-export owner, with the PO.
 
@@ -230,11 +230,11 @@ None exist (Context). **S6 becomes a requirement on the future closing feature, 
 
 | Operation | Class | Delete | Label |
 |---|---|---|---|
-| `finance_intercompany_payment_register` | `write_s` | - | Pagar com conta de outra empresa |
-| `finance_intercompany_payment_remove` | `write_s` | soft | Estornar pagamento com conta de outra empresa |
-| `finance_intercompany_payment_list` / `_get` | `read` | - | Listar / Ver pagamentos com conta de outra empresa |
-| `finance_offered_account_list` | `read` | - | Listar contas oferecidas por outras empresas |
-| `finance_sharing_link_list` | `read` | - | Listar vínculos de contas entre empresas |
+| `finance_intercompany_payment_register` | `write_s` | - | Pagar com conta de outra companhia |
+| `finance_intercompany_payment_remove` | `write_s` | soft | Estornar pagamento com conta de outra companhia |
+| `finance_intercompany_payment_list` / `_get` | `read` | - | Listar / Ver pagamentos com conta de outra companhia |
+| `finance_offered_account_list` | `read` | - | Listar contas oferecidas por outras companhias |
+| `finance_sharing_link_list` | `read` | - | Listar vínculos de contas entre companhias |
 | `finance_sharing_link_register` / `_remove`, `finance_account_offer_register` / `_remove` | `closed` | - (`remove` soft) | - |
 
 **Deny rule in `app`'s gate (ADR 0004 Decision 7 pattern), "write consent on both" (AC-26):**
@@ -244,7 +244,7 @@ None exist (Context). **S6 becomes a requirement on the future closing feature, 
   - Remove: `finance::find_intercompany_payment_account_company(pool, active_company, payment_id)`.
   - When it is `Some(A)`, the request is refused unless **the connection has an active `full` row for A** and the member is still a member of A (`party::find_membership`, live).
   - When it is `None`, the request goes on to the usecase, which answers 404/422.
-- **Answer:** 403 `forbidden`, "O assistente só usa a conta de outra empresa quando a conexão tem acesso completo às duas empresas.". Nothing is registered or written.
+- **Answer:** 403 `forbidden`, "O assistente só usa a conta de outra companhia quando a conexão tem acesso completo às duas companhias.". Nothing is registered or written.
 - **Why the gate:** consent is `auth`/`app` data, and the confirmation must be refused before the member confirms.
 - **Rate limits** count in B only, the request's company.
 
@@ -377,9 +377,9 @@ The contract first: this ADR and the YAML. Frontend starts on **MSW** from the Y
 | Use | When `share_an_owner(A, B)` is false |
 |---|---|
 | `POST /intercompany-payments` (step 3, after the offer resolves A) | 422 `account_not_offered`, the same body as a withdrawn offer (no new oracle) |
-| `DELETE /intercompany-payments/{id}` from **B** | 422 `account_not_offered`, "Esta conta não está disponível para esta empresa." The past use stays. A's side can still undo it if D1.3 variant (b) is chosen |
+| `DELETE /intercompany-payments/{id}` from **B** | 422 `account_not_offered`, "Esta conta não está disponível para esta companhia." The past use stays. A's side can still undo it if D1.3 variant (b) is chosen |
 | `GET /offered-accounts` | the pair's accounts are left out |
-| `POST /sharing-links/{id}/offers` | 422 `link_owner_not_shared`, "As empresas não têm mais um dono em comum." (only the owner of the account's company sees it, and they own that side) |
+| `POST /sharing-links/{id}/offers` | 422 `link_owner_not_shared`, "As companhias não têm mais um dono em comum." (only the owner of the account's company sees it, and they own that side) |
 | `GET /sharing-links` | the link is answered with `shared_owner: false`, so the owner sees why the offers are unusable. The link is **not** removed automatically |
 
 - **Why a check and not only cleanup.** Ownership lives in `party`, and an ownership change reaches `finance` only through the async outbox. So the control is the live check at use time. An optional `finance` subscriber to a party ownership event that withdraws the offers is **cleanup only**, and not in S1.
@@ -396,8 +396,8 @@ The contract first: this ADR and the YAML. Frontend starts on **MSW** from the Y
   - `ensure_can_grant`, in `party/src/application/usecases/member/mod.rs`, refuses a **non-owner** actor who **adds** a permission of that list with 403 `forbidden`. This covers member register, update and invitation.
   - **Removing** the permission stays open to whoever may update the member, since it narrows access.
   - Owner: party developer (Torno or the Maestro's choice), one rule plus tests, in S1-A.
-- **Integration keys:** `auth_integration_key_register`/`_update` refuse `shared_account:use` with 422 `invalid` on `permissions`, "Chaves de integração não usam conta de outra empresa.". It is defense in depth: keys are already refused by `require_user`.
-- **Assistant:** ADR 0004 Decision 7's grant rule gains it. `party_member_register`/`_update` from an assistant caller adding `shared_account:use` are refused like `member:*` ("O assistente não dá permissão para usar conta de outra empresa."). In S5.
+- **Integration keys:** `auth_integration_key_register`/`_update` refuse `shared_account:use` with 422 `invalid` on `permissions`, "Chaves de integração não usam conta de outra companhia.". It is defense in depth: keys are already refused by `require_user`.
+- **Assistant:** ADR 0004 Decision 7's grant rule gains it. `party_member_register`/`_update` from an assistant caller adding `shared_account:use` are refused like `member:*` ("O assistente não dá permissão para usar conta de outra companhia."). In S5.
 
 ### D1.3 M-2: who may reverse. Two variants; the route shape is ready for both
 
@@ -447,7 +447,7 @@ The user decides (Q-3, the Maestro is asking). The PO's current text (AC-10 @ `8
 
 | Path | Answer |
 |---|---|
-| `PATCH /titles/{id}` changing the **category** of an inter-company title | 422 `title_category_fixed`, "A categoria do acerto entre empresas não muda." The system category is locked like the total |
+| `PATCH /titles/{id}` changing the **category** of an inter-company title | 422 `title_category_fixed`, "A categoria do acerto entre companhias não muda." The system category is locked like the total |
 | ADR 0024 credit compensation onto an inter-company title | refused explicitly with 422 `invalid` on `title_id`, "Esta conta não aceita compensação com crédito.", not only by the "sale receivable" rule |
 | ADR 0003 barter offset that would pick an inter-company title | excluded explicitly by origin in `Offset::plan`'s candidates. Today it is excluded only by accident (`partner_id` NULL) |
 | `POST /accounts/{id}/transfer` with an offered account of A as `{id}` or `to_account_id` | 404, as today (single-company lookup). It gets a router test |
@@ -456,7 +456,7 @@ The user decides (Q-3, the Maestro is asking). The PO's current text (AC-10 @ `8
 
 ### D1.7 Info items
 
-- **I-1:** the B title's description goes to A (label and export) and stays after B's purge. This is per AC-11. The screen hint "visível para a outra empresa" on that field goes to the Designer, and the PO/DPO are informed.
+- **I-1:** the B title's description goes to A (label and export) and stays after B's purge. This is per AC-11. The screen hint "visível para a outra companhia" on that field goes to the Designer, and the PO/DPO are informed.
 - **I-2:** A's audit renders a non-member actor by **name only** (no e-mail, no phone), from `party.users`. This is the Architect's condition 1, made precise.
 - **I-3:** `created_by`/`deleted_by` (user ids) stay on the payment row after a purge. Retention follows the audit rule. The DBA confirms it in the purge plan.
 - **I-4, I-5:** no change. There is no amount cap and no notification; that is a product option.
@@ -834,3 +834,20 @@ The DBA agrees: migrate first, forward-fix after the first use, and **no feature
 ### D4.7 Contract revision
 
 **S1-B builds against this commit.** S1-A's DDL is unchanged from Delta 3a; its code points are in D4.1 and D4.2. The routes, bodies and codes are unchanged from `88d51881`, and the YAML is unchanged.
+
+## Delta 5 (2026-11-11): wording, "companhia" in every user-facing text (texts only)
+
+**Source:** the PO's decision, spec `build/po-shared-accounts` @ `af538811`, and the Designer's "Message asked" table (`intercompany-payment.md` §6, `build/design-shared-accounts` @ `a8621d82`), accepted as is. **There is no contract change:** routes, bodies, error codes and statuses are the same as at `b78aab2d`.
+
+- Every pt-BR text of #78 in this ADR and in the YAML now says **"companhia"/"companhias"**, never "empresa". That covers:
+  - the error messages;
+  - the permission label "Usar conta de outra companhia";
+  - the system categories "Acerto entre companhias (a receber)" / "Acerto entre companhias (a pagar)";
+  - the assistant's operation labels and refusal messages;
+  - the export labels ("Conta de outra companhia", "Companhia: {nome}");
+  - the screen hint.
+
+  The edits are in place, in the sections above.
+- **`transaction_from_intercompany_payment`** gets the Designer's text, "Este lançamento é de um pagamento para outra companhia: estorne pelo pagamento.". The old text pointed only to the paying company, which is no longer true under U-6 (b).
+- **One exception, kept on purpose:** the assistant preview's first line "Empresa: {nome}" (Decision 9) is ADR 0005's generic header for every preview of every feature, not a #78 text. Changing it is a cross-feature wording decision for the PO and the MCP owner (Cinzel), outside this delta.
+- English identifiers and prose ("company", `expense_company_id`, …) are unchanged.
