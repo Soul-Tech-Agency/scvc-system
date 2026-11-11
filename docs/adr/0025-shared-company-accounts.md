@@ -233,8 +233,8 @@ None exist (Context). **S6 becomes a requirement on the future closing feature, 
 | `finance_intercompany_payment_register` | `write_s` | - | Pagar com conta de outra companhia |
 | `finance_intercompany_payment_remove` | `write_s` | soft | Estornar pagamento com conta de outra companhia |
 | `finance_intercompany_payment_list` / `_get` | `read` | - | Listar / Ver pagamentos com conta de outra companhia |
-| `finance_offered_account_list` | `read` | - | Listar contas oferecidas por outras companhias |
-| `finance_sharing_link_list` | `read` | - | Listar vínculos de contas entre companhias |
+| `finance_offered_account_list` | `full_read` (Delta 6) | - | Listar contas oferecidas por outras companhias |
+| `finance_sharing_link_list` | `full_read` (Delta 6) | - | Listar vínculos de contas entre companhias |
 | `finance_sharing_link_register` / `_remove`, `finance_account_offer_register` / `_remove` | `closed` | - (`remove` soft) | - |
 
 **Deny rule in `app`'s gate (ADR 0004 Decision 7 pattern), "write consent on both" (AC-26):**
@@ -851,3 +851,20 @@ The DBA agrees: migrate first, forward-fix after the first use, and **no feature
 - **`transaction_from_intercompany_payment`** gets the Designer's text, "Este lançamento é de um pagamento para outra companhia: estorne pelo pagamento.". The old text pointed only to the paying company, which is no longer true under U-6 (b).
 - **One exception, kept on purpose:** the assistant preview's first line "Empresa: {nome}" (Decision 9) is ADR 0005's generic header for every preview of every feature, not a #78 text. Changing it is a cross-feature wording decision for the PO and the MCP owner (Cinzel), outside this delta.
 - English identifiers and prose ("company", `expense_company_id`, …) are unchanged.
+
+## Delta 6 (2026-11-11): S1-A gate questions (CR L2, QA Sec I-3)
+
+Contract shape unchanged. One read rule and two classification lines change. Both are S1-A code.
+
+**6a. `offered_to_us` when `shared_owner` is false (CR L2): hide the names.**
+- `GET /sharing-links` answers `offered_to_us: []` for a link whose companies no longer share an owner. `shared_owner: false`, `other_company.name` and `offered_by_us` (the caller's own accounts) stay.
+- **Why:** Q4 says no route answers another company's data. The names of A's accounts reach B only as part of an offer, and an offer is only valid while a shared owner exists (Decision 9's live check). `GET /offered-accounts` already leaves the pair out in that state. Without this rule, the owner of B, who may now be nobody of A's, would keep reading A's account names after ownership changed. `shared_owner: false` is enough to explain why the link is unusable. B's owner can still remove the link. A's owner still sees and withdraws the offers in A's own answer (`offered_by_us`).
+- The offers rows are kept: they become usable again if a shared owner comes back, as before.
+- **Test:** a link with an offer from A, then `share_an_owner = false`: B's `GET /sharing-links` shows `shared_owner: false` and `offered_to_us: []`, and A's answer still lists the offer in `offered_by_us`.
+
+**6b. Assistant class of the two lists (QA Sec I-3): `full_read`, not `read`.**
+- `finance_sharing_link_list` requires the owner. `finance_offered_account_list` requires the owner or `shared_account:use`.
+- A `read`/`partners_titles` row is never the owner (ADR 0005 Decision 2 item 7), and its scope permissions do not include `shared_account:use`. So both lists already answer 403 on such a row. `full_read` (ADR 0004: GET, `full` only) states that at the class gate, fails closed earlier, and matches the other owner-only reads (`app_permission_list`, the audit and integration-key lists).
+- **Behaviour is unchanged.** The change is two lines in `backend/assistant-operations.txt` plus the classification test.
+- **Consent (ADR 0005):** on a `full` row for B, the answers carry only B's view. That view holds A's company name and the names of the accounts A's owner offered to B while a shared owner exists (6a). It never holds A's balance, kind, bank data or rows. This is the same data B's owner sees in the app, by A's deliberate offer (Decision 4), so it is not a read "of A" under ADR 0005. Using an account still needs `full` on both (Decision 9's deny rule). Account names are text written by A's owner. They reach the model as data, under ADR 0005's tool rules: no write is built from record content, and the payment is B's own preview and confirmation.
+

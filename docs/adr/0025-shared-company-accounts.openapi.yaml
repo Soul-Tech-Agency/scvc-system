@@ -230,7 +230,7 @@ components:
         shared_owner: { type: boolean, description: "Delta 1 M-1: false when the two companies no longer share an owner; the offers are then unusable" }
         created_at: { type: string, format: date-time }
         offered_by_us: { type: array, items: { type: object, properties: { account_id: { type: string, format: uuid }, account_name: { type: string } } } }
-        offered_to_us: { type: array, items: { type: object, properties: { account_id: { type: string, format: uuid }, account_name: { type: string } } } }
+        offered_to_us: { type: array, description: "Delta 6: names of the other company's accounts offered to the active company; [] when shared_owner is false", items: { type: object, properties: { account_id: { type: string, format: uuid }, account_name: { type: string } } } }
     OfferedAccount:
       type: object
       required: [account_id, account_name, company_name]
