@@ -10,7 +10,6 @@ import type {
 import type { Settlement } from "../api/settlements";
 
 export type Failure = { status: 400 | 403 | 404 | 409 | 422 | 500; code: string; message: string; field?: string };
-/** A read has no conflict or validation outcome in the contract. */
 export type ReadFailure = { status: 400 | 403 | 404 | 500; code: string; message: string };
 
 export const CONTRACT_MESSAGES = {
