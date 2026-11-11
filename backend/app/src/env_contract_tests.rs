@@ -131,13 +131,101 @@ fn compose_service(name: &str) -> Vec<String> {
         .collect()
 }
 
+/// The lines of the top-level `x-backup-db-env` block of `deploy/docker-compose.yml` (the environment shared by `backup` and `backup-gate`).
+fn backup_db_env() -> Vec<String> {
+    let compose = read_relative_to_crate("../../deploy/docker-compose.yml");
+    let lines: Vec<String> = compose
+        .lines()
+        .skip_while(|line| *line != "x-backup-db-env: &backup-db-env")
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with("  "))
+        .map(str::to_string)
+        .collect();
+    assert!(
+        !lines.is_empty(),
+        "deploy/docker-compose.yml has no x-backup-db-env block"
+    );
+    lines
+}
+
+/// The pinned image of the backup service: its `image:` line, with or without a YAML anchor
+/// (`image: &backup-image itbm/...`), must be exactly `itbm/postgres-backup-s3:<tag>@sha256:<64 hex digits>`.
+/// Another image, a tag without a digest or a short digest does not pass.
+fn pinned_backup_image(service: &[String]) -> Option<String> {
+    let line = service
+        .iter()
+        .find_map(|line| line.strip_prefix("    image: "))?;
+    let reference = match line.strip_prefix('&') {
+        Some(anchored) => anchored.split_once(' ')?.1,
+        None => line,
+    };
+    let rest = reference.strip_prefix("itbm/postgres-backup-s3:")?;
+    let (tag, digest) = rest.split_once("@sha256:")?;
+    let valid = !tag.is_empty()
+        && !tag.contains(char::is_whitespace)
+        && digest.len() == 64
+        && digest.chars().all(|c| c.is_ascii_hexdigit());
+    valid.then(|| reference.to_string())
+}
+
+#[test]
+fn the_pinned_backup_image_check_refuses_anything_but_the_pinned_image() {
+    let digest = "5665479ff0a96cb25669f2a54268da28adcc1544b046b7b7caeecc08d1d60ab3";
+    let service = |image: String| vec![format!("    image: {image}")];
+    let image = |reference: &str| pinned_backup_image(&service(reference.to_string()));
+    assert!(image(&format!("itbm/postgres-backup-s3:1.4.0@sha256:{digest}")).is_some());
+    assert!(
+        image(&format!(
+            "&backup-image itbm/postgres-backup-s3:1.4.0@sha256:{digest}"
+        ))
+        .is_some()
+    );
+    assert!(
+        image("itbm/postgres-backup-s3:1.4.0").is_none(),
+        "no digest"
+    );
+    assert!(
+        image("&backup-image itbm/postgres-backup-s3:1.4.0").is_none(),
+        "no digest"
+    );
+    assert!(
+        image("itbm/postgres-backup-s3:1.4.0@sha256:5665479f").is_none(),
+        "short digest"
+    );
+    assert!(image(&format!("other/postgres-backup-s3:1.4.0@sha256:{digest}")).is_none());
+    assert!(
+        image(&format!(
+            "&backup-image evil/itbm/postgres-backup-s3:1@sha256:{digest}"
+        ))
+        .is_none()
+    );
+    assert!(
+        image("*backup-image").is_none(),
+        "an alias is not the pinned image"
+    );
+}
+
 #[test]
 fn the_deploy_compose_backs_up_postgres_to_r2_without_exposing_it() {
     let backup = compose_service("backup");
-    let has = |text: &str| backup.iter().any(|line| line.contains(text));
+    // The database/R2 environment is shared with the backup-gate through the top-level `x-backup-db-env` anchor;
+    // the service must use it (not some other environment) and the checks below read its variables.
     assert!(
-        has("image: itbm/postgres-backup-s3:"),
-        "deploy/docker-compose.yml has no backup service: {backup:?}"
+        backup
+            .iter()
+            .any(|line| line == "    environment: *backup-db-env"),
+        "the backup service must take its environment from the x-backup-db-env anchor: {backup:?}"
+    );
+    let shared = backup_db_env();
+    let has = |text: &str| {
+        backup
+            .iter()
+            .chain(shared.iter())
+            .any(|line| line.contains(text))
+    };
+    assert!(
+        pinned_backup_image(&backup).is_some(),
+        "the backup service must run itbm/postgres-backup-s3:<tag>@sha256:<64 hex digest> (an anchor such as &backup-image is fine): {backup:?}"
     );
     for required in [
         "${BACKUP_S3_ENDPOINT:?",

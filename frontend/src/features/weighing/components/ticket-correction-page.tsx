@@ -170,7 +170,7 @@ function SituationNotice({
 }) {
   switch (ticket.stock_status) {
     case "rejected": {
-      const cause = rejectionCause(ticket.stock_rejection ?? "");
+      const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
       return (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />

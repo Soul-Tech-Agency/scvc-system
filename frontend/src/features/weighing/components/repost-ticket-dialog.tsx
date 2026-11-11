@@ -206,7 +206,7 @@ export function RepostTicketDialog({
           {refusal ? (
             <Alert variant="info" role="status">
               <Info aria-hidden="true" />
-              <AlertDescription>{refusedBeforeText(refusal)}</AlertDescription>
+              <AlertDescription>{refusedBeforeText(refusal, ticket)}</AlertDescription>
             </Alert>
           ) : null}
           <p className="text-sm">{`Vai para o estoque: ${movementWord(ticket)} de ${kilos(ticket.final_weight_kg)} (peso final).`}</p>
