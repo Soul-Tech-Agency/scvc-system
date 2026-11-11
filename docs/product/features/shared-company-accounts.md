@@ -1,6 +1,6 @@
 # Accounts shared between companies of the same owner
 
-**Status:** slices S1 and S2 `ready`; S3, S4, S5 `ready` after S1; S6 `blocked` by open question OQ-2 · **Modules (expected, to confirm with the Architect):** `finance` (accounts, transactions, titles, settlements), `party` (the link and the offering), `audit`, frontend; the assistant's operation list · **Company kinds:** any pair of companies with a common owner (first case: `Farm` + `GrainMerchant`) · **Backlog:** #78 · Related: [farm-balance-at-grain-merchant](farm-balance-at-grain-merchant.md) (#61, an earlier link between companies, unchanged), [party, company links](../../../backend/crates/party/docs/company-links.md), [finance, accounts and transactions](../../../backend/crates/finance/docs/accounts-and-transactions.md), [finance, titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [ADR 0005](../../adr/0005-mcp-multi-company-connection.md) (the assistant, one company per call), [purchase-requests-and-quotes, Expenses](purchase-requests-and-quotes.md) (#47).
+**Status:** slices S1 and S2 `ready`; S3, S4, S5 `ready` after S1; S6 is a requirement on a future closing feature (no closed periods exist) · **Technical design:** [ADR 0025](../../adr/0025-shared-company-accounts.md) (proposed by the Software Architect; contract in `0025-shared-company-accounts.openapi.yaml`) · **Modules (expected, to confirm with the Architect):** `finance` (accounts, transactions, titles, settlements), `party` (the link and the offering), `audit`, frontend; the assistant's operation list · **Company kinds:** any pair of companies with a common owner (first case: `Farm` + `GrainMerchant`) · **Backlog:** #78 · Related: [farm-balance-at-grain-merchant](farm-balance-at-grain-merchant.md) (#61, an earlier link between companies, unchanged), [party, company links](../../../backend/crates/party/docs/company-links.md), [finance, accounts and transactions](../../../backend/crates/finance/docs/accounts-and-transactions.md), [finance, titles and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [ADR 0005](../../adr/0005-mcp-multi-company-connection.md) (the assistant, one company per call), [purchase-requests-and-quotes, Expenses](purchase-requests-and-quotes.md) (#47).
 
 Labels: **[D]** user decision (2026-11-11, `docs/delivery/decisions.md`) · **[P]** proposal, to confirm · **[A]** assumption · **[B]** blocker.
 
@@ -28,22 +28,32 @@ Today an account belongs to one company, a settlement accepts only an account of
 | Q10 | Removal | **[D]** removing an offering, an account, the link or a company stops **new** uses and keeps past settlements readable |
 | Q11 | The card | **[D]** a card is an **account of kind card** |
 
-## Open questions (do not block S1 to S5)
+## Open questions
 
-- **OQ-1 How the two companies settle the amount between them later.** The user was asked again. **Default, used until he answers [A]:** the receivable and the payable are ordinary titles, paid off by ordinary settlements in each company (no automatic link between the two payments). Blocks **nothing** in S1 to S5. If he wants a dedicated "acerto" that settles both sides at once, it becomes a new slice (S7), after S1.
-- **OQ-2 Does the system close periods?** The documents show no closed periods in `finance`. **Default [A]:** nothing to check today; the rule of Q7 is written as AC-24 and applies as soon as a company has a closed period. Blocks **S6 only**, which would otherwise deliver the check (the Architect confirms in the code whether any closing exists; if none, S6 shrinks to the rule being a requirement of the future closing).
-- **OQ-3 Who may use an offered account (for the user to confirm; [A], does not block).** Per Q5 the specific permission is held **in the company that is paying** (the one whose expense it is), on top of the settlement permission there. **Default:** no membership in the account's company is needed; the two owners' joint link plus the offering are the authorization. A stricter alternative (membership of both) is possible; the QA Security and the Architect should weigh in before S1 is built.
+Confirmed by the code (Architect, ADR 0025): there is **no** cash-flow report (cash is the account balance, the statement and "Caixa" in the receiving capacity), **no** bank reconciliation and **no** closed periods.
+
+- **OQ-1 How the two companies settle the amount between them later.** Asked again; open. **Default [A]:** the receivable and the payable are ordinary titles, paid off by ordinary settlements in each company. Blocks nothing in S1 to S5. If the user wants a single "acerto" that settles both at once, it becomes S7.
+- **OQ-2 Closed periods: closed.** None exist; AC-24 stays as a requirement on the future closing feature (ADR 0025, Decision 8), not as code now.
+- **OQ-3 Who may use an offered account.** The Architect accepts the default (no membership in the account's company needed) with four conditions and states the residual risk (ADR 0025, Decision 2). The stricter option can be switched later with no change to the data. **For the user to choose** (question U-3 in the report). Default until he answers: the permissive one, with the four conditions. Blocks nothing.
+- **Q-1 Receiving a receivable of B into A's account.** S1 handles only payables (the user's case). Open, for the user (U-1). Not in S1.
+- **Q-S2-1 A card's negative balance in the "Caixa" of the receiving capacity.** Open, for the user (U-2). Default as designed: cards included. Blocks nothing.
+- **Q-2 The inter-company titles under an existing partner record.** Default [A]: no partner; they name the other company. For the user (U-4), low priority. Blocks nothing.
+
+Settled by the existing decisions (no question to the user; the PO's proposal [P], flagged for the Maestro to veto):
+- **Q-3** A's owner cannot reverse a payment made with A's account; only the paying company can, and A stops future uses by withdrawing the offer (Q1 gives each company control of its own accounts; Q10 keeps past uses). AC-10.
+- **Q-4** After the other company is purged, the payment can no longer be reversed (Q10: the past stays readable; the side is gone). AC-28.
+- **Q-5** The names shown on old entries are the names at the time of the payment (Q10: "readable as it was"). AC-11.
 
 ## Slices and order
 
 | Slice | Delivers | Status | Depends on | Runs in parallel with |
 |---|---|---|---|---|
-| **S1** (smallest useful vertical slice) | the link, the offered accounts, and a title settled with the other company's account, with the inter-company receivable/payable, the labels, the specific permission, the audit, the reversal (AC-1 to AC-14) | ready | the Architect (the write in two companies) and the DBA; the designer's picker | S2 |
+| **S1** (smallest useful vertical slice; the contract is ADR 0025, Decision 3) | the link, the offered accounts, and a title settled with the other company's account, with the inter-company receivable/payable, the labels, the specific permission, the audit, the reversal (AC-1 to AC-14) | ready | the Architect (the write in two companies) and the DBA; the designer's picker | S2 |
 | **S2** | the card as an account kind (AC-15 to AC-17) | ready | nothing | S1 |
 | **S3** | views: the statement, balance, reports and exports show the entries as decided in Q6 and the labels (AC-18 to AC-20) | ready after S1 | S1 | S4, S5 |
 | **S4** | removing and undoing: offering, account, link, company, purge (AC-21 to AC-23) | ready after S1 | S1 | S3, S5 |
 | **S5** | the assistant (AC-25 to AC-27) | ready after S1 | S1; ADR 0005 | S3, S4 |
-| **S6** | closed periods (AC-24) | blocked | OQ-2 | — |
+| **S6** | closed periods (AC-24): no closed periods exist, so it is a requirement on the future closing feature, which must call the check for both companies | no code now | the closing feature (not in the backlog) | — |
 | **S7** (only if OQ-1 asks) | settling the two inter-company titles together | not specified | OQ-1, S1 | — |
 
 ## Acceptance criteria
@@ -52,18 +62,20 @@ Today an account belongs to one company, a settlement accepts only an account of
 
 - **AC-1** Given two companies **without** a link, then no account of one appears, is accepted, or is readable in the other (screen, API, export, assistant); an account id of another company answers like an account that does not exist (404 `not_found`), as today.
 - **AC-2** Given a link, then it never merges the companies: titles, partners, categories, members, permissions and every other record stay in their own company; the only thing that reaches the other company is the **name** of each account the owning company offers (Q4).
-- **AC-3** Given company B settling its payable with an account of company A, when the member lacks the settlement permission in B **or** the specific permission in B (Q5; the name is for the Architect), then 403 and nothing is written in either company.
-- **AC-4** Given the settlement of B's payable (amount X, with its interest and discount) paid from A's offered account, when it is registered, then in **one** operation: (i) B's settlement is saved; (ii) a transaction `Out` of X (`amount + interest - discount`, in cents, as today) is saved in **A's** account; (iii) A gets an **inter-company receivable** of X against B, and B gets an **inter-company payable** of X to A. Either all exist or none does.
-- **AC-5** Given AC-4, then the receivable and the payable are open, each with a due date ([A] the settlement date; to confirm with the user when OQ-1 is answered), each shown with the other company's **name**, and neither counts as revenue or as expense in the reports (Q6): they are a debt between the companies, not a gain or a cost. **[A]** the category that marks them is defined by the team (Architect/Designer), not typed by the user.
-- **AC-6** Given an offered account that is removed, below its opening date, or not offered any more, then the settlement is refused with the same errors as for an own account (`account_*`) or, for "not offered", 422 `account_not_offered` ("Esta conta não está disponível para esta empresa."); settlements already made stay.
+- **AC-3** Given company B settling its payable with an account of company A, when the member lacks the settlement permission in B **or** the specific permission "Usar conta de outra empresa" (`shared_account:use`) in B (Q5), then 403 and nothing is written in either company.
+- **AC-4** (a separate operation from the ordinary settlement, `POST /intercompany-payments`, ADR 0025) Given the settlement of B's payable (amount X, with its interest and discount) paid from A's offered account, when it is registered, then in **one** operation: (i) B's settlement is saved; (ii) a transaction `Out` of X (`amount + interest - discount`, in cents, as today) is saved in **A's** account; (iii) A gets an **inter-company receivable** of X against B, and B gets an **inter-company payable** of X to A. Either all exist or none does.
+- **AC-5** Given AC-4, then the receivable and the payable are open, each with a due date ([A] the settlement date; to confirm with the user when OQ-1 is answered), each shown with the other company's **name**, and neither counts as revenue or as expense in the reports (Q6): they are a debt between the companies, not a gain or a cost. They have no partner: they name the other company (default of Q-2). The category that marks them is defined by the team, not typed by the user (ADR 0025).
+- **AC-6** Given an account never offered to B (including B's own account, another company's, or an invented id), then 404 `not_found`, as AC-1; given an offered account that is removed or not offered any more, then 422 `account_not_offered`; given a date before the opening, the same error as for an own account (`account_*`); the 422 message ("Esta conta não está disponível para esta empresa."); settlements already made stay.
 - **AC-7** Given the link, an offering, or a settlement with another company's account is created, changed or removed, then it is **audited in both companies**, with the actor and the other company's name.
 - **AC-8** Given the creation of a link, then only a user who is an **owner of both** companies can create it (403 otherwise, including an integration key and the assistant); one link per pair (409 `company_link_exists` for a repeat); a company is never linked to itself.
 - **AC-9** Given an owner of company A, then they offer or withdraw A's accounts to a linked company B (default: none offered); an owner of B only sees which accounts B is offered, by name.
-- **AC-10** Given the reversal (estorno) of such a settlement, then B's settlement, A's transaction and the inter-company receivable and payable are removed **together**, by whoever has the settlement-reversal permission and the specific permission in B; if either inter-company title already has a settlement, 422 `intercompany_title_has_settlements` ("O acerto entre as empresas já tem baixas. Estorne-as antes.") and nothing changes.
+- **AC-10** Given the reversal (estorno) of such a settlement, then B's settlement, A's transaction and the inter-company receivable and payable are removed **together**, only in B, by whoever has the settlement-reversal permission and `shared_account:use` in B (A's owner cannot reverse: Q-3); it is allowed even after the offer was withdrawn or the link removed (undoing a past use is not a new use); if either inter-company title already has a settlement, 422 `intercompany_title_has_settlements` ("O acerto entre as empresas já tem baixas. Estorne-as antes.") and nothing changes.
 - **AC-11** Given the settlement, then A's statement shows the entry labeled "Pagamento da {B}: {descrição}" and B's settlement shows "Paga com a conta {nome da conta} da {A}" (Q3); a member of B never sees A's balance or statement (Q4).
-- **AC-12** Given a user who is member of B only, then the account picker of a B settlement lists B's own accounts and, in a separate group, A's offered accounts by name (the layout is the designer's).
+- **AC-12** Given a user who is an owner of B or has `shared_account:use` in B, then the account picker of a B settlement lists B's own accounts and, in a separate group, A's offered accounts by name (the layout is the designer's).
 - **AC-13** Given two requests that settle the same installment with accounts of two companies at the same time, then at most one succeeds and the other answers the usual 409 `conflict`; no amount above the installment is ever settled (`settlement_exceeds_installment` as today).
 - **AC-14** Required user-visible wording is pt-BR; the screens are the Product Designer's.
+- **AC-28** Given the other company was purged, then the payment can no longer be reversed: 422 `intercompany_payment_side_purged` ("A outra empresa foi excluída; este pagamento não pode mais ser estornado."); what was recorded stays readable (Q-4, Q10).
+- **AC-29** Given a link, then a user who is not an owner of the company sees neither the link nor its offers; the accounts offered **to** a company are seen by its owners and by members with `shared_account:use`, by name only (Q4).
 
 ### S2 — the card as an account
 
@@ -83,9 +95,9 @@ Today an account belongs to one company, a settlement accepts only an account of
 - **AC-22** Given A removes an offered account or withdraws its offering, then the same as AC-21 for that account only; past entries stay.
 - **AC-23** Given the **purge** of company A or B, then the link and the offerings are deleted in the same transaction; the other company keeps its settlements and titles, readable with the purged company's **name kept as text** (Q10), and no id of the purged company stays reachable. The purge's export includes the entries of this feature that belong to the company.
 
-### S6 — closed periods (blocked by OQ-2)
+### S6 — closed periods (a requirement on a future feature; nothing to build now)
 
-- **AC-24** Given a settlement with another company's account (or its reversal) whose date falls in a period **closed** in A **or** in B, then it is refused with 422 `period_closed` ("O período está fechado em uma das empresas.") and nothing is written. Applies as soon as a company has closed periods (OQ-2).
+- **AC-24** Given a settlement with another company's account (or its reversal) whose date falls in a period **closed** in A **or** in B, then it is refused with 422 `period_closed` ("O período está fechado em uma das empresas.") and nothing is written. Applies as soon as a company has closed periods; the future closing feature names this usecase as a caller (ADR 0025, Decision 8).
 
 ### S5 — the assistant (after S1)
 
