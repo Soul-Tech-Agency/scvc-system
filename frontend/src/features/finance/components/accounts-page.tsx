@@ -34,7 +34,7 @@ export const ACCOUNTS_TEXTS = {
   caption: "Lista de contas e caixa",
   emptyTitle: "Nenhuma conta cadastrada",
   emptyDescription:
-    "Cadastre as contas bancárias e os caixas da companhia. As baixas, as transferências e os lançamentos usam essas contas.",
+    "Cadastre as contas bancárias, os caixas e os cartões da companhia. As baixas, as transferências e os lançamentos usam essas contas.",
   zeroBalanceFirst: "Zere o saldo antes.",
 };
 

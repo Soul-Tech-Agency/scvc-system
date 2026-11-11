@@ -87,7 +87,7 @@ describe("AccountsPage", () => {
     expect(await screen.findByRole("heading", { name: "Nenhuma conta cadastrada" })).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Cadastre as contas bancárias e os caixas da companhia. As baixas, as transferências e os lançamentos usam essas contas.",
+        "Cadastre as contas bancárias, os caixas e os cartões da companhia. As baixas, as transferências e os lançamentos usam essas contas.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Cadastrar conta" })).toHaveAttribute(

@@ -99,12 +99,16 @@ const KIND_NAMES: Readonly<Record<string, string>> = {
   card: "Cartão",
 };
 
-const NO_BANK_API_ERRORS: ApiErrorOptions<AccountFormInput> = {
-  codes: { account_name_in_use: "name", account_has_transactions: "none", forbidden: "none" },
+const API_CODES: ApiErrorOptions<AccountFormInput>["codes"] = {
+  account_name_in_use: "name",
+  account_has_transactions: "none",
+  forbidden: "none",
 };
 
+const NO_BANK_API_ERRORS: ApiErrorOptions<AccountFormInput> = { codes: API_CODES };
+
 const API_ERRORS: ApiErrorOptions<AccountFormInput> = {
-  codes: { account_name_in_use: "name", account_has_transactions: "none", forbidden: "none" },
+  codes: API_CODES,
   fields: {
     "bank.bank_code": "bank_code",
     "bank.branch": "branch",
@@ -393,7 +397,7 @@ function AccountForm({ account }: { account: Account | null }) {
           legend="Tipo"
           options={KIND_OPTIONS}
           onValueChange={chooseKind}
-          className="md:grid-cols-3"
+          className="sm:grid-cols-3"
         />
       )}
       <FormField

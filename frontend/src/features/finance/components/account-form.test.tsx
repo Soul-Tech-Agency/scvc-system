@@ -171,6 +171,21 @@ describe("AccountCreatePage", () => {
     });
   });
 
+  it("shows a 422 on bank for a card in the alert at the top, not under a field", async () => {
+    server.use(
+      http.post("/accounts", ({ response }) =>
+        response(422).json(errorBody("invalid", "Cartão não tem banco, agência e número.", "bank")),
+      ),
+    );
+    renderPage(<AccountCreatePage />);
+    await userEvent.click(screen.getByRole("radio", { name: "Cartão" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Nome" }), "Cartão Corporativo");
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar conta" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cartão não tem banco, agência e número.");
+    expect(screen.getByRole("textbox", { name: "Nome" })).not.toHaveAccessibleDescription(/Cartão não tem banco/);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("shows the type of a card without bank fields when editing", async () => {
     serveAccounts([aCard()]);
     server.use(
