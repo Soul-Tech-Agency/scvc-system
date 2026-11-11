@@ -467,6 +467,7 @@ pub fn build(
 mod tests {
     mod documents_app_integration;
     mod e2e_nfe_approval;
+    mod qa_78_s1a;
     mod qa_documents_app;
     mod qa_s2_small_upload;
 
