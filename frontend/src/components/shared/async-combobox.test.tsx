@@ -338,7 +338,7 @@ function SearchingPicker({ onSearch = vi.fn(), ...props }: Partial<AsyncCombobox
 }
 
 describe("AsyncCombobox, typing faster than the search", () => {
-  it("shows only the older options that match what was typed, so fast keys never reach one that does not", async () => {
+  it("shows only the older options that match what was typed, and Enter on them waits for the search instead of picking", async () => {
     const onSearch = vi.fn();
     render(<SearchingPicker onSearch={onSearch} />);
     await user().click(screen.getByRole("combobox", { name: "Produto" }));
@@ -350,7 +350,7 @@ describe("AsyncCombobox, typing faster than the search", () => {
     await user().keyboard("{ArrowDown}{Enter}");
 
     expect(onSearch).not.toHaveBeenCalledWith("soj");
-    expect(screen.getByRole("status")).toHaveTextContent("1");
+    expect(screen.getByRole("status")).toHaveTextContent("nenhum");
   });
 
   it("matches the older options without accents or capitals", async () => {

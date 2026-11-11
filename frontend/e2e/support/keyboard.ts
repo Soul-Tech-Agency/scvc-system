@@ -21,9 +21,18 @@ export async function pressTo(page: Page, key: string, target: Locator): Promise
 // Hydration is not enough: the shell can still be the "Carregando…" fallback, where a Tab goes nowhere.
 export async function skipToContent(page: Page): Promise<void> {
   const skip = page.getByRole("link", { name: "Ir para o conteúdo" });
-  await expect(skip).toBeAttached();
+  // The shell mounts only after the route and its queries load, which is slow when the machine is busy.
+  await expect(skip).toBeAttached({ timeout: 15_000 });
   await page.keyboard.press("Tab");
   await expect(skip).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#conteudo$/);
+}
+
+// A form page (StepForm and the account forms) moves the focus to its first control once it has mounted,
+// so a first Tab no longer reaches the skip link: it goes on from that control. Wait for that hand-off
+// instead of tabbing from the body, which would race it (or walk the whole sidebar when it loses).
+export async function startInForm(page: Page): Promise<void> {
+  await expect(page.getByRole("link", { name: "Ir para o conteúdo" })).toBeAttached({ timeout: 15_000 });
+  await expect(page.locator("main :focus")).toHaveCount(1, { timeout: 15_000 });
 }
