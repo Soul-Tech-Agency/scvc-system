@@ -9,7 +9,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { aCashBox, anAccount } from "../test/factories";
+import { aCard, aCashBox, anAccount } from "../test/factories";
 import { renderPage, serveAccounts } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
 
@@ -55,6 +55,16 @@ describe("AccountsPage", () => {
     const balance = within(rows[3]).getByText("−R$ 4.800,00");
     expect(balance).toHaveClass("text-destructive");
     expect(screen.getByRole("link", { name: "Nova conta" })).toHaveAttribute("href", "/financeiro/contas/nova");
+  });
+
+  it("lists a card as Cartão and shows its negative balance like any other", async () => {
+    serveAccounts([aCard()]);
+    renderPage(<AccountsPage />);
+    const table = await screen.findByRole("table", { name: "Lista de contas e caixa" });
+    const row = within(table).getAllByRole("row")[1];
+    expect(within(row).getByText("Cartão")).toBeInTheDocument();
+    expect(within(row).getByText("não informado")).toBeInTheDocument();
+    expect(within(row).getByText("−R$ 3.500,00")).toHaveClass("text-destructive");
   });
 
   it("leaves the total out when the accounts do not fit one page", async () => {

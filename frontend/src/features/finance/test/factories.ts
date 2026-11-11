@@ -138,6 +138,21 @@ export function aCashBox(overrides: Partial<AccountData> = {}): AccountData {
   });
 }
 
+export const CARD_ID = "01960000-0000-7000-8000-0000000000c4";
+
+export function aCard(overrides: Partial<AccountData> = {}): AccountData {
+  return anAccount({
+    id: CARD_ID,
+    name: "Cartão Corporativo",
+    kind: "card",
+    bank: null,
+    opening_balance: 0,
+    balance: -350_000,
+    has_transactions: false,
+    ...overrides,
+  });
+}
+
 export function aTransaction(overrides: Partial<VersionedTransaction> = {}): VersionedTransaction {
   return {
     id: "01960000-0000-7000-8000-0000000000d1",

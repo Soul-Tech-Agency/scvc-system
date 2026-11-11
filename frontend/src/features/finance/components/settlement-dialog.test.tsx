@@ -11,7 +11,7 @@ import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import type { Title } from "../api/titles";
-import { ACCOUNT_ID, TITLE_ID, aCashBox, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
+import { ACCOUNT_ID, CARD_ID, TITLE_ID, aCard, aCashBox, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
 import { renderPage, serveAccounts } from "../test/helpers";
 import { SettlementDialog } from "./settlement-dialog";
 
@@ -99,6 +99,22 @@ describe("SettlementDialog", () => {
       },
     ]);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("lets the card be picked as the account of a baixa and sends its id", async () => {
+    serveAccounts([anAccount(), aCard()]);
+    const bodies = captureSettlements();
+    const dialog = await open(aTitle());
+    const account = within(dialog).getByRole("combobox", { name: "Pagar com a conta" });
+    await waitFor(() => expect(account).toHaveFocus());
+    await userEvent.click(account);
+    const option = await screen.findByRole("option", { name: /Cartão Corporativo/ });
+    expect(option).toHaveTextContent("Cartão");
+    expect(option).toHaveTextContent("−R$ 3.500,00");
+    await userEvent.click(option);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ account_id: CARD_ID });
   });
 
   it("asks for the parcela when several are open and follows its owed value", async () => {

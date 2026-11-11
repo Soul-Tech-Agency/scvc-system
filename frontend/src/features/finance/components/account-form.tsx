@@ -61,6 +61,10 @@ const NEW_TITLE = "Nova conta";
 
 export const ACCOUNT_FORM_TEXTS = {
   cashDescription: "Dinheiro guardado na própria companhia.",
+  cardDescription:
+    "Cartão de crédito da companhia. As compras deixam o saldo negativo até a fatura ser paga.",
+  cardOpeningHelp:
+    "Para um cartão, informe o valor da fatura em aberto nesta data e marque Saldo negativo. Use R$ 0,00 se não há fatura em aberto.",
   openingHelp: "O saldo que a conta tinha na data acima. Os lançamentos contam a partir dela.",
   negative: "Saldo negativo",
   bankShown: "Campos da conta bancária mostrados",
@@ -86,11 +90,17 @@ export const ACCOUNT_FORM_TEXTS = {
 const KIND_OPTIONS = [
   { value: "bank", label: "Conta bancária" },
   { value: "cash", label: "Caixa", description: ACCOUNT_FORM_TEXTS.cashDescription },
+  { value: "card", label: "Cartão", description: ACCOUNT_FORM_TEXTS.cardDescription },
 ] as const;
 
 const KIND_NAMES: Readonly<Record<string, string>> = {
   bank: "Conta bancária",
   cash: "Caixa",
+  card: "Cartão",
+};
+
+const NO_BANK_API_ERRORS: ApiErrorOptions<AccountFormInput> = {
+  codes: { account_name_in_use: "name", account_has_transactions: "none", forbidden: "none" },
 };
 
 const API_ERRORS: ApiErrorOptions<AccountFormInput> = {
@@ -261,7 +271,7 @@ function AccountForm({ account }: { account: Account | null }) {
   }, [locked, forbidden]);
 
   const chooseKind = (next: string) => {
-    if (next === "cash") {
+    if (next !== "bank") {
       form.setValue("bank_code", "");
       form.setValue("branch", "");
       form.setValue("number", "");
@@ -356,7 +366,7 @@ function AccountForm({ account }: { account: Account | null }) {
   const showBank = editing ? current.kind === "bank" : kind === "bank";
 
   return (
-    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-4">
+    <Form form={form} onSubmit={onSubmit} apiErrors={showBank ? API_ERRORS : NO_BANK_API_ERRORS} className="gap-4">
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
@@ -383,7 +393,7 @@ function AccountForm({ account }: { account: Account | null }) {
           legend="Tipo"
           options={KIND_OPTIONS}
           onValueChange={chooseKind}
-          className="md:grid-cols-2"
+          className="md:grid-cols-3"
         />
       )}
       <FormField
@@ -495,7 +505,11 @@ function AccountForm({ account }: { account: Account | null }) {
             </p>
           ) : null}
           <p id={helpId} className="text-sm text-muted-foreground">
-            {correcting ? ACCOUNT_FORM_TEXTS.correctionHelp : ACCOUNT_FORM_TEXTS.openingHelp}
+            {correcting
+              ? ACCOUNT_FORM_TEXTS.correctionHelp
+              : (editing ? current.kind : kind) === "card"
+                ? ACCOUNT_FORM_TEXTS.cardOpeningHelp
+                : ACCOUNT_FORM_TEXTS.openingHelp}
           </p>
         </div>
       )}
