@@ -1,6 +1,6 @@
 # ADR 0025: Accounts shared between companies of the same owner (#78)
 
-**Status:** **final contract for S2, S1-A, S1-B and the frontend on MSW** (Software Architect, 2026-11-11, after the user's second-round decisions U-1 to U-6; see Delta 2, which is the **binding summary** and overrides everything above it). Not built. The S1 tables still need the DBA's review before S1-B's migration. Earlier status: proposed. **Delta 1 (2026-11-11):** QA Security's design review (Vigia, GO WITH CONDITIONS): M-1 live shared-owner check, L-1 owner-only grant, L-2 to L-4, M-2 variants (user's decision), spec 83877318 (AC-28, AC-29). Delta 1 overrides the text above where they differ; see the end. The S2 contract (section "S2 first") is final enough to build now. The S1 tables need the **Database Architect's review** before S1-B's migration.
+**Status:** **final contract for S2, S1-A, S1-B and the frontend on MSW; DDL per Delta 3 (3a final for S1-A; 3b for S1-B, two DBA questions)** (Software Architect, 2026-11-11, after the user's second-round decisions U-1 to U-6; see Delta 2, which is the **binding summary** and overrides everything above it). Not built. The S1 tables still need the DBA's review before S1-B's migration. Earlier status: proposed. **Delta 1 (2026-11-11):** QA Security's design review (Vigia, GO WITH CONDITIONS): M-1 live shared-owner check, L-1 owner-only grant, L-2 to L-4, M-2 variants (user's decision), spec 83877318 (AC-28, AC-29). Delta 1 overrides the text above where they differ; see the end. The S2 contract (section "S2 first") is final enough to build now. The S1 tables need the **Database Architect's review** before S1-B's migration.
 **Backlog:** #78 · **Spec:** [shared-company-accounts](../product/features/shared-company-accounts.md), `build/po-shared-accounts` @ `29628cad` (AC-1 to AC-27, OQ-1 to OQ-3) · **User decisions:** `docs/delivery/decisions.md`, 2026-11-11 ~16:20 (Q1 to Q11, all (a) except Q2 (b) and Q5 (b)) · **PO discovery:** `inbox/reports/bussola-shared-accounts.md`.
 **Contract:** [`0025-shared-company-accounts.openapi.yaml`](0025-shared-company-accounts.openapi.yaml) (OpenAPI 3.1 fragment with examples, for the backend and for MSW).
 **Amends:** [ADR 0005](0005-mcp-multi-company-connection.md) Decision 2's sentence "there is no route that reads or writes two companies at once" (Decision 9 below). **Precedents:** [ADR 0002](0002-company-links.md) (company links, #61: audit in both companies, the membership check), [ADR 0003](0003-barter-offset.md) (a settlement kind with no account of its own company), inventory's transfer between companies (one transaction, rows of two companies, purge kept until the last side). **Interacts with:** [ADR 0004](0004-mcp-full-access.md) (classes, Decision 7 deny rules), [ADR 0022](0022-finance-entry-correction.md) (correction in place), [ADR 0024](0024-customer-credit.md) (settlement kind `credit`, on its own branch).
@@ -554,3 +554,196 @@ The user decides (Q-3, the Maestro is asking). The PO's current text (AC-10 @ `8
 | S3, S4, S5 | Decisions 5, 6, 9 + D2.2's assistant rule | S1-B |
 
 **Change control:** any later change to these routes, bodies, codes or messages is a numbered delta of this ADR, sent to the owners through the Maestro.
+
+## Delta 3 (2026-11-11): the Database Architect's review (Alicerce), the DDL corrected
+
+**Source:** `inbox/reports/alicerce-shared-accounts.md` (review of `0a32f604`):
+- S2: ACK, with 2 optional items.
+- S1: GO WITH CORRECTIONS T1 to T12, a corrected lock order (3.1), a purge plan (4) and deploy notes (5).
+
+It **replaces the "Migration" section's DDL sketch** and Decision 3's lock-order line. It is split so that **S1-A's tables are final first (Delta 3a)**; S1-B's part is Delta 3b.
+
+**Agreement:** I accept T1 to T7 and T9 to T12, the "no cross-company FK on side columns" decision, the lock order of 3.1, the purge plan of 4 (with the sweep) and the deploy notes. **There is one disagreement on T8's exact form**, a precision, not the intent, and one question; both are below, asked, not decided alone.
+
+### Delta 3a: S1-A's tables, FINAL (links, offers, the accounts unique)
+
+S1-A's migration is timestamped after S2's `20261111170000` and after the credit branch's last migration. The DBA assigns the name. It starts with `SET LOCAL lock_timeout = '5s'`.
+
+```sql
+-- T1: target of the offers' composite FK (trivially true: id is the PK)
+ALTER TABLE finance.accounts ADD CONSTRAINT accounts_id_company_key UNIQUE (id, company_id);
+
+CREATE TABLE finance.sharing_links (
+  id              UUID PRIMARY KEY,
+  low_company_id  UUID NOT NULL,           -- the pair in uuid order, so (A,B) = (B,A)
+  high_company_id UUID NOT NULL,
+  created_by      UUID NOT NULL,
+  created_at      TIMESTAMPTZ NOT NULL,
+  removed_at      TIMESTAMPTZ,
+  removed_by      UUID,
+  CONSTRAINT sharing_links_pair    CHECK (low_company_id < high_company_id),
+  CONSTRAINT sharing_links_removed CHECK ((removed_at IS NULL) = (removed_by IS NULL))
+);
+CREATE UNIQUE INDEX sharing_links_live_uq ON finance.sharing_links (low_company_id, high_company_id) WHERE removed_at IS NULL;
+CREATE INDEX sharing_links_high_idx ON finance.sharing_links (high_company_id) WHERE removed_at IS NULL;   -- T5
+
+CREATE TABLE finance.account_offers (
+  id                    UUID PRIMARY KEY,
+  link_id               UUID NOT NULL REFERENCES finance.sharing_links (id) ON DELETE CASCADE,
+  account_id            UUID NOT NULL,
+  account_company_id    UUID NOT NULL,
+  offered_to_company_id UUID NOT NULL,
+  created_by            UUID NOT NULL,
+  created_at            TIMESTAMPTZ NOT NULL,
+  withdrawn_at          TIMESTAMPTZ,
+  withdrawn_by          UUID,
+  CONSTRAINT account_offers_account   FOREIGN KEY (account_id, account_company_id)
+                                       REFERENCES finance.accounts (id, company_id),      -- T1 (same company, in the DB)
+  CONSTRAINT account_offers_other     CHECK (account_company_id <> offered_to_company_id),
+  CONSTRAINT account_offers_withdrawn CHECK ((withdrawn_at IS NULL) = (withdrawn_by IS NULL))   -- T3
+);
+CREATE UNIQUE INDEX account_offers_live_uq ON finance.account_offers (account_id, offered_to_company_id) WHERE withdrawn_at IS NULL;
+CREATE INDEX account_offers_to_idx    ON finance.account_offers (offered_to_company_id) WHERE withdrawn_at IS NULL;
+CREATE INDEX account_offers_link_idx  ON finance.account_offers (link_id);                          -- T2
+CREATE INDEX account_offers_ever_idx  ON finance.account_offers (account_id, offered_to_company_id); -- T4: 404 (never) vs 422 (withdrawn), kept by D2.3/AC-6
+```
+
+- **`account_offers_account` (T1):** a plain FK, with no `ON DELETE` action. An account with offers is never deleted except by the company purge, which deletes the offers first (Delta 3b, purge step 3). The account `purge` usecase refuses an account with transactions, and today an offered account without transactions could be purged by an owner of A. **Rule for S1-A:** the account purge also deletes its offers (withdrawn ones included) in the same commit, before the account. Otherwise the FK refuses it with a 409. **Question to the DBA (Q-D1):** do you prefer `ON DELETE CASCADE` on this FK instead? It only fires inside A's own account purge, which is single-company, so it is not the cross-company case of the "no FK" decision.
+- **T6, the target company is enforced in the repository**, with no trigger. The offer insert is **one statement**:
+  ```sql
+  INSERT INTO finance.account_offers (id, link_id, account_id, account_company_id, offered_to_company_id, created_by, created_at)
+  SELECT $id, l.id, $account_id, $active,
+         CASE WHEN l.low_company_id = $active THEN l.high_company_id ELSE l.low_company_id END,
+         $user, $now
+  FROM finance.sharing_links l
+  WHERE l.id = $link_id AND l.removed_at IS NULL AND $active IN (l.low_company_id, l.high_company_id)
+  ```
+  - Zero rows gives 404.
+  - The target is computed in SQL from the link, never bound from input (D1.5). This is stricter than the DBA's version, which binds `$to` and checks it.
+  - The account is checked by the composite FK, and its "not removed" by the usecase under the account row `FOR SHARE`.
+  - A unique violation on `account_offers_live_uq` gives 409 `account_already_offered`, and one on `sharing_links_live_uq` gives 409 `company_link_exists` (race-safe).
+- **Isolation in the repository (DBA 2.3):**
+  - links are always read with `(low = $c OR high = $c)`, and a foreign link gives 404;
+  - offers are read by `account_company_id = $c` (the owner) or `offered_to_company_id = $c` (the target), never by `account_id` alone.
+- **The S1-A downs** refuse while any link or offer row exists. The `accounts_id_company_key` down drops it only after the offers table is gone.
+- **S2:** ACK. Torno's migration (`wt/be-78-s2-card`, `20261111170000`) merges as is. The DBA's two optional items, the `DO` guard and a `pg_get_constraintdef` test including a soft-removed card in the down test, are recommended to Torno. **Deploy:** forward-fix only after the first card exists (an old binary cannot decode `card`). That goes in the release note.
+
+### Delta 3b: S1-B's DDL, lock order, purge, deploy
+
+**`finance.intercompany_payments` (T7 to T10, plus the "no FK" decision):**
+
+```sql
+CREATE TABLE finance.intercompany_payments (
+  id                   UUID PRIMARY KEY,
+  link_id              UUID,              -- NULL once either side is purged
+  -- expense side (B)
+  expense_company_id   UUID,
+  settlement_id        UUID,
+  payable_title_id     UUID,
+  -- account side (A)
+  account_company_id   UUID,
+  account_id           UUID,
+  transaction_id       UUID,
+  receivable_title_id  UUID,
+  expense_company_name TEXT NOT NULL,
+  account_company_name TEXT NOT NULL,
+  account_name         TEXT NOT NULL,
+  description          TEXT NOT NULL,     -- the B title's description, shown to A (AC-11; D1.7 I-1)
+  net_amount           BIGINT NOT NULL CHECK (net_amount > 0),   -- T7: net only; B's breakdown is on B's settlement
+  settled_on           DATE NOT NULL,
+  created_by           UUID NOT NULL,
+  created_at           TIMESTAMPTZ NOT NULL,
+  deleted_at           TIMESTAMPTZ,
+  deleted_by           UUID,
+  CONSTRAINT intercompany_payments_expense_side CHECK (
+    (expense_company_id IS NULL) = (settlement_id IS NULL)
+    AND (expense_company_id IS NULL) = (payable_title_id IS NULL)),                 -- T8, see the disagreement below
+  CONSTRAINT intercompany_payments_account_side CHECK (
+    (account_company_id IS NULL) = (account_id IS NULL)
+    AND (account_company_id IS NULL) = (transaction_id IS NULL)
+    AND (account_company_id IS NULL) = (receivable_title_id IS NULL)),
+  CONSTRAINT intercompany_payments_one_side CHECK (expense_company_id IS NOT NULL OR account_company_id IS NOT NULL),
+  CONSTRAINT intercompany_payments_link CHECK (link_id IS NULL OR (expense_company_id IS NOT NULL AND account_company_id IS NOT NULL)),
+  CONSTRAINT intercompany_payments_other CHECK (expense_company_id IS DISTINCT FROM account_company_id),
+  CONSTRAINT intercompany_payments_deleted CHECK ((deleted_at IS NULL) = (deleted_by IS NULL))
+);
+CREATE UNIQUE INDEX intercompany_payments_settlement_uq  ON finance.intercompany_payments (settlement_id)       WHERE settlement_id IS NOT NULL;        -- T9
+CREATE UNIQUE INDEX intercompany_payments_transaction_uq ON finance.intercompany_payments (transaction_id)      WHERE transaction_id IS NOT NULL;
+CREATE UNIQUE INDEX intercompany_payments_payable_uq     ON finance.intercompany_payments (payable_title_id)    WHERE payable_title_id IS NOT NULL;
+CREATE UNIQUE INDEX intercompany_payments_receivable_uq  ON finance.intercompany_payments (receivable_title_id) WHERE receivable_title_id IS NOT NULL;
+CREATE INDEX intercompany_payments_expense_list ON finance.intercompany_payments (expense_company_id, settled_on DESC, id) WHERE expense_company_id IS NOT NULL;  -- T10
+CREATE INDEX intercompany_payments_account_list ON finance.intercompany_payments (account_company_id, settled_on DESC, id) WHERE account_company_id IS NOT NULL;
+```
+
+- **Disagreement on T8, a precision (asked as Q-D2, not decided alone).**
+  - The review's form `(expense_company_id IS NULL) = (settlement_id IS NULL AND payable_title_id IS NULL)` accepts a **half side**: company set, `settlement_id` set, `payable_title_id` NULL. When the company is not NULL, it requires only that **not both** ids are NULL.
+  - The purpose of T8 is "a purge cannot leave a half side", so I wrote it as **pairwise equalities**: each id is NULL exactly when its company is NULL.
+  - `link_id` gets its own CHECK: it is not NULL only while both sides exist.
+  - **Q-D2:** do you agree with the pairwise form? I expect yes, since it is the intent you state.
+- **The "no FK across companies on side columns" decision is accepted** (the purge-deadlock reason). No FK to `party`.
+- **T7, the wire consequence:** `net_amount` only. **A's view in the YAML drops `amount`/`interest`/`discount`**; they are answered only on B's side, read from B's settlement. Changed in the YAML in this commit.
+- **`description`:** added to the sketch. The A-side label needs it after B is purged, when B's title is gone. It is the snapshot of AC-11, and the PO/DPO know (I-1).
+
+**`settlements` (T11 and the combined CHECK):**
+- `ADD COLUMN intercompany_payment_id UUID`;
+- the FK `ADD CONSTRAINT settlements_intercompany_payment_fkey FOREIGN KEY (intercompany_payment_id) REFERENCES finance.intercompany_payments (id) NOT VALID` (never inline `REFERENCES`);
+- a partial index `WHERE intercompany_payment_id IS NOT NULL`;
+- `settlements_kind_check` gets **the combined four-kind text of the DBA's 2.2** (`payment`, `offset`, `credit`, `intercompany`; interest and discount allowed on `intercompany`), which **supersedes Decision 3's "widen the CHECK"**. Whoever merges second (ADR 0024's credit or S1-B) copies the final text, and its down restores the other's version. A `pg_get_constraintdef` test covers it.
+
+**The other CHECKs:**
+- `transactions_origin_check` += `intercompany` (on top of the credit branch's values);
+- `titles_origin_check` += `intercompany_receivable`, `intercompany_payable`;
+- `titles_partner_check` is widened as in the DBA's 2.2;
+- `categories_system_key_check` += the two keys.
+
+**Migration shape (the DBA's N2/N3 pattern):**
+- **Migration B-catalog:**
+  - the table, the column, the FK `NOT VALID`;
+  - each widened CHECK: rename the old, add the new `NOT VALID`, drop the old;
+  - a `DO` guard per replaced constraint.
+- **Migration B-validate:**
+  - the settlements partial index first;
+  - then `VALIDATE` on `titles`/`transactions`/`settlements`.
+- Order: S1-A < B-catalog < B-validate, all after S2 and after the credit branch. The names are the DBA's.
+- Each down refuses while a new value is used (checked under `LOCK TABLE`).
+- No backfill.
+
+**T12, system categories in A's company:**
+- `ensure_categories`/`system_category` gain a variant taking an explicit company id, used for A's `intercompany_receivable` category from B's request.
+- It is written in `commit()`'s categories step with `INSERT ... ON CONFLICT (company_id, system_key) WHERE system_key IS NOT NULL DO NOTHING`, then the id is read back.
+
+**Code risk (DBA 2.2), for the S1-B developer:** a **receivable with `partner_id` NULL** is new. Check the receivable list, the `Title` invariants and every partner-name lookup or `JOIN` for receivables. A test lists the A receivable.
+
+**Lock order, corrected (replaces Decision 3's line; DBA 3.1).**
+
+| Write | Order |
+|---|---|
+| Payment register | link `FOR SHARE` → offer `FOR SHARE` (a prefix at the top of `commit()`, before categories) → **the existing order**: categories (A's system category upsert) → B's title by version → settlement insert → transaction insert (A's account `FOR SHARE`) → payment row insert, **last** |
+| Reversal (either side) | payment row `SELECT ... FOR UPDATE` **first**, then `deleted_at IS NULL` checked **on the locked row** (otherwise 404) → the three titles in **global id order** (across companies), `has_settlements` checked **after** locking them → settlement/transaction soft deletes → `UPDATE intercompany_payments SET deleted_at ... WHERE id = $1 AND deleted_at IS NULL` with `expect_one` |
+| Link removal / offer withdrawal | link `FOR UPDATE`/`FOR SHARE` → offers `FOR UPDATE` |
+| Account removal in A | the account `FOR UPDATE` **only** |
+
+**Binding invariant:** nothing may take an offer lock after an account lock. No "withdraw offers on account removal" inside the account's commit. The S1-A account-purge rule above deletes offers **before** it touches the account, in that order.
+- A removed account between the usecase's check and the commit is caught by `write_transaction`'s `FOR SHARE` re-check, as a 409 `conflict`. That is acceptable: the next try gets 422 `account_not_offered`.
+
+**Purge (replaces Decision 6's purge bullet; DBA 4).** Added to `PURGE_ORDER`, in this order:
+1. **First:** `SELECT id FROM finance.intercompany_payments WHERE expense_company_id = $1 OR account_company_id = $1 ORDER BY id FOR UPDATE`.
+2. **Null that side's group** (T8) plus `link_id`, with one `UPDATE` per side, then `DELETE ... WHERE expense_company_id IS NULL AND account_company_id IS NULL`.
+3. **Offers, then links** (both the account side and the offered-to side), before `DELETE FROM finance.accounts`.
+4. The other company's rows are never deleted.
+5. **Last:** the same nulling `UPDATE` again, as a sweep for a payment committed during the purge (the DBA's residual race).
+- `created_by`/`deleted_by` stay until the row is deleted (I-3, confirmed).
+- `count()` gains three new fields, appended.
+- The purge export includes the company's side of the three tables.
+- Tests: A then B, B then A, both concurrently.
+
+**Deploy (DBA 5):**
+- Migrate first, then the binary.
+- **Forward-fix only after the first card, the first `intercompany` settlement, transaction or title.** An old binary cannot decode them, and the downs refuse too. This goes in the release note.
+- **Migration B-validate outside busy hours.** Whether the runner supports `CREATE INDEX CONCURRENTLY` for the settlements index is checked by the S1-B developer with SRE. Otherwise accept the short write wait.
+- **Feature flag on the new routes:** the Maestro's choice. The Architect's view is that it is **not needed**. The routes are inert until a link and an offer exist, and links can only be created by an owner of both. So "do not create links" is the rollback window.
+- Production migrations go to DevOps/SRE. Table sizes and the Postgres version come from SRE (open item 7).
+
+**Questions to the DBA (through the Maestro; nothing blocks S1-A except Q-D1's answer, and its default is safe):**
+- **Q-D1:** `account_offers_account`: a plain FK plus the account purge deleting offers first (the default), or `ON DELETE CASCADE`?
+- **Q-D2:** T8 in the pairwise form above, plus the `link_id` CHECK?

@@ -8,6 +8,7 @@
 # Delta 2 (2026-11-11, user U-1..U-6): FINAL. Reversal = variant (b): the same DELETE answered by the active side (B with
 # settlement:delete + shared_account:use; A by an owner only, no shared-owner check on A's side). Payables only (U-1). Cards count in
 # Caixa (U-2, no filter). Inter-company titles name the company, no partner (U-4).
+# Delta 3 (2026-11-11, DBA): A's view carries net only (amount/interest/discount null on side account).
 openapi: 3.1.0
 info: { title: ADR 0025 shared company accounts fragment, version: "0025" }
 paths:
@@ -260,10 +261,10 @@ components:
         other_company_name: { type: string, description: "snapshot at creation" }
         account_name: { type: string, description: "snapshot at creation" }
         description: { type: string, description: "the B title's description" }
-        amount: { type: integer, format: int64 }
-        interest: { type: integer, format: int64 }
-        discount: { type: integer, format: int64 }
-        net: { type: integer, format: int64, description: "amount + interest - discount" }
+        amount: { type: [integer, 'null'], format: int64, description: "side expense only (from B's settlement); null on side account (Delta 3, DBA T7)" }
+        interest: { type: [integer, 'null'], format: int64, description: "side expense only; null on side account" }
+        discount: { type: [integer, 'null'], format: int64, description: "side expense only; null on side account" }
+        net: { type: integer, format: int64, description: "amount + interest - discount; the only amount A sees" }
         settled_on: { type: string, format: date }
         other_company_purged: { type: boolean }
         reversed: { type: boolean }
@@ -295,4 +296,4 @@ components:
     PaymentExpenseSide:
       value: { data: { id: "1c000000-0000-4000-8000-000000000001", side: expense, other_company_name: "Fazenda São Carlos", account_name: "Cartão SCVC", description: "Peças do secador", amount: 125000, interest: 0, discount: 0, net: 125000, settled_on: "2026-11-11", other_company_purged: false, reversed: false, expense: { settlement_id: "5e000000-0000-4000-8000-000000000001", title_id: "71000000-0000-4000-8000-000000000001", installment_number: 1, payable_title_id: "71000000-0000-4000-8000-0000000000b2" }, account: null, created_at: "2026-11-11T17:05:00Z" } }
     PaymentAccountSide:
-      value: { data: { id: "1c000000-0000-4000-8000-000000000001", side: account, other_company_name: "Cerealista Pioneiro", account_name: "Cartão SCVC", description: "Peças do secador", amount: 125000, interest: 0, discount: 0, net: 125000, settled_on: "2026-11-11", other_company_purged: false, reversed: false, expense: null, account: { account_id: "ac000000-0000-4000-8000-0000000000c1", transaction_id: "7a000000-0000-4000-8000-000000000001", receivable_title_id: "71000000-0000-4000-8000-0000000000a1" }, created_at: "2026-11-11T17:05:00Z" } }
+      value: { data: { id: "1c000000-0000-4000-8000-000000000001", side: account, other_company_name: "Cerealista Pioneiro", account_name: "Cartão SCVC", description: "Peças do secador", amount: null, interest: null, discount: null, net: 125000, settled_on: "2026-11-11", other_company_purged: false, reversed: false, expense: null, account: { account_id: "ac000000-0000-4000-8000-0000000000c1", transaction_id: "7a000000-0000-4000-8000-000000000001", receivable_title_id: "71000000-0000-4000-8000-0000000000a1" }, created_at: "2026-11-11T17:05:00Z" } }
