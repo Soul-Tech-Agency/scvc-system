@@ -3,6 +3,8 @@
 # Every route runs in the active company (X-Company-Id). No request carries the other company's id, except POST /sharing-links
 # (the caller must be an owner of both). An account is resolved only through a live offer to the active company.
 # Forged ids (account never offered to the active company, title/payment of another company) -> 404 not_found.
+# Delta 1 (2026-11-11, QA Security review): live shared-owner check (M-1), owner-only grant of shared_account:use (L-1),
+# no A data in errors (L-2), order of checks (L-3), more indirect paths (L-4), reversal variants (a)/(b) (M-2, user's decision).
 openapi: 3.1.0
 info: { title: ADR 0025 shared company accounts fragment, version: "0025" }
 paths:
@@ -35,7 +37,7 @@ paths:
         '403': { description: "`forbidden`: not an owner" }
     post:
       operationId: finance_sharing_link_register
-      description: "A user who is an owner of the active company AND of company_id. Assistant: closed. Audited in both companies."
+      description: "A user who is an owner of the active company AND of company_id. Order (binding, Delta 1 L-3): require_user -> owner here -> owner of company_id (403, same body for no such company) -> self 422 -> 409. Assistant: closed. Audited in both companies."
       requestBody:
         content:
           application/json:
@@ -51,7 +53,7 @@ paths:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     delete:
       operationId: finance_sharing_link_remove
-      description: "Owner of either side. Soft; withdraws its live offers in the same commit; past payments stay. Assistant: closed."
+      description: "Owner of either side. Soft; withdraws its live offers in the same commit; past payments stay. A link id of which the active company is not a side, or removed -> 404 (after the owner check). Assistant: closed."
       responses:
         '204': { description: removed }
         '403': { description: "`forbidden`: not an owner" }
@@ -60,7 +62,7 @@ paths:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     post:
       operationId: finance_account_offer_register
-      description: "Owner of the account's company (the active one). The account must be the active company's, not removed. Assistant: closed."
+      description: "Owner of the account's company (the active one). offered_to is DERIVED from the link (its other side), never from the body. The account must be the active company's, not removed (404). Refused 422 link_owner_not_shared when the two companies no longer share an owner (Delta 1 M-1). Assistant: closed."
       requestBody:
         content:
           application/json:
@@ -71,6 +73,7 @@ paths:
         '201': { description: "the link with offered_by_us updated", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SharingLink' } } } } } }
         '403': { description: "`forbidden`" }
         '404': { description: "`not_found`: link or account not of the active company, or removed" }
+        '422': { description: "link_owner_not_shared", content: { application/json: { examples: { not_shared: { value: { error: { code: link_owner_not_shared, message: "As empresas não têm mais um dono em comum." } } } } } } }
         '409': { description: "account_already_offered", content: { application/json: { examples: { repeat: { value: { error: { code: account_already_offered, message: "Esta conta já está oferecida a esta empresa." } } } } } } }
   /sharing-links/{id}/offers/{account_id}:
     parameters:
@@ -86,7 +89,7 @@ paths:
   /offered-accounts:
     get:
       operationId: finance_offered_account_list
-      description: "Owner or shared_account:use. Live offers TO the active company: names only (Q4). The account picker's second group (AC-12). Order company_name, account_name."
+      description: "Owner or shared_account:use (AC-29). Live offers TO the active company whose two companies still share an owner (Delta 1 M-1): names only (Q4). The account picker's second group (AC-12). Order company_name, account_name."
       responses:
         '200':
           description: offered accounts
@@ -104,6 +107,8 @@ paths:
         In the expense's company B (active). settlement:create + shared_account:use. One commit: B's settlement (kind intercompany),
         A's Out transaction of net = amount + interest - discount, A's inter-company receivable and B's inter-company payable of net,
         due settled_on. Assistant: write_s, enricher, and full consent on both companies (gate).
+        Order (Delta 1 L-3): 403 permission -> 404 title -> 422 kind/origin -> 404/422 account resolution -> 422 shared owner -> 422 opening date -> 409/422 version/amount.
+        No refusal names A's data (L-2).
       requestBody:
         content:
           application/json:
@@ -131,7 +136,8 @@ paths:
                 receivable: { value: { error: { code: intercompany_payable_only, message: "Só contas a pagar podem ser pagas com a conta de outra empresa." } } }
                 circular: { value: { error: { code: intercompany_title_own_account, message: "Dê baixa no acerto entre as empresas com uma conta da própria empresa." } } }
                 exceeds: { value: { error: { code: settlement_exceeds_installment, message: "O valor passa do que falta pagar desta parcela." } } }
-                before_opening: { value: { error: { code: invalid, field: settled_on, message: "A data é anterior à abertura da conta." } } }
+                before_opening: { value: { error: { code: invalid, field: settled_on, message: "A data é anterior à abertura desta conta." } }, description: "no date of A's account (Delta 1 L-2)" }
+                no_shared_owner: { value: { error: { code: account_not_offered, message: "Esta conta não está disponível para esta empresa." } }, description: "the companies no longer share an owner (Delta 1 M-1): same body as a withdrawn offer" }
     get:
       operationId: finance_intercompany_payment_list
       description: "settlement:read. Payments where the active company is either side, each in that side's view. Filters: side (expense | account), from, to on settled_on. Order settled_on DESC, created_at DESC, id DESC. Paginated as every list."
@@ -151,7 +157,7 @@ paths:
         '404': { description: "`not_found`: neither side is the active company" }
     delete:
       operationId: finance_intercompany_payment_remove
-      description: "Estorno, from B only: settlement:delete + shared_account:use. One commit removes B's settlement, A's transaction and both inter-company titles. Allowed with the offer withdrawn or the link removed. Assistant: write_s + full on both."
+      description: "Estorno. Variant (a), AC-10 as written: from B only, settlement:delete + shared_account:use; from A -> 403. Variant (b), Delta 1 M-2, if the user picks it: also from A by an OWNER of A (no permission grants it; no shared-owner check on A's side) -> 204. Same route either way. One commit removes B's settlement, A's transaction and both inter-company titles. Allowed with the offer withdrawn or the link removed; from B refused 422 account_not_offered when the companies no longer share an owner (M-1). Assistant: write_s + full on both, A resolved from the payment row (L-4)."
       responses:
         '204': { description: reversed }
         '403': { description: "`forbidden`: missing permission; the account's company (A) side; assistant without full on both" }
@@ -162,9 +168,24 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorBody' }
               examples:
+                no_shared_owner: { value: { error: { code: account_not_offered, message: "Esta conta não está disponível para esta empresa." } } }
                 settled: { value: { error: { code: intercompany_title_has_settlements, message: "O acerto entre as empresas já tem baixas. Estorne-as antes." } } }
                 purged: { value: { error: { code: intercompany_payment_side_purged, message: "A outra empresa foi excluída; este pagamento não pode mais ser estornado." } } }
 
+  /titles/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    patch:
+      operationId: finance_title_update
+      description: "Delta only (Delta 1 L-4): the category of an inter-company title is fixed."
+      responses:
+        '422': { description: title_category_fixed, content: { application/json: { examples: { category: { value: { error: { code: title_category_fixed, message: "A categoria do acerto entre empresas não muda." } } } } } } }
+  /accounts/{id}/transfer:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      operationId: finance_account_transfer
+      description: "Unchanged. An offered account of another company as {id} or to_account_id -> 404 not_found (Delta 1 L-4; router test)."
+      responses:
+        '404': { description: "`not_found`" }
   /settlements/{id}:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     delete:
@@ -196,6 +217,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         other_company: { type: object, required: [name], properties: { name: { type: string } }, description: "name only; the other company's id is never answered" }
+        shared_owner: { type: boolean, description: "Delta 1 M-1: false when the two companies no longer share an owner; the offers are then unusable" }
         created_at: { type: string, format: date-time }
         offered_by_us: { type: array, items: { type: object, properties: { account_id: { type: string, format: uuid }, account_name: { type: string } } } }
         offered_to_us: { type: array, items: { type: object, properties: { account_id: { type: string, format: uuid }, account_name: { type: string } } } }
