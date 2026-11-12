@@ -197,7 +197,9 @@ impl staff::PartnerDirectory for PartyPartnerDirectory {
                     partner.id,
                     staff::DirectoryPartner {
                         name: partner.name,
-                        document: partner.document.as_str().to_string(),
+                        document: partner
+                            .document
+                            .map(|document| document.as_str().to_string()),
                         types,
                     },
                 ))
@@ -557,7 +559,7 @@ mod tests {
             found[&ours],
             staff::DirectoryPartner {
                 name: "João da Silva".to_string(),
-                document: "39053344705".to_string(),
+                document: Some("39053344705".to_string()),
                 types: vec![shared_kernel::value_objects::PartnerType::Producer],
             }
         );

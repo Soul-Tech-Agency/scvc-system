@@ -77,7 +77,10 @@ mod tests {
         assert_eq!(partners.len(), 1);
         assert_eq!(partners[0].id, joao);
         assert_eq!(partners[0].name, "João da Silva");
-        assert_eq!(partners[0].document.as_str(), "39053344705");
+        assert_eq!(
+            partners[0].document.as_ref().map(Document::as_str),
+            Some("39053344705")
+        );
         assert_eq!(partners[0].state_registration, None);
         assert_eq!(partners[0].address, None);
         assert!(
