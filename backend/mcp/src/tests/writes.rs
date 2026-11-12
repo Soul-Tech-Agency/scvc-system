@@ -106,6 +106,14 @@ pub(super) async fn write(
                 ],
             } }),
         ),
+        _ if body.get("person_kind").is_some() => (
+            StatusCode::CREATED,
+            json!({ "data": {
+                "id": PARTNER, "name": body["name"], "document": null,
+                "person_kind": body["person_kind"], "phone": null, "phones": [],
+                "incomplete": true, "missing_fields": ["document", "phone"],
+            } }),
+        ),
         _ => (
             StatusCode::CREATED,
             json!({ "data": { "id": PARTNER, "name": body["name"] } }),
@@ -750,4 +758,65 @@ async fn qa73_update_preview_sets_clears_and_creates_without_payee() {
     .await;
     assert!(!is_error, "{shown}");
     assert_eq!(ledger.lock().unwrap().previews.len(), 4);
+}
+
+#[tokio::test]
+async fn b5_the_partner_preview_tells_an_incomplete_partner_and_the_result_returns_its_flags() {
+    let (server, _) = writer().await;
+    let item = json!({ "action": "create", "body": {
+        "name": "Ana", "person_kind": "individual", "types": ["producer"],
+    } });
+
+    let (is_error, shown) = preview(&server, "party_preview_partners", json!([item])).await;
+
+    assert!(!is_error, "{shown}");
+    assert_eq!(
+        shown["items"][0]["lines"],
+        json!([
+            "Empresa: Fazenda Boa",
+            "Cadastro incompleto: faltam CPF/CNPJ e telefone."
+        ])
+    );
+    let (is_error, done) = apply(&server, &shown["apply"]).await;
+    assert!(!is_error, "{done}");
+    let data = &done["items"][0]["data"];
+    assert_eq!(done["items"][0]["status"], "done");
+    assert_eq!(data["person_kind"], "individual");
+    assert_eq!(data["incomplete"], true);
+    assert_eq!(data["missing_fields"], json!(["document", "phone"]));
+    assert!(data["document"].is_null(), "{data}");
+}
+
+#[tokio::test]
+async fn b5_a_complete_partner_preview_has_no_incomplete_line() {
+    let (server, _) = writer().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        "party_preview_partners",
+        json!([partner("Ana", "52998224725")]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    assert!(
+        !shown.to_string().contains("Cadastro incompleto"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn b5_the_partner_tool_says_document_and_phone_may_be_blank_and_asks_for_the_person_kind() {
+    let description = crate::writes::PARTNERS.description;
+    assert!(
+        description.contains("CPF/CNPJ e telefone podem ficar em branco"),
+        "{description}"
+    );
+    assert!(description.contains("cadastro"), "{description}");
+    assert!(description.contains("incompleto"), "{description}");
+    assert!(description.contains("person_kind"), "{description}");
+    assert!(
+        description.contains("pessoa física ou jurídica"),
+        "{description}"
+    );
 }

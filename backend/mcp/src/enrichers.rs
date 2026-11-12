@@ -95,6 +95,57 @@ pub fn body_note(operation_id: &str, body: &Value) -> Option<&'static str> {
         .then_some(PHONE_LABELS_KEPT)
 }
 
+const PARTNER_REGISTER: &str = "party_partner_register";
+const PARTNER_UPDATE: &str = "party_partner_update";
+
+fn blank(value: &Value) -> bool {
+    value.as_str().is_none_or(|text| text.trim().is_empty())
+}
+
+/// ADR 0026 B5: the "cadastro incompleto" line of a partner write, naming what
+/// the partner will lack once saved, in `missing_fields` order. An edit starts
+/// from the record's `missing_fields` and applies the body as party does:
+/// `document` absent keeps, `null` or blank clears; a `phones` list replaces
+/// the phones; `phone` blank clears and `null` keeps. A new partner starts
+/// with nothing. `None` when nothing will be missing.
+pub fn incomplete_line(operation_id: &str, body: &Value, before: Option<&Value>) -> Option<String> {
+    let (mut document, mut phone) = match operation_id {
+        PARTNER_REGISTER => (true, true),
+        PARTNER_UPDATE => {
+            let missing = before
+                .and_then(|record| record["missing_fields"].as_array())
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let lacks = |field: &str| missing.iter().any(|missing| missing == field);
+            (lacks("document"), lacks("phone"))
+        }
+        _ => return None,
+    };
+    if let Some(value) = body.get("document") {
+        document = blank(value);
+    }
+    match body.get("phones") {
+        Some(Value::Array(phones)) => phone = phones.is_empty(),
+        _ => {
+            if let Some(value) = body
+                .get("phone")
+                .filter(|value| operation_id == PARTNER_REGISTER || !value.is_null())
+            {
+                phone = blank(value);
+            }
+        }
+    }
+    Some(
+        match (document, phone) {
+            (true, true) => "Cadastro incompleto: faltam CPF/CNPJ e telefone.",
+            (true, false) => "Cadastro incompleto: falta CPF/CNPJ.",
+            (false, true) => "Cadastro incompleto: falta telefone.",
+            (false, false) => return None,
+        }
+        .to_owned(),
+    )
+}
+
 /// A refusal decided by the body alone, before anything is read.
 pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
     (operation_id == SET_ENVIRONMENT && body["environment"] != "homologation")
@@ -124,6 +175,9 @@ pub fn hint(code: &str) -> Option<&'static str> {
         }
         "recipient_incomplete" => {
             "Complete o cadastro do cliente (a mensagem acima diz o que falta) e peça a prévia de novo. O assistente pode ajudar a alterar o cadastro, com prévia."
+        }
+        "carrier_incomplete" => {
+            "Complete o CPF/CNPJ do transportador do frete da venda e peça a prévia de novo. O assistente pode ajudar a alterar o cadastro, com prévia."
         }
         "product_without_ncm" => {
             "Informe o NCM do produto na tributação do produto e peça a prévia de novo."
@@ -706,5 +760,85 @@ mod tests {
             "Total das baixas: R$ 35,50 em 2 itens"
         );
         assert!(total_line(ACCOUNT_TRANSFER, &[Enriched::default()]).is_none());
+    }
+
+    #[test]
+    fn a_new_partner_without_document_or_phone_is_told_incomplete_in_field_order() {
+        let both = "Cadastro incompleto: faltam CPF/CNPJ e telefone.";
+        for body in [
+            json!({ "name": "Ana", "person_kind": "individual", "types": ["producer"] }),
+            json!({ "name": "Ana", "document": null, "phone": null, "phones": null }),
+            json!({ "name": "Ana", "document": "  ", "phone": "", "phones": [] }),
+        ] {
+            assert_eq!(
+                incomplete_line(PARTNER_REGISTER, &body, None).as_deref(),
+                Some(both),
+                "{body}"
+            );
+        }
+        assert_eq!(
+            incomplete_line(
+                PARTNER_REGISTER,
+                &json!({ "phone": "(14) 98888-7777" }),
+                None
+            )
+            .as_deref(),
+            Some("Cadastro incompleto: falta CPF/CNPJ.")
+        );
+        assert_eq!(
+            incomplete_line(
+                PARTNER_REGISTER,
+                &json!({ "document": "52998224725" }),
+                None
+            )
+            .as_deref(),
+            Some("Cadastro incompleto: falta telefone.")
+        );
+        let phones = json!({ "document": "52998224725",
+            "phones": [{ "phone": "(14) 98888-7777", "is_main": true }] });
+        assert_eq!(incomplete_line(PARTNER_REGISTER, &phones, None), None);
+    }
+
+    #[test]
+    fn a_partner_edit_starts_from_the_records_missing_fields_and_applies_the_body() {
+        let complete = json!({ "missing_fields": [] });
+        let no_document = json!({ "missing_fields": ["document"] });
+        let line =
+            |body: Value, before: &Value| incomplete_line(PARTNER_UPDATE, &body, Some(before));
+
+        assert_eq!(line(json!({ "name": "Outro" }), &complete), None);
+        assert_eq!(
+            line(json!({ "document": null }), &complete).as_deref(),
+            Some("Cadastro incompleto: falta CPF/CNPJ.")
+        );
+        assert_eq!(
+            line(json!({ "phone": "" }), &complete).as_deref(),
+            Some("Cadastro incompleto: falta telefone.")
+        );
+        assert_eq!(line(json!({ "phone": null }), &complete), None);
+        assert_eq!(
+            line(json!({ "phones": [] }), &no_document).as_deref(),
+            Some("Cadastro incompleto: faltam CPF/CNPJ e telefone.")
+        );
+        assert_eq!(
+            line(json!({ "name": "Outro" }), &no_document).as_deref(),
+            Some("Cadastro incompleto: falta CPF/CNPJ.")
+        );
+        assert_eq!(
+            line(json!({ "document": "52998224725" }), &no_document),
+            None
+        );
+        assert_eq!(
+            incomplete_line("finance_title_update", &json!({ "document": null }), None),
+            None
+        );
+    }
+
+    #[test]
+    fn the_carrier_refusal_has_its_own_hint_naming_the_carrier() {
+        let carrier = hint("carrier_incomplete").unwrap();
+        assert!(carrier.contains("transportador"), "{carrier}");
+        assert!(!carrier.contains("cliente"), "{carrier}");
+        assert!(hint("recipient_incomplete").unwrap().contains("cliente"));
     }
 }

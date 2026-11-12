@@ -34,6 +34,7 @@ const BROKEN: &str = "sca_broken";
 const BOTH: &str = "sca_both";
 const NO_COMPANIES: &str = "sca_no_companies";
 const EMPLOYEE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000004";
+const INCOMPLETE_PARTNER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000014";
 
 async fn listen(router: Router) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -233,6 +234,14 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
             "/partners/{id}",
             get(|Path(id): Path<String>| async move {
                 let types = if id == EMPLOYEE { json!(["employee"]) } else { json!(["producer"]) };
+                if id == INCOMPLETE_PARTNER {
+                    return Json(json!({ "data": {
+                        "id": id, "name": "Sem CPF", "document": null, "person_kind": "individual",
+                        "types": types, "phone": "+5514988887777",
+                        "phones": [{ "phone": "+5514988887777", "label": null, "is_main": true }],
+                        "incomplete": true, "missing_fields": ["document"],
+                    } }));
+                }
                 Json(json!({ "data": {
                     "id": id, "name": "X", "document": "52998224725", "types": types,
                     "phone": "+5514988887777",

@@ -6,7 +6,7 @@ use axum::routing::get;
 use serde_json::{Value, json};
 
 use super::writes::{Shared, write_api};
-use super::{CONNECTION, FULL, TOKEN, WRITER, server_with};
+use super::{CONNECTION, FULL, INCOMPLETE_PARTNER, TOKEN, WRITER, server_with};
 
 const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 const ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000020";
@@ -439,6 +439,93 @@ async fn the_generic_partner_update_preview_shows_the_current_phones_without_the
         shown["apply"]["items"][0]["body"]["phones"][0]
             .get("label")
             .is_none()
+    );
+}
+
+fn item_lines<'a>(shown: &'a Value, operation_id: &str) -> Vec<&'a str> {
+    shown["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["operation_id"] == operation_id)
+        .unwrap()["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+#[tokio::test]
+async fn b5_a_partner_without_document_and_phone_previews_with_the_incomplete_line() {
+    let (server, ledger) = full().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "party_partner_register",
+            "body": { "name": "Ana", "person_kind": "individual", "types": ["producer"] },
+        }]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    let lines = item_lines(&shown, "party_partner_register");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.ends_with("Cadastro incompleto: faltam CPF/CNPJ e telefone.")),
+        "{shown}"
+    );
+    assert_eq!(
+        shown["apply"]["items"][0]["body"],
+        json!({ "name": "Ana", "person_kind": "individual", "types": ["producer"] })
+    );
+    let registered = ledger.lock().unwrap().previews.last().cloned().unwrap();
+    assert!(
+        registered
+            .to_string()
+            .contains("Cadastro incompleto: faltam CPF/CNPJ e telefone.")
+    );
+}
+
+#[tokio::test]
+async fn b5_a_partner_edit_names_what_stays_missing_and_a_complete_one_has_no_line() {
+    let (server, _) = full().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "party_partner_update",
+            "path_params": { "id": INCOMPLETE_PARTNER },
+            "body": { "name": "Sem CPF Ltda" },
+        }]),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    assert!(
+        item_lines(&shown, "party_partner_update")
+            .iter()
+            .any(|line| line.ends_with("Cadastro incompleto: falta CPF/CNPJ.")),
+        "{shown}"
+    );
+
+    let (is_error, shown) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "party_partner_update",
+            "path_params": { "id": INCOMPLETE_PARTNER },
+            "body": { "document": "52998224725" },
+        }]),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    assert!(
+        !shown.to_string().contains("Cadastro incompleto"),
+        "{shown}"
     );
 }
 
