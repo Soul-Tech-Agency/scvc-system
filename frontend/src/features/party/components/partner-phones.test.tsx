@@ -59,7 +59,7 @@ describe("partner phones in the form", { timeout: 30_000 }, () => {
     expect(screen.getByText("Telefones (opcional)")).toBeInTheDocument();
     expect(screen.getByText("Nenhum telefone cadastrado.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: /^Telefone/ })).toBeNull();
-    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("radio", { name: /^(?!Pessoa)/ })).toBeNull();
     expect(screen.queryByRole("textbox", { name: /Rótulo/ })).toBeNull();
   });
 
@@ -73,7 +73,7 @@ describe("partner phones in the form", { timeout: 30_000 }, () => {
     );
     renderInCompany(<PartnerNewPage />);
     await paste("Nome", "João da Silva");
-    await paste("CPF ou CNPJ", "52998224725");
+    await paste("CPF ou CNPJ (opcional)", "52998224725");
     await userEvent.click(screen.getByRole("checkbox", { name: "Produtor" }));
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar parceiro" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -86,7 +86,7 @@ describe("partner phones in the form", { timeout: 30_000 }, () => {
     const add = screen.getByRole("button", { name: "Adicionar telefone" });
     await userEvent.click(add);
     expect(field("Telefone")).toHaveFocus();
-    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("radio", { name: /^(?!Pessoa)/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Remover telefone 1" }));
     expect(screen.getByText("Nenhum telefone cadastrado.")).toBeInTheDocument();
     expect(add).toHaveFocus();
@@ -146,7 +146,7 @@ describe("partner phones in the form", { timeout: 30_000 }, () => {
     );
     renderInCompany(<PartnerNewPage />);
     await paste("Nome", "João da Silva");
-    await paste("CPF ou CNPJ", "52998224725");
+    await paste("CPF ou CNPJ (opcional)", "52998224725");
     await userEvent.click(screen.getByRole("button", { name: "Adicionar telefone" }));
     await paste("Telefone", "14999992222");
     await userEvent.click(screen.getByRole("button", { name: "Adicionar telefone" }));
@@ -294,7 +294,7 @@ describe("partner phones in the form", { timeout: 30_000 }, () => {
     const bodies = servePatch();
     await openEdit();
     await userEvent.click(screen.getByRole("button", { name: "Remover telefone 1" }));
-    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("radio", { name: /^(?!Pessoa)/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual({ phones: [{ phone: "+551433332222", label: null, is_main: true }] });

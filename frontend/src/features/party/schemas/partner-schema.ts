@@ -96,10 +96,10 @@ export const partnerSchema = z
   exempt: z.boolean(),
   address: optionalAddressSchema(),
   })
-  .superRefine((values, context) => {
-    if (values.document === null && values.person_kind === null) {
-      context.addIssue({ code: "custom", message: PARTNER_MESSAGES.personKind, path: ["person_kind"] });
-    }
+  .refine((values) => !(values.document === null && values.person_kind === null), {
+    path: ["person_kind"],
+    error: PARTNER_MESSAGES.personKind,
+    when: () => true,
   });
 
 export type PartnerInput = z.input<typeof partnerSchema>;

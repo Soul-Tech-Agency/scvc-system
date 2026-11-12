@@ -34,7 +34,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
-import type { ApiErrorOptions } from "@/lib/form-errors";
+import { applyApiError, type ApiErrorOptions } from "@/lib/form-errors";
 import { EMPTY_ADDRESS, addressFormValues, type AddressValue } from "@/lib/form-schemas";
 import { maskCep } from "@/lib/masks";
 import { SUCCESS_TOAST_DURATION, notify } from "@/lib/notify";
@@ -453,8 +453,17 @@ function PartnerForm({
   const continueDespiteDuplicate = () => {
     duplicateOk.current = true;
     setDuplicates(null);
-    const element = document.getElementById(formId);
-    if (element instanceof HTMLFormElement) element.requestSubmit();
+    anotherSubmit.current = anotherRef.current;
+    anotherRef.current = false;
+    const save = form.handleSubmit(async (values) => {
+      try {
+        await onSubmit(values);
+      } catch (error) {
+        const target = applyApiError(form, error, API_ERRORS);
+        if (target !== "toast" && target !== "none" && target !== "alert") form.setFocus(target);
+      }
+    });
+    void save();
   };
 
   return (
