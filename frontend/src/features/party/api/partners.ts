@@ -22,8 +22,6 @@ import { DUPLICATE_PER_PAGE, sameNamePartners } from "./partner-duplicates";
 
 export type RegisterPartnerBody = components["schemas"]["RegisterPartnerBody"];
 export type UpdatePartnerBody = components["schemas"]["UpdatePartnerBody"];
-// ONE alias for the party person kind: the generated `PersonKindData` collides with the tasks
-// API type of the same name; the next schema renames it `PartnerPersonKindData` (one-line switch).
 export type PartnerPersonKind = components["schemas"]["PersonKindData"];
 export type PartnerPhoneInput = components["schemas"]["PartnerPhoneInput"];
 export type PartnerAddressInput = components["schemas"]["PartnerAddressInput"];
