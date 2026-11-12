@@ -141,6 +141,8 @@ The dialog has no other field: the sale is the one the dialog was opened from (`
 
 ## Refusals before a number is taken
 
+**Delta #79:** `recipient_incomplete` also answers "Não é possível emitir NF-e: o destinatário {nome} está sem CPF/CNPJ.", and the new `carrier_incomplete` answers "Não é possível emitir NF-e: o transportador {nome} está sem CPF/CNPJ."; the fix for each is in `screens/party/partner-incomplete.md` 8 (the carrier's never points to the buyer).
+
 The module checks, in order, and the first failure answers 422 with a code and a message in pt-BR. The dialog stays open, shows the message in an `Alert` (destructive, `role="alert"`) at the top, and offers the place where the cause is fixed, only to a member who may open it. No number was taken, and nothing needs to be undone. The messages are the API's, shown as they come; the table gives their wording so the specs and the tests know them.
 
 | Code | Message | What the dialog offers |
