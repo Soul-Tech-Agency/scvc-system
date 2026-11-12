@@ -331,11 +331,9 @@ impl Catalog {
     }
 }
 
-pub const MAX_REF_DEPTH: usize = 8;
+const MAX_REF_DEPTH: usize = 8;
 
-/// Replaces every `$ref` with the schema it names. Depth counts only the
-/// references followed, at most `MAX_REF_DEPTH`; a reference already being
-/// expanded on the current path (a recursive schema) becomes `{}`.
+/// Inlines `$ref`s up to `MAX_REF_DEPTH` hops; a reference repeated on its own path becomes `{}`.
 pub fn inline(doc: &Value, schema: &Value, depth: usize) -> Value {
     expand(doc, schema, depth, &mut Vec::new())
 }
@@ -857,6 +855,31 @@ mod tests {
             embedded
                 .reachable("read")
                 .all(|operation| !operation.is_write())
+        );
+    }
+
+    const CATALOG_CEILING: usize = 300_000;
+    const BODY_CEILING: usize = 8_192;
+
+    #[test]
+    fn the_whole_catalog_stays_under_its_size_ceiling() {
+        let catalog = catalog();
+        let mut total = 0;
+        for operation in catalog.operations() {
+            total += operation.describe_full().to_string().len();
+            let body = operation
+                .body
+                .as_ref()
+                .map_or(0, |body| body.to_string().len());
+            assert!(body <= BODY_CEILING, "{}: {body} bytes", operation.id);
+        }
+        for tool in crate::writes::WRITE_TOOLS {
+            total += tool.input_schema().to_string().len();
+        }
+
+        assert!(
+            total <= CATALOG_CEILING,
+            "the catalog the model receives grew to {total} bytes; find the schema that exploded, or raise the ceiling on purpose"
         );
     }
 }
