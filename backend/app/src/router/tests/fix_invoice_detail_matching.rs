@@ -189,10 +189,11 @@ impl World {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
-             VALUES ($1, 1, DATE '2026-11-15', 150000, 0)",
+            "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+             VALUES ($1, $2, 1, DATE '2026-11-15', 150000, 0)",
         )
         .bind(id)
+        .bind(self.company_id())
         .execute(&self.api.pool)
         .await
         .unwrap();
