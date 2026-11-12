@@ -15,7 +15,7 @@ type Membership = ActiveCompany["membership"];
 function Probe({
   code,
   message = "",
-  buyer = { id: "b1", name: "Empresa B" },
+  buyer = { id: "b1", name: "Empresa B", ticketId: null },
   renderLink,
 }: {
   code: string;

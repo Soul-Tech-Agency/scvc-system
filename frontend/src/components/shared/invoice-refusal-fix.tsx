@@ -8,7 +8,7 @@ import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { ticketFreightQueryOptions } from "@/lib/records/freights";
 import { FISCAL_PROFILE_PATH } from "@/lib/routes";
 
-export type InvoiceBuyer = { id: string | null; name: string | null; ticketId?: string | null };
+export type InvoiceBuyer = { id: string | null; name: string | null; ticketId: string | null };
 
 export type RefusalLinkRenderer = (href: string, text: string) => ReactNode;
 

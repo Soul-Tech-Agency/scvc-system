@@ -65,7 +65,7 @@ export type IssueInvoiceSale = {
   id: string;
   buyerId: string | null;
   buyerName: string | null;
-  ticketId?: string | null;
+  ticketId: string | null;
   productName: string | null;
   quantityText: string;
   fromTicket: boolean;

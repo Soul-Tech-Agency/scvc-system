@@ -20,6 +20,7 @@ const sale: IssueInvoiceSale = {
   id: "s1",
   buyerId: "b1",
   buyerName: "Empresa B",
+  ticketId: null,
   productName: "Milho",
   quantityText: "450,00 sc",
   fromTicket: false,
