@@ -382,6 +382,15 @@ describe("partners list, incomplete", { timeout: 20_000 }, () => {
     ).toBeVisible();
   });
 
+  it("shows no 'Só incompletos' chip, the switch state is the indication", async () => {
+    serveSearch([anIncompletePartner()]);
+    renderList("?incompletos=sim");
+    await screen.findByRole("link", { name: "Maria Sem Documento" });
+    expect(screen.getByRole("switch", { name: "Só incompletos" })).toBeChecked();
+    expect(screen.queryByRole("button", { name: /Remover filtro/i })).toBeNull();
+    expect(screen.getAllByText("Só incompletos")).toHaveLength(1);
+  });
+
   it("reads another incompletos value as off", async () => {
     const queries = serveSearch([aPartner()]);
     renderList("?incompletos=nao");

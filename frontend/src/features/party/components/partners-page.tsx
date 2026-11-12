@@ -344,18 +344,6 @@ function PartnersList() {
               </FilterField>
             </>
           )}
-          chips={
-            filters.incompletos
-              ? [
-                  {
-                    key: "incompletos",
-                    label: PARTNER_INCOMPLETE_TEXTS.onlyIncomplete,
-                    onRemove: () => setFilters({ incompletos: null }),
-                    show: "phone",
-                  },
-                ]
-              : []
-          }
           filterCount={2}
           activeCount={activeKeys.length}
           isFiltered={isFiltered}
