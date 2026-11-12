@@ -18,6 +18,8 @@ What a payable, a receivable, or a manual transaction is for (the sector of the 
 
 The company's categories are created the first time they are read: the system ones, `Compra de grão` (`GrainPurchase`, expense), `Venda de grão` (`GrainSale`, income), `Frete` (`Freight`, expense), `Taxa de secagem e limpeza` (`DryingCleaningFee`, income), `Comissão de corretagem` (`BrokerCommission`, expense: the brokers' commissions, see `docs/brokerage.md`), and `Impostos retidos` (`WithheldTax`, expense: the taxes withheld from producers and paid to the government, see `docs/withholdings.md`), and these suggestions: `Energia`, `Salários`, `Combustível`, `Manutenção`, `Impostos`, and `Outras despesas` (expenses), and `Outras receitas` (income).
 
+The two inter-company system categories, `Acerto entre companhias (a receber)` (`IntercompanyReceivable`, income) and `Acerto entre companhias (a pagar)` (`IntercompanyPayable`, expense), are never among the defaults: the first payment with another company's account creates each in the company that needs it (ADR 0025, `docs/intercompany-payments.md`). The report by category leaves them out, with every amount of their titles.
+
 A company whose categories already exist gets a system category added later (such as `Comissão de corretagem` and `Impostos retidos`) the next time its categories are read, or when a title needs it, recorded as `finance.category.register_system`. If it already has a category of that name, not removed: when it has the same kind and no system key, it becomes the system category; otherwise the new one is named with ` (sistema)` after the name.
 
 ### Value objects

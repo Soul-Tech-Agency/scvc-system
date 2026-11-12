@@ -140,6 +140,8 @@ mod account_opening_tests;
 #[cfg(test)]
 mod card_account_migration_tests;
 #[cfg(test)]
+mod intercompany_migration_tests;
+#[cfg(test)]
 mod contract_attachment_tests;
 #[cfg(test)]
 mod contract_buyer_tests;

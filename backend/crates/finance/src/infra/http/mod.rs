@@ -885,6 +885,8 @@ mod document_tests;
 #[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]
+mod intercompany_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod title_from_fiscal_note_tests;

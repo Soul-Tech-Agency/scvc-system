@@ -605,7 +605,7 @@ pub async fn get(
         (status = 403, description = "Missing `title:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title, category, plantio (removed or of another company), or partner (when sent) in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed since `version`, or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`)", body = ErrorBody),
+        (status = 422, description = "Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

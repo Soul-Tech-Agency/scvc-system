@@ -148,12 +148,12 @@ const SELECT_VIEWS: &str = "SELECT p.id, p.expense_company_id = $1 AS expense_si
         p.net_amount, p.settled_on, p.created_at, p.deleted_at IS NOT NULL AS reversed,
         CASE WHEN p.expense_company_id = $1 THEN p.account_company_id IS NULL
              ELSE p.expense_company_id IS NULL END AS other_purged,
-        CASE WHEN p.expense_company_id = $1 THEN p.settlement_id END,
-        CASE WHEN p.expense_company_id = $1 THEN p.payable_title_id END,
+        CASE WHEN p.expense_company_id = $1 THEN p.settlement_id END AS settlement_id,
+        CASE WHEN p.expense_company_id = $1 THEN p.payable_title_id END AS payable_title_id,
         s.title_id, s.installment_number, s.amount, s.interest, s.discount,
-        CASE WHEN p.account_company_id = $1 THEN p.account_id END,
-        CASE WHEN p.account_company_id = $1 THEN p.transaction_id END,
-        CASE WHEN p.account_company_id = $1 THEN p.receivable_title_id END
+        CASE WHEN p.account_company_id = $1 THEN p.account_id END AS account_id,
+        CASE WHEN p.account_company_id = $1 THEN p.transaction_id END AS transaction_id,
+        CASE WHEN p.account_company_id = $1 THEN p.receivable_title_id END AS receivable_title_id
  FROM finance.intercompany_payments p
  LEFT JOIN finance.settlements s
    ON p.expense_company_id = $1 AND s.id = p.settlement_id AND s.company_id = $1";

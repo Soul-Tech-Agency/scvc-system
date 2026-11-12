@@ -31,7 +31,7 @@ Money in or out of an account.
 | amount | `i64` | cents; greater than 0 |
 | occurred_on | `NaiveDate` | not before the account's `opening_on` |
 | description | `String` | required |
-| origin | `TransactionOrigin` | `Manual(category_id)`: typed by the user, with an `Income` category for `In` or an `Expense` one for `Out`; `Settlement(settlement_id)`: created by a settlement, whose title carries the category; `Transfer(transfer_id)`: one side of a transfer between accounts, both sides with the same `transfer_id` |
+| origin | `TransactionOrigin` | `Manual(category_id)`: typed by the user, with an `Income` category for `In` or an `Expense` one for `Out`; `Settlement(settlement_id)`: created by a settlement, whose title carries the category; `Transfer(transfer_id)`: one side of a transfer between accounts, both sides with the same `transfer_id`; `Intercompany(payment_id)`: the `Out` of another company's payment with this company's offered account (ADR 0025), removed or corrected only through the payment (`transaction_from_intercompany_payment`, `docs/intercompany-payments.md`) |
 | planting_id | `Option<Uuid>` | only on a manual `Out`: the `farming` plantio it is an expense of; set by `register` and by `update` (set, changed, or cleared; see `docs/planting-expenses.md`) |
 | version | `i64` | concurrency token (ADR 0022): 0 when created, bumped by every changed write (a correction, a remove, a settlement's correction); a transfer's two sides are always bumped together |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -41,7 +41,7 @@ Money in or out of an account.
 
 - `AccountKind`: `Bank`, `Cash` or `Card` (Cartão, ADR 0025 S2). Stored as `bank` / `cash` / `card`. A card is an ordinary account: no bill, closing or due day (#47); it counts in the receiving capacity "Caixa" like any account; paying the bill is a transfer from a bank account to the card. Migration `20261111170000_allow_card_accounts` is forward-fix only once the first card row exists: its down refuses while any card exists (soft-removed included), and an older binary cannot decode `card`, so a rollback of the app means removing or fixing the card first.
 - `CashDirection`: `In` or `Out`. Stored as `in` / `out`.
-- `TransactionOrigin`: `Manual(category_id)`, `Settlement(settlement_id)`, or `Transfer(transfer_id)`. Stored as `origin` (`manual` / `settlement` / `transfer`), `origin_id` (`NULL` for `manual`), and `category_id` (only for `manual`).
+- `TransactionOrigin`: `Manual(category_id)`, `Settlement(settlement_id)`, `Transfer(transfer_id)`, or `Intercompany(payment_id)`. Stored as `origin` (`manual` / `settlement` / `transfer` / `intercompany`), `origin_id` (`NULL` for `manual`), and `category_id` (only for `manual`).
 
 ## Usecases
 

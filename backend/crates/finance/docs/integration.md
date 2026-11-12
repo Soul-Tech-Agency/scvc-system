@@ -17,6 +17,8 @@
 - Deleting a lousa entry used by a purchase or sale, or a fixation used by a sale not canceled, fails on the foreign key or the guard and answers 409 `conflict`.
 - An input purchase or a manual payable that names a purchase request takes a transaction-level advisory lock per company and request (`pg_advisory_xact_lock(hashtextextended('finance.purchase_request:<company_id>:<request_id>', 0))`) before checking that no other live expense names it, so two expenses of one request never both pass (see `docs/purchase-request-expenses.md`).
 
+- **ADR 0025 S1-B** (`docs/intercompany-payments.md`): a payment's commit locks the link, then the offer, `FOR SHARE` first (`Changes.offer_uses`), then the existing order, and inserts the payment row before the settlements; a reversal's commit locks the payment row `FOR UPDATE` first, then its titles in global id order, and checks the debts' settlements under those locks. The company purge takes the payment rows first and nulls its side after its settlements, titles and transactions are gone.
+
 ## Ports
 
 Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`).
