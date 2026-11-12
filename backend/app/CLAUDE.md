@@ -9,7 +9,7 @@ This file is the index of `app`'s docs: the structure and the environment variab
 | File | What it covers | Read it when |
 |---|---|---|
 | `app/docs/startup.md` | The startup steps, the HTTP server and its timeouts, the shutdown, the deploy settings (Traefik, grace period), the binary's commands, logs, and `GET /health` | changing `main.rs`, `server.rs`, the wiring of a module, or the deploy |
-| `app/docs/middleware.md` | Every layer in order (headers, request id, client IP, audit, CORS, timeout, rate limits, authentication, CSRF, Caller and Actor, uploads at once), the company kind check, body limits, the IP of a request, and `RequestHandled` | changing a layer, a route's limits, or what the request records hold |
+| `app/docs/middleware.md` | Every layer in order (headers, request id, client IP, audit, CORS, catch panic, timeout, rate limits, authentication, CSRF, Caller and Actor, uploads at once), the company kind check, body limits, the IP of a request, and `RequestHandled` | changing a layer, a route's limits, or what the request records hold |
 | `app/docs/outbox-dispatcher.md` | The `outbox.events` table, delivery, retries, failed events, and `requeue-failed` | changing the dispatcher, or registering subscribers |
 | `app/docs/openapi.md` | Merging the modules' specs, the shared parameters and responses, `export-openapi`, and the development docs routes | changing `openapi.rs` or the docs routes |
 | `app/docs/port-adapters.md` | Every port adapter and the query it calls | adding or changing a port adapter |

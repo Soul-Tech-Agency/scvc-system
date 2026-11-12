@@ -449,8 +449,10 @@ pub fn build(
 mod tests {
     mod documents_app_integration;
     mod e2e_nfe_approval;
+    mod fix_invoice_detail_matching;
     mod partner_incomplete;
     mod qa_documents_app;
+    mod qa_fix_invoice_detail;
     mod qa_s2_small_upload;
 
     use axum::body::{Body, to_bytes};
@@ -582,6 +584,36 @@ mod tests {
                 "{path}"
             );
         }
+    }
+
+    #[sqlx::test]
+    async fn a_panicking_route_answers_the_internal_error_with_the_security_headers(pool: PgPool) {
+        // `build`'s own composition (`api` inside `secure_responses`), with a route that panics.
+        let config = config(Environment::Production);
+        let routes = Router::new().route(
+            "/panics",
+            get(|| async {
+                let rows: Vec<u8> = Vec::new();
+                rows[3].to_string()
+            }),
+        );
+        let router = middleware::secure_responses(api(routes, &config, &pool), config.environment);
+
+        let response = get_path(router, "/panics").await;
+
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let headers = response.headers().clone();
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+        assert_eq!(headers["cache-control"], "no-store");
+        assert_eq!(
+            headers["strict-transport-security"],
+            "max-age=63072000; includeSubDomains"
+        );
+        assert!(headers.contains_key("x-request-id"));
+        assert_eq!(
+            body_of(response).await,
+            json!({ "error": { "code": "internal", "message": "Erro interno. Tente novamente." } })
+        );
     }
 
     #[sqlx::test]
