@@ -93,7 +93,7 @@ Settled by the existing decisions (no question to the user):
 
 - **AC-15** Given a company, when a member with `account:create` registers an account of kind **Cartão** with a name (no bank, branch or number required), then it is saved, its name is unique among the company's accounts not removed, and it can be chosen for a settlement as any account, including as an offered account in S1.
 - **AC-16** Given a card account, then its balance is computed as for any account (opening balance plus its entries); a purchase paid with it is an `Out` entry, so the balance is negative while the bill is open; paying the bill is an ordinary transfer from a bank account to the card ([A], to confirm with the user: no bill, closing or due day yet, which stay in #47).
-- **AC-17** Given a card account with an entry, then its kind, opening balance and date cannot change (the rule of the other accounts), and the export of the company's accounts shows the kind "Cartão".
+- **AC-17** Given a card account with an entry, then it follows the rule of the other accounts (finance entry correction, user decision Q-A (a) of 2026-11-09): its **kind** cannot change; its **opening balance** and **opening date** may be corrected **by the owner only**, the date not after the account's first live entry. The export of the company's accounts shows the kind "Cartão". [confirmed by the recorded decision; wording fixed 2026-11-12: the earlier text "kind, opening balance and date cannot change" did not reflect that rule]
 
 ### S3 — the views (after S1)
 
