@@ -73,9 +73,9 @@ describe("partner form without document", { timeout: 20_000 }, () => {
     renderInCompany(<PartnerNewPage />);
     const group = screen.getByRole("group", { name: "Tipo de pessoa" });
     const slot = group.closest("[data-slot='person-kind-slot']");
-    expect(slot).toHaveClass("sm:relative");
-    expect(group.parentElement).toHaveClass("sm:absolute");
-    expect(slot?.parentElement).toHaveClass("sm:grid-cols-2", "sm:min-h-32");
+    expect(slot).toHaveClass("sm:relative", "max-sm:contents");
+    expect(group.parentElement).toHaveClass("sm:absolute", "max-sm:contents");
+    expect(slot?.parentElement).toHaveClass("sm:grid-cols-2", "sm:min-h-44");
 
     await paste("CPF ou CNPJ (opcional)", "52998224725");
     expect(screen.queryByRole("group", { name: "Tipo de pessoa" })).toBeNull();
