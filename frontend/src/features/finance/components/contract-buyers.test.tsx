@@ -24,6 +24,7 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const FILIAL_ID = "01960000-0000-7000-8000-0000000000c1";
 const OUTRO_ID = "01960000-0000-7000-8000-0000000000c2";
+const SEM_DOC_ID = "01960000-0000-7000-8000-0000000000c3";
 
 const partners = [
   aPartner({ id: BUYER_ID, name: "Empresa B", document: "12345678000195" }),
@@ -75,6 +76,8 @@ describe("contract buyers helpers", () => {
     expect(rootDiffers("12345678000195", "98765432000110")).toBe(true);
     expect(rootDiffers("12345678000195", "52998224725")).toBe(false);
     expect(rootDiffers(null, "98765432000110")).toBe(false);
+    expect(cnpjRoot(null)).toBeNull();
+    expect(rootDiffers("12345678000195", null)).toBe(false);
   });
 });
 
@@ -381,5 +384,42 @@ describe("ContractBuyersEditor", () => {
     expect(await screen.findByRole("button", { name: "Remover Empresa B Filial 2" })).toBeInTheDocument();
     expect(screen.queryByText(/\d{2}\.\d{3}\.\d{3}/)).toBeNull();
     expect(screen.queryByText("Raiz do CNPJ diferente do comprador principal.")).toBeNull();
+  });
+
+  it("picks a partner without document from the list: added, no root note, sent like any other", async () => {
+    const semDocumento = aPartner({ id: SEM_DOC_ID, name: "Sem Documento Ltda", document: null });
+    servePartners([...partners, semDocumento]);
+    const onChange = vi.fn();
+    renderPage(
+      <ContractBuyersEditor
+        value={[]}
+        principal={{ id: BUYER_ID, name: "Empresa B", document: "12345678000195" }}
+        onChange={onChange}
+      />,
+    );
+    await userEvent.click(await screen.findByRole("combobox", { name: "Adicionar comprador" }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Sem Documento Ltda/ }));
+    expect(onChange).toHaveBeenCalledWith([SEM_DOC_ID]);
+    expect(screen.getAllByRole("status").some((el) => el.textContent === "Sem Documento Ltda adicionado. 1 de 9.")).toBe(true);
+  });
+
+  it("keeps the root note for a partner WITH a different CNPJ root beside one without document", async () => {
+    renderPage(
+      <ContractBuyersEditor
+        value={[FILIAL_ID, OUTRO_ID]}
+        known={[
+          { id: FILIAL_ID, name: "Sem Documento Ltda", document: null },
+          { id: OUTRO_ID, name: "Outro Grupo Ltda", document: "98765432000110" },
+        ]}
+        principal={{ id: BUYER_ID, name: "Empresa B", document: "12345678000195" }}
+        onChange={() => undefined}
+      />,
+    );
+    const items = await screen.findAllByRole("listitem");
+    const semDocumento = items.find((item) => /Sem Documento/.test(item.textContent ?? ""))!;
+    const outro = items.find((item) => /Outro Grupo/.test(item.textContent ?? ""))!;
+    expect(semDocumento).not.toHaveTextContent("Raiz do CNPJ diferente");
+    expect(outro).toHaveTextContent("98.765.432/0001-10");
+    expect(outro).toHaveTextContent("Raiz do CNPJ diferente do comprador principal.");
   });
 });
