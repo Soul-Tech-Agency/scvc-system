@@ -105,7 +105,7 @@ A baixa of kind `offset` (barter) carries **Compensado na troca** (`secondary`, 
 
 *Freight.* **CIF** and **FOB** are `outline` neutral badges (`Truck`), with the meaning in `title`/`abbr`: "CIF: o vendedor paga o frete" and "FOB: o comprador paga o frete".
 
-*Accounts and categories.* **Banco** (`Landmark`) and **Caixa** (`Wallet`) are `outline` neutral. **Despesa** (`ArrowUpFromLine`, money leaves) and **Receita** (`ArrowDownToLine`, money comes in) are `outline` neutral; they use the same two icons as Saída and Entrada because the direction of the money is the same. **Do sistema** (`secondary`, `Lock`) marks a category the system uses for its own contas.
+*Accounts and categories.* **Banco** (`Landmark`), **Caixa** (`Wallet`), and **Cartão** (`CreditCard`, #78 S2) are `outline` neutral. **Despesa** (`ArrowUpFromLine`, money leaves) and **Receita** (`ArrowDownToLine`, money comes in) are `outline` neutral; they use the same two icons as Saída and Entrada because the direction of the money is the same. **Do sistema** (`secondary`, `Lock`) marks a category the system uses for its own contas.
 
 The origin of a conta (Manual, Compra, Venda, Fixação, Retirada, Frete, Compra de insumos) is written as plain text, and as a link to the origin when the member may read it; it is not a badge.
 

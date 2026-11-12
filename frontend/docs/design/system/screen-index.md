@@ -100,7 +100,9 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Anexar pelo assistente (the page of the assistant's link: contas, baixas, via assinada) | `/anexar` | `screens/finance/assistant-attach.md` |
 | Documentos das contas (section of the conta, attach dialog, comprovante on the baixa, markers and 3 filters in the lists; payroll restriction) | none (section of `title.md`, dialogs, `titles.md`) | `screens/finance/document-attachments.md` |
 | Contas e caixa | `/financeiro/contas` | `screens/finance/accounts.md` |
-| Cadastrar ou editar conta bancária ou caixa | `/financeiro/contas/nova`, `/financeiro/contas/{id}` | `screens/finance/account-form.md` |
+| Cadastrar ou editar conta bancária, caixa ou cartão | `/financeiro/contas/nova`, `/financeiro/contas/{id}` | `screens/finance/account-form.md` |
+| Contas entre companhias (vínculo e contas oferecidas, #78) | `/financeiro/contas/entre-companhias` | `screens/finance/shared-accounts.md` |
+| Pagar com a conta de outra companhia (picker, aviso, rótulos, estorno nos dois lados, permissão; #78) | none (changes the settlement dialog, the conta, the lists and the extrato) | `screens/finance/intercompany-payment.md` |
 | Lançamentos | `/financeiro/lancamentos` | `screens/finance/transactions.md` |
 | Novo lançamento (entrada, saída, transferência) | `/financeiro/lancamentos/novo` | `screens/finance/transaction-form.md` |
 | Editar lançamento (manual or transfer) | `/financeiro/lancamentos/{id}/editar` | `screens/finance/transaction-edit.md` |

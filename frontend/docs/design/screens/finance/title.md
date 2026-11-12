@@ -160,6 +160,8 @@ One row per baixa not removed, in the order the API sends (`settlements` of `GET
 
 Under the table: "O que sai da conta é o valor, mais juros e multa, menos o desconto." (a receber: "O que entra na conta…").
 
+**Conta de outra companhia (#78):** a baixa of kind `intercompany` reads "Paga com a conta {conta} da {companhia}" (no link), its estorno goes through the payment, and an inter-company conta (origin `intercompany_payable` / `intercompany_receivable`) shows the other company's name instead of a parceiro, its origin "Acerto entre companhias", and no "Como pagar": `intercompany-payment.md` sections 3 and 4.
+
 **Troca por insumos (barter, #60 slice 1):** a baixa of kind "Compensado na troca" in this table, and its estorno is specified in `contract-barter.md`.
 
 ### Ver o histórico desta conta

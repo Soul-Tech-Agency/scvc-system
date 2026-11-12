@@ -6,28 +6,29 @@ Rules: `backend/crates/finance/docs/accounts-and-transactions.md` (Account, Tran
 
 ## Purpose
 
-The company's bank accounts and cash boxes (caixas), each with its balance now. It answers "quanto temos, e onde?" and is the way into each account's extrato (`transactions.md`), into a transfer between accounts, and into registering or editing an account.
+The company's bank accounts, cash boxes (caixas), and cards (cartões, #78 S2), each with its balance now. It answers "quanto temos, e onde?" and is the way into each account's extrato (`transactions.md`), into a transfer between accounts, and into registering or editing an account.
 
-An account is a place for money, not a person: a bank account has its bank, agência, and number; a caixa has none. The balance is never typed: it is the opening balance plus the lançamentos, computed by the API.
+An account is a place for money, not a person: a bank account has its bank, agência, and number; a caixa and a cartão have none. A cartão's balance is negative while its fatura is open (the purchases are saídas), and goes back to zero when the fatura is paid by a transfer from a bank account (AC-16). The balance is never typed: it is the opening balance plus the lançamentos, computed by the API.
 
 ## Layout
 
 ```
 +------------------------------------------------------------------------------+
 | Contas e caixa                                           [ + Nova conta ]    |
-| 3 contas · Saldo total R$ 133.200,00                                         |
+| 4 contas · Saldo total R$ 125.250,00                                         |
 |                                                                              |
 | +--------------------------------------------------------------------------+ |
 | | Conta               Tipo      Banco                        Saldo     [..] | |
 | |--------------------------------------------------------------------------| |
 | | Sicredi Principal   [Banco]   748 · Ag. 0101 · 12345-6   R$ 120.000,00 [..] | |
 | | Caixa da balança    [Caixa]   —                          R$ 13.200,00  [..] | |
+| | Cartão Fazenda      [Cartão]  —                          −R$ 3.150,00  [..] | |
 | | Itaú Reserva        [Banco]   341 · Ag. 0911 · 55012-3   −R$ 4.800,00  [..] | |
 | +--------------------------------------------------------------------------+ |
 +------------------------------------------------------------------------------+
 ```
 
-The negative balance has the minus sign and `text-destructive` (7.1). The list is small: the screen requests `per_page=100` and shows the pager only past 100 accounts (6.1). The total in the description is the sum of the balances on the screen, shown only when every account fits in the page (it is a sum of what is listed: the account list has no `meta.totals`, Q35).
+The negative balance has the minus sign and `text-destructive` (7.1). The list is small: the screen requests `per_page=100` and shows the pager only past 100 accounts (6.1). The total in the description is the sum of the balances on the screen, cards included (a card's open fatura lowers it, as it lowers "Caixa" in the receiving capacity, user decision U-2), shown only when every account fits in the page (it is a sum of what is listed: the account list has no `meta.totals`, Q35).
 
 Phone (360 px): list rows: the name as a link with the type badge, "Banco 748 · Ag. 0101 · 12345-6" below in `text-muted-foreground`, the balance at the right, the actions button at the top right.
 
@@ -40,8 +41,8 @@ Phone (360 px): list rows: the name as a link with the type badge, "Banco 748 ·
 | Column | Content | Alignment | API field |
 |---|---|---|---|
 | Conta | the `name` as a link to `/financeiro/contas/{id}` | left | `name` |
-| Tipo | the badge Banco or Caixa | left | `kind` |
-| Banco | "{código} · Ag. {agência} · {número}" for a bank account; "—" for a caixa | left, `tabular-nums` | `bank.bank_code`, `bank.branch`, `bank.number` |
+| Tipo | the badge Banco, Caixa, or Cartão (6.9) | left | `kind` |
+| Banco | "{código} · Ag. {agência} · {número}" for a bank account; "—" for a caixa and a cartão (the screen never reads `bank` for a kind other than `bank`; ADR 0025) | left, `tabular-nums` | `bank.bank_code`, `bank.branch`, `bank.number` |
 | Saldo | `Money`, negative in `text-destructive` with the minus sign | right, `tabular-nums` | `balance` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
@@ -66,6 +67,7 @@ The menu button is named "Ações da conta {nome}".
 | Action | What it does | Call |
 |---|---|---|
 | Nova conta (`account:create`) | goes to `/financeiro/contas/nova` | none |
+| Contas entre companhias (owner only; `outline`, `Building2`, beside "Nova conta"; under it on a phone) | goes to `/financeiro/contas/entre-companhias` (`shared-accounts.md`, #78) | none |
 | Open the list | loads the accounts with their `balance` (opening balance plus the lançamentos not removed); the list takes only `page` and `per_page` | `GET /accounts?page=1&per_page=100` (`finance_account_list`) |
 | Remover | the confirmation above | `DELETE /accounts/{id}` (`finance_account_remove`; 422 `account_has_balance` when the balance is not zero; 409 `conflict` when it changed at the same time) |
 
@@ -74,7 +76,7 @@ The menu button is named "Ações da conta {nome}".
 | State | What the user sees |
 |---|---|
 | Loading, first | the real header; 4 skeleton rows (3 list items on a phone) |
-| Empty | `Empty` with icon `Landmark`, title "Nenhuma conta cadastrada", text "Cadastre as contas bancárias e os caixas da companhia. As baixas, as transferências e os lançamentos usam essas contas.", button "Cadastrar conta" (only with `account:create`) |
+| Empty | `Empty` with icon `Landmark`, title "Nenhuma conta cadastrada", text "Cadastre as contas bancárias, os caixas e os cartões da companhia. As baixas, as transferências e os lançamentos usam essas contas.", button "Cadastrar conta" (only with `account:create`) |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | Removing | the dialog's confirm button "Removendo…" |
@@ -92,9 +94,11 @@ The menu button is named "Ações da conta {nome}".
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived from Account: the balance is computed, not stored; `list` is ordered by `name, id`; a name is unique among the accounts not removed; an account is removed only with a zero balance.
+#78 S2: AC-15 (a cartão is listed and chosen like any account), AC-16 (its negative balance while the fatura is open, in the row and in the total). Otherwise none (no feature spec). Derived from Account: the balance is computed, not stored; `list` is ordered by `name, id`; a name is unique among the accounts not removed; an account is removed only with a zero balance.
 
 ## Open points
+
+- **#78 S2, for the PO:** a row action "Pagar fatura" on a cartão (a transfer with the cartão as the destination) would save steps, but the transfer form takes only the origin from the link today (`conta={id}`), and the spec makes paying the fatura an ordinary transfer. Not designed; "Transferir" stays as for any account. The page title "Contas e caixa" is kept (the menu and breadcrumbs use it); renaming it is a navigation decision for the PO.
 
 - The sum of balances (Q35) is computed on the screen, only when the list fits one page; the API gives no total for accounts.
 - Whether a removed account's name can be reused is the API's rule (uniqueness ignores removed ones); the form shows the API's message on a duplicate.
