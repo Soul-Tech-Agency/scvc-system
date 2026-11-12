@@ -1,5 +1,7 @@
 "use client";
 
+import type { RefObject } from "react";
+
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { maskDocument } from "@/lib/masks";
 import { PARTNER_TYPE_LABELS, type Partner } from "@/lib/records/partners";
@@ -20,10 +22,12 @@ export function PartnerDuplicateDialog({
   matches,
   onBack,
   onContinue,
+  returnFocusTo,
 }: {
   matches: readonly Partner[] | null;
   onBack: () => void;
   onContinue: () => void;
+  returnFocusTo: RefObject<HTMLElement | null>;
 }) {
   const shown = (matches ?? []).slice(0, DUPLICATE_LIST_LIMIT);
   const more = (matches?.length ?? 0) - shown.length;
@@ -48,6 +52,12 @@ export function PartnerDuplicateDialog({
       cancelLabel={PARTNER_INCOMPLETE_TEXTS.duplicateBack}
       confirmLabel={PARTNER_INCOMPLETE_TEXTS.duplicateContinue}
       onConfirm={onContinue}
+      onCloseAutoFocus={(event) => {
+        const target = returnFocusTo.current;
+        if (!target?.isConnected) return;
+        event.preventDefault();
+        target.focus();
+      }}
     />
   );
 }

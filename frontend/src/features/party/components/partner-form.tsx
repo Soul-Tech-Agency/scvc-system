@@ -33,8 +33,8 @@ import { Field, FieldDescription, FieldLegend, FieldSet } from "@/components/ui/
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
-import { applyApiError, type ApiErrorOptions } from "@/lib/form-errors";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
+import type { ApiErrorOptions } from "@/lib/form-errors";
 import { EMPTY_ADDRESS, addressFormValues, type AddressValue } from "@/lib/form-schemas";
 import { maskCep } from "@/lib/masks";
 import { SUCCESS_TOAST_DURATION, notify } from "@/lib/notify";
@@ -94,9 +94,18 @@ const ADDRESS_ERROR_FIELDS = {
   city_code: "address.city_code",
 } as const;
 
+const DUPLICATE_DECLINED = "duplicate_name_declined";
+
+type DuplicateAsk = { matches: Partner[]; resolve: (continueSaving: boolean) => void };
+
 const API_ERRORS: ApiErrorOptions<PartnerInput> = {
   fields: ADDRESS_ERROR_FIELDS,
-  codes: { partner_document_in_use: "document", conflict: "none", network: "alert" },
+  codes: {
+    partner_document_in_use: "document",
+    conflict: "none",
+    network: "alert",
+    [DUPLICATE_DECLINED]: "none",
+  },
 };
 
 function defaultsOf(partner: Partner | null): PartnerInput {
@@ -383,9 +392,9 @@ function PartnerForm({
   const [round, setRound] = useState(0);
   const focusedRound = useRef(0);
   const anotherSubmit = useRef(false);
-  const duplicateOk = useRef(false);
+  const opener = useRef<HTMLElement | null>(null);
   const canReadPartners = useCan("partner:read");
-  const [duplicates, setDuplicates] = useState<Partner[] | null>(null);
+  const [duplicates, setDuplicates] = useState<DuplicateAsk | null>(null);
 
   useEffect(() => {
     if (round === focusedRound.current || isSubmitting) return;
@@ -422,15 +431,12 @@ function PartnerForm({
       router.push(PARTNERS_PATH);
       return;
     }
-    if (values.document === null && canReadPartners && !duplicateOk.current) {
+    if (values.document === null && canReadPartners) {
       const matches = await findDuplicates(values.name);
-      if (matches.length > 0) {
-        anotherRef.current = keepGoing;
-        setDuplicates(matches);
-        return;
+      if (matches.length > 0 && !(await askDuplicate(matches))) {
+        throw new ApiError({ status: 0, code: DUPLICATE_DECLINED, message: "" });
       }
     }
-    duplicateOk.current = false;
     const created = await register.mutateAsync(registerBody(values));
     notifySaved("Parceiro cadastrado.", created);
     if (!keepGoing) {
@@ -450,27 +456,22 @@ function PartnerForm({
     }
   };
 
-  const continueDespiteDuplicate = () => {
-    duplicateOk.current = true;
+  const askDuplicate = (matches: Partner[]) =>
+    new Promise<boolean>((resolve) => setDuplicates({ matches, resolve }));
+
+  const answerDuplicate = (continueSaving: boolean) => {
+    duplicates?.resolve(continueSaving);
     setDuplicates(null);
-    anotherSubmit.current = anotherRef.current;
-    anotherRef.current = false;
-    const save = form.handleSubmit(async (values) => {
-      try {
-        await onSubmit(values);
-      } catch (error) {
-        const target = applyApiError(form, error, API_ERRORS);
-        if (target !== "toast" && target !== "none" && target !== "alert") form.setFocus(target);
-      }
-    });
-    void save();
   };
 
   return (
     <div
-      onSubmitCapture={() => {
+      onSubmitCapture={(event) => {
         anotherSubmit.current = anotherRef.current;
         anotherRef.current = false;
+        const submitter = event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
+        const active = document.activeElement;
+        opener.current = submitter ?? (active instanceof HTMLElement ? active : null);
       }}
     >
       <Form id={formId} form={form} onSubmit={onSubmit} apiErrors={API_ERRORS}>
@@ -537,9 +538,10 @@ function PartnerForm({
         </p>
       </Form>
       <PartnerDuplicateDialog
-        matches={duplicates}
-        onBack={() => setDuplicates(null)}
-        onContinue={continueDespiteDuplicate}
+        matches={duplicates?.matches ?? null}
+        onBack={() => answerDuplicate(false)}
+        onContinue={() => answerDuplicate(true)}
+        returnFocusTo={opener}
       />
     </div>
   );
