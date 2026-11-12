@@ -14,6 +14,7 @@ use crate::config::Config;
 mod companies;
 mod generic;
 mod invoices;
+mod qa_partner_incomplete;
 mod writes;
 
 const SECRET: &str = "introspection-secret";
