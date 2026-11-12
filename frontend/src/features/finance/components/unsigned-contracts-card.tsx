@@ -84,7 +84,7 @@ function CardBody({ count }: { count: ReturnType<typeof useUnsignedCount> }) {
   );
 }
 
-export function ContractsSummaryHome({ fallback }: { fallback: ReactNode }) {
+export function ContractsSummaryHome({ fallback, attention }: { fallback: ReactNode; attention?: ReactNode }) {
   const canRead = useCan("contract:read");
   const count = useUnsignedCount(canRead);
   const forbidden = isForbidden(count.error);
@@ -118,6 +118,7 @@ export function ContractsSummaryHome({ fallback }: { fallback: ReactNode }) {
               <CardBody count={count} />
             </CardContent>
           </Card>
+          {attention}
           <ContractsTotalsCard className="md:col-span-2" />
         </div>
       </section>
