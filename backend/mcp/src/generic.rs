@@ -30,6 +30,23 @@ fn matches_type(kind: &str, value: &Value) -> bool {
     }
 }
 
+const ECHOED_NAME_CHARS: usize = 120;
+
+fn echoed(name: &str) -> String {
+    match name.char_indices().nth(ECHOED_NAME_CHARS) {
+        Some((end, _)) => format!("{}…", &name[..end]),
+        None => name.to_owned(),
+    }
+}
+
+fn is_object_schema(schema: &Value) -> bool {
+    schema["properties"].is_object()
+        || schema["type"] == "object"
+        || schema["type"]
+            .as_array()
+            .is_some_and(|kinds| kinds.iter().any(|kind| kind == "object"))
+}
+
 pub fn validate(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
     if value.is_null() && schema["nullable"] == true {
         return Ok(());
@@ -42,7 +59,15 @@ pub fn validate(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
                 .find(Result::is_ok)
             {
                 Some(ok) => ok,
-                None => Err(format!("{at}: valor inválido.")),
+                None => match options
+                    .iter()
+                    .filter(|option| is_object_schema(option))
+                    .collect::<Vec<_>>()
+                    .as_slice()
+                {
+                    [object] if value.is_object() => validate(object, value, at),
+                    _ => Err(format!("{at}: valor inválido.")),
+                },
             };
         }
     }
@@ -83,12 +108,19 @@ pub fn validate(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
                 }
             }
             for (name, field) in fields {
-                match properties.and_then(|properties| properties.get(name)) {
-                    Some(property) => validate(property, field, &format!("{at}.{name}"))?,
-                    None if properties.is_some() && schema["additionalProperties"].is_null() => {
-                        return Err(format!("{at}: campo desconhecido {name}."));
+                match (
+                    properties.and_then(|properties| properties.get(name)),
+                    &schema["additionalProperties"],
+                ) {
+                    (Some(property), _) => validate(property, field, &format!("{at}.{name}"))?,
+                    (None, Value::Bool(true)) => {}
+                    (None, extra @ Value::Object(_)) => {
+                        validate(extra, field, &format!("{at}.{}", echoed(name)))?;
                     }
-                    None => {}
+                    (None, additional) if *additional == false || properties.is_some() => {
+                        return Err(format!("{at}: campo desconhecido {}.", echoed(name)));
+                    }
+                    (None, _) => {}
                 }
             }
         }
@@ -679,6 +711,220 @@ mod tests {
         assert!(validate(&schema, &json!({ "amount": 0 }), "body").is_err());
         assert!(validate(&schema, &json!({ "amount": 1, "kind": "c" }), "body").is_err());
         assert!(validate(&schema, &json!({ "amount": 1, "other": 1 }), "body").is_err());
+    }
+
+    #[test]
+    fn an_unknown_field_is_refused_where_additional_properties_is_false_at_any_depth() {
+        let schema = json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "name": { "type": "string" },
+                "rows": { "type": "array", "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": { "kind": { "type": "string", "enum": ["member", "employee"] } },
+                } },
+            },
+        });
+
+        assert!(
+            validate(
+                &schema,
+                &json!({ "name": "A", "rows": [{ "kind": "member" }] }),
+                "body"
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            validate(&schema, &json!({ "name": "A", "extra": 1 }), "body"),
+            Err("body: campo desconhecido extra.".to_owned())
+        );
+        assert_eq!(
+            validate(
+                &schema,
+                &json!({ "rows": [{ "kind": "member", "who": "x" }] }),
+                "body"
+            ),
+            Err("body.rows[0]: campo desconhecido who.".to_owned())
+        );
+        let empty = json!({ "type": "object", "additionalProperties": false });
+        assert_eq!(
+            validate(&empty, &json!({ "x": 1 }), "body"),
+            Err("body: campo desconhecido x.".to_owned())
+        );
+    }
+
+    #[test]
+    fn additional_properties_true_accepts_and_a_schema_validates_the_extra_values() {
+        let open = json!({ "type": "object", "additionalProperties": true,
+            "properties": { "name": { "type": "string" } } });
+        assert!(validate(&open, &json!({ "name": "A", "anything": [1, 2] }), "body").is_ok());
+
+        let map = json!({ "type": "object", "properties": { "name": { "type": "string" } },
+            "additionalProperties": { "type": "integer", "minimum": 0 } });
+        assert!(validate(&map, &json!({ "name": "A", "milho": 3, "soja": 0 }), "body").is_ok());
+        assert_eq!(
+            validate(&map, &json!({ "milho": "3" }), "body"),
+            Err("body.milho: tipo inválido, esperado integer.".to_owned())
+        );
+        assert_eq!(
+            validate(&map, &json!({ "milho": -1 }), "body"),
+            Err("body.milho: valor fora do limite.".to_owned())
+        );
+
+        let closed_by_default =
+            json!({ "type": "object", "properties": { "name": { "type": "string" } } });
+        assert!(validate(&closed_by_default, &json!({ "other": 1 }), "body").is_err());
+        let free = json!({ "type": "object" });
+        assert!(validate(&free, &json!({ "other": 1 }), "body").is_ok());
+    }
+
+    fn example(schema: &Value) -> Value {
+        if let Some(first) = schema["enum"]
+            .as_array()
+            .and_then(|options| options.first())
+        {
+            return first.clone();
+        }
+        for key in ["oneOf", "anyOf"] {
+            if let Some(options) = schema[key].as_array() {
+                let option = options
+                    .iter()
+                    .find(|option| option["type"] != "null")
+                    .or(options.first());
+                return option.map(example).unwrap_or(Value::Null);
+            }
+        }
+        let kind = match &schema["type"] {
+            Value::String(kind) => kind.as_str(),
+            Value::Array(kinds) => kinds
+                .iter()
+                .filter_map(Value::as_str)
+                .find(|kind| *kind != "null")
+                .unwrap_or("null"),
+            _ if schema["properties"].is_object() => "object",
+            _ => "",
+        };
+        match kind {
+            "object" => Value::Object(
+                schema["properties"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .map(|(name, property)| (name.clone(), example(property)))
+                    .collect(),
+            ),
+            "array" => json!([example(&schema["items"])]),
+            "integer" | "number" => {
+                let low = schema["minimum"].as_i64().unwrap_or(1);
+                json!(schema["maximum"].as_i64().map_or(low, |high| low.min(high)))
+            }
+            "boolean" => json!(true),
+            "null" => Value::Null,
+            "string" => json!(match schema["format"].as_str() {
+                Some("uuid") => "0190a8a8-7b1c-7c3e-8f00-000000000001",
+                Some("date") => "2026-11-12",
+                Some("date-time") => "2026-11-12T10:00:00Z",
+                _ => "x",
+            }),
+            _ => json!("x"),
+        }
+    }
+
+    #[test]
+    fn every_write_operations_full_example_body_still_passes_validation() {
+        let catalog = crate::catalog::Catalog::embedded().unwrap();
+        let mut checked = 0;
+        let mut strict = 0;
+        for operation in catalog
+            .operations()
+            .filter(|operation| operation.is_write())
+        {
+            let Some(schema) = &operation.body else {
+                continue;
+            };
+            let body = example(schema);
+            assert_eq!(
+                validate(schema, &body, "body"),
+                Ok(()),
+                "{}: {body}",
+                operation.id
+            );
+            checked += 1;
+            if schema["additionalProperties"] == false {
+                strict += 1;
+                let mut extra = body.clone();
+                extra["campo_inventado"] = json!(1);
+                assert_eq!(
+                    validate(schema, &extra, "body"),
+                    Err("body: campo desconhecido campo_inventado.".to_owned()),
+                    "{}",
+                    operation.id
+                );
+            }
+        }
+        assert!(checked >= 100, "{checked}");
+        assert!(strict >= 50, "{strict}");
+    }
+
+    #[test]
+    fn an_unknown_field_inside_a_nullable_object_is_named_with_its_path() {
+        let schema = json!({ "type": "object", "properties": { "action": { "oneOf": [
+            { "type": "object", "additionalProperties": false,
+              "properties": { "note": { "type": "string" } } },
+            { "type": "null" },
+        ] } } });
+
+        assert!(validate(&schema, &json!({ "action": null }), "body").is_ok());
+        assert!(validate(&schema, &json!({ "action": { "note": "x" } }), "body").is_ok());
+        assert_eq!(
+            validate(
+                &schema,
+                &json!({ "action": { "note": "x", "extra": 1 } }),
+                "body"
+            ),
+            Err("body.action: campo desconhecido extra.".to_owned())
+        );
+        assert_eq!(
+            validate(&schema, &json!({ "action": 5 }), "body"),
+            Err("body.action: valor inválido.".to_owned())
+        );
+        let two = json!({ "oneOf": [
+            { "type": "object", "additionalProperties": false, "properties": { "a": { "type": "string" } } },
+            { "type": "object", "additionalProperties": false, "properties": { "b": { "type": "string" } } },
+        ] });
+        assert_eq!(
+            validate(&two, &json!({ "c": "x" }), "body"),
+            Err("body: valor inválido.".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_long_unknown_field_name_is_cut_with_an_ellipsis_in_the_refusal() {
+        let schema = json!({ "type": "object", "additionalProperties": false, "properties": {} });
+        let long = "é".repeat(500);
+
+        let message = validate(&schema, &json!({ long.clone(): 1 }), "body").unwrap_err();
+
+        assert_eq!(
+            message,
+            format!(
+                "body: campo desconhecido {}….",
+                "é".repeat(ECHOED_NAME_CHARS)
+            )
+        );
+        let map = json!({ "type": "object", "additionalProperties": { "type": "integer" } });
+        let message = validate(&map, &json!({ long: "x" }), "body").unwrap_err();
+        assert!(
+            message.starts_with(&format!("body.{}…:", "é".repeat(ECHOED_NAME_CHARS))),
+            "{message}"
+        );
+        let short = "a".repeat(ECHOED_NAME_CHARS);
+        assert_eq!(
+            validate(&schema, &json!({ short.clone(): 1 }), "body"),
+            Err(format!("body: campo desconhecido {short}."))
+        );
     }
 
     #[test]

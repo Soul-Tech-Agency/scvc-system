@@ -442,6 +442,55 @@ async fn the_generic_partner_update_preview_shows_the_current_phones_without_the
     );
 }
 
+#[tokio::test]
+async fn an_unknown_field_is_refused_at_preview_at_the_top_level_and_nested_and_nothing_is_registered()
+ {
+    let (server, ledger) = full().await;
+
+    let (error, text) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "party_partner_update",
+            "path_params": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000010" },
+            "body": { "name": "Outro", "apelido": "x" },
+        }]),
+    )
+    .await;
+    assert!(error, "{text}");
+    assert!(
+        text.to_string()
+            .contains("body: campo desconhecido apelido."),
+        "{text}"
+    );
+
+    let (error, text) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "tasks_task_register",
+            "body": {
+                "area_id": "0190a8a8-7b1c-7c3e-8f00-000000000050",
+                "title": "Trocar lâmpada",
+                "responsibles": [{
+                    "kind": "member", "id": "0190a8a8-7b1c-7c3e-8f00-000000000051", "cargo": "x",
+                }],
+            },
+        }]),
+    )
+    .await;
+    assert!(error, "{text}");
+    assert!(
+        text.to_string()
+            .contains("body.responsibles[0]: campo desconhecido cargo."),
+        "{text}"
+    );
+
+    let ledger = ledger.lock().unwrap();
+    assert!(ledger.previews.is_empty());
+    assert_eq!(ledger.runs, 0);
+}
+
 #[test]
 fn every_sensitive_operation_has_an_enricher_or_is_listed_as_pending() {
     const PENDING: [&str; 12] = [
