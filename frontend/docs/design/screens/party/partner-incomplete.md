@@ -29,6 +29,8 @@ Slices: F1 (`features/party/**`, `/parceiros` routes) owns sections 1 to 5 and t
 ```
 
 - From 640 px, "CPF ou CNPJ (opcional)" and "Tipo de pessoa" share one row (`grid sm:grid-cols-2`), so showing or hiding "Tipo de pessoa" never moves the fields below. Below 640 px they stack, "Tipo de pessoa" right under the document.
+- **Row reserve (from 640 px).** The row has a minimum height equal to its tallest state at the default text size: "Tipo de pessoa" with its error (today `min-h-44`, 11rem). With a document typed ("Tipo de pessoa" hidden) the space left under the helper (about 59 px more than the usual field gap at 1280 px) is **intended**: it is the price of the fields below never moving while the clerk types or erases the document. Do not shrink the reserve below the group-with-error height and do not collapse it when the group is hidden.
+- **Text resize (WCAG 1.4.4).** "Tipo de pessoa" is a normal grid item in the row (in the flow, not absolutely positioned), so the row grows with its content. The minimum height keeps the no-move rule at the default text size; when the person enlarges text (e.g. 200% text-only at a wide viewport) and the group with its error is taller than the reserve, the row grows and the fields below move down. Nothing may overlap or be cut at any text size; no-move is secondary to that.
 - The rest of the form (phones block of `partner-optional-phone.md`, types, inscrição estadual, address) is unchanged.
 
 ### 1.2 Fields (replaces the "CPF ou CNPJ" row of `partner-form.md` and adds one)
