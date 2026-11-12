@@ -738,7 +738,7 @@ pub async fn issue_preview(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), or the codes of the issue's preview", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

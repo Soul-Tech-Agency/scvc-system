@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 
 use super::issuing::{
     IssuingDeps, PrepareInput, PrepareMode, certificate, prepare, priced_sale, record_reply,
@@ -62,6 +62,10 @@ impl CheckProcessingInvoicesUseCase {
             let id = invoice.id();
             match self.resolve(actor, invoice, request.now).await {
                 Ok(invoice) => data.push(invoice),
+                Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => {
+                    failed += 1;
+                    tracing::warn!(invoice_id = %id, code, "a processing note was not resolved");
+                }
                 Err(error) => {
                     failed += 1;
                     tracing::warn!(invoice_id = %id, error = %error, "a processing note was not resolved");

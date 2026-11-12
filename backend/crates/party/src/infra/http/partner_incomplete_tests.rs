@@ -239,8 +239,10 @@ async fn patch_clears_fills_or_keeps_the_document(pool: PgPool) {
         assert!(body["data"]["document"].is_null());
         assert_eq!(body["data"]["person_kind"], "company");
         assert_eq!(body["data"]["missing_fields"], json!(["document"]));
-        e.patch(&partner, json!({"document": "11222333000181"}))
+        let (status, body) = e
+            .patch(&partner, json!({"document": "11222333000181"}))
             .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
     }
 
     let (_, cleared) = e

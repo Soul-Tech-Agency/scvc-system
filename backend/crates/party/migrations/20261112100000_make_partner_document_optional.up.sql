@@ -1,5 +1,3 @@
--- #79: a partner may have no CPF/CNPJ. NULL means "no document"; never ''.
--- person_kind is stored only as the effective kind (ADR 0026 D2); NULL on existing rows.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE party.partners ALTER COLUMN document DROP NOT NULL;

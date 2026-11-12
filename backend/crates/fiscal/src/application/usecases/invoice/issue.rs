@@ -993,6 +993,7 @@ pub(crate) mod tests {
         assert!(world.invoices.actions().is_empty());
         assert!(world.gateway.calls().is_empty());
         assert!(world.gateway.documents().is_empty());
+        assert!(world.tax_profiles.actions().is_empty());
         assert_eq!(
             world
                 .profiles
@@ -1038,19 +1039,32 @@ pub(crate) mod tests {
             )
         );
         assert_nothing_issued(&world);
+        assert!(world.tax_profiles.all().is_empty());
     }
 
     #[tokio::test]
     async fn a_carrier_without_a_document_is_refused_before_a_number_is_taken() {
         let ids = ids();
-        let world =
-            world_with_carrier(ids, buyer(ids.2), without_document(carrier(Uuid::now_v7())));
+        let mut with_freight = sale(ids.1, ids.2, ids.3);
+        let refused = without_document(carrier(Uuid::now_v7()));
+        with_freight.freight = Some(FreightInfo {
+            terms: FreightTerms::Cif,
+            carrier_id: refused.id,
+        });
+        let world = world(ids, |_| Options {
+            sale: Some(with_freight),
+            buyer: Some(buyer(ids.2)),
+            partners: vec![refused],
+            without_system_profiles: true,
+            ..Options::default()
+        });
 
         let (code, message) = refusal(world.issue().await);
 
         assert_eq!(code, "carrier_incomplete");
         assert_eq!(message, CARRIER_WITHOUT_DOCUMENT);
         assert_nothing_issued(&world);
+        assert!(world.tax_profiles.all().is_empty());
     }
 
     #[tokio::test]

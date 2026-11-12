@@ -320,7 +320,7 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         member::MemberNameListBody,
         partner::PartnerAddressInput,
         partner::PartnerPhoneInput,
-        partner::PersonKindData,
+        partner::PartnerPersonKindData,
         partner::MissingFieldData,
         partner::RegisterPartnerBody,
         partner::UpdatePartnerBody,

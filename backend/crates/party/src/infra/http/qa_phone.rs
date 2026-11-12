@@ -273,7 +273,6 @@ async fn update_remove_add_and_legacy(pool: PgPool) {
     let (s, b) = e.patch(&pid, json!({"name":"Renamed"})).await;
     assert_eq!(s, StatusCode::OK, "{b}");
     assert!(b["data"]["phone"].is_null());
-    // #79 (ADR 0026, QA-2 a): null or blank clears the document; the partner is incomplete
     for cleared in [json!(null), json!("")] {
         let (s, b) = e.patch(&pid, json!({ "document": cleared })).await;
         assert_eq!(s, StatusCode::OK, "{b}");
