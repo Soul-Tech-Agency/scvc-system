@@ -34,6 +34,7 @@ const BROKEN: &str = "sca_broken";
 const BOTH: &str = "sca_both";
 const NO_COMPANIES: &str = "sca_no_companies";
 const EMPLOYEE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000004";
+const INCOMPLETE_PARTNER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000014";
 
 async fn listen(router: Router) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -233,6 +234,14 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
             "/partners/{id}",
             get(|Path(id): Path<String>| async move {
                 let types = if id == EMPLOYEE { json!(["employee"]) } else { json!(["producer"]) };
+                if id == INCOMPLETE_PARTNER {
+                    return Json(json!({ "data": {
+                        "id": id, "name": "Sem CPF", "document": null, "person_kind": "individual",
+                        "types": types, "phone": "+5514988887777",
+                        "phones": [{ "phone": "+5514988887777", "label": null, "is_main": true }],
+                        "incomplete": true, "missing_fields": ["document"],
+                    } }));
+                }
                 Json(json!({ "data": {
                     "id": id, "name": "X", "document": "52998224725", "types": types,
                     "phone": "+5514988887777",
@@ -649,6 +658,62 @@ async fn reads_about_an_employee_partner_are_refused() {
 
 fn openapi() -> Value {
     serde_json::from_str(crate::catalog::OPENAPI).unwrap()
+}
+
+fn enums(value: &Value, found: &mut Vec<Value>) {
+    match value {
+        Value::Object(fields) => {
+            if let Some(values) = fields.get("enum") {
+                found.push(values.clone());
+            }
+            fields.values().for_each(|child| enums(child, found));
+        }
+        Value::Array(items) => items.iter().for_each(|item| enums(item, found)),
+        _ => {}
+    }
+}
+
+#[test]
+fn b5_tasks_people_are_member_or_employee_and_partners_individual_or_company() {
+    let catalog = crate::catalog::Catalog::embedded().unwrap();
+    let people = json!(["member", "employee"]);
+    let partner_kinds = json!(["individual", "company"]);
+    let shown = |id: &str| {
+        let mut found = Vec::new();
+        enums(&catalog.get(id).unwrap().describe_full(), &mut found);
+        found
+    };
+    let list = catalog.get("tasks_task_list").unwrap();
+    let responsible_kind = list
+        .params
+        .iter()
+        .find(|param| param.name == "responsible_kind")
+        .unwrap();
+    assert_eq!(responsible_kind.schema["enum"], people);
+    for id in [
+        "tasks_task_list",
+        "tasks_task_register",
+        "tasks_task_update",
+        "tasks_sector_register",
+        "tasks_sector_update",
+        "tasks_observation_register",
+        "tasks_observation_update",
+    ] {
+        let found = shown(id);
+        assert!(!found.contains(&partner_kinds), "{id}: {found:?}");
+    }
+    for id in ["party_partner_register", "party_partner_update"] {
+        let operation = catalog.get(id).unwrap();
+        let body = operation.body.as_ref().unwrap();
+        let mut person_kind = Vec::new();
+        enums(&body["properties"]["person_kind"], &mut person_kind);
+        assert_eq!(person_kind, vec![partner_kinds.clone()], "{id}: {body}");
+        assert!(!shown(id).contains(&people), "{id}");
+    }
+    let mut legacy = Vec::new();
+    enums(&crate::writes::PARTNERS.input_schema(), &mut legacy);
+    assert!(legacy.contains(&partner_kinds), "{legacy:?}");
+    assert!(!legacy.contains(&people), "{legacy:?}");
 }
 
 #[test]

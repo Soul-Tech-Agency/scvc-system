@@ -853,4 +853,57 @@ mod tests {
             assert!(apply("x_get", &mut body, &employees()).is_err(), "{text}");
         }
     }
+
+    #[test]
+    fn b5_a_partner_without_document_keeps_its_incomplete_flags_and_never_fails_the_answer() {
+        let incomplete = json!({
+            "id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Produtor sem CPF",
+            "document": null, "person_kind": "individual", "phone": null, "phones": [],
+            "incomplete": true, "missing_fields": ["document", "phone"], "types": ["producer"],
+        });
+        let mut list = json!({ "data": [incomplete.clone()], "meta": { "page": 1 } });
+        apply("party_partner_list", &mut list, &with_the_employee()).unwrap();
+        let item = &list["data"][0];
+        assert!(
+            item.get("document").is_none() && item.get("phone").is_none(),
+            "{list}"
+        );
+        assert_eq!(item["incomplete"], true);
+        assert_eq!(item["missing_fields"], json!(["document", "phone"]));
+        assert_eq!(item["person_kind"], "individual");
+
+        let mut one = json!({ "data": incomplete.clone() });
+        apply("party_partner_get", &mut one, &with_the_employee()).unwrap();
+        assert_eq!(one["data"], incomplete);
+    }
+
+    #[test]
+    fn b5_an_employee_without_document_is_still_hidden_by_id_and_name_and_matches_no_blank_document()
+     {
+        let mut employees = Employees::default();
+        employees
+            .add(&[json!({ "id": partner_id(), "name": "Luiz Funcionário", "document": null })]);
+        assert!(employees.documents.is_empty());
+
+        let mut body = json!({ "data": [
+            { "id": partner_id(), "name": "Luiz Funcionário", "document": null },
+            { "id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Produtor", "document": null,
+              "partner_document": null },
+        ], "meta": { "page": 1 } });
+        apply("finance_title_list", &mut body, &employees).unwrap();
+        assert_eq!(
+            body["data"],
+            json!([{ "id": "0192f0aa-0000-7000-8000-00000000bbbb", "name": "Produtor" }])
+        );
+
+        let mut one =
+            json!({ "data": { "name": "Produtor", "document": null, "buyer_document": null } });
+        apply("party_partner_get", &mut one, &employees).unwrap();
+        assert_eq!(
+            one["data"],
+            json!({ "name": "Produtor", "document": null, "buyer_document": null })
+        );
+        let args = Map::from_iter([("search".to_owned(), json!("sem documento"))]);
+        assert!(!employees.mentioned_in(&args));
+    }
 }
