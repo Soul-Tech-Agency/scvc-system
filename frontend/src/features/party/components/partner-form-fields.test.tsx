@@ -74,7 +74,7 @@ async function addPhone() {
 
 async function fillRequired(document = "52998224725") {
   await paste("Nome", "João da Silva");
-  await paste("CPF ou CNPJ", document);
+  await paste("CPF ou CNPJ (opcional)", document);
   await addPhone();
   await paste("Telefone", "14999992222");
   await userEvent.click(screen.getByRole("checkbox", { name: "Produtor" }));
@@ -106,11 +106,11 @@ describe("PartnerNewPage, the document and the phone", { timeout: 20_000 }, () =
   it("masks a CPF while typing and a CNPJ once it grows", async () => {
     renderNew();
 
-    await userEvent.type(field("CPF ou CNPJ"), "52998224725");
-    expect(field("CPF ou CNPJ")).toHaveValue("529.982.247-25");
-    await userEvent.clear(field("CPF ou CNPJ"));
-    await userEvent.type(field("CPF ou CNPJ"), "11222333000181");
-    expect(field("CPF ou CNPJ")).toHaveValue("11.222.333/0001-81");
+    await userEvent.type(field("CPF ou CNPJ (opcional)"), "52998224725");
+    expect(field("CPF ou CNPJ (opcional)")).toHaveValue("529.982.247-25");
+    await userEvent.clear(field("CPF ou CNPJ (opcional)"));
+    await userEvent.type(field("CPF ou CNPJ (opcional)"), "11222333000181");
+    expect(field("CPF ou CNPJ (opcional)")).toHaveValue("11.222.333/0001-81");
   });
 
   it("accepts an alphanumeric CNPJ in uppercase and sends it without punctuation", async () => {
@@ -118,8 +118,8 @@ describe("PartnerNewPage, the document and the phone", { timeout: 20_000 }, () =
     renderNew();
 
     await paste("Nome", "Transportes Alfa");
-    await userEvent.type(field("CPF ou CNPJ"), "12abc34501de35");
-    expect(field("CPF ou CNPJ")).toHaveValue("12.ABC.345/01DE-35");
+    await userEvent.type(field("CPF ou CNPJ (opcional)"), "12abc34501de35");
+    expect(field("CPF ou CNPJ (opcional)")).toHaveValue("12.ABC.345/01DE-35");
     await addPhone();
     await paste("Telefone", "1433332222");
     await userEvent.click(screen.getByRole("checkbox", { name: "Transportadora" }));
@@ -145,11 +145,11 @@ describe("PartnerNewPage, the document and the phone", { timeout: 20_000 }, () =
   ])("says why the document %s is refused", async (document, message) => {
     renderNew();
 
-    await paste("CPF ou CNPJ", document);
+    await paste("CPF ou CNPJ (opcional)", document);
     await userEvent.click(registerButton());
 
     expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(field("CPF ou CNPJ")).toHaveAttribute("aria-invalid", "true");
+    expect(field("CPF ou CNPJ (opcional)")).toHaveAttribute("aria-invalid", "true");
   });
 
   it("asks for the phone with DDD, and to check a phone that cannot exist", async () => {
@@ -330,12 +330,12 @@ describe("PartnerNewPage, saving another and failing", { timeout: 20_000 }, () =
     await userEvent.click(desktop);
 
     await waitFor(() =>
-      expect(field("CPF ou CNPJ")).toHaveAccessibleDescription(
+      expect(field("CPF ou CNPJ (opcional)")).toHaveAccessibleDescription(
         "Já existe um parceiro com este CPF ou CNPJ nesta companhia.",
       ),
     );
     expect(field("Nome")).toHaveValue("João da Silva");
-    expect(field("CPF ou CNPJ")).toHaveFocus();
+    expect(field("CPF ou CNPJ (opcional)")).toHaveFocus();
     expect(router.push).not.toHaveBeenCalled();
     expect(screen.queryByText("Parceiro cadastrado. Formulário limpo.")).not.toBeInTheDocument();
   });
@@ -397,7 +397,7 @@ describe("PartnerNewPage, saving another and failing", { timeout: 20_000 }, () =
 
     await waitFor(() => expect(error).toHaveBeenCalledWith("Erro interno. Tente novamente."));
     expect(field("Nome")).toHaveValue("João da Silva");
-    expect(field("CPF ou CNPJ")).toHaveValue("529.982.247-25");
+    expect(field("CPF ou CNPJ (opcional)")).toHaveValue("529.982.247-25");
     expect(screen.getByRole("checkbox", { name: "Produtor" })).toBeChecked();
     expect(registerButton()).toBeEnabled();
   });
@@ -507,8 +507,8 @@ describe("PartnerEditPage, changes", { timeout: 20_000 }, () => {
     const bodies = servePatch();
     renderEdit();
 
-    await userEvent.clear(await screen.findByRole("textbox", { name: "CPF ou CNPJ" }));
-    await userEvent.type(field("CPF ou CNPJ"), "11144477735");
+    await userEvent.clear(await screen.findByRole("textbox", { name: "CPF ou CNPJ (opcional)" }));
+    await userEvent.type(field("CPF ou CNPJ (opcional)"), "11144477735");
     await userEvent.click(screen.getByRole("checkbox", { name: "Produtor" }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Motorista" }));
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
@@ -531,16 +531,16 @@ describe("PartnerEditPage, changes", { timeout: 20_000 }, () => {
     );
     renderEdit();
 
-    await userEvent.clear(await screen.findByRole("textbox", { name: "CPF ou CNPJ" }));
-    await userEvent.type(field("CPF ou CNPJ"), "11144477735");
+    await userEvent.clear(await screen.findByRole("textbox", { name: "CPF ou CNPJ (opcional)" }));
+    await userEvent.type(field("CPF ou CNPJ (opcional)"), "11144477735");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
 
     await waitFor(() =>
-      expect(field("CPF ou CNPJ")).toHaveAccessibleDescription(
+      expect(field("CPF ou CNPJ (opcional)")).toHaveAccessibleDescription(
         "Já existe um parceiro com este CPF ou CNPJ nesta companhia.",
       ),
     );
-    await waitFor(() => expect(field("CPF ou CNPJ")).toHaveFocus());
+    await waitFor(() => expect(field("CPF ou CNPJ (opcional)")).toHaveFocus());
   });
 
   it("sends the whole address when only the complement changed", async () => {

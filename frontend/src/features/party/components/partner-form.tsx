@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Info, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Controller, useForm, useFormState, useWatch } from "react-hook-form";
 
@@ -33,10 +34,10 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
-import type { ApiErrorOptions } from "@/lib/form-errors";
+import { applyApiError, type ApiErrorOptions } from "@/lib/form-errors";
 import { EMPTY_ADDRESS, addressFormValues, type AddressValue } from "@/lib/form-schemas";
 import { maskCep } from "@/lib/masks";
-import { notify } from "@/lib/notify";
+import { SUCCESS_TOAST_DURATION, notify } from "@/lib/notify";
 import {
   PARTNER_TYPES,
   PARTNER_TYPE_LABELS,
@@ -47,6 +48,7 @@ import {
 import { stateLabel } from "@/lib/states";
 
 import {
+  findSameNamePartners,
   usePartner,
   useRegisterPartner,
   useRemovePartner,
@@ -63,7 +65,10 @@ import {
   type PartnerValues,
 } from "../schemas/partner-schema";
 import { READ_ONLY_TEXT } from "./member-form";
-import { PARTNERS_PATH, newPaymentAccountPath } from "./partner-labels";
+import { PartnerDuplicateDialog } from "./partner-duplicate-dialog";
+import { IncompleteBadge, MissingFieldsBanner, focusFirstMissing } from "./partner-incomplete";
+import { PartnerPersonKindField, isDocumentEmpty } from "./partner-person-kind-field";
+import { PARTNERS_PATH, PARTNER_INCOMPLETE_TEXTS, newPaymentAccountPath } from "./partner-labels";
 import { PHONE_LABEL_ENABLED, PartnerPhonesField } from "./partner-phones-field";
 import { PartnerSectionNav } from "./partner-section-nav";
 import { NEW_PAYMENT_ACCOUNT_LABEL } from "./payment-account-labels";
@@ -99,6 +104,7 @@ function defaultsOf(partner: Partner | null): PartnerInput {
   return {
     name: partner?.name ?? "",
     document: partner?.document ?? "",
+    person_kind: partner?.person_kind ?? null,
     phones: partner
       ? partner.phones.map((row) => ({ phone: row.phone, label: row.label, is_main: row.is_main }))
       : [],
@@ -132,7 +138,9 @@ function samePhones(next: PartnerPhoneInput[], current: Partner["phones"]): bool
 function registerBody(values: PartnerValues): RegisterPartnerBody {
   return {
     name: values.name,
-    document: values.document,
+    ...(values.document === null
+      ? { person_kind: values.person_kind }
+      : { document: values.document }),
     phones: phoneBody(values.phones),
     types: values.types,
     ...(values.state_registration ? { state_registration: values.state_registration } : {}),
@@ -162,6 +170,12 @@ function updateBody(base: Partner, values: PartnerValues): UpdatePartnerBody {
   const body: UpdatePartnerBody = {};
   if (values.name !== base.name) body.name = values.name;
   if (values.document !== base.document) body.document = values.document;
+  if (
+    values.document === null &&
+    (values.document !== base.document || values.person_kind !== base.person_kind)
+  ) {
+    body.person_kind = values.person_kind;
+  }
   const phones = phoneBody(values.phones);
   if (!samePhones(phones, base.phones)) body.phones = phones;
   if (!sameTypes(values.types, base.types)) body.types = values.types;
@@ -170,6 +184,17 @@ function updateBody(base: Partner, values: PartnerValues): UpdatePartnerBody {
   }
   if (!sameAddress(values.address, base.address)) body.address = values.address;
   return body;
+}
+
+function notifySaved(title: string, partner: Partner): void {
+  if (!partner.incomplete) {
+    notify.success(title);
+    return;
+  }
+  toast.warning(title, {
+    description: PARTNER_INCOMPLETE_TEXTS.toastTitleDescription,
+    duration: SUCCESS_TOAST_DURATION * 2,
+  });
 }
 
 function TypesField({ form }: { form: ReturnType<typeof usePartnerForm> }) {
@@ -358,6 +383,9 @@ function PartnerForm({
   const [round, setRound] = useState(0);
   const focusedRound = useRef(0);
   const anotherSubmit = useRef(false);
+  const duplicateOk = useRef(false);
+  const canReadPartners = useCan("partner:read");
+  const [duplicates, setDuplicates] = useState<Partner[] | null>(null);
 
   useEffect(() => {
     if (round === focusedRound.current || isSubmitting) return;
@@ -382,26 +410,60 @@ function PartnerForm({
     setConflict(null);
     setStatus("");
     if (base) {
+      let saved = base;
       try {
         const body = updateBody(base, values);
-        if (Object.keys(body).length > 0) await update.mutateAsync(body);
+        if (Object.keys(body).length > 0) saved = await update.mutateAsync(body);
       } catch (error) {
         if (isApiError(error) && error.code === "conflict") setConflict(error.message);
         throw error;
       }
-      notify.success("Alterações salvas.");
+      notifySaved("Alterações salvas.", saved);
       router.push(PARTNERS_PATH);
       return;
     }
-    await register.mutateAsync(registerBody(values));
-    notify.success("Parceiro cadastrado.");
+    if (values.document === null && canReadPartners && !duplicateOk.current) {
+      const matches = await findDuplicates(values.name);
+      if (matches.length > 0) {
+        anotherRef.current = keepGoing;
+        setDuplicates(matches);
+        return;
+      }
+    }
+    duplicateOk.current = false;
+    const created = await register.mutateAsync(registerBody(values));
+    notifySaved("Parceiro cadastrado.", created);
     if (!keepGoing) {
       router.push(PARTNERS_PATH);
       return;
     }
     form.reset(defaultsOf(null));
     setRound((count) => count + 1);
-    setStatus(CLEARED_STATUS);
+    setStatus(created.incomplete ? PARTNER_INCOMPLETE_TEXTS.clearedStatus : CLEARED_STATUS);
+  };
+
+  const findDuplicates = async (name: string): Promise<Partner[]> => {
+    try {
+      return await findSameNamePartners(queryClient, name);
+    } catch {
+      return [];
+    }
+  };
+
+  const continueDespiteDuplicate = () => {
+    duplicateOk.current = true;
+    setDuplicates(null);
+    anotherSubmit.current = anotherRef.current;
+    anotherRef.current = false;
+    const save = form.handleSubmit(async (values) => {
+      try {
+        await onSubmit(values);
+      } catch (error) {
+        const target = applyApiError(form, error, API_ERRORS);
+        if (target !== "toast" && target !== "none" && target !== "alert") form.setFocus(target);
+      }
+    });
+    void save();
   };
 
   return (
@@ -428,13 +490,28 @@ function PartnerForm({
             <Input {...controlProps} {...field} autoComplete="off" autoFocus={!partner} />
           )}
         />
-        <FormField
-          control={form.control}
-          name="document"
-          label="CPF ou CNPJ"
-          className="md:max-w-sm"
-          render={({ field, controlProps }) => <DocumentInput {...controlProps} {...field} />}
-        />
+        <div className="grid items-start gap-6 sm:grid-cols-2">
+          <FormField
+            control={form.control}
+            name="document"
+            label={PARTNER_INCOMPLETE_TEXTS.documentLabel}
+            optional
+            description={PARTNER_INCOMPLETE_TEXTS.documentHelp}
+            render={({ field, controlProps }) => (
+              <DocumentInput
+                {...controlProps}
+                {...field}
+                onChange={(value) => {
+                  field.onChange(value);
+                  if (!isDocumentEmpty(value)) {
+                    form.clearErrors("person_kind");
+                  }
+                }}
+              />
+            )}
+          />
+          <PartnerPersonKindField />
+        </div>
         <PartnerPhonesField />
         <TypesField form={form} />
         <StateRegistrationField form={form} />
@@ -459,6 +536,11 @@ function PartnerForm({
           {status}
         </p>
       </Form>
+      <PartnerDuplicateDialog
+        matches={duplicates}
+        onBack={() => setDuplicates(null)}
+        onContinue={continueDespiteDuplicate}
+      />
     </div>
   );
 }
@@ -479,6 +561,10 @@ function ReadOnlyPartner({ partner }: { partner: Partner }) {
       <LabeledValueList>
         <LabeledValue label="Nome" value={partner.name} />
         <LabeledValue label="CPF ou CNPJ" value={<Document value={partner.document} />} />
+        <LabeledValue
+          label={PARTNER_INCOMPLETE_TEXTS.personKindLegend}
+          value={PARTNER_INCOMPLETE_TEXTS[partner.person_kind]}
+        />
         <LabeledValue
           label={partner.phones.length === 1 ? "Telefone" : "Telefones"}
           value={
@@ -548,11 +634,13 @@ function ReadOnlyPartner({ partner }: { partner: Partner }) {
 function Shell({
   title,
   actions,
+  badges,
   nav,
   children,
 }: {
   title: string;
   actions?: ReactNode;
+  badges?: ReactNode;
   nav?: ReactNode;
   children: ReactNode;
 }) {
@@ -560,6 +648,7 @@ function Shell({
     <div className="mx-auto w-full max-w-3xl">
       <PageHeader
         title={title}
+        badges={badges}
         actions={actions}
         breadcrumb={<PageBreadcrumb trail={TRAIL} current={title} />}
       />
@@ -658,6 +747,7 @@ function PartnerEditor({ id }: { id: string }) {
   const canReadAccounts = useCan("partner_payment_account:read");
   const formId = useId();
   const anotherRef = useRef(false);
+  const content = useRef<HTMLDivElement>(null);
   const query = usePartner(id);
   const status = isApiError(query.error) ? query.error.status : null;
 
@@ -683,6 +773,7 @@ function PartnerEditor({ id }: { id: string }) {
   return (
     <Shell
       title={partner.name}
+      badges={partner.incomplete ? <IncompleteBadge /> : undefined}
       actions={
         (canCreateAccounts && !canReadAccounts) || canDelete ? (
           <>
@@ -696,11 +787,17 @@ function PartnerEditor({ id }: { id: string }) {
       nav={<PartnerSectionNav partnerId={partner.id} />}
     >
       <DocumentTitle title={partner.name} />
-      {canUpdate ? (
-        <PartnerForm key={partner.id} partner={partner} formId={formId} anotherRef={anotherRef} />
-      ) : (
-        <ReadOnlyPartner partner={partner} />
-      )}
+      <div ref={content}>
+        <MissingFieldsBanner
+          partner={partner}
+          onComplete={() => focusFirstMissing(partner, content.current)}
+        />
+        {canUpdate ? (
+          <PartnerForm key={partner.id} partner={partner} formId={formId} anotherRef={anotherRef} />
+        ) : (
+          <ReadOnlyPartner partner={partner} />
+        )}
+      </div>
     </Shell>
   );
 }

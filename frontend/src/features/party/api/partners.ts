@@ -22,7 +22,7 @@ import { DUPLICATE_PER_PAGE, sameNamePartners } from "./partner-duplicates";
 
 export type RegisterPartnerBody = components["schemas"]["RegisterPartnerBody"];
 export type UpdatePartnerBody = components["schemas"]["UpdatePartnerBody"];
-export type PartnerPersonKind = components["schemas"]["PersonKindData"];
+export type PartnerPersonKind = components["schemas"]["PartnerPersonKindData"];
 export type PartnerPhoneInput = components["schemas"]["PartnerPhoneInput"];
 export type PartnerAddressInput = components["schemas"]["PartnerAddressInput"];
 

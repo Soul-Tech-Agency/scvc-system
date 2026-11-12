@@ -1,8 +1,10 @@
 import { z } from "zod";
 
+import type { PartnerPersonKind } from "../api/partners";
+
 import {
-  documentSchema,
   nameSchema,
+  optionalDocumentSchema,
   optionalAddressSchema,
   phoneSchema,
 } from "@/lib/form-schemas";
@@ -12,6 +14,8 @@ import { PARTNER_TYPES, type PartnerType } from "@/lib/records/partners";
 export const STATE_REGISTRATION_EXEMPT = "ISENTO";
 export const STATE_REGISTRATION_MAX_DIGITS = 14;
 
+export const PERSON_KINDS = ["individual", "company"] as const satisfies readonly PartnerPersonKind[];
+
 export const MAX_PARTNER_PHONES = 5;
 export const PHONE_LABEL_MAX = 30;
 
@@ -19,6 +23,7 @@ export const PARTNER_MESSAGES = {
   name: "Informe o nome.",
   types: "Escolha pelo menos um tipo.",
   stateRegistration: "Use só números ou escreva ISENTO.",
+  personKind: "Informe se é pessoa física ou jurídica.",
   phonesMax: "Um parceiro pode ter até 5 telefones.",
   phoneDuplicate: "Este telefone já está na lista.",
   mainRequired: "Escolha qual telefone é o principal.",
@@ -72,9 +77,11 @@ const phonesSchema = z
     if (mains > 1) context.addIssue({ code: "custom", message: PARTNER_MESSAGES.mainOnlyOne });
   });
 
-export const partnerSchema = z.object({
+export const partnerSchema = z
+  .object({
   name: nameSchema({ requiredMessage: PARTNER_MESSAGES.name }),
-  document: documentSchema(),
+  document: optionalDocumentSchema(),
+  person_kind: z.enum(PERSON_KINDS).nullable(),
   phones: phonesSchema,
   types: z
     .array(z.custom<PartnerType>(isPartnerType))
@@ -88,7 +95,12 @@ export const partnerSchema = z.object({
   }),
   exempt: z.boolean(),
   address: optionalAddressSchema(),
-});
+  })
+  .refine((values) => !(values.document === null && values.person_kind === null), {
+    path: ["person_kind"],
+    error: PARTNER_MESSAGES.personKind,
+    when: () => true,
+  });
 
 export type PartnerInput = z.input<typeof partnerSchema>;
 export type PartnerValues = z.output<typeof partnerSchema>;
