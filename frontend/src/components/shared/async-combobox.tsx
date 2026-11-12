@@ -1,7 +1,16 @@
 "use client";
 
 import { ChevronsUpDown, X } from "lucide-react";
-import { useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -63,6 +72,7 @@ export type AsyncComboboxProps = {
   searchDelay?: number;
   onOpenChange?: (open: boolean) => void;
   isLoading?: boolean;
+  isRefreshing?: boolean;
   isError?: boolean;
   onRetry?: () => void;
   hasMore?: boolean;
@@ -104,6 +114,7 @@ export function AsyncCombobox({
   searchDelay = SEARCH_DEBOUNCE_MS,
   onOpenChange,
   isLoading = false,
+  isRefreshing = false,
   isError = false,
   onRetry,
   hasMore = false,
@@ -139,7 +150,15 @@ export function AsyncCombobox({
   };
   const debounced = useDebouncedCallback(deliver, searchDelay);
 
+  const [enterPending, setEnterPending] = useState(false);
+  const enterHeld = useRef(false);
+  const holdUntilSettled = (held: boolean) => {
+    enterHeld.current = held;
+    setEnterPending(held);
+  };
+
   const changeSearch = (next: string) => {
+    holdUntilSettled(false);
     setSearch(next);
     if (searchDelay > 0) {
       debounced.run(next);
@@ -159,6 +178,7 @@ export function AsyncCombobox({
     setOpen(next);
     onOpenChange?.(next);
     if (!next) {
+      holdUntilSettled(false);
       debounced.cancel();
       if (search !== "" || delivered !== "") {
         setSearch("");
@@ -177,12 +197,38 @@ export function AsyncCombobox({
 
   const query = normalizeSearch(search);
   const waiting = search !== delivered;
-  const listed = waiting
+  const stale = waiting || isRefreshing;
+  const listed = stale
     ? options.filter((option) => normalizeSearch(option.label).includes(query))
     : options;
-  const loading = isLoading || (waiting && listed.length === 0);
-  const settled = !loading && !isError && !waiting;
+  const loading = isLoading || (stale && listed.length === 0);
+  const settled = !loading && !isError && !stale;
   const showEmpty = !loading && !isError && listed.length === 0;
+
+  const firstChoice = [...leadingOptions, ...listed, ...trailingOptions].find(
+    (option) => !option.disabled,
+  );
+  const applyPendingEnter = useEffectEvent(() => {
+    enterHeld.current = false;
+    if (firstChoice) choose(firstChoice);
+    setEnterPending(false);
+  });
+  useEffect(() => {
+    if (enterHeld.current && settled) applyPendingEnter();
+  }, [settled]);
+
+  useEffect(() => {
+    if (isError && enterHeld.current) {
+      enterHeld.current = false;
+      setEnterPending(false);
+    }
+  }, [isError]);
+
+  const holdEnter = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing || settled || isError) return;
+    event.preventDefault();
+    holdUntilSettled(true);
+  };
   const label = value !== null ? selectedLabel : null;
 
   const triggerButton = (
@@ -240,9 +286,14 @@ export function AsyncCombobox({
   );
 
   const content = (
-    <Command label={searchLabel} shouldFilter={false} className="rounded-none bg-transparent p-0">
+    <Command
+      label={searchLabel}
+      shouldFilter={false}
+      onKeyDown={holdEnter}
+      className="rounded-none bg-transparent p-0"
+    >
       <CommandInput value={search} onValueChange={changeSearch} />
-      <CommandList aria-busy={loading || undefined} aria-multiselectable={isSelected ? true : undefined}>
+      <CommandList aria-busy={loading || stale || undefined} aria-multiselectable={isSelected ? true : undefined}>
         {leadingOptions.length > 0 ? (
           <CommandGroup>{leadingOptions.map(optionItem)}</CommandGroup>
         ) : null}
@@ -256,7 +307,13 @@ export function AsyncCombobox({
         ) : null}
         {isError && !loading ? (
           <CommandGroup>
-            <CommandItem value={RETRY_VALUE} onSelect={() => onRetry?.()}>
+            <CommandItem
+              value={RETRY_VALUE}
+              onSelect={() => {
+                holdUntilSettled(false);
+                onRetry?.();
+              }}
+            >
               {COMBOBOX_LOAD_ERROR}
             </CommandItem>
           </CommandGroup>
@@ -283,7 +340,7 @@ export function AsyncCombobox({
         </p>
       ) : null}
       <p aria-live="polite" className="sr-only">
-        {settled ? countText(listed.length) : ""}
+        {settled ? countText(listed.length) : enterPending && !isError ? COMBOBOX_LOADING : ""}
       </p>
     </Command>
   );

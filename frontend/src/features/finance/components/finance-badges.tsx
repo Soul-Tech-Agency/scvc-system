@@ -13,6 +13,7 @@ import {
   CircleSlash,
   Clock,
   Coins,
+  CreditCard,
   HandCoins,
   Landmark,
   Lock,
@@ -21,6 +22,7 @@ import {
   Truck,
   Undo2,
   Wallet,
+  type LucideIcon,
 } from "lucide-react";
 
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -43,11 +45,17 @@ import {
   type TitleKind,
 } from "../lib/labels";
 
+const ACCOUNT_KIND_ICONS: Readonly<Record<string, LucideIcon>> = {
+  bank: Landmark,
+  cash: Wallet,
+  card: CreditCard,
+};
+
 export function AccountKindBadge({ kind }: { kind: string }) {
   return (
     <StatusBadge
       variant="outline"
-      icon={kind === "cash" ? Wallet : Landmark}
+      icon={ACCOUNT_KIND_ICONS[kind] ?? Landmark}
       label={accountKindLabel(kind)}
     />
   );

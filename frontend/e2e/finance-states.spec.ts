@@ -189,7 +189,7 @@ test.describe("Contas e caixa: menu, removal, and states", () => {
     await expect(page.getByRole("heading", { name: "Nenhuma conta cadastrada" })).toBeVisible();
     await expect(
       page.getByText(
-        "Cadastre as contas bancárias e os caixas da companhia. As baixas, as transferências e os lançamentos usam essas contas.",
+        "Cadastre as contas bancárias, os caixas e os cartões da companhia. As baixas, as transferências e os lançamentos usam essas contas.",
       ),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Cadastrar conta" }).first()).toHaveAttribute(

@@ -40,7 +40,8 @@ import {
 import { useCategoryChipName, usePlantingChipName } from "../lib/filter-names";
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
-import { FINANCE_PATHS, historyPath, titlePath } from "../lib/paths";
+import { FINANCE_PATHS, historyPath, titlePath, transactionEditPath } from "../lib/paths";
+import { usePathname, useSearchParams } from "next/navigation";
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
@@ -60,6 +61,9 @@ export const TRANSACTIONS_TEXTS = {
   filteredDescription:
     "Nenhum lançamento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   fromSettlement: "Vem de uma baixa: estorne a baixa na conta.",
+  editSettlement: "Editar a baixa",
+  edit: "Editar",
+  editFromSettlement: "Vem de uma baixa: edite a baixa na conta.",
   payableSettlement: "Baixa de conta a pagar",
   receivableSettlement: "Baixa de conta a receber",
   removedAccountInText: "uma conta removida",
@@ -173,15 +177,38 @@ function useTransactionActions(selectAccount: (id: string) => void) {
   const canSeeTitles = useCan("title:read");
   const canSeeHistory = useCan("change_record:read");
   const canDelete = useCan("transaction:delete");
+  const canEditSettlements = useCan("settlement:update");
+  const canEditTransactions = useCan("transaction:update");
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+  const here = `${pathname}${search ? `?${search}` : ""}`;
   return (transaction: Transaction, onRemove: () => void): RowAction[] => {
     const counterpart = transaction.counterpart_account_id;
+    const titleHrefOf = transaction.title_id ? titlePath(transaction.title_id, directionOf(transaction)) : null;
+    const fromSettlement = transaction.origin === "settlement";
     return [
-      ...(transaction.origin === "settlement" && transaction.title_id && canSeeTitles
+      ...(!fromSettlement && canEditTransactions
+        ? [{ kind: "link" as const, label: TRANSACTIONS_TEXTS.edit, href: transactionEditPath(transaction.id, here) }]
+        : []),
+      ...(fromSettlement && titleHrefOf && canSeeTitles
+        ? [{ kind: "link" as const, label: "Ver a conta", href: titleHrefOf }]
+        : []),
+      ...(fromSettlement && canEditTransactions && !canEditSettlements
+        ? [
+            {
+              kind: "select" as const,
+              label: TRANSACTIONS_TEXTS.edit,
+              onSelect: () => undefined,
+              disabledHint: TRANSACTIONS_TEXTS.editFromSettlement,
+            },
+          ]
+        : []),
+      ...(transaction.origin === "settlement" && titleHrefOf && transaction.origin_id && canSeeTitles && canEditSettlements
         ? [
             {
               kind: "link" as const,
-              label: "Ver a conta",
-              href: titlePath(transaction.title_id, directionOf(transaction)),
+              label: TRANSACTIONS_TEXTS.editSettlement,
+              href: `${titleHrefOf}?baixa=${transaction.origin_id}`,
             },
           ]
         : []),

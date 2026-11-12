@@ -234,6 +234,13 @@ describe("ReceivingCapacityPage", () => {
     );
   });
 
+  it("says in the Caixa help that cards count", async () => {
+    serveCapacity(() => aCapacity());
+    renderPage(<ReceivingCapacityPage />);
+
+    expect(await screen.findByText("O saldo de todas as contas bancárias, de caixa e de cartão.")).toBeInTheDocument();
+  });
+
   it("gives the links at least 44 px on a phone", async () => {
     serveCapacity(() => aCapacity());
     renderPage(<ReceivingCapacityPage />);

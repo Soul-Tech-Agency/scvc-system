@@ -14,6 +14,7 @@ import {
   aReportLine,
   aTransaction,
   anAccount,
+  anAccountDetail,
   someSettings,
 } from "../test/factories";
 import {
@@ -111,7 +112,7 @@ describe("accounts api", () => {
       }),
       http.patch("/accounts/{id}", async ({ request, params, response }) => {
         bodies.push({ id: params.id, ...((await request.json()) as object) });
-        return response(200).json({ data: anAccount({ name: "Sicredi" }) });
+        return response(200).json({ data: anAccountDetail(anAccount({ name: "Sicredi" })) });
       }),
       http.delete("/accounts/{id}", ({ response }) =>
         response(200).json({ data: anAccount({ deleted_at: "2026-10-15T10:00:00Z" }) }),
@@ -171,9 +172,9 @@ describe("accounts api", () => {
       http.get("/accounts", ({ response }) =>
         response(200).json({ data: [anAccount()], meta: { page: 1, per_page: 100, total: 1 } }),
       ),
-      http.get("/accounts/{id}", ({ response }) => response(200).json({ data: anAccount() })),
+      http.get("/accounts/{id}", ({ response }) => response(200).json({ data: anAccountDetail() })),
       http.post("/accounts", ({ response }) => response(201).json({ data: anAccount() })),
-      http.patch("/accounts/{id}", ({ response }) => response(200).json({ data: anAccount() })),
+      http.patch("/accounts/{id}", ({ response }) => response(200).json({ data: anAccountDetail() })),
       http.delete("/accounts/{id}", ({ response }) => response(200).json({ data: anAccount() })),
       http.post("/accounts/{id}/transfer", ({ response }) =>
         response(201).json({
@@ -204,7 +205,11 @@ describe("accounts api", () => {
     invalidate.mockClear();
     const update = renderHook(() => useUpdateAccount("a1"), { wrapper });
     await update.result.current.mutateAsync({ name: "Sicredi" });
-    expect(invalidatedKeys(invalidate)).toEqual([financeAccountKeys.lists(), transactionKeys.lists()]);
+    expect(invalidatedKeys(invalidate)).toEqual([
+      financeAccountKeys.detail("a1"),
+      financeAccountKeys.lists(),
+      transactionKeys.lists(),
+    ]);
 
     invalidate.mockClear();
     const remove = renderHook(() => useRemoveAccount(), { wrapper });

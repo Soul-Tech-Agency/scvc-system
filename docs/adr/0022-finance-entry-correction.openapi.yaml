@@ -1,0 +1,295 @@
+# ADR 0022 contract: finance entry correction (S1, S2, S3; S4 has no route of its own).
+# OpenAPI 3.1 fragment. Status: proposed (2026-11-09).
+# Deltas over backend/openapi.json @ ffdcf5c8:
+#   - new: PATCH /transactions/{id} (finance_transaction_update)
+#   - new: PATCH /settlements/{id}  (finance_settlement_update)
+#   - changed rules only: PATCH /accounts/{id} (finance_account_update), S3
+#   - additive fields: TransactionData.version; first_transaction_on in GET /accounts/{id} and the
+#     PATCH /accounts/{id} answer (schema AccountDetailData = AccountData + first_transaction_on;
+#     Delta 1, DBA review; Delta 4, as implemented)
+#   - Delta 3 (description only, behaviour made contractual): account_name / counterpart_account_name
+#     carry the name of a REMOVED account too (SettlementData, TitleSettlementData, TransactionData);
+#     null only when no such account exists in the company.
+#   - description only: RegisterSettlementBody.settled_on (payment-date warning, AC-32)
+# Schemas not redefined here ($ref) are the existing ones in backend/openapi.json.
+# Every error body is the existing ErrorBody: { error: { code, message, field?, reason? } }.
+# Every route: X-Company-Id / session or integration key as today; company is the Actor's.
+openapi: 3.1.0
+info:
+  title: finance entry correction (ADR 0022)
+  version: 0.1.0-proposed
+paths:
+  /transactions/{id}:
+    patch:
+      operationId: finance_transaction_update
+      tags: [finance]
+      summary: Correct a manual lançamento or a transfer (either side) in place
+      description: |
+        Partial body: only the fields that change, plus `version`. A body that changes nothing
+        writes nothing and answers 200. A transfer is corrected as a whole (both sides, one commit),
+        always in its own direction: `from_account_id` is the Out side's account, `to_account_id`
+        the In side's, whichever side `{id}` is. Owner or `transaction:update`.
+      security: [{ session: [] }, { integration_key: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: "A manual transaction, or either side of a transfer" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateTransactionBody' }
+            examples:
+              manual_ac1:
+                summary: AC-1, manual Out corrected
+                value: { version: 0, amount: 58000, occurred_on: "2026-10-12", description: "Conserto do secador", category_id: "0192f3a0-0000-7000-8000-00000000c002", account_id: "0192f3a0-0000-7000-8000-00000000a002" }
+              clear_planting:
+                summary: AC-2, plantio cleared
+                value: { version: 3, planting_id: null }
+              transfer_ac5:
+                summary: AC-5, transfer corrected from its In side
+                value: { version: 0, amount: 450000, occurred_on: "2026-10-11", description: "Retirada", to_account_id: "0192f3a0-0000-7000-8000-00000000a003" }
+      responses:
+        '200':
+          description: The side addressed, as GET answers it (balance_after, names, counterpart, new version)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionBody' }
+              examples:
+                manual_ac1:
+                  value:
+                    data:
+                      id: "0192f3a0-0000-7000-8000-0000000t0001"
+                      account_id: "0192f3a0-0000-7000-8000-00000000a002"
+                      account_name: "Caixa"
+                      direction: out
+                      amount: 58000
+                      occurred_on: "2026-10-12"
+                      description: "Conserto do secador"
+                      origin: manual
+                      origin_id: null
+                      category_id: "0192f3a0-0000-7000-8000-00000000c002"
+                      category_name: "Manutenção"
+                      title_id: null
+                      counterpart_account_id: null
+                      counterpart_account_name: null
+                      balance_after: -58000
+                      planting_id: null
+                      planting_name: null
+                      version: 1
+                      created_at: "2026-10-10T13:00:00Z"
+                      deleted_at: null
+        '400':
+          description: Malformed id or body, unknown field (`title_id`, `origin`...), no active company (`bad_request`, `company_required`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+        '401': { description: "`unauthenticated`", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+        '403':
+          description: Not the owner and no `transaction:update` (`forbidden`; `:create`/`:delete` do not count)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+        '404':
+          description: No such transaction in the company or removed; or the new account / category not found or removed (`not_found`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: not_found, message: "Lançamento não encontrado." } }
+        '409':
+          description: "`version` is not the saved one (a transfer: either side), or a concurrent write won (`conflict`). Nothing written"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: conflict, message: "O registro foi alterado por outra pessoa. Atualize e tente de novo." } }
+        '422':
+          description: |
+            `transaction_from_settlement` ("Este lançamento é de uma baixa: corrija a baixa.");
+            `invalid` on `direction` ("Não é possível trocar entrada por saída. Remova o lançamento e lance de novo."),
+            on a field of the other shape ("Este campo não vale para este tipo de lançamento."),
+            on `amount`, `description`, `planting_id` (as register), `to_account_id`
+            ("Escolha uma conta de destino diferente da de origem."), `occurred_on` (before the account's opening, existing message);
+            `invalid` on `account_id` when the saved account (a transfer: either side's) is removed and the
+            account or the amount changes (Delta 2); `category_kind_mismatch` (as register).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              examples:
+                from_settlement: { value: { error: { code: transaction_from_settlement, message: "Este lançamento é de uma baixa: corrija a baixa." } } }
+                direction: { value: { error: { code: invalid, field: direction, message: "Não é possível trocar entrada por saída. Remova o lançamento e lance de novo." } } }
+                same_account: { value: { error: { code: invalid, field: to_account_id, message: "Escolha uma conta de destino diferente da de origem." } } }
+                removed_account: { summary: "Delta 2, Q-1 (a): saved account removed; amount or account change refused", value: { error: { code: invalid, field: account_id, message: "A conta Banco do Brasil PF foi removida. Para mudar o valor ou a conta, restaure a conta antes." } } }
+        '500': { description: "`internal`", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+
+  /settlements/{id}:
+    patch:
+      operationId: finance_settlement_update
+      tags: [finance]
+      summary: Correct a settlement (baixa) in place; its lançamento follows in the same commit
+      description: |
+        Partial body. The installment and the title never change (moving a payment is a reversal
+        and a new settlement). A barter offset is never corrected. `version` is the TITLE's version,
+        as in POST /settlements; the screen always sends it. Owner or `settlement:update`.
+        The assistant may send up to 100 of these in one confirmation batch (S4), each a separate
+        commit with its own result.
+      security: [{ session: [] }, { integration_key: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateSettlementBody' }
+            examples:
+              ac12:
+                summary: AC-12, NF-e date and wrong account and amount fixed
+                value: { version: 4, amount: 5000000, settled_on: "2026-10-03", account_id: "0192f3a0-0000-7000-8000-00000000a001" }
+      responses:
+        '200':
+          description: The corrected settlement (same id); read the title again for statuses
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SettlementBody' }
+              examples:
+                ac12:
+                  value:
+                    data:
+                      id: "0192f3a0-0000-7000-8000-0000000s0001"
+                      title_id: "0192f3a0-0000-7000-8000-0000000ti001"
+                      installment_number: 1
+                      kind: payment
+                      account_id: "0192f3a0-0000-7000-8000-00000000a001"
+                      account_name: "Sicredi PJ"
+                      offset: null
+                      amount: 5000000
+                      interest: 0
+                      discount: 0
+                      net: 5000000
+                      settled_on: "2026-10-03"
+                      created_at: "2026-09-25T15:00:00Z"
+                      deleted_at: null
+        '400': { description: "Malformed id/body, unknown field (`title_id`, `installment_number`...) (`bad_request`)", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+        '401': { description: "`unauthenticated`", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+        '403': { description: "Not the owner and no `settlement:update` (`forbidden`)", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+        '404':
+          description: No such settlement in the company, or reversed; or the account not found or removed (`not_found`)
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+        '409':
+          description: "`version` is not the title's, or a concurrent write on the title won (`conflict`). Nothing written"
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+        '422':
+          description: |
+            `settlement_is_offset`; `settlement_exceeds_installment` ("O valor passa do que falta pagar desta parcela.");
+            `invalid` on `account_id` (saved account removed and account, amount or net changes; Delta 2), on `amount` / `interest` / `discount` (negative, cap, amount ≤ 0, net ≤ 0) or on `settled_on`
+            (before the account's opening).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              examples:
+                offset: { value: { error: { code: settlement_is_offset, message: "Esta baixa é uma compensação da troca e não pode ser editada. Estorne a compensação para refazê-la." } } }
+                exceeds: { value: { error: { code: settlement_exceeds_installment, message: "O valor passa do que falta pagar desta parcela." } } }
+                removed_account: { summary: "Delta 2, Q-1 (a): saved account removed; account, amount or net change refused", value: { error: { code: invalid, field: account_id, message: "A conta Banco do Brasil PF foi removida. Para mudar o valor ou a conta, restaure a conta antes." } } }
+        '500': { description: "`internal`", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+
+  /accounts/{id}:
+    get:
+      operationId: finance_account_get
+      tags: [finance]
+      summary: (existing) One account; Delta 1 adds first_transaction_on
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The account with its balance, has_transactions, and first_transaction_on
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountDetailBody' }
+              example:
+                data: { id: "0192f3a0-0000-7000-8000-00000000a001", name: "Sicredi PJ", kind: bank, bank: { bank_code: "748", branch: "0101", number: "12345-6" }, opening_balance: 94500000, opening_on: "2026-01-01", balance: 120000000, has_transactions: true, first_transaction_on: "2026-01-05", created_at: "2026-01-01T12:00:00Z", deleted_at: null }
+    patch:
+      operationId: finance_account_update
+      tags: [finance]
+      summary: (existing) Update an account; S3 relaxes the opening rules
+      description: |
+        Body unchanged (UpdateAccountBody). New rules once the account has lançamentos (`has_transactions`):
+        `opening_balance` may change to any value and `opening_on` to a date not after the first live
+        lançamento (`first_transaction_on`, read from GET /accounts/{id}), owner only; `kind` stays locked. Before the first lançamento,
+        as today with `account:update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAccountBody' }
+            examples:
+              ac25: { summary: "AC-25, owner fixes the opening balance", value: { opening_balance: 39500 } }
+      responses:
+        '200': { description: "The account with its new balance and first_transaction_on (AccountDetailBody, Delta 4, as implemented)", content: { application/json: { schema: { $ref: '#/components/schemas/AccountDetailBody' } } } }
+        '403':
+          description: "Not `account:update`; or opening fields of an account with lançamentos by a non-owner (`forbidden`)"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              example: { error: { code: forbidden, message: "Só o dono pode corrigir o saldo inicial ou a data de abertura de uma conta com lançamentos." } }
+        '422':
+          description: "`account_has_transactions`: the kind after the first lançamento, or `opening_on` after the first live lançamento"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              examples:
+                kind: { value: { error: { code: account_has_transactions, field: kind, message: "O tipo da conta não pode mudar depois do primeiro lançamento." } } }
+                opening_on: { value: { error: { code: account_has_transactions, field: opening_on, message: "A data de abertura não pode ficar depois do primeiro lançamento (10/10/2026)." } } }
+        '409': { description: "The account changed concurrently, or a lançamento was written before the new opening meanwhile (`conflict`)", content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } } }
+
+components:
+  schemas:
+    UpdateTransactionBody:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { type: integer, format: int64, description: "The transaction's version as read (a transfer: either side's; both are equal)", example: 0 }
+        direction: { type: string, enum: [in, out], description: "Accepted only to refuse a change (422 invalid when different)" }
+        amount: { type: integer, format: int64, description: "Cents, > 0, capped" }
+        occurred_on: { type: string, format: date }
+        description: { type: string, maxLength: 200 }
+        account_id: { type: string, format: uuid, description: "Manual only" }
+        category_id: { type: string, format: uuid, description: "Manual only; same kind as the direction" }
+        planting_id: { type: [string, 'null'], format: uuid, description: "Manual Out only; null clears" }
+        from_account_id: { type: string, format: uuid, description: "Transfer only: the Out side's account" }
+        to_account_id: { type: string, format: uuid, description: "Transfer only: the In side's account" }
+    UpdateSettlementBody:
+      type: object
+      additionalProperties: false
+      properties:
+        version: { type: [integer, 'null'], format: int64, description: "The TITLE's version as read; optional as in POST /settlements (the screen always sends it)", example: 4 }
+        account_id: { type: string, format: uuid }
+        amount: { type: integer, format: int64, description: "Cents, > 0, at most what the installment owes without this settlement" }
+        interest: { type: integer, format: int64, minimum: 0 }
+        discount: { type: integer, format: int64, minimum: 0 }
+        settled_on:
+          type: string
+          format: date
+          description: "Text: frontend/docs/design/system/assistant-texts.md section 15.1 verbatim (guidance + quoted pt-BR sentence). Gist: the payment date, the day the money came in or left the account (PIX, transfer, boleto), as on the bank statement; never the invoice's issue date nor the installment's due date; ask the member when not given."
+    TransactionData:
+      description: "Existing schema plus `version` (required). Shown here: the delta only. Delta 3: `account_name` and `counterpart_account_name` are filled for removed accounts too (null only when no such account exists in the company)."
+      allOf:
+        - $ref: '#/components/schemas/TransactionDataExisting'
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer, format: int64, example: 0, description: "Concurrency token for PATCH /transactions/{id}" }
+    AccountDetailData:
+      description: "GET /accounts/{id} and the PATCH /accounts/{id} answer (Delta 4): the existing AccountData plus `first_transaction_on` (required, nullable). List, register and remove answers keep AccountData unchanged."
+      allOf:
+        - $ref: '#/components/schemas/AccountDataExisting'
+        - type: object
+          required: [first_transaction_on]
+          properties:
+            first_transaction_on: { type: [string, 'null'], format: date, description: "The first live lançamento's date; null when none. The latest allowed opening_on" }
+    AccountDetailBody: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/AccountDetailData' } } }
+    RegisterSettlementBody.settled_on:
+      description: "Description-only delta on the existing field (AC-32): same text as UpdateSettlementBody.settled_on."
+    # Pointers to existing schemas in backend/openapi.json (not redefined):
+    TransactionDataExisting: { $ref: '../../backend/openapi.json#/components/schemas/TransactionData' }
+    AccountDataExisting: { $ref: '../../backend/openapi.json#/components/schemas/AccountData' }
+    TransactionBody: { type: object, required: [data], properties: { data: { $ref: '#/components/schemas/TransactionData' } } }
+    SettlementBody: { $ref: '../../backend/openapi.json#/components/schemas/SettlementBody' }
+    SettlementData.account_name:
+      description: "Delta 3, description-only delta on the existing field (also in TitleSettlementData): the account's name, also when the account is removed; null for an offset (no account) or when no such account exists in the company."
+    AccountBody: { $ref: '../../backend/openapi.json#/components/schemas/AccountBody' }
+    UpdateAccountBody: { $ref: '../../backend/openapi.json#/components/schemas/UpdateAccountBody' }
+    ErrorBody: { $ref: '../../backend/openapi.json#/components/schemas/ErrorBody' }

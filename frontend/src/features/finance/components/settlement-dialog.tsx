@@ -86,7 +86,7 @@ export const SETTLEMENT_TEXTS = {
   offsetGone: "Essa compensação não existe mais.",
 };
 
-const DIRECTION_TEXTS: Readonly<
+export const DIRECTION_TEXTS: Readonly<
   Record<TitleKind, { account: string; amount: string; net: string; direction: "in" | "out" }>
 > = {
   payable: { account: "Pagar com a conta", amount: "Valor pago", net: "Sai da conta", direction: "out" },
@@ -138,18 +138,20 @@ function stopOuterSubmit(event: FormEvent) {
   event.stopPropagation();
 }
 
-function NetLine({
+export function NetLine({
   label,
   accountName,
   net,
+  invalid = false,
 }: {
   label: string;
   accountName: string | null;
   net: number;
+  invalid?: boolean;
 }) {
   const text = `${label}${accountName ? ` ${accountName}` : ""}: ${formatMoney(net)}`;
   const polite = usePoliteText(text);
-  const wrong = net <= 0;
+  const wrong = net <= 0 || invalid;
   return (
     <>
       <p className={cn("flex items-start gap-1.5 text-sm tabular-nums", wrong && "text-destructive")}>

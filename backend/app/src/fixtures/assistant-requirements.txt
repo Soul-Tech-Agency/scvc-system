@@ -45,6 +45,7 @@ finance_contract_link_update contract_link:update
 finance_contract_register contract:create
 finance_contract_remove contract:delete
 finance_contract_update contract:update
+finance_document_link settlement:create
 finance_fixation_register fixation:create
 finance_fixation_remove fixation:delete
 finance_freight_register freight:create
@@ -62,11 +63,13 @@ finance_sale_update sale:update
 finance_settings_update owner
 finance_settlement_register settlement:create
 finance_settlement_remove settlement:delete
+finance_settlement_update settlement:update
 finance_title_register title:create
 finance_title_remove title:delete
 finance_title_update title:update
 finance_transaction_register transaction:create
 finance_transaction_remove transaction:delete
+finance_transaction_update transaction:update
 finance_withdrawal_cancel withdrawal:update
 finance_withdrawal_update withdrawal:update
 finance_withholding_tax_register withholding_tax:create

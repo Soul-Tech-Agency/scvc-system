@@ -91,6 +91,7 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 | register | owner or `settlement:create` | see Settlement; saves the title and the transaction in one transaction, with the title's version |
 | get / list | owner or `settlement:read` | filters: `title_id`, `account_id`, a period |
 | remove | owner or `settlement:delete` | estorno da baixa: also removes its transaction |
+| update | owner or `settlement:update` | correction in place (ADR 0022, S2), `PATCH /settlements/{id}`: partial body of `account_id`, `amount`, `interest`, `discount`, `settled_on`, and the title's optional `version`; `title_id` and `installment_number` are unknown fields (400). Checks in order: permission; a reversed or another company's settlement is 404; an offset is `settlement_is_offset`; a stale title `version` is 409; amounts as `register` (cap, `amount` > 0, `interest`/`discount` ≥ 0, net > 0); the resulting account must be the company's and live (404) unless it is the saved, removed one (below); `settled_on` not before its opening (`invalid` on `settled_on`), checked only when `settled_on` or the resulting account changes (DBA C5 (a): a legacy settlement dated before its account's opening still takes `amount`, `interest`, `discount`); `Title::resettle` refuses an amount above what the installment owes without this settlement (`settlement_exceeds_installment`). Its transaction follows in the same commit (`Transaction::follow_settlement`: account, net, date; the description stays the title's). The title is always saved, so its version serializes every write on its settlements. A generated title's installments and total never change. A body that changes nothing writes nothing. **Removed account (Q-1 (a)):** when the saved account was removed, only changes that keep its balance pass (the date; interest/discount with the same net); changing the amount, the net, or the account answers 422 `invalid` on `account_id`, "A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes." Responses name the account even when it was removed (`account_name`, own company only) |
 
 ## Routes
 
@@ -104,7 +105,8 @@ An **offset** (compensação) of a barter settles a receivable and a payable of 
 | `title_generated` | 422 | Esta conta foi gerada por uma operação e não pode ser removida por aqui. Desfaça a operação. | title `remove` or `purge` of a generated title |
 | `title_has_settlements` | 422 | A conta já tem baixas. Estorne as baixas antes. | changing the installments, removing, or revaluing a title with settlements (title, withdrawal, freight, fixation, and sale usecases) |
 | `title_total_fixed` | 422 | O total de uma conta gerada por uma operação não pode mudar. | title `update` changing a generated title's total |
-| `settlement_exceeds_installment` | 422 | O valor passa do que falta pagar desta parcela. | settlement `register` above what the installment still owes |
+| `settlement_exceeds_installment` | 422 | O valor passa do que falta pagar desta parcela. | settlement `register` above what the installment still owes; settlement `update` above what it owes without the settlement corrected |
+| `settlement_is_offset` | 422 | Esta baixa é uma compensação da troca e não pode ser editada. Estorne a compensação para refazê-la. | settlement `update` of a barter offset |
 
 ## Tables
 

@@ -106,9 +106,11 @@ export function isBusy(item: Pick<QueueItem, "status">): boolean {
 export function useSignedCopiesQueue({
   contractId,
   onSent,
+  companyId,
 }: {
   contractId: string;
   onSent: () => void;
+  companyId?: string;
 }) {
   const [items, dispatch] = useReducer(reducer, []);
   const keys = useRef(0);
@@ -190,6 +192,7 @@ export function useSignedCopiesQueue({
       dispatch({ type: "patch", key, patch: { status: "sending", percent: 0, retryAt: null } });
       sendContractAttachment(contractId, file, {
         signal: controller.signal,
+        companyId,
         onProgress: ({ loaded, total }) =>
           dispatch({ type: "patch", key, patch: { percent: total > 0 ? Math.floor((loaded / total) * 100) : 0 } }),
       }).then(
@@ -223,7 +226,7 @@ export function useSignedCopiesQueue({
         },
       );
     }
-  }, [items, tick, contractId, onSent]);
+  }, [items, tick, contractId, onSent, companyId]);
 
   useEffect(() => {
     const controllers = inFlight.current;

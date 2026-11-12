@@ -14,6 +14,7 @@ pub use application::ports::fiscal_note_reader::{
 };
 pub use application::ports::harvest_catalog::{HarvestCatalog, HarvestInfo};
 pub use application::ports::member_directory::MemberDirectory;
+pub use application::ports::owner_directory::OwnerDirectory;
 pub use application::ports::partner_directory::{
     PartnerAccountHolder, PartnerBankAccount, PartnerDirectory, PartnerPaymentAccount, PartnerPix,
     PartnerSummary,
@@ -50,7 +51,9 @@ pub use infra::database::queries::{
 };
 pub use infra::events::{fiscal_note_subscriber, subscribers};
 pub use infra::http::title_from_fiscal_note::{FiscalNoteTitlesApiDoc, fiscal_note_titles_router};
-pub use infra::http::{ApiDoc, DocumentsApiDoc, documents_router, router};
+pub use infra::http::{
+    ApiDoc, DocumentsApiDoc, attach_targets_router, documents_router, router, sharing_router,
+};
 
 /// The daily "Expired documents" job (ADR 0016 Decision 4, H2), run by `app` as `System`
 /// under its advisory lock at 03:00 Brasília (slice S3). `today` is Brasília's date.
@@ -77,6 +80,7 @@ pub const PERMISSIONS: &[&str] = &[
     "account:delete",
     "transaction:create",
     "transaction:read",
+    "transaction:update",
     "transaction:delete",
     "title:create",
     "title:read",
@@ -84,6 +88,7 @@ pub const PERMISSIONS: &[&str] = &[
     "title:delete",
     "settlement:create",
     "settlement:read",
+    "settlement:update",
     "settlement:delete",
     "contract:create",
     "contract:read",
@@ -132,7 +137,12 @@ pub const PERMISSIONS: &[&str] = &[
     "partner_contract:read",
     "partner_contract:create",
     "partner_contract:update",
+    "shared_account:use",
 ];
+
+/// ADR 0025 D1.2: only an owner grants these (party's member register and update; integration
+/// keys never carry them).
+pub use shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS;
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
 
@@ -159,6 +169,7 @@ mod tests {
                 "account:delete",
                 "transaction:create",
                 "transaction:read",
+                "transaction:update",
                 "transaction:delete",
                 "title:create",
                 "title:read",
@@ -166,6 +177,7 @@ mod tests {
                 "title:delete",
                 "settlement:create",
                 "settlement:read",
+                "settlement:update",
                 "settlement:delete",
                 "contract:create",
                 "contract:read",
@@ -214,8 +226,17 @@ mod tests {
                 "partner_contract:read",
                 "partner_contract:create",
                 "partner_contract:update",
+                "shared_account:use",
             ]
         );
+    }
+
+    #[test]
+    fn the_owner_granted_permissions_are_this_modules() {
+        assert_eq!(OWNER_GRANTED_PERMISSIONS, ["shared_account:use"]);
+        for permission in OWNER_GRANTED_PERMISSIONS {
+            assert!(PERMISSIONS.contains(permission), "{permission}");
+        }
     }
 
     #[test]

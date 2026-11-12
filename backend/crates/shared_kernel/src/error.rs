@@ -27,6 +27,17 @@ pub enum UseCaseError {
     Unauthenticated,
     #[error("missing permission: {0}")]
     Forbidden(&'static str),
+    #[error("{message}")]
+    FieldRule {
+        code: &'static str,
+        field: &'static str,
+        message: String,
+    },
+    #[error("missing permission: {permission}")]
+    ForbiddenBecause {
+        permission: &'static str,
+        message: String,
+    },
     #[error("{0} not found")]
     NotFound(&'static str),
     #[error("{message}")]
@@ -39,6 +50,19 @@ pub enum UseCaseError {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+}
+
+impl UseCaseError {
+    pub fn on_field(self, field: &'static str) -> Self {
+        match self {
+            UseCaseError::Domain(DomainError::Rule { code, message }) => UseCaseError::FieldRule {
+                code,
+                field,
+                message,
+            },
+            other => other,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -93,5 +117,26 @@ mod tests {
         };
 
         assert_eq!(error.to_string(), "Saldo insuficiente.");
+    }
+
+    #[test]
+    fn on_field_names_the_field_of_a_rule_and_keeps_every_other_error() {
+        let rule = UseCaseError::from(DomainError::Rule {
+            code: "account_has_transactions",
+            message: "Mensagem.".to_string(),
+        })
+        .on_field("opening_on");
+        assert!(matches!(
+            rule,
+            UseCaseError::FieldRule {
+                code: "account_has_transactions",
+                field: "opening_on",
+                ..
+            }
+        ));
+        assert!(matches!(
+            UseCaseError::NotFound("account").on_field("opening_on"),
+            UseCaseError::NotFound("account")
+        ));
     }
 }

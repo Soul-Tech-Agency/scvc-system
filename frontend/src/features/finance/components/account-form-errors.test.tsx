@@ -9,7 +9,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 
-import { ACCOUNT_ID, aCashBox, anAccount } from "../test/factories";
+import { ACCOUNT_ID, aCashBox, anAccount, anAccountDetail } from "../test/factories";
 import { renderPage, serveAccounts } from "../test/helpers";
 import { AccountCreatePage, AccountEditPage } from "./account-form";
 
@@ -261,7 +261,7 @@ describe("AccountEditPage: the saved values", () => {
         calls += 1;
         return calls === 1
           ? response(500).json(errorBody("internal", INTERNAL))
-          : response(200).json({ data: anAccount() });
+          : response(200).json({ data: anAccountDetail() });
       }),
     );
     renderPage(<AccountEditPage id={ACCOUNT_ID} />);

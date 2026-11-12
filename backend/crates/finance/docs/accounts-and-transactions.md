@@ -9,8 +9,8 @@
 | id | `Uuid` | generated in `new` |
 | company_id | `Uuid` | |
 | name | `String` | required; unique within the company among accounts not removed |
-| kind | `AccountKind` | `Bank` or `Cash` |
-| bank | `Option<BankDetails>` | required for `Bank`, absent for `Cash`: `bank_code` (e.g., `001`), `branch`, and `number`, all required |
+| kind | `AccountKind` | `Bank`, `Cash` or `Card` |
+| bank | `Option<BankDetails>` | required for `Bank`, absent for `Cash` and `Card`: `bank_code` (e.g., `001`), `branch`, and `number`, all required |
 | opening_balance | `i64` | cents; can be negative |
 | opening_on | `NaiveDate` | the date of the opening balance; no transaction before it |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -32,13 +32,14 @@ Money in or out of an account.
 | occurred_on | `NaiveDate` | not before the account's `opening_on` |
 | description | `String` | required |
 | origin | `TransactionOrigin` | `Manual(category_id)`: typed by the user, with an `Income` category for `In` or an `Expense` one for `Out`; `Settlement(settlement_id)`: created by a settlement, whose title carries the category; `Transfer(transfer_id)`: one side of a transfer between accounts, both sides with the same `transfer_id` |
-| planting_id | `Option<Uuid>` | only on a manual `Out`: the `farming` plantio it is an expense of; set by `register` (see `docs/planting-expenses.md`) |
+| planting_id | `Option<Uuid>` | only on a manual `Out`: the `farming` plantio it is an expense of; set by `register` and by `update` (set, changed, or cleared; see `docs/planting-expenses.md`) |
+| version | `i64` | concurrency token (ADR 0022): 0 when created, bumped by every changed write (a correction, a remove, a settlement's correction); a transfer's two sides are always bumped together |
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
 ### Value objects
 
-- `AccountKind`: `Bank` or `Cash`. Stored as `bank` / `cash`.
+- `AccountKind`: `Bank`, `Cash` or `Card` (Cartão, ADR 0025 S2). Stored as `bank` / `cash` / `card`. A card is an ordinary account: no bill, closing or due day (#47); it counts in the receiving capacity "Caixa" like any account; paying the bill is a transfer from a bank account to the card. Migration `20261111170000_allow_card_accounts` is forward-fix only once the first card row exists: its down refuses while any card exists (soft-removed included), and an older binary cannot decode `card`, so a rollback of the app means removing or fixing the card first.
 - `CashDirection`: `In` or `Out`. Stored as `in` / `out`.
 - `TransactionOrigin`: `Manual(category_id)`, `Settlement(settlement_id)`, or `Transfer(transfer_id)`. Stored as `origin` (`manual` / `settlement` / `transfer`), `origin_id` (`NULL` for `manual`), and `category_id` (only for `manual`).
 
@@ -48,11 +49,11 @@ Money in or out of an account.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `account:create` | name unique within the company; bank details required for `Bank`, absent for `Cash` |
+| register | owner or `account:create` | name unique within the company; bank details required for `Bank`, absent for `Cash` and `Card` (422 `invalid` on `bank`) |
 | get / list | owner or `account:read` | with the balance; `list` is ordered by `name, id` |
-| update | owner or `account:update` | the name and the bank details; `kind`, `opening_balance`, and `opening_on` can't change after the first transaction |
+| update | owner or `account:update` | the name and the bank details at any time; before the first transaction (`has_transactions`, removed rows included) also `kind`, `opening_balance`, and `opening_on`. After it (ADR 0022, S3), in this order: the `kind` never changes (`account_has_transactions`, `field: kind`); `opening_balance` or `opening_on` change by the owner only (403 `forbidden`, "Só o dono pode corrigir o saldo inicial ou a data de abertura de uma conta com lançamentos."); `opening_balance` takes any value under the cap (negative included) and every balance follows, no row changes; `opening_on` may move up to the first live transaction's date (`account_has_transactions`, `field: opening_on`, "A data de abertura não pode ficar depois do primeiro lançamento ({dd/mm/aaaa})."). The audit is `finance.account.update`, before and after. Under its `FOR UPDATE`, `write_account` refuses (409) a kind change when any row exists and a new `opening_on` after a live row (`EXISTS`); a new or moved transaction re-checks its account's `opening_on` under its `FOR SHARE`, so the two never cross |
 | remove | owner or `account:delete` | only with a zero balance (`DomainError::Rule` with code `account_has_balance`) |
-| purge | owner only | only for an account without transactions |
+| purge | owner only | only for an account without transactions; its offers to other companies, withdrawn ones included, are deleted in the same commit, before the account (`docs/sharing-links.md`) |
 | transfer | owner or `transaction:create` | `TransferBetweenAccountsUseCase`: from one account to another of the company, with amount, date, and description; creates two transactions (`Out` and `In`) with origin `Transfer` and the same `transfer_id` |
 
 ### Transaction
@@ -62,17 +63,18 @@ Money in or out of an account.
 | register | owner or `transaction:create` | a manual transaction, with its category, and, for an `Out`, optionally its plantio |
 | get / list | owner or `transaction:read` | `list` is ordered by `occurred_on DESC, created_at DESC, id DESC`; filters: `account_id`, a period, `direction`, `category_id`, `planting_id` |
 | remove | owner or `transaction:delete` | a manual one, or a transfer's side, which removes both sides; one from a settlement is removed only with it (`DomainError::Rule` with code `transaction_from_settlement`) |
+| update | owner or `transaction:update` | correction in place (ADR 0022, S1), `PATCH /transactions/{id}` with `version` (required) and the fields that change. Checks in order: permission; 404 for a removed, unknown, or other company's row; a settlement's row answers `transaction_from_settlement` ("Este lançamento é de uma baixa: corrija a baixa."); a stale `version` (a transfer: either side's) is 409; a field of the other shape is `invalid` ("Este campo não vale para este tipo de lançamento."); a different `direction` is `invalid` ("Não é possível trocar entrada por saída. Remova o lançamento e lance de novo."); amount and description as `register`; a new account or category must be the company's and live (404); `category_kind_mismatch`; the plantio as `register`; a transfer's two accounts must differ (`invalid` on `to_account_id`); the date not before the resulting account's (a transfer: either account's) opening, checked only when the date or that account changes (DBA C5 (a): a legacy row dated before its account's opening still takes the other fields). **A manual one** takes `amount`, `occurred_on`, `description`, `account_id`, `category_id`, `planting_id` (`null` clears). **A transfer**, addressed by either side, takes `amount`, `occurred_on`, `description`, `from_account_id` (the Out side's) and `to_account_id` (the In side's), and both rows change in one commit with their ids and `transfer_id`. **Removed saved account (Q-1 (a), AC-34):** a manual row keeps `amount` and `account_id`; a transfer with either side on a removed account keeps the amount and both accounts (only `occurred_on` and `description` change); otherwise 422 `invalid` on `account_id`, "A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.". A body that changes nothing writes nothing. Answers the side addressed, as `get` does, with the new `version`. Audit: `finance.transaction.update` (entity `transaction`) or one `finance.transfer.update` (entity `transfer`, the `transfer_id`), see `docs/integration.md` |
 
 ## Routes
 
-- A transaction carries `balance_after`, the account's balance after it (the opening balance plus the account's transactions not removed up to it, by `occurred_on`, `created_at`, then `id`), `title_id` for a settlement's transaction, and `counterpart_account_id` and `counterpart_account_name` for a transfer's side. A settlement's transaction carries its title's category as `category_id`, and the `category_id` filter finds it too. `POST /accounts/{id}/transfer` takes `to_account_id`, `amount`, `occurred_on`, and `description`, and answers both sides. An account carries its `balance` and `has_transactions`.
+- A transaction carries `balance_after`, the account's balance after it (the opening balance plus the account's transactions not removed up to it, by `occurred_on`, `created_at`, then `id`), `title_id` for a settlement's transaction, and `counterpart_account_id` and `counterpart_account_name` for a transfer's side, and `version`. `account_name` and `counterpart_account_name` carry the name also when the account was removed (own company only; ADR 0022 Delta 3). A settlement's transaction carries its title's category as `category_id`, and the `category_id` filter finds it too. `POST /accounts/{id}/transfer` takes `to_account_id`, `amount`, `occurred_on`, and `description`, and answers both sides. An account carries its `balance` and `has_transactions`; `GET /accounts/{id}` and `PATCH /accounts/{id}` also carry `first_transaction_on`, the first live transaction's date (`null` when none; the latest allowed `opening_on`), and the list doesn't (DBA review of ADR 0022).
 
 ## Errors
 
 | Code | Status | Message | When |
 |---|---|---|---|
 | `account_name_in_use` | 409 | Já existe uma conta com este nome nesta companhia. | account `register` or `update` with the name of another account not removed |
-| `account_has_transactions` | 422 | O tipo, o saldo inicial e a data de abertura não podem mudar depois do primeiro lançamento. / A conta tem lançamentos e não pode ser apagada. | account `update` of the kind or the opening after a transaction; account `purge` of an account with transactions |
+| `account_has_transactions` | 422 | O tipo da conta não pode mudar depois do primeiro lançamento. (`field: kind`) / A data de abertura não pode ficar depois do primeiro lançamento ({dd/mm/aaaa}). (`field: opening_on`) / A conta tem lançamentos e não pode ser apagada. | account `update` of the kind after a transaction, or of the opening date after the first live one; account `purge` of an account with transactions |
 | `account_has_balance` | 422 | A conta ainda tem saldo. Zere o saldo antes de remover. | account `remove` with a balance |
 | `transaction_from_settlement` | 422 | Este lançamento é de uma baixa: estorne a baixa para removê-lo. | transaction `remove` of a settlement's transaction |
 

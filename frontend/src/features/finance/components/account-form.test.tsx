@@ -11,7 +11,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
-import { ACCOUNT_ID, aCashBox, anAccount } from "../test/factories";
+import { ACCOUNT_ID, aCard, aCashBox, anAccount, anAccountDetail } from "../test/factories";
 import { renderPage, serveAccounts } from "../test/helpers";
 import { AccountCreatePage, AccountEditPage } from "./account-form";
 
@@ -33,7 +33,7 @@ function capture(method: "post" | "patch") {
     server.use(
       http.patch("/accounts/{id}", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: anAccount() });
+        return response(200).json({ data: anAccountDetail() });
       }),
     );
   }
@@ -133,6 +133,70 @@ describe("AccountCreatePage", () => {
     });
   });
 
+  it("offers Cartão after Caixa in the keyboard order, with its name and description", async () => {
+    renderPage(<AccountCreatePage />);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Nome" })).toHaveFocus());
+    expect(screen.getAllByRole("radio")).toHaveLength(3);
+    const names = ["Conta bancária", "Caixa", "Cartão"].map((name) => screen.getByRole("radio", { name }));
+    expect(names[2]).toHaveAccessibleDescription("Cartão de crédito da companhia. As compras deixam o saldo negativo até a fatura ser paga.");
+    await userEvent.click(names[0]);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(names[1]).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(names[2]).toHaveFocus();
+    expect(names[2]).toBeChecked();
+  });
+
+  it("registers a card without bank details and with a negative opening balance", async () => {
+    const bodies = capture("post");
+    renderPage(<AccountCreatePage />);
+    await userEvent.type(screen.getByRole("textbox", { name: "Código do banco" }), "748");
+    await userEvent.click(screen.getByRole("radio", { name: "Cartão" }));
+    expect(screen.queryByRole("textbox", { name: "Código do banco" })).not.toBeInTheDocument();
+    expect(screen.getByText("Campos da conta bancária ocultos")).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Nome" }), "Cartão Corporativo");
+    const balance = screen.getByRole("textbox", { name: "Saldo inicial" });
+    expect(balance).toHaveAccessibleDescription(/Para um cartão, informe o valor da fatura em aberto/);
+    await userEvent.clear(balance);
+    await userEvent.type(balance, "35000");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Saldo negativo" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar conta" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({
+      name: "Cartão Corporativo",
+      kind: "card",
+      opening_balance: -35_000,
+      opening_on: todayInBrasilia(),
+    });
+  });
+
+  it("shows a 422 on bank for a card in the alert at the top, not under a field", async () => {
+    server.use(
+      http.post("/accounts", ({ response }) =>
+        response(422).json(errorBody("invalid", "Cartão não tem banco, agência e número.", "bank")),
+      ),
+    );
+    renderPage(<AccountCreatePage />);
+    await userEvent.click(screen.getByRole("radio", { name: "Cartão" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Nome" }), "Cartão Corporativo");
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar conta" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Cartão não tem banco, agência e número.");
+    expect(screen.getByRole("textbox", { name: "Nome" })).not.toHaveAccessibleDescription(/Cartão não tem banco/);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("shows the type of a card without bank fields when editing", async () => {
+    serveAccounts([aCard()]);
+    server.use(
+      http.get("/accounts/{id}", ({ response }) => response(200).json({ data: anAccountDetail(aCard()) })),
+    );
+    renderPage(<AccountEditPage id={aCard().id} />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Cartão Corporativo" })).toBeInTheDocument();
+    expect(screen.getByText("Cartão")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Agência" })).not.toBeInTheDocument();
+  });
+
   it("puts a name already in use under Nome", async () => {
     server.use(
       http.post("/accounts", ({ response }) =>
@@ -162,11 +226,11 @@ describe("AccountCreatePage", () => {
 describe("AccountEditPage", () => {
   beforeEach(() => resetNavigation());
 
-  it("locks the type and the opening after the first lançamento and saves only what changed", async () => {
+  it("locks the type and, for a member who is not the owner, the opening after the first lançamento (AC-27)", async () => {
     serveAccounts([anAccount()]);
     const bodies = capture("patch");
     const success = vi.spyOn(notify, "success");
-    renderPage(<AccountEditPage id={ACCOUNT_ID} />);
+    renderPage(<AccountEditPage id={ACCOUNT_ID} />, { membership: restrictedTo("account:read", "account:update") });
 
     expect(await screen.findByRole("heading", { level: 1, name: "Sicredi Principal" })).toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
@@ -174,7 +238,7 @@ describe("AccountEditPage", () => {
     expect(screen.getByText("Conta bancária")).toBeInTheDocument();
     expect(screen.getByText("R$ 100.000,00")).toBeInTheDocument();
     expect(screen.getByText("01/10/2026")).toBeInTheDocument();
-    expect(screen.getByText("Não podem mudar depois do primeiro lançamento.")).toBeInTheDocument();
+    expect(screen.getByText("Depois do primeiro lançamento, só o dono da companhia pode corrigir o saldo inicial e a data.")).toBeInTheDocument();
 
     const branch = screen.getByRole("textbox", { name: "Agência" });
     await userEvent.clear(branch);
@@ -213,7 +277,7 @@ describe("AccountEditPage", () => {
     let fresh = false;
     server.use(
       http.get("/accounts/{id}", ({ response }) =>
-        response(200).json({ data: aCashBox({ has_transactions: fresh }) }),
+        response(200).json({ data: anAccountDetail(aCashBox({ has_transactions: fresh })) }),
       ),
       http.patch("/accounts/{id}", ({ response }) => {
         fresh = true;
@@ -225,7 +289,7 @@ describe("AccountEditPage", () => {
         );
       }),
     );
-    renderPage(<AccountEditPage id={aCashBox().id} />);
+    renderPage(<AccountEditPage id={aCashBox().id} />, { membership: restrictedTo("account:read", "account:update") });
     const balance = await screen.findByRole("textbox", { name: "Saldo inicial" });
     await userEvent.clear(balance);
     await userEvent.type(balance, "1");
@@ -237,7 +301,7 @@ describe("AccountEditPage", () => {
     );
     await waitFor(() => expect(alert).toHaveFocus());
     await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
-    expect(await screen.findByText("Não podem mudar depois do primeiro lançamento.")).toBeInTheDocument();
+    expect(await screen.findByText("Depois do primeiro lançamento, só o dono da companhia pode corrigir o saldo inicial e a data.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Saldo inicial" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

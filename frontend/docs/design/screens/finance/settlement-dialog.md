@@ -111,6 +111,8 @@ The dialog takes the conta (its id, kind, description, partner, `version`, and p
 - **Error:** a 404 (someone estornou first) closes the dialog with the toast "Essa baixa não existe mais." and reloads the conta; a 409 `conflict` (the conta changed at the same time) is an `Alert` inside the dialog with the API's message and "Atualizar"; any other error is a toast with the API's message, and the dialog stays open (section 9). A baixa that came from a conta can be estornada only from the conta: the lançamento it made cannot be removed on its own (`transaction_from_settlement`, `transactions.md`).
 - A reason is not asked, because the API takes none (Q39).
 
+**Editar a baixa** (correcting date, account, value, juros e multa, desconto in place) is `settlement-edit-dialog.md`.
+
 **Conta de outra companhia (#78):** choosing an offered account shows the notice "Conta de outra companhia", names the other company in "Sai da conta", and submits `POST /intercompany-payments` instead of `POST /settlements`; the estorno of such a baixa is `DELETE /intercompany-payments/{id}`. All in `intercompany-payment.md` (sections 2 and 3).
 
 **Troca por insumos (barter, #60 slice 1):** the estorno of a baixa "Compensado na troca" ("Estornar a compensação") is specified in `contract-barter.md`.

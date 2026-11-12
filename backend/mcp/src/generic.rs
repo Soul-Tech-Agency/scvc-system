@@ -2,6 +2,7 @@ use serde_json::{Map, Value, json};
 
 use crate::api::{Identity, ToolFailure};
 use crate::catalog::Operation;
+use crate::corrections::{self, Batch};
 use crate::enrichers;
 use crate::operations::{Class, Delete};
 use crate::privacy::{self, Employees};
@@ -465,6 +466,7 @@ impl Assistant {
         let mut enriched = Vec::with_capacity(prepared.len());
         let mut ready = true;
         let mut pins = Vec::with_capacity(prepared.len());
+        let mut batch = Batch::default();
         for (index, item) in prepared.iter_mut().enumerate() {
             let at = |failure: ToolFailure| ToolFailure {
                 status: failure.status,
@@ -517,6 +519,7 @@ impl Assistant {
                     &item.path_args,
                     &item.body,
                     before.as_ref(),
+                    &mut batch,
                 )
                 .await
                 .map_err(at)?;
@@ -594,10 +597,16 @@ impl Assistant {
                 None => summary.push((item.operation.label.clone(), 1)),
             }
         }
-        let mut summary: Vec<String> = summary
-            .into_iter()
-            .map(|(label, count)| format!("{label} ({count})"))
-            .collect();
+        let mut summary: Vec<String> = match prepared
+            .first()
+            .and_then(|first| corrections::batch_lines(&first.operation.id, &batch))
+        {
+            Some(lines) => lines,
+            None => summary
+                .into_iter()
+                .map(|(label, count)| format!("{label} ({count})"))
+                .collect(),
+        };
         if let Some(total) = prepared
             .first()
             .and_then(|first| enrichers::total_line(&first.operation.id, &enriched))

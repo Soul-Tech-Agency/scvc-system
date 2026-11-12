@@ -24,6 +24,7 @@ pub mod quality_standard_repository;
 pub mod sale_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
+pub mod sharing_repository;
 pub mod title_repository;
 pub mod transaction_repository;
 pub mod unit_of_work;
@@ -95,6 +96,8 @@ pub struct State {
     pub harvest_closings: Vec<HarvestClosing>,
     pub partner_contracts: Vec<PartnerContract>,
     pub partner_contract_attachments: Vec<PartnerContractAttachment>,
+    pub sharing_links: Vec<crate::enterprise::entities::sharing_link::SharingLink>,
+    pub account_offers: Vec<crate::enterprise::entities::account_offer::AccountOffer>,
     pub inbox: HashSet<(Uuid, String)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,

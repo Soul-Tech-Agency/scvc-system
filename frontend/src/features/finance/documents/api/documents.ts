@@ -20,22 +20,30 @@ const documentsApi = createApiClient<DocumentPaths>(API_BASE_URL);
 
 type Wrapped<T> = { data: T };
 
-type SendOptions = { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal };
+type SendOptions = { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal; companyId?: string };
 
-export async function fetchTitleDocuments(titleId: string, signal?: AbortSignal): Promise<TitleDocuments> {
-  return dataOf(await documentsApi.GET("/titles/{id}/documents", { params: { path: { id: titleId } }, signal })).data;
+function companyHeaders(companyId: string | undefined): { "X-Company-Id": string } | undefined {
+  return companyId ? { "X-Company-Id": companyId } : undefined;
+}
+
+export async function fetchTitleDocuments(titleId: string, signal?: AbortSignal, companyId?: string): Promise<TitleDocuments> {
+  return dataOf(
+    await documentsApi.GET("/titles/{id}/documents", { params: { path: { id: titleId } }, signal, headers: companyHeaders(companyId) }),
+  ).data;
 }
 
 export async function checkDuplicates(
   query: { sha256?: string; access_key?: string; transaction_id?: string },
   signal?: AbortSignal,
+  companyId?: string,
 ): Promise<DuplicateCheck> {
-  return dataOf(await documentsApi.GET("/documents/duplicates", { params: { query }, signal }));
+  return dataOf(await documentsApi.GET("/documents/duplicates", { params: { query }, signal, headers: companyHeaders(companyId) }));
 }
 
-export async function previewXml(file: File, signal?: AbortSignal): Promise<XmlPreview> {
+export async function previewXml(file: File, signal?: AbortSignal, companyId?: string): Promise<XmlPreview> {
   const body = await uploadWithProgress<XmlPreview | Wrapped<XmlPreview>>("/documents/xml-preview", file, {
     signal,
+    companyId,
     fileName: file.name,
   });
   return "data" in body ? body.data : body;

@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { aCompany, aPartner, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
-import { tabTo } from "./support/keyboard";
+import { skipToContent, tabTo } from "./support/keyboard";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
 const linkedFarm = aCompany({
@@ -81,10 +81,13 @@ test.describe("Vínculos entre companhias", () => {
   });
 
   test("a cerealista owner links a farm with the keyboard and the focus lands on the new row", async ({ page }) => {
+    // Long keyboard flow (plus axe scans): needs more than the default 30s when the machine is busy.
+    test.slow();
     const state = await world(page);
     const links = section(page, "Fazendas vinculadas");
     const table = links.getByRole("table", { name: "Fazendas vinculadas" });
-    await expect(table.getByRole("row")).toHaveCount(2);
+    // The table only shows after the route and its queries load, which is slow when the machine is busy.
+    await expect(table.getByRole("row")).toHaveCount(2, { timeout: 15_000 });
     await expect(table.getByRole("link", { name: "Fazenda Santa Luzia (cadastro)" })).toHaveAttribute(
       "href",
       "/parceiros/p1",
@@ -93,6 +96,7 @@ test.describe("Vínculos entre companhias", () => {
     expect(await wcagViolations(page)).toEqual([]);
 
     const open = links.getByRole("button", { name: "Vincular fazenda" });
+    await skipToContent(page);
     await tabTo(page, open);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Vincular fazenda" });
@@ -111,19 +115,28 @@ test.describe("Vínculos entre companhias", () => {
 
     await tabTo(page, dialog.getByRole("button", { name: "Vincular fazenda" }));
     await page.keyboard.press("Enter");
-    await expect(dialog).toBeHidden();
-    await expect(page.getByText("Fazenda vinculada.")).toBeVisible();
+    // The dialog closes only after the POST round trip plus its exit animation: slow when the machine is busy.
+    // The toast lives about 4 s, so it is awaited together with the dialog, not after it.
+    await Promise.all([
+      expect(dialog).toBeHidden({ timeout: 15_000 }),
+      expect(page.getByText("Fazenda vinculada.")).toBeVisible({ timeout: 15_000 }),
+    ]);
     expect(state.posted).toEqual([{ farm_company_id: openFarm.id, partner_id: partnerOfOpenFarm.id }]);
     await expect(table.getByText("Sítio Santa Rita", { exact: true })).toBeFocused();
   });
 
   test("cancelling the link returns the focus to its button", async ({ page }) => {
+    // Skip link plus a dialog round trip: needs more than the default 30s when the machine is busy.
+    test.slow();
     await world(page);
     const open = section(page, "Fazendas vinculadas").getByRole("button", { name: "Vincular fazenda" });
+    await skipToContent(page);
     await tabTo(page, open);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Vincular fazenda" });
-    await expect(dialog.getByRole("combobox", { name: "Fazenda", exact: true })).toContainText("Sítio Santa Rita");
+    await expect(dialog.getByRole("combobox", { name: "Fazenda", exact: true })).toContainText("Sítio Santa Rita", {
+      timeout: 15_000,
+    });
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(open).toBeFocused();
@@ -136,10 +149,12 @@ test.describe("Vínculos entre companhias", () => {
   });
 
   test("cancelling the removal returns the focus to its button", async ({ page }) => {
+    test.slow();
     await world(page);
     const remove = section(page, "Fazendas vinculadas").getByRole("button", {
       name: "Desfazer o vínculo com Fazenda Santa Luzia",
     });
+    await skipToContent(page);
     await tabTo(page, remove);
     await page.keyboard.press("Enter");
     const confirm = page.getByRole("alertdialog");

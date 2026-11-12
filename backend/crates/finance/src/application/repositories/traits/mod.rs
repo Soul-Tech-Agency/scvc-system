@@ -24,6 +24,7 @@ pub mod quality_standard_repository;
 pub mod sale_repository;
 pub mod settings_repository;
 pub mod settlement_repository;
+pub mod sharing_repository;
 pub mod title_repository;
 pub mod transaction_repository;
 pub mod unit_of_work;

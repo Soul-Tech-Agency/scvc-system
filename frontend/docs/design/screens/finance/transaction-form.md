@@ -8,7 +8,7 @@ Rules: `backend/crates/finance/docs/accounts-and-transactions.md` (Account, Tran
 
 Register money that moved in an account without a conta behind it: a deposit, a bank fee, an interest earned, cash taken to pay a small expense, or money moved between two accounts of the company. One page, three kinds, and the form shows only the fields of the kind chosen (the same way `movement-form.md` does).
 
-A payment of a conta is not made here: it is a baixa on the conta (`settlement-dialog.md`), which makes its own lançamento. A lançamento registered here is removed from the extrato (`transactions.md`); it is never edited.
+A payment of a conta is not made here: it is a baixa on the conta (`settlement-dialog.md`), which makes its own lançamento. A lançamento registered here is removed from the extrato (`transactions.md`) or edited in place (`transaction-edit.md`).
 
 ## Layout
 

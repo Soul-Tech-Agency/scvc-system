@@ -61,7 +61,11 @@ fn id() -> Uuid {
 async fn seed_every_stored_value(pool: &PgPool, company: Uuid) -> Vec<Expected> {
     let mut expected: Vec<Expected> = Vec::new();
 
-    let accounts = [(id(), "bank", "Banco"), (id(), "cash", "Caixa")];
+    let accounts = [
+        (id(), "bank", "Banco"),
+        (id(), "cash", "Caixa"),
+        (id(), "card", "Cartão"),
+    ];
     for (account, kind, _) in accounts {
         exec(
             pool,

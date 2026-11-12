@@ -153,6 +153,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac_16_paying_the_bill_is_a_transfer_from_a_bank_account_to_the_card() {
+        let kit = Kit::new();
+        let bank = kit.bank_account("Sicredi", 100_000);
+        let card = kit.card_account("Cartão Visa", -30_000);
+
+        TransferBetweenAccountsUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.member(&["transaction:create"]),
+                request(bank.id(), card.id(), "2026-03-10"),
+            )
+            .await
+            .unwrap();
+
+        let state = kit.store.state();
+        assert_eq!(state.transactions.len(), 2);
+        assert!(
+            state
+                .transactions
+                .iter()
+                .any(|t| t.account_id() == card.id()
+                    && t.direction() == CashDirection::In
+                    && t.amount() == 50_000)
+        );
+    }
+
+    #[tokio::test]
     async fn rejects_the_same_account_a_date_before_an_opening_and_another_company() {
         let kit = Kit::new();
         let cash = kit.account("Caixa", 0);

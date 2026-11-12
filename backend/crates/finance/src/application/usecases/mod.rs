@@ -1,4 +1,5 @@
 pub mod account;
+pub mod attach_target;
 pub mod barter;
 pub mod board_price;
 pub mod brokerage;
@@ -30,6 +31,7 @@ pub mod receiving_capacity;
 pub mod sale;
 pub mod settings;
 pub mod settlement;
+pub mod sharing;
 pub mod title;
 pub mod transaction;
 pub mod withdrawal;
@@ -75,6 +77,7 @@ use crate::application::repositories::traits::quality_standard_repository::Quali
 use crate::application::repositories::traits::sale_repository::SaleRepository;
 use crate::application::repositories::traits::settings_repository::SettingsRepository;
 use crate::application::repositories::traits::settlement_repository::SettlementRepository;
+use crate::application::repositories::traits::sharing_repository::SharingRepository;
 use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::application::repositories::traits::transaction_repository::TransactionRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
@@ -122,6 +125,7 @@ pub struct Repositories {
     pub partner_contracts: Arc<dyn PartnerContractRepository>,
     pub documents: Arc<dyn DocumentRepository>,
     pub expense_report: Arc<dyn ExpenseReportRepository>,
+    pub sharing: Arc<dyn SharingRepository>,
     pub unit_of_work: Arc<dyn UnitOfWork>,
 }
 

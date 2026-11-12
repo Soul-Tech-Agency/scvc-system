@@ -1,6 +1,6 @@
 # Module: finance
 
-The company's money: bank and cash accounts, payables and receivables with their payments and categories, grain purchase and sale contracts with their price fixations and the links between them, the lousa's price history, the purchases, sales, and withdrawals that follow the stock, the purchases of supplies, and freight.
+The company's money: bank, cash and card accounts, payables and receivables with their payments and categories, grain purchase and sale contracts with their price fixations and the links between them, the lousa's price history, the purchases, sales, and withdrawals that follow the stock, the purchases of supplies, and freight.
 
 **Not this module's responsibility:**
 - Stock quantities and balances: `inventory` module (`finance` follows its movements)
@@ -37,6 +37,7 @@ This file holds the rules every task in `finance` needs. The rest lives in `docs
 | `docs/categories-and-report.md` | `Category`, the system categories, the report by category | working on categories or the report |
 | `docs/expense-report.md` | the expense report for the sócios (ADR 0020): paid and due, comparisons, personnel, outside lines, suppliers; `installments.company_id` and its backfill | working on the expense report, or on `finance.installments` writes |
 | `docs/freights.md` | `Freight`: who pays, how it is valued, its payable | working on freights |
+| `docs/sharing-links.md` | `SharingLink` and `AccountOffer` (ADR 0025 S1-A): linking two companies of the same owner, the accounts each offers to the other, `shared_account:use`, who sees what, locks, purge | working on links, offers, offered accounts, or anything that crosses two companies |
 | `docs/integration.md` | concurrency (`UnitOfWork`, versions, locks), ports, public queries, events, the inbox, audit | writing any usecase that changes data, or touching a port, query, or event |
 
 ## Money, prices, and quantities
@@ -52,9 +53,9 @@ Exported in `pub const PERMISSIONS`:
 
 ```
 account:create  account:read  account:update  account:delete
-transaction:create  transaction:read  transaction:delete
+transaction:create  transaction:read  transaction:update  transaction:delete
 title:create  title:read  title:update  title:delete
-settlement:create  settlement:read  settlement:delete
+settlement:create  settlement:read  settlement:update  settlement:delete
 contract:create  contract:read  contract:update  contract:delete
 fixation:create  fixation:read  fixation:delete
 contract_link:create  contract_link:read  contract_link:update  contract_link:delete
@@ -73,13 +74,14 @@ employee_payment:create  employee_payment:read  employee_payment:delete
 receiving_capacity:read
 harvest_closing:create
 partner_contract:read  partner_contract:create  partner_contract:update
+shared_account:use
 ```
 
-`employee_payment:delete` is the cancel of a payment to an employee. `partner_contract:*` grants nothing on company contracts, and `contract:*` nothing on partner contracts; a partner contract's remove follows `partner_contract:update` (see `docs/partner-contracts.md`).
+`employee_payment:delete` is the cancel of a payment to an employee. `shared_account:use` ("Usar conta de outra companhia") lists the accounts other companies offer (`docs/sharing-links.md`); only an owner grants it (`OWNER_GRANTED_PERMISSIONS`). `partner_contract:*` grants nothing on company contracts, and `contract:*` nothing on partner contracts; a partner contract's remove follows `partner_contract:update` (see `docs/partner-contracts.md`).
 
 ## Routes
 
-The standard routes (`/accounts`, `/transactions`, `/categories`, `/titles`, `/settlements`, `/board-prices`, `/contracts`, `/fixations`, `/contract-links`, `/purchases`, `/sales`, `/withdrawals`, `/input-purchases`, `/freights`, `/withholding-taxes`, `/employee-payments`), plus `POST /employee-payments/{id}/cancel`, `GET /employee-payments/summary`, `GET` and `PATCH /producer-withholdings/{producer_id}`, `GET /purchase-withholdings`, `GET /commissions` and `/commissions/{id}`, `GET /quality-standards`, `GET` and `PATCH /quality-standards/{product_id}`, `POST /accounts/{id}/transfer`, `GET /contracts/next-number?kind=`, `POST /contracts/{id}/close`, `POST /sales/{id}/cancel`, `POST /withdrawals/{id}/cancel`, `GET` and `PATCH /finance/settings`, `GET /finance/reports/categories?from=&to=` (both dates required), `GET /finance/reports/expenses?from=&to=` (both dates required; `docs/expense-report.md`), `GET /finance/reports/harvest-position?harvest_id=`, `GET /finance/reports/receiving-capacity`, and `POST`, `GET /harvest-closings` (list), `GET /harvest-closings/preview?harvest_id=`, `GET /harvest-closings/{id}`, and `POST /harvest-closings/{id}/reopen`, and the partner contracts' routes (`docs/partner-contracts.md`). Sales and withdrawals have no register route (they follow the stock), purchases, sales, and withdrawals no remove or purge, input purchases only register, get, and list, employee payments only register, get, list, and cancel, and board prices no update.
+The standard routes (`/accounts`, `/transactions`, `/categories`, `/titles`, `/settlements`, `/board-prices`, `/contracts`, `/fixations`, `/contract-links`, `/purchases`, `/sales`, `/withdrawals`, `/input-purchases`, `/freights`, `/withholding-taxes`, `/employee-payments`), plus `POST /employee-payments/{id}/cancel`, `GET /employee-payments/summary`, `GET` and `PATCH /producer-withholdings/{producer_id}`, `GET /purchase-withholdings`, `GET /commissions` and `/commissions/{id}`, `GET /quality-standards`, `GET` and `PATCH /quality-standards/{product_id}`, `POST /accounts/{id}/transfer`, `GET /contracts/next-number?kind=`, `POST /contracts/{id}/close`, `POST /sales/{id}/cancel`, `POST /withdrawals/{id}/cancel`, `GET` and `PATCH /finance/settings`, `GET /finance/reports/categories?from=&to=` (both dates required), `GET /finance/reports/expenses?from=&to=` (both dates required; `docs/expense-report.md`), `GET /finance/reports/harvest-position?harvest_id=`, `GET /finance/reports/receiving-capacity`, and `POST`, `GET /harvest-closings` (list), `GET /harvest-closings/preview?harvest_id=`, `GET /harvest-closings/{id}`, and `POST /harvest-closings/{id}/reopen`, and the partner contracts' routes (`docs/partner-contracts.md`), and the sharing links' routes (`GET`, `POST /sharing-links`, `DELETE /sharing-links/{id}`, `POST /sharing-links/{id}/offers`, `DELETE /sharing-links/{id}/offers/{account_id}`, `GET /offered-accounts`; `docs/sharing-links.md`). Sales and withdrawals have no register route (they follow the stock), purchases, sales, and withdrawals no remove or purge, input purchases only register, get, and list, employee payments only register, get, list, and cancel, and board prices no update.
 
 - Responses embed what the screens show as flat fields: `partner_name`, `producer_name`, `buyer_name`, `supplier_name`, `carrier_name`, `employee_name` (`PartnerDirectory.names`), a sale contract's `buyers[].name` and `buyers[].document` (`PartnerDirectory.summaries`; the document only with `partner:read`, `null` otherwise), `product_name` (and an input purchase item's `product_category`, `product_subcategory`, `product_unit`), `harvest_name`, `account_name`, `category_name`, `ticket_scale_code` (`TicketDirectory`), `purchase_request_number` (`PurchaseRequestDirectory`), and `planting_name` (`PlantingDirectory`). A product, harvest, or partner the other module no longer finds has its name `null`. A response to a remove, purge, or cancel carries the names as `null`.
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; `null` clears the optional fields that may be cleared (an account's `bank`; a contract's `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, `premium`, and `brokerage`, and its brokerage's `due_on`; a freight's `payment` and `informed_value`; the settings' payment terms). An update that changes nothing writes nothing.

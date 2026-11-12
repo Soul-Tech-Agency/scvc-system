@@ -33,6 +33,7 @@ pub const CATALOG: &[&str] = &[
     "partner:delete",
     "ticket:read",
     "ticket:update",
+    "shared_account:use",
 ];
 
 pub fn catalog() -> Arc<[&'static str]> {

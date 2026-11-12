@@ -249,6 +249,7 @@ pub fn repositories(store: &Arc<FakeFinance>) -> Repositories {
             crate::application::repositories::fakes::document_repository::NoDocuments,
         ),
         expense_report: store.clone(),
+        sharing: store.clone(),
         unit_of_work: store.clone(),
     }
 }
@@ -452,6 +453,21 @@ impl Kit {
         account
     }
 
+    pub fn card_account(&self, name: &str, opening_balance: i64) -> Account {
+        let account = Account::new(
+            self.company_id,
+            name,
+            AccountKind::Card,
+            None,
+            opening_balance,
+            date("2026-01-01"),
+        )
+        .unwrap();
+        self.store
+            .seed(|state| state.accounts.push(account.clone()));
+        account
+    }
+
     pub fn bank_account(&self, name: &str, opening_balance: i64) -> Account {
         let account = Account::new(
             self.company_id,
@@ -615,6 +631,32 @@ impl Kit {
             occurred_on: date(occurred_on),
             description: "Lançamento",
             origin: TransactionOrigin::Manual(category.id()),
+        })
+        .unwrap();
+        self.store
+            .seed(|state| state.transactions.push(transaction.clone()));
+        transaction
+    }
+
+    pub fn out_transaction(
+        &self,
+        account: &crate::enterprise::entities::account::Account,
+        amount: i64,
+        occurred_on: &str,
+        description: &str,
+    ) -> crate::enterprise::entities::transaction::Transaction {
+        use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+        use crate::enterprise::value_objects::cash_direction::CashDirection;
+        use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+        let transaction = Transaction::new(TransactionDraft {
+            company_id: self.company_id,
+            account_id: account.id(),
+            direction: CashDirection::Out,
+            amount,
+            occurred_on: date(occurred_on),
+            description,
+            origin: TransactionOrigin::Manual(self.expense().id()),
         })
         .unwrap();
         self.store

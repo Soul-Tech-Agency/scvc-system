@@ -72,6 +72,10 @@ fn check_bank(kind: AccountKind, bank: Option<&BankDetails>) -> Result<(), Domai
             field: "bank",
             message: "Uma conta caixa não tem dados de banco.".to_string(),
         }),
+        (AccountKind::Card, Some(_)) => Err(DomainError::Invalid {
+            field: "bank",
+            message: "Cartão não tem banco, agência e número.".to_string(),
+        }),
         _ => Ok(()),
     }
 }
@@ -187,6 +191,50 @@ impl Account {
         Ok(())
     }
 
+    pub fn check_kind_kept(&self, kind: AccountKind) -> Result<(), DomainError> {
+        if kind != self.kind {
+            return Err(DomainError::Rule {
+                code: "account_has_transactions",
+                message: "O tipo da conta não pode mudar depois do primeiro lançamento."
+                    .to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    pub fn check_opening_before(
+        &self,
+        before: &Account,
+        first_transaction_on: Option<NaiveDate>,
+    ) -> Result<(), DomainError> {
+        if let Some(first) = first_transaction_on
+            && self.opening_on != before.opening_on
+            && self.opening_on > first
+        {
+            return Err(DomainError::Rule {
+                code: "account_has_transactions",
+                message: format!(
+                    "A data de abertura não pode ficar depois do primeiro lançamento ({}).",
+                    format_date(first)
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    pub fn check_balance_kept(&self, moves_balance: bool) -> Result<(), DomainError> {
+        if self.is_removed() && moves_balance {
+            return Err(DomainError::Invalid {
+                field: "account_id",
+                message: format!(
+                    "A conta {} foi removida. Para mudar o valor ou a conta, restaure a conta antes.",
+                    self.name
+                ),
+            });
+        }
+        Ok(())
+    }
+
     pub fn check_date(&self, date: NaiveDate, field: &'static str) -> Result<(), DomainError> {
         if date < self.opening_on {
             return Err(DomainError::Invalid {
@@ -217,6 +265,113 @@ mod tests {
 
     fn bank() -> BankDetails {
         BankDetails::new("001", "1234-5", "98765-0").unwrap()
+    }
+
+    #[test]
+    fn a_card_takes_no_bank_details_and_may_open_negative() {
+        let new = |bank| {
+            Account::new(
+                Uuid::now_v7(),
+                "Cartão Visa",
+                AccountKind::Card,
+                bank,
+                -1_000,
+                date("2026-01-01"),
+            )
+        };
+
+        let card = new(None).unwrap();
+        assert_eq!(card.kind(), AccountKind::Card);
+        assert!(card.bank().is_none());
+        match new(Some(bank())) {
+            Err(DomainError::Invalid { field, message }) => {
+                assert_eq!(field, "bank");
+                assert_eq!(message, "Cartão não tem banco, agência e número.");
+            }
+            other => panic!("expected invalid bank, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn after_the_first_transaction_the_kind_stays_and_the_opening_moves_up_to_it() {
+        let before = Account::new(
+            Uuid::now_v7(),
+            "Sicredi PJ",
+            AccountKind::Cash,
+            None,
+            94_500_000,
+            date("2026-01-01"),
+        )
+        .unwrap();
+        let first = Some(date("2026-10-10"));
+        let reshaped = |kind, bank, balance, opening_on| {
+            let mut account = before.clone();
+            account.reshape(kind, bank, balance, opening_on).unwrap();
+            account
+        };
+
+        let balance = reshaped(AccountKind::Cash, None, 39_500, date("2026-01-01"));
+        assert!(balance.check_opening_before(&before, first).is_ok());
+        assert!(
+            reshaped(AccountKind::Cash, None, -1, date("2026-10-10"))
+                .check_opening_before(&before, first)
+                .is_ok()
+        );
+        match reshaped(AccountKind::Cash, None, 0, date("2026-10-11"))
+            .check_opening_before(&before, first)
+        {
+            Err(DomainError::Rule { code, message }) => {
+                assert_eq!(code, "account_has_transactions");
+                assert_eq!(
+                    message,
+                    "A data de abertura não pode ficar depois do primeiro lançamento (10/10/2026)."
+                );
+            }
+            other => panic!("expected account_has_transactions, got {other:?}"),
+        }
+        assert!(
+            reshaped(AccountKind::Cash, None, 0, date("2027-01-01"))
+                .check_opening_before(&before, None)
+                .is_ok()
+        );
+        assert!(before.check_kind_kept(AccountKind::Cash).is_ok());
+        match before.check_kind_kept(AccountKind::Bank) {
+            Err(DomainError::Rule { code, message }) => {
+                assert_eq!(code, "account_has_transactions");
+                assert_eq!(
+                    message,
+                    "O tipo da conta não pode mudar depois do primeiro lançamento."
+                );
+            }
+            other => panic!("expected account_has_transactions, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_removed_account_keeps_its_balance_through_corrections() {
+        let mut account = Account::new(
+            Uuid::now_v7(),
+            "Caixa",
+            AccountKind::Cash,
+            None,
+            0,
+            date("2026-01-01"),
+        )
+        .unwrap();
+        assert!(account.check_balance_kept(true).is_ok());
+
+        account.remove();
+        assert!(account.check_balance_kept(false).is_ok());
+        match account.check_balance_kept(true) {
+            Err(DomainError::Invalid { field, message }) => {
+                assert_eq!(field, "account_id");
+                assert_eq!(
+                    message,
+                    "A conta Caixa foi removida. Para mudar o valor ou a conta, restaure a conta antes."
+                );
+            }
+            other => panic!("expected invalid account_id, got {other:?}"),
+        }
     }
 
     #[test]

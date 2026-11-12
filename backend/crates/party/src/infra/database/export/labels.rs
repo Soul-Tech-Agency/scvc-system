@@ -7,7 +7,7 @@ use crate::enterprise::value_objects::payment_account::bank_account::BankAccount
 use crate::enterprise::value_objects::payment_account::method::PaymentMethod;
 use crate::enterprise::value_objects::payment_account::pix_key::PixKeyType;
 
-const RESOURCES: [(&str, &str); 36] = [
+const RESOURCES: [(&str, &str); 37] = [
     ("company", "Dados da companhia"),
     ("member", "Membros"),
     ("partner", "Parceiros"),
@@ -31,6 +31,7 @@ const RESOURCES: [(&str, &str); 36] = [
     ("transaction", "Lançamentos"),
     ("title", "Contas a pagar e a receber"),
     ("settlement", "Baixas"),
+    ("shared_account", "Conta de outra companhia"),
     ("contract", "Contratos"),
     ("fixation", "Fixações"),
     ("contract_link", "Ligações entre contratos"),
@@ -222,6 +223,7 @@ fn action_word<'a>(resource: &str, action: &'a str) -> &'a str {
         (_, "create") => "Criar",
         (_, "update") => "Editar",
         (_, "delete") => "Remover",
+        (_, "use") => "Usar",
         _ => action,
     }
 }
@@ -364,6 +366,17 @@ mod tests {
         assert_eq!(
             pix_key(PixKeyType::Random, "7d9f0c3a-1b2c-4d5e-8f90-a1b2c3d4e5f6"),
             "7d9f0c3a-1b2c-4d5e-8f90-a1b2c3d4e5f6"
+        );
+    }
+
+    #[test]
+    fn the_shared_account_permission_reads_as_its_screen_label() {
+        assert_eq!(
+            permissions(
+                Role::Restricted,
+                &codes(&["shared_account:use", "settlement:create"])
+            ),
+            "Baixas: Criar; Conta de outra companhia: Usar"
         );
     }
 

@@ -16,8 +16,10 @@ import {
   type AccountListParams,
 } from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import type { AccountDetailData } from "./correction-contract";
 
 export type Account = components["schemas"]["AccountData"];
+export type AccountDetail = AccountDetailData;
 export type AccountPage = components["schemas"]["AccountListBody"];
 export type RegisterAccountBody = components["schemas"]["RegisterAccountBody"];
 export type UpdateAccountBody = components["schemas"]["UpdateAccountBody"];
@@ -35,7 +37,7 @@ export async function fetchAccounts(
   return dataOf(await api.GET("/accounts", { params: { query: params }, signal }));
 }
 
-export async function fetchAccount(id: string, signal?: AbortSignal): Promise<Account> {
+export async function fetchAccount(id: string, signal?: AbortSignal): Promise<AccountDetail> {
   return dataOf(await api.GET("/accounts/{id}", { params: { path: { id } }, signal })).data;
 }
 
@@ -81,6 +83,23 @@ export function useAccount(id: string | null, { enabled = true }: { enabled?: bo
   return useQuery({ ...accountQueryOptions(id ?? ""), enabled: enabled && id !== null });
 }
 
+export type SavedAccountState = "pending" | "live" | "removed";
+
+export function useSavedAccountState(id: string | null, { enabled = true }: { enabled?: boolean } = {}): SavedAccountState {
+  const on = enabled && id !== null;
+  const list = useQuery({ ...accountListQueryOptions(), enabled: on });
+  const rows = list.data?.data ?? [];
+  const listed = rows.some((account) => account.id === id);
+  const complete = list.data !== undefined && list.data.meta.total <= rows.length;
+  const detail = useQuery({ ...accountQueryOptions(id ?? ""), enabled: on && list.data !== undefined && !listed, retry: false });
+  if (!on || listed) return "live";
+  if (list.isPending) return "pending";
+  if (list.isError) return "live";
+  if (detail.data) return detail.data.deleted_at !== null ? "removed" : "live";
+  if (detail.isPending) return "pending";
+  return complete ? "removed" : "live";
+}
+
 export function useRegisterAccount() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -94,13 +113,12 @@ export function useUpdateAccount(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: UpdateAccountBody) => updateAccount(id, body),
-    onSuccess: (account) => {
-      queryClient.setQueryData(financeAccountKeys.detail(id), account);
-      return Promise.all([
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: financeAccountKeys.detail(id) }),
         queryClient.invalidateQueries({ queryKey: financeAccountKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: transactionKeys.lists() }),
-      ]);
-    },
+      ]),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
 }

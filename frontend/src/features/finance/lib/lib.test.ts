@@ -22,6 +22,8 @@ describe("finance labels", () => {
     expect(bankText(null)).toBeNull();
     expect(accountDetailText({ kind: "bank", bank })).toBe("Banco 748 · Ag. 0101 · 12345-6");
     expect(accountDetailText({ kind: "cash", bank: null })).toBe("Caixa");
+    expect(accountDetailText({ kind: "card", bank: null })).toBe("Cartão");
+    expect(accountKindLabel("card")).toBe("Cartão");
     expect(accountKindLabel("bank")).toBe("Banco");
     expect(accountKindLabel("other")).toBe("other");
     expect(categoryKindLabel("income")).toBe("Receita");
