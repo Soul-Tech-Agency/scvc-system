@@ -85,7 +85,7 @@ export function useInvoiceRefusalFix(
     return line(REFUSAL_FIX_TEXTS.askWhoFixes);
   };
 
-  return (code: string, message: string): ReactNode => {
+  return function fixFor(code: string, message: string): ReactNode {
     switch (code) {
       case "fiscal_profile_incomplete":
         return isOwner ? profileLink() : line(REFUSAL_FIX_TEXTS.askProfile);
