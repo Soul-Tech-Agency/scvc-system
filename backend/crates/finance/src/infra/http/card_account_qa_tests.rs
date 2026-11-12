@@ -281,6 +281,65 @@ async fn ac_17_the_kind_of_a_card_with_an_entry_is_locked_and_the_unmoved_one_is
     assert_eq!(delete_code, "account_has_balance");
 }
 
+/// AC-17 (reworded): with an entry the kind stays locked, but the opening balance and date are
+/// corrected by the owner only, and the date never goes after the first live entry.
+#[sqlx::test(migrations = false)]
+async fn ac_17_the_opening_of_a_card_with_an_entry_is_corrected_by_the_owner_only(pool: PgPool) {
+    let api = api(&pool).await;
+    let visa = card(&api, "Cartão Visa", -5_000).await;
+    let energy = api.category("Energia").await;
+    api.created(
+        "/transactions",
+        json!({ "account_id": visa["id"], "direction": "out", "amount": 1_000, "occurred_on": "2026-03-10", "description": "Compra", "category_id": energy }),
+    )
+    .await;
+    let uri = format!("/accounts/{}", id(&visa));
+    assert_eq!(balance_of(&api, &visa).await, -6_000);
+
+    // a member with the normal account permission is refused, and nothing changes
+    let (status, body) = api
+        .call(
+            Some(&["account:update", "account:read"]),
+            Method::PATCH,
+            &uri,
+            Some(json!({ "opening_balance": -2_000 })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "forbidden");
+    assert_eq!(
+        body["error"]["message"],
+        "Só o dono pode corrigir o saldo inicial ou a data de abertura de uma conta com lançamentos."
+    );
+    assert_eq!(balance_of(&api, &visa).await, -6_000);
+
+    // the opening date after the first live entry is refused, even for the owner
+    let (status, body) = api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "opening_on": "2026-03-11" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "account_has_transactions");
+    assert_eq!(body["error"]["field"], "opening_on");
+
+    // the owner corrects the opening balance (and the date up to the entry's day)
+    let corrected = api
+        .ok(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "opening_balance": -2_000, "opening_on": "2026-03-10" })),
+        )
+        .await;
+    assert_eq!(corrected["data"]["kind"], "card");
+    assert_eq!(corrected["data"]["opening_balance"], -2_000);
+    assert_eq!(corrected["data"]["opening_on"], "2026-03-10");
+    assert_eq!(corrected["data"]["balance"], -3_000);
+    assert_eq!(balance_of(&api, &visa).await, -3_000);
+}
+
 #[sqlx::test(migrations = false)]
 async fn the_card_of_another_company_is_never_visible_or_usable(pool: PgPool) {
     let api = api(&pool).await;
