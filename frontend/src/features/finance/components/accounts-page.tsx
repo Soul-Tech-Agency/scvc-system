@@ -1,6 +1,7 @@
 "use client";
 
-import { Landmark } from "lucide-react";
+import { Building2, Landmark } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 
 import {
@@ -12,7 +13,8 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { EmptyValue, Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
-import { useCan } from "@/lib/account/active-company-context";
+import { Button } from "@/components/ui/button";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatMoney } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
@@ -21,6 +23,7 @@ import { ACCOUNT_PAGE_SIZE, useAccounts, type Account } from "../api/accounts";
 import { accountCountText, bankText } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, accountPath, historyPath, statementPath } from "../lib/paths";
+import { SHARED_ACCOUNTS_PATH, SHARED_ACCOUNTS_TEXTS } from "../shared-accounts/texts";
 import { AccountKindBadge } from "./finance-badges";
 import { CreateLink, ListCount } from "@/components/shared/list-parts";
 import { RemoveAccountDialog } from "./remove-account-dialog";
@@ -88,6 +91,7 @@ function BankCell({ account }: { account: Account }) {
 
 function AccountsList() {
   const canCreate = useCan("account:create");
+  const isOwner = useIsOwner();
   const pagination = usePaginationParams();
   const accounts = useAccounts({ page: pagination.page, per_page: ACCOUNT_PAGE_SIZE });
   const total = accounts.data?.meta.total;
@@ -162,6 +166,16 @@ function AccountsList() {
           <ListCount
             text={total === undefined ? null : accountsCountText(total, accounts.data?.data)}
           />
+        }
+        actions={
+          isOwner ? (
+            <Button asChild variant="outline" className="max-sm:h-11 max-sm:w-full">
+              <Link href={SHARED_ACCOUNTS_PATH}>
+                <Building2 aria-hidden="true" data-icon="inline-start" />
+                {SHARED_ACCOUNTS_TEXTS.entry}
+              </Link>
+            </Button>
+          ) : null
         }
         primaryAction={
           canCreate ? <CreateLink href={FINANCE_PATHS.newAccount}>Nova conta</CreateLink> : null
