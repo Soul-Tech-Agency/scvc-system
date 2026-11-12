@@ -529,6 +529,34 @@ async fn b5_a_partner_edit_names_what_stays_missing_and_a_complete_one_has_no_li
     );
 }
 
+#[tokio::test]
+async fn b5_preview_write_says_a_partner_may_be_incomplete_and_how_to_remind_the_member() {
+    let (server, _) = full().await;
+    let body: Value = server
+        .rpc(Some(FULL), "tools/list", json!({}))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let description = body["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "preview_write")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for expected in [
+        "CPF/CNPJ e telefone podem ficar em branco (cadastro incompleto)",
+        "sem CPF/CNPJ, pergunte só se é pessoa física ou jurídica (person_kind)",
+        "depois de salvar um parceiro com cadastro incompleto, lembre o membro: \
+Cadastro incompleto: lembre de preencher CPF/CNPJ e telefone.",
+    ] {
+        assert!(description.contains(expected), "{expected}: {description}");
+    }
+}
+
 #[test]
 fn every_sensitive_operation_has_an_enricher_or_is_listed_as_pending() {
     const PENDING: [&str; 12] = [
