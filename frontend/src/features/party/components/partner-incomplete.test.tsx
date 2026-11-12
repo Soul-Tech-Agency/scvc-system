@@ -69,6 +69,19 @@ describe("partner form without document", { timeout: 20_000 }, () => {
     expect(screen.queryByText(KIND_ERROR)).toBeNull();
   });
 
+  it("keeps the person-kind field out of the row height from 640 px so nothing below moves", async () => {
+    renderInCompany(<PartnerNewPage />);
+    const group = screen.getByRole("group", { name: "Tipo de pessoa" });
+    const slot = group.closest("[data-slot='person-kind-slot']");
+    expect(slot).toHaveClass("sm:relative");
+    expect(group.parentElement).toHaveClass("sm:absolute");
+    expect(slot?.parentElement).toHaveClass("sm:grid-cols-2", "sm:min-h-32");
+
+    await paste("CPF ou CNPJ (opcional)", "52998224725");
+    expect(screen.queryByRole("group", { name: "Tipo de pessoa" })).toBeNull();
+    expect(document.querySelector("[data-slot='person-kind-slot']")).not.toBeNull();
+  });
+
   it("sends person_kind and no document, warns, and does not send a phone", async () => {
     const warning = vi.spyOn(toast, "warning").mockImplementation(() => 1);
     serveSearch([]);
@@ -367,6 +380,15 @@ describe("partners list, incomplete", { timeout: 20_000 }, () => {
     expect(
       await screen.findByText("Mostrando só os parceiros sem CPF/CNPJ ou sem telefone."),
     ).toBeVisible();
+  });
+
+  it("shows no 'Só incompletos' chip, the switch state is the indication", async () => {
+    serveSearch([anIncompletePartner()]);
+    renderList("?incompletos=sim");
+    await screen.findByRole("link", { name: "Maria Sem Documento" });
+    expect(screen.getByRole("switch", { name: "Só incompletos" })).toBeChecked();
+    expect(screen.queryByRole("button", { name: /Remover filtro/i })).toBeNull();
+    expect(screen.getAllByText("Só incompletos")).toHaveLength(1);
   });
 
   it("reads another incompletos value as off", async () => {
