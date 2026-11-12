@@ -2044,7 +2044,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                 "201"
             } else if method == "delete"
                 && (path.ends_with("/attachments/{attachment_id}")
-                    || path == "/partner-contracts/{id}")
+                    || path == "/partner-contracts/{id}"
+                    || path.starts_with("/sharing-links/"))
             {
                 "204"
             } else {
@@ -2067,6 +2068,8 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/partner-contracts/sellers"
                 && path != "/partner-contracts/eligible-sellers"
                 && path != "/partner-contracts/seller-balance"
+                && path != "/sharing-links"
+                && path != "/offered-accounts"
             {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
@@ -2107,7 +2110,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 122);
+    assert_eq!(total, 128);
 }
 
 impl Api {

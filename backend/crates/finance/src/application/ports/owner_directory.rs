@@ -1,0 +1,20 @@
+use std::collections::HashMap;
+
+use async_trait::async_trait;
+use shared_kernel::UseCaseError;
+use uuid::Uuid;
+
+/// Ownership read live from `party` (ADR 0025 Decision 1 and Delta 1 M-1).
+#[async_trait]
+pub trait OwnerDirectory: Send + Sync {
+    /// The user is an owner of the company now, and neither the membership, the user nor the
+    /// company is removed. `false` for a company that does not exist.
+    async fn is_owner(&self, company_id: Uuid, user_id: Uuid) -> Result<bool, UseCaseError>;
+
+    /// At least one user is an owner of both companies now, and neither company is removed.
+    async fn share_an_owner(&self, one: Uuid, other: Uuid) -> Result<bool, UseCaseError>;
+
+    /// The names of the companies that exist and are not removed. A removed company's links are
+    /// left out of the other company's lists (ADR 0025 Decision 6).
+    async fn company_names(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError>;
+}

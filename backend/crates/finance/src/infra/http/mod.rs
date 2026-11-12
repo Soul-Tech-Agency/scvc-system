@@ -24,6 +24,7 @@ mod receiving_capacity;
 mod sale;
 mod settings;
 mod settlement;
+mod sharing;
 mod title;
 pub mod title_from_fiscal_note;
 mod transaction;
@@ -56,6 +57,7 @@ use common::Finance;
 use shared_kernel::nfe::TrustAnchors;
 
 pub use attach_targets::attach_targets_router;
+pub use sharing::sharing_router;
 
 #[allow(clippy::too_many_arguments)]
 pub fn router(
@@ -472,6 +474,12 @@ pub struct DocumentsApiDoc;
         expense_report::report,
         title::register,
         attach_targets::list,
+        sharing::list_links,
+        sharing::register_link,
+        sharing::remove_link,
+        sharing::register_offer,
+        sharing::remove_offer,
+        sharing::list_offered,
         title::list,
         title::get,
         title::update,
@@ -812,6 +820,15 @@ pub struct DocumentsApiDoc;
         quality_standard::QualityStandardBody,
         quality_standard::QualityStandardListBody,
         attach_targets::AttachTargetsBody,
+        sharing::OtherCompanyData,
+        sharing::LinkAccountData,
+        sharing::SharingLinkData,
+        sharing::SharingLinkBody,
+        sharing::SharingLinkListBody,
+        sharing::OfferedAccountData,
+        sharing::OfferedAccountListBody,
+        sharing::RegisterSharingLinkBody,
+        sharing::RegisterAccountOfferBody,
         attach_targets::AttachTargetsData,
         attach_targets::AttachTargetData,
         attach_targets::AttachLabelData,
@@ -852,6 +869,8 @@ impl Modify for ActiveCompanyHeader {
 mod attach_targets_tests;
 #[cfg(test)]
 mod document_tests;
+#[cfg(test)]
+mod sharing_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

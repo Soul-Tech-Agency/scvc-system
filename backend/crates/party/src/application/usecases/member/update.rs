@@ -131,6 +131,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_non_owner_never_adds_the_shared_account_permission_but_may_remove_it() {
+        let s = setup(Role::Restricted, &["ticket:read"]);
+        let manager = restricted_in(
+            &s.company,
+            Uuid::now_v7(),
+            &["member:update", "shared_account:use", "ticket:read"],
+        );
+
+        let added = s
+            .usecase
+            .handle(
+                &manager,
+                request(
+                    s.member.id(),
+                    None,
+                    Some(&["ticket:read", "shared_account:use"]),
+                ),
+            )
+            .await;
+        assert!(matches!(
+            added,
+            Err(UseCaseError::ForbiddenBecause {
+                permission: "shared_account:use",
+                ..
+            })
+        ));
+        assert!(s.companies.actions().is_empty());
+
+        s.usecase
+            .handle(
+                &owner_of(&s.company, s.owner_id),
+                request(
+                    s.member.id(),
+                    None,
+                    Some(&["ticket:read", "shared_account:use"]),
+                ),
+            )
+            .await
+            .unwrap();
+        let narrowed = s
+            .usecase
+            .handle(
+                &manager,
+                request(s.member.id(), None, Some(&["ticket:read"])),
+            )
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(narrowed.permissions(), &permissions(&["ticket:read"]));
+    }
+
+    #[tokio::test]
     async fn the_owner_replaces_the_permissions_and_it_is_audited() {
         let s = setup(Role::Restricted, &["ticket:read"]);
 

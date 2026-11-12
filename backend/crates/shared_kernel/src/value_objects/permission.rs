@@ -1,6 +1,10 @@
 use crate::error::DomainError;
 
-const ACTIONS: [&str; 4] = ["create", "read", "update", "delete"];
+const ACTIONS: [&str; 5] = ["create", "read", "update", "delete", "use"];
+
+/// Permissions only an owner may grant to a member (ADR 0025 D1.2). Integration keys never carry
+/// them. Removing one stays open to whoever may update the member, since it narrows access.
+pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &["shared_account:use"];
 
 pub const PAYROLL_READ: &str = "payroll:read";
 pub const PAYROLL_SUMMARY_READ: &str = "payroll_summary:read";
@@ -152,6 +156,26 @@ mod tests {
                 Permission::new(permission, &catalog).unwrap().as_str(),
                 permission
             );
+        }
+    }
+
+    #[test]
+    fn accepts_the_use_action_of_the_shared_account_permission() {
+        let catalog = ["shared_account:use"];
+
+        assert_eq!(
+            Permission::new("shared_account:use", &catalog)
+                .unwrap()
+                .as_str(),
+            "shared_account:use"
+        );
+        assert_invalid("partner:Use", "Permissão inválida.");
+    }
+
+    #[test]
+    fn the_owner_granted_permissions_have_the_catalog_format() {
+        for permission in OWNER_GRANTED_PERMISSIONS {
+            assert!(Permission::new(permission, OWNER_GRANTED_PERMISSIONS).is_ok());
         }
     }
 

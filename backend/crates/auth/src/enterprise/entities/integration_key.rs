@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
-use shared_kernel::value_objects::Permission;
+use shared_kernel::value_objects::{OWNER_GRANTED_PERMISSIONS, Permission};
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::secret::{Secret, SecretHash};
@@ -198,6 +198,15 @@ fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError
             message: "Uma chave de integração não pode cadastrar, alterar nem remover contas para pagamento dos parceiros.".to_string(),
         });
     }
+    if permissions
+        .iter()
+        .any(|permission| OWNER_GRANTED_PERMISSIONS.contains(&permission.as_str()))
+    {
+        return Err(DomainError::Invalid {
+            field: "permissions",
+            message: "Chaves de integração não usam conta de outra companhia.".to_string(),
+        });
+    }
     Ok(())
 }
 
@@ -216,6 +225,7 @@ mod tests {
         "partner_payment_account:read",
         "partner_payment_account:update",
         "partner_payment_account:delete",
+        "shared_account:use",
     ];
 
     fn permissions(values: &[&str]) -> BTreeSet<Permission> {
@@ -321,6 +331,17 @@ mod tests {
                 "permissions"
             );
         }
+    }
+
+    #[test]
+    fn can_never_use_another_companys_account() {
+        assert_eq!(
+            invalid_field(new_key("ERP", &["partner:read", "shared_account:use"])),
+            (
+                "permissions",
+                "Chaves de integração não usam conta de outra companhia.".to_string()
+            )
+        );
     }
 
     #[test]

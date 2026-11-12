@@ -16,8 +16,9 @@ use crate::adapters::{
     FarmingPlantingDirectory, FinanceCostDirectory, FinancePlantingExpenses,
     FinanceSalaryDirectory, FiscalNoteDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
     InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
-    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyPartnerDirectory,
-    PartyUserDirectory, StaffEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
+    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerDirectory,
+    PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory, WeighingTicketDirectory,
+    fiscal_ports,
 };
 use crate::config::{Config, Environment};
 use crate::gateways::Gateways;
@@ -306,6 +307,13 @@ fn api_routes(
                 gateways.file_storage.clone(),
                 Arc::new(FiscalNoteDirectory::new(pool.clone())),
                 fiscal::signature_anchors()?,
+            ),
+            finance::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            finance::sharing_router(
+                pool.clone(),
+                Arc::new(PartyOwnerDirectory::new(pool.clone())),
             ),
             finance::COMPANY_KINDS,
         ))
