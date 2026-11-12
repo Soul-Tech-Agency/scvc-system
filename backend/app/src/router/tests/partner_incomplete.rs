@@ -37,14 +37,14 @@ async fn tax_profiles(journey: &Journey) -> i64 {
 }
 
 async fn outbox_events(journey: &Journey) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM outbox.events")
+    sqlx::query_scalar("SELECT count(*) FROM outbox.events WHERE event_type <> 'RequestHandled'")
         .fetch_one(&journey.api.pool)
         .await
         .unwrap()
 }
 
 /// Previews the issue of the journey's sale and asserts the 422 refusal and that nothing
-/// was written: no invoice row, no number reserved, no tax profile, no outbox event (so no audit record)
+/// was written: no invoice row, no number reserved, no tax profile, no outbox event besides the request log (so no audit record of a change)
 /// and no call to SEFAZ.
 async fn assert_preview_refused(journey: &Journey, code: &str, message: &str) {
     let number = journey.next_number().await;
@@ -109,7 +109,12 @@ async fn the_issue_preview_refuses_a_carrier_without_a_document_and_writes_nothi
         Some(json!({
             "ticket_id": ticket_id,
             "terms": "cif",
-            "carrier_id": carrier["data"]["id"]
+            "carrier_id": carrier["data"]["id"],
+            "payment": {
+                "method": "fixed",
+                "rate": 150_000,
+                "due_on": (chrono::Utc::now().date_naive() + chrono::TimeDelta::days(15)).to_string()
+            }
         })),
     )
     .await;

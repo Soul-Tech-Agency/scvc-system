@@ -215,7 +215,9 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::adapters::testing::{company_of, partner_of, payment_account_of, sign_up};
+    use crate::adapters::testing::{
+        company_of, partner_of, partner_without_document_of, payment_account_of, sign_up,
+    };
 
     #[sqlx::test]
     async fn finds_the_partners_of_the_company_and_their_names(pool: PgPool) {
@@ -565,6 +567,35 @@ mod tests {
         );
         assert!(
             staff::PartnerDirectory::find(&directory, other_company, &[ours])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test]
+    async fn staff_finds_a_partner_without_a_document_with_none(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let other_company = company_of(&pool, ana, "11.444.777/0001-61").await;
+        let ze = partner_without_document_of(&pool, ana, company_id, "Zé", &["employee"]).await;
+        let directory = PartyPartnerDirectory::new(pool);
+
+        let found = staff::PartnerDirectory::find(&directory, company_id, &[ze])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found.get(&ze),
+            Some(&staff::DirectoryPartner {
+                name: "Zé".to_string(),
+                document: None,
+                types: vec![shared_kernel::value_objects::PartnerType::Employee],
+            })
+        );
+        assert!(
+            staff::PartnerDirectory::find(&directory, other_company, &[ze])
                 .await
                 .unwrap()
                 .is_empty()

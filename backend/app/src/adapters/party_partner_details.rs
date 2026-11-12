@@ -59,7 +59,7 @@ mod tests {
     use fiscal::PartnerDirectory;
 
     use super::*;
-    use crate::adapters::testing::{company_of, partner_of, sign_up};
+    use crate::adapters::testing::{company_of, partner_of, partner_without_document_of, sign_up};
 
     #[sqlx::test]
     async fn gives_the_details_of_the_partners_of_the_company(pool: PgPool) {
@@ -115,6 +115,30 @@ mod tests {
         assert!(
             directory
                 .by_documents(Uuid::now_v7(), &[known])
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[sqlx::test]
+    async fn gives_a_partner_without_a_document_as_found_with_none(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let other_company = company_of(&pool, ana, "11.444.777/0001-61").await;
+        let joao = partner_without_document_of(&pool, ana, company_id, "João", &["customer"]).await;
+        let directory = PartyPartnerDetails::new(pool);
+
+        let partners = directory.details(company_id, &[joao]).await.unwrap();
+
+        assert_eq!(partners.len(), 1);
+        assert_eq!(partners[0].id, joao);
+        assert_eq!(partners[0].name, "João");
+        assert_eq!(partners[0].document, None);
+        assert!(
+            directory
+                .details(other_company, &[joao])
                 .await
                 .unwrap()
                 .is_empty()
