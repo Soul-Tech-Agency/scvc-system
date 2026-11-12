@@ -69,17 +69,18 @@ describe("partner form without document", { timeout: 20_000 }, () => {
     expect(screen.queryByText(KIND_ERROR)).toBeNull();
   });
 
-  it("keeps the person-kind field out of the row height from 640 px so nothing below moves", async () => {
+  it("lays the person-kind field out in flow as the second cell of a row with a minimum height", async () => {
     renderInCompany(<PartnerNewPage />);
     const group = screen.getByRole("group", { name: "Tipo de pessoa" });
-    const slot = group.closest("[data-slot='person-kind-slot']");
-    expect(slot).toHaveClass("sm:relative", "max-sm:contents");
-    expect(group.parentElement).toHaveClass("sm:absolute", "max-sm:contents");
-    expect(slot?.parentElement).toHaveClass("sm:grid-cols-2", "sm:min-h-44");
+    const row = group.parentElement;
+    expect(row).toHaveClass("sm:grid-cols-2", "sm:min-h-44");
+    expect(row).toContainElement(screen.getByLabelText("CPF ou CNPJ (opcional)"));
+    expect(group.closest(".absolute, .sm\\:absolute")).toBeNull();
+    expect(group.className).not.toMatch(/absolute|contents/);
 
     await paste("CPF ou CNPJ (opcional)", "52998224725");
     expect(screen.queryByRole("group", { name: "Tipo de pessoa" })).toBeNull();
-    expect(document.querySelector("[data-slot='person-kind-slot']")).not.toBeNull();
+    expect(row?.children).toHaveLength(1);
   });
 
   it("sends person_kind and no document, warns, and does not send a phone", async () => {
