@@ -13,6 +13,7 @@ pub struct ListPartnersRequest {
     pub per_page: Option<u32>,
     pub partner_type: Option<PartnerType>,
     pub search: Option<String>,
+    pub incomplete: Option<bool>,
 }
 
 pub struct ListPartnersResponse {
@@ -39,6 +40,7 @@ impl ListPartnersUseCase {
         let filter = PartnerFilter {
             partner_type: request.partner_type,
             search: request.search.as_deref().and_then(PartnerSearch::new),
+            incomplete: request.incomplete,
         };
 
         let partners = self
@@ -68,6 +70,7 @@ mod tests {
             per_page: None,
             partner_type,
             search: search.map(str::to_string),
+            incomplete: None,
         }
     }
 
@@ -188,6 +191,7 @@ mod tests {
             per_page,
             partner_type: None,
             search: None,
+            incomplete: None,
         }
     }
 
@@ -381,5 +385,73 @@ mod tests {
                 ["Duplo"]
             );
         }
+    }
+
+    #[tokio::test]
+    async fn filters_the_incomplete_or_the_complete_partners_with_type_and_search() {
+        use crate::enterprise::value_objects::partner::phones::PartnerPhones;
+
+        let company = company_owned_by(Uuid::now_v7());
+        let complete = partner(company.id(), "Maria Completa", "52998224725");
+        let mut no_document = partner(company.id(), "Maria Sem Documento", "11144477735");
+        no_document.change_document(None, None).unwrap();
+        let mut no_phone = partner(company.id(), "João Sem Telefone", "12345678909");
+        no_phone.change_phones(PartnerPhones::empty());
+        no_phone.change_types(vec![PartnerType::Carrier]).unwrap();
+        let elsewhere = {
+            let mut other = partner(Uuid::now_v7(), "Maria de Fora", "39053344705");
+            other.change_document(None, None).unwrap();
+            other
+        };
+        let repository = Arc::new(FakePartnerRepository::with(vec![
+            complete,
+            no_document,
+            no_phone,
+            elsewhere,
+        ]));
+        let filtered = |incomplete, partner_type, search: Option<&str>| ListPartnersRequest {
+            page: None,
+            per_page: None,
+            partner_type,
+            search: search.map(str::to_string),
+            incomplete,
+        };
+
+        assert_eq!(
+            names(
+                repository.clone(),
+                &actor(&company),
+                filtered(Some(true), None, None)
+            )
+            .await,
+            ["João Sem Telefone", "Maria Sem Documento"]
+        );
+        assert_eq!(
+            names(
+                repository.clone(),
+                &actor(&company),
+                filtered(Some(false), None, None)
+            )
+            .await,
+            ["Maria Completa"]
+        );
+        assert_eq!(
+            names(
+                repository.clone(),
+                &actor(&company),
+                filtered(Some(true), None, Some("maria"))
+            )
+            .await,
+            ["Maria Sem Documento"]
+        );
+        assert_eq!(
+            names(
+                repository,
+                &actor(&company),
+                filtered(Some(true), Some(PartnerType::Carrier), None)
+            )
+            .await,
+            ["João Sem Telefone"]
+        );
     }
 }

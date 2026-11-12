@@ -244,6 +244,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_partner_without_a_document_is_refused_with_the_existing_message() {
+        let sides = new_sides();
+        let mut record = partner(sides.merchant.id(), "Fazenda", "52998224725");
+        record.change_document(None, None).unwrap();
+        let setup = setup_with(sides, record, FakeCompanyLinkRepository::default());
+
+        match setup.usecase.handle(&owner(&setup), request(&setup)).await {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "link_partner_not_company");
+                assert_eq!(
+                    message,
+                    "O cadastro escolhido na cerealista não tem o documento da fazenda."
+                );
+            }
+            other => panic!("{:?}", other.err()),
+        }
+        assert!(setup.links.stored().is_empty());
+    }
+
+    #[tokio::test]
     async fn ac3_a_restricted_member_of_the_grain_merchant_is_forbidden() {
         let setup = setup();
         let actor = restricted_in(

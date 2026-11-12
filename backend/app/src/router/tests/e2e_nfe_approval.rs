@@ -12,18 +12,18 @@ const PFX: &[u8] = include_bytes!("fixtures/e2e-self-signed.pfx");
 const PFX_PASSWORD: &str = "e2e-only";
 const APPROVAL_URL: &str = "https://app.example.com/assistente/aprovar?c=";
 
-struct Journey {
-    api: Running,
-    gateway: Arc<fiscal::FakeNfeGateway>,
-    access: String,
-    session: String,
-    company: String,
-    sale: Uuid,
+pub(super) struct Journey {
+    pub(super) api: Running,
+    pub(super) gateway: Arc<fiscal::FakeNfeGateway>,
+    pub(super) access: String,
+    pub(super) session: String,
+    pub(super) company: String,
+    pub(super) sale: Uuid,
     sale_value: i64,
-    customer: String,
+    pub(super) customer: String,
 }
 
-async fn session_call(
+pub(super) async fn session_call(
     journey: &Journey,
     method: &str,
     path: &str,
@@ -95,11 +95,21 @@ async fn upload_certificate(api: &Running, session: &str, company: &str) {
 
 /// A connected assistant ("full"), a company whose fiscal profile is complete and in
 /// `environment`, and one priced sale of soy to a CPF customer, ready to issue.
-async fn journey(pool: PgPool, environment: &str) -> Journey {
+pub(super) async fn journey(pool: PgPool, environment: &str) -> Journey {
     journey_with(pool, environment, fiscal::FakeNfeGateway::authorizing()).await
 }
 
 async fn journey_with(pool: PgPool, environment: &str, gateway: fiscal::FakeNfeGateway) -> Journey {
+    journey_in(pool, environment, "full", gateway).await
+}
+
+/// [`journey`] with the assistant connected in `scope`.
+pub(super) async fn journey_in(
+    pool: PgPool,
+    environment: &str,
+    scope: &str,
+    gateway: fiscal::FakeNfeGateway,
+) -> Journey {
     let gateway = Arc::new(gateway);
     let gateways = Gateways {
         fiscal: Some(fiscal::FiscalGateways::with_engines(gateway.clone(), [7; 32]).unwrap()),
@@ -110,7 +120,7 @@ async fn journey_with(pool: PgPool, environment: &str, gateway: fiscal::FakeNfeG
         access,
         session,
         company,
-    } = connect_assistant_on(pool, "full", gateways).await;
+    } = connect_assistant_on(pool, scope, gateways).await;
     let today = chrono::Utc::now()
         .with_timezone(&chrono_tz::America::Sao_Paulo)
         .date_naive();
@@ -387,7 +397,7 @@ impl Journey {
         (status, answer)
     }
 
-    fn transmissions(&self) -> usize {
+    pub(super) fn transmissions(&self) -> usize {
         self.gateway
             .calls()
             .iter()
@@ -395,14 +405,14 @@ impl Journey {
             .count()
     }
 
-    async fn invoices(&self) -> i64 {
+    pub(super) async fn invoices(&self) -> i64 {
         sqlx::query_scalar("SELECT count(*) FROM fiscal.invoices")
             .fetch_one(&self.api.pool)
             .await
             .unwrap()
     }
 
-    async fn next_number(&self) -> i64 {
+    pub(super) async fn next_number(&self) -> i64 {
         sqlx::query_scalar("SELECT next_number::bigint FROM fiscal.profiles")
             .fetch_one(&self.api.pool)
             .await
@@ -787,7 +797,7 @@ async fn e2e_another_session_or_the_assistant_never_reaches_the_approval_page(po
 
 impl Journey {
     /// The member issues the note on the fiscal screen (no hash, no assistant).
-    async fn issue_on_the_screen(&self) -> Value {
+    pub(super) async fn issue_on_the_screen(&self) -> Value {
         let (status, answer) = session_call(
             self,
             "POST",

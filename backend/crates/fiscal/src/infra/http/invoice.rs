@@ -656,7 +656,7 @@ pub async fn attach(
         (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also an issue without `document_sha256`", body = ErrorBody),
         (status = 404, description = "No such sale, product, or profile in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another note took the number at the same time, three times (`conflict`), or the note changed after its preview (`invoice_preview_changed`; no number is taken)", body = ErrorBody),
-        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken", body = ErrorBody),
+        (status = 422, description = "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken", body = ErrorBody),
         (status = 502, description = "finance, party, inventory, or weighing could not be read, or the note could not be signed (`gateway_error`); a note already numbered stays `processing` and is signed again by the 5-minute check", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -680,7 +680,7 @@ pub async fn issue(
     Ok((StatusCode::CREATED, Json(InvoiceBody::new(&response.data))))
 }
 
-const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
+const PREVIEW_422: &str = "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)";
 
 #[utoipa::path(
     post,
@@ -738,7 +738,7 @@ pub async fn issue_preview(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), or the codes of the issue's preview", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -953,7 +953,7 @@ pub async fn remove(
         (status = 403, description = "Missing `invoice:create` (`forbidden`); for the assistant, also a retry without `document_sha256`", body = ErrorBody),
         (status = 404, description = "No such note, sale, product, or profile in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`), or the note changed after its preview (`invoice_preview_changed`; nothing is sent)", body = ErrorBody),
-        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "Another module could not be read, or the note could not be signed (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

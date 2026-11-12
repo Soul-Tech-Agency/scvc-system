@@ -22,7 +22,7 @@ use crate::enterprise::value_objects::member::role::Role;
 struct PartnerDetailsRow {
     id: Uuid,
     name: String,
-    document: String,
+    document: Option<String>,
     state_registration: Option<String>,
     #[sqlx(flatten)]
     address: AddressRow,
@@ -104,7 +104,7 @@ pub async fn find_employee_partners(
     company_id: Uuid,
     former_ids: &[Uuid],
 ) -> Result<Vec<EmployeePartner>, RepositoryError> {
-    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+    let rows: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
         "SELECT id, name, document FROM party.partners
          WHERE company_id = $1 AND ('employee' = ANY(types) OR id = ANY($2))
          ORDER BY id",
@@ -171,7 +171,7 @@ pub async fn find_partner_documents(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+    let rows: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
         "SELECT id, name, document FROM party.partners
          WHERE company_id = $1 AND id = ANY($2) AND deleted_at IS NULL",
     )
@@ -184,7 +184,7 @@ pub async fn find_partner_documents(
         .map(|(id, name, document)| PartnerDocument {
             id,
             name,
-            document: Document::new(&document).ok(),
+            document: document.and_then(|document| Document::new(&document).ok()),
         })
         .collect())
 }
@@ -211,7 +211,12 @@ pub async fn find_partner_details(
             Ok(PartnerDetails {
                 id: row.id,
                 name: row.name,
-                document: Document::new(&row.document).map_err(corrupt)?,
+                document: row
+                    .document
+                    .as_deref()
+                    .map(Document::new)
+                    .transpose()
+                    .map_err(corrupt)?,
                 state_registration: row.state_registration,
                 address: row.address.into_address()?,
             })
@@ -1048,12 +1053,12 @@ mod tests {
                 EmployeePartner {
                     id: active.id(),
                     name: "João".to_string(),
-                    document: "52998224725".to_string(),
+                    document: Some("52998224725".to_string()),
                 },
                 EmployeePartner {
                     id: removed.id(),
                     name: "Maria".to_string(),
-                    document: "11144477735".to_string(),
+                    document: Some("11144477735".to_string()),
                 },
             ]
         );
@@ -1105,7 +1110,7 @@ mod tests {
             [PartnerDetails {
                 id: active.id(),
                 name: "João".to_string(),
-                document: active.document().clone(),
+                document: active.document().cloned(),
                 state_registration: None,
                 address: None,
             }]
@@ -1291,5 +1296,102 @@ mod tests {
         assert_eq!(first.as_ref(), Some(f.company.document()));
         assert_eq!(second.as_ref(), Some(other.document()));
         assert_ne!(first, second);
+    }
+
+    async fn without_document(pool: &PgPool, company_id: Uuid, name: &str) -> Uuid {
+        let mut stored = partner(company_id, name, "12345678909");
+        stored.change_document(None, None).unwrap();
+        stored
+            .change_types(vec![PartnerType::Employee, PartnerType::Customer])
+            .unwrap();
+        PgPartnerRepository::new(pool.clone())
+            .register(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+        stored.id()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_partner_details_reads_a_null_document_as_none_beside_a_present_one(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let with = partner(f.company.id(), "João", "52998224725");
+        PgPartnerRepository::new(pool.clone())
+            .register(&with, &action(with.id()))
+            .await
+            .unwrap();
+        let without = without_document(&pool, f.company.id(), "Sem Documento").await;
+
+        let mut details = find_partner_details(&pool, f.company.id(), &[with.id(), without])
+            .await
+            .unwrap();
+        details.sort_by(|a, b| a.name.cmp(&b.name));
+
+        assert_eq!(details.len(), 2);
+        assert_eq!(details[0].document.as_ref(), with.document());
+        assert_eq!(details[1].id, without);
+        assert_eq!(details[1].document, None);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_partner_details_still_refuses_a_corrupt_present_document(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let bad = partner(f.company.id(), "João", "52998224725");
+        PgPartnerRepository::new(pool.clone())
+            .register(&bad, &action(bad.id()))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE party.partners SET document = '123' WHERE id = $1")
+            .bind(bad.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(
+            find_partner_details(&pool, f.company.id(), &[bad.id()])
+                .await
+                .is_err()
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_partner_documents_reads_a_null_document_as_none(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let without = without_document(&pool, f.company.id(), "Sem Documento").await;
+
+        let found = find_partner_documents(&pool, f.company.id(), &[without])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found,
+            [PartnerDocument {
+                id: without,
+                name: "Sem Documento".to_string(),
+                document: None,
+            }]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn find_employee_partners_reads_a_null_document_as_none(pool: PgPool) {
+        migrate(&pool).await;
+        let f = fixture(&pool).await;
+        let without = without_document(&pool, f.company.id(), "Sem Documento").await;
+
+        let found = find_employee_partners(&pool, f.company.id(), &[])
+            .await
+            .unwrap();
+
+        assert_eq!(
+            found,
+            [EmployeePartner {
+                id: without,
+                name: "Sem Documento".to_string(),
+                document: None,
+            }]
+        );
     }
 }

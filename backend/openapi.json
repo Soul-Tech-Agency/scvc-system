@@ -23173,7 +23173,7 @@
             }
           },
           "422": {
-            "description": "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken",
+            "description": "`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken",
             "content": {
               "application/json": {
                 "schema": {
@@ -23290,7 +23290,7 @@
             }
           },
           "422": {
-            "description": "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)",
+            "description": "The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -24264,7 +24264,7 @@
             }
           },
           "422": {
-            "description": "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)",
+            "description": "Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -24397,7 +24397,7 @@
             }
           },
           "422": {
-            "description": "Not a rejected note (`invoice_not_rejected`), or the codes of the issue's preview",
+            "description": "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -30295,11 +30295,20 @@
               "type": "string"
             },
             "example": "joao"
+          },
+          {
+            "name": "incomplete",
+            "in": "query",
+            "description": "`true` lists only the incomplete partners (no document or no phone), `false` only the complete ones.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The company's partners, newest first; `search` matches the name without accents or case, or the start of the document",
+            "description": "The company's partners, newest first; `search` matches the name without accents or case, or the start of the document; `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones",
             "content": {
               "application/json": {
                 "schema": {
@@ -30716,7 +30725,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change; `null` in `state_registration` or `address` clears it. `phones` replaces the list; in each item, an omitted `label` keeps the label already stored for the same number of the partner (none for a new or changed number), `null` or blank clears it, text sets it",
+          "description": "Only the fields that change; `null` in `document`, `state_registration` or `address` clears it (a blank `document` too). `phones` replaces the list; in each item, an omitted `label` keeps the label already stored for the same number of the partner (none for a new or changed number), `null` or blank clears it, text sets it",
           "content": {
             "application/json": {
               "schema": {
@@ -48759,7 +48768,11 @@
         ],
         "properties": {
           "document": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The partner's CPF/CNPJ, digits only; `null` when the partner has none."
           },
           "id": {
             "type": "string",
@@ -57452,6 +57465,13 @@
           }
         }
       },
+      "MissingFieldData": {
+        "type": "string",
+        "enum": [
+          "document",
+          "phone"
+        ]
+      },
       "MovementBody": {
         "type": "object",
         "required": [
@@ -59181,6 +59201,9 @@
           "phone",
           "phones",
           "document",
+          "person_kind",
+          "incomplete",
+          "missing_fields",
           "types",
           "state_registration",
           "address",
@@ -59210,15 +59233,33 @@
             "format": "date-time"
           },
           "document": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when the partner has no document.",
             "example": "52998224725"
           },
           "id": {
             "type": "string",
             "format": "uuid"
           },
+          "incomplete": {
+            "type": "boolean",
+            "description": "`true` when the document or the phone is missing."
+          },
+          "missing_fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingFieldData"
+            },
+            "description": "What is missing, in this order; empty when complete."
+          },
           "name": {
             "type": "string"
+          },
+          "person_kind": {
+            "$ref": "#/components/schemas/PartnerPersonKindData"
           },
           "phone": {
             "type": [
@@ -59371,6 +59412,14 @@
           "boleto",
           "check",
           "cash"
+        ]
+      },
+      "PartnerPersonKindData": {
+        "type": "string",
+        "description": "`individual` is a natural person (CPF), `company` a legal entity (CNPJ).",
+        "enum": [
+          "individual",
+          "company"
         ]
       },
       "PartnerPhoneData": {
@@ -63502,7 +63551,6 @@
         "type": "object",
         "required": [
           "name",
-          "document",
           "types"
         ],
         "properties": {
@@ -63517,12 +63565,27 @@
             ]
           },
           "document": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "CPF or CNPJ; omitted, `null` or blank means the partner has no document.",
             "example": "529.982.247-25"
           },
           "name": {
             "type": "string",
             "example": "João da Silva"
+          },
+          "person_kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerPersonKindData",
+                "description": "Required when there is no document; with a document it must agree with it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "phone": {
             "type": [
@@ -70185,12 +70248,24 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Absent keeps it; `null` or blank clears it; a text sets it."
           },
           "name": {
             "type": [
               "string",
               "null"
+            ]
+          },
+          "person_kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartnerPersonKindData",
+                "description": "Checked against the resulting document; kept when the document is cleared."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "phone": {

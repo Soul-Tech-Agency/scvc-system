@@ -82,6 +82,7 @@ impl GetEmployeeUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{World, member, owner};
+    use shared_kernel::value_objects::PartnerType;
 
     fn usecase(world: &World) -> GetEmployeeUseCase {
         GetEmployeeUseCase::new(
@@ -118,6 +119,42 @@ mod tests {
         assert_eq!(
             response.labels.user_phone(world.jose_user),
             Some("14999999999")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_partner_without_document_reads_with_no_partner_document() {
+        let world = World::new();
+        let partners = world.partners().without_document(
+            world.company_id,
+            world.jose.partner_id(),
+            "José da Silva",
+            &[PartnerType::Employee],
+        );
+        let usecase = GetEmployeeUseCase::new(
+            world.store.clone(),
+            Arc::new(partners),
+            Arc::new(world.memberships()),
+            Arc::new(world.finance()),
+        );
+
+        let response = usecase
+            .handle(
+                &member(world.company_id, &["employee:read"]),
+                GetEmployeeRequest {
+                    id: world.jose.id(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response.labels.partner_name(world.jose.partner_id()),
+            Some("José da Silva")
+        );
+        assert_eq!(
+            response.labels.partner_document(world.jose.partner_id()),
+            None
         );
     }
 

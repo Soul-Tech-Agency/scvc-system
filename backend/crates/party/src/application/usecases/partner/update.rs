@@ -1,16 +1,17 @@
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::value_objects::{AddressFields, Document, PartnerType, Phone};
+use shared_kernel::value_objects::{AddressFields, PartnerType, Phone};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    PERSONAL_FIELDS, PartnerPhoneInput, address, partner_json, phones, state_registration,
+    PERSONAL_FIELDS, PartnerPhoneInput, address, document, partner_json, phones, state_registration,
 };
 use crate::application::repositories::traits::partner_repository::PartnerRepository;
 use crate::application::usecases::conflict;
 use crate::enterprise::entities::partner::Partner;
+use crate::enterprise::value_objects::partner::person_kind::PersonKind;
 use crate::enterprise::value_objects::partner::phones::PartnerPhones;
 
 pub struct UpdatePartnerRequest {
@@ -18,7 +19,8 @@ pub struct UpdatePartnerRequest {
     pub name: Option<String>,
     pub phone: Option<String>,
     pub phones: Option<Vec<PartnerPhoneInput>>,
-    pub document: Option<String>,
+    pub document: Option<Option<String>>,
+    pub person_kind: Option<PersonKind>,
     pub types: Option<Vec<PartnerType>>,
     pub state_registration: Option<Option<String>>,
     pub address: Option<Option<AddressFields>>,
@@ -50,7 +52,7 @@ impl UpdatePartnerUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("partner"))?;
         let before = partner_json(&partner);
-        let previous_document = partner.document().clone();
+        let previous_document = partner.document().cloned();
 
         if let Some(name) = &request.name {
             partner.rename(name)?;
@@ -81,8 +83,12 @@ impl UpdatePartnerUseCase {
                 }
             }
         }
-        if let Some(document) = &request.document {
-            partner.change_document(Document::new(document)?);
+        if request.document.is_some() || request.person_kind.is_some() {
+            let next = match &request.document {
+                Some(value) => document(value.as_deref())?,
+                None => partner.document().cloned(),
+            };
+            partner.change_document(next, request.person_kind)?;
         }
         if let Some(types) = request.types {
             partner.change_types(types)?;
@@ -99,10 +105,11 @@ impl UpdatePartnerUseCase {
             return Ok(UpdatePartnerResponse { data: partner });
         }
 
-        if partner.document() != &previous_document
+        if let Some(document) = partner.document()
+            && Some(document) != previous_document.as_ref()
             && self
                 .partner_repository
-                .document_taken(actor.company_id(), partner.document(), Some(partner.id()))
+                .document_taken(actor.company_id(), document, Some(partner.id()))
                 .await?
         {
             return Err(conflict(
@@ -138,6 +145,7 @@ mod tests {
             phone: None,
             phones: None,
             document: None,
+            person_kind: None,
             types: None,
             state_registration: None,
             address: None,
@@ -294,7 +302,7 @@ mod tests {
         let other = partner(company.id(), "Maria", "11144477735");
         let repository = Arc::new(FakePartnerRepository::with(vec![existing.clone(), other]));
         let mut request = empty(existing.id());
-        request.document = Some("111.444.777-35".to_string());
+        request.document = Some(Some("111.444.777-35".to_string()));
 
         match UpdatePartnerUseCase::new(repository.clone())
             .handle(&actor(&company), request)
@@ -312,7 +320,7 @@ mod tests {
     async fn keeping_its_own_document_is_no_conflict() {
         let (company, existing, repository) = setup();
         let mut request = empty(existing.id());
-        request.document = Some("529.982.247-25".to_string());
+        request.document = Some(Some("529.982.247-25".to_string()));
         request.name = Some("João Pedro".to_string());
 
         assert!(
@@ -707,7 +715,7 @@ mod tests {
     async fn moves_to_a_free_document_and_audits_the_change() {
         let (company, existing, repository) = setup();
         let mut request = empty(existing.id());
-        request.document = Some("111.444.777-35".to_string());
+        request.document = Some(Some("111.444.777-35".to_string()));
 
         let updated = UpdatePartnerUseCase::new(repository.clone())
             .handle(&actor(&company), request)
@@ -715,7 +723,7 @@ mod tests {
             .unwrap()
             .data;
 
-        assert_eq!(updated.document().as_str(), "11144477735");
+        assert_eq!(updated.document().unwrap().as_str(), "11144477735");
         let action = &repository.actions()[0];
         assert_eq!(action.before.as_ref().unwrap()["document"], "52998224725");
         assert_eq!(action.after.as_ref().unwrap()["document"], "11144477735");
@@ -729,7 +737,7 @@ mod tests {
         gone.remove();
         let repository = Arc::new(FakePartnerRepository::with(vec![existing.clone(), gone]));
         let mut request = empty(existing.id());
-        request.document = Some("11144477735".to_string());
+        request.document = Some(Some("11144477735".to_string()));
 
         assert!(
             UpdatePartnerUseCase::new(repository)
@@ -828,5 +836,134 @@ mod tests {
             .unwrap();
 
         assert!(repository.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn null_or_blank_clears_the_document_and_the_partner_keeps_its_kind() {
+        use crate::enterprise::value_objects::partner::missing_field::MissingField;
+
+        for cleared in [None, Some(String::new()), Some("  ".to_string())] {
+            let (company, existing, repository) = setup();
+            let mut request = empty(existing.id());
+            request.document = Some(cleared);
+
+            let updated = UpdatePartnerUseCase::new(repository.clone())
+                .handle(&actor(&company), request)
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(updated.document(), None);
+            assert_eq!(updated.person_kind(), PersonKind::Individual);
+            assert_eq!(updated.missing_fields(), [MissingField::Document]);
+            assert_eq!(repository.stored(existing.id()), Some(updated));
+            let action = &repository.actions()[0];
+            assert_eq!(action.before.as_ref().unwrap()["document"], "52998224725");
+            assert!(action.after.as_ref().unwrap()["document"].is_null());
+            assert_eq!(action.after.as_ref().unwrap()["person_kind"], "individual");
+        }
+    }
+
+    #[tokio::test]
+    async fn filling_the_document_and_the_phone_completes_the_partner() {
+        let (company, existing, repository) = setup();
+        let mut cleared = empty(existing.id());
+        cleared.document = Some(None);
+        cleared.phone = Some(String::new());
+        let incomplete = UpdatePartnerUseCase::new(repository.clone())
+            .handle(&actor(&company), cleared)
+            .await
+            .unwrap()
+            .data;
+        assert!(incomplete.incomplete());
+
+        let mut filled = empty(existing.id());
+        filled.document = Some(Some("111.444.777-35".to_string()));
+        filled.phone = Some("(14) 98888-7777".to_string());
+        let complete = UpdatePartnerUseCase::new(repository)
+            .handle(&actor(&company), filled)
+            .await
+            .unwrap()
+            .data;
+
+        assert!(!complete.incomplete());
+        assert!(complete.missing_fields().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_kind_is_checked_against_the_resulting_document() {
+        let (company, existing, repository) = setup();
+        let mut disagreeing = empty(existing.id());
+        disagreeing.person_kind = Some(PersonKind::Company);
+        assert!(matches!(
+            UpdatePartnerUseCase::new(repository.clone())
+                .handle(&actor(&company), disagreeing)
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "document",
+                ..
+            }))
+        ));
+
+        let mut to_company = empty(existing.id());
+        to_company.document = Some(None);
+        to_company.person_kind = Some(PersonKind::Company);
+        let updated = UpdatePartnerUseCase::new(repository.clone())
+            .handle(&actor(&company), to_company)
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(updated.person_kind(), PersonKind::Company);
+
+        let mut cnpj = empty(existing.id());
+        cnpj.document = Some(Some("11.222.333/0001-81".to_string()));
+        let updated = UpdatePartnerUseCase::new(repository)
+            .handle(&actor(&company), cnpj)
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(updated.person_kind(), PersonKind::Company);
+    }
+
+    #[tokio::test]
+    async fn the_same_kind_without_a_document_change_writes_nothing() {
+        let (company, existing, repository) = setup();
+        let mut request = empty(existing.id());
+        request.person_kind = Some(PersonKind::Individual);
+
+        UpdatePartnerUseCase::new(repository.clone())
+            .handle(&actor(&company), request)
+            .await
+            .unwrap();
+
+        assert!(repository.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_invalid_document_is_refused_and_a_cleared_one_is_never_a_duplicate() {
+        let (company, existing, _) = setup();
+        let mut other = partner(company.id(), "Maria", "11144477735");
+        other.change_document(None, None).unwrap();
+        let repository = Arc::new(FakePartnerRepository::with(vec![existing.clone(), other]));
+        let mut invalid = empty(existing.id());
+        invalid.document = Some(Some("529.982.247-24".to_string()));
+        assert!(matches!(
+            UpdatePartnerUseCase::new(repository.clone())
+                .handle(&actor(&company), invalid)
+                .await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "document",
+                ..
+            }))
+        ));
+
+        let mut cleared = empty(existing.id());
+        cleared.document = Some(None);
+        assert!(
+            UpdatePartnerUseCase::new(repository)
+                .handle(&actor(&company), cleared)
+                .await
+                .is_ok()
+        );
     }
 }

@@ -99,7 +99,9 @@ pub struct AssistantEmployeesBody {
 pub struct AssistantEmployee {
     id: uuid::Uuid,
     name: String,
-    document: String,
+    /// The partner's CPF/CNPJ, digits only; `null` when the partner has none.
+    #[schema(required = true)]
+    document: Option<String>,
 }
 
 #[utoipa::path(
@@ -448,6 +450,7 @@ mod tests {
     mod documents_app_integration;
     mod e2e_nfe_approval;
     mod fix_invoice_detail_matching;
+    mod partner_incomplete;
     mod qa_documents_app;
     mod qa_fix_invoice_detail;
     mod qa_s2_small_upload;

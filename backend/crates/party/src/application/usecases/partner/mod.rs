@@ -7,7 +7,7 @@ pub mod update;
 
 use serde_json::json;
 use shared_kernel::DomainError;
-use shared_kernel::value_objects::{Address, AddressFields, PartnerType, Phone};
+use shared_kernel::value_objects::{Address, AddressFields, Document, PartnerType, Phone};
 
 use crate::enterprise::entities::partner::Partner;
 use crate::enterprise::value_objects::partner::phones::{
@@ -39,7 +39,8 @@ fn partner_json(partner: &Partner) -> serde_json::Value {
             "label": phone.label().map(PhoneLabel::as_str),
             "is_main": phone.is_main(),
         })).collect::<Vec<_>>(),
-        "document": partner.document().as_str(),
+        "document": partner.document().map(Document::as_str),
+        "person_kind": partner.person_kind().as_str(),
         "types": partner.types().iter().map(PartnerType::as_str).collect::<Vec<_>>(),
         "state_registration": partner.state_registration().map(StateRegistration::as_str),
         "address": partner.address().map(|address| json!({
@@ -117,6 +118,13 @@ fn phones(
     Ok(Some(phones))
 }
 
+fn document(input: Option<&str>) -> Result<Option<Document>, DomainError> {
+    input
+        .filter(|value| !value.trim().is_empty())
+        .map(Document::new)
+        .transpose()
+}
+
 fn state_registration(input: Option<&str>) -> Result<Option<StateRegistration>, DomainError> {
     input
         .filter(|value| !value.trim().is_empty())
@@ -154,7 +162,8 @@ mod tests {
             Uuid::now_v7(),
             "João",
             PartnerPhones::single(Phone::new("+5514999999999").unwrap()),
-            Document::new("52998224725").unwrap(),
+            Some(Document::new("52998224725").unwrap()),
+            None,
             vec![PartnerType::Producer, PartnerType::Driver],
             Some(StateRegistration::new("ISENTO").unwrap()),
             Some(Address::new(address_fields()).unwrap()),
@@ -248,6 +257,7 @@ mod tests {
                 "/created_at",
                 "/deleted_at",
                 "/id",
+                "/person_kind",
                 "/types/0",
                 "/types/1",
             ]
@@ -390,7 +400,8 @@ mod tests {
             Uuid::now_v7(),
             "João",
             PartnerPhones::single(Phone::new("+5514999999999").unwrap()),
-            Document::new("52998224725").unwrap(),
+            Some(Document::new("52998224725").unwrap()),
+            None,
             vec![PartnerType::Customer],
             None,
             None,
@@ -424,7 +435,8 @@ mod tests {
             Uuid::now_v7(),
             "João",
             PartnerPhones::single(Phone::new("+5514999999999").unwrap()),
-            Document::new("52998224725").unwrap(),
+            Some(Document::new("52998224725").unwrap()),
+            None,
             vec![PartnerType::Customer],
             None,
             None,
@@ -435,6 +447,53 @@ mod tests {
 
         assert!(json["state_registration"].is_null());
         assert!(json["address"].is_null());
+    }
+
+    #[test]
+    fn a_blank_document_is_none_and_an_invalid_one_is_refused_on_document() {
+        assert_eq!(document(None).unwrap(), None);
+        assert_eq!(document(Some("")).unwrap(), None);
+        assert_eq!(document(Some(" \t ")).unwrap(), None);
+        assert_eq!(
+            document(Some("529.982.247-25")).unwrap().unwrap().as_str(),
+            "52998224725"
+        );
+        assert!(matches!(
+            document(Some("529.982.247-24")),
+            Err(DomainError::Invalid {
+                field: "document",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_partner_without_a_document_audits_a_null_document_that_anonymizes() {
+        use crate::enterprise::value_objects::partner::person_kind::PersonKind;
+
+        let partner = Partner::new(
+            Uuid::now_v7(),
+            "João",
+            PartnerPhones::empty(),
+            None,
+            Some(PersonKind::Individual),
+            vec![PartnerType::Customer],
+            None,
+            None,
+        )
+        .unwrap();
+        let mut json = partner_json(&partner);
+
+        assert!(json.pointer("/document").unwrap().is_null());
+        assert_eq!(json["person_kind"], "individual");
+        for pointer in PERSONAL_FIELDS
+            .iter()
+            .filter(|pointer| !pointer.starts_with("/address/"))
+        {
+            *json.pointer_mut(pointer).unwrap() = serde_json::json!("[anonymized]");
+        }
+        assert_eq!(json["document"], "[anonymized]");
+        assert!(!json.to_string().contains("João"));
     }
 
     #[test]

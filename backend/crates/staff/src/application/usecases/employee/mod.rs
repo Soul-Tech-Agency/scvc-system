@@ -137,7 +137,7 @@ impl EmployeeLabels {
     pub fn partner_document(&self, partner_id: Uuid) -> Option<&str> {
         self.partners
             .get(&partner_id)
-            .map(|partner| partner.document.as_str())
+            .and_then(|partner| partner.document.as_deref())
             .filter(|_| !self.personal_hidden)
     }
 

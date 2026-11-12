@@ -1,22 +1,24 @@
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::value_objects::{AddressFields, Document, PartnerType, Phone};
+use shared_kernel::value_objects::{AddressFields, PartnerType, Phone};
 use shared_kernel::{Actor, UseCaseError};
 
 use super::{
-    PERSONAL_FIELDS, PartnerPhoneInput, address, partner_json, phones, state_registration,
+    PERSONAL_FIELDS, PartnerPhoneInput, address, document, partner_json, phones, state_registration,
 };
 use crate::application::repositories::traits::partner_repository::PartnerRepository;
 use crate::application::usecases::conflict;
 use crate::enterprise::entities::partner::Partner;
+use crate::enterprise::value_objects::partner::person_kind::PersonKind;
 use crate::enterprise::value_objects::partner::phones::PartnerPhones;
 
 pub struct RegisterPartnerRequest {
     pub name: String,
     pub phone: Option<String>,
     pub phones: Option<Vec<PartnerPhoneInput>>,
-    pub document: String,
+    pub document: Option<String>,
+    pub person_kind: Option<PersonKind>,
     pub types: Vec<PartnerType>,
     pub state_registration: Option<String>,
     pub address: Option<AddressFields>,
@@ -57,16 +59,18 @@ impl RegisterPartnerUseCase {
             actor.company_id(),
             &request.name,
             phones,
-            Document::new(&request.document)?,
+            document(request.document.as_deref())?,
+            request.person_kind,
             request.types,
             state_registration(request.state_registration.as_deref())?,
             address(request.address)?,
         )?;
 
-        if self
-            .partner_repository
-            .document_taken(actor.company_id(), partner.document(), None)
-            .await?
+        if let Some(document) = partner.document()
+            && self
+                .partner_repository
+                .document_taken(actor.company_id(), document, None)
+                .await?
         {
             return Err(conflict(
                 "partner_document_in_use",
@@ -100,7 +104,8 @@ mod tests {
             name: "João da Silva".to_string(),
             phone: Some("(14) 98888-7777".to_string()),
             phones: None,
-            document: "529.982.247-25".to_string(),
+            document: Some("529.982.247-25".to_string()),
+            person_kind: None,
             types: vec![PartnerType::Producer, PartnerType::Driver],
             state_registration: Some("110.042.490.114".to_string()),
             address: Some(address_fields()),
@@ -123,7 +128,7 @@ mod tests {
             .data;
 
         assert_eq!(partner.company_id(), company.id());
-        assert_eq!(partner.document().as_str(), "52998224725");
+        assert_eq!(partner.document().unwrap().as_str(), "52998224725");
         assert_eq!(partner.phone().unwrap().as_str(), "+5514988887777");
         assert_eq!(
             partner.state_registration().unwrap().as_str(),
@@ -411,7 +416,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_partner_needs_no_phone_only_the_document() {
+    async fn a_partner_needs_no_phone() {
         let company = company_owned_by(Uuid::now_v7());
         for (phone, phones) in [
             (None, None),
@@ -433,8 +438,72 @@ mod tests {
 
         let mut no_document = request();
         no_document.phone = None;
-        no_document.document = String::new();
-        rejects(no_document, "document").await;
+        no_document.document = Some(String::new());
+        rejects(no_document, "person_kind").await;
+    }
+
+    #[tokio::test]
+    async fn registers_without_document_and_phone_as_an_incomplete_partner() {
+        use crate::enterprise::value_objects::partner::missing_field::MissingField;
+
+        let company = company_owned_by(Uuid::now_v7());
+        for document in [None, Some(String::new()), Some("   ".to_string())] {
+            let repository = Arc::new(FakePartnerRepository::default());
+            let mut request = request();
+            request.phone = None;
+            request.document = document;
+            request.person_kind = Some(PersonKind::Company);
+
+            let partner = RegisterPartnerUseCase::new(repository.clone())
+                .handle(&actor(&company), request)
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(partner.document(), None);
+            assert_eq!(partner.person_kind(), PersonKind::Company);
+            assert!(partner.incomplete());
+            assert_eq!(
+                partner.missing_fields(),
+                [MissingField::Document, MissingField::Phone]
+            );
+            assert_eq!(repository.stored(partner.id()), Some(partner));
+            let after = repository.actions()[0].after.clone().unwrap();
+            assert!(after["document"].is_null());
+            assert_eq!(after["person_kind"], "company");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_kind_follows_the_document_and_a_disagreeing_kind_is_refused_on_document() {
+        let company = company_owned_by(Uuid::now_v7());
+        let partner = RegisterPartnerUseCase::new(Arc::new(FakePartnerRepository::default()))
+            .handle(&actor(&company), request())
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(partner.person_kind(), PersonKind::Individual);
+
+        let mut request = request();
+        request.person_kind = Some(PersonKind::Company);
+        rejects(request, "document").await;
+    }
+
+    #[tokio::test]
+    async fn two_partners_without_a_document_in_one_company_are_both_saved() {
+        let company = company_owned_by(Uuid::now_v7());
+        let repository = Arc::new(FakePartnerRepository::default());
+        for _ in 0..2 {
+            let mut request = request();
+            request.document = None;
+            request.person_kind = Some(PersonKind::Individual);
+            RegisterPartnerUseCase::new(repository.clone())
+                .handle(&actor(&company), request)
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(repository.actions().len(), 2);
     }
 
     #[tokio::test]
@@ -460,7 +529,7 @@ mod tests {
     #[tokio::test]
     async fn rejects_an_invalid_document() {
         let mut request = request();
-        request.document = "529.982.247-24".to_string();
+        request.document = Some("529.982.247-24".to_string());
 
         rejects(request, "document").await;
     }
@@ -496,7 +565,7 @@ mod tests {
         let company = company_owned_by(Uuid::now_v7());
         let repository = Arc::new(FakePartnerRepository::default());
         let mut request = request();
-        request.document = "12.ABC.345/01DE-35".to_string();
+        request.document = Some("12.ABC.345/01DE-35".to_string());
 
         let partner = RegisterPartnerUseCase::new(repository)
             .handle(&actor(&company), request)
@@ -504,7 +573,7 @@ mod tests {
             .unwrap()
             .data;
 
-        assert_eq!(partner.document().as_str(), "12ABC34501DE35");
+        assert_eq!(partner.document().unwrap().as_str(), "12ABC34501DE35");
     }
 
     #[tokio::test]

@@ -107,7 +107,7 @@ mod tests {
     use crate::application::repositories::fakes::tax_rule_repository::FakeTaxRuleRepository;
     use crate::application::usecases::fixtures::{member, received};
     use crate::application::usecases::invoice::issue::tests::{Options, ids, world};
-    use crate::enterprise::value_objects::invoice::FileKind;
+    use crate::enterprise::value_objects::invoice::{FileKind, IssueStatus};
 
     fn usecase(invoices: Arc<FakeInvoiceRepository>) -> GetInvoiceUseCase {
         GetInvoiceUseCase::new(
@@ -166,6 +166,92 @@ mod tests {
                 .iter()
                 .any(|file| file.kind == FileKind::Danfe)
         );
+    }
+
+    #[tokio::test]
+    async fn an_authorized_note_reads_and_downloads_the_same_after_its_buyer_loses_his_document() {
+        use crate::application::usecases::fixtures::{FARMER_CPF, without_document};
+        use crate::application::usecases::invoice::download::{
+            DownloadFormat, DownloadInvoiceRequest, DownloadInvoiceUseCase,
+        };
+        use crate::application::usecases::invoice::issue::tests::buyer;
+        use shared_kernel::storage::InMemoryFileStorage;
+
+        let ids = ids();
+        let world = world(ids, |_| Options::default());
+        let issued = crate::application::usecases::invoice::issue::IssueInvoiceUseCase::new(
+            world.deps.clone(),
+        )
+        .handle(
+            &member(world.company_id, &["invoice:create"]),
+            crate::application::usecases::invoice::issue::IssueInvoiceRequest {
+                sale_id: world.sale_id,
+                additional_info: None,
+                document_sha256: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+        let reader = member(world.company_id, &["invoice:read"]);
+        let get = GetInvoiceUseCase::new(
+            world.deps.invoices.clone(),
+            world.deps.tax_rules.clone(),
+            world.deps.finance.clone(),
+            world.deps.partners.clone(),
+            Arc::new(FakeMemberDirectory::default()),
+            false,
+        );
+        let download = DownloadInvoiceUseCase::new(
+            world.deps.invoices.clone(),
+            world.deps.gateway.clone(),
+            Arc::new(InMemoryFileStorage::default()),
+            world.deps.finance.clone(),
+        );
+        let files = || async {
+            let mut files = Vec::new();
+            for format in [DownloadFormat::Xml, DownloadFormat::Pdf] {
+                let file = download
+                    .handle(
+                        &reader,
+                        DownloadInvoiceRequest {
+                            id: issued.id(),
+                            format,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                files.push((file.file_name, file.data.bytes));
+            }
+            files
+        };
+        let before = files().await;
+        let stored = world.invoices.stored(issued.id()).unwrap();
+        let calls = world.gateway.calls().len();
+
+        world
+            .partners
+            .replace(world.company_id, without_document(buyer(ids.2)));
+        let response = get
+            .handle(&reader, GetInvoiceRequest { id: issued.id() })
+            .await
+            .unwrap();
+
+        assert_eq!(response.data, stored);
+        assert_eq!(
+            response
+                .data
+                .recipient_document()
+                .map(|document| document.as_str()),
+            Some(FARMER_CPF)
+        );
+        assert_eq!(response.data.status(), Some(IssueStatus::Authorized));
+        assert_eq!(
+            response.labels.recipient(&response.data),
+            Some("João da Silva")
+        );
+        assert_eq!(files().await, before);
+        assert_eq!(world.gateway.calls().len(), calls);
     }
 
     #[tokio::test]
