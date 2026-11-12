@@ -1,12 +1,14 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { ticketFreightQueryOptions } from "@/lib/records/freights";
 import { FISCAL_PROFILE_PATH } from "@/lib/routes";
 
-export type InvoiceBuyer = { id: string | null; name: string | null };
+export type InvoiceBuyer = { id: string | null; name: string | null; ticketId?: string | null };
 
 export type RefusalLinkRenderer = (href: string, text: string) => ReactNode;
 
@@ -17,6 +19,7 @@ export const REFUSAL_FIX_TEXTS = {
   askProfile: "Peça a um dono da companhia para completar o perfil fiscal ou enviar um novo certificado.",
   askSeries: "Peça a um dono da companhia para mudar a série no perfil fiscal.",
   askRecipient: "Peça a quem cadastra parceiros para completar o nome, o documento e o endereço do comprador.",
+  askCarrier: "Peça a quem cadastra parceiros para completar o CPF/CNPJ do transportador.",
   informNcm: "Informar o NCM do produto",
   askNcm: "Peça a quem cuida dos dados fiscais para informar o NCM do produto.",
   openRules: "Abrir as regras fiscais",
@@ -27,6 +30,28 @@ export const REFUSAL_FIX_TEXTS = {
 
 export function completeBuyerText(name: string | null): string {
   return `Completar o cadastro de ${name ?? "comprador"}`;
+}
+
+export function completeCarrierText(name: string | null): string {
+  return `Completar o cadastro de ${name ?? "transportador"}`;
+}
+
+function CarrierFix({
+  ticketId,
+  renderLink,
+}: {
+  ticketId: string | null;
+  renderLink: RefusalLinkRenderer;
+}) {
+  const canFixPartner = useCan("partner:update");
+  const canReadFreight = useCan("freight:read");
+  const enabled = canFixPartner && canReadFreight && ticketId !== null;
+  const freight = useQuery({ ...ticketFreightQueryOptions(ticketId ?? ""), enabled, retry: false });
+  const line = <p>{REFUSAL_FIX_TEXTS.askCarrier}</p>;
+  if (!enabled) return line;
+  if (freight.isPending) return null;
+  if (!freight.data) return line;
+  return renderLink(`/parceiros/${freight.data.carrier_id}`, completeCarrierText(freight.data.carrier_name));
 }
 
 function defaultLink(href: string, text: string): ReactNode {
@@ -68,6 +93,8 @@ export function useInvoiceRefusalFix(
         return isOwner ? profileLink() : line(REFUSAL_FIX_TEXTS.askSeries);
       case "recipient_incomplete":
         return buyerLink ?? line(REFUSAL_FIX_TEXTS.askRecipient);
+      case "carrier_incomplete":
+        return <CarrierFix ticketId={buyer?.ticketId ?? null} renderLink={renderLink} />;
       case "product_without_ncm":
         return canFixProductTax
           ? renderLink("/fiscal/produtos", REFUSAL_FIX_TEXTS.informNcm)
