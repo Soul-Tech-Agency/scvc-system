@@ -1,6 +1,6 @@
 import { formatCount } from "@/lib/formatters";
 
-export const ACCOUNT_KINDS = ["bank", "cash"] as const;
+export const ACCOUNT_KINDS = ["bank", "cash", "card"] as const;
 export type AccountKind = (typeof ACCOUNT_KINDS)[number];
 
 export const CATEGORY_KINDS = ["expense", "income"] as const;
@@ -12,6 +12,7 @@ export type Direction = (typeof DIRECTIONS)[number];
 export const ACCOUNT_KIND_LABELS: Readonly<Record<AccountKind, string>> = {
   bank: "Banco",
   cash: "Caixa",
+  card: "Cartão",
 };
 
 export const CATEGORY_KIND_LABELS: Readonly<Record<CategoryKind, string>> = {
@@ -33,7 +34,7 @@ export const ACCOUNTS_NO_PERMISSION = "Você não tem permissão para ver as con
 export const CATEGORIES_NO_PERMISSION = "Você não tem permissão para ver as categorias.";
 
 export function isAccountKind(value: unknown): value is AccountKind {
-  return value === "bank" || value === "cash";
+  return value === "bank" || value === "cash" || value === "card";
 }
 
 export function isCategoryKind(value: unknown): value is CategoryKind {

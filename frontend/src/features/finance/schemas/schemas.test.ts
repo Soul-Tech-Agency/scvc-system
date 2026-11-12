@@ -40,6 +40,15 @@ describe("accountFormSchema", () => {
     expect(accountFormSchema.parse({ ...account, negative: true, opening_balance: 0 }).opening_balance).toBe(0);
   });
 
+  it("sends no bank for a card and keeps a negative opening balance", () => {
+    expect(
+      accountFormSchema.parse({ ...account, kind: "card", negative: true, opening_balance: 350_000 }),
+    ).toMatchObject({ kind: "card", bank: null, opening_balance: -350_000 });
+    expect(
+      accountFormSchema.safeParse({ ...account, kind: "card", bank_code: "", branch: "", number: "" }).success,
+    ).toBe(true);
+  });
+
   it("asks for every required field with the spec's words", () => {
     const result = accountFormSchema.safeParse({
       ...account,
