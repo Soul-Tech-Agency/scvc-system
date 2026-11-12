@@ -254,7 +254,55 @@ fn check_sharing(state: &State, changes: &Changes) -> Result<(), RepositoryError
     Ok(())
 }
 
+fn check_intercompany(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    use crate::application::repositories::traits::unit_of_work::{
+        OFFER_GONE, PAYMENT_GONE, PAYMENT_SETTLED,
+    };
+    for change in &changes.intercompany_payments {
+        let Stored::Changed(payment) = change else {
+            continue;
+        };
+        if !state
+            .intercompany_payments
+            .iter()
+            .any(|stored| stored.id() == payment.id() && !stored.is_reversed())
+        {
+            return Err(RepositoryError::Conflict(PAYMENT_GONE.to_string()));
+        }
+        let debts: Vec<uuid::Uuid> = payment
+            .expense()
+            .map(|side| side.payable_title_id)
+            .into_iter()
+            .chain(payment.account().map(|side| side.receivable_title_id))
+            .collect();
+        if state
+            .settlements
+            .iter()
+            .any(|settlement| debts.contains(&settlement.title_id()) && settlement.deleted_at().is_none())
+        {
+            return Err(RepositoryError::Conflict(PAYMENT_SETTLED.to_string()));
+        }
+    }
+    for offer_use in &changes.offer_uses {
+        let link_live = state
+            .sharing_links
+            .iter()
+            .any(|link| link.id() == offer_use.link_id && !link.is_removed());
+        let offer_live = state.account_offers.iter().any(|offer| {
+            offer.id() == offer_use.offer_id
+                && offer.link_id() == offer_use.link_id
+                && offer.offered_to_company_id() == offer_use.offered_to_company_id
+                && !offer.is_withdrawn()
+        });
+        if !link_live || !offer_live {
+            return Err(RepositoryError::Conflict(OFFER_GONE.to_string()));
+        }
+    }
+    Ok(())
+}
+
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    check_intercompany(state, changes)?;
     check_sharing(state, changes)?;
     check_versions!(state.accounts, &changes.accounts, "accounts");
     check_versions!(state.titles, &changes.titles, "titles");
@@ -500,6 +548,7 @@ impl UnitOfWork for FakeFinance {
         let (new_months, month_titles) = plan_months(&state, &changes)?;
         let writes = !changes.sharing_links.is_empty()
             || !changes.account_offers.is_empty()
+            || !changes.intercompany_payments.is_empty()
             || !changes.withholding_taxes.is_empty()
             || !changes.producer_withholdings.is_empty()
             || !changes.cleared_producer_withholdings.is_empty()
@@ -545,6 +594,8 @@ impl UnitOfWork for FakeFinance {
         let Changes {
             sharing_links,
             account_offers,
+            offer_uses: _,
+            intercompany_payments,
             accounts,
             purged_accounts,
             transactions,
@@ -630,6 +681,13 @@ impl UnitOfWork for FakeFinance {
                 .sharing_links
                 .retain(|stored| stored.id() != link.id());
             state.sharing_links.push(link);
+        }
+        for change in intercompany_payments {
+            let payment = change.entity().clone();
+            state
+                .intercompany_payments
+                .retain(|stored| stored.id() != payment.id());
+            state.intercompany_payments.push(payment);
         }
         for change in account_offers {
             let offer = *change.entity();

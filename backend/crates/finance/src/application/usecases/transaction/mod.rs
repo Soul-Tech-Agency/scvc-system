@@ -6,6 +6,7 @@ pub mod update;
 
 use serde_json::json;
 
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::usecases::LabelIds;
 use crate::enterprise::entities::transaction::Transaction;
@@ -35,6 +36,9 @@ pub fn label_ids<'a>(entries: impl Iterator<Item = &'a TransactionEntry>) -> Lab
         ids.accounts.extend(entry.counterpart_account_id);
         ids.categories.extend(entry.category_id);
         ids.plantings.extend(entry.transaction.planting_id());
+        if let TransactionOrigin::Intercompany(payment_id) = entry.transaction.origin() {
+            ids.intercompany_payments.push(payment_id);
+        }
     }
     ids
 }

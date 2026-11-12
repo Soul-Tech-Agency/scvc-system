@@ -18,6 +18,7 @@ pub fn settlement_json(settlement: &Settlement) -> serde_json::Value {
         "kind": settlement.kind().as_str(),
         "account_id": settlement.account_id(),
         "offset_id": settlement.offset_id(),
+        "intercompany_payment_id": settlement.intercompany_payment_id(),
         "amount": settlement.amount(),
         "interest": settlement.interest(),
         "discount": settlement.discount(),
@@ -32,6 +33,8 @@ pub fn label_ids<'a>(settlements: impl Iterator<Item = &'a Settlement>) -> Label
     for settlement in settlements {
         ids.accounts.extend(settlement.account_id());
         ids.offsets.extend(settlement.offset_id());
+        ids.intercompany_payments
+            .extend(settlement.intercompany_payment_id());
     }
     ids
 }

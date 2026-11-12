@@ -342,6 +342,12 @@ fn bucket_of(line: &ExpenseLine, categories: &HashMap<Uuid, Category>) -> Option
         return Some(Bucket::Personnel);
     }
     let category = categories.get(&line.category_id)?;
+    if category
+        .system_key()
+        .is_some_and(|key| key.is_intercompany())
+    {
+        return None;
+    }
     Some(match category.system_key() {
         Some(SystemCategory::GrainPurchase) => Bucket::GrainPurchase,
         Some(SystemCategory::WithheldTax) => Bucket::WithheldTaxes,

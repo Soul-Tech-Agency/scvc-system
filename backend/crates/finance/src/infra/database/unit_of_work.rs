@@ -8,6 +8,9 @@ use uuid::Uuid;
 use super::contract_attachment_repository::{kept_of, mark_removed};
 use super::contract_repository::highest_sequence;
 use super::harvest_closing_repository::{insert_closing, update_closing};
+use super::intercompany_repository::{
+    insert_payment, lock_offer_use, lock_reversals, mark_reversed,
+};
 use super::monthly_withholding_repository::MonthRow;
 use super::partner_contract_attachment_repository as partner_attachments;
 use super::partner_contract_repository::write_partner_contract;
@@ -596,8 +599,9 @@ async fn write_settlement(
             sqlx::query(
                 "INSERT INTO finance.settlements
                    (id, company_id, title_id, installment_number, account_id, amount, interest,
-                    discount, settled_on, created_at, deleted_at, kind, offset_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                    discount, settled_on, created_at, deleted_at, kind, offset_id,
+                    intercompany_payment_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
             )
             .bind(settlement.id())
             .bind(settlement.company_id())
@@ -612,6 +616,7 @@ async fn write_settlement(
             .bind(settlement.deleted_at())
             .bind(settlement.kind().as_str())
             .bind(settlement.offset_id())
+            .bind(settlement.intercompany_payment_id())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -1893,6 +1898,10 @@ impl PgUnitOfWork {
         {
             return Ok(false);
         }
+        lock_reversals(&mut tx, &changes).await?;
+        for offer_use in &changes.offer_uses {
+            lock_offer_use(&mut tx, offer_use).await?;
+        }
         for change in &changes.sharing_links {
             write_sharing_link(&mut tx, change).await?;
         }
@@ -2023,12 +2032,22 @@ impl PgUnitOfWork {
         for change in &changes.offsets {
             write_offset(&mut tx, change).await?;
         }
+        for change in &changes.intercompany_payments {
+            if let Stored::New(payment) = change {
+                insert_payment(&mut tx, payment).await?;
+            }
+        }
         for change in &changes.settlements {
             write_settlement(&mut tx, change).await?;
         }
         lock_changed_transactions(&mut tx, &changes.transactions).await?;
         for change in &changes.transactions {
             write_transaction(&mut tx, change).await?;
+        }
+        for change in &changes.intercompany_payments {
+            if let Stored::Changed(payment) = change {
+                mark_reversed(&mut tx, payment).await?;
+            }
         }
         for account in &changes.purged_accounts {
             purge_account(&mut tx, account).await?;

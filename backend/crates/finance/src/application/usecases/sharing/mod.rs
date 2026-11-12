@@ -92,7 +92,7 @@ fn link_error(error: RepositoryError) -> UseCaseError {
     }
 }
 
-async fn other_name(
+pub(crate) async fn other_name(
     owners: &dyn OwnerDirectory,
     other_company_id: Uuid,
 ) -> Result<String, UseCaseError> {
@@ -137,7 +137,7 @@ fn offer_json(
 }
 
 /// One copy per company (ADR 0025 Decision 7, the #61 precedent): the active company's first.
-fn both_companies(
+pub(crate) fn both_companies(
     actor: &Actor,
     other_company_id: Uuid,
     own: ActionPerformed,

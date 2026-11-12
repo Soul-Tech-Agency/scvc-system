@@ -84,6 +84,7 @@ impl UpdateTitleUseCase {
         if let Some(category_id) = request.category_id
             && category_id != title.category_id()
         {
+            title.check_category_change()?;
             let category = self
                 .repositories
                 .categories

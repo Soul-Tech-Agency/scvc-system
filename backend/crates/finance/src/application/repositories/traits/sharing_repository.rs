@@ -1,14 +1,74 @@
 use async_trait::async_trait;
-use shared_kernel::RepositoryError;
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::account_offer::AccountOffer;
+use crate::enterprise::entities::intercompany_payment::{
+    AccountSide, IntercompanyPayment, PaymentSide,
+};
 use crate::enterprise::entities::sharing_link::SharingLink;
+use crate::enterprise::value_objects::period::DatePeriod;
 
 /// The conflict name a commit answers when an offer's link is no longer live, or the active company
 /// is not one of its sides, or the account is not the active company's live account (the offer's
 /// INSERT ... SELECT wrote no row, or the account FK refused it).
 pub const OFFER_TARGET_GONE: &str = "finance.account_offers.target";
+
+/// The account an intercompany payment names, resolved only through an offer to the paying
+/// company (ADR 0025 Decision 3, step 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfferState {
+    /// No offer of that account to the company ever existed (or its link was purged): 404.
+    Never,
+    /// Every offer of it to the company was withdrawn, or its link removed: 422.
+    Gone,
+    Live(LiveOffer),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LiveOffer {
+    pub offer_id: Uuid,
+    pub link_id: Uuid,
+    /// Read from the offer row, never from the client.
+    pub account_company_id: Uuid,
+}
+
+/// B's own rows of a payment, with its settlement's breakdown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExpenseView {
+    pub settlement_id: Uuid,
+    pub title_id: Uuid,
+    pub installment_number: i16,
+    pub payable_title_id: Uuid,
+    pub amount: i64,
+    pub interest: i64,
+    pub discount: i64,
+}
+
+/// A payment in one company's view (ADR 0025 Decision 4, DBA 2.3): the other side's ids are never
+/// selected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaymentView {
+    pub id: Uuid,
+    pub side: PaymentSide,
+    pub other_company_name: String,
+    pub account_name: String,
+    pub description: String,
+    pub net: i64,
+    pub settled_on: NaiveDate,
+    pub other_company_purged: bool,
+    pub reversed: bool,
+    pub expense: Option<ExpenseView>,
+    pub account: Option<AccountSide>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PaymentFilter {
+    pub side: Option<PaymentSide>,
+    pub period: DatePeriod,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedOffer {
@@ -60,4 +120,41 @@ pub trait SharingRepository: Send + Sync {
         &self,
         link_id: Uuid,
     ) -> Result<Vec<AccountOffer>, RepositoryError>;
+
+    /// The offer of that account to the company, live first (ADR 0025 Decision 3, step 3).
+    async fn offer_state(
+        &self,
+        offered_to_company_id: Uuid,
+        account_id: Uuid,
+    ) -> Result<OfferState, RepositoryError>;
+
+    /// The whole payment row where the company is a side, reversed or not; for writes only, never
+    /// answered as is.
+    async fn intercompany_payment(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<IntercompanyPayment>, RepositoryError>;
+
+    /// The payment in the company's view, reversed or not.
+    async fn intercompany_view(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<PaymentView>, RepositoryError>;
+
+    /// The payments where the company is a side, `settled_on` DESC, `created_at` DESC, `id` DESC.
+    async fn intercompany_views(
+        &self,
+        company_id: Uuid,
+        filter: &PaymentFilter,
+        page: &PageRequest,
+    ) -> Result<Page<PaymentView>, RepositoryError>;
+
+    /// Those payments where the company is a side, in its view (labels of AC-11).
+    async fn intercompany_views_of(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<PaymentView>, RepositoryError>;
 }

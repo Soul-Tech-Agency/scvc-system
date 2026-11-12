@@ -70,11 +70,25 @@ pub struct SettlementOffsetData {
     sale_id: Uuid,
 }
 
+/// ADR 0025 AC-11: a settlement paid with another company's account; the screen labels it "Paga
+/// com a conta {account_name} da {company_name}"
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SettlementIntercompanyData {
+    payment_id: Uuid,
+    /// The account's name as it was at the payment
+    #[schema(example = "Cartão SCVC")]
+    account_name: String,
+    /// The account's company's name as it was at the payment
+    #[schema(example = "Fazenda São Carlos")]
+    company_name: String,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SettlementData {
     id: Uuid,
     title_id: Uuid,
     installment_number: i16,
+    /// `payment`, `offset` (a barter compensation) or `intercompany` (paid with another company's offered account, ADR 0025)
     #[schema(example = "payment")]
     kind: String,
     #[schema(required = true)]
@@ -84,6 +98,9 @@ pub struct SettlementData {
     account_name: Option<String>,
     #[schema(required = true)]
     offset: Option<SettlementOffsetData>,
+    /// Kind `intercompany` only (ADR 0025): `account_id` is `null`, the money left another company's account
+    #[schema(required = true)]
+    intercompany: Option<SettlementIntercompanyData>,
     amount: i64,
     interest: i64,
     discount: i64,
@@ -117,6 +134,14 @@ impl SettlementData {
                     id: offset.id(),
                     contract_id: offset.contract_id(),
                     sale_id: offset.sale_id(),
+                }),
+            intercompany: settlement
+                .intercompany_payment_id()
+                .and_then(|id| labels.intercompany(id))
+                .map(|view| SettlementIntercompanyData {
+                    payment_id: view.id,
+                    account_name: view.account_name.clone(),
+                    company_name: view.other_company_name.clone(),
                 }),
             amount: settlement.amount(),
             interest: settlement.interest(),

@@ -93,6 +93,9 @@ impl PurgeCompanyFinanceUseCase {
             "contract_buyers": counts.contract_buyers,
             "partner_contracts": counts.partner_contracts,
             "partner_contract_attachments": counts.partner_contract_attachments,
+            "sharing_links": counts.sharing_links,
+            "account_offers": counts.account_offers,
+            "intercompany_payments": counts.intercompany_payments,
         }));
         let purged = self
             .company_data

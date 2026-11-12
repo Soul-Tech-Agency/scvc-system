@@ -16,6 +16,7 @@ pub mod fixation_repository;
 pub mod freight_repository;
 pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
+pub mod intercompany_repository;
 pub mod installment_backfill;
 pub mod monthly_withholding_repository;
 pub mod partner_contract_attachment_repository;

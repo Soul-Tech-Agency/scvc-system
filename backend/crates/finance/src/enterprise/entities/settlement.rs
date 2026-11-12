@@ -8,6 +8,9 @@ use crate::enterprise::value_objects::money::cents;
 pub enum SettlementKind {
     Payment { account_id: Uuid },
     Offset { offset_id: Uuid },
+    /// ADR 0025: paid with another company's offered account; the money left that company's
+    /// account, so this settlement has no account of its own.
+    Intercompany { payment_id: Uuid },
 }
 
 impl SettlementKind {
@@ -15,7 +18,18 @@ impl SettlementKind {
         match self {
             SettlementKind::Payment { .. } => "payment",
             SettlementKind::Offset { .. } => "offset",
+            SettlementKind::Intercompany { .. } => "intercompany",
         }
+    }
+}
+
+pub const SETTLEMENT_INTERCOMPANY: &str =
+    "Esta baixa foi paga com a conta de outra companhia. Estorne pelo pagamento.";
+
+pub fn settlement_intercompany() -> DomainError {
+    DomainError::Rule {
+        code: "settlement_intercompany",
+        message: SETTLEMENT_INTERCOMPANY.to_string(),
     }
 }
 
@@ -52,12 +66,24 @@ pub struct SettlementRecord {
     pub installment_number: i16,
     pub account_id: Option<Uuid>,
     pub offset_id: Option<Uuid>,
+    pub intercompany_payment_id: Option<Uuid>,
     pub amount: i64,
     pub interest: i64,
     pub discount: i64,
     pub settled_on: NaiveDate,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
+}
+
+pub struct IntercompanySettlementDraft {
+    pub company_id: Uuid,
+    pub payment_id: Uuid,
+    pub title_id: Uuid,
+    pub installment_number: i16,
+    pub amount: i64,
+    pub interest: i64,
+    pub discount: i64,
+    pub settled_on: NaiveDate,
 }
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -134,13 +160,37 @@ impl Settlement {
         })
     }
 
+    pub fn intercompany(draft: IntercompanySettlementDraft) -> Result<Self, DomainError> {
+        check(draft.amount, draft.interest, draft.discount)?;
+        Ok(Self {
+            id: Uuid::now_v7(),
+            company_id: draft.company_id,
+            title_id: draft.title_id,
+            installment_number: draft.installment_number,
+            kind: SettlementKind::Intercompany {
+                payment_id: draft.payment_id,
+            },
+            amount: draft.amount,
+            interest: draft.interest,
+            discount: draft.discount,
+            settled_on: draft.settled_on,
+            created_at: Utc::now(),
+            deleted_at: None,
+        })
+    }
+
     pub fn restore(record: SettlementRecord) -> Result<Self, DomainError> {
         check(record.amount, record.interest, record.discount)?;
-        let kind = match (record.account_id, record.offset_id) {
-            (Some(account_id), None) => SettlementKind::Payment { account_id },
-            (None, Some(offset_id)) if record.interest == 0 && record.discount == 0 => {
+        let kind = match (
+            record.account_id,
+            record.offset_id,
+            record.intercompany_payment_id,
+        ) {
+            (Some(account_id), None, None) => SettlementKind::Payment { account_id },
+            (None, Some(offset_id), None) if record.interest == 0 && record.discount == 0 => {
                 SettlementKind::Offset { offset_id }
             }
+            (None, None, Some(payment_id)) => SettlementKind::Intercompany { payment_id },
             _ => return Err(invalid("kind", "Tipo de baixa inválido.")),
         };
         Ok(Self {
@@ -181,14 +231,21 @@ impl Settlement {
     pub fn account_id(&self) -> Option<Uuid> {
         match self.kind {
             SettlementKind::Payment { account_id } => Some(account_id),
-            SettlementKind::Offset { .. } => None,
+            SettlementKind::Offset { .. } | SettlementKind::Intercompany { .. } => None,
         }
     }
 
     pub fn offset_id(&self) -> Option<Uuid> {
         match self.kind {
             SettlementKind::Offset { offset_id } => Some(offset_id),
-            SettlementKind::Payment { .. } => None,
+            SettlementKind::Payment { .. } | SettlementKind::Intercompany { .. } => None,
+        }
+    }
+
+    pub fn intercompany_payment_id(&self) -> Option<Uuid> {
+        match self.kind {
+            SettlementKind::Intercompany { payment_id } => Some(payment_id),
+            SettlementKind::Payment { .. } | SettlementKind::Offset { .. } => None,
         }
     }
 
@@ -240,6 +297,7 @@ impl Settlement {
                           Estorne a compensação para refazê-la."
                     .to_string(),
             }),
+            SettlementKind::Intercompany { .. } => Err(settlement_intercompany()),
         }
     }
 
@@ -419,6 +477,7 @@ mod tests {
             installment_number: 1,
             account_id,
             offset_id,
+            intercompany_payment_id: None,
             amount: 100,
             interest,
             discount: 0,
@@ -433,5 +492,51 @@ mod tests {
         assert!(Settlement::restore(record(None, id, 5)).is_err());
         assert!(Settlement::restore(record(id, id, 0)).is_err());
         assert!(Settlement::restore(record(None, None, 0)).is_err());
+    }
+
+    #[test]
+    fn an_intercompany_settlement_has_no_account_keeps_its_extras_and_is_never_corrected() {
+        let payment_id = Uuid::now_v7();
+        let mut settlement = Settlement::intercompany(IntercompanySettlementDraft {
+            company_id: Uuid::now_v7(),
+            payment_id,
+            title_id: Uuid::now_v7(),
+            installment_number: 1,
+            amount: 1_000,
+            interest: 50,
+            discount: 20,
+            settled_on: "2026-11-11".parse().unwrap(),
+        })
+        .unwrap();
+
+        assert_eq!(settlement.kind().as_str(), "intercompany");
+        assert_eq!(settlement.account_id(), None);
+        assert_eq!(settlement.offset_id(), None);
+        assert_eq!(settlement.intercompany_payment_id(), Some(payment_id));
+        assert_eq!(settlement.net(), 1_030);
+        assert!(matches!(
+            settlement.correct(correction(100, 0, 0)),
+            Err(DomainError::Rule {
+                code: "settlement_intercompany",
+                ..
+            })
+        ));
+        let restored = Settlement::restore(SettlementRecord {
+            id: settlement.id(),
+            company_id: settlement.company_id(),
+            title_id: settlement.title_id(),
+            installment_number: 1,
+            account_id: None,
+            offset_id: None,
+            intercompany_payment_id: Some(payment_id),
+            amount: 1_000,
+            interest: 50,
+            discount: 20,
+            settled_on: settlement.settled_on(),
+            created_at: settlement.created_at(),
+            deleted_at: None,
+        })
+        .unwrap();
+        assert_eq!(restored.kind(), settlement.kind());
     }
 }

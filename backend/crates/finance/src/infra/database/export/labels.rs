@@ -48,6 +48,7 @@ pub fn transaction_origin(origin: TransactionOrigin) -> &'static str {
         TransactionOrigin::Manual(_) => "Manual",
         TransactionOrigin::Settlement(_) => "Baixa",
         TransactionOrigin::Transfer(_) => "Transferência",
+        TransactionOrigin::Intercompany(_) => "Pagamento com conta de outra companhia",
     }
 }
 
@@ -77,6 +78,8 @@ pub fn title_origin(origin: TitleOriginKind) -> &'static str {
         TitleOriginKind::Brokerage => "Corretagem",
         TitleOriginKind::MonthlyWithholding => "Imposto retido no mês",
         TitleOriginKind::EmployeePayment => "Pagamento a funcionário",
+        TitleOriginKind::IntercompanyReceivable => "Acerto entre companhias (a receber)",
+        TitleOriginKind::IntercompanyPayable => "Acerto entre companhias (a pagar)",
     }
 }
 

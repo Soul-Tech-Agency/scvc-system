@@ -94,6 +94,13 @@ impl Offset {
         receivable: &mut Title,
         payables: &mut [Title],
     ) -> Result<Option<PlannedOffset>, DomainError> {
+        if receivable.origin().is_intercompany() {
+            return Ok(None);
+        }
+        let mut payables: Vec<&mut Title> = payables
+            .iter_mut()
+            .filter(|title| !title.origin().is_intercompany())
+            .collect();
         let payables_open: i128 = payables
             .iter()
             .map(|title| i128::from(title.open_amount()))
@@ -124,7 +131,6 @@ impl Offset {
             )
         };
         let mut settlements = settle_in_order(&mut [receivable], amount, side)?;
-        let mut payables: Vec<&mut Title> = payables.iter_mut().collect();
         settlements.extend(settle_in_order(&mut payables, amount, side)?);
         Ok(Some(PlannedOffset {
             offset,

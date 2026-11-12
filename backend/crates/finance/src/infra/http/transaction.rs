@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, present};
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::usecases::Labels;
 use crate::application::usecases::transaction::get::{
@@ -73,6 +74,16 @@ pub struct UpdateTransactionBody {
     to_account_id: Option<Uuid>,
 }
 
+/// ADR 0025 AC-11: the `Out` of a payment another company made with this company's account; the
+/// screen labels it "Pagamento da {company_name}: {description}"
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TransactionIntercompanyData {
+    payment_id: Uuid,
+    /// The paying company's name as it was at the payment
+    #[schema(example = "Cerealista Pioneiro")]
+    company_name: String,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TransactionData {
     id: Uuid,
@@ -85,6 +96,7 @@ pub struct TransactionData {
     amount: i64,
     occurred_on: NaiveDate,
     description: String,
+    /// `manual`, `settlement`, `transfer` or `intercompany` (another company's payment from this account, ADR 0025)
     #[schema(example = "manual")]
     origin: String,
     #[schema(required = true)]
@@ -95,6 +107,9 @@ pub struct TransactionData {
     category_name: Option<String>,
     #[schema(required = true)]
     title_id: Option<Uuid>,
+    /// Origin `intercompany` only (ADR 0025)
+    #[schema(required = true)]
+    intercompany: Option<TransactionIntercompanyData>,
     #[schema(required = true)]
     counterpart_account_id: Option<Uuid>,
     /// The other side's account name on a transfer side, also when that account was removed
@@ -129,6 +144,7 @@ impl TransactionData {
             category_id: transaction.origin().category_id(),
             category_name: None,
             title_id: None,
+            intercompany: None,
             counterpart_account_id: None,
             counterpart_account_name: None,
             balance_after: None,
@@ -151,6 +167,17 @@ impl TransactionData {
                 .and_then(|id| labels.category(id))
                 .map(|category| category.name().to_string()),
             title_id: entry.title_id,
+            intercompany: match entry.transaction.origin() {
+                TransactionOrigin::Intercompany(id) => {
+                    labels
+                        .intercompany(id)
+                        .map(|view| TransactionIntercompanyData {
+                            payment_id: view.id,
+                            company_name: view.other_company_name.clone(),
+                        })
+                }
+                _ => None,
+            },
             counterpart_account_id: entry.counterpart_account_id,
             counterpart_account_name: entry
                 .counterpart_account_id

@@ -6,6 +6,7 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{label_ids, transaction_json};
+use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::{
@@ -74,6 +75,9 @@ impl UpdateTransactionUseCase {
                     "transaction_from_settlement",
                     "Este lançamento é de uma baixa: corrija a baixa.",
                 ));
+            }
+            TransactionOrigin::Intercompany(_) => {
+                return Err(transaction_from_payment());
             }
             TransactionOrigin::Manual(_) => self.manual(actor, &request, stored).await?,
             TransactionOrigin::Transfer(transfer_id) => {

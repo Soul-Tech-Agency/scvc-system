@@ -24,6 +24,16 @@ pub trait CategoryRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
+    /// ADR 0025 D4.5: the system category of `category.company_id()` with its key, inserted in its
+    /// own small commit when missing (`ON CONFLICT ... DO NOTHING`, a concurrent first one waits on
+    /// the unique index), then read back. The action is enqueued only when this call inserted it.
+    /// A live category already named so makes it "{name} (sistema)", as `system_beside`.
+    async fn ensure_system(
+        &self,
+        category: &Category,
+        action: &ActionPerformed,
+    ) -> Result<Category, RepositoryError>;
+
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Category>, RepositoryError>;
 
     async fn find_many(
