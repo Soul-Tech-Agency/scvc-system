@@ -367,4 +367,19 @@ describe("ContractBuyersEditor", () => {
     expect(screen.queryByRole("combobox", { name: "Adicionar comprador" })).toBeNull();
     expect(target).toBe(remove);
   });
+
+  it("shows a buyer without document as an empty value, with no root note", async () => {
+    servePartners(partners);
+    renderPage(
+      <ContractBuyersEditor
+        value={[FILIAL_ID]}
+        known={[{ id: FILIAL_ID, name: "Empresa B Filial 2", document: null }]}
+        principal={{ id: BUYER_ID, name: "Empresa B", document: "12345678000195" }}
+        onChange={() => undefined}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: "Remover Empresa B Filial 2" })).toBeInTheDocument();
+    expect(screen.queryByText(/\d{2}\.\d{3}\.\d{3}/)).toBeNull();
+    expect(screen.queryByText("Raiz do CNPJ diferente do comprador principal.")).toBeNull();
+  });
 });

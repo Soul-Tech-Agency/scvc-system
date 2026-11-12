@@ -151,6 +151,17 @@ describe("EmployeeCreatePage", () => {
     expect(calls.employees[0]).toMatchObject({ partner_id: "p-joao", kind: "day_laborer" });
   });
 
+  it("finds the partner by CPF even when another listed partner has no document", async () => {
+    const producer = aPartner({ id: "p-joao", name: "João da Silva", document: "52998224725", types: ["producer"] });
+    const incomplete = aPartner({ id: "p-sem", name: "Sem Documento", document: null, types: ["producer"] });
+    servePartnerFlow({ found: [incomplete, producer] });
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
+    expect(await screen.findByText(/Já existe um cadastro com este CPF: João da Silva \(Produtor\)/)).toBeInTheDocument();
+  });
+
   it("keeps the saved partner when the employee fails, and the next try only registers the employee", async () => {
     let fail = true;
     const calls = servePartnerFlow({
