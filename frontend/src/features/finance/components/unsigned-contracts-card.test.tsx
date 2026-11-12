@@ -98,4 +98,19 @@ describe("Resumo, the contracts without a signed copy", () => {
 
     expect(await screen.findByRole("heading", { level: 3, name: "Contratos: compra e venda" })).toBeInTheDocument();
   });
+
+  it("places the cards it is given in the Precisa de atenção grid, after the contracts card", async () => {
+    serveContracts(() => [aContract()]);
+    renderPage(
+      <ContractsSummaryHome
+        fallback={FALLBACK}
+        attention={<section aria-label="Outro aviso">Outro aviso</section>}
+      />,
+    );
+
+    const extra = await screen.findByRole("region", { name: "Outro aviso" });
+    const grid = extra.parentElement;
+    expect(grid?.firstElementChild).toHaveTextContent("Contratos sem via assinada");
+    expect(grid?.children[1]).toBe(extra);
+  });
 });

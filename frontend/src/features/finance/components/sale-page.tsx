@@ -694,6 +694,7 @@ function SaleView({
         sale={{
           buyerId: sale.buyer_id,
           buyerName: sale.buyer_name,
+          ticketId: sale.ticket_id,
           productName: sale.product_name,
           quantityText: sacksText(sale.quantity),
           fromTicket: sale.ticket_id !== null,

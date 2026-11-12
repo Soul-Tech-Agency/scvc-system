@@ -24397,7 +24397,7 @@
             }
           },
           "422": {
-            "description": "Not a rejected note (`invoice_not_rejected`), or the codes of the issue's preview",
+            "description": "Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -59259,7 +59259,7 @@
             "type": "string"
           },
           "person_kind": {
-            "$ref": "#/components/schemas/PersonKindData"
+            "$ref": "#/components/schemas/PartnerPersonKindData"
           },
           "phone": {
             "type": [
@@ -59412,6 +59412,14 @@
           "boleto",
           "check",
           "cash"
+        ]
+      },
+      "PartnerPersonKindData": {
+        "type": "string",
+        "description": "`individual` is a natural person (CPF), `company` a legal entity (CNPJ).",
+        "enum": [
+          "individual",
+          "company"
         ]
       },
       "PartnerPhoneData": {
@@ -60004,10 +60012,9 @@
       },
       "PersonKindData": {
         "type": "string",
-        "description": "`individual` is a natural person (CPF), `company` a legal entity (CNPJ).",
         "enum": [
-          "individual",
-          "company"
+          "member",
+          "employee"
         ]
       },
       "PersonRefBody": {
@@ -63572,7 +63579,7 @@
           "person_kind": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/PersonKindData",
+                "$ref": "#/components/schemas/PartnerPersonKindData",
                 "description": "Required when there is no document; with a document it must agree with it."
               },
               {
@@ -70253,7 +70260,7 @@
           "person_kind": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/PersonKindData",
+                "$ref": "#/components/schemas/PartnerPersonKindData",
                 "description": "Checked against the resulting document; kept when the document is cleared."
               },
               {
