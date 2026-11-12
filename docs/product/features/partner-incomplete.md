@@ -1,8 +1,8 @@
 # Incomplete partner (no CPF/CNPJ, no phone)
 
-**Status:** specified, revision 2 (2026-11-12, user decisions folded in); slices 1 to 4 **ready**; slice 5 optional · **Backlog:** #79 · **Modules:** `party`, `fiscal` (guardrail), `staff` (employee form unchanged), `weighing` (unchanged), `finance` (unchanged), MCP tools, frontend · **Input:** the user's request of 2026-11-11 (`inbox/request-1111-partner-incomplete.md`) · **Decisions:** the user's answers of 2026-11-12 in `docs/delivery/decisions.md` (#79 entry) · **Contract:** [ADR 0026](../../adr/0026-partner-incomplete.md) (on `build/arch-partner-incomplete`) · **Rules linked, not copied:** [partners](../../../backend/crates/party/docs/partners.md), [contract-and-partner-improvements, #74](contract-and-partner-improvements.md) (AC-48 to AC-51), [farm-balance-at-grain-merchant, #61](farm-balance-at-grain-merchant.md) (AC-2)
+**Status:** specified, revision 3 (2026-11-12, user decisions folded in; designer questions PO-1 to PO-4 answered); slices 1 to 4 **ready**; slice 5 optional · **Backlog:** #79 · **Modules:** `party`, `fiscal` (guardrail), `staff` (employee form unchanged), `weighing` (unchanged), `finance` (unchanged), MCP tools, frontend · **Input:** the user's request of 2026-11-11 (`inbox/request-1111-partner-incomplete.md`) · **Decisions:** the user's answers of 2026-11-12 in `docs/delivery/decisions.md` (#79 entry) · **Contract:** [ADR 0026](../../adr/0026-partner-incomplete.md) (on `build/arch-partner-incomplete`) · **Rules linked, not copied:** [partners](../../../backend/crates/party/docs/partners.md), [contract-and-partner-improvements, #74](contract-and-partner-improvements.md) (AC-48 to AC-51), [farm-balance-at-grain-merchant, #61](farm-balance-at-grain-merchant.md) (AC-2)
 
-Labels: **[confirmed]** the user said it · **[proposal]** my recommendation · **[assumption]** unchecked · **[blocker]** stops marking a slice ready.
+Labels: **[confirmed]** the user said it · **[PO]** settled by the PO inside approved scope (presentation or matching detail, no new business rule) · **[proposal]** my recommendation · **[assumption]** unchecked · **[blocker]** stops marking a slice ready.
 
 **Problem.** The scale operator often has no document or phone when the truck arrives; the producer is not registered, so tickets stay in `awaiting_links` (today 3 producers hold 6 inbound tickets from stock). **Outcome [confirmed]:** a partner can be created with only name and person type (PF/PJ); it is flagged **incomplete** until document and phone are both filled, and the screens keep showing it (no periodic reminder, Q-6).
 
@@ -47,13 +47,13 @@ Release: slices 1 to 4 go out together (ADR 0026 D4: the readers that tolerate a
 
 - **AC-13** Given the partner form, then CPF/CNPJ and phone are no longer required (no asterisk, no error when empty); a filled value is still validated; the name stays required. [confirmed]
 - **AC-13a** Given the partner form, then a person type choice (Pessoa física / Pessoa jurídica) is shown; it is **required only when the CPF/CNPJ is empty** (error "Informe se é pessoa física ou jurídica."); with a CPF/CNPJ it follows the document, and a mismatch shows "O CPF/CNPJ não corresponde ao tipo de pessoa.". Editing a partner whose document is cleared keeps its type. Layout is the designer's. [confirmed, QA-1 (a)]
-- **AC-14** Given a save with the document or the phone empty, then the partner is saved and a **non-blocking notice** (not an error) shows: **"Cadastro incompleto: lembre de preencher CPF/CNPJ e telefone."** [confirmed]
+- **AC-14** Given a save with the document or the phone empty, then the partner is saved and a **non-blocking notice** (not an error) shows: **"Cadastro incompleto: lembre de preencher CPF/CNPJ e telefone."** [confirmed] The sentence is **fixed**: the same text is shown whether one or both fields are missing (the user approved this exact wording; the detail page banner of AC-16 is where only the missing ones are named). [PO, PO-1]
 - **AC-15** Given the partner list, then each incomplete row shows a "Cadastro incompleto" badge (amber/warning), and a filter toggle **"Só incompletos"** sends `incomplete=true`. [confirmed]
 - **AC-16** Given the detail page of an incomplete partner, then an amber banner at the top says **"Faltam: CPF/CNPJ, telefone"** (only the missing ones: "Faltam: CPF/CNPJ" / "Faltam: telefone"), with a button that jumps to editing those fields; the button label is the designer's (**[proposal]** "Completar cadastro"). A complete partner shows no banner. [confirmed]
 - **AC-17** Given any place where a partner is picked (ticket linking, contracts, payables, etc.), then an incomplete partner shows a small warning icon next to the name (with the accessible text "Cadastro incompleto"); selecting it is still allowed. [confirmed]
 - **AC-18** Given a document or phone that is empty, then every screen that shows them shows a dash (tables) or nothing, never "undefined"/"null". [assumption]
 - **AC-19** Given a member without `partner:update`, then the banner shows the missing fields but not the editing button. [proposal]
-- **AC-19a** Given a **new** partner saved **without a document** whose name matches an existing partner of the same company, then before saving the screen asks **"Já existe um parceiro com este nome. Continuar?"**; "Continuar" saves it (AC-11), cancelling goes back to the form with the data kept. With a document no warning shows (the uniqueness of AC-3 applies). [confirmed, Q-2 (b)] The match ignores letter case and extra spaces [assumption; accents: assumption, ignored too]; editing an existing partner shows no warning [assumption].
+- **AC-19a** Given a **new** partner saved **without a document** whose name matches an existing partner of the same company, then before saving the screen asks **"Já existe um parceiro com este nome. Continuar?"**; "Continuar" saves it (AC-11), cancelling goes back to the form with the data kept. With a document no warning shows (the uniqueness of AC-3 applies). [confirmed, Q-2 (b)] The match ignores letter case, accents and extra spaces (leading, trailing, repeated); punctuation is **not** normalized, so names that differ only in punctuation ("J. Silva" / "J Silva") may show no warning: an accepted limit, since the warning never blocks and a missed one costs at most a duplicate the user can see in the list (ADR 0026, Q-2 (b)). Editing an existing partner shows no warning. When the check cannot run (no `partner:read`, network error), the partner is saved without the warning. [PO, PO-4]
 - **AC-19b** Given an NF-e issuance refused by AC-20, then the screen shows the message as returned and links to the partner named in it (the recipient or the carrier, not always the recipient). [confirmed, QA-3 adjusted]
 
 ## 3. Fiscal guardrail (NF-e issuance only)
@@ -71,6 +71,8 @@ Release: slices 1 to 4 go out together (ADR 0026 D4: the readers that tolerate a
 ## 5. Optional counter
 
 - **AC-26** *(only if cheap)* Given at least one incomplete partner, then the dashboard/sidebar shows **"N parceiros com cadastro incompleto"** (singular "1 parceiro com cadastro incompleto"), linking to the list filtered by `incomplete=true`; with none, nothing shows. Counts only the member's company, only for members who can read partners. [confirmed as optional]
+  - Placement: a card on the "Resumo" (dashboard) page, shown to members who can read partners **and** already see that page; `partner:read` alone does **not** give access to the "Resumo" page (its access rule is unchanged). A member with only `partner:read` sees no counter; the list filter "Só incompletos" (AC-15) still serves them. [PO, PO-3]
+  - When the count cannot be loaded, the card is not shown and no error is shown (the counter is optional and must not disturb the other cards). [PO, PO-2]
 
 ## Tests the user listed (mapped)
 
@@ -107,7 +109,6 @@ Deploy conditions accepted by the user (2026-11-12): no overlap of old and new A
 - **Carrier error code (for the Architect, does not block any slice):** reuse `recipient_incomplete` with the role in the response, or a new `carrier_incomplete` code (ADR 0026 D5). The product outcome is fixed by AC-20/AC-19b either way; the ruling is to be reported to the user.
 - **AC-28 reader audit (for the Architect):** list any screen/report that today reads the partner's current document for an issued invoice; each one found is fixed in this item.
 - **NF-e issue preview:** the issue preview runs the same checks as the issuance (ADR 0026 D5), so it shows AC-20's error too. I read "previews never block" (QA-5) as report/finance previews; [assumption], to be confirmed only if the Maestro reads it otherwise.
-- **AC-19a matching** (accents, editing): assumptions above; the designer/frontend may confirm.
 
 ## Answered questions (2026-11-12, see decisions.md)
 
@@ -119,6 +120,15 @@ Deploy conditions accepted by the user (2026-11-12): no overlap of old and new A
 - **Q-6** no periodic reminder → out of scope.
 - **Q-7** deploy: conditions accepted by the user → "Deploy and post-deploy smoke".
 - **QA-1** (a) person type field required only without a document → AC-1, AC-2, AC-13a. **QA-2** (a) clearing allowed, with the snapshot condition → AC-7, AC-28. **QA-3** role-specific messages → AC-20, AC-19b. **QA-4** (a) carrier refused → AC-20. **QA-6** (a) 400 → AC-8.
+
+## Designer questions answered (2026-11-12, design spec `build/design-79-partner-incomplete` 3341e661)
+
+All four are settled inside the approved scope; none needed a user decision.
+
+- **PO-1** fixed AC-14 sentence even when only one field is missing → yes, AC-14 (the user approved the exact text).
+- **PO-2** home card when the count fails → hidden, no error line → AC-26.
+- **PO-3** `partner:read` alone opens "Resumo" → no, the page rule is unchanged → AC-26. A count beside "Parceiros" in the sidebar for those members is a possible later improvement, not in this item.
+- **PO-4** matching ignores case, accents and spaces; punctuation not normalized → AC-19a.
 
 ## Out of scope
 Merging duplicate partners; a periodic reminder (Q-6); changing how scale participants are linked; a stored "incomplete" field; blocking stock, contracts, financial titles, prints, reports or #71 buyers; making the document optional on the staff employee form.
