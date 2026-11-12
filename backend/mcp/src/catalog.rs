@@ -331,10 +331,16 @@ impl Catalog {
     }
 }
 
+pub const MAX_REF_DEPTH: usize = 8;
+
+/// Replaces every `$ref` with the schema it names. Depth counts only the
+/// references followed, at most `MAX_REF_DEPTH`; a reference already being
+/// expanded on the current path (a recursive schema) becomes `{}`.
 pub fn inline(doc: &Value, schema: &Value, depth: usize) -> Value {
-    if depth > 8 {
-        return json!({});
-    }
+    expand(doc, schema, depth, &mut Vec::new())
+}
+
+fn expand<'a>(doc: &'a Value, schema: &'a Value, depth: usize, path: &mut Vec<&'a str>) -> Value {
     match schema {
         Value::Object(fields) => {
             if let Some(name) = fields
@@ -342,20 +348,26 @@ pub fn inline(doc: &Value, schema: &Value, depth: usize) -> Value {
                 .and_then(Value::as_str)
                 .and_then(|r| r.strip_prefix("#/components/schemas/"))
             {
-                return inline(doc, &doc["components"]["schemas"][name], depth + 1);
+                if depth >= MAX_REF_DEPTH || path.contains(&name) {
+                    return json!({});
+                }
+                path.push(name);
+                let expanded = expand(doc, &doc["components"]["schemas"][name], depth + 1, path);
+                path.pop();
+                return expanded;
             }
             Value::Object(
                 fields
                     .iter()
                     .filter(|(key, _)| key.as_str() != "example")
-                    .map(|(key, value)| (key.clone(), inline(doc, value, depth + 1)))
+                    .map(|(key, value)| (key.clone(), expand(doc, value, depth, path)))
                     .collect(),
             )
         }
         Value::Array(items) => Value::Array(
             items
                 .iter()
-                .map(|item| inline(doc, item, depth + 1))
+                .map(|item| expand(doc, item, depth, path))
                 .collect(),
         ),
         other => other.clone(),
