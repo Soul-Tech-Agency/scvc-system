@@ -27,6 +27,8 @@ describe("documentTypeLabel", () => {
     expect(documentTypeLabel("52998224725")).toBe("CPF");
     expect(documentTypeLabel("11222333000181")).toBe("CNPJ");
     expect(documentTypeLabel(null)).toBe("CPF/CNPJ");
+    expect(documentTypeLabel(undefined)).toBe("CPF/CNPJ");
+    expect(documentTypeLabel("")).toBe("CPF/CNPJ");
   });
 });
 
