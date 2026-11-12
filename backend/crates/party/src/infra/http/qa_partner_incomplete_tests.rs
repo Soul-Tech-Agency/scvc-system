@@ -309,3 +309,24 @@ async fn concurrent_registrations_of_one_document_create_one_partner(pool: PgPoo
     .unwrap();
     assert_eq!(rows, 1);
 }
+
+// The party person kind must not take the schema name `PersonKindData`, which
+// the tasks API already uses (member|employee): both would merge into one
+// component of the app's OpenAPI and document the tasks fields wrongly.
+#[test]
+fn the_partner_person_kind_schema_does_not_take_the_tasks_name() {
+    use utoipa::OpenApi;
+
+    let spec = serde_json::to_value(ApiDoc::openapi()).unwrap();
+    let schemas = &spec["components"]["schemas"];
+
+    assert!(
+        schemas.get("PersonKindData").is_none(),
+        "{}",
+        schemas["PersonKindData"]
+    );
+    assert_eq!(
+        schemas["PartnerPersonKindData"]["enum"],
+        json!(["individual", "company"])
+    );
+}
