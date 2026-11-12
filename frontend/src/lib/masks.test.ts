@@ -66,6 +66,7 @@ describe("maskDocument", () => {
   it("gives an empty text for a partner without a document", () => {
     expect(maskDocument(null)).toBe("");
     expect(maskDocument(undefined)).toBe("");
+    expect(maskDocument("")).toBe("");
   });
 });
 
