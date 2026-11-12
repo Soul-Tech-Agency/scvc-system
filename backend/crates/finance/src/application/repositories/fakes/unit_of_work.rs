@@ -192,6 +192,17 @@ fn check_partner_contracts(state: &State, changes: &Changes) -> Result<(), Repos
 fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_versions!(state.accounts, &changes.accounts, "accounts");
     check_versions!(state.titles, &changes.titles, "titles");
+    check_versions!(state.transactions, &changes.transactions, "transactions");
+    for change in &changes.transactions {
+        if let Stored::Changed(transaction) = change
+            && state
+                .transactions
+                .iter()
+                .any(|stored| stored.id() == transaction.id() && stored.is_removed())
+        {
+            return Err(conflict("transactions"));
+        }
+    }
     check_versions!(state.contracts, &changes.contracts, "contracts");
     check_versions!(
         state.partner_contracts,
@@ -540,7 +551,7 @@ impl UnitOfWork for FakeFinance {
                 .iter()
                 .any(|purged| purged.id() == stored.id())
         });
-        apply_plain!(state.transactions, transactions);
+        apply_versioned!(state.transactions, transactions);
         apply_plain!(state.categories, categories);
         apply_versioned!(state.titles, titles);
         apply_versioned!(state.titles, month_titles);

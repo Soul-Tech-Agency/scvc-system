@@ -1,6 +1,8 @@
 mod api;
+mod attach;
 mod catalog;
 mod config;
+mod corrections;
 mod enrichers;
 mod generic;
 mod http;

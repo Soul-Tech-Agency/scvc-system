@@ -133,9 +133,15 @@ fn conflict(table: &str) -> RepositoryError {
 }
 
 #[cfg(test)]
+mod account_opening_tests;
+#[cfg(test)]
+mod card_account_migration_tests;
+#[cfg(test)]
 mod contract_attachment_tests;
 #[cfg(test)]
 mod contract_buyer_tests;
+#[cfg(test)]
+mod correction_tests;
 #[cfg(test)]
 mod document_explain_tests;
 #[cfg(test)]
@@ -148,6 +154,8 @@ mod fiscal_note_title_tests;
 mod partner_contract_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transaction_correction_tests;
 
 #[cfg(test)]
 pub(crate) mod testing {

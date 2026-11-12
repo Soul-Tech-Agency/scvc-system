@@ -190,6 +190,21 @@ impl AccountRepository for PgAccountRepository {
         .await?)
     }
 
+    async fn first_transaction_on(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<NaiveDate>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT MIN(occurred_on) FROM finance.transactions
+             WHERE company_id = $1 AND account_id = $2 AND deleted_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     async fn name_taken(
         &self,
         company_id: Uuid,

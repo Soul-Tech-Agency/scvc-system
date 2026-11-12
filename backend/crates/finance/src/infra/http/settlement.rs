@@ -20,6 +20,9 @@ use crate::application::usecases::settlement::register::{
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
 };
+use crate::application::usecases::settlement::update::{
+    UpdateSettlementRequest, UpdateSettlementUseCase,
+};
 use crate::enterprise::entities::settlement::Settlement;
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -38,8 +41,26 @@ pub struct RegisterSettlementBody {
     #[serde(default)]
     #[schema(example = 0)]
     discount: i64,
+    /// `settled_on` is the payment date: the day the money entered or left the account (PIX, bank transfer, boleto), as on the bank statement. It is never the invoice (NF-e) issue date nor the installment's due date. When the member has not given the payment date, ask for it; do not take it from a note. Tell the member, before the preview: "A data da baixa é a data do pagamento: o dia em que o dinheiro entrou ou saiu da conta (PIX, transferência, boleto), como no extrato do banco. Não é a data de emissão da nota nem o vencimento da parcela."
     #[schema(example = "2026-04-10")]
     settled_on: NaiveDate,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateSettlementBody {
+    #[schema(example = 4)]
+    version: Option<i64>,
+    account_id: Option<Uuid>,
+    #[schema(example = 5_000_000)]
+    amount: Option<i64>,
+    #[schema(example = 0)]
+    interest: Option<i64>,
+    #[schema(example = 0)]
+    discount: Option<i64>,
+    /// `settled_on` is the payment date: the day the money entered or left the account (PIX, bank transfer, boleto), as on the bank statement. It is never the invoice (NF-e) issue date nor the installment's due date. When the member has not given the payment date, ask for it; do not take it from a note. Tell the member, before the preview: "A data da baixa é a data do pagamento: o dia em que o dinheiro entrou ou saiu da conta (PIX, transferência, boleto), como no extrato do banco. Não é a data de emissão da nota nem o vencimento da parcela."
+    #[schema(example = "2026-10-03")]
+    settled_on: Option<NaiveDate>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -58,6 +79,7 @@ pub struct SettlementData {
     kind: String,
     #[schema(required = true)]
     account_id: Option<Uuid>,
+    /// The account's name, also when the account was removed; `null` for an offset or when no account with this id exists in the company
     #[schema(required = true, example = "Caixa")]
     account_name: Option<String>,
     #[schema(required = true)]
@@ -138,6 +160,7 @@ pub struct SettlementListQuery {
     path = "/settlements",
     operation_id = "finance_settlement_register",
     tag = "finance",
+    description = "Registers a settlement (baixa) of an installment. The settlement date is the payment date (see `settled_on`).",
     security(("session" = []), ("integration_key" = [])),
     request_body = RegisterSettlementBody,
     responses(
@@ -278,6 +301,52 @@ pub async fn remove(
     let response = RemoveSettlementUseCase::new(finance.repositories.clone())
         .handle(&actor, RemoveSettlementRequest { id })
         .await?;
+    Ok(Json(SettlementBody {
+        data: SettlementData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/settlements/{id}",
+    operation_id = "finance_settlement_update",
+    tag = "finance",
+    description = "Corrects a settlement (baixa) in place; its transaction follows in the same commit. Partial body: only the fields that change. The installment and the title never change (moving a payment is a reversal and a new settlement), and a barter offset is never corrected. `version` is the title's version, as in `POST /settlements`. A body that changes nothing writes nothing. Owner or `settlement:update`. The settlement date is the payment date (see `settled_on`).",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The settlement's id")),
+    request_body = UpdateSettlementBody,
+    responses(
+        (status = 200, description = "The corrected settlement (same id); read the title again for the statuses", body = SettlementBody),
+        (status = 400, description = "Malformed id or body, an unknown field such as `title_id` or `installment_number` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such settlement in the company, or it was reversed; or the account doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "`version` is not the title's, or a concurrent write on the title won (`conflict`). Nothing written", body = ErrorBody),
+        (status = 422, description = "A barter offset (`settlement_is_offset`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn update(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UpdateSettlementBody>,
+) -> Result<Json<SettlementBody>, UseCaseError> {
+    let response =
+        UpdateSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                UpdateSettlementRequest {
+                    id,
+                    version: body.version,
+                    account_id: body.account_id,
+                    amount: body.amount,
+                    interest: body.interest,
+                    discount: body.discount,
+                    settled_on: body.settled_on,
+                },
+            )
+            .await?;
     Ok(Json(SettlementBody {
         data: SettlementData::new(&response.data, &response.labels),
     }))

@@ -99,6 +99,11 @@ impl Employees {
         self.ids.contains(&canonical(text))
     }
 
+    /// Whether `text` is an employee partner's id, in any UUID spelling.
+    pub fn has_id(&self, text: &str) -> bool {
+        self.is_id(text)
+    }
+
     fn is_one(&self, value: &Value) -> bool {
         value["id"].as_str().is_some_and(|id| self.is_id(id))
     }

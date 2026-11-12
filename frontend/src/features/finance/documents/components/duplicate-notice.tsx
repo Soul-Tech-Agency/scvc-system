@@ -50,12 +50,14 @@ export function DuplicateNotice({
   onLinkSame,
   onAttachAnyway,
   disabled = false,
+  plainText = false,
 }: {
   hits: readonly DuplicateHit[];
   restrictedCount?: number;
   onLinkSame?: (hit: DuplicateHit) => void;
   onAttachAnyway?: () => void;
   disabled?: boolean;
+  plainText?: boolean;
 }) {
   if (hits.length === 0 && restrictedCount === 0) return null;
   const first = hits.find((hit) => hit.reason === "same_file") ?? hits[0];
@@ -71,7 +73,7 @@ export function DuplicateNotice({
             <p key={`${hit.document_id}:${hit.reason}`}>
               {`${REASON_TEXT[hit.reason]} `}
               {shown.map((target, index) => {
-                const href = targetHref(target);
+                const href = plainText ? null : targetHref(target);
                 const label = target.label ?? (target.target === "settlement" ? "uma baixa" : "outra conta");
                 return (
                   <span key={`${target.title_id}-${target.settlement_id}-${index}`}>

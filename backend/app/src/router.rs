@@ -310,6 +310,18 @@ fn api_routes(
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
+            finance::attach_targets_router(
+                pool.clone(),
+                partners.clone(),
+                config
+                    .assistant
+                    .as_ref()
+                    .map(|settings| settings.app_url.clone())
+                    .or_else(|| config.notification.app_url.clone()),
+            ),
+            finance::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
             tasks::router(
                 pool.clone(),
                 gateways.file_storage.clone(),

@@ -463,6 +463,19 @@ impl Title {
         Ok(())
     }
 
+    pub fn resettle(
+        &mut self,
+        number: i16,
+        old_amount: i64,
+        new_amount: i64,
+    ) -> Result<(), DomainError> {
+        let mut resettled = self.clone();
+        resettled.unsettle(number, old_amount)?;
+        resettled.settle(number, new_amount)?;
+        *self = resettled;
+        Ok(())
+    }
+
     pub fn grow(&mut self, value: i64) -> Result<(), DomainError> {
         let Some(installment) = self.installments.last_mut() else {
             return Err(invalid_installments("Informe ao menos uma parcela."));
@@ -663,6 +676,33 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn resettling_replaces_the_amount_and_never_passes_what_is_owed_without_it() {
+        let mut title = title(
+            TitleOrigin::Manual,
+            vec![installment("2026-09-30", 5_000_000)],
+        );
+        title.settle(1, 4_800_000).unwrap();
+
+        title.resettle(1, 4_800_000, 5_000_000).unwrap();
+        assert_eq!(title.status(), InstallmentStatus::Settled);
+        assert_eq!(title.open_amount(), 0);
+
+        let before = title.clone();
+        assert!(matches!(
+            title.resettle(1, 5_000_000, 5_200_000),
+            Err(DomainError::Rule {
+                code: "settlement_exceeds_installment",
+                ..
+            })
+        ));
+        assert_eq!(title, before);
+
+        title.resettle(1, 5_000_000, 3_000_000).unwrap();
+        assert_eq!(title.status(), InstallmentStatus::Partial);
+        assert!(title.is_overdue(date("2026-10-01")));
     }
 
     #[test]

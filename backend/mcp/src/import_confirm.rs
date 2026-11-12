@@ -14,8 +14,10 @@ const CHECK_PDF: &str = "Confira os dados do PDF na página de envio.";
 const UNKNOWN_FILE: &str = "Há um item para um arquivo que não está no lote.";
 const MAX_TEXT: usize = 120;
 
-fn clean(value: &Value) -> String {
-    value
+/// A free text as shown: control and bidi characters dropped, at most
+/// `MAX_TEXT` characters, ending in "…" when cut.
+pub(crate) fn clean(value: &Value) -> String {
+    let kept: Vec<char> = value
         .as_str()
         .unwrap_or("?")
         .chars()
@@ -26,8 +28,13 @@ fn clean(value: &Value) -> String {
                     '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
                 )
         })
-        .take(MAX_TEXT)
-        .collect()
+        .take(MAX_TEXT + 1)
+        .collect();
+    if kept.len() > MAX_TEXT {
+        kept[..MAX_TEXT - 1].iter().chain(['…'].iter()).collect()
+    } else {
+        kept.into_iter().collect()
+    }
 }
 
 fn flag(item: &Value, name: &str) -> bool {
@@ -300,6 +307,8 @@ mod tests {
                 .count(),
             MAX_TEXT
         );
+        assert!(clean(&json!(long)).ends_with('…'));
+        assert_eq!(clean(&json!("a".repeat(MAX_TEXT))), "a".repeat(MAX_TEXT));
         assert!(clean(&json!("x\u{2067}y\n")).eq("xy"));
     }
 }

@@ -460,9 +460,25 @@ impl Assistant {
         let employees = self.employees(identity).await?;
         let mut results = Vec::with_capacity(items.len());
         let mut stopped: Option<String> = None;
+        let titles = crate::corrections::titles_of(items).ok_or_else(|| {
+            ToolFailure::new("O lote mudou depois da prévia. Gere uma nova prévia.")
+        })?;
         for (index, item) in items.iter().enumerate() {
             if let Some(reason) = &stopped {
                 results.push(json!({ "index": index, "status": "pending", "message": reason }));
+                continue;
+            }
+            // A correction of a title whose earlier item was not applied would
+            // go without the title's version, over a title the preview did not see.
+            if let Some(title) = titles[index]
+                && (0..index).any(|earlier| {
+                    titles[earlier] == Some(title) && results[earlier]["status"] != "done"
+                })
+            {
+                results.push(json!({
+                    "index": index, "status": "pending",
+                    "message": crate::corrections::STOPPED_TITLE,
+                }));
                 continue;
             }
             let method = item["method"]
@@ -517,6 +533,9 @@ impl Assistant {
                     Err(_) => Value::Null,
                 };
                 let mut done = json!({ "index": index, "status": "done", "data": data });
+                if crate::attach::linked_document(path).is_some() {
+                    done["message"] = json!(crate::attach::linked_message(&item["body"]));
+                }
                 if let Some(operation_id) = invoice {
                     self.invoice_outcome(identity, &employees, operation_id, &mut done)
                         .await;
@@ -584,7 +603,11 @@ impl Assistant {
                     .cloned()
             })
             .collect();
+        let outcome = crate::corrections::outcome(items, &results);
         let mut answer = json!({ "items": results });
+        if let Some(outcome) = outcome {
+            answer["outcome"] = json!(outcome);
+        }
         if !previewed.is_empty() {
             answer["previewed"] = Value::Array(previewed);
         }
@@ -626,6 +649,14 @@ pub fn write_timeout(method: &Method, path: &str) -> std::time::Duration {
 
 fn unconfirmed_item(index: usize, invoice: Option<&str>, path: &str, body: &Value) -> Value {
     let mut item = json!({ "index": index, "status": "unconfirmed", "message": UNCONFIRMED });
+    if let Some(document) = crate::attach::linked_document(path) {
+        item["message"] = json!(crate::attach::LINK_UNCONFIRMED);
+        item["check"] = json!({
+            "operation_id": "finance_document_get",
+            "path": { "id": document },
+        });
+        return item;
+    }
     let check = match invoice {
         Some(enrichers::INVOICE_ISSUE) => json!({
             "operation_id": "fiscal_invoice_list",

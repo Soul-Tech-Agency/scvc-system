@@ -140,6 +140,20 @@ pub struct AccountBody {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct AccountDetailData {
+    #[serde(flatten)]
+    account: AccountData,
+    /// The first live transaction's date; `null` when none. The latest allowed `opening_on`
+    #[schema(required = true, example = "2026-10-10")]
+    first_transaction_on: Option<NaiveDate>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AccountDetailBody {
+    data: AccountDetailData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct AccountListBody {
     data: Vec<AccountData>,
     meta: PageMeta,
@@ -179,7 +193,7 @@ pub struct AccountListQuery {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `account:create` (`forbidden`)", body = ErrorBody),
         (status = 409, description = "Another account of the company has this name (`account_name_in_use`), or one was registered at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`): `bank` is required for `bank` and absent for `cash`", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`): `bank` is required for `bank` and absent for `cash` and `card`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -252,7 +266,7 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The account's id")),
     responses(
-        (status = 200, description = "The account, with its balance", body = AccountBody),
+        (status = 200, description = "The account, with its balance and `first_transaction_on`", body = AccountDetailBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `account:read` (`forbidden`)", body = ErrorBody),
@@ -264,12 +278,15 @@ pub async fn get(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-) -> Result<Json<AccountBody>, UseCaseError> {
+) -> Result<Json<AccountDetailBody>, UseCaseError> {
     let response = GetAccountUseCase::new(finance.repositories.clone())
         .handle(&actor, GetAccountRequest { id })
         .await?;
-    Ok(Json(AccountBody {
-        data: AccountData::from(&response.data),
+    Ok(Json(AccountDetailBody {
+        data: AccountDetailData {
+            account: AccountData::from(&response.data),
+            first_transaction_on: response.first_transaction_on,
+        },
     }))
 }
 
@@ -282,16 +299,16 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The account's id")),
     request_body(
         content = UpdateAccountBody,
-        description = "Only the fields that change; `bank: null` clears the bank details (a `cash` account). The kind, the opening balance, and the opening date change only before the first transaction"
+        description = "Only the fields that change; `bank: null` clears the bank details (a `cash` or `card` account). Once the account has transactions (`has_transactions`), the kind never changes, and the opening balance (any value) and the opening date (not after `first_transaction_on`) change by the owner only; before that, with `account:update` as any field"
     ),
     responses(
-        (status = 200, description = "The account with the changes", body = AccountBody),
+        (status = 200, description = "The account with the changes and `first_transaction_on`", body = AccountDetailBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `account:update` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `account:update`, or the opening balance or date of an account with transactions changed by someone other than the owner (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another account has this name (`account_name_in_use`), or it was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The kind or the opening changes after a transaction (`account_has_transactions`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 409, description = "Another account has this name (`account_name_in_use`), or it was changed at the same time, or a transaction was written before the new opening date meanwhile (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The kind changes after the first transaction, or the opening date goes after the first live transaction (`account_has_transactions`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -300,7 +317,7 @@ pub async fn update(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<UpdateAccountBody>,
-) -> Result<Json<AccountBody>, UseCaseError> {
+) -> Result<Json<AccountDetailBody>, UseCaseError> {
     let response = UpdateAccountUseCase::new(finance.repositories.clone())
         .handle(
             &actor,
@@ -314,8 +331,11 @@ pub async fn update(
             },
         )
         .await?;
-    Ok(Json(AccountBody {
-        data: AccountData::from(&response.data),
+    Ok(Json(AccountDetailBody {
+        data: AccountDetailData {
+            account: AccountData::from(&response.data),
+            first_transaction_on: response.first_transaction_on,
+        },
     }))
 }
 

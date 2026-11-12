@@ -28,6 +28,24 @@ pub struct TargetInfo {
     pub visible_links: i64,
 }
 
+/// The words of an attach target (ADR 0023 Decision 3): its title and, for a settlement, its own
+/// figures. Reversed settlements are included; removed titles are not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TargetLabel {
+    pub target: LinkTarget,
+    pub title_kind: String,
+    pub title_description: String,
+    pub settlement: Option<SettlementLabel>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettlementLabel {
+    pub installment_number: i16,
+    /// `amount + interest - discount`.
+    pub net: i64,
+    pub settled_on: NaiveDate,
+}
+
 /// A link as listed, with what is derived from its target (Decision 4, "Reversal labeling").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkView {
@@ -276,6 +294,12 @@ pub trait DocumentRepository: Send + Sync {
         company_id: Uuid,
         targets: &[LinkTarget],
     ) -> Result<Vec<TargetInfo>, RepositoryError>;
+
+    async fn target_labels(
+        &self,
+        company_id: Uuid,
+        targets: &[LinkTarget],
+    ) -> Result<Vec<TargetLabel>, RepositoryError>;
 
     async fn views(
         &self,

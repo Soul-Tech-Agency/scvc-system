@@ -32,6 +32,7 @@ pub fn account_kind(kind: AccountKind) -> &'static str {
     match kind {
         AccountKind::Bank => "Banco",
         AccountKind::Cash => "Caixa",
+        AccountKind::Card => "Cartão",
     }
 }
 
@@ -271,7 +272,10 @@ mod tests {
 
     #[test]
     fn names_the_accounts_directions_and_categories_as_the_screens_do() {
-        assert_eq!(words(AccountKind::ALL, account_kind), ["Banco", "Caixa"]);
+        assert_eq!(
+            words(AccountKind::ALL, account_kind),
+            ["Banco", "Caixa", "Cartão"]
+        );
         assert_eq!(words(CashDirection::ALL, direction), ["Entrada", "Saída"]);
         assert_eq!(
             words(CategoryKind::ALL, category_kind),

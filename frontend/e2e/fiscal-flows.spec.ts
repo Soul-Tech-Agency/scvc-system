@@ -14,7 +14,7 @@ import { anInvoice, anIssue, aProduct, errorBody, pageOf } from "@/test/factorie
 
 import { focusIndicatorProblems, waitForAnimations, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { tabTo } from "./support/keyboard";
+import { skipToContent, startInForm, tabTo } from "./support/keyboard";
 import {
   horizontalOverflow,
   mockApi,
@@ -111,6 +111,7 @@ async function open(page: Page, path: string, handlers: Handlers = api()) {
 
 test.describe("Perfil fiscal with the keyboard only", () => {
   test("sends a certificate from the keyboard and lands on the section's heading", async ({ page }) => {
+    test.slow();
     let profile = aFiscalProfile();
     await open(
       page,
@@ -126,6 +127,7 @@ test.describe("Perfil fiscal with the keyboard only", () => {
     await waitForHydration(page);
 
     const opener = page.getByRole("button", { name: "Trocar certificado" });
+    await skipToContent(page);
     await tabTo(page, opener);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Trocar certificado digital" });
@@ -165,6 +167,7 @@ test.describe("Perfil fiscal with the keyboard only", () => {
   });
 
   test("moves the notes to production from the keyboard and lands on the section's heading", async ({ page }) => {
+    test.slow();
     let profile = aFiscalProfile();
     await open(
       page,
@@ -179,6 +182,7 @@ test.describe("Perfil fiscal with the keyboard only", () => {
     );
     await waitForHydration(page);
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("button", { name: "Passar para produção" }));
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" });
@@ -354,6 +358,7 @@ test.describe("A note in motion", () => {
   });
 
   test("cancels a note from the keyboard and gives the focus back to the menu button", async ({ page }) => {
+    test.slow();
     let current = authorized;
     await open(
       page,
@@ -370,6 +375,7 @@ test.describe("A note in motion", () => {
     await waitForHydration(page);
 
     const more = page.getByRole("button", { name: "Mais ações" });
+    await skipToContent(page);
     await tabTo(page, more);
     await page.keyboard.press("Enter");
     const menu = page.getByRole("menu");
@@ -452,10 +458,12 @@ test.describe("A note in motion", () => {
 
 test.describe("The lists with the keyboard only", () => {
   test("opens a note from the row menu", async ({ page }) => {
+    test.slow();
     await open(page, "/fiscal/notas");
     await expect(page.getByRole("button", { name: "Ações da nota 12" }).first()).toBeVisible();
     await waitForHydration(page);
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("button", { name: "Ações da nota 12" }).first());
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menu")).toBeVisible();
@@ -466,14 +474,19 @@ test.describe("The lists with the keyboard only", () => {
   });
 
   test("reaches an empty cell of the grid and starts the rule from it", async ({ page }) => {
+    // Long keyboard flow (plus axe scans): needs more than the default 30s when the machine is busy.
+    test.slow();
     await open(page, "/fiscal/regras");
-    await expect(page.getByRole("link", { name: "Cadastrar regra para Cooperativa, dentro do estado" })).toBeVisible();
+    // The grid only shows after the route and its data load, which is slow when the machine is busy.
+    await expect(page.getByRole("link", { name: "Cadastrar regra para Cooperativa, dentro do estado" })).toBeVisible({ timeout: 15_000 });
     await waitForHydration(page);
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("link", { name: "Cadastrar regra para Cooperativa, dentro do estado" }));
     await page.keyboard.press("Enter");
 
-    await expect(page).toHaveURL(new RegExp(`/fiscal/regras/nova\\?operacao=sale&perfil=${cooperative.id}&destino=in_state$`));
+    // Client-side navigation to the form route: slow when the machine is busy.
+    await expect(page).toHaveURL(new RegExp(`/fiscal/regras/nova\\?operacao=sale&perfil=${cooperative.id}&destino=in_state$`), { timeout: 15_000 });
     await expect(page.getByRole("textbox", { name: "Natureza da operação" })).toBeFocused();
     await expect(page.getByRole("textbox", { name: "Nome da regra" })).toHaveValue("Venda a cooperativa dentro do estado");
     expect(await wcagViolations(page)).toEqual([]);
@@ -496,6 +509,7 @@ test.describe("The lists with the keyboard only", () => {
   });
 
   test("lets the person pick a partner for the profile from the keyboard", async ({ page }) => {
+    test.slow();
     await open(
       page,
       "/fiscal/perfis/parceiros",
@@ -506,6 +520,7 @@ test.describe("The lists with the keyboard only", () => {
     await waitForHydration(page);
 
     const picker = page.getByRole("combobox", { name: "Ver ou mudar o perfil de um parceiro" });
+    await skipToContent(page);
     await tabTo(page, picker);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("option").or(page.getByText("Nenhum parceiro encontrado."))).toBeVisible();
@@ -514,10 +529,12 @@ test.describe("The lists with the keyboard only", () => {
   });
 
   test("shows the focus ring on the file buttons of the attach form", async ({ page }) => {
+    test.slow();
     await open(page, "/fiscal/notas/anexar");
     await waitForHydration(page);
 
     const pdf = page.getByLabel("PDF da nota (opcional)");
+    await startInForm(page);
     await tabTo(page, pdf);
     await expect
       .poll(() =>

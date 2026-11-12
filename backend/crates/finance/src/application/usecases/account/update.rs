@@ -7,8 +7,11 @@ use uuid::Uuid;
 use super::{BankInput, NAME_IN_USE, PERSONAL_FIELDS, account_json};
 use crate::application::repositories::traits::account_repository::AccountView;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::{Repositories, conflict, rule};
+use crate::application::usecases::{Repositories, conflict};
 use crate::enterprise::value_objects::account_kind::AccountKind;
+
+const OWNER_ONLY: &str =
+    "Só o dono pode corrigir o saldo inicial ou a data de abertura de uma conta com lançamentos.";
 
 pub struct UpdateAccountRequest {
     pub id: Uuid,
@@ -21,6 +24,7 @@ pub struct UpdateAccountRequest {
 
 pub struct UpdateAccountResponse {
     pub data: AccountView,
+    pub first_transaction_on: Option<NaiveDate>,
 }
 
 pub struct UpdateAccountUseCase {
@@ -38,10 +42,6 @@ impl UpdateAccountUseCase {
         request: UpdateAccountRequest,
     ) -> Result<UpdateAccountResponse, UseCaseError> {
         actor.require("account:update")?;
-        request
-            .opening_balance
-            .map(|balance| capped_money("opening_balance", balance))
-            .transpose()?;
 
         let view = self
             .repositories
@@ -73,18 +73,36 @@ impl UpdateAccountUseCase {
         };
         let opening_balance = request.opening_balance.unwrap_or(account.opening_balance());
         let opening_on = request.opening_on.unwrap_or(account.opening_on());
-        let reshaped = kind != account.kind()
-            || opening_balance != account.opening_balance()
-            || opening_on != account.opening_on();
-        if reshaped && view.has_transactions {
-            return Err(rule(
-                "account_has_transactions",
-                "O tipo, o saldo inicial e a data de abertura não podem mudar depois do primeiro lançamento.",
-            ));
+        let first_transaction_on = self
+            .repositories
+            .accounts
+            .first_transaction_on(actor.company_id(), account.id())
+            .await?;
+        if view.has_transactions {
+            account
+                .check_kind_kept(kind)
+                .map_err(|error| UseCaseError::from(error).on_field("kind"))?;
         }
+        let opening_changed =
+            opening_balance != account.opening_balance() || opening_on != account.opening_on();
+        if view.has_transactions && opening_changed && !actor.is_owner() {
+            return Err(UseCaseError::ForbiddenBecause {
+                permission: "owner",
+                message: OWNER_ONLY.to_string(),
+            });
+        }
+        capped_money("opening_balance", opening_balance)?;
         account.reshape(kind, bank, opening_balance, opening_on)?;
+        if view.has_transactions {
+            account
+                .check_opening_before(&view.account, first_transaction_on)
+                .map_err(|error| UseCaseError::from(error).on_field("opening_on"))?;
+        }
         if account == view.account {
-            return Ok(UpdateAccountResponse { data: view });
+            return Ok(UpdateAccountResponse {
+                data: view,
+                first_transaction_on,
+            });
         }
 
         let action = ActionPerformed::new(actor, "finance.account.update", "account", account.id())
@@ -101,6 +119,7 @@ impl UpdateAccountUseCase {
                 has_transactions: view.has_transactions,
                 account,
             },
+            first_transaction_on,
         })
     }
 }
@@ -156,39 +175,242 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_opening_is_locked_after_the_first_transaction_but_the_name_is_not() {
+    async fn ac_25_the_owner_corrects_the_opening_balance_and_every_balance_follows() {
+        let kit = Kit::new();
+        let account = kit.account("Sicredi PJ", 94_500_000);
+        for day in 1..=175 {
+            kit.manual_transaction(
+                &account,
+                CashDirection::Out,
+                100,
+                &format!("2026-{:02}-{:02}", 1 + (day - 1) / 28, 1 + (day - 1) % 28),
+            );
+        }
+        let before = kit.store.state().transactions.clone();
+
+        let response = UpdateAccountUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                UpdateAccountRequest {
+                    opening_balance: Some(39_500),
+                    ..request(account.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.balance, 39_500 - 17_500);
+        assert_eq!(response.first_transaction_on, Some(date("2026-01-01")));
+        assert_eq!(kit.store.state().transactions, before);
+        let action = &kit.store.actions()[0];
+        assert_eq!(action.action, "finance.account.update");
+        assert_eq!(
+            action.before.as_ref().unwrap()["opening_balance"],
+            94_500_000
+        );
+        assert_eq!(action.after.as_ref().unwrap()["opening_balance"], 39_500);
+    }
+
+    #[tokio::test]
+    async fn ac_17_a_card_keeps_its_kind_once_it_has_an_entry() {
+        let kit = Kit::new();
+        let card = kit.card_account("Cartão Visa", 0);
+        let usecase = UpdateAccountUseCase::new(kit.repositories.clone());
+        let to_cash = |id| UpdateAccountRequest {
+            kind: Some("cash".to_string()),
+            ..request(id)
+        };
+
+        assert_eq!(
+            usecase
+                .handle(&kit.owner(), to_cash(card.id()))
+                .await
+                .unwrap()
+                .data
+                .account
+                .kind(),
+            AccountKind::Cash
+        );
+        let card = kit.card_account("Cartão Elo", 0);
+        kit.manual_transaction(&card, CashDirection::Out, 100, "2026-02-01");
+
+        match usecase.handle(&kit.owner(), to_cash(card.id())).await {
+            Err(UseCaseError::FieldRule { code, field, .. }) => {
+                assert_eq!(code, "account_has_transactions");
+                assert_eq!(field, "kind");
+            }
+            Err(other) => panic!("expected account_has_transactions, got {other:?}"),
+            Ok(_) => panic!("expected account_has_transactions"),
+        }
+    }
+
+    #[tokio::test]
+    async fn ac_26_the_opening_date_moves_up_to_the_first_live_transaction_and_the_kind_stays() {
         let kit = Kit::new();
         let account = kit.account("Caixa", 0);
-        kit.manual_transaction(&account, CashDirection::In, 100, "2026-02-01");
+        let mut early = kit.manual_transaction(&account, CashDirection::In, 100, "2026-02-01");
+        kit.manual_transaction(&account, CashDirection::In, 100, "2026-10-10");
+        early.remove();
+        kit.store.seed(|state| {
+            state
+                .transactions
+                .retain(|stored| stored.id() != early.id());
+            state.transactions.push(early.clone());
+        });
         let usecase = UpdateAccountUseCase::new(kit.repositories.clone());
 
+        match usecase
+            .handle(
+                &kit.owner(),
+                UpdateAccountRequest {
+                    opening_on: Some(date("2026-10-11")),
+                    ..request(account.id())
+                },
+            )
+            .await
+        {
+            Err(UseCaseError::FieldRule {
+                code,
+                field,
+                message,
+            }) => {
+                assert_eq!(code, "account_has_transactions");
+                assert!(["kind", "opening_on"].contains(&field));
+                assert_eq!(
+                    message,
+                    "A data de abertura não pode ficar depois do primeiro lançamento (10/10/2026)."
+                );
+            }
+            Err(other) => panic!("expected account_has_transactions, got {other:?}"),
+            Ok(_) => panic!("expected account_has_transactions"),
+        }
+        match usecase
+            .handle(
+                &kit.owner(),
+                UpdateAccountRequest {
+                    kind: Some("bank".to_string()),
+                    bank: Some(Some(BankInput {
+                        bank_code: "748".to_string(),
+                        branch: "0101".to_string(),
+                        number: "12345-6".to_string(),
+                    })),
+                    ..request(account.id())
+                },
+            )
+            .await
+        {
+            Err(UseCaseError::FieldRule {
+                code,
+                field,
+                message,
+            }) => {
+                assert_eq!(code, "account_has_transactions");
+                assert!(["kind", "opening_on"].contains(&field));
+                assert_eq!(
+                    message,
+                    "O tipo da conta não pode mudar depois do primeiro lançamento."
+                );
+            }
+            Err(other) => panic!("expected account_has_transactions, got {other:?}"),
+            Ok(_) => panic!("expected account_has_transactions"),
+        }
+        assert_eq!(kit.store.commits(), 0);
+
+        let response = usecase
+            .handle(
+                &kit.owner(),
+                UpdateAccountRequest {
+                    opening_on: Some(date("2026-10-10")),
+                    ..request(account.id())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.data.account.opening_on(), date("2026-10-10"));
+        assert_eq!(response.first_transaction_on, Some(date("2026-10-10")));
+    }
+
+    #[tokio::test]
+    async fn ac_27_only_the_owner_corrects_the_opening_once_there_are_transactions() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let fresh = kit.account("Nova", 0);
+        kit.manual_transaction(&account, CashDirection::In, 100, "2026-02-01");
+        let usecase = UpdateAccountUseCase::new(kit.repositories.clone());
+        let member = kit.member(&["account:update"]);
+
+        for change in [
+            UpdateAccountRequest {
+                opening_balance: Some(1),
+                ..request(account.id())
+            },
+            UpdateAccountRequest {
+                opening_on: Some(date("2026-01-15")),
+                ..request(account.id())
+            },
+            UpdateAccountRequest {
+                opening_balance: Some(10_000_000_000_001),
+                ..request(account.id())
+            },
+        ] {
+            assert!(matches!(
+                usecase.handle(&member, change).await,
+                Err(UseCaseError::ForbiddenBecause {
+                    permission: "owner",
+                    ..
+                })
+            ));
+        }
+        let renamed = usecase
+            .handle(
+                &member,
+                UpdateAccountRequest {
+                    name: Some("Caixa da loja".to_string()),
+                    opening_balance: Some(0),
+                    ..request(account.id())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(renamed.data.balance, 100);
+        let reshaped = usecase
+            .handle(
+                &member,
+                UpdateAccountRequest {
+                    opening_balance: Some(5_000),
+                    opening_on: Some(date("2026-03-01")),
+                    ..request(fresh.id())
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(reshaped.data.balance, 5_000);
+        assert_eq!(reshaped.first_transaction_on, None);
         assert!(matches!(
             usecase
                 .handle(
                     &kit.owner(),
                     UpdateAccountRequest {
-                        opening_balance: Some(1),
+                        opening_balance: Some(10_000_000_000_001),
                         ..request(account.id())
                     }
                 )
                 .await,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "account_has_transactions",
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "opening_balance",
                 ..
             }))
         ));
-        let view = usecase
+        usecase
             .handle(
                 &kit.owner(),
                 UpdateAccountRequest {
-                    name: Some("Caixa da loja".to_string()),
+                    opening_balance: Some(-50_000),
                     ..request(account.id())
                 },
             )
             .await
-            .unwrap()
-            .data;
-        assert_eq!(view.balance, 100);
+            .unwrap();
     }
 
     #[tokio::test]

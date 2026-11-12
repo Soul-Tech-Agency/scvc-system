@@ -27,6 +27,8 @@ pub struct Operation {
     pub path: String,
     pub module: String,
     pub summary: String,
+    /// The operation's own description (its guidance for the model), when any.
+    pub description: Option<String>,
     pub permission: Option<String>,
     pub params: Vec<Param>,
     pub method: String,
@@ -73,6 +75,9 @@ impl Operation {
         described["label"] = json!(self.label);
         described["method"] = json!(self.method.to_uppercase());
         described["kind"] = json!(if self.is_write() { "write" } else { "read" });
+        if let Some(description) = &self.description {
+            described["description"] = json!(description);
+        }
         if let Some(body) = &self.body {
             described["body"] = body.clone();
         }
@@ -244,6 +249,10 @@ impl Catalog {
                         path: path.clone(),
                         module: operation["tags"][0].as_str().unwrap_or_default().to_owned(),
                         summary: ok["description"].as_str().unwrap_or_default().to_owned(),
+                        description: operation["description"]
+                            .as_str()
+                            .filter(|text| !text.is_empty())
+                            .map(str::to_owned),
                         permission: permission(&operation["responses"]["403"]["description"]),
                         params,
                         method: method.to_owned(),

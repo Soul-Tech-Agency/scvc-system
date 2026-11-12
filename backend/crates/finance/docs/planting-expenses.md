@@ -6,7 +6,7 @@ A farm ties a service or an expense to a talhão in a safra, a plantio of `farmi
 
 - `Title.planting_id` and `Transaction.planting_id`: `Option<Uuid>`. Only a manual payable (a `Payable` with origin `Manual`) and a manual outgoing lançamento (`Out`, origin `Manual`) take it; any other title or transaction answers `invalid` on `planting_id` ("Só contas a pagar e saídas lançadas à mão podem ser de um talhão.").
 - The plantio is checked with `PlantingDirectory` when it is set or changed: it exists in the company and isn't removed (404 `not_found`). A grain merchant has no plantios, so any id answers 404. An `update` that sends the plantio the title already has doesn't check it again, so a title whose plantio was removed meanwhile keeps it and its other fields still change.
-- A title's `register` and `update` set it, change it, or clear it (`null`) at any time, settled or not, like its category; a lançamento's is set by its `register` only (lançamentos have no update).
+- A title's `register` and `update` set it, change it, or clear it (`null`) at any time, settled or not, like its category; a lançamento's is set by its `register` and set, changed, or cleared (`null`) by its correction (`PATCH /transactions/{id}`, ADR 0022 AC-2); a manual `In` never takes one (`invalid` on `planting_id`).
 - One plantio per expense: an expense of several talhões isn't split.
 - Nothing else changes: the title's and the lançamento's rules are the same as without a plantio.
 

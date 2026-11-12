@@ -29,6 +29,10 @@ pub enum UseCaseError {
     Unauthenticated,
     #[error("missing permission: {0}")]
     Forbidden(&'static str),
+    #[error("{message}")]
+    FieldRule { code: &'static str, field: &'static str, message: String },
+    #[error("missing permission: {permission}")]
+    ForbiddenBecause { permission: &'static str, message: String },
     #[error("{0} not found")]
     NotFound(&'static str),
     #[error("{message}")]
@@ -44,9 +48,11 @@ pub enum UseCaseError {
 }
 ```
 
+`FieldRule` and `ForbiddenBecause` (ADR 0022, S3) are additive: `DomainError`, `Rule`, and `Forbidden` keep their shape and their bodies. `UseCaseError::on_field(field)` turns a `Domain(Rule)` into a `FieldRule` on that field and leaves any other error as it is, so an entity keeps returning `Rule` and the usecase, which knows the input, names the field.
+
 With the `postgres` feature, the kernel implements `From<sqlx::Error> for RepositoryError` (modules can't, because of the orphan rule), so `?` converts sqlx errors in `infra/database`: a unique or foreign key violation becomes `Conflict` with the constraint's name, and any other error becomes `Unexpected`, keeping it as the source.
 
-With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (modules can't, because of the orphan rule). The body is `{ "error": { "code": "...", "message": "...", "field": "..." } }`, with `field` only for `Invalid`. For 500 and 502, the details go only to the log. The body's type is `ErrorBody { error: ErrorDetail { code, message, field: Option<String>, reason: Option<String> } }`, which derives `ToSchema`, so every module's OpenAPI can reference it. `reason` is a machine sub-code a route sets on its own (ADR 0018 Amendment 3, addition 4: the verdict of `signature_not_verified`); it is written only when set, so every other body is unchanged. `ErrorBody::new(code, message)` builds one without `field` or `reason`, `with_field` and `with_reason` add them, and `http::error_response(status, code, message)` turns one into a response, for errors that aren't a `UseCaseError` (`app`'s 405, 429, and 503).
+With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (modules can't, because of the orphan rule). The body is `{ "error": { "code": "...", "message": "...", "field": "..." } }`, with `field` only for `Invalid` and `FieldRule`. For 500 and 502, the details go only to the log. The body's type is `ErrorBody { error: ErrorDetail { code, message, field: Option<String>, reason: Option<String> } }`, which derives `ToSchema`, so every module's OpenAPI can reference it. `reason` is a machine sub-code a route sets on its own (ADR 0018 Amendment 3, addition 4: the verdict of `signature_not_verified`); it is written only when set, so every other body is unchanged. `ErrorBody::new(code, message)` builds one without `field` or `reason`, `with_field` and `with_reason` add them, and `http::error_response(status, code, message)` turns one into a response, for errors that aren't a `UseCaseError` (`app`'s 405, 429, and 503).
 
 | Error | Status | `code` | `message` |
 |---|---|---|---|
@@ -54,6 +60,8 @@ With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (module
 | `DomainError::Rule` | 422 | its own | its own |
 | `UseCaseError::Unauthenticated` | 401 | `unauthenticated` | Faça login para continuar. |
 | `UseCaseError::Forbidden` | 403 | `forbidden` | Você não tem permissão para esta ação. |
+| `UseCaseError::ForbiddenBecause` | 403 | `forbidden` | its own |
+| `UseCaseError::FieldRule` | 422 | its own, with `field` | its own |
 | `UseCaseError::NotFound` | 404 | `not_found` | Registro não encontrado. |
 | `UseCaseError::Conflict` | 409 | its own | its own |
 | `UseCaseError::RateLimited` | 429 | its own | its own |

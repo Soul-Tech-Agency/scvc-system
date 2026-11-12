@@ -77,6 +77,15 @@ impl IntoResponse for UseCaseError {
             UseCaseError::Domain(DomainError::Rule { code, message }) => {
                 error_response(StatusCode::UNPROCESSABLE_ENTITY, code, &message)
             }
+            UseCaseError::FieldRule {
+                code,
+                field,
+                message,
+            } => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ErrorBody::new(code, &message).with_field(field)),
+            )
+                .into_response(),
             UseCaseError::Unauthenticated => error_response(
                 StatusCode::UNAUTHORIZED,
                 "unauthenticated",
@@ -84,6 +93,9 @@ impl IntoResponse for UseCaseError {
             ),
             UseCaseError::Forbidden(_) => {
                 error_response(StatusCode::FORBIDDEN, "forbidden", FORBIDDEN_MESSAGE)
+            }
+            UseCaseError::ForbiddenBecause { message, .. } => {
+                error_response(StatusCode::FORBIDDEN, "forbidden", &message)
             }
             UseCaseError::NotFound(_) => {
                 error_response(StatusCode::NOT_FOUND, "not_found", NOT_FOUND_MESSAGE)
@@ -343,6 +355,41 @@ mod tests {
             .into(),
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({ "error": { "code": "insufficient_stock", "message": "Saldo insuficiente." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_field_rule_answers_422_with_its_code_and_its_field() {
+        assert_error(
+            UseCaseError::FieldRule {
+                code: "account_has_transactions",
+                field: "opening_on",
+                message: "A data de abertura não pode ficar depois do primeiro lançamento (10/10/2026)."
+                    .to_string(),
+            },
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": { "code": "account_has_transactions", "message": "A data de abertura não pode ficar depois do primeiro lançamento (10/10/2026).", "field": "opening_on" } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn forbidden_answers_403_with_the_generic_message_unless_one_is_given() {
+        assert_error(
+            UseCaseError::Forbidden("account:update"),
+            StatusCode::FORBIDDEN,
+            json!({ "error": { "code": "forbidden", "message": "Você não tem permissão para esta ação." } }),
+        )
+        .await;
+        assert_error(
+            UseCaseError::ForbiddenBecause {
+                permission: "owner",
+                message: "Só o dono pode corrigir o saldo inicial ou a data de abertura de uma conta com lançamentos."
+                    .to_string(),
+            },
+            StatusCode::FORBIDDEN,
+            json!({ "error": { "code": "forbidden", "message": "Só o dono pode corrigir o saldo inicial ou a data de abertura de uma conta com lançamentos." } }),
         )
         .await;
     }

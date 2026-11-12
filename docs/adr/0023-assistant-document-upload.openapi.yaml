@@ -1,0 +1,210 @@
+# ADR 0023 contract fragment (OpenAPI 3.1). Proposed, 2026-11-09.
+# New: GET /attach-targets (finance_attach_target_list, assistant class `internal`).
+# Reclassified, shape unchanged: POST /documents/{id}/links (finance_document_link) closed -> write_s.
+# Reused unchanged by the /anexar page: POST /documents, GET /documents/duplicates,
+# POST /documents/xml-preview, GET /titles/{id}/documents, GET /settlements/{id}/documents,
+# POST /contracts/{id}/attachments, GET /contracts/{id} (ADR 0016 S3 as built in be-attachments-s1).
+# The MCP tool `attachment_upload_link` is not an API operation; its contract is ADR 0023 Decision 4.
+# Page URL (Decision 2): {APP_URL}/anexar?empresa={uuid}&alvo=conta|baixa|contrato&ids={uuid}[,{uuid}…][&tipo={doc_type}]
+openapi: 3.1.0
+info:
+  title: ADR 0023 fragment, attaching through the assistant
+  version: 0.1.0
+paths:
+  /attach-targets:
+    get:
+      operationId: finance_attach_target_list
+      tags: [finance]
+      summary: Targets of an attach link, in one read (page, link tool, S3 enricher)
+      description: |
+        Checks in order: 401; 422 `invalid` (target, ids, type); 403 `forbidden` when the caller lacks the
+        attach right for the kind (checked before any lookup); then 200 with a state per target.
+        A payroll title (or its settlement) without Folha answers `not_found` (AC-51, silent).
+        Header `X-Company-Id` required. No lock, no audit.
+      parameters:
+        - name: target
+          in: query
+          required: true
+          schema: { type: string, enum: [title, settlement, contract] }
+        - name: ids
+          in: query
+          required: true
+          description: 1 to 50 UUIDs separated by commas (exactly 1 for `contract`); duplicates dropped, order kept
+          schema: { type: string }
+        - name: type
+          in: query
+          required: false
+          description: suggested doc_type, echoed into `attach_url` only when it is in `types`; refused for `contract`
+          schema: { $ref: '#/components/schemas/DocType' }
+      responses:
+        '200':
+          description: One entry per target
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttachTargetsBody' }
+              examples:
+                one_settlement_ok:
+                  value:
+                    data:
+                      target: settlement
+                      types: [comprovante, recibo, outro]
+                      attach_url: https://app.example.com/anexar?empresa=0b6f1c3e-4a52-4f0e-9a51-6f3d2c1b7a10&alvo=baixa&ids=5e1d9a40-2c7b-4f61-8d0e-3b9a7c2e1f55&tipo=comprovante
+                      targets:
+                        - id: 5e1d9a40-2c7b-4f61-8d0e-3b9a7c2e1f55
+                          state: ok
+                          message: null
+                          offset: false
+                          documents_count: 0
+                          limit: 10
+                          partner_ids: [9c2a7e10-1b3d-4c5e-8f60-7a8b9c0d1e2f]
+                          label:
+                            net: 5000000
+                            settled_on: '2026-10-03'
+                            installment_number: 2
+                            title_id: 3f4e5d6c-7b8a-4c9d-8e1f-0a1b2c3d4e5f
+                            title_kind: receivable
+                            title_description: Venda soja RK
+                            partner_name: RK
+                reversed_and_missing:
+                  value:
+                    data:
+                      target: settlement
+                      types: [comprovante, recibo, outro]
+                      attach_url: null
+                      targets:
+                        - id: 5e1d9a40-2c7b-4f61-8d0e-3b9a7c2e1f55
+                          state: reversed
+                          message: 'Esta baixa foi estornada: não recebe novos documentos.'
+                          offset: false
+                          documents_count: 1
+                          limit: 10
+                          partner_ids: [9c2a7e10-1b3d-4c5e-8f60-7a8b9c0d1e2f]
+                          label:
+                            net: 5000000
+                            settled_on: '2026-10-03'
+                            installment_number: 2
+                            title_id: 3f4e5d6c-7b8a-4c9d-8e1f-0a1b2c3d4e5f
+                            title_kind: receivable
+                            title_description: Venda soja RK
+                            partner_name: RK
+                        - id: 6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d
+                          state: not_found
+                          message: null
+                          offset: null
+                          documents_count: null
+                          limit: 10
+                          partner_ids: []
+                          label: null
+                contract_full:
+                  value:
+                    data:
+                      target: contract
+                      types: []
+                      attach_url: null
+                      targets:
+                        - id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+                          state: full
+                          message: Este contrato já tem 10 arquivos. Remova um antes de enviar outro.
+                          offset: null
+                          documents_count: 10
+                          limit: 10
+                          partner_ids: [2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e]
+                          label: { kind: sale, number: 004/2026, status: open, partner_name: Agro Comércio }
+        '401': { $ref: '#/components/responses/Error' }
+        '403':
+          description: '`forbidden` (ForbiddenBecause, built at 64df4b71): per kind "Você não tem permissão para anexar arquivos nesta conta." / "… nesta baixa." / "… neste contrato."; the body is identical for existing, missing and foreign ids'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+        '422':
+          description: '`invalid` on `target`, `ids` or `type`'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+  /documents/{id}/links:
+    post:
+      operationId: finance_document_link
+      description: Unchanged shape (ADR 0016). Assistant class `closed` -> `write_s` (ADR 0023 Decision 6), enricher `finance_document_link`.
+      x-assistant-class: write_s
+      x-assistant-label: Ligar documento a mais contas ou baixas
+      responses:
+        '200': { description: as built (DocumentBody); a target already linked is left as is }
+components:
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorBody' } } }
+  schemas:
+    ErrorBody:
+      $ref: '../../backend/openapi.json#/components/schemas/ErrorBody'
+    DocType:
+      type: string
+      enum: [nota_fiscal, boleto, cupom, contrato, pedido, comprovante, recibo, outro]
+    AttachTargetsBody:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/AttachTargetsData' }
+    AttachTargetsData:
+      type: object
+      required: [target, types, attach_url, targets]
+      properties:
+        target: { type: string, enum: [title, settlement, contract] }
+        types:
+          type: array
+          description: doc_types every `ok` target accepts; settlements lose comprovante/recibo when any is offset; [] for contract
+          items: { $ref: '#/components/schemas/DocType' }
+        attach_url:
+          type: [string, 'null']
+          description: the /anexar link (ADR 0023 Decision 2), only when every target is `ok`
+        targets:
+          type: array
+          items: { $ref: '#/components/schemas/AttachTarget' }
+    AttachTarget:
+      type: object
+      required: [id, state, message, offset, documents_count, limit, partner_ids, label]
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [ok, not_found, reversed, full] }
+        message:
+          type: [string, 'null']
+          description: the existing texts as built, `reversed` = settlement_reversed, `full` = attachment_limit (title/settlement "Este destino já tem 10 documentos. Desvincule um antes de anexar outro."; contract "Este contrato já tem 10 arquivos. Remova um antes de enviar outro."); null otherwise
+        offset:
+          type: [boolean, 'null']
+          description: settlements only (kind = offset); null for other kinds and for not_found
+        documents_count:
+          type: [integer, 'null']
+          description: live documents (title/settlement) or attachments not removed (contract); null for not_found, or when the title or settlement holds a Folha-restricted document and the caller lacks Folha
+        limit: { type: integer, const: 10 }
+        partner_ids:
+          type: array
+          description: for the MCP's employee rule; title partner, settlement's title partner, contract partner + buyers; [] for not_found
+          items: { type: string, format: uuid }
+        label:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/TitleLabel'
+            - $ref: '#/components/schemas/SettlementLabel'
+            - $ref: '#/components/schemas/ContractLabel'
+    TitleLabel:
+      type: object
+      required: [kind, description, partner_name]
+      properties:
+        kind: { type: string, enum: [payable, receivable] }
+        description: { type: string }
+        partner_name: { type: [string, 'null'] }
+    SettlementLabel:
+      type: object
+      required: [net, settled_on, installment_number, title_id, title_kind, title_description, partner_name]
+      properties:
+        net: { type: integer, description: cents, amount + interest - discount }
+        settled_on: { type: string, format: date }
+        installment_number: { type: integer }
+        title_id: { type: string, format: uuid }
+        title_kind: { type: string, enum: [payable, receivable] }
+        title_description: { type: string }
+        partner_name: { type: [string, 'null'] }
+    ContractLabel:
+      type: object
+      required: [kind, number, status, partner_name]
+      properties:
+        kind: { type: string, enum: [purchase, sale] }
+        number: { type: [string, 'null'], description: null when the contract has no number }
+        status: { type: string, enum: [open, closed] }
+        partner_name: { type: [string, 'null'] }

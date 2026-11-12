@@ -119,6 +119,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ac_15_registers_a_card_without_bank_details_and_refuses_them() {
+        let kit = Kit::new();
+        let usecase = RegisterAccountUseCase::new(kit.repositories.clone());
+
+        let view = usecase
+            .handle(
+                &kit.member(&["account:create"]),
+                RegisterAccountRequest {
+                    opening_balance: -80_000,
+                    ..request("Cartão Visa", "card", None)
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        assert_eq!(view.account.kind(), AccountKind::Card);
+        assert!(view.account.bank().is_none());
+        assert_eq!(view.balance, -80_000);
+
+        match usecase
+            .handle(&kit.owner(), request("Cartão Elo", "card", Some(bank())))
+            .await
+        {
+            Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "bank");
+                assert_eq!(message, "Cartão não tem banco, agência e número.");
+            }
+            Err(other) => panic!("expected invalid bank, got {other:?}"),
+            Ok(_) => panic!("expected invalid bank"),
+        }
+        assert_eq!(kit.store.state().accounts.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_card_name_is_unique_among_the_live_accounts_of_the_company() {
+        let kit = Kit::new();
+        kit.account("Cartão Visa", 0);
+
+        assert!(matches!(
+            RegisterAccountUseCase::new(kit.repositories.clone())
+                .handle(&kit.owner(), request("Cartão Visa", "card", None))
+                .await,
+            Err(UseCaseError::Conflict {
+                code: "account_name_in_use",
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test]
     async fn a_cash_account_takes_no_bank_details() {
         let kit = Kit::new();
 

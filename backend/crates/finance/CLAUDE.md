@@ -1,6 +1,6 @@
 # Module: finance
 
-The company's money: bank and cash accounts, payables and receivables with their payments and categories, grain purchase and sale contracts with their price fixations and the links between them, the lousa's price history, the purchases, sales, and withdrawals that follow the stock, the purchases of supplies, and freight.
+The company's money: bank, cash and card accounts, payables and receivables with their payments and categories, grain purchase and sale contracts with their price fixations and the links between them, the lousa's price history, the purchases, sales, and withdrawals that follow the stock, the purchases of supplies, and freight.
 
 **Not this module's responsibility:**
 - Stock quantities and balances: `inventory` module (`finance` follows its movements)
@@ -52,9 +52,9 @@ Exported in `pub const PERMISSIONS`:
 
 ```
 account:create  account:read  account:update  account:delete
-transaction:create  transaction:read  transaction:delete
+transaction:create  transaction:read  transaction:update  transaction:delete
 title:create  title:read  title:update  title:delete
-settlement:create  settlement:read  settlement:delete
+settlement:create  settlement:read  settlement:update  settlement:delete
 contract:create  contract:read  contract:update  contract:delete
 fixation:create  fixation:read  fixation:delete
 contract_link:create  contract_link:read  contract_link:update  contract_link:delete

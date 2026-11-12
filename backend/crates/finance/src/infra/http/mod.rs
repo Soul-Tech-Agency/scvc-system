@@ -1,4 +1,5 @@
 mod account;
+mod attach_targets;
 mod board_price;
 mod category;
 mod commission;
@@ -54,6 +55,8 @@ use crate::infra::database::repositories;
 use common::Finance;
 use shared_kernel::nfe::TrustAnchors;
 
+pub use attach_targets::attach_targets_router;
+
 #[allow(clippy::too_many_arguments)]
 pub fn router(
     pool: PgPool,
@@ -96,7 +99,9 @@ pub fn router(
         )
         .route(
             "/transactions/{id}",
-            get(transaction::get).delete(transaction::remove),
+            get(transaction::get)
+                .patch(transaction::update)
+                .delete(transaction::remove),
         )
         .route("/categories", post(category::register).get(category::list))
         .route(
@@ -141,7 +146,9 @@ pub fn router(
         )
         .route(
             "/settlements/{id}",
-            get(settlement::get).delete(settlement::remove),
+            get(settlement::get)
+                .patch(settlement::update)
+                .delete(settlement::remove),
         )
         .route(
             "/board-prices",
@@ -455,6 +462,7 @@ pub struct DocumentsApiDoc;
         transaction::list,
         transaction::get,
         transaction::remove,
+        transaction::update,
         category::register,
         category::list,
         category::get,
@@ -463,6 +471,7 @@ pub struct DocumentsApiDoc;
         category::report,
         expense_report::report,
         title::register,
+        attach_targets::list,
         title::list,
         title::get,
         title::update,
@@ -472,6 +481,7 @@ pub struct DocumentsApiDoc;
         settlement::list,
         settlement::get,
         settlement::remove,
+        settlement::update,
         board_price::register,
         board_price::list,
         board_price::get,
@@ -578,10 +588,13 @@ pub struct DocumentsApiDoc;
         account::BankData,
         account::AccountData,
         account::AccountBody,
+        account::AccountDetailData,
+        account::AccountDetailBody,
         account::AccountListBody,
         account::TransferData,
         account::TransferResultBody,
         transaction::RegisterTransactionBody,
+        transaction::UpdateTransactionBody,
         transaction::TransactionData,
         transaction::TransactionBody,
         transaction::TransactionListBody,
@@ -624,6 +637,7 @@ pub struct DocumentsApiDoc;
         title::TitleListBody,
         title::RemovedTitleBody,
         settlement::RegisterSettlementBody,
+        settlement::UpdateSettlementBody,
         settlement::SettlementData,
         settlement::SettlementOffsetData,
         settlement::SettlementBody,
@@ -797,6 +811,13 @@ pub struct DocumentsApiDoc;
         quality_standard::QualityStandardData,
         quality_standard::QualityStandardBody,
         quality_standard::QualityStandardListBody,
+        attach_targets::AttachTargetsBody,
+        attach_targets::AttachTargetsData,
+        attach_targets::AttachTargetData,
+        attach_targets::AttachLabelData,
+        attach_targets::TitleLabelData,
+        attach_targets::SettlementLabelData,
+        attach_targets::ContractLabelData,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "finance", description = "Accounts, payables and receivables, contracts, the lousa, purchases, sales, withdrawals, input purchases, freight, the taxes withheld on purchases, and the brokers' commissions"))
@@ -827,6 +848,8 @@ impl Modify for ActiveCompanyHeader {
     }
 }
 
+#[cfg(test)]
+mod attach_targets_tests;
 #[cfg(test)]
 mod document_tests;
 #[cfg(test)]
