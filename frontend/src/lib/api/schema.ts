@@ -8008,7 +8008,7 @@ export interface components {
             /** @description What is missing, in this order; empty when complete. */
             missing_fields: components["schemas"]["MissingFieldData"][];
             name: string;
-            person_kind: components["schemas"]["PersonKindData"];
+            person_kind: components["schemas"]["PartnerPersonKindData"];
             /**
              * @description The principal phone; `null` when the partner has no phone.
              * @example +5514988887777
@@ -8047,6 +8047,11 @@ export interface components {
         };
         /** @enum {string} */
         PartnerPaymentMethod: "pix" | "bank_account" | "boleto" | "check" | "cash";
+        /**
+         * @description `individual` is a natural person (CPF), `company` a legal entity (CNPJ).
+         * @enum {string}
+         */
+        PartnerPersonKindData: "individual" | "company";
         PartnerPhoneData: {
             is_main: boolean;
             label: string | null;
@@ -8217,11 +8222,8 @@ export interface components {
             /** Format: uuid */
             user_id: string;
         };
-        /**
-         * @description `individual` is a natural person (CPF), `company` a legal entity (CNPJ).
-         * @enum {string}
-         */
-        PersonKindData: "individual" | "company";
+        /** @enum {string} */
+        PersonKindData: "member" | "employee";
         PersonRefBody: {
             /** Format: uuid */
             id: string;
@@ -9443,7 +9445,7 @@ export interface components {
             document?: string | null;
             /** @example João da Silva */
             name: string;
-            person_kind?: components["schemas"]["PersonKindData"] | null;
+            person_kind?: components["schemas"]["PartnerPersonKindData"] | null;
             /** @example (14) 98888-7777 */
             phone?: string | null;
             /** @description Optional; omitted or empty means the partner has no phone. */
@@ -11503,7 +11505,7 @@ export interface components {
             /** @description Absent keeps it; `null` or blank clears it; a text sets it. */
             document?: string | null;
             name?: string | null;
-            person_kind?: components["schemas"]["PersonKindData"] | null;
+            person_kind?: components["schemas"]["PartnerPersonKindData"] | null;
             phone?: string | null;
             /** @description Replaces the whole list; an empty list removes every phone. */
             phones?: components["schemas"]["PartnerPhoneInput"][] | null;
@@ -29953,7 +29955,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a rejected note (`invoice_not_rejected`), or the codes of the issue's preview */
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
