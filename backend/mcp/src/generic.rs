@@ -83,12 +83,22 @@ pub fn validate(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
                 }
             }
             for (name, field) in fields {
-                match properties.and_then(|properties| properties.get(name)) {
-                    Some(property) => validate(property, field, &format!("{at}.{name}"))?,
-                    None if properties.is_some() && schema["additionalProperties"].is_null() => {
+                match (
+                    properties.and_then(|properties| properties.get(name)),
+                    &schema["additionalProperties"],
+                ) {
+                    (Some(property), _) => validate(property, field, &format!("{at}.{name}"))?,
+                    (None, Value::Bool(true)) => {}
+                    (None, extra @ Value::Object(_)) => {
+                        validate(extra, field, &format!("{at}.{name}"))?;
+                    }
+                    (None, Value::Bool(false)) => {
                         return Err(format!("{at}: campo desconhecido {name}."));
                     }
-                    None => {}
+                    (None, _) if properties.is_some() => {
+                        return Err(format!("{at}: campo desconhecido {name}."));
+                    }
+                    (None, _) => {}
                 }
             }
         }
