@@ -311,34 +311,63 @@ fn an_unknown_field_is_refused_at_top_nested_object_and_array_item_naming_field_
         "body.items[1]",
     );
     check("party_partner_register", &["phones", "1"], "body.phones[1]");
-    // A container that is itself optional (oneOf [object, null]) is still refused, but the
-    // pre-existing oneOf rule reports only the container ("valor inválido"), not the field.
-    let refused_without_the_field = |id: &str, at: &[&str], path: &str| {
-        let schema = catalog.get(id).unwrap().body.as_ref().unwrap();
-        let bad = add_unknown(&of(id), at);
-        assert_eq!(
-            validate(schema, &bad, "body"),
-            Err(format!("{path}: valor inválido.")),
-            "{id}"
-        );
-    };
-    refused_without_the_field(
+    // A container that is itself optional (oneOf [object, null]) names the field and path too.
+    check(
         "tasks_observation_register",
         &["action", "responsibles", "1"],
-        "body.action",
+        "body.action.responsibles[1]",
     );
-    refused_without_the_field(
+    check(
         "finance_contract_register",
         &["brokerage", "rate"],
-        "body.brokerage",
+        "body.brokerage.rate",
     );
-    refused_without_the_field(
+    check(
         "finance_input_purchase_register",
         &["paid_from"],
         "body.paid_from",
     );
-    refused_without_the_field("finance_account_register", &["bank"], "body.bank");
-    refused_without_the_field("fiscal_profile_update", &["address"], "body.address");
+    check("finance_account_register", &["bank"], "body.bank");
+    check("fiscal_profile_update", &["address"], "body.address");
+    // A scalar where a nullable object is expected, and a union of two object options, keep the
+    // generic message (no single object option to blame).
+    let schema = catalog
+        .get("tasks_observation_register")
+        .unwrap()
+        .body
+        .as_ref()
+        .unwrap();
+    let mut scalar = of("tasks_observation_register");
+    scalar["action"] = json!(5);
+    assert_eq!(
+        validate(schema, &scalar, "body"),
+        Err("body.action: valor inválido.".to_owned())
+    );
+    let two = json!({ "oneOf": [
+        { "type": "object", "additionalProperties": false, "properties": { "a": { "type": "string" } } },
+        { "type": "object", "additionalProperties": false, "properties": { "b": { "type": "string" } } },
+    ] });
+    assert_eq!(
+        validate(&two, &json!({ "c": "x" }), "body"),
+        Err("body: valor inválido.".to_owned())
+    );
+    assert!(validate(&two, &json!({ "b": "x" }), "body").is_ok());
+    // a very long unknown name is echoed cut
+    let long = "x".repeat(500);
+    let mut body = of("tasks_task_register");
+    body[long.as_str()] = json!(1);
+    let message = validate(
+        catalog
+            .get("tasks_task_register")
+            .unwrap()
+            .body
+            .as_ref()
+            .unwrap(),
+        &body,
+        "body",
+    )
+    .unwrap_err();
+    assert!(message.len() < 200 && message.contains('…'), "{message}");
 }
 
 #[tokio::test]
