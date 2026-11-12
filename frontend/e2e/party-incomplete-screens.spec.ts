@@ -104,6 +104,8 @@ test.describe("Partner list, incomplete (AC-15, AC-18)", () => {
     await page.setViewportSize({ width: 320, height: 700 });
     await openWorld(page, "/parceiros?incompletos=sim");
     await expect(page.getByRole("link", { name: "Maria Sem Documento" })).toBeVisible();
+    await expect(page.getByRole("switch", { name: "Só incompletos" })).toBeChecked();
+    await expect(page.getByText("Só incompletos", { exact: true })).toHaveCount(1);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
     expect(await wcagViolations(page)).toEqual([]);
   });
