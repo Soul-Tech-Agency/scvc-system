@@ -11,6 +11,7 @@
 - **Delta 1 (2026-11-12):** the DBA approved D6 with changes (folded in), and D4 gained decode notes.
 - **Delta 2 (2026-11-12):** the user's decisions are applied. D5 now has messages that name the role, the new code `carrier_incomplete`, and a check of past invoices. The QA-1 (b) variant is removed. Q-2 (b) has an owner. The slice briefs are added.
 - **Delta 3 (2026-11-12):** the carrier check moves next to the buyer check, as built in B2 (`build/be-79-b2-fiscal` @ 7a0fb17c), instead of the freight branch. D5 states the full order of refusals and the older `recipient_incomplete` messages. The B2 and B4 briefs are updated, and B4 gains the integration notes of the B2 and B3 reports.
+- **Delta 4 (2026-11-12):** ruling on ARQ-1 (design `build/design-79-partner-incomplete` @ 3341e661, AC-19b). F2's `carrier_incomplete` case may link to the carrier, which the frontend finds with `GET /freights?ticket_id={sale.ticket_id}&per_page=1`. This is the same freight `prepare()` uses (verified at `build/be-79-b2-fiscal` @ 7a0fb17c). No backend or contract change. Only the F2 brief changes.
 **Spec:** `docs/product/features/partner-incomplete.md` on `po/partner-incomplete` (backlog #79, AC-1 to AC-26 and AC-12a). The user's request is `inbox/request-1111-partner-incomplete.md`. The spec's questions Q-1 to Q-7 are referenced below.
 **Base:** `build/first-round` @ 07001523.
 **Supersedes:** in `backend/crates/party/docs/partners.md`, the rule "document: required" and "the document stays required" in `register`. The #74 phone rules (AC-48 to AC-51 and the deploy rules for the optional phone) are unchanged and reused here.
@@ -140,7 +141,16 @@ All of these live in `crates/party/src/infra/database/queries.rs`.
   - With `carrier_incomplete`, an unchanged screen falls to `default` and shows only the message, which is safe.
 - **What each slice adds:**
   - **B2:** adds `carrier_incomplete` to the OpenAPI descriptions of issue, preview and retry.
-  - **F2:** adds a `carrier_incomplete` case with one line, "Peça a quem cadastra parceiros para completar o CPF/CNPJ do transportador." (copy proposal for Traço/PO), and no link, because the component does not know the carrier's id.
+  - **F2:** adds a `carrier_incomplete` case. The line "Peça a quem cadastra parceiros para completar o CPF/CNPJ do transportador." is the default. When the carrier can be found (Delta 4, below), the case links to the carrier's page instead.
+- **The carrier link (Delta 4, ARQ-1).** The error stays `(code, message)`. The frontend finds the carrier itself:
+  - **Lookup:** `GET /freights?ticket_id={sale.ticket_id}&per_page=1`. Send no other filter (`from`, `to`, `carrier_id`, `company_pays`) and keep the default order. Then read `items[0].carrier_id` and `carrier_name`.
+  - **Why it is the same freight:** `prepare()` takes `sale.freight` from finance's sale summary (`finance/.../database/queries.rs`). That query is `DISTINCT ON (ticket_id) … WHERE company_id = $1 AND ticket_id = ANY($2) AND deleted_at IS NULL ORDER BY ticket_id, created_at DESC, id DESC`. `GET /freights` (`freight_repository.rs`) applies the same company, the same not-removed rule and the same ticket filter, ordered `created_at DESC, id DESC`. So its first item is the freight `prepare()` checked.
+  - **A ticket can have more than one freight.** No unique key exists, only `freights_ticket_idx`. The rule is "the newest freight not removed", not "the only one". The design spec's "one non-removed freight per ticket" is wrong, but `per_page=1` with the default order is correct.
+  - **Show the link only** when the user has `partner:update` (as in the design), the sale has a `ticket_id`, the user has `freight:read`, and the lookup returns 2xx with an item. In every other case, show the default line, never a guessed link. Never fall back to the buyer.
+  - **A freight can change after the refusal.** If it is edited or removed before the lookup, the link goes to the carrier that the next attempt will check. That is the right partner to fix. The label uses the `carrier_name` from the lookup, so the link and its label always name the same partner.
+  - **Company isolation:** `GET /freights` is scoped to the active company and needs `freight:read`. The partner page keeps its own `partner:read` check. So the client only ever sees an id the caller could already read.
+  - **Rejected, (b) carrier id in `ErrorDetail`:** issue, preview and retry need only `invoice:create` or `invoice:update`. Putting the id in the error would show a partner id to a user who has neither `freight:read` nor `partner:read`. It would also misuse `field`/`reason`, which name a request field and a validation reason. And it would reopen B2 (or move work into B4) while B2's gates run. Option (b) also gains nothing for `recipient_incomplete`, because the sale's `buyer_id` is already in the client.
+  - **Rejected, (c) no link:** it drops AC-19b, and the safe lookup above already exists.
 - **Carrier check placement (Delta 3):** right after the buyer check, before the buyer's address and state-registration checks, `derived_key`, `ensure_defaults` and the freight branch.
   - `prepare()` loads the buyer and the freight's `carrier_id` (only when the sale has freight, the same condition as the freight branch) in one `details()` call.
   - When the carrier partner is found and `document` is `None`, `prepare()` refuses. The freight branch then only maps the already-checked carrier.
@@ -461,7 +471,7 @@ Every slice:
   - `schema.ts` regenerated, and `records/partners.ts` gains `incomplete`;
   - `partner-combobox.tsx`: null-safe, with the warning icon and the accessible text "Cadastro incompleto";
   - null-safe `maskDocument`/`documentTypeLabel`;
-  - the `carrier_incomplete` case in `invoice-refusal-fix.tsx`;
+  - the `carrier_incomplete` case in `invoice-refusal-fix.tsx`. **Delta 4:** the link to `/parceiros/{carrier_id}` comes from the D5 lookup (`GET /freights?ticket_id=…&per_page=1`, no other filter). It shows only with `partner:update`, a sale `ticket_id`, `freight:read` and a 2xx response with an item; otherwise the default line. Pass the sale's `ticket_id` to the component without parsing `message`. **Tests:** the link appears from the first item; the line shows with no `ticket_id`, without `freight:read`, on an empty list and on an error; never the buyer's page;
   - the counter mounted.
 
 **F1, frontend party** (after F2's `schema.ts`, with Traço's layout).
