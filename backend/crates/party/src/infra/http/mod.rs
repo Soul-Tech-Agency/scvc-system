@@ -320,6 +320,8 @@ pub fn router(pool: PgPool, permission_catalog: Arc<[&'static str]>) -> Router {
         member::MemberNameListBody,
         partner::PartnerAddressInput,
         partner::PartnerPhoneInput,
+        partner::PersonKindData,
+        partner::MissingFieldData,
         partner::RegisterPartnerBody,
         partner::UpdatePartnerBody,
         partner::PartnerAddressData,
@@ -3036,7 +3038,7 @@ mod tests {
             ("MemberData", &["deleted_at"]),
             (
                 "PartnerData",
-                &["state_registration", "address", "deleted_at"],
+                &["document", "state_registration", "address", "deleted_at"],
             ),
             ("PartnerAddressData", &["complement"]),
         ];
@@ -4881,3 +4883,6 @@ mod tests {
 
 #[cfg(test)]
 mod qa_phone;
+
+#[cfg(test)]
+mod partner_incomplete_tests;

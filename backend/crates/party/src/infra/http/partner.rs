@@ -19,6 +19,8 @@ use crate::application::usecases::partner::register::RegisterPartnerRequest;
 use crate::application::usecases::partner::remove::RemovePartnerRequest;
 use crate::application::usecases::partner::update::UpdatePartnerRequest;
 use crate::enterprise::entities::partner::Partner;
+use crate::enterprise::value_objects::partner::missing_field::MissingField;
+use crate::enterprise::value_objects::partner::person_kind::PersonKind;
 use crate::enterprise::value_objects::partner::phones::PartnerPhone;
 use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
 
@@ -82,6 +84,48 @@ impl From<PartnerPhoneInput> for PhoneInput {
     }
 }
 
+/// `individual` is a natural person (CPF), `company` a legal entity (CNPJ).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PersonKindData {
+    Individual,
+    Company,
+}
+
+impl From<PersonKindData> for PersonKind {
+    fn from(data: PersonKindData) -> Self {
+        match data {
+            PersonKindData::Individual => Self::Individual,
+            PersonKindData::Company => Self::Company,
+        }
+    }
+}
+
+impl From<PersonKind> for PersonKindData {
+    fn from(kind: PersonKind) -> Self {
+        match kind {
+            PersonKind::Individual => Self::Individual,
+            PersonKind::Company => Self::Company,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MissingFieldData {
+    Document,
+    Phone,
+}
+
+impl From<MissingField> for MissingFieldData {
+    fn from(field: MissingField) -> Self {
+        match field {
+            MissingField::Document => Self::Document,
+            MissingField::Phone => Self::Phone,
+        }
+    }
+}
+
 fn phone_inputs(input: Option<Vec<PartnerPhoneInput>>) -> Option<Vec<PhoneInput>> {
     input.map(|phones| phones.into_iter().map(PhoneInput::from).collect())
 }
@@ -97,8 +141,13 @@ pub struct RegisterPartnerBody {
     /// Optional; omitted or empty means the partner has no phone.
     #[schema(max_items = 5)]
     phones: Option<Vec<PartnerPhoneInput>>,
+    /// CPF or CNPJ; omitted, `null` or blank means the partner has no document.
+    #[serde(default)]
     #[schema(example = "529.982.247-25")]
-    document: String,
+    document: Option<String>,
+    /// Required when there is no document; with a document it must agree with it.
+    #[serde(default)]
+    person_kind: Option<PersonKindData>,
     types: Vec<PartnerType>,
     #[serde(default)]
     #[schema(example = "ISENTO")]
@@ -115,7 +164,12 @@ pub struct UpdatePartnerBody {
     /// Replaces the whole list; an empty list removes every phone.
     #[schema(max_items = 5)]
     phones: Option<Vec<PartnerPhoneInput>>,
-    document: Option<String>,
+    /// Absent keeps it; `null` or blank clears it; a text sets it.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    document: Option<Option<String>>,
+    /// Checked against the resulting document; kept when the document is cleared.
+    person_kind: Option<PersonKindData>,
     types: Option<Vec<PartnerType>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
@@ -183,8 +237,14 @@ pub struct PartnerData {
     /// Empty when the partner has no phone.
     #[schema(max_items = 5)]
     phones: Vec<PartnerPhoneData>,
-    #[schema(example = "52998224725")]
-    document: String,
+    /// `null` when the partner has no document.
+    #[schema(required = true, example = "52998224725")]
+    document: Option<String>,
+    person_kind: PersonKindData,
+    /// `true` when the document or the phone is missing.
+    incomplete: bool,
+    /// What is missing, in this order; empty when complete.
+    missing_fields: Vec<MissingFieldData>,
     types: Vec<PartnerType>,
     #[schema(required = true)]
     state_registration: Option<String>,
@@ -207,7 +267,16 @@ impl From<&Partner> for PartnerData {
                 .iter()
                 .map(PartnerPhoneData::from)
                 .collect(),
-            document: partner.document().as_str().to_string(),
+            document: partner
+                .document()
+                .map(|document| document.as_str().to_string()),
+            person_kind: partner.person_kind().into(),
+            incomplete: partner.incomplete(),
+            missing_fields: partner
+                .missing_fields()
+                .into_iter()
+                .map(MissingFieldData::from)
+                .collect(),
             types: partner.types().to_vec(),
             state_registration: partner
                 .state_registration()
@@ -251,6 +320,8 @@ pub struct PartnerListQuery {
     partner_type: Option<PartnerType>,
     #[param(example = "joao")]
     search: Option<String>,
+    /// `true` lists only the incomplete partners (no document or no phone), `false` only the complete ones.
+    incomplete: Option<bool>,
 }
 
 #[utoipa::path(
@@ -285,6 +356,7 @@ pub async fn register(
                 phone: body.phone,
                 phones: phone_inputs(body.phones),
                 document: body.document,
+                person_kind: body.person_kind.map(PersonKind::from),
                 types: body.types,
                 state_registration: body.state_registration,
                 address: body.address.map(AddressFields::from),
@@ -305,7 +377,7 @@ pub async fn register(
         PartnerListQuery,
     ),
     responses(
-        (status = 200, description = "The company's partners, newest first; `search` matches the name without accents or case, or the start of the document", body = PartnerListBody),
+        (status = 200, description = "The company's partners, newest first; `search` matches the name without accents or case, or the start of the document; `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones", body = PartnerListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `partner:read` (`forbidden`)", body = ErrorBody),
@@ -328,6 +400,7 @@ pub async fn list(
                 per_page: query.per_page,
                 partner_type: query.partner_type,
                 search: query.search,
+                incomplete: query.incomplete,
             },
         )
         .await?;
@@ -379,7 +452,7 @@ pub async fn get(
     ),
     request_body(
         content = UpdatePartnerBody,
-        description = "Only the fields that change; `null` in `state_registration` or `address` clears it. `phones` replaces the list; in each item, an omitted `label` keeps the label already stored for the same number of the partner (none for a new or changed number), `null` or blank clears it, text sets it"
+        description = "Only the fields that change; `null` in `document`, `state_registration` or `address` clears it (a blank `document` too). `phones` replaces the list; in each item, an omitted `label` keeps the label already stored for the same number of the partner (none for a new or changed number), `null` or blank clears it, text sets it"
     ),
     responses(
         (status = 200, description = "The partner with the changes", body = PartnerBody),
@@ -408,6 +481,7 @@ pub async fn update(
                 phone: body.phone,
                 phones: phone_inputs(body.phones),
                 document: body.document,
+                person_kind: body.person_kind.map(PersonKind::from),
                 types: body.types,
                 state_registration: body.state_registration,
                 address: body.address.map(|address| address.map(AddressFields::from)),

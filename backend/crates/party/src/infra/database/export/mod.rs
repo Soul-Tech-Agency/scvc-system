@@ -145,7 +145,7 @@ async fn members(
 struct PartnerRow {
     id: Uuid,
     name: String,
-    document: String,
+    document: Option<String>,
     phone: String,
     other_phones: Vec<String>,
     types: Vec<String>,
@@ -215,7 +215,7 @@ async fn partners(
         csv.row([
             CsvField::uuid(row.id),
             CsvField::text(row.name),
-            CsvField::text(labels::document(&row.document)),
+            text(row.document.as_deref().map(labels::document)),
             CsvField::text(labels::phone(&row.phone)),
             CsvField::text(
                 row.other_phones
@@ -819,6 +819,34 @@ mod tests {
             line.contains(";Sem Telefone;11.222.333/0001-81;;;Cliente;"),
             "{line}"
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_partner_without_a_document_has_an_empty_document_cell(pool: PgPool) {
+        let s = scenario(&pool).await;
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO party.partners
+               (id, company_id, name, normalized_name, phone, document, person_kind, types,
+                created_at)
+             VALUES ($1, $2, 'Sem Documento', 'sem documento', '', NULL, 'individual',
+                     ARRAY['producer'], $3)",
+        )
+        .bind(id)
+        .bind(s.company)
+        .bind(at("2026-03-05T12:00:00Z"))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let files = export_company(&pool, s.company).await.unwrap();
+        let text = file(&files, "companhia/parceiros.csv");
+        let line = text
+            .lines()
+            .find(|l| l.starts_with(&id.to_string()))
+            .unwrap();
+
+        assert!(line.contains(";Sem Documento;;;;Produtor;"), "{line}");
     }
 
     #[sqlx::test(migrations = false)]
