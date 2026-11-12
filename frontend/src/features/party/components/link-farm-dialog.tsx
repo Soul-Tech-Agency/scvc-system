@@ -104,7 +104,7 @@ function partnerMatchesOptions(companyId: string, document: string) {
 
 function matchingPartners(page: PartnerPage, document: string): Partner[] {
   const digits = onlyDigits(document);
-  return page.data.filter((partner) => onlyDigits(partner.document) === digits);
+  return page.data.filter((partner) => partner.document !== null && onlyDigits(partner.document) === digits);
 }
 
 function LinkFarmForm({
