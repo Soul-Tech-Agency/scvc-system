@@ -231,10 +231,11 @@ mod tests {
     use crate::application::ports::partner_directory::PartnerInfo;
     use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
     use crate::application::usecases::fixtures::{
-        FARMER_CPF, address, member, owner, partner, profile, sale, tax_rule,
+        FARMER_CPF, address, member, owner, partner, profile, sale, tax_rule, without_document,
     };
     use crate::application::usecases::invoice::issue::tests::{
-        Options, World, calls_of, ids, world,
+        CARRIER_WITHOUT_DOCUMENT, Options, RECIPIENT_WITHOUT_DOCUMENT, World, buyer, calls_of,
+        carrier, ids, world, world_with_carrier,
     };
     use crate::application::usecases::invoice::issue::{IssueInvoiceRequest, IssueInvoiceUseCase};
     use crate::application::usecases::invoice::issuing::HOMOLOGATION_RECIPIENT;
@@ -491,6 +492,70 @@ mod tests {
             assert!(world.invoices.all().is_empty(), "{code}");
             assert_eq!(next_number(&world), 1, "{code}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_recipient_or_carrier_without_a_document_is_refused_by_the_preview_like_by_the_issue()
+    {
+        let ids = ids();
+        let recipient = world_with_carrier(
+            ids,
+            without_document(buyer(ids.2)),
+            without_document(carrier(Uuid::now_v7())),
+        );
+        let carrier_only =
+            world_with_carrier(ids, buyer(ids.2), without_document(carrier(Uuid::now_v7())));
+
+        for (world, expected) in [
+            (
+                recipient,
+                format!("recipient_incomplete: {RECIPIENT_WITHOUT_DOCUMENT}"),
+            ),
+            (
+                carrier_only,
+                format!("carrier_incomplete: {CARRIER_WITHOUT_DOCUMENT}"),
+            ),
+        ] {
+            let previewed = failure(preview_issue(&world).await);
+
+            assert_eq!(previewed, expected);
+            assert_eq!(previewed, failure(issue(&world, None).await));
+            assert_eq!(world.gateway.calls(), vec![]);
+            assert!(world.invoices.all().is_empty());
+            assert!(world.tax_profiles.actions().is_empty());
+            assert_eq!(next_number(&world), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_retry_preview_of_a_rejected_note_is_refused_once_the_recipient_lost_his_document()
+    {
+        let ids = ids();
+        let world = world(ids, |_| Options {
+            gateway: FakeNfeGateway::default().transmitting(reply(
+                IssueStatus::Rejected,
+                "539",
+                None,
+            )),
+            ..Options::default()
+        });
+        let rejected = issue(&world, None).await.unwrap();
+        let calls = world.gateway.calls().len();
+        world
+            .partners
+            .replace(world.company_id, without_document(buyer(ids.2)));
+
+        let previewed = failure(preview_retry(&world, rejected.id()).await);
+
+        assert_eq!(
+            previewed,
+            format!("recipient_incomplete: {RECIPIENT_WITHOUT_DOCUMENT}")
+        );
+        assert_eq!(world.gateway.calls().len(), calls);
+        assert_eq!(
+            world.invoices.stored(rejected.id()).unwrap().status(),
+            Some(IssueStatus::Rejected)
+        );
     }
 
     #[tokio::test]

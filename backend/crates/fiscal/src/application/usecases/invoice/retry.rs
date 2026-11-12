@@ -172,9 +172,12 @@ mod tests {
         Call, FakeNfeGateway, authorized, reply,
     };
     use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
-    use crate::application::usecases::fixtures::{certificate, member, owner, ready_profile};
+    use crate::application::usecases::fixtures::{
+        certificate, member, owner, ready_profile, without_document,
+    };
     use crate::application::usecases::invoice::issue::tests::{
-        Options, World, calls_of, dropped_after, ids, quiesce, settled, world,
+        CARRIER_WITHOUT_DOCUMENT, Options, RECIPIENT_WITHOUT_DOCUMENT, World, buyer, calls_of,
+        carrier, dropped_after, ids, quiesce, refusal, settled, world,
     };
     use crate::application::usecases::invoice::issue::{IssueInvoiceRequest, IssueInvoiceUseCase};
     use crate::enterprise::entities::fiscal_profile::FiscalProfile;
@@ -433,6 +436,61 @@ mod tests {
                 .iter()
                 .any(|action| action.action == "fiscal.invoice.retry")
         );
+    }
+
+    #[tokio::test]
+    async fn a_rejected_note_is_not_sent_again_while_its_recipient_or_carrier_has_no_document() {
+        let ids = ids();
+        let carrier_id = Uuid::now_v7();
+        let mut with_freight = crate::application::usecases::fixtures::sale(ids.1, ids.2, ids.3);
+        with_freight.freight = Some(crate::application::ports::finance_directory::FreightInfo {
+            terms: crate::application::ports::finance_directory::FreightTerms::Cif,
+            carrier_id,
+        });
+        let world = world(ids, |_| Options {
+            sale: Some(with_freight),
+            partners: vec![carrier(carrier_id)],
+            gateway: FakeNfeGateway::default()
+                .transmitting(reply(IssueStatus::Rejected, "539", None))
+                .transmitting(authorized()),
+            ..Options::default()
+        });
+        let rejected = issue(&world).await;
+        let calls = world.gateway.calls().len();
+        let actions = world.invoices.actions().len();
+
+        world
+            .partners
+            .replace(world.company_id, without_document(buyer(ids.2)));
+        world
+            .partners
+            .replace(world.company_id, without_document(carrier(carrier_id)));
+        assert_eq!(
+            refusal(retry(&world, rejected.id()).await),
+            (
+                "recipient_incomplete",
+                RECIPIENT_WITHOUT_DOCUMENT.to_string()
+            )
+        );
+        world.partners.replace(world.company_id, buyer(ids.2));
+        assert_eq!(
+            refusal(retry(&world, rejected.id()).await),
+            ("carrier_incomplete", CARRIER_WITHOUT_DOCUMENT.to_string())
+        );
+
+        assert_eq!(world.gateway.calls().len(), calls);
+        assert_eq!(world.invoices.actions().len(), actions);
+        let stored = world.invoices.stored(rejected.id()).unwrap();
+        assert_eq!(stored.status(), Some(IssueStatus::Rejected));
+        assert_eq!(stored.issue().unwrap().answers.len(), 1);
+
+        world
+            .partners
+            .replace(world.company_id, carrier(carrier_id));
+        let retried = retry(&world, rejected.id()).await.unwrap();
+
+        assert_eq!(retried.status(), Some(IssueStatus::Authorized));
+        assert_eq!(retried.number(), rejected.number());
     }
 
     #[tokio::test]
