@@ -131,22 +131,33 @@ test.describe("Partner form without document (AC-13, AC-13a, AC-14)", () => {
     console.log(`BAND ${info.project.name} row=${Math.round(rowBox.height)} band=${Math.round(band)}`);
   });
 
-  // Finding QA-E2E-3 (F1/Designer): text-only resize to 200% (WCAG 1.4.4) at a wide viewport keeps the sm two-column
-  // layout, the error wraps, and the absolutely positioned field (176 px reserved = 11rem) is taller than its row:
-  // measured at 1280 px with 200% root font size the error group ends about 28 px below the top of "Telefones" (overlap).
-  // Expected-fail until the slot can grow; remove test.fail then.
-  test("text resized to 200% at a wide viewport: the field with its error does not overlap 'Telefones'", async ({ page }) => {
-    test.fail(true, "QA-E2E-3: overlap at 200% text resize");
-    await page.setViewportSize({ width: 1280, height: 1000 });
-    await openNew(page);
-    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-    await page.getByRole("textbox", { name: "Nome" }).fill("Maria");
-    await page.getByRole("checkbox", { name: "Produtor" }).click();
-    await page.getByRole("button", { name: "Cadastrar parceiro" }).click();
-    await expect(page.getByText(KIND_ERROR)).toBeVisible();
-    const group = await pageBox(page, page.getByRole("group", { name: "Tipo de pessoa" }));
-    const phones = await pageBox(page, page.getByText("Telefones (opcional)"));
-    expect(group.y + group.height).toBeLessThanOrEqual(phones.y + 0.5);
+  // QA-E2E-3 (closed by the in-flow second grid cell): with text-only resize to 200% the row grows and what is
+  // below moves down; nothing overlaps or is cut. Real browser zoom becomes the 640 px layout, covered above.
+  test("text resized to 200% at 1280 and 1024: the field with its error does not overlap or clip 'Telefones'", async ({ page }) => {
+    for (const width of [1280, 1024]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await openNew(page);
+      await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+      await page.getByRole("textbox", { name: "Nome" }).fill("Maria");
+      await page.getByRole("checkbox", { name: "Produtor" }).click();
+      await page.getByRole("button", { name: "Cadastrar parceiro" }).click();
+      const error = page.getByText(KIND_ERROR);
+      await expect(error).toBeVisible();
+      const group = await pageBox(page, page.getByRole("group", { name: "Tipo de pessoa" }));
+      const e = await pageBox(page, error);
+      const phones = await pageBox(page, page.getByText("Telefones (opcional)"));
+      expect.soft(group.y + group.height, `group above 'Telefones' at ${width}px, 200% text`).toBeLessThanOrEqual(phones.y + 0.5);
+      expect.soft(e.y + e.height, `error above 'Telefones' at ${width}px, 200% text`).toBeLessThanOrEqual(phones.y + 0.5);
+      const clipped = await error.evaluate((element) => {
+        for (let node: HTMLElement | null = element as HTMLElement; node && node !== document.body; node = node.parentElement) {
+          const style = getComputedStyle(node);
+          if (/(hidden|clip)/.test(style.overflowX + style.overflowY) && (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1)) return node.tagName;
+        }
+        return null;
+      });
+      expect.soft(clipped, `error text not clipped by an ancestor at ${width}px, 200% text`).toBeNull();
+      expect(await horizontalOverflow(page), `no horizontal scroll at ${width}px, 200% text`).toBeLessThanOrEqual(0);
+    }
   });
 
   test("below 640 px typing a document leaves no empty gap where the field was (L-2)", async ({ page }) => {
