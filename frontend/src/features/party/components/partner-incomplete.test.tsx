@@ -155,6 +155,91 @@ describe("duplicate-name confirmation", { timeout: 20_000 }, () => {
     await waitFor(() => expect(bodies).toHaveLength(1));
   });
 
+  it("asks again after 'Voltar' when resubmitted unchanged, and keeps the leave-page warning", async () => {
+    vi.spyOn(toast, "warning").mockImplementation(() => 1);
+    const queries = serveSearch([aPartner({ id: "p9" })]);
+    const bodies = serveRegister();
+    renderInCompany(<PartnerNewPage />);
+    await fill();
+
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Voltar" }),
+    );
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar parceiro" }));
+    expect(await screen.findByRole("alertdialog", { name: DUPLICATE_TITLE })).toBeVisible();
+    expect(queries).toHaveLength(2);
+    expect(bodies).toHaveLength(0);
+  });
+
+  it("sends the request again when 'Continuar' failed and the same form is resubmitted", async () => {
+    vi.spyOn(toast, "warning").mockImplementation(() => 1);
+    vi.spyOn(notify, "error").mockImplementation(() => 1);
+    serveSearch([aPartner({ id: "p9" })]);
+    let calls = 0;
+    server.use(
+      http.post("/partners", ({ response }) => {
+        calls += 1;
+        return calls === 1
+          ? response(500).json({ error: { code: "internal", message: "Falha." } })
+          : response(201).json({ data: anIncompletePartner() });
+      }),
+    );
+    renderInCompany(<PartnerNewPage />);
+    await fill();
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Continuar" }),
+    );
+    await waitFor(() => expect(calls).toBe(1));
+
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar parceiro" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Continuar" }),
+    );
+    await waitFor(() => expect(calls).toBe(2));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/parceiros"));
+  });
+
+  it("goes to the list on a plain save after 'Salvar e cadastrar outro' was backed out of", async () => {
+    vi.spyOn(toast, "warning").mockImplementation(() => 1);
+    serveSearch([aPartner({ id: "p9" })]);
+    const bodies = serveRegister();
+    renderInCompany(<PartnerNewPage />);
+    await paste("Nome", "João da Silva");
+    await userEvent.click(screen.getByRole("radio", { name: "Pessoa física" }));
+    await userEvent.click(typeChoice());
+    await userEvent.click(screen.getAllByRole("button", { name: "Salvar e cadastrar outro" })[0] as HTMLElement);
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Voltar" }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar parceiro" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Continuar" }),
+    );
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/parceiros"));
+  });
+
+  it("returns focus to the button that opened the dialog after 'Voltar'", async () => {
+    vi.spyOn(toast, "warning").mockImplementation(() => 1);
+    serveSearch([aPartner({ id: "p9" })]);
+    renderInCompany(<PartnerNewPage />);
+    await fill();
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Voltar" }),
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cadastrar parceiro" })).toHaveFocus());
+
+    const another = screen.getAllByRole("button", { name: "Salvar e cadastrar outro" })[0] as HTMLElement;
+    await userEvent.click(another);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(another).toHaveFocus());
+  });
+
   it("saves without asking when nothing matches, when the check fails, or without partner:read", async () => {
     vi.spyOn(toast, "warning").mockImplementation(() => 1);
     serveSearch([aPartner({ id: "p9", name: "Outra Pessoa" })]);
