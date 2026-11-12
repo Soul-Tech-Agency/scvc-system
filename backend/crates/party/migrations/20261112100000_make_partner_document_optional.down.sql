@@ -1,4 +1,3 @@
--- Refuses while any partner without a document exists, removed ones included.
 SET LOCAL lock_timeout = '5s';
 
 LOCK TABLE party.partners IN ACCESS EXCLUSIVE MODE;
