@@ -63,12 +63,24 @@ export function aSession(overrides: Partial<SessionData> = {}): SessionData {
   };
 }
 
+const CPF_DIGITS = 11;
+
 export function aPartner(overrides: Partial<PartnerData> = {}): PartnerData {
   const phone = "phone" in overrides ? (overrides.phone ?? null) : "+5514999992222";
+  const document = "document" in overrides ? (overrides.document ?? null) : "52998224725";
+  const missing_fields: PartnerData["missing_fields"] = [
+    ...(document ? [] : (["document"] as const)),
+    ...(phone ? [] : (["phone"] as const)),
+  ];
+  const person_kind: PartnerData["person_kind"] =
+    document && document.length > CPF_DIGITS ? "company" : "individual";
   return {
     id: "01960000-0000-7000-8000-0000000000b1",
     name: "João da Silva",
-    document: "52998224725",
+    document,
+    person_kind,
+    incomplete: missing_fields.length > 0,
+    missing_fields,
     phone,
     phones: phone ? [{ phone, label: null, is_main: true }] : [],
     types: ["producer"],
@@ -78,6 +90,16 @@ export function aPartner(overrides: Partial<PartnerData> = {}): PartnerData {
     deleted_at: null,
     ...overrides,
   };
+}
+
+export function anIncompletePartner(overrides: Partial<PartnerData> = {}): PartnerData {
+  return aPartner({
+    id: "01960000-0000-7000-8000-0000000000b9",
+    name: "Maria Sem Documento",
+    document: null,
+    phone: null,
+    ...overrides,
+  });
 }
 
 export function aProduct(overrides: Partial<ProductData> = {}): ProductData {
