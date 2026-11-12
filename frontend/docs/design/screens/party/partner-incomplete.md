@@ -157,7 +157,9 @@ Tables: "—" with a hidden text ("Sem CPF/CNPJ" / "Sem telefone"); `dl` rows: "
 
 ## 6. Home card (AC-26, optional slice)
 
-Card **"Cadastros incompletos"** (`h3`, `section` with `aria-labelledby`) in the "Precisa de atenção" grid of "Resumo" (`/`), one column, **after** "Saldos negativos" (`inventory/negative-balance.md` 3).
+Card **"Cadastros incompletos"** in the "Precisa de atenção" grid of "Resumo" (`/`), one column, right **after** "Contratos sem via assinada" and before the totals card (`ContractsTotalsCard`, full width). The page passes it to `ContractsSummaryHome` through its `attention` slot (F2, `app/(app)/page.tsx`). The code base has no "Saldos negativos" card on the Resumo; if it is added later, the order is decided then.
+
+**Component (F1):** the same composition as the sibling "Contratos sem via assinada", so the cards in the grid share surface, radius, padding and shadow: shadcn `Card` > `CardHeader` > `CardTitle` (`role="heading"`, `aria-level={3}`, with an `id`) and `CardContent` (the sentence and the link). The `Card` keeps `aria-labelledby` pointing to the title's `id` as its region name. No hand-made bordered `section`.
 
 ```
 +--------------------------------------------+
@@ -172,7 +174,7 @@ Card **"Cadastros incompletos"** (`h3`, `section` with `aria-labelledby`) in the
 - **Link:** `Button` `link` **"Ver parceiros"** to `/parceiros?incompletos=sim` (44 px on a phone).
 - **Zero:** **no card at all** (AC-26: "with none, nothing shows"; unlike the other cards' "all fine" state), no gap in the grid.
 - **Loading:** no skeleton card (it would appear and vanish when the count is 0): the card is rendered only once the count is known and > 0. **Error:** no card (the count is optional; the other cards are not affected). See open question PO-2 if the PO prefers a visible error.
-- **Permission:** owner or `partner:read`. **It does not open the "Resumo" page by itself**: the page keeps its rule (`contract:read` or `stock_balance:read`, else the redirect), so nobody lands on a page whose only card may be absent. Open question PO-3.
+- **Permission:** owner or `partner:read`. **It does not open the "Resumo" page by itself**: the page keeps its existing rule (in the code base: `contract:read`, else the redirect to the active company's home; `ContractsSummaryHome`), so nobody lands on a page whose only card may be absent. PO-3 answered: #79 does not change who sees the Resumo; a member with `partner:read` only uses the "Só incompletos" filter of `/parceiros`.
 - Company isolation is the API's (`X-Company-Id`).
 
 ## 7. Partner picker (`PartnerCombobox`, AC-17; F2)
@@ -221,7 +223,7 @@ AC-13 (1.2), AC-13a (1.2), AC-14 (1.4), AC-15 (2.1, 2.2), AC-16 (3), AC-17 (7), 
 
 - **PO-1** AC-14 gives one sentence. Should it name only what is missing ("…lembre de preencher o telefone.") when the document is there? Default: the fixed sentence of AC-14.
 - **PO-2** Home card on error: hidden (default, the counter is optional) or a one-line "Não foi possível contar os cadastros incompletos." with "Tentar de novo" like the other cards?
-- **PO-3** Should a member with `partner:read` and none of the "Resumo" permissions get the "Resumo" page because of this card? Default: no (the page rule is unchanged; the card joins the page for who already sees it). Alternative the AC allows: a count beside "Parceiros" in the sidebar.
+- **PO-3** (answered by the PO, `inbox/reports/bussola-79-design-questions.md`): no; the Resumo page rule is unchanged and a member with `partner:read` only uses the "Só incompletos" filter. A count beside "Parceiros" in the sidebar is a possible later improvement, not in #79.
 - **PO-4** AC-19a matching ignores accents (assumption kept); punctuation differences are not normalized (ADR limit). Confirm.
 - **ARQ-1 (Architect)** AC-19b says the carrier refusal links to the carrier; ADR 0026 F2 says no link. Section 8 proposes resolving the carrier through `GET /freights?ticket_id=` (no contract change). Confirm that the freight found this way is the one `prepare()` uses (one non-removed freight per ticket), or give the carrier id in the error (`ErrorDetail.field`/`reason`) instead.
 
