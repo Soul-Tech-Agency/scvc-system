@@ -660,6 +660,62 @@ fn openapi() -> Value {
     serde_json::from_str(crate::catalog::OPENAPI).unwrap()
 }
 
+fn enums(value: &Value, found: &mut Vec<Value>) {
+    match value {
+        Value::Object(fields) => {
+            if let Some(values) = fields.get("enum") {
+                found.push(values.clone());
+            }
+            fields.values().for_each(|child| enums(child, found));
+        }
+        Value::Array(items) => items.iter().for_each(|item| enums(item, found)),
+        _ => {}
+    }
+}
+
+#[test]
+fn b5_tasks_people_are_member_or_employee_and_partners_individual_or_company() {
+    let catalog = crate::catalog::Catalog::embedded().unwrap();
+    let people = json!(["member", "employee"]);
+    let partner_kinds = json!(["individual", "company"]);
+    let shown = |id: &str| {
+        let mut found = Vec::new();
+        enums(&catalog.get(id).unwrap().describe_full(), &mut found);
+        found
+    };
+    let list = catalog.get("tasks_task_list").unwrap();
+    let responsible_kind = list
+        .params
+        .iter()
+        .find(|param| param.name == "responsible_kind")
+        .unwrap();
+    assert_eq!(responsible_kind.schema["enum"], people);
+    for id in [
+        "tasks_task_list",
+        "tasks_task_register",
+        "tasks_task_update",
+        "tasks_sector_register",
+        "tasks_sector_update",
+        "tasks_observation_register",
+        "tasks_observation_update",
+    ] {
+        let found = shown(id);
+        assert!(!found.contains(&partner_kinds), "{id}: {found:?}");
+    }
+    for id in ["party_partner_register", "party_partner_update"] {
+        let operation = catalog.get(id).unwrap();
+        let body = operation.body.as_ref().unwrap();
+        let mut person_kind = Vec::new();
+        enums(&body["properties"]["person_kind"], &mut person_kind);
+        assert_eq!(person_kind, vec![partner_kinds.clone()], "{id}: {body}");
+        assert!(!shown(id).contains(&people), "{id}");
+    }
+    let mut legacy = Vec::new();
+    enums(&crate::writes::PARTNERS.input_schema(), &mut legacy);
+    assert!(legacy.contains(&partner_kinds), "{legacy:?}");
+    assert!(!legacy.contains(&people), "{legacy:?}");
+}
+
 #[test]
 fn every_offered_read_is_a_json_get_of_the_openapi_and_nothing_else() {
     let doc = openapi();
