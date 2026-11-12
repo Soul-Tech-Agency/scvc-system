@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, CircleAlert } from "lucide-react";
+import { Building2, ChevronRight, CircleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useForm, useFormState, useWatch } from "react-hook-form";
 
@@ -22,9 +22,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCan } from "@/lib/account/active-company-context";
-import { isApiError } from "@/lib/api/api-error";
+import { ApiError, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -63,6 +64,18 @@ import {
   receiptSignature,
   type ReceiptFailure,
 } from "../documents/components/receipt-part";
+import {
+  OFFERED_KEY,
+  useOfferedAccounts,
+  useRegisterIntercompanyPayment,
+} from "../shared-accounts/api/shared-accounts";
+import {
+  INTERCOMPANY_TEXTS,
+  intercompanyDescriptionLine,
+  intercompanyDone,
+  intercompanyNotice,
+  intercompanyNet,
+} from "../shared-accounts/texts";
 import { AccountSelect } from "./account-select";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
 
@@ -105,6 +118,9 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     not_found: "none",
     forbidden: "alert",
     network: "alert",
+    account_not_offered: "account",
+    intercompany_payable_only: "alert",
+    intercompany_title_own_account: "alert",
   },
   fields: {
     amount: "amount",
@@ -118,7 +134,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
 
 export type SettlementTitle = Pick<
   Title,
-  "id" | "kind" | "description" | "partner_id" | "partner_name" | "version" | "installments"
+  "id" | "kind" | "origin" | "description" | "partner_id" | "partner_name" | "version" | "installments"
 >;
 
 export function kindOf(title: Pick<Title, "kind">): TitleKind {
@@ -190,7 +206,9 @@ function SettlementForm({
 
   useEffect(() => () => uploadController.current?.abort(), []);
   const queryClient = useQueryClient();
+  const registerIntercompany = useRegisterIntercompanyPayment();
   const kind = kindOf(title);
+  const allowOffered = kind === "payable" && title.origin !== "intercompany_payable";
   const texts = DIRECTION_TEXTS[kind];
   const canReadAccounts = useCan("account:read");
   const accounts = useAccounts(undefined, { enabled: canReadAccounts });
@@ -232,6 +250,11 @@ function SettlementForm({
   const interest = typeof values.interest === "number" ? values.interest : 0;
   const discount = typeof values.discount === "number" ? values.discount : 0;
   const net = settlementNet(amount ?? 0, interest, discount);
+  const offeredRows = useOfferedAccounts({ enabled: false });
+  const offeredChoice =
+    allowOffered && values.account
+      ? (offeredRows.data ?? []).find((each) => each.account_id === values.account)
+      : undefined;
   const account = list.find((each) => each.id === values.account) ?? null;
   const showExtras =
     extrasOpen || interest > 0 || discount > 0 || Boolean(errors.interest) || Boolean(errors.discount);
@@ -265,8 +288,46 @@ function SettlementForm({
     ]);
   };
 
+  const submitIntercompany = async (valid: SettlementFormValues, company: string) => {
+    try {
+      await registerIntercompany.mutateAsync({
+        title_id: title.id,
+        installment_number: valid.installment,
+        account_id: valid.account,
+        amount: valid.amount,
+        interest: valid.interest,
+        discount: valid.discount,
+        settled_on: valid.date,
+        version: title.version,
+      });
+    } catch (error) {
+      if (isApiError(error)) {
+        if (error.code === "conflict") setConflict(true);
+        if (error.code === "settlement_exceeds_installment") {
+          void queryClient.invalidateQueries({ queryKey: titleKeys.all });
+        }
+        if (error.code === "account_not_offered" || isNotFound(error)) {
+          void queryClient.invalidateQueries({ queryKey: OFFERED_KEY });
+          void queryClient.invalidateQueries({ queryKey: titleKeys.all });
+          throw new ApiError({
+            status: 422,
+            code: "account_not_offered",
+            message: INTERCOMPANY_TEXTS.notAvailable,
+          });
+        }
+      }
+      throw error;
+    }
+    notify.success(intercompanyDone(company));
+    onDone();
+  };
+
   const onSubmit = async (valid: SettlementFormValues) => {
     setConflict(false);
+    if (offeredChoice) {
+      await submitIntercompany(valid, offeredChoice.company_name);
+      return;
+    }
     const withReceipt = showReceipt && receipt.file !== null;
     if (withReceipt && !receipt.validate()) return;
     let registered: Settlement;
@@ -367,6 +428,7 @@ function SettlementForm({
           <AccountSelect
             {...controlProps}
             ref={field.ref}
+            offered={allowOffered}
             value={field.value}
             onChange={(next) => {
               accountTouched.current = true;
@@ -376,6 +438,20 @@ function SettlementForm({
           />
         )}
       />
+      {offeredChoice ? (
+        <div className="flex flex-col gap-2">
+          <Alert variant="info" role="note">
+            <Building2 aria-hidden="true" />
+            <AlertTitle>{INTERCOMPANY_TEXTS.noticeTitle}</AlertTitle>
+            <AlertDescription>
+              {intercompanyNotice(offeredChoice.account_name, offeredChoice.company_name, formatMoney(net))}
+            </AlertDescription>
+          </Alert>
+          <p className="text-sm text-muted-foreground wrap-anywhere">
+            {intercompanyDescriptionLine(offeredChoice.company_name, title.description)}
+          </p>
+        </div>
+      ) : null}
       <div className="grid grid-cols-1 gap-4 *:min-w-0 sm:grid-cols-2">
         <FormField
           control={form.control}
@@ -464,8 +540,12 @@ function SettlementForm({
           />
         </CollapsibleContent>
       </Collapsible>
-      {showReceipt ? <ReceiptPart draft={receipt} disabled={isSubmitting} /> : null}
-      <NetLine label={texts.net} accountName={account?.name ?? null} net={net} />
+      {showReceipt && !offeredChoice ? <ReceiptPart draft={receipt} disabled={isSubmitting} /> : null}
+      <NetLine
+        label={texts.net}
+        accountName={offeredChoice ? intercompanyNet(offeredChoice.account_name, offeredChoice.company_name) : (account?.name ?? null)}
+        net={net}
+      />
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel} disabled={sending}>
           {CANCEL_LABEL}

@@ -73,3 +73,36 @@ export function undoTitle(other: string): string {
 
 export const UNDO_DESCRIPTION =
   "As contas oferecidas deixam de poder ser usadas, nos dois sentidos. Os pagamentos já feitos continuam nas duas companhias, com os nomes de quando foram feitos. Para vincular de novo, as contas precisam ser oferecidas outra vez.";
+
+export const OFFERED_GROUP_TEXTS = {
+  own: "Desta companhia",
+  other: "De outras companhias",
+  loading: "Carregando contas de outras companhias…",
+  error: "Não foi possível carregar as contas de outras companhias.",
+} as const;
+
+export function offeredAccountName(account: string, company: string): string {
+  return `${account} · ${company}`;
+}
+
+export const INTERCOMPANY_TEXTS = {
+  noticeTitle: "Conta de outra companhia",
+  notAvailable: "Esta conta não está disponível para esta companhia.",
+  offline: "Sem conexão com o servidor. Confira a internet e tente de novo.",
+} as const;
+
+export function intercompanyNotice(account: string, company: string, net: string): string {
+  return `O valor sai da conta ${account} da ${company}, não desta companhia. Com a baixa, esta companhia fica devendo ${net} à ${company}: uma conta a pagar é criada aqui e uma conta a receber lá.`;
+}
+
+export function intercompanyDescriptionLine(company: string, description: string): string {
+  return `A ${company} vê a descrição desta conta: «${description}».`;
+}
+
+export function intercompanyNet(account: string, company: string): string {
+  return `${account} da ${company}`;
+}
+
+export function intercompanyDone(company: string): string {
+  return `Baixa registrada. A conta a pagar à ${company} foi criada.`;
+}

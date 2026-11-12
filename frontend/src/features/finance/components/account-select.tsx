@@ -1,17 +1,21 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { Building2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import type { Ref } from "react";
 
 import { NoPermissionText } from "@/components/shared/record-combobox";
 import { Money } from "@/components/shared/formatted-values";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { isForbidden } from "@/lib/account/refresh-permissions";
 
 import { accountListQueryOptions, accountQueryOptions, type Account } from "../api/accounts";
 import { ACCOUNTS_NO_PERMISSION, accountDetailText } from "../lib/labels";
 import { FINANCE_PATHS } from "../lib/paths";
-import { PickerSelect, type PickerAriaProps } from "./picker-select";
+import { useOfferedAccounts } from "../shared-accounts/api/shared-accounts";
+import { OFFERED_GROUP_TEXTS, offeredAccountName } from "../shared-accounts/texts";
+import { PickerSelect, type PickerAriaProps, type PickerGroup } from "./picker-select";
 
 export const ACCOUNT_PLACEHOLDER = "Escolha a conta";
 export const ACCOUNT_EMPTY_TEXT = "Nenhuma conta encontrada.";
@@ -24,6 +28,7 @@ export type AccountSelectProps = PickerAriaProps & {
   variant?: "field" | "filter";
   label?: string;
   exclude?: string | null;
+  offered?: boolean;
   placeholder?: string;
   disabled?: boolean;
   className?: string;
@@ -38,6 +43,7 @@ export function AccountSelect({
   variant = "field",
   label = "Conta",
   exclude = null,
+  offered = false,
   placeholder = ACCOUNT_PLACEHOLDER,
   disabled,
   className,
@@ -49,6 +55,10 @@ export function AccountSelect({
   const canRead = useCan("account:read");
   const canCreate = useCan("account:create");
   const list = useQuery({ ...accountListQueryOptions(), enabled: canRead });
+  const isOwner = useIsOwner();
+  const canUseShared = useCan("shared_account:use");
+  const offeredList = useOfferedAccounts({ enabled: offered && canRead && (isOwner || canUseShared) });
+  const offeredRows = offeredList.data ?? [];
   const accounts = list.data?.data ?? [];
   const listed = value ? accounts.find((account) => account.id === value) : undefined;
   const detail = useQuery({
@@ -59,8 +69,15 @@ export function AccountSelect({
 
   if (!canRead) return <NoPermissionText id={id} text={ACCOUNTS_NO_PERMISSION} />;
 
-  const name = value === null ? null : (listed?.name ?? detail.data?.name ?? null);
-  const loadingName = value !== null && name === null && (list.isPending || detail.isPending);
+  const offeredChoice = value === null ? undefined : offeredRows.find((row) => row.account_id === value);
+  const name =
+    value === null
+      ? null
+      : offeredChoice
+        ? offeredAccountName(offeredChoice.account_name, offeredChoice.company_name)
+        : (listed?.name ?? detail.data?.name ?? null);
+  const loadingName =
+    value !== null && name === null && (list.isPending || detail.isPending || offeredList.isPending);
   const shownValue = name === null && !loadingName ? null : value;
   const items = accounts
     .filter((account) => account.id !== exclude)
@@ -70,6 +87,31 @@ export function AccountSelect({
       details: [accountDetailText(account), <Money key="balance" value={account.balance} />],
     }));
 
+  const offeredItems = offeredList.isPending
+    ? [{ value: "__offered-loading__", label: OFFERED_GROUP_TEXTS.loading, disabled: true }]
+    : offeredList.isError
+      ? isForbidden(offeredList.error)
+        ? []
+        : [{ value: "__offered-error__", label: OFFERED_GROUP_TEXTS.error, disabled: true }]
+      : offeredRows.map((row) => ({
+          value: row.account_id,
+          label: row.account_name,
+          details: [
+            <span key="company" className="flex items-center gap-1">
+              <Building2 aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="sr-only">da </span>
+              {row.company_name}
+            </span>,
+          ],
+        }));
+  const showOffered = offered && offeredItems.length > 0;
+  const groups: PickerGroup[] = showOffered
+    ? [
+        { key: "accounts", label: OFFERED_GROUP_TEXTS.own, items },
+        { key: "offered", label: OFFERED_GROUP_TEXTS.other, items: offeredItems },
+      ]
+    : [{ key: "accounts", label: null, items }];
+
   return (
     <PickerSelect
       id={id}
@@ -77,7 +119,7 @@ export function AccountSelect({
       onSelect={(next) =>
         onChange(next, next === null ? null : (accounts.find((account) => account.id === next) ?? null))
       }
-      groups={[{ key: "accounts", label: null, items }]}
+      groups={groups}
       isPending={list.isPending}
       isError={list.isError}
       onRetry={() => void list.refetch()}

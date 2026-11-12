@@ -65,10 +65,14 @@ export function sharingLinksQueryOptions() {
   });
 }
 
+export async function fetchOfferedAccounts(signal?: AbortSignal): Promise<OfferedAccount[]> {
+  return dataOf(await sharedApi.GET("/offered-accounts", { signal })).data ?? [];
+}
+
 export function offeredAccountsQueryOptions() {
   return queryOptions({
     queryKey: OFFERED_KEY,
-    queryFn: async ({ signal }) => (dataOf(await sharedApi.GET("/offered-accounts", { signal })).data ?? []),
+    queryFn: ({ signal }) => fetchOfferedAccounts(signal),
   });
 }
 
@@ -77,7 +81,20 @@ export function useSharingLinks({ enabled = true }: { enabled?: boolean } = {}) 
 }
 
 export function useOfferedAccounts({ enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({ ...offeredAccountsQueryOptions(), enabled, retry: false });
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...offeredAccountsQueryOptions(),
+    queryFn: async ({ signal }) => {
+      try {
+        return await fetchOfferedAccounts(signal);
+      } catch (error) {
+        refreshPermissionsOnForbidden(queryClient, error);
+        throw error;
+      }
+    },
+    enabled,
+    retry: false,
+  });
 }
 
 function useLinkMutation<TVariables, TResult>(fn: (variables: TVariables) => Promise<TResult>) {
