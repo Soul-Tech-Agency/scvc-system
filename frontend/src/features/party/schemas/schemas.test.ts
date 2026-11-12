@@ -57,6 +57,7 @@ describe("partnerSchema", () => {
   const filled = {
     name: " João da Silva ",
     document: "529.982.247-25",
+    person_kind: null,
     phones: [{ phone: "(14) 99999-2222", label: null, is_main: true }],
     types: ["producer" as const],
     state_registration: "",
@@ -64,7 +65,7 @@ describe("partnerSchema", () => {
     address: EMPTY_ADDRESS,
   };
 
-  it("asks for the name, the document, the phone, and at least one type", () => {
+  it("asks for the name, the person type, the phone, and at least one type", () => {
     const result = partnerSchema.safeParse({
       ...filled,
       name: "",
@@ -75,9 +76,9 @@ describe("partnerSchema", () => {
 
     expect(messages(result)).toEqual([
       "Informe o nome.",
-      "Informe um CPF ou CNPJ.",
       "Informe o telefone com DDD.",
       "Escolha pelo menos um tipo.",
+      "Informe se é pessoa física ou jurídica.",
     ]);
   });
 
@@ -85,12 +86,25 @@ describe("partnerSchema", () => {
     expect(partnerSchema.parse(filled)).toEqual({
       name: "João da Silva",
       document: "52998224725",
+      person_kind: null,
       phones: [{ phone: "+5514999992222", label: null, is_main: true }],
       types: ["producer"],
       state_registration: null,
       exempt: false,
       address: null,
     });
+  });
+
+  it("makes the document optional and requires the person type only without it", () => {
+    const without = { ...filled, document: " " };
+    expect(partnerSchema.parse({ ...without, person_kind: "company" }).document).toBeNull();
+    expect(messages(partnerSchema.safeParse(without))).toEqual([
+      "Informe se é pessoa física ou jurídica.",
+    ]);
+    expect(partnerSchema.safeParse(filled).success).toBe(true);
+    expect(messages(partnerSchema.safeParse({ ...filled, document: "123" }))).toEqual([
+      "Documento incompleto. Um CPF tem 11 caracteres e um CNPJ tem 14.",
+    ]);
   });
 
   it("takes an inscrição estadual of digits or ISENTO", () => {
