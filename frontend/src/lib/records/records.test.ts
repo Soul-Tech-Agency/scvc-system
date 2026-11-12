@@ -6,12 +6,15 @@ import {
   aPartner,
   aProduct,
   aStockBalance,
+  aTicketFreight,
+  anIncompletePartner,
   errorBody,
   pageOf,
 } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
+import { fetchTicketFreight, ticketFreightKeys } from "./freights";
 import { fetchHarvest, fetchHarvests, harvestKeys } from "./harvests";
 import { movementKeys, reverseMovement } from "./movements";
 import { PARTNER_TYPE_LABELS, fetchPartner, fetchPartners, partnerKeys } from "./partners";
@@ -128,5 +131,38 @@ describe("record fetchers", () => {
       status: 422,
       code: "movement_not_reversible",
     });
+  });
+
+  it("reads only the incomplete partners when asked", async () => {
+    const seen: string[] = [];
+    server.use(
+      http.get("/partners", ({ request, response }) => {
+        seen.push(new URL(request.url).search);
+        return response(200).json(pageOf([anIncompletePartner()], 1));
+      }),
+    );
+
+    const page = await fetchPartners({ incomplete: true, per_page: 1 });
+
+    expect(seen).toEqual(["?incomplete=true&per_page=1"]);
+    expect(page.data[0]).toMatchObject({ document: null, incomplete: true, missing_fields: ["document", "phone"] });
+  });
+
+  it("finds the freight of a ticket by the first item of its list, or none", async () => {
+    const seen: string[] = [];
+    const freight = aTicketFreight();
+    server.use(
+      http.get("/freights", ({ request, response }) => {
+        const url = new URL(request.url);
+        seen.push(url.search);
+        const found = url.searchParams.get("ticket_id") === freight.ticket_id;
+        return response(200).json(pageOf(found ? [freight] : [], 1));
+      }),
+    );
+
+    expect(await fetchTicketFreight("01960000-0000-7000-8000-0000000000e1")).toEqual(freight);
+    expect(await fetchTicketFreight("01960000-0000-7000-8000-0000000000e2")).toBeNull();
+    expect(seen[0]).toBe("?ticket_id=01960000-0000-7000-8000-0000000000e1&per_page=1");
+    expect(ticketFreightKeys.detail("t1")).toEqual(["ticket-freight", "t1"]);
   });
 });

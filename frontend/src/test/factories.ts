@@ -4,6 +4,7 @@ type UserData = components["schemas"]["UserData"];
 type CompanyData = components["schemas"]["CompanyData"];
 type SessionData = components["schemas"]["SessionData"];
 type PartnerData = components["schemas"]["PartnerData"];
+type FreightData = components["schemas"]["FreightData"];
 type ProductData = components["schemas"]["ProductData"];
 type HarvestData = components["schemas"]["HarvestData"];
 type MovementData = components["schemas"]["MovementData"];
@@ -100,6 +101,31 @@ export function anIncompletePartner(overrides: Partial<PartnerData> = {}): Partn
     phone: null,
     ...overrides,
   });
+}
+
+export function aTicketFreight(overrides: Partial<FreightData> = {}): FreightData {
+  return {
+    id: "01960000-0000-7000-8000-0000000000f1",
+    ticket_id: "01960000-0000-7000-8000-0000000000e1",
+    ticket_scale_code: "48213",
+    carrier_id: "01960000-0000-7000-8000-0000000000b7",
+    carrier_name: "Transp. Alfa",
+    terms: "cif",
+    company_pays: true,
+    payment: { method: "per_ton", rate: 30_000, measure: "18", value: 540_000, due_on: "2026-11-20" },
+    informed_value: null,
+    created_at: "2026-10-14T13:00:00Z",
+    deleted_at: null,
+    title_id: null,
+    title_description: null,
+    title_amount: null,
+    title_status: null,
+    title_overdue: null,
+    title_next_due_on: null,
+    title_installments_count: null,
+    title_has_settlements: null,
+    ...overrides,
+  };
 }
 
 export function aProduct(overrides: Partial<ProductData> = {}): ProductData {
