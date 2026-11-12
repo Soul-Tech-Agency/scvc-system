@@ -26,6 +26,7 @@ const pricedSale: OperationInvoicesSale = {
   primary: true,
   buyerId: "b1",
   buyerName: "Empresa B",
+  ticketId: null,
   productName: "Milho",
   quantityText: "450,00 sc",
   fromTicket: false,

@@ -22,6 +22,16 @@ import {
 
 const NBSP = " ";
 
+describe("documentTypeLabel", () => {
+  it("names CPF or CNPJ, and both when there is no document", () => {
+    expect(documentTypeLabel("52998224725")).toBe("CPF");
+    expect(documentTypeLabel("11222333000181")).toBe("CNPJ");
+    expect(documentTypeLabel(null)).toBe("CPF/CNPJ");
+    expect(documentTypeLabel(undefined)).toBe("CPF/CNPJ");
+    expect(documentTypeLabel("")).toBe("CPF/CNPJ");
+  });
+});
+
 describe("formatMoney", () => {
   it.each([
     [0, `R$${NBSP}0,00`],

@@ -5,13 +5,14 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Partner } from "@/lib/records/partners";
-import { aPartner, pageOf } from "@/test/factories";
+import { aPartner, anIncompletePartner, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
 import {
   COMPANY_STOCK_LABEL,
+  PARTNER_INCOMPLETE_TEXTS,
   PartnerCombobox,
   type PartnerComboboxProps,
 } from "./partner-combobox";
@@ -282,5 +283,45 @@ describe("PartnerCombobox", () => {
 
     expect(await screen.findByText("Nenhum funcionário encontrado.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Cadastrar/ })).toBeNull();
+  });
+
+  it("marks an incomplete partner and shows that it has no CPF/CNPJ, still letting it be chosen", async () => {
+    const maria = anIncompletePartner();
+    const noPhone = aPartner({ id: "01960000-0000-7000-8000-0000000000b3", name: "Pedro Sem Fone", phone: null });
+    server.use(
+      http.get("/partners", ({ response }) => response(200).json(pageOf([joao, maria, noPhone], 20))),
+    );
+    const onPick = vi.fn();
+    renderInCompany(<Picker onPick={onPick} />);
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Dono" }));
+
+    const option = await screen.findByRole("option", { name: /Maria Sem Documento, Cadastro incompleto/ });
+    expect(option).toHaveTextContent(PARTNER_INCOMPLETE_TEXTS.noDocument);
+    const pedro = screen.getByRole("option", { name: /Pedro Sem Fone, Cadastro incompleto/ });
+    expect(pedro).toHaveTextContent("529.982.247-25");
+    expect(pedro).not.toHaveTextContent(PARTNER_INCOMPLETE_TEXTS.noDocument);
+    expect(screen.getByRole("option", { name: /João da Silva/ })).not.toHaveTextContent(
+      PARTNER_INCOMPLETE_TEXTS.incomplete,
+    );
+
+    await userEvent.click(option);
+
+    expect(onPick).toHaveBeenCalledWith(maria.id, maria);
+    expect(screen.getByRole("combobox", { name: "Dono" })).toHaveTextContent(
+      "Maria Sem Documento, Cadastro incompleto",
+    );
+  });
+
+  it("marks an incomplete partner chosen before, read by its id", async () => {
+    const maria = anIncompletePartner();
+    server.use(http.get("/partners/{id}", ({ response }) => response(200).json({ data: maria })));
+    renderInCompany(<Picker initial={maria.id} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Dono" })).toHaveTextContent(
+        "Maria Sem Documento, Cadastro incompleto",
+      ),
+    );
   });
 });

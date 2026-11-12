@@ -61,7 +61,8 @@ export function maskCnpj(value: string): string {
   return applyPattern(normalizeCnpj(value), CNPJ_PATTERN);
 }
 
-export function maskDocument(value: string): string {
+export function maskDocument(value: string | null | undefined): string {
+  if (!value) return "";
   const normalized = normalizeDocument(value);
   return isCpfLike(normalized) ? maskCpf(normalized) : maskCnpj(normalized);
 }

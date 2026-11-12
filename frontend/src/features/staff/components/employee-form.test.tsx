@@ -151,6 +151,17 @@ describe("EmployeeCreatePage", () => {
     expect(calls.employees[0]).toMatchObject({ partner_id: "p-joao", kind: "day_laborer" });
   });
 
+  it("finds the partner by CPF even when another listed partner has no document", async () => {
+    const producer = aPartner({ id: "p-joao", name: "João da Silva", document: "52998224725", types: ["producer"] });
+    const incomplete = aPartner({ id: "p-sem", name: "Sem Documento", document: null, types: ["producer"] });
+    servePartnerFlow({ found: [incomplete, producer] });
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+
+    await user.type(await screen.findByLabelText("CPF ou CNPJ"), "529.982.247-25");
+    expect(await screen.findByText(/Já existe um cadastro com este CPF: João da Silva \(Produtor\)/)).toBeInTheDocument();
+  });
+
   it("keeps the saved partner when the employee fails, and the next try only registers the employee", async () => {
     let fail = true;
     const calls = servePartnerFlow({
@@ -187,6 +198,35 @@ describe("EmployeeCreatePage", () => {
     expect(await screen.findByText("Informe o CPF ou CNPJ.")).toBeInTheDocument();
     expect(screen.getByText("Informe o nome.")).toBeInTheDocument();
     expect(screen.queryByText("Informe o celular com DDD.")).toBeNull();
+  });
+
+  it("still requires the document when a listed partner has none, and does not advance", async () => {
+    servePartnerFlow({ found: [aPartner({ id: "p-sem", name: "Sem Documento", document: null, types: ["producer"] })] });
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Nome"), "Maria Souza");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByText("Informe o CPF ou CNPJ.")).toBeInTheDocument();
+  });
+
+  it("ignores a listed partner without document: the CPF is registered as a new partner, nothing is patched", async () => {
+    const calls = servePartnerFlow({ found: [aPartner({ id: "p-sem", name: "Sem Documento", document: null, types: ["producer"] })] });
+    renderPage(<EmployeeCreatePage />);
+    const user = userEvent.setup();
+
+    await fillPerson(user);
+    expect(screen.queryByText(/Já existe um cadastro com este CPF/)).toBeNull();
+    await user.type(await screen.findByLabelText("Função"), "Operador de secador");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.click(await screen.findByRole("combobox", { name: /Categoria do salário/ }));
+    await user.click(await screen.findByRole("option", { name: "Salários" }));
+    await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
+
+    await waitFor(() => expect(calls.employees).toHaveLength(1));
+    expect(calls.partners[0]).toMatchObject({ document: "52998224725" });
+    expect(calls.patches).toHaveLength(0);
+    expect(calls.employees[0]).toMatchObject({ partner_id: "new-partner" });
   });
 });
 

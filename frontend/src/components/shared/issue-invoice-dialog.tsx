@@ -65,6 +65,7 @@ export type IssueInvoiceSale = {
   id: string;
   buyerId: string | null;
   buyerName: string | null;
+  ticketId: string | null;
   productName: string | null;
   quantityText: string;
   fromTicket: boolean;
@@ -142,7 +143,7 @@ export function IssueInvoiceDialog({
 }: IssueInvoiceDialogProps) {
   const queryClient = useQueryClient();
   const isOwner = useIsOwner();
-  const refusalFix = useInvoiceRefusalFix({ id: sale.buyerId, name: sale.buyerName });
+  const refusalFix = useInvoiceRefusalFix({ id: sale.buyerId, name: sale.buyerName, ticketId: sale.ticketId });
   const fieldId = useId();
   const helperId = `${fieldId}-helper`;
   const platesId = `${fieldId}-plates`;
