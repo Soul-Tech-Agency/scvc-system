@@ -18,8 +18,13 @@ import {
   type PartnerListParams,
 } from "@/lib/records/partners";
 
+import { DUPLICATE_PER_PAGE, sameNamePartners } from "./partner-duplicates";
+
 export type RegisterPartnerBody = components["schemas"]["RegisterPartnerBody"];
 export type UpdatePartnerBody = components["schemas"]["UpdatePartnerBody"];
+// ONE alias for the party person kind: the generated `PersonKindData` collides with the tasks
+// API type of the same name; the next schema renames it `PartnerPersonKindData` (one-line switch).
+export type PartnerPersonKind = components["schemas"]["PersonKindData"];
 export type PartnerPhoneInput = components["schemas"]["PartnerPhoneInput"];
 export type PartnerAddressInput = components["schemas"]["PartnerAddressInput"];
 
@@ -45,6 +50,25 @@ export function usePartners(params: PartnerListParams, enabled = true) {
 
 export function usePartner(id: string, enabled = true) {
   return useQuery({ ...partnerQueryOptions(id), enabled });
+}
+
+export function useIncompletePartnersCount(enabled = true) {
+  return useQuery({
+    ...partnerListQueryOptions({ incomplete: true, per_page: 1 }),
+    select: (page) => page.meta.total,
+    enabled,
+  });
+}
+
+export async function findSameNamePartners(
+  queryClient: QueryClient,
+  name: string,
+): Promise<Partner[]> {
+  const page = await queryClient.fetchQuery({
+    ...partnerListQueryOptions({ search: name, per_page: DUPLICATE_PER_PAGE }),
+    staleTime: 0,
+  });
+  return sameNamePartners(name, page.data);
 }
 
 export function refreshPermissionsOnForbidden(queryClient: QueryClient, error: unknown): void {
