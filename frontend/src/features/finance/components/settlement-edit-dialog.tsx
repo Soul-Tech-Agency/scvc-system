@@ -103,7 +103,7 @@ export function settlementActionName(
 }
 
 export function canEditSettlement(settlement: Pick<EditableSettlement, "kind" | "offset">): boolean {
-  return settlement.kind !== "offset" && settlement.offset === null;
+  return settlement.kind !== "offset" && settlement.kind !== "intercompany" && settlement.offset === null;
 }
 
 

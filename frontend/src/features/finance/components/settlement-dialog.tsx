@@ -76,6 +76,9 @@ import {
   intercompanyNotice,
   intercompanyNet,
 } from "../shared-accounts/texts";
+import { intercompanySettlementOf } from "../shared-accounts/intercompany";
+import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse-intercompany-dialog";
+import { expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
 import { AccountSelect } from "./account-select";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
 
@@ -696,6 +699,27 @@ export function ReverseSettlementDialog({
 }) {
   const remove = useRemoveSettlement();
   const offset = settlement?.offset != null;
+  const intercompany = settlement ? intercompanySettlementOf(settlement) : null;
+  if (settlement && intercompany) {
+    return (
+      <ReverseIntercompanyDialog
+        side="expense"
+        paymentId={intercompany.payment_id}
+        company={intercompany.company_name}
+        title={expenseReverseTitle(formatCalendarDate(settlement.settled_on))}
+        description={expenseReverseDescription(
+          intercompany.account_name,
+          intercompany.company_name,
+          settlement.installment_number,
+        )}
+        open={open}
+        onOpenChange={onOpenChange}
+        onReversed={onReversed}
+        onRefresh={onRefresh}
+        onCloseAutoFocus={onCloseAutoFocus}
+      />
+    );
+  }
   return (
     <ConfirmDialog
       open={open && settlement !== null}

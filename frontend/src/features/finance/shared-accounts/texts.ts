@@ -106,3 +106,43 @@ export function intercompanyNet(account: string, company: string): string {
 export function intercompanyDone(company: string): string {
   return `Baixa registrada. A conta a pagar à ${company} foi criada.`;
 }
+
+export const REVERSE_TEXTS = {
+  expenseConfirm: "Estornar baixa",
+  accountConfirm: "Estornar pagamento",
+  pending: "Estornando…",
+  expenseDone: "Baixa estornada.",
+  accountDone: "Pagamento estornado.",
+  expenseGone: "Essa baixa não existe mais.",
+  accountGone: "Este pagamento já foi estornado.",
+  seeSettlement: "Ver o acerto",
+  seeReceivable: "Ver a conta a receber",
+  removeHintOwner: (company: string) => `Vem de um pagamento da ${company}: use Estornar pagamento.`,
+  removeHintOthers: (company: string) =>
+    `Vem de um pagamento da ${company}: só um dono desta companhia ou a ${company} pode estornar.`,
+  reverseItem: "Estornar pagamento",
+} as const;
+
+export function expenseReverseTitle(date: string): string {
+  return `Estornar a baixa de ${date}?`;
+}
+
+export function expenseReverseDescription(account: string, company: string, installment: number): string {
+  return `A baixa é desfeita e o lançamento sai da conta ${account} da ${company}. O acerto entre as companhias (a conta a pagar aqui e a conta a receber lá) é removido. A parcela ${installment} volta a ficar em aberto. As duas companhias registram o estorno.`;
+}
+
+export function accountReverseTitle(company: string): string {
+  return `Estornar o pagamento da ${company}?`;
+}
+
+export function accountReverseDescription(amount: string, company: string): string {
+  return `O lançamento de ${amount} sai desta conta e a conta a receber da ${company} é removida. Na ${company}, a baixa é desfeita e a conta a pagar volta a ficar em aberto. As duas companhias registram o estorno.`;
+}
+
+export function otherOwnerHint(company: string): string {
+  return `Um dono da ${company} ainda pode estornar este pagamento, pela ${company}.`;
+}
+
+export function paidTo(company: string): string {
+  return `Pago para a ${company} · cria uma conta a receber`;
+}

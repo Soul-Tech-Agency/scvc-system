@@ -1,6 +1,6 @@
 "use client";
 
-import { Info, TriangleAlert } from "lucide-react";
+import { Building2, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryState } from "nuqs";
@@ -74,6 +74,7 @@ import {
 } from "./settlement-edit-dialog";
 import { TextLink } from "@/components/shared/text-link";
 import { TitleOrigin, useOriginHref } from "./title-origin";
+import { intercompanySettlementOf, paidWithLabel } from "../shared-accounts/intercompany";
 
 export const TITLE_PAGE_TEXTS = {
   about: "A conta",
@@ -382,6 +383,15 @@ function AccountName({ settlement, kind }: { settlement: Settlement; kind: Title
   const canReadContracts = useCan("contract:read");
   const canReadSales = useCan("sale:read");
   const { offset } = settlement;
+  const intercompany = intercompanySettlementOf(settlement);
+  if (intercompany) {
+    return (
+      <span className="flex items-start gap-1.5 wrap-anywhere">
+        <Building2 aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        {paidWithLabel(intercompany)}
+      </span>
+    );
+  }
   if (offset) {
     return (
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -426,9 +436,11 @@ function SettlementsSection({
   const isDesktop = useMediaQuery("(min-width: 1280px)", true);
   const restrictedDocuments = documentInfoOf(title).documents_restricted;
   const moved = TITLE_KIND_TEXTS[kind].moved;
-  const showsReceiptLine = (settlement: Settlement) => !restrictedDocuments && settlement.offset === null;
+  const canUseShared = useCan("shared_account:use");
+  const showsReceiptLine = (settlement: Settlement) =>
+    !restrictedDocuments && settlement.offset === null && intercompanySettlementOf(settlement) === null;
   const reverseButton = (settlement: Settlement, wide: boolean) =>
-    canReverse ? (
+    canReverse && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
       <Button
         type="button"
         variant="outline"
