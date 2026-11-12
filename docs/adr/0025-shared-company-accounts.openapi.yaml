@@ -9,6 +9,8 @@
 # settlement:delete + shared_account:use; A by an owner only, no shared-owner check on A's side). Payables only (U-1). Cards count in
 # Caixa (U-2, no filter). Inter-company titles name the company, no partner (U-4).
 # Delta 3 (2026-11-11, DBA): A's view carries net only (amount/interest/discount null on side account).
+# Delta 7 (2026-11-12, S1-C gap 5): `required` lists match what S1-A (618f155a) and S1-B serialize; nullable fields are
+# always present (null, never absent). GET /titles origin filter documented. No behavior change.
 openapi: 3.1.0
 info: { title: ADR 0025 shared company accounts fragment, version: "0025" }
 paths:
@@ -182,6 +184,13 @@ paths:
                 settled: { value: { error: { code: intercompany_title_has_settlements, message: "O acerto entre as companhias já tem baixas. Estorne-as antes." } } }
                 purged: { value: { error: { code: intercompany_payment_side_purged, message: "A outra companhia foi excluída; este pagamento não pode mais ser estornado." } } }
 
+  /titles:
+    get:
+      operationId: finance_title_list
+      description: "Delta only (Delta 7): the existing origin/origin_id filter (ADR 0022) accepts origin intercompany_payable (B) and intercompany_receivable (A); origin_id is the payment id (IntercompanyPayment.id). Each row carries counterpart_company_name (TitleDataDelta). Unknown values are refused as today."
+      parameters:
+        - { name: origin, in: query, schema: { type: string, description: "adds intercompany_payable, intercompany_receivable" } }
+        - { name: origin_id, in: query, schema: { type: string, format: uuid, description: "for the two inter-company origins: the payment id" } }
   /titles/{id}:
     parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
     patch:
@@ -223,14 +232,14 @@ components:
       properties: { data: { type: object, properties: { kind: { $ref: '#/components/schemas/AccountKind' }, bank: { type: [object, 'null'] } } } }
     SharingLink:
       type: object
-      required: [id, other_company, created_at, offered_by_us, offered_to_us]
+      required: [id, other_company, shared_owner, created_at, offered_by_us, offered_to_us]
       properties:
         id: { type: string, format: uuid }
         other_company: { type: object, required: [name], properties: { name: { type: string } }, description: "name only; the other company's id is never answered" }
         shared_owner: { type: boolean, description: "Delta 1 M-1: false when the two companies no longer share an owner; the offers are then unusable" }
         created_at: { type: string, format: date-time }
-        offered_by_us: { type: array, items: { type: object, properties: { account_id: { type: string, format: uuid }, account_name: { type: string } } } }
-        offered_to_us: { type: array, description: "Delta 6: names of the other company's accounts offered to the active company; [] when shared_owner is false", items: { type: object, properties: { account_id: { type: string, format: uuid }, account_name: { type: string } } } }
+        offered_by_us: { type: array, items: { type: object, required: [account_id, account_name], properties: { account_id: { type: string, format: uuid }, account_name: { type: string } } } }
+        offered_to_us: { type: array, description: "Delta 6: names of the other company's accounts offered to the active company; [] when shared_owner is false", items: { type: object, required: [account_id, account_name], properties: { account_id: { type: string, format: uuid }, account_name: { type: string } } } }
     OfferedAccount:
       type: object
       required: [account_id, account_name, company_name]
@@ -254,7 +263,7 @@ components:
     IntercompanyPayment:
       type: object
       description: "One shape, two views. side = expense (B): settlement, title, payable. side = account (A): transaction, receivable, the B title's description only."
-      required: [id, side, other_company_name, account_name, net, settled_on, description, reversed]
+      required: [id, side, other_company_name, account_name, description, amount, interest, discount, net, settled_on, other_company_purged, reversed, expense, account, created_at]
       properties:
         id: { type: string, format: uuid }
         side: { type: string, enum: [expense, account] }
@@ -268,24 +277,25 @@ components:
         settled_on: { type: string, format: date }
         other_company_purged: { type: boolean }
         reversed: { type: boolean }
-        expense: { type: [object, 'null'], description: "only on side expense", properties: { settlement_id: { type: string, format: uuid }, title_id: { type: string, format: uuid }, installment_number: { type: integer }, payable_title_id: { type: string, format: uuid } } }
-        account: { type: [object, 'null'], description: "only on side account", properties: { account_id: { type: string, format: uuid }, transaction_id: { type: string, format: uuid }, receivable_title_id: { type: string, format: uuid } } }
+        expense: { type: [object, 'null'], description: "only on side expense", required: [settlement_id, title_id, installment_number, payable_title_id], properties: { settlement_id: { type: string, format: uuid }, title_id: { type: string, format: uuid }, installment_number: { type: integer }, payable_title_id: { type: string, format: uuid } } }
+        account: { type: [object, 'null'], description: "only on side account", required: [account_id, transaction_id, receivable_title_id], properties: { account_id: { type: string, format: uuid }, transaction_id: { type: string, format: uuid }, receivable_title_id: { type: string, format: uuid } } }
         created_at: { type: string, format: date-time }
     SettlementDataDelta:
       type: object
       description: "GET /titles/{id} settlements and /settlements: kind gains intercompany (account_id null)."
       properties:
         kind: { type: string, enum: [payment, offset, intercompany], description: "credit is added by ADR 0024" }
-        intercompany: { type: [object, 'null'], properties: { payment_id: { type: string, format: uuid }, account_name: { type: string }, company_name: { type: string } }, description: "label: Paga com a conta {account_name} da {company_name}" }
+        intercompany: { type: [object, 'null'], required: [payment_id, account_name, company_name], properties: { payment_id: { type: string, format: uuid }, account_name: { type: string }, company_name: { type: string } }, description: "label: Paga com a conta {account_name} da {company_name}" }
     TransactionDataDelta:
       type: object
       description: "origin gains intercompany (no category)."
       properties:
         origin: { type: string, enum: [manual, settlement, transfer, intercompany] }
-        intercompany: { type: [object, 'null'], properties: { payment_id: { type: string, format: uuid }, company_name: { type: string } }, description: "label: Pagamento da {company_name}: {description}" }
+        intercompany: { type: [object, 'null'], required: [payment_id, company_name], properties: { payment_id: { type: string, format: uuid }, company_name: { type: string } }, description: "label: Pagamento da {company_name}: {description}" }
     TitleDataDelta:
       type: object
-      description: "origin gains intercompany_receivable / intercompany_payable; partner_id null; counterpart named by company."
+      description: "origin gains intercompany_receivable / intercompany_payable; partner_id null; counterpart named by company. Delta 7: counterpart_company_name is on every title (list and get), null outside the two origins."
+      required: [counterpart_company_name]
       properties:
         origin: { type: string, enum: [intercompany_receivable, intercompany_payable] }
         partner_id: { type: 'null' }

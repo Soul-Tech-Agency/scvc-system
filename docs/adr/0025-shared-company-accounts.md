@@ -393,7 +393,7 @@ The contract first: this ADR and the YAML. Frontend starts on **MSW** from the Y
 ### D1.2 L-1: `shared_account:use` is granted by an owner only
 
 - **Party:** a new kernel list `OWNER_GRANTED_PERMISSIONS = ["shared_account:use"]`, published by `finance` next to `PERMISSIONS` and read by `app`.
-  - `ensure_can_grant`, in `party/src/application/usecases/member/mod.rs`, refuses a **non-owner** actor who **adds** a permission of that list with 403 `forbidden`. This covers member register, update and invitation.
+  - `ensure_can_grant`, in `party/src/application/usecases/member/mod.rs`, refuses a **non-owner** actor who **adds** a permission of that list with 403 `forbidden`. This covers member register (`POST /members`, adding an existing user by contact) and member update (`PATCH /members/{id}`), the only two write paths of a member's permissions; the product has no invitation (Delta 7c).
   - **Removing** the permission stays open to whoever may update the member, since it narrows access.
   - Owner: party developer (Torno or the Maestro's choice), one rule plus tests, in S1-A.
 - **Integration keys:** `auth_integration_key_register`/`_update` refuse `shared_account:use` with 422 `invalid` on `permissions`, "Chaves de integração não usam conta de outra companhia.". It is defense in depth: keys are already refused by `require_user`.
@@ -868,3 +868,34 @@ Contract shape unchanged. One read rule and two classification lines change. Bot
 - **Behaviour is unchanged.** The change is two lines in `backend/assistant-operations.txt` plus the classification test.
 - **Consent (ADR 0005):** on a `full` row for B, the answers carry only B's view. That view holds A's company name and the names of the accounts A's owner offered to B while a shared owner exists (6a). It never holds A's balance, kind, bank data or rows. This is the same data B's owner sees in the app, by A's deliberate offer (Decision 4), so it is not a read "of A" under ADR 0005. Using an account still needs `full` on both (Decision 9's deny rule). Account names are text written by A's owner. They reach the model as data, under ADR 0005's tool rules: no write is built from record content, and the payment is B's own preview and confirmation.
 
+
+## Delta 7 (2026-11-12): S1-C contract check, schema `required` lists, the grant paths (texts and schema only)
+
+**Source:** S1-C's report (gap 5) and the Designer's Q3 on the permission field. **No behavior change:** routes, bodies, codes and statuses are those of `01a796ae`. Every item below states what S1-A (`618f155a`, in `build/int-78` @ `1aa5cf2c`) and S1-B (`build/be-78-s1b-payment` @ `2be545ff` plus its working tree on 2026-11-12) already serialize.
+
+**7a. `required` lists (YAML).** Nullable fields are always present, as `null`, never absent.
+- `SharingLink`: `shared_owner` is required; each item of `offered_by_us` / `offered_to_us` requires `account_id` and `account_name`. S1-A's `SharingLinkData` / `LinkAccountData` have no optional or skipped field.
+- `IntercompanyPayment`: every property is required. `amount`, `interest`, `discount`, `expense` and `account` stay nullable. `expense` requires its four ids; `account` requires its three.
+- `SettlementDataDelta.intercompany` requires `payment_id`, `account_name` and `company_name`. `TransactionDataDelta.intercompany` requires `payment_id` and `company_name`.
+- `TitleDataDelta.counterpart_company_name` is required on every title, list and get. It is `null` outside the two inter-company origins.
+
+**7b. `GET /titles` origin filter.** The existing `origin` / `origin_id` filter accepts `intercompany_payable` (in B) and `intercompany_receivable` (in A). `origin_id` is the payment id. So "Ver o acerto" is `?origin=intercompany_payable&origin_id={payment.id}` in B, and "Ver a conta a receber" is `?origin=intercompany_receivable&origin_id={payment.id}` in A. The filter is generic (`TitleOrigin` parse): S1-B adds no code for it.
+
+**7c. Who can set a member's permissions (D1.2 wording corrected).**
+- There are exactly two backend write paths: `party_member_register` (`POST /members`, which adds an existing user by contact) and `party_member_update` (`PATCH /members/{id}`). Both call `ensure_can_grant`. Register checks every permission it grants. Update checks only the permissions it adds, so a non-owner may still remove one.
+- **The product has no invitation.** No route, use case or table exists for one. The only `invite` string in the backend is an audit-export test fixture. D1.2's "and invitation" named nothing real and is corrected in place.
+- A founder's company creation writes the owner with no explicit permissions. The owner holds every permission by role, and only an owner may make an owner (`require_owner` on role `owner`).
+- **Assistant:** `party_member_register` and `party_member_update` are class `closed` in `backend/assistant-operations.txt`, so no assistant path reaches them. D1.2's S5 rule stays as defense in depth if they ever open.
+- **Integration keys:** they cannot hold `shared_account:use` (D1.2). A key actor is never an owner, so `ensure_can_grant` also refuses the grant through the member routes.
+
+**7d. Facts for the PO: receipts on an inter-company payment.** These are facts only. The business rule is the PO's.
+- **B (the expense's company):** the settlement of kind `intercompany` is a normal `settlement` target of the documents routes, through `POST /documents` with target `settlement` and `GET /settlements/{id}/documents`. Only `offset` settlements are denied payment-proof types, so Comprovante, Recibo and Outro are accepted.
+- That settlement is **not** counted by the receipt indicators. `titles_missing_receipt`, the `receipt` filter and `receipt_missing` count `kind = 'payment'` only. A B title paid this way never shows "sem comprovante" and never satisfies "com comprovante" through that settlement.
+- **A (the account's company):** A has no settlement. Its records are an `intercompany` transaction and the receivable title. Transactions are not an attach target (the targets are title, settlement and contract). A can attach to its receivable title through target `title`, because no origin is refused there. A cannot read B's documents, and `IntercompanyPayment` carries no document fields.
+
+**7e. Design ↔ frontend YAML revisions.** The Designer cites `0a32f604` and S1-C used `01a796ae`. Between the two, the YAML differs only by:
+- (i) "companhia" in every message (Delta 5);
+- (ii) Delta 3: `amount`, `interest` and `discount` are `null` on side `account`;
+- (iii) Delta 6: the `offered_to_us` description.
+
+S1-C on `01a796ae` is on the right revision. Points (ii) and (iii) are the only ones that change what a screen may assume.
