@@ -4,6 +4,8 @@
 
 Rules: `backend/crates/party/docs/partners.md` (Partner entity, Partner usecases), `backend/crates/shared_kernel/docs/value-objects.md` (Document, Phone, Address, PartnerType). Patterns: `design-system.md` 6.3, 6.5, 7.6 to 7.8, 9.
 
+**Delta #79 (partner without CPF/CNPJ):** `partner-incomplete.md` replaces the CPF/CNPJ requirement and adds the person type, the duplicate-name warning, the incomplete notice and the banner "Faltam: …".
+
 ## Purpose
 
 Register a partner with what is needed to do business and, optionally, what is needed to issue notes to them (the inscrição estadual and the address). Speed matters: a clerk registers many partners in a row, so the form is short, ordered by what the clerk has in hand, and offers "Salvar e cadastrar outro".
