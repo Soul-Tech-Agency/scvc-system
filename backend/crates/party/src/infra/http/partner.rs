@@ -87,21 +87,21 @@ impl From<PartnerPhoneInput> for PhoneInput {
 /// `individual` is a natural person (CPF), `company` a legal entity (CNPJ).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum PersonKindData {
+pub enum PartnerPersonKindData {
     Individual,
     Company,
 }
 
-impl From<PersonKindData> for PersonKind {
-    fn from(data: PersonKindData) -> Self {
+impl From<PartnerPersonKindData> for PersonKind {
+    fn from(data: PartnerPersonKindData) -> Self {
         match data {
-            PersonKindData::Individual => Self::Individual,
-            PersonKindData::Company => Self::Company,
+            PartnerPersonKindData::Individual => Self::Individual,
+            PartnerPersonKindData::Company => Self::Company,
         }
     }
 }
 
-impl From<PersonKind> for PersonKindData {
+impl From<PersonKind> for PartnerPersonKindData {
     fn from(kind: PersonKind) -> Self {
         match kind {
             PersonKind::Individual => Self::Individual,
@@ -147,7 +147,7 @@ pub struct RegisterPartnerBody {
     document: Option<String>,
     /// Required when there is no document; with a document it must agree with it.
     #[serde(default)]
-    person_kind: Option<PersonKindData>,
+    person_kind: Option<PartnerPersonKindData>,
     types: Vec<PartnerType>,
     #[serde(default)]
     #[schema(example = "ISENTO")]
@@ -169,7 +169,7 @@ pub struct UpdatePartnerBody {
     #[schema(value_type = Option<String>)]
     document: Option<Option<String>>,
     /// Checked against the resulting document; kept when the document is cleared.
-    person_kind: Option<PersonKindData>,
+    person_kind: Option<PartnerPersonKindData>,
     types: Option<Vec<PartnerType>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
@@ -240,7 +240,7 @@ pub struct PartnerData {
     /// `null` when the partner has no document.
     #[schema(required = true, example = "52998224725")]
     document: Option<String>,
-    person_kind: PersonKindData,
+    person_kind: PartnerPersonKindData,
     /// `true` when the document or the phone is missing.
     incomplete: bool,
     /// What is missing, in this order; empty when complete.
