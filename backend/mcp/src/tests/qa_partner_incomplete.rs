@@ -423,3 +423,216 @@ fn no_tool_mixes_the_partner_and_the_tasks_person_kinds() {
         "{with_people:?}"
     );
 }
+
+// QA merge #79 B5 + MCP fixes (c3576f65): B5's incomplete-partner previews under
+// the strict preview (unknown fields refused, nested schemas inlined).
+
+/// Generic register and update previews of an incomplete partner (both
+/// missing, only the document, only the phone) are accepted with B5's line and
+/// an `apply`; each one is registered once.
+#[tokio::test]
+async fn merge_incomplete_partner_previews_are_accepted_by_the_strict_preview() {
+    let ledger = Shared::default();
+    let shared = Arc::clone(&ledger);
+    let server = server_with(move |resource| write_api(resource, shared)).await;
+    let cases = [
+        (
+            "party_partner_register",
+            None,
+            json!({ "name": "Ana", "types": ["producer"], "person_kind": "individual",
+                "document": null, "phone": null, "phones": [] }),
+            BOTH,
+        ),
+        (
+            "party_partner_register",
+            None,
+            json!({ "name": "Ana", "types": ["producer"], "person_kind": "individual",
+                "phones": [{ "phone": "(14) 98888-7777", "is_main": true }] }),
+            NO_DOCUMENT,
+        ),
+        (
+            "party_partner_register",
+            None,
+            json!({ "name": "Ana", "types": ["producer"], "document": "52998224725" }),
+            NO_PHONE,
+        ),
+        (
+            "party_partner_update",
+            Some(INCOMPLETE_PARTNER),
+            json!({ "phones": [] }),
+            BOTH,
+        ),
+        (
+            "party_partner_update",
+            Some(INCOMPLETE_PARTNER),
+            json!({ "name": "Sem CPF Ltda", "phone": null }),
+            NO_DOCUMENT,
+        ),
+        (
+            "party_partner_update",
+            Some(INCOMPLETE_PARTNER),
+            json!({ "document": "52998224725", "phone": "" }),
+            NO_PHONE,
+        ),
+    ];
+    for (registered, (operation, id, body, expected)) in cases.into_iter().enumerate() {
+        let mut item = json!({ "operation_id": operation, "body": body });
+        if let Some(id) = id {
+            item["path_params"] = json!({ "id": id });
+        }
+        let (is_error, shown) =
+            call(&server, FULL, "preview_write", json!({ "items": [item] })).await;
+
+        assert!(!is_error, "{item} {shown}");
+        assert!(shown["apply"].is_object(), "{item} {shown}");
+        let lines = incomplete_lines(&shown);
+        assert_eq!(lines.len(), 1, "{item} {shown}");
+        assert!(lines[0].ends_with(expected), "{item} {}", lines[0]);
+        assert_eq!(ledger.lock().unwrap().previews.len(), registered + 1);
+    }
+    assert_eq!(ledger.lock().unwrap().runs, 0);
+}
+
+/// The same incomplete-partner bodies with one unknown field (top level, a
+/// response-only field echoed back, or nested in a phone) are refused naming
+/// the field, with no B5 line and nothing registered.
+#[tokio::test]
+async fn merge_an_unknown_field_in_an_incomplete_partner_body_is_refused_by_name() {
+    let ledger = Shared::default();
+    let shared = Arc::clone(&ledger);
+    let server = server_with(move |resource| write_api(resource, shared)).await;
+    let register = |extra: (&str, Value)| {
+        let mut body = json!({ "name": "Ana", "types": ["producer"], "person_kind": "individual" });
+        body[extra.0] = extra.1;
+        json!({ "operation_id": "party_partner_register", "body": body })
+    };
+    let update = |body: Value| {
+        json!({ "operation_id": "party_partner_update",
+            "path_params": { "id": INCOMPLETE_PARTNER }, "body": body })
+    };
+    let cases = [
+        (
+            register(("cpf", json!("52998224725"))),
+            "body: campo desconhecido cpf.",
+        ),
+        (
+            register(("missing_fields", json!(["document", "phone"]))),
+            "body: campo desconhecido missing_fields.",
+        ),
+        (
+            register((
+                "phones",
+                json!([{ "phone": "(14) 98888-7777", "is_main": true, "whatsapp": true }]),
+            )),
+            "body.phones[0]: campo desconhecido whatsapp.",
+        ),
+        (
+            update(json!({ "phones": [], "incomplete": false })),
+            "body: campo desconhecido incomplete.",
+        ),
+        (
+            update(json!({ "document": null, "telefone": "" })),
+            "body: campo desconhecido telefone.",
+        ),
+    ];
+    for (item, refusal) in cases {
+        let (is_error, shown) =
+            call(&server, FULL, "preview_write", json!({ "items": [item] })).await;
+
+        let text = shown.to_string();
+        assert!(is_error, "{item} {text}");
+        assert!(text.contains(refusal), "{refusal}: {text}");
+        assert!(!text.contains("Cadastro incompleto"), "{text}");
+    }
+    let ledger = ledger.lock().unwrap();
+    assert_eq!(ledger.previews.len(), 0);
+    assert_eq!(ledger.runs, 0);
+}
+
+/// The carrier hint is the one B5 approved, word for word.
+#[test]
+fn merge_the_carrier_incomplete_hint_is_unchanged() {
+    assert_eq!(
+        crate::enrichers::hint("carrier_incomplete"),
+        Some(
+            "Complete o CPF/CNPJ do transportador do frete da venda e peça a prévia de novo. O assistente pode ajudar a alterar o cadastro, com prévia."
+        )
+    );
+}
+
+/// With inline depth the partner and tasks bodies are complete (no `$ref`
+/// left, the phone items and the responsibles keep their properties) and the
+/// person kinds stay apart: partner individual|company, tasks member|employee.
+#[test]
+fn merge_the_catalog_keeps_the_person_kinds_apart_with_complete_nested_schemas() {
+    fn has_ref(value: &Value) -> bool {
+        match value {
+            Value::Object(fields) => fields.contains_key("$ref") || fields.values().any(has_ref),
+            Value::Array(items) => items.iter().any(has_ref),
+            _ => false,
+        }
+    }
+    fn enums(value: &Value) -> Vec<Value> {
+        let mut found = Vec::new();
+        fn walk(value: &Value, found: &mut Vec<Value>) {
+            match value {
+                Value::Object(fields) => {
+                    if let Some(values) = fields.get("enum") {
+                        found.push(values.clone());
+                    }
+                    fields.values().for_each(|child| walk(child, found));
+                }
+                Value::Array(items) => items.iter().for_each(|item| walk(item, found)),
+                _ => {}
+            }
+        }
+        walk(value, &mut found);
+        found
+    }
+    fn properties_of_items(schema: &Value) -> Value {
+        let items = &schema["items"];
+        let object = items["properties"].clone();
+        if object.is_object() {
+            return object;
+        }
+        ["anyOf", "oneOf", "allOf"]
+            .iter()
+            .filter_map(|key| items[*key].as_array())
+            .flatten()
+            .find(|option| option["properties"].is_object())
+            .map_or(Value::Null, |found| found["properties"].clone())
+    }
+    let catalog = crate::catalog::Catalog::embedded().unwrap();
+    let operation = |id: &str| {
+        catalog
+            .operations()
+            .find(|operation| operation.id == id)
+            .unwrap_or_else(|| panic!("{id}"))
+    };
+    let partner_kinds = json!(["individual", "company"]);
+    let people = json!(["member", "employee"]);
+
+    for id in ["party_partner_register", "party_partner_update"] {
+        let body = operation(id).body.clone().unwrap();
+        assert!(!has_ref(&body), "{id}: {body}");
+        let kind = &body["properties"]["person_kind"];
+        assert!(enums(kind).contains(&partner_kinds), "{id}: {kind}");
+        assert!(!enums(&body).contains(&people), "{id}: {body}");
+        let phone = properties_of_items(&body["properties"]["phones"]);
+        assert!(
+            phone["phone"].is_object() && phone["is_main"].is_object(),
+            "{id}: {body}"
+        );
+    }
+
+    let body = operation("tasks_task_register").body.clone().unwrap();
+    assert!(!has_ref(&body), "{body}");
+    let responsible = properties_of_items(&body["properties"]["responsibles"]);
+    assert!(responsible["id"].is_object(), "{body}");
+    assert_eq!(enums(&responsible["kind"]), vec![people.clone()], "{body}");
+    assert!(!enums(&body).contains(&partner_kinds), "{body}");
+
+    let list = operation("tasks_task_list").describe_full();
+    assert!(enums(&list).contains(&people), "{list}");
+    assert!(!enums(&list).contains(&partner_kinds), "{list}");
+}
