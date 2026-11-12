@@ -10,6 +10,7 @@
 **Deltas:**
 - **Delta 1 (2026-11-12):** the DBA approved D6 with changes (folded in), and D4 gained decode notes.
 - **Delta 2 (2026-11-12):** the user's decisions are applied. D5 now has messages that name the role, the new code `carrier_incomplete`, and a check of past invoices. The QA-1 (b) variant is removed. Q-2 (b) has an owner. The slice briefs are added.
+- **Delta 3 (2026-11-12):** the carrier check moves next to the buyer check, as built in B2 (`build/be-79-b2-fiscal` @ 7a0fb17c), instead of the freight branch. D5 states the full order of refusals and the older `recipient_incomplete` messages. The B2 and B4 briefs are updated, and B4 gains the integration notes of the B2 and B3 reports.
 **Spec:** `docs/product/features/partner-incomplete.md` on `po/partner-incomplete` (backlog #79, AC-1 to AC-26 and AC-12a). The user's request is `inbox/request-1111-partner-incomplete.md`. The spec's questions Q-1 to Q-7 are referenced below.
 **Base:** `build/first-round` @ 07001523.
 **Supersedes:** in `backend/crates/party/docs/partners.md`, the rule "document: required" and "the document stays required" in `register`. The #74 phone rules (AC-48 to AC-51 and the deploy rules for the optional phone) are unchanged and reused here.
@@ -140,8 +141,14 @@ All of these live in `crates/party/src/infra/database/queries.rs`.
 - **What each slice adds:**
   - **B2:** adds `carrier_incomplete` to the OpenAPI descriptions of issue, preview and retry.
   - **F2:** adds a `carrier_incomplete` case with one line, "Peça a quem cadastra parceiros para completar o CPF/CNPJ do transportador." (copy proposal for Traço/PO), and no link, because the component does not know the carrier's id.
-- **Carrier check placement:** in the freight branch of `prepare()`. When the carrier partner is found and `document` is `None`, `prepare()` refuses. `NfeCarrier.document` stays `Document`, and the XML is unchanged. A carrier that is not found keeps today's behavior (no `transporta` identity).
-- **Order inside `prepare()`:** the buyer check comes first, then the carrier check. So when both are missing, the buyer's message is shown. The B2 test fixes this order.
+- **Carrier check placement (Delta 3):** right after the buyer check, before the buyer's address and state-registration checks, `derived_key`, `ensure_defaults` and the freight branch.
+  - `prepare()` loads the buyer and the freight's `carrier_id` (only when the sale has freight, the same condition as the freight branch) in one `details()` call.
+  - When the carrier partner is found and `document` is `None`, `prepare()` refuses. The freight branch then only maps the already-checked carrier.
+  - `NfeCarrier.document` stays `Document`, and the XML is unchanged. A carrier that is not found keeps today's behavior (no `transporta` identity).
+  - **Why not the freight branch:** the freight branch runs after the tax-rule choice, which may call `ensure_defaults` (a write). Checking both documents first refuses before any write and keeps every document refusal in one place for future issuers.
+  - **Consequence:** when the carrier has no document **and** a later check also fails (buyer address or state registration, product, NCM, tax rule or profile), the carrier's error is shown first. Each error is still fixed one at a time, and no state differs.
+- **Order inside `prepare()`:** (1) no buyer or buyer not found; (2) buyer without document; (3) carrier without document; (4) buyer address and state registration; (5) product, tax rule and profile; (6) freight mapping. So when both documents are missing, the buyer's message is shown. The B2 tests fix (2) before (3) and (2) before (4).
+- **Older `recipient_incomplete` messages are unchanged:** "O cadastro do cliente está incompleto: …" still covers no buyer, buyer not found, no address and an unreadable state registration. They all point to the buyer, so the frontend's route for `recipient_incomplete` stays correct. Clients show the server's `message` as given and never parse it.
 - **The number:** `issue` only peeks (`profile.next_number()`) before `prepare()` and reserves (`issued_number()`) after it, so a refusal consumes no number (verified in `issue.rs`).
 
 #### Past invoices are not affected by clearing a document (QA-2 condition, verified in code at 07001523)
@@ -407,7 +414,7 @@ Every slice:
 - **Builds:**
   - `PartnerInfo.document: Option<Document>` (`PartnerRef` unchanged).
   - In `prepare()`, the buyer check right after loading, before the address check and before `derived_key`, giving `recipient_incomplete` with the exact message.
-  - The carrier check in the freight branch, giving `carrier_incomplete` with the exact message.
+  - The carrier check right after the buyer check (one `details()` call for both), giving `carrier_incomplete` with the exact message (Delta 3).
   - Tolerant readers: labels, partner tax profiles, `derived_key`.
   - The OpenAPI descriptions list `carrier_incomplete`.
   - Fiscal docs: the guardrail, a rule that every future issuer reuses it, and the two codes.
@@ -429,12 +436,19 @@ Every slice:
 **B4, backend integration** (after B1, B2 and B3 are approved).
 - **Owns:** `backend/app/**`, `backend/openapi.json`.
 - **Builds:**
-  - the adapters `party_partner_details.rs` (passes the `Option` through) and `party_partner_directory.rs` (staff);
+  - **Integration first (Delta 3):** merge the approved B1, B2 and B3 heads into one integration branch before any `app` change. `app` does not compile with B2 or B3 alone against base `party` (the adapters map `party`'s document into the new `Option` fields), so gates on B2 and B3 run per crate (`-p fiscal`, `-p staff`) and the workspace build is B4's.
+  - the adapters:
+    - `party_partner_details.rs`: `details()` and `by_documents()` pass the `Option` through; the adapter tests that read `document.as_str()` or compare it with a `Document` are updated;
+    - `party_partner_directory.rs` (staff `find`): `document: partner.document.map(|d| d.as_str().to_string())`, and a partner without a document is **kept** in the map (never dropped by the `filter_map`), so the employee reads with `partner_document: null` (B3 report);
   - `assistant_confirmation.rs`;
   - `router.rs` `AssistantEmployee.document: Option<String>`;
-  - openapi regenerated;
+  - openapi regenerated; it must list `carrier_incomplete` and the no-document `recipient_incomplete` in the issue, preview and retry 422 descriptions (B2 report);
   - the `staff_employee_directory.rs` test insert writes a document or sets `person_kind`.
-- **Tests:** the whole workspace, plus an app test with one NULL-document partner covering the fiscal labels, the MCP employee gate and the company export.
+- **Tests:**
+  - the whole workspace **including the DB-backed suites** of `party`, `fiscal`, `staff` and `app` (B3 could not run its 34 sqlx tests and its HTTP integration tests). The B4 worktree needs a Postgres port in `env.sh`/`pgw.sh` (shared file: requested from DevOps through the Maestro before B4 starts). No test is skipped for a missing `DATABASE_URL`;
+  - the openapi up-to-date check;
+  - an app test with one NULL-document partner covering the fiscal labels, the MCP employee gate and the company export;
+  - through the real adapters: an employee whose partner has no document reads with `partner_document: null`, and the invoice **preview** of a sale whose buyer has no document returns 422 `recipient_incomplete` with D5's exact message (proves `None` reaches the guardrail; nothing is written).
 
 **B5, MCP** (after B4).
 - **Owns:** `backend/mcp/**`.
