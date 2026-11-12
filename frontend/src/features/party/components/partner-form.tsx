@@ -511,11 +511,7 @@ function PartnerForm({
               />
             )}
           />
-          <div data-slot="person-kind-slot" className="max-sm:contents sm:relative">
-            <div className="max-sm:contents sm:absolute sm:inset-x-0 sm:top-0">
-              <PartnerPersonKindField />
-            </div>
-          </div>
+          <PartnerPersonKindField />
         </div>
         <PartnerPhonesField />
         <TypesField form={form} />
