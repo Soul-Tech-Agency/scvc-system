@@ -12,6 +12,7 @@
 - **Delta 2 (2026-11-12):** the user's decisions are applied. D5 now has messages that name the role, the new code `carrier_incomplete`, and a check of past invoices. The QA-1 (b) variant is removed. Q-2 (b) has an owner. The slice briefs are added.
 - **Delta 3 (2026-11-12):** the carrier check moves next to the buyer check, as built in B2 (`build/be-79-b2-fiscal` @ 7a0fb17c), instead of the freight branch. D5 states the full order of refusals and the older `recipient_incomplete` messages. The B2 and B4 briefs are updated, and B4 gains the integration notes of the B2 and B3 reports.
 - **Delta 4 (2026-11-12):** ruling on ARQ-1 (design `build/design-79-partner-incomplete` @ 3341e661, AC-19b). F2's `carrier_incomplete` case may link to the carrier, which the frontend finds with `GET /freights?ticket_id={sale.ticket_id}&per_page=1`. This is the same freight `prepare()` uses (verified at `build/be-79-b2-fiscal` @ 7a0fb17c). No backend or contract change. Only the F2 brief changes.
+- **Delta 5 (2026-11-12):** fixes a contract defect found at `build/be-79-b4-app` @ 82d9c92e. B1's party enum was registered as the OpenAPI schema `PersonKindData`, a name the tasks module already uses (`member|employee`). Utoipa kept only the party definition, so the tasks endpoints were documented with the wrong values. The party schema is renamed to **`PartnerPersonKindData`**, and the tasks schema keeps its name. B4 must now run the existing schema-collision guard before committing `openapi.json`. See "OpenAPI schema names" in D3.
 **Spec:** `docs/product/features/partner-incomplete.md` on `po/partner-incomplete` (backlog #79, AC-1 to AC-26 and AC-12a). The user's request is `inbox/request-1111-partner-incomplete.md`. The spec's questions Q-1 to Q-7 are referenced below.
 **Base:** `build/first-round` @ 07001523.
 **Supersedes:** in `backend/crates/party/docs/partners.md`, the rule "document: required" and "the document stays required" in `register`. The #74 phone rules (AC-48 to AC-51 and the deploy rules for the optional phone) are unchanged and reused here.
@@ -91,6 +92,18 @@ The `party` slice regenerates `openapi.json`. All changes are additive or loosen
 - `invalid` on `document`, `person_kind` or `phone`.
 - `partner_document_in_use` (409).
 - `bad_request` for an unknown body field or a bad query value.
+
+**OpenAPI schema names (Delta 5):**
+- The party enum for `person_kind` is the schema **`PartnerPersonKindData`** (`"individual" | "company"`). It is referenced by `PartnerData.person_kind`, `RegisterPartnerBody.person_kind` and `UpdatePartnerBody.person_kind`.
+  - Only the Rust type or its `#[schema(as = …)]` changes, and the wire values are unchanged. The JSON never carries the schema name, so runtime behavior is the same.
+- **`PersonKindData` stays the tasks schema** (`"member" | "employee"`). It is used by `PersonRefBody`, `PickablePersonData`, `ResponsibleData`, `ResponsibleFiguresData` and the `GET /tasks` query parameter `responsible_kind`. After regeneration, `openapi.json` must show it exactly as at 07001523.
+- `MissingFieldData` (`"document" | "phone"`) is new and does not collide with any name at 07001523. It keeps its name.
+- **Naming rule for new schemas** (all slices): a new `ToSchema` type takes its module's resource prefix (`Partner…Data` in party). A generic name such as `PersonKindData`, `KindData` or `StatusData` is likely to be taken already, because every module's components share one namespace in the merged document.
+- **Guard (B4 and any slice that regenerates `openapi.json`):**
+  - How the document is assembled: `backend/app/src/openapi.rs` `spec()` starts from the app `ApiDoc` and calls `merge` for each module's `ApiDoc` (`module_docs()`, party first). Utoipa's `merge` keeps the schema that is **already there** when a name repeats. So a collision silently loses the later module's definition, here the tasks one, and generation never fails.
+  - The guard **already exists**: `openapi::tests::no_two_modules_define_different_schemas_under_one_name` (added in 34ae20af for the farming collision). It walks the app doc and every module doc **before** merging and fails when one name carries two different serialized schemas. It is the right design, and no second guard is added. At 82d9c92e it **fails** with `schema name collisions: ["PersonKindData (documents 1 and 9)"]` (party vs tasks), while `the_committed_spec_is_up_to_date` passes. So the spec was committed with the guard red.
+  - **Rule:** `cargo test -p app` (at least its `openapi::tests`) runs **and passes** before `cargo run -p app -- export-openapi` output is committed. A failure of the collision test is fixed by renaming the newer type, never by editing `openapi.json`. B4's report lists that test by name with its result.
+  - **Known limit (accepted):** the guard compares modules. Two types with one name inside the **same** module are already collapsed in that module's own components, so the guard cannot see them. Within a module, the module's reviewer catches this. Nothing is added for it now.
 
 **Counter (AC-26, optional):** no new endpoint. `GET /partners?incomplete=true&per_page=1` gives `meta.total`, with the same permission (`partner:read`) and the same company isolation. This is cheap and recommended.
 
@@ -404,6 +417,7 @@ Every slice:
   - D1 (`Option<Document>`, blank → `None`, `missing_fields`/`incomplete` on the entity).
   - D2 (`person_kind`: required only without a document, "Informe se é pessoa física ou jurídica."; must agree with the document, "O CPF/CNPJ não corresponde ao tipo de pessoa." on `document`; always returned; the effective kind is stored on every write).
   - D3 (register/update bodies, tri-state PATCH `document`, `PartnerData` with `document|null`, `person_kind`, `incomplete`, `missing_fields`, list `incomplete` filter with the phone half reading `p.phone = ''`).
+  - **Delta 5:** the `person_kind` enum is registered under the schema name `PartnerPersonKindData`, never `PersonKindData` (that name belongs to tasks).
   - D4 (the three queries plus the export, as the decode rules say).
   - D6 (migration `20261112100000_make_partner_document_optional`, exactly as written).
   - `company_link.rs:46` compares with `Some(farm.document())`.
@@ -452,6 +466,7 @@ Every slice:
     - `party_partner_directory.rs` (staff `find`): `document: partner.document.map(|d| d.as_str().to_string())`, and a partner without a document is **kept** in the map (never dropped by the `filter_map`), so the employee reads with `partner_document: null` (B3 report);
   - `assistant_confirmation.rs`;
   - `router.rs` `AssistantEmployee.document: Option<String>`;
+  - **Delta 5:** before regenerating, B1's rename to `PartnerPersonKindData` is merged. After regenerating, the diff against 07001523 shows `PersonKindData` unchanged (`member|employee`) and `PartnerPersonKindData` new, and `openapi::tests::no_two_modules_define_different_schemas_under_one_name` passes;
   - openapi regenerated; it must list `carrier_incomplete` and the no-document `recipient_incomplete` in the issue, preview and retry 422 descriptions (B2 report);
   - the `staff_employee_directory.rs` test insert writes a document or sets `person_kind`.
 - **Tests:**
