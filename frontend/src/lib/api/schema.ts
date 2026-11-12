@@ -4666,7 +4666,8 @@ export interface components {
             scope: string;
         };
         AssistantEmployee: {
-            document: string;
+            /** @description The partner's CPF/CNPJ, digits only; `null` when the partner has none. */
+            document: string | null;
             /** Format: uuid */
             id: string;
             name: string;
@@ -7465,6 +7466,8 @@ export interface components {
             /** @example Milho */
             product_name: string | null;
         };
+        /** @enum {string} */
+        MissingFieldData: "document" | "phone";
         MovementBody: {
             data: components["schemas"]["MovementData"];
         };
@@ -7993,11 +7996,19 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             deleted_at: string | null;
-            /** @example 52998224725 */
-            document: string;
+            /**
+             * @description `null` when the partner has no document.
+             * @example 52998224725
+             */
+            document: string | null;
             /** Format: uuid */
             id: string;
+            /** @description `true` when the document or the phone is missing. */
+            incomplete: boolean;
+            /** @description What is missing, in this order; empty when complete. */
+            missing_fields: components["schemas"]["MissingFieldData"][];
             name: string;
+            person_kind: components["schemas"]["PersonKindData"];
             /**
              * @description The principal phone; `null` when the partner has no phone.
              * @example +5514988887777
@@ -8206,8 +8217,11 @@ export interface components {
             /** Format: uuid */
             user_id: string;
         };
-        /** @enum {string} */
-        PersonKindData: "member" | "employee";
+        /**
+         * @description `individual` is a natural person (CPF), `company` a legal entity (CNPJ).
+         * @enum {string}
+         */
+        PersonKindData: "individual" | "company";
         PersonRefBody: {
             /** Format: uuid */
             id: string;
@@ -9422,10 +9436,14 @@ export interface components {
         };
         RegisterPartnerBody: {
             address?: components["schemas"]["PartnerAddressInput"] | null;
-            /** @example 529.982.247-25 */
-            document: string;
+            /**
+             * @description CPF or CNPJ; omitted, `null` or blank means the partner has no document.
+             * @example 529.982.247-25
+             */
+            document?: string | null;
             /** @example João da Silva */
             name: string;
+            person_kind?: components["schemas"]["PersonKindData"] | null;
             /** @example (14) 98888-7777 */
             phone?: string | null;
             /** @description Optional; omitted or empty means the partner has no phone. */
@@ -11482,8 +11500,10 @@ export interface components {
         };
         UpdatePartnerBody: {
             address?: components["schemas"]["PartnerAddressInput"] | null;
+            /** @description Absent keeps it; `null` or blank clears it; a text sets it. */
             document?: string | null;
             name?: string | null;
+            person_kind?: components["schemas"]["PersonKindData"] | null;
             phone?: string | null;
             /** @description Replaces the whole list; an empty list removes every phone. */
             phones?: components["schemas"]["PartnerPhoneInput"][] | null;
@@ -29003,7 +29023,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken */
+            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (the accountant's data is not defined yet), `nfe_not_buildable` (a text over its NF-e limit, or data the engine can't build), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters); no number is taken */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -29095,7 +29115,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`) */
+            /** @description The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -29838,7 +29858,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete`, `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -34166,6 +34186,8 @@ export interface operations {
                 type?: components["schemas"]["PartnerType"];
                 /** @example joao */
                 search?: string;
+                /** @description `true` lists only the incomplete partners (no document or no phone), `false` only the complete ones. */
+                incomplete?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -34176,7 +34198,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's partners, newest first; `search` matches the name without accents or case, or the start of the document */
+            /** @description The company's partners, newest first; `search` matches the name without accents or case, or the start of the document; `incomplete` keeps only the incomplete (`true`) or complete (`false`) ones */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34499,7 +34521,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `null` in `state_registration` or `address` clears it. `phones` replaces the list; in each item, an omitted `label` keeps the label already stored for the same number of the partner (none for a new or changed number), `null` or blank clears it, text sets it */
+        /** @description Only the fields that change; `null` in `document`, `state_registration` or `address` clears it (a blank `document` too). `phones` replaces the list; in each item, an omitted `label` keeps the label already stored for the same number of the partner (none for a new or changed number), `null` or blank clears it, text sets it */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdatePartnerBody"];
