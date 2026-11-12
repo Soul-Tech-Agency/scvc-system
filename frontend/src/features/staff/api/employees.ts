@@ -109,7 +109,7 @@ export function usePartnerOf(partnerId: string, { enabled = true } = {}) {
 
 export async function findPartnerByDocument(document: string, signal?: AbortSignal): Promise<Partner | null> {
   const page = dataOf(await api.GET("/partners", { params: { query: { search: document, per_page: 5 } }, signal }));
-  return page.data.find((partner) => partner.document.toUpperCase() === document) ?? null;
+  return page.data.find((partner) => partner.document?.toUpperCase() === document) ?? null;
 }
 
 export function useSavePartner() {
