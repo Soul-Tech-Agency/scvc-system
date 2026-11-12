@@ -57,7 +57,8 @@ export function AccountSelect({
   const list = useQuery({ ...accountListQueryOptions(), enabled: canRead });
   const isOwner = useIsOwner();
   const canUseShared = useCan("shared_account:use");
-  const offeredList = useOfferedAccounts({ enabled: offered && canRead && (isOwner || canUseShared) });
+  const wantsOffered = offered && canRead && (isOwner || canUseShared);
+  const offeredList = useOfferedAccounts({ enabled: wantsOffered });
   const offeredRows = offeredList.data ?? [];
   const accounts = list.data?.data ?? [];
   const listed = value ? accounts.find((account) => account.id === value) : undefined;
@@ -77,7 +78,7 @@ export function AccountSelect({
         ? offeredAccountName(offeredChoice.account_name, offeredChoice.company_name)
         : (listed?.name ?? detail.data?.name ?? null);
   const loadingName =
-    value !== null && name === null && (list.isPending || detail.isPending || offeredList.isPending);
+    value !== null && name === null && (list.isPending || detail.isPending || (wantsOffered && offeredList.isPending));
   const shownValue = name === null && !loadingName ? null : value;
   const items = accounts
     .filter((account) => account.id !== exclude)
@@ -104,7 +105,7 @@ export function AccountSelect({
             </span>,
           ],
         }));
-  const showOffered = offered && offeredItems.length > 0;
+  const showOffered = wantsOffered && offeredItems.length > 0;
   const groups: PickerGroup[] = showOffered
     ? [
         { key: "accounts", label: OFFERED_GROUP_TEXTS.own, items },
