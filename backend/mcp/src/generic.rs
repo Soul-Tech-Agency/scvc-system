@@ -692,6 +692,161 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_field_is_refused_where_additional_properties_is_false_at_any_depth() {
+        let schema = json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "name": { "type": "string" },
+                "rows": { "type": "array", "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": { "kind": { "type": "string", "enum": ["member", "employee"] } },
+                } },
+            },
+        });
+
+        assert!(
+            validate(
+                &schema,
+                &json!({ "name": "A", "rows": [{ "kind": "member" }] }),
+                "body"
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            validate(&schema, &json!({ "name": "A", "extra": 1 }), "body"),
+            Err("body: campo desconhecido extra.".to_owned())
+        );
+        assert_eq!(
+            validate(
+                &schema,
+                &json!({ "rows": [{ "kind": "member", "who": "x" }] }),
+                "body"
+            ),
+            Err("body.rows[0]: campo desconhecido who.".to_owned())
+        );
+        let empty = json!({ "type": "object", "additionalProperties": false });
+        assert_eq!(
+            validate(&empty, &json!({ "x": 1 }), "body"),
+            Err("body: campo desconhecido x.".to_owned())
+        );
+    }
+
+    #[test]
+    fn additional_properties_true_accepts_and_a_schema_validates_the_extra_values() {
+        let open = json!({ "type": "object", "additionalProperties": true,
+            "properties": { "name": { "type": "string" } } });
+        assert!(validate(&open, &json!({ "name": "A", "anything": [1, 2] }), "body").is_ok());
+
+        let map = json!({ "type": "object", "properties": { "name": { "type": "string" } },
+            "additionalProperties": { "type": "integer", "minimum": 0 } });
+        assert!(validate(&map, &json!({ "name": "A", "milho": 3, "soja": 0 }), "body").is_ok());
+        assert_eq!(
+            validate(&map, &json!({ "milho": "3" }), "body"),
+            Err("body.milho: tipo inválido, esperado integer.".to_owned())
+        );
+        assert_eq!(
+            validate(&map, &json!({ "milho": -1 }), "body"),
+            Err("body.milho: valor fora do limite.".to_owned())
+        );
+
+        let closed_by_default =
+            json!({ "type": "object", "properties": { "name": { "type": "string" } } });
+        assert!(validate(&closed_by_default, &json!({ "other": 1 }), "body").is_err());
+        let free = json!({ "type": "object" });
+        assert!(validate(&free, &json!({ "other": 1 }), "body").is_ok());
+    }
+
+    fn example(schema: &Value) -> Value {
+        if let Some(first) = schema["enum"]
+            .as_array()
+            .and_then(|options| options.first())
+        {
+            return first.clone();
+        }
+        for key in ["oneOf", "anyOf"] {
+            if let Some(options) = schema[key].as_array() {
+                let option = options
+                    .iter()
+                    .find(|option| option["type"] != "null")
+                    .or(options.first());
+                return option.map(example).unwrap_or(Value::Null);
+            }
+        }
+        let kind = match &schema["type"] {
+            Value::String(kind) => kind.as_str(),
+            Value::Array(kinds) => kinds
+                .iter()
+                .filter_map(Value::as_str)
+                .find(|kind| *kind != "null")
+                .unwrap_or("null"),
+            _ if schema["properties"].is_object() => "object",
+            _ => "",
+        };
+        match kind {
+            "object" => Value::Object(
+                schema["properties"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .map(|(name, property)| (name.clone(), example(property)))
+                    .collect(),
+            ),
+            "array" => json!([example(&schema["items"])]),
+            "integer" | "number" => {
+                let low = schema["minimum"].as_i64().unwrap_or(1);
+                json!(schema["maximum"].as_i64().map_or(low, |high| low.min(high)))
+            }
+            "boolean" => json!(true),
+            "null" => Value::Null,
+            "string" => json!(match schema["format"].as_str() {
+                Some("uuid") => "0190a8a8-7b1c-7c3e-8f00-000000000001",
+                Some("date") => "2026-11-12",
+                Some("date-time") => "2026-11-12T10:00:00Z",
+                _ => "x",
+            }),
+            _ => json!("x"),
+        }
+    }
+
+    #[test]
+    fn every_write_operations_full_example_body_still_passes_validation() {
+        let catalog = crate::catalog::Catalog::embedded().unwrap();
+        let mut checked = 0;
+        let mut strict = 0;
+        for operation in catalog
+            .operations()
+            .filter(|operation| operation.is_write())
+        {
+            let Some(schema) = &operation.body else {
+                continue;
+            };
+            let body = example(schema);
+            assert_eq!(
+                validate(schema, &body, "body"),
+                Ok(()),
+                "{}: {body}",
+                operation.id
+            );
+            checked += 1;
+            if schema["additionalProperties"] == false {
+                strict += 1;
+                let mut extra = body.clone();
+                extra["campo_inventado"] = json!(1);
+                assert_eq!(
+                    validate(schema, &extra, "body"),
+                    Err("body: campo desconhecido campo_inventado.".to_owned()),
+                    "{}",
+                    operation.id
+                );
+            }
+        }
+        assert!(checked >= 100, "{checked}");
+        assert!(strict >= 50, "{strict}");
+    }
+
+    #[test]
     fn a_summary_that_fits_is_kept_whole() {
         let lines: Vec<String> = (0..40).map(|n| format!("linha {n}")).collect();
         assert_eq!(fit_summary(lines.clone(), None), Some(lines));
