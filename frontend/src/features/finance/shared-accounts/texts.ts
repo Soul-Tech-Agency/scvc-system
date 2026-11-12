@@ -146,3 +146,21 @@ export function otherOwnerHint(company: string): string {
 export function paidTo(company: string): string {
   return `Pago para a ${company} · cria uma conta a receber`;
 }
+
+export const TITLE_TEXTS = {
+  origin: "Acerto entre companhias",
+  otherCompany: "Outra companhia",
+  seePaid: "Ver a conta paga",
+  seeStatement: "Ver no extrato",
+  categoryFixed: "A categoria do acerto entre companhias não muda.",
+  generatedNotice:
+    "Esta conta vem de um acerto entre companhias. O valor total não muda. Você pode mudar a descrição e a data de vencimento enquanto não houver baixa.",
+} as const;
+
+export function expensePaymentLine(description: string, account: string, company: string, date: string): string {
+  return `Pagamento de «${description}» com a conta ${account} da ${company} em ${date}`;
+}
+
+export function accountPaymentLine(description: string, company: string, account: string, date: string): string {
+  return `Pagamento de «${description}» da ${company} com a conta ${account} em ${date}`;
+}

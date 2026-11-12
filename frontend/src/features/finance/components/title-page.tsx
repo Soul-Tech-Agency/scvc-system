@@ -29,6 +29,7 @@ import type { Settlement } from "../api/settlements";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import {
   BROKERAGE_ORIGIN,
+  isIntercompanyOrigin,
   REMOVED_ACCOUNT_LABEL,
   REMOVED_CATEGORY_LABEL,
   NO_PAYEE_LABEL,
@@ -73,6 +74,8 @@ import {
   type EditableSettlement,
 } from "./settlement-edit-dialog";
 import { TextLink } from "@/components/shared/text-link";
+import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
+import { counterpartCompanyOf } from "../shared-accounts/intercompany";
 import { TitleOrigin, useOriginHref } from "./title-origin";
 import { intercompanySettlementOf, paidWithLabel } from "../shared-accounts/intercompany";
 
@@ -244,6 +247,8 @@ function PaymentAccountSection({ title }: { title: TitleWithPaymentAccount }) {
 
 function PartnerValue({ title }: { title: TitleDetail }) {
   const canRead = useCan("partner:read");
+  const company = counterpartCompanyOf(title);
+  if (company) return <CounterpartValue name={company} />;
   if (title.partner_id === null) return <span className="text-muted-foreground">{NO_PAYEE_LABEL}</span>;
   if (title.partner_name === null) return <>{REMOVED_PARTNER_LABEL}</>;
   if (!canRead) return <>{title.partner_name}</>;
@@ -741,7 +746,16 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
               </span>
             }
           />
-          <LabeledValue label="Origem" value={<TitleOrigin title={title} withFixation />} />
+          <LabeledValue
+            label="Origem"
+            value={
+              isIntercompanyOrigin(title.origin) ? (
+                <IntercompanyOrigin originId={title.origin_id} />
+              ) : (
+                <TitleOrigin title={title} withFixation />
+              )
+            }
+          />
           {title.planting_id ? (
             <LabeledValue
               label={PLANTING_TEXTS.filter}

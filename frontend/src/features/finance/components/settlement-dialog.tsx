@@ -36,7 +36,7 @@ import { cn } from "@/lib/utils";
 import { useAccounts } from "../api/accounts";
 import { financeAccountKeys, titleKeys } from "../api/keys";
 import { useRegisterSettlement, useRemoveSettlement, type Settlement } from "../api/settlements";
-import type { Installment, Title } from "../api/titles";
+import { titleQueryOptions, type Installment, type Title } from "../api/titles";
 import {
   ACCOUNTS_NO_PERMISSION,
   payeeLabel,
@@ -259,6 +259,10 @@ function SettlementForm({
       ? (offeredRows.data ?? []).find((each) => each.account_id === values.account)
       : undefined;
   const account = list.find((each) => each.id === values.account) ?? null;
+  const canUseShared = useCan("shared_account:use");
+  const mayUseOffered = allowOffered && canUseShared;
+  const staleOffered =
+    !mayUseOffered && values.account !== null && values.account !== undefined && account === null && accounts.data !== undefined;
   const showExtras =
     extrasOpen || interest > 0 || discount > 0 || Boolean(errors.interest) || Boolean(errors.discount);
   const missing = chosen && amount !== null && amount > 0 && amount < chosen.open ? chosen.open - amount : null;
@@ -276,6 +280,8 @@ function SettlementForm({
     focused.current = true;
     form.setFocus(canReadAccounts && (accountCount ?? 0) > 1 ? "account" : "amount");
   }, [accountCount, canReadAccounts, form]);
+
+  if (staleOffered) form.setValue("account", null);
 
   const changeInstallment = (next: string) => {
     form.setValue("installment", next, { shouldValidate: form.formState.isSubmitted });
@@ -308,6 +314,18 @@ function SettlementForm({
         if (error.code === "conflict") setConflict(true);
         if (error.code === "settlement_exceeds_installment") {
           void queryClient.invalidateQueries({ queryKey: titleKeys.all });
+        }
+        if (isNotFound(error)) {
+          const titleStillThere = await queryClient
+            .fetchQuery({ ...titleQueryOptions(title.id), staleTime: 0 })
+            .then(() => true)
+            .catch((reason: unknown) => !isNotFound(reason));
+          if (!titleStillThere) {
+            notify.error(error.message);
+            void refresh();
+            onCancel();
+            throw error;
+          }
         }
         if (error.code === "account_not_offered" || isNotFound(error)) {
           void queryClient.invalidateQueries({ queryKey: OFFERED_KEY });

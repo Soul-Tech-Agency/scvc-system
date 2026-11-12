@@ -80,6 +80,21 @@ export function useSharingLinks({ enabled = true }: { enabled?: boolean } = {}) 
   return useQuery({ ...sharingLinksQueryOptions(), enabled });
 }
 
+export function intercompanyPaymentQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: [FINANCE_SCOPE, "intercompany-payments", id] as const,
+    queryFn: async ({ signal }) => {
+      const body = dataOf(await sharedApi.GET("/intercompany-payments/{id}", { params: { path: { id } }, signal }));
+      if (!body.data) throw new Error("empty");
+      return paymentOf(body.data);
+    },
+  });
+}
+
+export function useIntercompanyPayment(id: string | null, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...intercompanyPaymentQueryOptions(id ?? ""), enabled: enabled && id !== null, retry: false });
+}
+
 export function useOfferedAccounts({ enabled = true }: { enabled?: boolean } = {}) {
   const queryClient = useQueryClient();
   return useQuery({
