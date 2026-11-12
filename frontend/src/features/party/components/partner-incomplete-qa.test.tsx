@@ -122,10 +122,7 @@ describe("duplicate-name confirmation, QA additions", { timeout: 30_000 }, () =>
     expect(producer()).toBeChecked();
   });
 
-  // Design 1.3: "Voltar ... returns focus to the submit button that opened it". Observed in jsdom: focus lands on
-  // the "Produtor" checkbox (the submit button is inside the fieldset disabled while checking). jsdom-level
-  // evidence only; to be confirmed in Playwright on the combined branch.
-  it.fails("returns focus to the submit button after Esc on the duplicate dialog (design 1.3)", async () => {
+  it("returns focus to the submit button after Esc or 'Voltar' on the duplicate dialog (design 1.3)", async () => {
     serveSearch([aPartner({ id: "p9" })]);
     renderInCompany(<PartnerNewPage />);
     await fillIncomplete();
@@ -134,7 +131,13 @@ describe("duplicate-name confirmation, QA additions", { timeout: 30_000 }, () =>
     await screen.findByRole("alertdialog", { name: DUPLICATE_TITLE });
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(submit).toHaveFocus();
+    await waitFor(() => expect(submit).toHaveFocus());
+
+    await userEvent.click(submit);
+    const again = await screen.findByRole("alertdialog", { name: DUPLICATE_TITLE });
+    await userEvent.click(within(again).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(submit).toHaveFocus());
   });
 
   it("'Salvar e cadastrar outro' → 'Continuar' saves, clears the form and announces the incomplete status", async () => {
@@ -154,12 +157,7 @@ describe("duplicate-name confirmation, QA additions", { timeout: 30_000 }, () =>
     ).toBeInTheDocument();
   });
 
-  // Defect probe: after "Salvar e cadastrar outro" → duplicate dialog → "Voltar", the "keep going" flag
-  // stays armed (partner-form.tsx onSubmit: `anotherRef.current = keepGoing` and onBack only closes), so the
-  // NEXT plain "Cadastrar parceiro" is treated as "Salvar e cadastrar outro": the form is cleared and the
-  // user is not taken back to /parceiros. Expected: plain submit navigates. `it.fails` documents the defect
-  // without turning the suite red; remove `.fails` when the Frontend Developer fixes it (CR F-2).
-  it.fails("a plain 'Cadastrar parceiro' after 'Voltar' (from 'Salvar e cadastrar outro') leaves for the list", async () => {
+  it("a plain 'Cadastrar parceiro' after 'Voltar' (from 'Salvar e cadastrar outro') leaves for the list", async () => {
     let calls = 0;
     server.use(
       http.get("/partners", ({ response }) => {
@@ -183,8 +181,6 @@ describe("duplicate-name confirmation, QA additions", { timeout: 30_000 }, () =>
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/parceiros"));
   });
 
-  // CR F-1 probe: the dialog branch returns normally, so the shared Form marks the values as saved,
-  // resets the form (pristine) and ignores an unchanged resubmit. Expected: the dialog asks again.
   async function openDuplicateAndGoBack() {
     serveSearch([aPartner({ id: "p9" })]);
     serveRegister();
@@ -196,20 +192,20 @@ describe("duplicate-name confirmation, QA additions", { timeout: 30_000 }, () =>
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   }
 
-  it.fails("after 'Voltar', an unchanged resubmit asks again", async () => {
+  it("after 'Voltar', an unchanged resubmit asks again", async () => {
     await openDuplicateAndGoBack();
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar parceiro" }));
     expect(await screen.findByRole("alertdialog", { name: DUPLICATE_TITLE })).toBeVisible();
   });
 
-  it.fails("after 'Voltar' with typed data, the leave-page warning stays on", async () => {
+  it("after 'Voltar' with typed data, the leave-page warning stays on", async () => {
     await openDuplicateAndGoBack();
     const leave = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(leave);
     expect(leave.defaultPrevented).toBe(true);
   });
 
-  it.fails("after a failed 'Continuar', an unchanged retry is not ignored", async () => {
+  it("after a failed 'Continuar', an unchanged retry is not ignored", async () => {
     serveSearch([aPartner({ id: "p9" })]);
     let posts = 0;
     server.use(
@@ -488,6 +484,22 @@ describe("IncompletePartnersCard, QA additions", { timeout: 30_000 }, () => {
     expect(screen.queryByRole("status")).toBeNull();
     release();
     expect(await screen.findByText("1 parceiro com cadastro incompleto")).toBeVisible();
+  });
+
+  it("is a Card region named by its level-3 heading, with the link inside", async () => {
+    server.use(
+      http.get("/partners", ({ response }) =>
+        response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 2 } }),
+      ),
+    );
+    renderInCompany(<IncompletePartnersCard />);
+    const region = await screen.findByRole("region", { name: "Cadastros incompletos" });
+    expect(within(region).getByRole("heading", { level: 3, name: "Cadastros incompletos" })).toBeVisible();
+    expect(within(region).getByText("2 parceiros com cadastro incompleto")).toBeVisible();
+    expect(within(region).getByRole("link", { name: "Ver parceiros" })).toHaveAttribute(
+      "href",
+      "/parceiros?incompletos=sim",
+    );
   });
 
   it("formats a large count with the pt-BR separator", async () => {
