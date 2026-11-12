@@ -17,6 +17,7 @@ Foundation (backlog #0). Specs in `screens/<module>/`.
 | Adicionar ou editar membro | `/membros/novo`, `/membros/{id}` | `screens/party/member-form.md` |
 | Parceiros | `/parceiros` | `screens/party/partners.md` |
 | Cadastrar ou editar parceiro | `/parceiros/novo`, `/parceiros/{id}` | `screens/party/partner-form.md` |
+| Parceiro com cadastro incompleto (delta #79: form, list, banner, picker, home card, NF-e refusals) | `/parceiros/novo`, `/parceiros/{id}`, `/parceiros`, `/` | `screens/party/partner-incomplete.md` |
 | Meu perfil | `/perfil` | `screens/party/profile.md` |
 | Minhas sessões | `/perfil/sessoes` | `screens/auth/sessions.md` |
 | Chaves de integração | `/chaves-de-integracao` | `screens/auth/integration-keys.md` |
