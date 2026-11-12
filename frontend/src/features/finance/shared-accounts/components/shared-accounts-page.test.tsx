@@ -6,6 +6,7 @@ import { notify } from "@/lib/notify";
 import { aCompany } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
+import { seriousAxeViolations } from "@/test/axe";
 import { restrictedTo } from "@/test/render";
 
 import { ACCOUNT_ID, CARD_ID, aCard, anAccount } from "../../test/factories";
@@ -204,5 +205,28 @@ describe("SharedAccountsPage", () => {
 
     expect(await within(dialog).findByText("Você não é dono de outra companhia. Para vincular, é preciso ser dono das duas.")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Vincular" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the keyboard order of the design and has no serious accessibility violation", async () => {
+    serveAccounts([anAccount(), aCard()]);
+    serveLinks([aLink()]);
+    const { container } = renderPage(<SharedAccountsPage />);
+    await card();
+    const user = userEvent.setup();
+    const order: string[] = [];
+
+    for (let step = 0; step < 8; step += 1) {
+      await user.tab();
+      const focused = document.activeElement;
+      order.push(focused?.getAttribute("aria-label") ?? focused?.textContent ?? "");
+    }
+
+    expect(order.slice(order.indexOf("Vincular companhia"), order.indexOf("Vincular companhia") + 4)).toEqual([
+      "Vincular companhia",
+      `Oferecer Sicredi Principal à ${OTHER}`,
+      `Oferecer Cartão Corporativo à ${OTHER}`,
+      "Desfazer vínculo",
+    ]);
+    expect(await seriousAxeViolations(container)).toEqual([]);
   });
 });
