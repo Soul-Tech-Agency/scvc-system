@@ -99,9 +99,9 @@ On a successful save (register, "Salvar e cadastrar outro", edit) whose **respon
 
 | Control | Label | URL | API parameter |
 |---|---|---|---|
-| `Switch` in the `FilterBar` after "Tipo" (inside the "Filtros" sheet on a phone) | **"Só incompletos"** | `incompletos=sim` | `incomplete=true`; off: the parameter is **not sent** |
+| `Switch` in the `FilterBar` after "Tipo" (`FilterField kind="switch"`; inline at every width, the phone included: see below) | **"Só incompletos"** | `incompletos=sim` | `incomplete=true`; off: the parameter is **not sent** |
 
-- Off by default; on applies at once and goes back to page 1; combines with search and type (AND). "Limpar filtros" turns it off. Active, it adds the chip "Só incompletos" on a phone (6.2).
+- Off by default; on applies at once and goes back to page 1; combines with search and type (AND). "Limpar filtros" turns it off. On a phone the list has 2 filters ("Tipo" and this switch), so both stay inline under the search and there is no "Filtros" sheet (`system/patterns-filters.md`, "On phones": "A list with 2 filters or fewer and nothing hidden keeps them inline"). Before #79 the list had only "Tipo", also inline, and never used the sheet. The switch row is at least 44 px tall on a phone (`min-h-11`). Its on/off state is the active-filter sign; no chip "Só incompletos" (visible filters do not repeat as chips, same pattern, "Active chips"). Should the list later reach 3 filters, the switch goes into the sheet and becomes a chip there.
 - While on, a helper line under the title: "Mostrando só os parceiros sem CPF/CNPJ ou sem telefone."
 - A URL with any other `incompletos` value is read as off (the frontend never sends a value the API answers with 400).
 - The screen never sends `incomplete=false` (the spec allows it; no control needs it).
@@ -209,7 +209,7 @@ Extends the refusal table of `screens/fiscal/issue-invoice-dialog.md` ("Refusals
 ## 9. Responsive (360 px to desktop)
 
 - Form: section 1.1; the warning dialog is full width minus 16 px, buttons stacked full width 44 px ("Continuar" on top, "Voltar" below), the list wraps.
-- List: badge on the name line; the switch in the "Filtros" sheet with a 44 px row.
+- List: badge on the name line; "Tipo" and the switch inline under the search (no sheet: 2 filters), the switch row 44 px.
 - Banner: title on its own line, the button full width under it.
 - Card: full width, link 44 px.
 - Picker: unchanged widths; the icon never truncates (the name truncates before it).
