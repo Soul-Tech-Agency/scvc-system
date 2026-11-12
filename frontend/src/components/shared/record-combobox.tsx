@@ -113,7 +113,7 @@ export function RecordCombobox<TRecord>({
   const canCreate = useCan(source.createPermission);
   const [search, setSearch] = useState("");
   const [opened, setOpened] = useState(false);
-  const [picked, setPicked] = useState<{ value: string; label: string } | null>(null);
+  const [picked, setPicked] = useState<ComboboxOption | null>(null);
 
   const isFilter = variant === "filter";
   const allOption: ComboboxOption | null =
@@ -135,10 +135,9 @@ export function RecordCombobox<TRecord>({
     (list.data?.meta.total ?? 0) > (list.data?.data.length ?? 0);
   const specialLabel = special.find((option) => option.value === value)?.label ?? null;
   const listed = value ? records.find((record) => source.recordId(record) === value) : undefined;
-  const knownLabel =
-    specialLabel ??
-    (picked && picked.value === value ? picked.label : null) ??
-    (listed ? source.toOption(listed).label : null);
+  const knownOption =
+    (picked && picked.value === value ? picked : null) ?? (listed ? source.toOption(listed) : null);
+  const knownLabel = specialLabel ?? knownOption?.label ?? null;
 
   const detail = useQuery({
     queryKey: source.detailKey(value ?? ""),
@@ -148,10 +147,10 @@ export function RecordCombobox<TRecord>({
 
   if (!canRead) return <NoPermissionText id={id} text={source.noPermissionText} />;
 
-  const name =
-    value === null
-      ? null
-      : (knownLabel ?? (detail.data ? source.toOption(detail.data).label : null));
+  const detailOption = detail.data ? source.toOption(detail.data) : null;
+  const name = value === null ? null : (knownLabel ?? detailOption?.label ?? null);
+  const selectedAdornment =
+    value === null || specialLabel !== null ? null : (knownOption ?? detailOption)?.adornment;
 
   const choose = (option: ComboboxOption | null) => {
     if (option === null || option.value === ALL_VALUE) {
@@ -159,7 +158,7 @@ export function RecordCombobox<TRecord>({
       onChange(null, null);
       return;
     }
-    setPicked({ value: option.value, label: option.label });
+    setPicked(option);
     const record = records.find((each) => source.recordId(each) === option.value) ?? null;
     onChange(option.value, record);
   };
@@ -196,6 +195,7 @@ export function RecordCombobox<TRecord>({
       ref={ref}
       value={value ?? (allOption ? ALL_VALUE : null)}
       selectedLabel={triggerLabel}
+      selectedAdornment={selectedAdornment}
       selectedLoading={value !== null && name === null && detail.isPending}
       onChange={choose}
       options={records.map(source.toOption)}
