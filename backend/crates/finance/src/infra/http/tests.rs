@@ -7816,3 +7816,6 @@ async fn a_transaction_and_a_transfer_are_corrected_in_place_through_patch(pool:
     assert_eq!(balance("Sicredi PJ"), 100_000 - 45_000);
     assert_eq!(balance("Caixa"), -58_000 + 45_000);
 }
+
+#[path = "card_account_qa_tests.rs"]
+mod card_account_qa;
