@@ -351,7 +351,7 @@ describe("operation reads", () => {
     const { wrapper } = setup();
     const buyer = renderHook(() => useSaleBuyer("s1"), { wrapper });
 
-    await waitFor(() => expect(buyer.result.current.data).toEqual({ id: "b1", name: "Empresa B" }));
+    await waitFor(() => expect(buyer.result.current.data).toEqual({ id: "b1", name: "Empresa B", ticketId: null }));
     expect((await fetchOperation("sale", "s1")).summary).toBe("Venda de Milho · Empresa B · 12/10/2026");
     await expect(fetchOperation("purchase", "x")).rejects.toMatchObject({ status: 404 });
   });
