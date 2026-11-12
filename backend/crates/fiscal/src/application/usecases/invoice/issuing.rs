@@ -226,7 +226,6 @@ pub async fn prepare(
         .document
         .clone()
         .ok_or_else(|| recipient_without_document(&buyer.name))?;
-    // A carrier that is not found keeps the note without its identity.
     let carrier = match carrier_id.and_then(|id| found.remove(&id)) {
         Some(carrier) => {
             let document = carrier
