@@ -17,6 +17,9 @@ export function hasPermission(
   );
 }
 
+export const SHARED_ACCOUNT_USE = "shared_account:use";
+export const SHARED_ACCOUNT_USE_LABEL = "Usar conta de outra companhia";
+
 export const PERMISSION_ACTIONS = ["read", "create", "update", "delete"] as const;
 
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
@@ -144,10 +147,11 @@ export function permissionLines(permissions: readonly string[]): string[] {
     if (!parsed) continue;
     byResource.set(parsed.resource, [...(byResource.get(parsed.resource) ?? []), parsed.action]);
   }
-  return [...byResource.entries()].map(
+  const lines = [...byResource.entries()].map(
     ([resource, actions]) =>
       `${resourceLabel(resource)}: ${actions.map((action) => actionLabel(resource, action)).join(", ")}`,
   );
+  return permissions.includes(SHARED_ACCOUNT_USE) ? [...lines, SHARED_ACCOUNT_USE_LABEL] : lines;
 }
 
 export type AppModule =
