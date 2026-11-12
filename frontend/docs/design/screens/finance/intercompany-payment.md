@@ -209,22 +209,37 @@ As B's payable in section 3, mirrored: "Receber de" is the company's name; "Orig
 
 ## 5. The permission "Usar conta de outra companhia" (`shared_account:use`, AC-3, AC-32)
 
-In the members' and invitations' permissions (`PermissionsField`, `patterns-permissions-matrix.md`), **not a row of the matrix**: its action is not Ver/Criar/Editar/Remover. Below the matrix, a separate `Field` with a `Checkbox`:
+**Where.** Only in the member form (`screens/party/member-form.md`): in add mode, step 2 "Permissões"; in edit mode, the section "Permissões". It is the owner-granted `Checkbox` of `patterns-permissions-matrix.md` (6.10), inside the `FieldSet` "Permissões", **below the matrix and its helper line**. There is **no invitation screen** in the product (`add-member.md`: "A pessoa já precisa ter conta"); the ADR's word "invitation" has no screen to design (see Questions). Components: `FieldSet`, `Separator`, `Field` (horizontal), `Checkbox`, `FieldLabel`, `FieldDescription`; nothing new.
 
 ```
 +---------------------------------------------------------------+
+| (matriz de permissões)                                        |
+| Você só pode liberar permissões que você mesmo tem.           |
+| ------------------------------------------------------------- |
 | [ ] Usar conta de outra companhia                             |
 |     Dar baixa em contas a pagar desta companhia com uma conta |
 |     que outra companhia do mesmo dono ofereceu. Dê junto      |
-|     Criar e Remover em Baixas. Só um dono dá esta permissão.  |
+|     Criar e Remover em Baixas.                                |
+|     Só um dono pode dar esta permissão.   (non-owner editor) |
 +---------------------------------------------------------------+
 ```
 
-- **Editor is an owner:** enabled.
-- **Editor is not an owner** (has `member:update`): disabled and unchecked when the member lacks it, with the line "Só um dono pode dar esta permissão." When the member has it, it stays checked and **enabled**, so it can be removed (removing narrows access, D1.2).
-- "Marcar tudo" does not check it: it is chosen on its own.
-- **Integration keys:** not drawn (keys refuse it, 422).
-- A 403 on save when a non-owner tries anyway (stale role): the API's message in the form's `Alert`.
+**Rules**
+
+1. **Label:** "Usar conta de outra companhia". **Help (one line of meaning):** "Dar baixa em contas a pagar desta companhia com uma conta que outra companhia do mesmo dono ofereceu. Dê junto Criar e Remover em Baixas." ("Dê junto" is advice; the screen enforces nothing.)
+2. **Role "Dono":** the matrix is replaced by "Donos têm todas as permissões." and the checkbox is **not drawn** (an owner holds it); its value stays in the form state like the matrix's and is not sent for an owner.
+3. **Editor is an owner:** enabled.
+4. **Editor is not an owner** (has `member:create` or `member:update`): **visible, not hidden.** Unchecked: unavailable, and a second `FieldDescription` line "Só um dono pode dar esta permissão." (always visible text, joined to the checkbox by `aria-describedby`). Checked: **enabled**, to remove it (removing narrows access, D1.2); no reason line.
+5. **No link:** the checkbox is shown the same. If the company's links are known to be none (the list `GET /sharing-links`, read only for an owner, best effort), a line is added under the help: "Esta companhia ainda não tem vínculo com outra companhia. A permissão só vale depois do vínculo." If the links cannot be read (non-owner or error), the line is left out. The screen never blocks the grant for want of a link (the spec does not require it: Question 1).
+6. **Only in the paying company:** the help says "desta companhia"; nothing is asked of the account's company (U-3 a).
+7. "Marcar tudo", "Limpar", row and column buttons never touch it. **Integration keys:** not drawn (keys refuse it, 422). Shown only when `GET /permissions` lists it.
+8. **Read-only member view and list:** the `Permissões` `dl` shows it as **its own line after the resource lines**, only the label, "Usar conta de outra companhia" (no colon, no actions); an owner still reads "Todas". In the members list it counts as one permission in "{n} permissões".
+9. **Save refused** (403 `forbidden`, a stale role): the API's message in the form's destructive `Alert`; the matrix and the checkbox are read again from the server (as `member-form.md`).
+10. **Duplicate submit, cancel:** the form's own (the submit button disabled while pending; "Cancelar" leaves the form unchanged).
+
+**Keyboard and screen reader.** Tab order: the role cards → "Marcar tudo" → "Limpar" → the matrix cells row by row → **"Usar conta de outra companhia"** → the form's buttons. Space toggles. Accessible name "Usar conta de outra companhia" (the `FieldLabel`, by `htmlFor`); description = help (+ reason, + no-link line) by `aria-describedby`; role `checkbox`, state checked/unchecked; when unavailable, `aria-disabled="true"` and the reason is read with it. The change is not announced further (the state is the checkbox's own). Focus ring and 44 px target as the other checkboxes.
+
+**320 px (reflow, 1.4.10).** The `Field` stays horizontal: the checkbox with a 44 px row, the label and the descriptions wrap (`wrap-anywhere`), no horizontal scroll; the matrix keeps its own below-768 block layout above it.
 
 ## 6. Texts
 
@@ -265,7 +280,9 @@ AC-1 (no account of a non-linked company appears: the group comes only from `GET
 
 ## Open points
 
-- **Attachments on an inter-company baixa:** whether `document-attachments.md`'s comprovante works for a settlement of kind `intercompany` is not in the ADR. Until the backend says yes, the comprovante row is drawn as for an offset (none).
+- **Questions for the PO (permission field):** (1) may an owner grant `shared_account:use` in a company that has no link yet (the design allows it, with a note; AC-32 does not forbid it)? (2) does a settlement of kind `intercompany` take a comprovante/recibo, and does A's owner see it? (the design rule above holds either way); (3) is there any invitation flow besides the member form (the ADR D1.2 says "register, update and invitation"; `add-member.md` says there is none)?
+
+- **Attachments on an inter-company baixa (design rule; the business answer is open, Question 2):** the settlement of B is an ordinary baixa of B, so B's baixa shows the comprovante row and its upload exactly as `document-attachments.md` and `settlement-dialog.md` do for any baixa (same permission: owner or `settlement:create`). It is drawn **only in B's views**; A's copy of the payment (a title with the description only) has **no** comprovante row and no link into B's documents. If the API refuses the upload, its message shows in the upload dialog's `Alert` and nothing else changes. Until the backend/PO confirm that a settlement of kind `intercompany` takes a comprovante, the frontend keeps the row off (as built by Esquadro); once confirmed it turns on with no new screen.
 - **The texts in "empresa"** (section 6): the API messages, the permission label and the system category names, for the Architect and the PO to change before S1-A/S1-B are built.
 - **The "da" article** in the labels assumes feminine names ("da Fazenda", "da Cerealista"); a company named "Sítio …" reads "da Sítio". Left as the spec wrote it.
 - **OQ-1 / U-5 (open):** the acerto is paid by ordinary baixas in each company. If the user asks for one action that settles both, it is S7 and a new screen.
