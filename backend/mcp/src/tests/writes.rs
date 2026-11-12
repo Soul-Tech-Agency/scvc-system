@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{EMPLOYEE, TOKEN, WRITER, fake_api, server_with};
+use super::{EMPLOYEE, INCOMPLETE_PARTNER, TOKEN, WRITER, fake_api, server_with};
 use crate::writes::{TITLES, WRITE_TOOLS, batch_sha256};
 
 const PARTNER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000010";
@@ -818,5 +818,44 @@ fn b5_the_partner_tool_says_document_and_phone_may_be_blank_and_asks_for_the_per
     assert!(
         description.contains("pessoa física ou jurídica"),
         "{description}"
+    );
+}
+
+#[tokio::test]
+async fn b5_a_partner_update_preview_starts_from_the_record_and_keeps_the_phone_note() {
+    let (server, _) = writer().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        "party_preview_partners",
+        json!([
+            { "action": "update", "id": INCOMPLETE_PARTNER, "body": { "phones": [] } },
+            { "action": "update", "id": INCOMPLETE_PARTNER, "body": { "phone": "" } },
+            { "action": "update", "id": INCOMPLETE_PARTNER, "body": { "document": "52998224725" } },
+        ]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    assert_eq!(
+        shown["items"][0]["lines"],
+        json!([
+            "Empresa: Fazenda Boa",
+            "Os rótulos dos telefones que continuam na lista são mantidos.",
+            "Cadastro incompleto: faltam CPF/CNPJ e telefone."
+        ])
+    );
+    assert_eq!(
+        shown["items"][1]["lines"],
+        json!([
+            "Empresa: Fazenda Boa",
+            "Cadastro incompleto: faltam CPF/CNPJ e telefone."
+        ])
+    );
+    assert!(
+        !shown["items"][2]
+            .to_string()
+            .contains("Cadastro incompleto"),
+        "{shown}"
     );
 }
