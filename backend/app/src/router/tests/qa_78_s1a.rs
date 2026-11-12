@@ -489,9 +489,8 @@ async fn ac9_ac1_ac21_ac22_offers_and_removal_across_the_real_app(pool: PgPool) 
 }
 
 /// AC-22 / AC-21 wording: "the account no longer appears". S4 is where the spec files it, but the
-/// S1-A list is already wrong for it; kept `ignore`d as the evidence of finding F-1 until fixed.
+/// S1-A list was wrong for it (QA F-1, fixed in 618f155a).
 #[sqlx::test]
-#[ignore = "QA F-1: a removed account stays in /offered-accounts and in the link's offered lists"]
 async fn ac22_a_removed_account_is_no_longer_listed_as_offered(pool: PgPool) {
     let w = World::start(pool).await;
     let api = &w.api;
@@ -688,6 +687,15 @@ async fn d1_1_the_offer_follows_the_live_shared_owner_through_the_real_party_ada
     assert_eq!(body["data"], json!([]), "hidden at once: {body}");
     let (_, body) = send(api, "GET", "/sharing-links", &w.dora.token, &w.a).await;
     assert_eq!(body["data"][0]["shared_owner"], false, "{body}");
+    // Delta 6: what the other company offers is not shown once the pair shares no owner
+    assert_eq!(body["data"][0]["offered_to_us"], json!([]), "{body}");
+    let (_, body) = send(api, "GET", "/sharing-links", &w.ana.token, &w.c).await;
+    assert_eq!(body["data"][0]["shared_owner"], false, "{body}");
+    assert_eq!(
+        body["data"][0]["offered_to_us"],
+        json!([]),
+        "C must not see A's names: {body}"
+    );
     let (status, body) = offer(api, &w.dora, &w.a, &link_id, &second).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["error"]["code"], "link_owner_not_shared");
