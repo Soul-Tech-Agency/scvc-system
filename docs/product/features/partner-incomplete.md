@@ -1,6 +1,6 @@
 # Incomplete partner (no CPF/CNPJ, no phone)
 
-**Status:** specified, revision 3 (2026-11-12, user decisions folded in; designer questions PO-1 to PO-4 answered); slices 1 to 4 **ready**; slice 5 optional · **Backlog:** #79 · **Modules:** `party`, `fiscal` (guardrail), `staff` (employee form unchanged), `weighing` (unchanged), `finance` (unchanged), MCP tools, frontend · **Input:** the user's request of 2026-11-11 (`inbox/request-1111-partner-incomplete.md`) · **Decisions:** the user's answers of 2026-11-12 in `docs/delivery/decisions.md` (#79 entry) · **Contract:** [ADR 0026](../../adr/0026-partner-incomplete.md) (on `build/arch-partner-incomplete`) · **Rules linked, not copied:** [partners](../../../backend/crates/party/docs/partners.md), [contract-and-partner-improvements, #74](contract-and-partner-improvements.md) (AC-48 to AC-51), [farm-balance-at-grain-merchant, #61](farm-balance-at-grain-merchant.md) (AC-2)
+**Status:** specified, revision 3 (2026-11-12, user decisions folded in; designer questions PO-1 to PO-4 answered; assistant wording of the B5 review settled); slices 1 to 4 **ready**; slice 5 optional · **Backlog:** #79 · **Modules:** `party`, `fiscal` (guardrail), `staff` (employee form unchanged), `weighing` (unchanged), `finance` (unchanged), MCP tools, frontend · **Input:** the user's request of 2026-11-11 (`inbox/request-1111-partner-incomplete.md`) · **Decisions:** the user's answers of 2026-11-12 in `docs/delivery/decisions.md` (#79 entry) · **Contract:** [ADR 0026](../../adr/0026-partner-incomplete.md) (on `build/arch-partner-incomplete`) · **Rules linked, not copied:** [partners](../../../backend/crates/party/docs/partners.md), [contract-and-partner-improvements, #74](contract-and-partner-improvements.md) (AC-48 to AC-51), [farm-balance-at-grain-merchant, #61](farm-balance-at-grain-merchant.md) (AC-2)
 
 Labels: **[confirmed]** the user said it · **[PO]** settled by the PO inside approved scope (presentation or matching detail, no new business rule) · **[proposal]** my recommendation · **[assumption]** unchecked · **[blocker]** stops marking a slice ready.
 
@@ -66,6 +66,8 @@ Release: slices 1 to 4 go out together (ADR 0026 D4: the readers that tolerate a
 ## 4. Assistant (MCP) tools
 
 - **AC-24** Given the partner create/preview/update tools, then a payload without document and phone is accepted (with the person type when there is no document, AC-2); the preview and the result return `person_kind`, `incomplete` and `missing_fields`, so the assistant can remind the user (the text shown to the member is AC-14's). [confirmed]
+  - **Reminder after saving, every assistant connection:** given the assistant saves a partner and the result has `incomplete=true`, then it reminds the member with AC-14's fixed sentence, whatever kind of connection or tool path was used (the generic write tools as much as the partner-specific ones). [PO, reading of AC-24; B5 review F1]
+  - **Preview before saving:** given the assistant's write preview of a partner that will be incomplete, then the preview may name what will be missing, one line: "Cadastro incompleto: falta CPF/CNPJ." / "Cadastro incompleto: falta telefone." / "Cadastro incompleto: faltam CPF/CNPJ e telefone."; no line when nothing will be missing. This is a different moment from AC-14 (it informs before the member confirms, like the AC-16 banner names only the missing fields); the fixed sentence of AC-14 stays the text of the reminder **after** saving. [PO, B5 review Q1]
 - **AC-25** Given the partner get/list tools, then they return `incomplete`/`missing_fields` and accept `incomplete`; lists still never carry a phone (#74 AC-22c). Given an assistant tool that issues an NF-e for a partner without a document, then it returns AC-20's error with the right role. [confirmed]
 
 ## 5. Optional counter
@@ -129,6 +131,11 @@ All four are settled inside the approved scope; none needed a user decision.
 - **PO-2** home card when the count fails → hidden, no error line → AC-26.
 - **PO-3** `partner:read` alone opens "Resumo" → no, the page rule is unchanged → AC-26. A count beside "Parceiros" in the sidebar for those members is a possible later improvement, not in this item.
 - **PO-4** matching ignores case, accents and spaces; punctuation not normalized → AC-19a.
+
+## Assistant review questions answered (2026-11-12, Code Review of B5, `inbox/reports/lince-cr-79-b5.md`)
+
+- **Q1** the preview line names the missing fields while AC-14 is one fixed sentence → consistent: preview (before saving) and reminder (after saving) are different moments; both texts recorded in AC-24.
+- **F1** reminder on full connections → yes, every assistant connection reminds with AC-14's sentence after saving an incomplete partner → AC-24.
 
 ## Out of scope
 Merging duplicate partners; a periodic reminder (Q-6); changing how scale participants are linked; a stored "incomplete" field; blocking stock, contracts, financial titles, prints, reports or #71 buyers; making the document optional on the staff employee form.
