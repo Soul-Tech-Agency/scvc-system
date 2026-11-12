@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::writes::{Shared, write, write_api};
 use super::{FULL, Server, server_with};
-use crate::catalog::{MAX_REF_DEPTH, inline};
+use crate::catalog::inline;
 
 const AREA: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a1";
 const PERSON: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000a2";
@@ -106,7 +106,7 @@ fn schemas(value: Value) -> Value {
 #[test]
 fn plain_json_nesting_deeper_than_the_hop_bound_is_never_cut() {
     let mut leaf = json!({ "type": "string", "enum": ["a", "b"] });
-    for _ in 0..(MAX_REF_DEPTH * 3) {
+    for _ in 0..24 {
         leaf = json!({ "type": "object", "properties": { "x": leaf } });
     }
     let doc = schemas(json!({ "Body": leaf.clone() }));
