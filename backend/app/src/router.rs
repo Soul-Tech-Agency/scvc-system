@@ -451,6 +451,7 @@ mod tests {
     mod e2e_nfe_approval;
     mod partner_incomplete;
     mod qa_documents_app;
+    mod qa_partner_incomplete;
     mod qa_s2_small_upload;
 
     use axum::body::{Body, to_bytes};
