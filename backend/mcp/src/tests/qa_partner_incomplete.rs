@@ -364,3 +364,62 @@ async fn the_preview_write_description_lets_a_partner_be_incomplete() {
         assert!(description.contains(needed), "{needed}: {description}");
     }
 }
+
+/// The whole embedded catalog after the #79 contract fix: the person-kind
+/// enums never cross. individual|company only on partner operations;
+/// member|employee only off them; and every tasks operation that names a
+/// person kind says member|employee.
+#[test]
+fn no_tool_mixes_the_partner_and_the_tasks_person_kinds() {
+    fn enums(value: &Value, found: &mut Vec<Value>) {
+        match value {
+            Value::Object(fields) => {
+                if let Some(values) = fields.get("enum") {
+                    found.push(values.clone());
+                }
+                fields.values().for_each(|child| enums(child, found));
+            }
+            Value::Array(items) => items.iter().for_each(|item| enums(item, found)),
+            _ => {}
+        }
+    }
+    let catalog = crate::catalog::Catalog::embedded().unwrap();
+    let partner_kinds = json!(["individual", "company"]);
+    let people = json!(["member", "employee"]);
+    let (mut with_partner_kinds, mut with_people) = (Vec::new(), Vec::new());
+    for operation in catalog.operations() {
+        let described = operation.describe_full();
+        let id = operation.id.clone();
+        let mut found = Vec::new();
+        enums(&described, &mut found);
+        if let Some(body) = operation.body.as_ref() {
+            enums(body, &mut found);
+        }
+        if found.contains(&partner_kinds) {
+            with_partner_kinds.push(id.clone());
+        }
+        if found.contains(&people) {
+            with_people.push(id);
+        }
+    }
+    assert!(
+        with_partner_kinds
+            .iter()
+            .all(|id| id.starts_with("party_partner_")),
+        "{with_partner_kinds:?}"
+    );
+    for id in ["party_partner_register", "party_partner_update"] {
+        assert!(
+            with_partner_kinds.contains(&id.to_owned()),
+            "{with_partner_kinds:?}"
+        );
+    }
+    assert!(
+        with_people.iter().all(|id| !id.starts_with("party_")),
+        "{with_people:?}"
+    );
+    assert!(
+        with_people.contains(&"tasks_task_list".to_owned()),
+        "{with_people:?}"
+    );
+}
