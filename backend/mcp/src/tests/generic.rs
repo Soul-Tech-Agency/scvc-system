@@ -606,6 +606,84 @@ async fn an_unknown_field_is_refused_at_preview_at_the_top_level_and_nested_and_
     assert_eq!(ledger.runs, 0);
 }
 
+#[tokio::test]
+async fn merge_79_incomplete_partner_bodies_pass_the_strict_preview_and_echoed_or_wrong_fields_do_not()
+ {
+    let (server, ledger) = full().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "party_partner_register",
+            "body": { "name": "Cerealista Sem CNPJ", "types": ["grain_merchant"],
+                "document": null, "person_kind": "company", "phone": null, "phones": [] },
+        }]),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    assert!(
+        item_lines(&shown, "party_partner_register")
+            .iter()
+            .any(|line| line.ends_with("Cadastro incompleto: faltam CPF/CNPJ e telefone.")),
+        "{shown}"
+    );
+    let registered = ledger.lock().unwrap().previews.len();
+
+    let (is_error, shown) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "party_partner_update",
+            "path_params": { "id": INCOMPLETE_PARTNER },
+            "body": { "phones": [] },
+        }]),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    assert!(
+        item_lines(&shown, "party_partner_update")
+            .iter()
+            .any(|line| line.ends_with("Cadastro incompleto: faltam CPF/CNPJ e telefone.")),
+        "{shown}"
+    );
+    let registered = registered + 1;
+    assert_eq!(ledger.lock().unwrap().previews.len(), registered);
+
+    for (item, refusal) in [
+        (
+            json!({ "operation_id": "party_partner_register", "body": { "name": "Ana",
+                "types": ["producer"], "person_kind": "individual",
+                "incomplete": true, "missing_fields": ["document", "phone"] } }),
+            "body: campo desconhecido incomplete.",
+        ),
+        (
+            json!({ "operation_id": "party_partner_register", "body": { "name": "Ana",
+                "types": ["producer"], "person_kind": "pf" } }),
+            "body.person_kind: valor inválido.",
+        ),
+        (
+            json!({ "operation_id": "party_partner_update",
+                "path_params": { "id": INCOMPLETE_PARTNER },
+                "body": { "phones": [{ "phone": "(14) 98888-7777", "is_main": true, "apelido": "x" }] } }),
+            "body.phones[0]: campo desconhecido apelido.",
+        ),
+        (
+            json!({ "operation_id": "tasks_task_register", "body": {
+                "area_id": "0190a8a8-7b1c-7c3e-8f00-000000000050", "title": "Trocar lâmpada",
+                "responsibles": [{ "kind": "individual", "id": "0190a8a8-7b1c-7c3e-8f00-000000000051" }] } }),
+            "body.responsibles[0].kind: valor fora das opções permitidas.",
+        ),
+    ] {
+        let (error, text) = preview(&server, FULL, json!([item])).await;
+        assert!(error, "{refusal}: {text}");
+        assert!(text.to_string().contains(refusal), "{refusal}: {text}");
+    }
+    let ledger = ledger.lock().unwrap();
+    assert_eq!(ledger.previews.len(), registered);
+    assert_eq!(ledger.runs, 0);
+}
+
 #[test]
 fn every_sensitive_operation_has_an_enricher_or_is_listed_as_pending() {
     const PENDING: [&str; 12] = [
