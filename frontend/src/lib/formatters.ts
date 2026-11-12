@@ -116,7 +116,8 @@ export function toCalendarDate(instant: Date): string {
   return format(instant, "yyyy-MM-dd", { in: inSaoPaulo });
 }
 
-export function documentTypeLabel(value: string): "CPF" | "CNPJ" {
+export function documentTypeLabel(value: string | null | undefined): "CPF" | "CNPJ" | "CPF/CNPJ" {
+  if (!value) return "CPF/CNPJ";
   return normalizeDocument(value).length > CPF_LENGTH ? "CNPJ" : "CPF";
 }
 

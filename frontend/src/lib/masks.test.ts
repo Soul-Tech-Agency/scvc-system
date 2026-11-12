@@ -62,6 +62,11 @@ describe("maskDocument", () => {
     expect(maskDocument("12.ABC.345/01DE-35")).toBe("12.ABC.345/01DE-35");
     expect(maskDocument(" 123.456.789-09 ")).toBe("123.456.789-09");
   });
+
+  it("gives an empty text for a partner without a document", () => {
+    expect(maskDocument(null)).toBe("");
+    expect(maskDocument(undefined)).toBe("");
+  });
 });
 
 describe("normalizeDocument", () => {
