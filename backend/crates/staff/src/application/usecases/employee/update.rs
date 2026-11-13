@@ -14,7 +14,7 @@ use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::usecases::salary::{
-    access, check_category, first_starts_month, salary_set_action,
+    access, check_category, first_starts_month, paid_reference_months, salary_set_action,
 };
 use crate::application::usecases::{subjects, unique};
 use crate::enterprise::entities::employee::Employee;
@@ -252,6 +252,7 @@ impl UpdateEmployeeUseCase {
         if terms_changed {
             actions.push(salary_set_action(actor, before_terms.as_ref(), &employee));
         }
+        let paid = paid_reference_months(self.salary.finance.as_ref(), &employee, today).await?;
         let effects = self
             .salary
             .ledger
@@ -261,6 +262,7 @@ impl UpdateEmployeeUseCase {
                 &LedgerCommand::Reconcile {
                     today,
                     retry_rejected: terms_changed,
+                    paid,
                 },
                 actor,
                 now,

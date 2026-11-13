@@ -13,7 +13,7 @@ use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::usecases::salary::{
-    access, check_category, first_starts_month, salary_set_action,
+    access, check_category, first_starts_month, paid_reference_months, salary_set_action,
 };
 use crate::application::usecases::{rule, subjects};
 use crate::enterprise::entities::employee::{Employee, NewEmployee};
@@ -164,6 +164,7 @@ impl RegisterEmployeeUseCase {
         if employee.salary().is_some() {
             actions.push(salary_set_action(actor, None, &employee));
         }
+        let paid = paid_reference_months(self.salary.finance.as_ref(), &employee, today).await?;
         let effects = self
             .salary
             .ledger
@@ -173,6 +174,7 @@ impl RegisterEmployeeUseCase {
                 &LedgerCommand::Reconcile {
                     today,
                     retry_rejected: false,
+                    paid,
                 },
                 actor,
                 now,

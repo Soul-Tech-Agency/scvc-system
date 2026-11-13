@@ -158,13 +158,32 @@ impl SalaryPreviewUseCase {
             .await?;
         }
         let terms = terms.starting(starts_month);
-        let months = planned_months(
+        let planned = planned_months(
             terms.due_rule(),
             salary_window(starts_month, admitted_on, terminated_on, today),
-        )?
-        .into_iter()
-        .filter(|planned| !held.contains(&planned.due_month))
-        .collect();
+        )?;
+        let paid = match partner_id {
+            Some(partner_id) if !planned.is_empty() => {
+                let days: Vec<NaiveDate> = planned
+                    .iter()
+                    .map(|month| month.reference_month.first_day())
+                    .collect();
+                self.finance
+                    .salary_payment_months(actor.company_id(), &[partner_id], &days)
+                    .await?
+                    .into_iter()
+                    .map(|(_, month)| month)
+                    .collect()
+            }
+            _ => std::collections::BTreeSet::new(),
+        };
+        let months = planned
+            .into_iter()
+            .filter(|month| {
+                !held.contains(&month.due_month)
+                    && !paid.contains(&month.reference_month.first_day())
+            })
+            .collect();
         Ok(SalaryPreviewResponse {
             today,
             months,
@@ -399,6 +418,33 @@ mod tests {
             call(&["employee:update", "employee_payment:read"])
                 .await
                 .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_preview_leaves_out_a_month_already_paid_by_hand() {
+        let world = World::new();
+        let finance =
+            world
+                .finance()
+                .salary_paid(world.company_id, world.carlos_partner, date("2026-11-01"));
+        let mut asked = request("registered", None, "2026-11-04");
+        asked.partner_id = Some(world.carlos_partner);
+
+        let preview = usecase_with(&world, "2026-11-04", finance)
+            .handle(&owner(world.company_id), asked)
+            .await
+            .unwrap();
+
+        let months: Vec<String> = preview
+            .months
+            .iter()
+            .map(|month| month.due_month.label())
+            .collect();
+        assert_eq!(
+            months,
+            ["2027-01"],
+            "a new hire's December refers to November, which is paid"
         );
     }
 }

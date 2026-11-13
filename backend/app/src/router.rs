@@ -8229,9 +8229,14 @@ mod tests {
             let hired = hire(&api, "registered", json!({})).await;
             settle(&api).await;
 
-            let first = staff::launch_salaries(pool.clone(), None).await.unwrap();
+            let directory = || std::sync::Arc::new(FinanceSalaryDirectory::new(pool.clone()));
+            let first = staff::launch_salaries(pool.clone(), directory(), None)
+                .await
+                .unwrap();
             settle(&api).await;
-            let second = staff::launch_salaries(pool, None).await.unwrap();
+            let second = staff::launch_salaries(pool.clone(), directory(), None)
+                .await
+                .unwrap();
             settle(&api).await;
 
             assert_eq!(first.launched, 0, "{first:?}");

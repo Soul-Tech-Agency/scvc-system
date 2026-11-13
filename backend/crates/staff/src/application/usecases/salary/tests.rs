@@ -195,11 +195,24 @@ impl Kit {
     }
 
     async fn job(&self, day: &str) -> super::run::LaunchRunCounts {
-        LaunchSalariesUseCase::new(self.world.store.clone(), clock(day))
-            .handle(&Caller::system(None), LaunchSalariesRequest)
-            .await
-            .unwrap()
-            .data
+        self.job_with(day, self.world.finance()).await
+    }
+
+    async fn job_with(
+        &self,
+        day: &str,
+        finance: crate::application::ports::fakes::finance_directory::FakeFinanceDirectory,
+    ) -> super::run::LaunchRunCounts {
+        LaunchSalariesUseCase::new(
+            self.world.store.clone(),
+            self.world.store.clone(),
+            Arc::new(finance),
+            clock(day),
+        )
+        .handle(&Caller::system(None), LaunchSalariesRequest)
+        .await
+        .unwrap()
+        .data
     }
 
     fn months(&self) -> Vec<(String, SalaryLaunchStatus)> {
@@ -626,6 +639,8 @@ async fn a_request_stuck_a_day_is_asked_again_with_the_same_launch() {
     let early = kit.job("2026-11-05").await;
     let late = LaunchSalariesUseCase::new(
         kit.world.store.clone(),
+        kit.world.store.clone(),
+        Arc::new(kit.world.finance()),
         Arc::new(FixedClock(moment("2026-11-05") + Duration::hours(1))),
     )
     .handle(&Caller::system(None), LaunchSalariesRequest)
@@ -1612,7 +1627,11 @@ mod first_salary {
         register_with(&kit, finance, "2024-03-01").await;
 
         assert_eq!(due_months(&kit), ["2026-11", "2026-12"]);
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "the first-set check and the launch guard (AC-33)"
+        );
         let stored = kit.world.store.employees().into_iter().last().unwrap();
         assert_eq!(stored.salary().unwrap().starts_month().label(), "2026-11");
     }
@@ -1649,8 +1668,8 @@ mod first_salary {
     }
 
     /// E4-1: a canceled manual payment or a Diária of that month counts as none (finance
-    /// answers only registered Salário payments; the fake holds none), and another month
-    /// or another company's payment doesn't count either.
+    /// answers only registered Salário payments; the fake holds none), and a month outside
+    /// the window or another company's payment doesn't count either.
     #[tokio::test]
     async fn a_payment_of_another_month_or_company_does_not_move_the_start() {
         let kit = Kit::new();
@@ -1660,7 +1679,7 @@ mod first_salary {
             .salary_paid(
                 kit.world.company_id,
                 kit.world.carlos_partner,
-                date("2026-11-01"),
+                date("2027-03-01"),
             )
             .salary_paid(Uuid::now_v7(), kit.world.carlos_partner, date("2026-10-01"));
 
@@ -1669,7 +1688,8 @@ mod first_salary {
         assert_eq!(due_months(&kit), ["2026-11", "2026-12"]);
     }
 
-    /// E4-1: a new hire admitted in the current month is never checked.
+    /// E4-1: a new hire admitted in the current month is never checked for the first-set
+    /// rule; the launch guard (AC-33) still reads the port once.
     #[tokio::test]
     async fn a_new_hire_admitted_this_month_is_not_checked() {
         let kit = Kit::new();
@@ -1682,7 +1702,7 @@ mod first_salary {
 
         register_with(&kit, finance, "2026-11-02").await;
 
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(due_months(&kit), ["2026-12", "2027-01"]);
     }
 
@@ -1734,7 +1754,11 @@ mod first_salary {
             .map(|launch| launch.due_month().label())
             .collect();
         assert_eq!(months, ["2026-12", "2027-01"]);
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            3,
+            "first set: the first-set check and the guard; the later change: the guard only"
+        );
         assert_eq!(
             kit.world
                 .store
@@ -1803,6 +1827,7 @@ fn decide_refuses_an_admission_past_a_held_month_on_the_locked_rows() {
     let command = LedgerCommand::Reconcile {
         today: date("2026-11-05"),
         retry_rejected: false,
+        paid: Default::default(),
     };
 
     let refused = decide(
@@ -1829,4 +1854,270 @@ fn decide_refuses_an_admission_past_a_held_month_on_the_locked_rows() {
         })
     ));
     assert!(allowed.is_ok());
+}
+
+// ---- #74 S1: the duplicate guard (AC-33, AC-34, AC-36) ----
+
+mod duplicate_guard {
+    use super::*;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::usecases::employee::SalaryPorts;
+    use crate::enterprise::services::salary_ledger::decide;
+    use crate::enterprise::value_objects::month::Month;
+
+    fn month(text: &str) -> Month {
+        Month::parse(text).unwrap()
+    }
+
+    fn paid_by_hand(kit: &Kit, partner: Uuid, reference: &str) -> FakeFinanceDirectory {
+        kit.world
+            .finance()
+            .salary_paid(kit.world.company_id, partner, date(reference))
+    }
+
+    async fn register_with(
+        kit: &Kit,
+        finance: FakeFinanceDirectory,
+        partner: Uuid,
+        day: &str,
+    ) -> Employee {
+        let mut request = kit.registered(250_000, "2024-03-01");
+        request.partner_id = partner;
+        RegisterEmployeeUseCase::new(
+            kit.world.store.clone(),
+            Arc::new(kit.world.partners().with(
+                kit.world.company_id,
+                kit.world.pedro_partner,
+                "Pedro Alves",
+                "71428793860",
+                &[shared_kernel::value_objects::PartnerType::Employee],
+            )),
+            Arc::new(kit.world.memberships()),
+            SalaryPorts {
+                ledger: kit.world.store.clone(),
+                finance: Arc::new(finance),
+                clock: clock(day),
+            },
+        )
+        .handle(&kit.actor(), request)
+        .await
+        .unwrap()
+        .data
+    }
+
+    fn due_months_of(kit: &Kit, employee: &Employee) -> Vec<String> {
+        kit.world
+            .store
+            .launches()
+            .into_iter()
+            .filter(|launch| launch.employee_id() == employee.id())
+            .map(|launch| launch.due_month().label())
+            .collect()
+    }
+
+    #[test]
+    fn decide_skips_a_paid_month_and_still_launches_the_next() {
+        let world = World::new();
+        let mut employee = world.jose.clone();
+        let terms = crate::enterprise::value_objects::salary::SalaryTerms::apply(
+            employee.kind(),
+            None,
+            &crate::enterprise::value_objects::salary::SalaryChange {
+                amount: Some(Some(250_000)),
+                pay_day: None,
+                category_id: Some(Some(world.salary_category)),
+            },
+            true,
+            month("2026-11"),
+        )
+        .unwrap();
+        employee.set_salary(terms);
+        let command = LedgerCommand::Job {
+            today: date("2026-11-04"),
+            paid: [month("2026-10")].into(),
+        };
+
+        let effects = decide(
+            &employee,
+            &[],
+            &command,
+            &owner(world.company_id),
+            moment("2026-11-04"),
+        )
+        .unwrap();
+
+        let launched: Vec<String> = effects
+            .inserted
+            .iter()
+            .map(|launch| launch.due_month().label())
+            .collect();
+        assert_eq!(launched, ["2026-12"]);
+        assert_eq!(effects.skipped_paid, 1);
+        assert_eq!(effects.events.len(), 1, "no event for the skipped month");
+    }
+
+    #[tokio::test]
+    async fn the_job_skips_a_month_paid_by_hand_launches_the_next_and_is_idempotent() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        let paid = || paid_by_hand(&kit, kit.world.carlos_partner, "2026-12-01");
+
+        let december = kit.job_with("2026-12-01", paid()).await;
+        let again = kit.job_with("2026-12-01", paid()).await;
+        let january = kit.job_with("2027-01-01", paid()).await;
+
+        assert_eq!((december.launched, december.skipped_paid), (0, 1));
+        assert_eq!((again.launched, again.skipped_paid), (0, 1));
+        assert_eq!((january.launched, january.skipped_paid), (1, 1));
+        assert_eq!(
+            due_months_of(&kit, &carlos),
+            ["2026-11", "2026-12", "2027-02"],
+            "no ledger row for the skipped month, the window moved on"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_canceled_manual_payment_frees_the_month_for_the_next_run() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        let skipped = kit
+            .job_with(
+                "2026-12-01",
+                paid_by_hand(&kit, kit.world.carlos_partner, "2026-12-01"),
+            )
+            .await;
+
+        let freed = kit.job_with("2026-12-02", kit.world.finance()).await;
+
+        assert_eq!(skipped.skipped_paid, 1);
+        assert_eq!((freed.launched, freed.skipped_paid), (1, 0));
+        assert_eq!(
+            due_months_of(&kit, &carlos),
+            ["2026-11", "2026-12", "2027-01"]
+        );
+    }
+
+    #[tokio::test]
+    async fn one_employee_paid_by_hand_and_one_not_in_the_same_run() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        let pedro = register_with(
+            &kit,
+            kit.world.finance(),
+            kit.world.pedro_partner,
+            "2026-11-04",
+        )
+        .await;
+        kit.register_all().await;
+
+        let counts = kit
+            .job_with(
+                "2026-12-01",
+                paid_by_hand(&kit, kit.world.carlos_partner, "2026-12-01"),
+            )
+            .await;
+
+        assert_eq!((counts.launched, counts.skipped_paid), (1, 1));
+        assert!(!due_months_of(&kit, &carlos).contains(&"2027-01".to_string()));
+        assert!(due_months_of(&kit, &pedro).contains(&"2027-01".to_string()));
+    }
+
+    #[tokio::test]
+    async fn the_guard_keys_on_the_reference_month_not_on_the_due_month() {
+        let kit = Kit::new();
+
+        let carlos = register_with(
+            &kit,
+            paid_by_hand(&kit, kit.world.carlos_partner, "2026-12-01"),
+            kit.world.carlos_partner,
+            "2026-11-04",
+        )
+        .await;
+
+        assert_eq!(
+            due_months_of(&kit, &carlos),
+            ["2026-11", "2026-12"],
+            "a salary due in December refers to November: only a payment of reference December blocks January"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reconcile_beyond_the_first_month_skips_a_paid_month() {
+        let kit = Kit::new();
+
+        let carlos = register_with(
+            &kit,
+            paid_by_hand(&kit, kit.world.carlos_partner, "2026-11-01"),
+            kit.world.carlos_partner,
+            "2026-11-04",
+        )
+        .await;
+
+        assert_eq!(due_months_of(&kit, &carlos), ["2026-11"]);
+    }
+
+    #[tokio::test]
+    async fn the_first_set_decision_of_ac_26_is_unchanged() {
+        let kit = Kit::new();
+
+        let carlos = register_with(
+            &kit,
+            paid_by_hand(&kit, kit.world.carlos_partner, "2026-10-01"),
+            kit.world.carlos_partner,
+            "2026-11-04",
+        )
+        .await;
+
+        assert_eq!(due_months_of(&kit, &carlos), ["2026-12", "2027-01"]);
+        assert_eq!(carlos.salary().unwrap().starts_month().label(), "2026-12");
+    }
+
+    #[tokio::test]
+    async fn another_companys_payment_never_counts() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        let elsewhere = kit.world.finance().salary_paid(
+            Uuid::now_v7(),
+            kit.world.carlos_partner,
+            date("2026-12-01"),
+        );
+
+        let counts = kit.job_with("2026-12-01", elsewhere).await;
+
+        assert_eq!((counts.launched, counts.skipped_paid), (1, 0));
+        assert!(due_months_of(&kit, &carlos).contains(&"2027-01".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_month_the_system_already_launched_is_never_withdrawn_or_redecided() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        let before = kit.world.store.launches().len();
+
+        let counts = kit
+            .job_with(
+                "2026-11-20",
+                paid_by_hand(&kit, kit.world.carlos_partner, "2026-11-01").salary_paid(
+                    kit.world.company_id,
+                    kit.world.carlos_partner,
+                    date("2026-10-01"),
+                ),
+            )
+            .await;
+
+        assert_eq!(
+            (counts.launched, counts.retried, counts.skipped_paid),
+            (0, 0, 0)
+        );
+        assert_eq!(kit.world.store.launches().len(), before);
+        assert_eq!(
+            kit.months(),
+            pairs(&[("2026-11", Launched), ("2026-12", Launched)])
+        );
+        assert_eq!(due_months_of(&kit, &carlos), ["2026-11", "2026-12"]);
+    }
 }

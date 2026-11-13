@@ -6,6 +6,8 @@ pub mod run;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, DomainError, UseCaseError};
@@ -15,7 +17,9 @@ use crate::application::ports::finance_directory::{DirectoryCategoryKind, Financ
 use crate::application::usecases::{rule, subjects};
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::value_objects::month::Month;
-use crate::enterprise::value_objects::salary::{self, CATEGORY_REQUIRED, SalaryTerms};
+use crate::enterprise::value_objects::salary::{
+    self, CATEGORY_REQUIRED, SalaryTerms, planned_months, salary_window,
+};
 
 /// The month the schedule starts at when the salary is first set now (Erratum 4, E4-1):
 /// asks finance only for an employee admitted before the current month. `Some(month)` is
@@ -39,6 +43,42 @@ pub(crate) async fn first_starts_month(
         salary::first_starts_month(current, admitted_on, paid),
         paid.then_some(reference),
     ))
+}
+
+/// The reference months of the employee's window that finance already holds a registered
+/// `Salário` for, of any origin (AC-33, AC-34). The window is the one `decide` will use for
+/// the employee as he will be saved, so the answer covers every month it can launch. Read
+/// before the transaction (E5-4). A month the ledger already holds is in the answer too;
+/// `decide` never re-decides a held month, so no port flag tells the two origins apart.
+pub(crate) async fn paid_reference_months(
+    finance: &dyn FinanceDirectory,
+    employee: &Employee,
+    today: chrono::NaiveDate,
+) -> Result<BTreeSet<Month>, UseCaseError> {
+    let Some(terms) = employee.salary().filter(|_| !employee.is_removed()) else {
+        return Ok(BTreeSet::new());
+    };
+    let window = salary_window(
+        terms.starts_month(),
+        employee.admitted_on(),
+        employee.terminated_on(),
+        today,
+    );
+    let references: Vec<Month> = planned_months(terms.due_rule(), window)?
+        .into_iter()
+        .map(|planned| planned.reference_month)
+        .collect();
+    if references.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let days: Vec<chrono::NaiveDate> = references.iter().map(|month| month.first_day()).collect();
+    let paid = finance
+        .salary_payment_months(employee.company_id(), &[employee.partner_id()], &days)
+        .await?;
+    Ok(references
+        .into_iter()
+        .filter(|month| paid.contains(&(employee.partner_id(), month.first_day())))
+        .collect())
 }
 
 pub const CATEGORY_KIND_MESSAGE: &str = "Escolha uma categoria de despesa.";

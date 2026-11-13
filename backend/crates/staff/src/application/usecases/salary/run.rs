@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use serde_json::json;
@@ -5,7 +6,10 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, Caller, CallerKind, UseCaseError};
 use uuid::Uuid;
 
+use super::paid_reference_months;
 use crate::application::ports::clock::Clock;
+use crate::application::ports::finance_directory::FinanceDirectory;
+use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
 use crate::enterprise::services::salary_ledger::LedgerCommand;
 use crate::enterprise::value_objects::calendar::date_of;
@@ -19,6 +23,7 @@ pub struct LaunchRunCounts {
     pub employees: usize,
     pub launched: usize,
     pub retried: usize,
+    pub skipped_paid: usize,
     pub failed: usize,
 }
 
@@ -28,15 +33,29 @@ pub struct LaunchSalariesResponse {
 
 /// The daily job (Decision 4): for each employee with a salary, one transaction that
 /// launches the missing months of the window, asks again the rejected ones (daily) and
-/// the requests stuck for a day (E1-L4). One employee's failure doesn't stop the run.
+/// the requests stuck for a day (E1-L4). A month whose reference month already has a
+/// registered `Salário` in finance is not launched (AC-33); the port is read per employee
+/// before his transaction. One employee's failure doesn't stop the run.
 pub struct LaunchSalariesUseCase {
     ledger: Arc<dyn SalaryLedgerRepository>,
+    employees: Arc<dyn EmployeeRepository>,
+    finance: Arc<dyn FinanceDirectory>,
     clock: Arc<dyn Clock>,
 }
 
 impl LaunchSalariesUseCase {
-    pub fn new(ledger: Arc<dyn SalaryLedgerRepository>, clock: Arc<dyn Clock>) -> Self {
-        Self { ledger, clock }
+    pub fn new(
+        ledger: Arc<dyn SalaryLedgerRepository>,
+        employees: Arc<dyn EmployeeRepository>,
+        finance: Arc<dyn FinanceDirectory>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self {
+            ledger,
+            employees,
+            finance,
+            clock,
+        }
     }
 
     pub async fn handle(
@@ -49,7 +68,6 @@ impl LaunchSalariesUseCase {
         }
         let now = self.clock.now();
         let today = date_of(now);
-        let command = LedgerCommand::Job { today };
         let mut counts = LaunchRunCounts::default();
         for company_id in self.ledger.companies().await? {
             let actor = Actor::system(caller.request_id(), company_id);
@@ -60,6 +78,20 @@ impl LaunchSalariesUseCase {
             counts.companies += 1;
             for employee_id in employees {
                 counts.employees += 1;
+                let paid = match self.paid_months(company_id, employee_id, today).await {
+                    Ok(paid) => paid,
+                    Err(error) => {
+                        counts.failed += 1;
+                        tracing::error!(
+                            %company_id,
+                            %employee_id,
+                            error = %error,
+                            "salary guard could not read finance for one employee"
+                        );
+                        continue;
+                    }
+                };
+                let command = LedgerCommand::Job { today, paid };
                 match self
                     .ledger
                     .apply(company_id, employee_id, &command, &actor, now)
@@ -68,6 +100,7 @@ impl LaunchSalariesUseCase {
                     Ok(Some(effects)) => {
                         counts.launched += effects.inserted.len();
                         counts.retried += effects.retried;
+                        counts.skipped_paid += effects.skipped_paid;
                     }
                     Ok(None) => {}
                     Err(error) => {
@@ -93,9 +126,23 @@ impl LaunchSalariesUseCase {
             "employees": counts.employees,
             "launched": counts.launched,
             "retried": counts.retried,
+            "skipped_paid": counts.skipped_paid,
             "failed": counts.failed,
         }));
         self.ledger.record_run(&action).await?;
         Ok(LaunchSalariesResponse { data: counts })
+    }
+
+    /// An employee that no longer exists or has no terms to schedule has nothing to guard.
+    async fn paid_months(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        today: chrono::NaiveDate,
+    ) -> Result<BTreeSet<Month>, UseCaseError> {
+        match self.employees.find_by_id(company_id, employee_id).await? {
+            Some(employee) => paid_reference_months(self.finance.as_ref(), &employee, today).await,
+            None => Ok(BTreeSet::new()),
+        }
     }
 }

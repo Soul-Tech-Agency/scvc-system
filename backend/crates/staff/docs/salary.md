@@ -18,6 +18,16 @@ A `Registrado` (CLT) or `PJ` employee has a fixed monthly salary. `staff` keeps 
 - **Update:** the salary may be set on an employee registered before (AC-26: nothing is launched for one without it) or changed field by field; `null` answers 422 ("Para parar de lançar, desligue o funcionário.", Q-D4); a terminated employee (`status` `terminated`) refuses any salary field ("Funcionário desligado: nenhum mês novo é lançado."). A change applies only to months not launched yet (Q-E3), and asks again at once the months finance refused.
 - The kind never changes, so neither does the due rule's kind.
 
+## The duplicate guard (#74 S1, AC-33, AC-34, AC-36)
+
+- Every launch decision (the daily job, and the reconcile after register, update and termination undone) first reads `FinanceDirectory::salary_payment_months` for the employee's window, before the transaction (E5-4). The answer is `paid: BTreeSet<Month>` of reference months, carried by `LedgerCommand::Reconcile` and `LedgerCommand::Job`.
+- `decide` (`schedule`) leaves out a planned month with no ledger row whose `reference_month` is in `paid`. It writes no row and no event; the calendar window moves on by itself, and the month is re-checked on every run. `LedgerEffects.skipped_paid` counts them; the run record `staff.salary_launch_run` carries `skipped_paid`.
+- The guard keys on the reference month: a salary due in December refers to November, so a manual `Salário` of reference November blocks the December launch, not January's.
+- Only a registered `Salário` counts, of any origin; canceled payments and other kinds (Adiantamento, Diária) do not. A manual payment canceled later frees the month, and the next run launches it while it is still inside the window. Another company's payment never counts (the port is scoped by company).
+- A month the ledger already holds is never touched: `schedule` skips held months before it looks at `paid`, so an automatic launch (also a registered `Salário` in finance) is neither skipped, withdrawn nor re-decided. The port does not need to tell the two origins apart.
+- The preview applies the same set. The first-set rule of AC-26 (`starts_month`) is unchanged.
+- Accepted race (class of employee-pay AC-14): a manual payment committed between the port read and finance's registration of the launch gives two payments; the clerk cancels one. A manual payment registered after an automatic launch exists is not handled here (AC-35 is open).
+
 ## Which months are launched
 
 All of it in `enterprise/value_objects/salary.rs`, one place, so the PO can still adjust it:

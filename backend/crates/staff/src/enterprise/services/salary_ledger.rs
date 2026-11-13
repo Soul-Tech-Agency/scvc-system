@@ -35,12 +35,14 @@ pub enum LedgerCommand {
     Reconcile {
         today: NaiveDate,
         retry_rejected: bool,
+        paid: BTreeSet<Month>,
     },
     /// After remove: withdraw every month.
     Remove,
     /// The daily job: missing months, rejected ones (daily), stuck requests (E1-L4).
     Job {
         today: NaiveDate,
+        paid: BTreeSet<Month>,
     },
     Registered {
         launch_id: Uuid,
@@ -85,6 +87,9 @@ pub struct LedgerEffects {
     pub withdrawn_months: Vec<Month>,
     /// Rows asked again.
     pub retried: usize,
+    /// Candidate months not launched because a registered manual `Salário` already
+    /// holds their reference month (AC-33). No ledger row is written for them.
+    pub skipped_paid: usize,
 }
 
 impl LedgerEffects {
@@ -123,9 +128,10 @@ pub fn decide(
         LedgerCommand::Reconcile {
             today,
             retry_rejected,
-        } => working.reconcile(*today, *retry_rejected)?,
+            paid,
+        } => working.reconcile(*today, *retry_rejected, paid)?,
         LedgerCommand::Remove => working.withdraw_after(None, WithdrawalReason::Removed),
-        LedgerCommand::Job { today } => working.job(*today)?,
+        LedgerCommand::Job { today, paid } => working.job(*today, paid)?,
         LedgerCommand::Registered {
             launch_id,
             employee_payment_id,
@@ -221,7 +227,12 @@ impl Working<'_> {
         }
     }
 
-    fn reconcile(&mut self, today: NaiveDate, retry_rejected: bool) -> Result<(), DomainError> {
+    fn reconcile(
+        &mut self,
+        today: NaiveDate,
+        retry_rejected: bool,
+        paid: &BTreeSet<Month>,
+    ) -> Result<(), DomainError> {
         if let Some(bound) = self.bound() {
             self.withdraw_after(Some(bound), WithdrawalReason::Terminated);
         }
@@ -240,7 +251,7 @@ impl Working<'_> {
                 row.status() == SalaryLaunchStatus::Rejected
             })?;
         }
-        self.schedule(&terms, today)
+        self.schedule(&terms, today, paid)
     }
 
     /// The daily run. Stuck requests are re-sent for every employee, removed and long
@@ -248,7 +259,7 @@ impl Working<'_> {
     /// and a purge is never refused forever (DB L2, QA L-1). Refused months are asked
     /// again while the employee has terms, the month that pays the termination included,
     /// after the month turn too (QA L-2).
-    fn job(&mut self, today: NaiveDate) -> Result<(), DomainError> {
+    fn job(&mut self, today: NaiveDate, paid: &BTreeSet<Month>) -> Result<(), DomainError> {
         self.resend_stuck();
         let Some(terms) = self.terms() else {
             return Ok(());
@@ -257,7 +268,7 @@ impl Working<'_> {
             row.status() == SalaryLaunchStatus::Rejected
                 && older_than(row.last_requested_at(), now, REJECTED_RETRY_AFTER_HOURS)
         })?;
-        self.schedule(&terms, today)
+        self.schedule(&terms, today, paid)
     }
 
     fn resend_stuck(&mut self) {
@@ -322,7 +333,16 @@ impl Working<'_> {
         Ok(())
     }
 
-    fn schedule(&mut self, terms: &SalaryTerms, today: NaiveDate) -> Result<(), DomainError> {
+    /// Launches the missing months of the window. A month the ledger already holds is never
+    /// touched, so an automatic launch (also a registered `Salário` in `paid`) is neither
+    /// skipped nor withdrawn by the guard; only a month with no ledger row whose reference
+    /// month is in `paid` is left out (AC-33), and the window moves on by the calendar.
+    fn schedule(
+        &mut self,
+        terms: &SalaryTerms,
+        today: NaiveDate,
+        paid: &BTreeSet<Month>,
+    ) -> Result<(), DomainError> {
         let window = salary_window(
             terms.starts_month(),
             self.employee.admitted_on(),
@@ -337,6 +357,10 @@ impl Working<'_> {
             .collect();
         for planned in planned_months(terms.due_rule(), window)? {
             if held.contains(&planned.due_month) {
+                continue;
+            }
+            if paid.contains(&planned.reference_month) {
+                self.effects.skipped_paid += 1;
                 continue;
             }
             let launch = SalaryLaunch::new(
