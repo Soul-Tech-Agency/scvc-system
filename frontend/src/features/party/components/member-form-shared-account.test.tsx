@@ -209,8 +209,8 @@ describe(
           expect(router.push).toHaveBeenCalledWith("/membros"),
         );
         expect(JSON.stringify(sent())).not.toContain("shared_account:use");
-      expect(sent()).toEqual({ permissions: ["partner:read", "partner:create"] });
-          permissions: ["partner:create", "partner:read"],
+        expect(sent()).toEqual({
+          permissions: ["partner:read", "partner:create"],
         });
       });
     });
