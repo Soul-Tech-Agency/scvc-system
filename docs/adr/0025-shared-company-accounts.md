@@ -442,7 +442,7 @@ The user decides (Q-3, the Maestro is asking). The PO's current text (AC-10 @ `8
 - **`POST /sharing-links/{id}/offers`:**
   - `offered_to_company_id` is **derived from the link** (its other side) and never read from the body. The body is `{ account_id }` with `additionalProperties: false`.
   - The account must be the active company's and not removed, otherwise 404.
-- **`POST /intercompany-payments`:** permission 403 → title 404 → title kind/origin 422 → account resolution 404/422 → shared owner 422 → opening date 422 → version/amount 409/422.
+- **`POST /intercompany-payments`** *(order replaced by Delta 10)*: permission 403 → title 404 → title kind/origin 422 → account resolution 404/422 → shared owner 422 → version 409 → amounts/installment 422 → **opening date 422 last**, before any write.
 
 ### D1.6 L-4: more indirect paths, each refused with nothing changed and a test
 
@@ -1071,3 +1071,55 @@ Points 1–9 hold by today's company scoping (`company_id = $1` on every documen
 - S5 also turns `finance_intercompany_payment_register`/`_remove` from `closed` into `write_s` in `backend/assistant-operations.txt`.
 - S1-B keeps them `closed`, following that file's own rule: a sensitive write with no enricher or gate stays `closed`.
 - Decision 9's table shows `write_s`, which is the S5 target, not the S1-B state.
+
+## Delta 10 (2026-11-13): the opening-date check moves last in `POST /intercompany-payments` (QA Security L-1 on S1-B)
+
+**Source:** Vigia's S1-B review, `inbox/reports/vigia-sec-78-s1b.md`, L-1 (Low, confirmed, CWE-203), at `build/be-78-s1b-payment` @ `bfddafd1`. **The routes, codes, messages and bodies are unchanged. Only the binding order of D1.5 for `POST /intercompany-payments` changes.**
+
+**The finding.**
+- D1.5 put the opening-date refusal (which depends on A's account) **before** the version and amount checks (which depend only on B's data).
+- So a request with a stale `version` answers 422 `invalid`/`settled_on` when the date is before the account's opening, and 409 otherwise. Neither request writes anything.
+- That makes a free bisection of A's opening date, beyond D1.4's "names only".
+- D2.3 accepted the date oracle as inherent. That holds only where finding the date costs a real payment, and this path does not.
+
+**Ruling: such an order exists, and it keeps AC-34, D2.3 and D1.5's guarantees.** Every B-data check goes before the A-data check, and the A-data check is the last one before any write.
+
+**The new binding order for `POST /intercompany-payments`** (replaces D1.5's line):
+
+| # | Check | Answer (unchanged) | Depends on |
+|---|---|---|---|
+| 1 | `require_user`, `settlement:create`, `shared_account:use` | 403 | the caller |
+| 2 | title found in B, not removed | 404 `not_found` | B |
+| 3 | title payable, not inter-company | 422 `intercompany_payable_only` / `intercompany_title_own_account` | B |
+| 4 | account resolution through a live offer | 404 `not_found` (never offered) / 422 `account_not_offered` (gone) | the offer, one body (D1.4) |
+| 5 | shared owner (D1.1) | 422 `account_not_offered` | the same body |
+| 6 | `check_version` | 409 `version_conflict` (as today) | B |
+| 7 | amounts and installment: `capped_money` ×3, `Settlement::intercompany` draft, `title.settle` | 422 on the field (as today) | B |
+| 8 | **`settled_on < account.opening_on()`** | 422 `invalid` on `settled_on`, "A data é anterior à abertura desta conta.", no date | **A, last** |
+| 9 | writes: system categories (I-1), then the commit with its lock re-checks: link/offer 422 `account_not_offered`, title version 409 | as today | — |
+
+**Why this removes the free oracle.**
+- Every request that reaches step 8 passes every B check. It either gets the date refusal or becomes a **real payment**: committed, in A's books, audited in both companies, and reversible by A's owner (AC-30).
+- What B can learn about the opening date now costs exactly what a legitimate use costs. That is D2.3's accepted residual: AC-34 itself asks for a date refusal, so some date oracle is inherent to the spec.
+- The commit's 409 on a version race happens after step 8, but forcing it needs a concurrent write to B's own title, itself audited, inside a window of milliseconds. It is not a free read. Steps 4, 5 and 9's `account_not_offered` all share one body (D1.4).
+
+**What it does not change.**
+- AC-34 (403 before any state check; the date message without the date).
+- D2.3 (`invalid` on the field, not `account_not_offered`).
+- D1.4's list of A-dependent refusals.
+- The YAML codes and examples. Only the `POST` description's order line is updated.
+
+**No user decision is needed.** The free oracle is removed, not accepted. The remaining oracle is the one the spec's AC-34 asks for, already recorded in D2.3.
+
+**Forja (S1-B, `usecases/intercompany/register.rs`):**
+- Move the `if request.settled_on < account.opening_on() { return Err(before_opening()); }` block from before `check_version` to **right after `title.settle(...)?`**, before `system_category_of`.
+- Update the doc comment on `handle` (line 49) to the new order.
+- No other code change.
+
+**Tests:**
+- `the_refusals_come_in_the_bound_order` (Forja) follows the table:
+  - a stale version with a date before opening gives **409**;
+  - an over-cap or over-open amount with a date before opening gives **422 on the amount field**;
+  - everything valid with a date before opening gives 422 `invalid`/`settled_on`.
+- Vigia's evidence test `sec_a_stale_version_tells_b_the_opening_date_of_a_s_account` is inverted and renamed (for example `sec_a_stale_version_answers_409_whatever_the_date`): with a stale version, a date before and a date on or after A's opening give the **same** status, code and message, and no row changes.
+- A new or extended test: with every check valid and a date before opening, the answer is the 422, and **no row changes in either company**, A's system categories included (step 8 comes before I-1's category write).

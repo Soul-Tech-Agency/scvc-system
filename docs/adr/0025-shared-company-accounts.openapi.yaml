@@ -14,6 +14,7 @@
 # Delta 8 (2026-11-13, AC-36/AC-37): no schema change. ADR 0016's receipt indicators (missing_receipt, receipt_mismatch,
 # settlement receipt_missing, ?receipt=, ?mismatch=) count kind intercompany as payment; documents stay company-scoped (A never sees B's).
 # Delta 8.1 (2026-11-13, DBA C1-C6): migration shape, index by measurement, kind-coverage test. No schema change.
+# Delta 10 (2026-11-13, QA Security L-1): POST /intercompany-payments checks the opening date last (after version and amounts). Codes unchanged.
 openapi: 3.1.0
 info: { title: ADR 0025 shared company accounts fragment, version: "0025" }
 paths:
@@ -116,7 +117,7 @@ paths:
         In the expense's company B (active). settlement:create + shared_account:use. One commit: B's settlement (kind intercompany),
         A's Out transaction of net = amount + interest - discount, A's inter-company receivable and B's inter-company payable of net,
         due settled_on. Assistant: write_s, enricher, and full consent on both companies (gate).
-        Order (Delta 1 L-3): 403 permission -> 404 title -> 422 kind/origin -> 404/422 account resolution -> 422 shared owner -> 422 opening date -> 409/422 version/amount.
+        Order (Delta 10, replaces Delta 1 L-3): 403 permission -> 404 title -> 422 kind/origin -> 404/422 account resolution -> 422 shared owner -> 409 version -> 422 amounts/installment -> 422 opening date (last, before any write).
         No refusal names A's data (L-2).
       requestBody:
         content:
