@@ -130,6 +130,7 @@ describe("TitlesPage: the filters", () => {
       "Venda",
       "Fixação",
       "Retirada",
+      "Acerto entre companhias",
     ]);
     await userEvent.click(screen.getByRole("option", { name: "Fixação" }));
     await waitFor(() => expect(lastQuery(titles).get("origin")).toBe("fixation"));
@@ -150,6 +151,7 @@ describe("TitlesPage: the filters", () => {
       "Compra de insumos",
       "Comissão de corretagem",
       "Imposto retido",
+      "Acerto entre companhias",
     ]);
   });
 
