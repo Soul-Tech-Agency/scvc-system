@@ -1,31 +1,17 @@
-import { z } from "zod";
+import type { components } from "@/lib/api/schema";
 
-const settlementLabel = z.object({
-  payment_id: z.string(),
-  account_name: z.string(),
-  company_name: z.string(),
-});
+type SettlementData = components["schemas"]["SettlementData"];
+type TransactionData = components["schemas"]["TransactionData"];
 
-const transactionLabel = z.object({
-  payment_id: z.string(),
-  company_name: z.string(),
-});
+export type IntercompanySettlementLabel = NonNullable<SettlementData["intercompany"]>;
+export type IntercompanyTransactionLabel = NonNullable<TransactionData["intercompany"]>;
 
-export type IntercompanySettlementLabel = z.infer<typeof settlementLabel>;
-export type IntercompanyTransactionLabel = z.infer<typeof transactionLabel>;
-
-function labelOf<T>(row: object, schema: z.ZodType<T>): T | null {
-  if (!("intercompany" in row)) return null;
-  const parsed = schema.safeParse(row.intercompany);
-  return parsed.success ? parsed.data : null;
+export function intercompanySettlementOf(row: Pick<SettlementData, "intercompany">): IntercompanySettlementLabel | null {
+  return row.intercompany;
 }
 
-export function intercompanySettlementOf(row: object): IntercompanySettlementLabel | null {
-  return labelOf(row, settlementLabel);
-}
-
-export function intercompanyTransactionOf(row: object): IntercompanyTransactionLabel | null {
-  return labelOf(row, transactionLabel);
+export function intercompanyTransactionOf(row: Pick<TransactionData, "intercompany">): IntercompanyTransactionLabel | null {
+  return row.intercompany;
 }
 
 export function paidWithLabel(label: IntercompanySettlementLabel): string {
@@ -44,7 +30,6 @@ export function receivableSettlementHref(paymentId: string): string {
   return `/financeiro/contas-a-receber?origem=intercompany_receivable&origem_id=${paymentId}`;
 }
 
-export function counterpartCompanyOf(row: object): string | null {
-  if (!("counterpart_company_name" in row)) return null;
-  return typeof row.counterpart_company_name === "string" ? row.counterpart_company_name : null;
+export function counterpartCompanyOf(row: { counterpart_company_name: string | null }): string | null {
+  return row.counterpart_company_name;
 }

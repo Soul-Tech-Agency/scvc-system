@@ -2,19 +2,14 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createOpenApiHttp } from "openapi-msw";
-
 import { notify } from "@/lib/notify";
-import type { SharedPaths } from "@/lib/sharing-links";
-import { API_URL, http } from "@/test/msw/http";
+import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { aMember } from "@/test/factories";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
 import { MemberAddPage, MemberEditPage } from "./member-form";
-
-const sharedHttp = createOpenApiHttp<SharedPaths>({ baseUrl: API_URL });
 
 function failure(status: number, code: string, message: string): Response {
   return Response.json({ error: { code, message } }, { status });
@@ -222,7 +217,7 @@ describe(
       function serveLinks(data: unknown[]) {
         const calls: string[] = [];
         server.use(
-          sharedHttp.get("/sharing-links", ({ response }) => {
+          http.get("/sharing-links", ({ response }) => {
             calls.push("links");
             return response(200).json({ data } as never);
           }),
@@ -275,7 +270,7 @@ describe(
       it("leaves the line out when the links cannot be read, and does not ask as a non-owner", async () => {
         serve();
         server.use(
-          sharedHttp.get("/sharing-links", ({ response }) =>
+          http.get("/sharing-links", ({ response }) =>
             response.untyped(failure(500, "internal", "Erro.")),
           ),
         );

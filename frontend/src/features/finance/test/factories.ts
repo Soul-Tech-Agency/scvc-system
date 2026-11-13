@@ -163,6 +163,7 @@ export function aTransaction(overrides: Partial<VersionedTransaction> = {}): Ver
     occurred_on: "2026-10-09",
     description: "Tarifa bancária",
     origin: "manual",
+    intercompany: null,
     origin_id: null,
     category_id: EXPENSE_ID,
     category_name: "Outras despesas",
@@ -269,6 +270,7 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     indicators: { missing_invoice: false, missing_receipt: false, receipt_mismatch: false },
     payroll: false,
     partner_payment_account: null,
+    counterpart_company_name: null,
     ...overrides,
   };
 }
@@ -289,6 +291,7 @@ export function aSettlement(overrides: Partial<SettlementData> = {}): Settlement
     deleted_at: null,
     kind: "payment",
     offset: null,
+    intercompany: null,
     ...overrides,
   };
 }

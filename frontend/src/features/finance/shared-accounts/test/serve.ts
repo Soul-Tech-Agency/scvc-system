@@ -1,14 +1,11 @@
-import { createOpenApiHttp } from "openapi-msw";
-
-import { API_URL } from "@/test/msw/http";
+import { http as sharedHttp } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
-import type { SharedPaths } from "../api/shared-accounts";
-import type { components } from "@/lib/api/shared-accounts-contract";
+import type { components } from "@/lib/api/schema";
 
-export const sharedHttp = createOpenApiHttp<SharedPaths>({ baseUrl: API_URL });
+export { sharedHttp };
 
-type Link = components["schemas"]["SharingLink"];
+type Link = components["schemas"]["SharingLinkData"];
 
 export const LINK_ID = "5a000000-0000-4000-8000-000000000001";
 export const OFFERED_ID = "ac000000-0000-4000-8000-0000000000c1";
@@ -34,7 +31,7 @@ export function serveLinks(rows: Link[]): void {
   server.use(sharedHttp.get("/sharing-links", ({ response }) => response(200).json({ data: rows })));
 }
 
-export function serveOffered(rows: components["schemas"]["OfferedAccount"][]): void {
+export function serveOffered(rows: components["schemas"]["OfferedAccountData"][]): void {
   server.use(sharedHttp.get("/offered-accounts", ({ response }) => response(200).json({ data: rows })));
 }
 
