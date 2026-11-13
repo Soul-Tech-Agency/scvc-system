@@ -158,6 +158,7 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     version: 1,
     settlements: [],
     partner_payment_account: null,
+    counterpart_company_name: null,
     documents_count: null,
     documents_restricted: false,
     indicators: { missing_invoice: false, missing_receipt: false, receipt_mismatch: false },
