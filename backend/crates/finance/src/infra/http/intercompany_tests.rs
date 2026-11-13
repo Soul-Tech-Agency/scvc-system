@@ -2736,11 +2736,12 @@ async fn sec_a_third_company_reads_and_reverses_a_payment_like_a_random_id(pool:
     assert_eq!(status, StatusCode::OK, "the payment is still there");
 }
 
-/// Evidence for the finding on the bound order (D1.5): with a stale `version`, a date before A's
-/// opening answers 422 and a date on or after it answers 409, and neither writes. B can find the
-/// opening date of A's offered account without a payment.
+/// Security L-1 closed by ADR 0025 Delta 10: no refusal tells B where A's opening date is. With
+/// a stale version, or with more than the installment owes, a date before and a date after the
+/// opening get the same answer; the opening date is refused only when everything else passes,
+/// and passing it writes a real payment.
 #[sqlx::test(migrations = false)]
-async fn sec_a_stale_version_tells_b_the_opening_date_of_a_s_account(pool: PgPool) {
+async fn sec_no_refusal_tells_b_the_opening_date_of_a_s_account(pool: PgPool) {
     let api = Api::new(&pool).await;
     let title = api.payable(1_000).await;
     let account = api
@@ -2748,23 +2749,46 @@ async fn sec_a_stale_version_tells_b_the_opening_date_of_a_s_account(pool: PgPoo
         .await;
     api.offer(account).await;
     let before = api.rows().await;
-    let probe = |day: &'static str| {
-        let mut body = Api::body(title, account, 1_000);
-        body["version"] = json!(99);
+    let probe = |day: &'static str, version: Option<i64>, amount: i64| {
+        let mut body = Api::body(title, account, amount);
+        if let Some(version) = version {
+            body["version"] = json!(version);
+        }
         body["settled_on"] = json!(day);
         body
     };
-    let (status, body) = api.pay_as(PAYER, probe("2026-06-14")).await;
+    for (version, amount) in [(Some(99), 1_000), (None, 5_000)] {
+        let (early_status, early) = api
+            .pay_as(PAYER, probe("2026-06-14", version, amount))
+            .await;
+        let (late_status, late) = api
+            .pay_as(PAYER, probe("2026-06-15", version, amount))
+            .await;
+        assert_ne!(early_status, StatusCode::CREATED, "{early}");
+        assert_eq!(
+            refusal(early_status, &early),
+            refusal(late_status, &late),
+            "version {version:?}, amount {amount}"
+        );
+    }
+    assert_eq!(api.rows().await, before, "no probe writes");
+
+    let (status, body) = api.pay_as(PAYER, probe("2026-06-14", None, 1_000)).await;
     assert_eq!(
         (status, code(&body)),
         (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
         "{body}"
     );
-    let (status, body) = api.pay_as(PAYER, probe("2026-06-15")).await;
-    assert_eq!(
-        (status, code(&body)),
-        (StatusCode::CONFLICT, "conflict"),
+    assert!(
+        !body.to_string().contains("2026-06-15") && !body.to_string().contains("15/06/2026"),
         "{body}"
     );
-    assert_eq!(api.rows().await, before, "no probe writes");
+    assert_eq!(api.rows().await, before, "the refused date writes nothing");
+    let (status, body) = api.pay_as(PAYER, probe("2026-06-15", None, 1_000)).await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "passing the date is a real payment: {body}"
+    );
+    assert_eq!(api.rows().await.payments, before.payments + 1);
 }
