@@ -2116,6 +2116,40 @@ export interface paths {
         patch: operations["auth_integration_key_update"];
         trace?: never;
     };
+    "/intercompany-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_intercompany_payment_list"];
+        put?: never;
+        /** @description Pays a payable of the active company (B) with an account another company (A) offered to it (ADR 0025). One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. Checks in this order: 403, 404 title, 422 kind/origin, 404/422 account, 422 shared owner, 422 opening date, 409 version, 422 amounts. No refusal shows the other company's data. */
+        post: operations["finance_intercompany_payment_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/intercompany-payments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_intercompany_payment_get"];
+        put?: never;
+        post?: never;
+        /** @description Estorno (ADR 0025 Delta 2 D2.2), answered by the active company's side. Side expense (B): `settlement:delete` and `shared_account:use`; 403, 404, 422 side purged, 422 no shared owner, 422 settled debt. Side account (A): an owner of A only (no permission grants it); 403, 404, 422 side purged, 422 settled debt. One commit removes B's settlement (its installment is open again), A's transaction and both inter-company titles; audited in both companies with the side that reversed. Allowed after the offer was withdrawn or the link removed. */
+        delete: operations["finance_intercompany_payment_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoice-imports": {
         parameters: {
             query?: never;
@@ -2700,6 +2734,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["tasks_attachment_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/offered-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_offered_account_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3825,6 +3875,70 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sharing-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_sharing_link_list"];
+        put?: never;
+        post: operations["finance_sharing_link_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sharing-links/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["finance_sharing_link_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sharing-links/{id}/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_account_offer_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sharing-links/{id}/offers/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["finance_account_offer_remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7150,6 +7264,98 @@ export interface components {
             data: components["schemas"]["IntegrationKeyData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        IntercompanyAccountData: {
+            /** Format: uuid */
+            account_id: string;
+            /**
+             * Format: uuid
+             * @description The inter-company receivable from the expense's company
+             */
+            receivable_title_id: string;
+            /** Format: uuid */
+            transaction_id: string;
+        };
+        IntercompanyExpenseData: {
+            /**
+             * Format: int32
+             * @example 1
+             */
+            installment_number: number;
+            /**
+             * Format: uuid
+             * @description The inter-company payable to the account's company
+             */
+            payable_title_id: string;
+            /** Format: uuid */
+            settlement_id: string;
+            /** Format: uuid */
+            title_id: string;
+        };
+        IntercompanyPaymentBody: {
+            data: components["schemas"]["IntercompanyPaymentData"];
+        };
+        /**
+         * @description One shape, two views: `side` `expense` (B) carries the settlement, the title and the payable;
+         *     `account` (A) the transaction and the receivable, and the B title's description only
+         */
+        IntercompanyPaymentData: {
+            account: components["schemas"]["IntercompanyAccountData"] | null;
+            /**
+             * @description The account's name as it was at the payment
+             * @example Cartão SCVC
+             */
+            account_name: string;
+            /**
+             * Format: int64
+             * @description Side `expense` only (from B's settlement); `null` on side `account`
+             * @example 125000
+             */
+            amount: number | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description The B title's description
+             * @example Peças do secador
+             */
+            description: string;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            discount: number | null;
+            expense: components["schemas"]["IntercompanyExpenseData"] | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            interest: number | null;
+            /**
+             * Format: int64
+             * @description `amount + interest - discount`; the only amount A sees
+             * @example 125000
+             */
+            net: number;
+            /**
+             * @description The other company's name as it was at the payment
+             * @example Fazenda São Carlos
+             */
+            other_company_name: string;
+            other_company_purged: boolean;
+            reversed: boolean;
+            /**
+             * Format: date
+             * @example 2026-11-11
+             */
+            settled_on: string;
+            /** @example expense */
+            side: string;
+        };
+        IntercompanyPaymentListBody: {
+            data: components["schemas"]["IntercompanyPaymentData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
         IntrospectForm: {
             token?: string | null;
         };
@@ -7375,6 +7581,12 @@ export interface components {
              */
             reference_month: string;
             status: components["schemas"]["SalaryLaunchStatusData"];
+        };
+        LinkAccountData: {
+            /** Format: uuid */
+            account_id: string;
+            /** @example Cartão SCVC */
+            account_name: string;
         };
         LinkDocumentBody: {
             /** @description 1 to 50 targets */
@@ -7724,6 +7936,17 @@ export interface components {
         };
         /** @enum {string} */
         ObservationSituationData: "ok" | "done" | "minor" | "moderate" | "severe";
+        OfferedAccountData: {
+            /** Format: uuid */
+            account_id: string;
+            /** @example Cartão SCVC */
+            account_name: string;
+            /** @example Fazenda São Carlos */
+            company_name: string;
+        };
+        OfferedAccountListBody: {
+            data: components["schemas"]["OfferedAccountData"][];
+        };
         OffsetLinkData: {
             /** Format: uuid */
             contract_id: string;
@@ -7751,6 +7974,10 @@ export interface components {
             situation: components["schemas"]["TaskSituationData"] | null;
             status: components["schemas"]["TaskStatusData"];
             title: string;
+        };
+        OtherCompanyData: {
+            /** @example Fazenda São Carlos */
+            name: string;
         };
         OtherSuppliersData: {
             /** Format: int64 */
@@ -9142,6 +9369,13 @@ export interface components {
              */
             opening_on: string;
         };
+        RegisterAccountOfferBody: {
+            /**
+             * Format: uuid
+             * @description An account of the active company, not removed
+             */
+            account_id: string;
+        };
         RegisterApplicationBody: {
             /**
              * Format: int64
@@ -9457,6 +9691,50 @@ export interface components {
              */
             permissions: string[];
         };
+        RegisterIntercompanyPaymentBody: {
+            /**
+             * Format: uuid
+             * @description An account offered to the active company (`GET /offered-accounts`)
+             */
+            account_id: string;
+            /**
+             * Format: int64
+             * @example 125000
+             */
+            amount: number;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            discount?: number;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            installment_number: number;
+            /**
+             * Format: int64
+             * @example 0
+             */
+            interest?: number;
+            /**
+             * Format: date
+             * @description The payment date: the day the money left the other company's account
+             * @example 2026-11-11
+             */
+            settled_on: string;
+            /**
+             * Format: uuid
+             * @description A payable of the active company
+             */
+            title_id: string;
+            /**
+             * Format: int64
+             * @description The title's version the client read; different answers 409
+             * @example 3
+             */
+            version?: number | null;
+        };
         RegisterLoginCodeBody: {
             /** @example ana@example.com */
             contact: string;
@@ -9715,6 +9993,13 @@ export interface components {
              * @example 0
              */
             version?: number | null;
+        };
+        RegisterSharingLinkBody: {
+            /**
+             * Format: uuid
+             * @description The other company; the caller must be an owner of it too
+             */
+            company_id: string;
         };
         RegisterShiftBody: {
             /**
@@ -10465,9 +10750,13 @@ export interface components {
             id: string;
             /** Format: int32 */
             installment_number: number;
+            intercompany: components["schemas"]["SettlementIntercompanyData"] | null;
             /** Format: int64 */
             interest: number;
-            /** @example payment */
+            /**
+             * @description `payment`, `offset` (a barter compensation) or `intercompany` (paid with another company's offered account, ADR 0025)
+             * @example payment
+             */
             kind: string;
             /** Format: int64 */
             net: number;
@@ -10496,6 +10785,24 @@ export interface components {
             settled_on: string;
             /** Format: uuid */
             settlement_id: string;
+        };
+        /**
+         * @description ADR 0025 AC-11: a settlement paid with another company's account; the screen labels it "Paga
+         *     com a conta {account_name} da {company_name}"
+         */
+        SettlementIntercompanyData: {
+            /**
+             * @description The account's name as it was at the payment
+             * @example Cartão SCVC
+             */
+            account_name: string;
+            /**
+             * @description The account's company's name as it was at the payment
+             * @example Fazenda São Carlos
+             */
+            company_name: string;
+            /** Format: uuid */
+            payment_id: string;
         };
         SettlementLabelData: {
             /** Format: int32 */
@@ -10541,6 +10848,29 @@ export interface components {
             partner_id: string;
             /** @example Marco Antonio Martins Ramos */
             partner_name: string | null;
+        };
+        SharingLinkBody: {
+            data: components["schemas"]["SharingLinkData"];
+        };
+        SharingLinkData: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The active company's accounts offered on this link */
+            offered_by_us: components["schemas"]["LinkAccountData"][];
+            /**
+             * @description The other company's accounts offered to the active company, by name; `[]` while
+             *     `shared_owner` is `false`
+             */
+            offered_to_us: components["schemas"]["LinkAccountData"][];
+            /** @description The other company's name only; its id is never answered */
+            other_company: components["schemas"]["OtherCompanyData"];
+            /** @description `false` when the two companies no longer share an owner: the offers are then unusable */
+            shared_owner: boolean;
+        };
+        SharingLinkListBody: {
+            data: components["schemas"]["SharingLinkData"][];
         };
         SheetDayData: {
             /** Format: date */
@@ -11051,6 +11381,11 @@ export interface components {
             /** @example Energia */
             category_name: string | null;
             category_system_key: string | null;
+            /**
+             * @description Origins `intercompany_receivable`/`intercompany_payable` only (ADR 0025): the other company's name as it was at the payment; `partner_id` is then `null`
+             * @example Fazenda São Carlos
+             */
+            counterpart_company_name: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -11354,9 +11689,13 @@ export interface components {
             direction: string;
             /** Format: uuid */
             id: string;
+            intercompany: components["schemas"]["TransactionIntercompanyData"] | null;
             /** Format: date */
             occurred_on: string;
-            /** @example manual */
+            /**
+             * @description `manual`, `settlement`, `transfer` or `intercompany` (another company's payment from this account, ADR 0025)
+             * @example manual
+             */
             origin: string;
             /** Format: uuid */
             origin_id: string | null;
@@ -11372,6 +11711,19 @@ export interface components {
              * @example 0
              */
             version: number;
+        };
+        /**
+         * @description ADR 0025 AC-11: the `Out` of a payment another company made with this company's account; the
+         *     screen labels it "Pagamento da {company_name}: {description}"
+         */
+        TransactionIntercompanyData: {
+            /**
+             * @description The paying company's name as it was at the payment
+             * @example Cerealista Pioneiro
+             */
+            company_name: string;
+            /** Format: uuid */
+            payment_id: string;
         };
         TransactionListBody: {
             data: components["schemas"]["TransactionData"][];
@@ -12413,7 +12765,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`): `bank` is required for `bank` and absent for `cash` */
+            /** @description Invalid data (`invalid`, with `field`): `bank` is required for `bank` and absent for `cash` and `card` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -12609,7 +12961,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `bank: null` clears the bank details (a `cash` account). Once the account has transactions (`has_transactions`), the kind never changes, and the opening balance (any value) and the opening date (not after `first_transaction_on`) change by the owner only; before that, with `account:update` as any field */
+        /** @description Only the fields that change; `bank: null` clears the bank details (a `cash` or `card` account). Once the account has transactions (`has_transactions`), the kind never changes, and the opening balance (any value) and the opening date (not after `first_transaction_on`) change by the owner only; before that, with `account:update` as any field */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateAccountBody"];
@@ -28178,6 +28530,340 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_intercompany_payment_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /**
+                 * @description `expense` (the active company paid) or `account` (its account paid)
+                 * @example expense
+                 */
+                side?: string;
+                /** @example 2026-11-01 */
+                from?: string;
+                /** @example 2026-11-30 */
+                to?: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payments where the active company is either side, reversed ones included, each in that side's view; `settled_on` DESC, `created_at` DESC, `id` DESC; `from` and `to` on `settled_on`, both included */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntercompanyPaymentListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page or a `to` before `from` (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_intercompany_payment_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterIntercompanyPaymentBody"];
+            };
+        };
+        responses: {
+            /** @description The payment in B's view */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntercompanyPaymentBody"];
+                };
+            };
+            /** @description Malformed body or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create` or `shared_account:use`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title is not the active company's; or the account was never offered to the active company: an own account, a forged id, a company with no link (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title's version changed: another settlement of the same installment (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_intercompany_payment_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The payment's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payment in the active company's view */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntercompanyPaymentBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Neither side is the active company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_intercompany_payment_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The payment's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reversed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Side expense without `settlement:delete` or `shared_account:use`; side account and not an owner; an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a payment of the active company, or already reversed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     fiscal_invoice_import_list: {
         parameters: {
             query?: {
@@ -32539,6 +33225,66 @@ export interface operations {
             };
             /** @description The file storage failed (`gateway`) */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_offered_account_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The live offers to the active company whose two companies still share an owner, by name only (no kind, balance or bank data), ordered by company name, then account name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferedAccountListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `shared_account:use` (`forbidden`); an owner has it */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -41714,6 +42460,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -41799,7 +42554,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A barter offset (`settlement_is_offset`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` ("A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.": the saved account was removed and the account, the amount, or the net changes) */
+            /** @description A barter offset (`settlement_is_offset`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` ("A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.": the saved account was removed and the account, the amount, or the net changes) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -41873,6 +42628,402 @@ export interface operations {
             };
             /** @description No such settlement in the company (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_sharing_link_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The links where the active company is a side (removed ones left out), `created_at` DESC, `id` DESC, each with the other company's name and the accounts offered either way, by name (ADR 0025) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingLinkListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner sees the links (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_sharing_link_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterSharingLinkBody"];
+            };
+        };
+        responses: {
+            /** @description The link, audited in both companies; no account is offered yet */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingLinkBody"];
+                };
+            };
+            /** @description Malformed body or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner of the active company who is also an owner of `company_id` links them: the same answer for not an owner there, not a member there, or no such company; integration keys too (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The two companies are already linked (`company_link_exists`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `company_id` is the active company (`invalid`, field `company_id`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_sharing_link_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The link's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed, with its live offers withdrawn in the same commit; past uses stay; audited in both companies */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner of the active company, as a user (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a link of the active company, or already removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_account_offer_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The link's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterAccountOfferBody"];
+            };
+        };
+        responses: {
+            /** @description The link with `offered_by_us` updated; the account is offered to the link's other company (never chosen by the body); audited in both companies */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingLinkBody"];
+                };
+            };
+            /** @description Malformed body or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner of the active company, as a user (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not a link of the active company, or removed; or the account is not the active company's, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The account is already offered on this link (`account_already_offered`), or a change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The two companies no longer share an owner (`link_owner_not_shared`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_account_offer_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The link's id */
+                id: string;
+                /** @description The active company's offered account */
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn (soft): new uses stop at once, past uses stay; audited in both companies */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner of the active company, as a user (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No live offer of an account of the active company on this link (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It changed at the same time (`conflict`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -45541,7 +46692,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
+            /** @description Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -46039,7 +47190,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A settlement's transaction, removed only with its settlement (`transaction_from_settlement`) */
+            /** @description A settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -46133,7 +47284,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A settlement's transaction (`transaction_from_settlement`); `invalid` on `direction` (a different direction), on a field of the other shape, on `amount`, `description`, `planting_id`, on `to_account_id` (same account on both sides), on `occurred_on` (before the account's opening), or on `account_id` (the amount or an account changes while a saved account was removed); `category_kind_mismatch` */
+            /** @description A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); `invalid` on `direction` (a different direction), on a field of the other shape, on `amount`, `description`, `planting_id`, on `to_account_id` (same account on both sides), on `occurred_on` (before the account's opening), or on `account_id` (the amount or an account changes while a saved account was removed); `category_kind_mismatch` */
             422: {
                 headers: {
                     [name: string]: unknown;
