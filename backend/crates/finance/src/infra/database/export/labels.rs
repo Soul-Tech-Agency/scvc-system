@@ -315,7 +315,9 @@ mod tests {
                 "Compra de insumos",
                 "Corretagem",
                 "Imposto retido no mês",
-                "Pagamento a funcionário"
+                "Pagamento a funcionário",
+                "Acerto entre companhias (a receber)",
+                "Acerto entre companhias (a pagar)"
             ]
         );
     }

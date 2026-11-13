@@ -21763,6 +21763,464 @@
         ]
       }
     },
+    "/intercompany-payments": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_payment_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "side",
+            "in": "query",
+            "description": "`expense` (the active company paid) or `account` (its account paid)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "expense"
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-11-30"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The payments where the active company is either side, reversed ones included, each in that side's view; `settled_on` DESC, `created_at` DESC, `id` DESC; `from` and `to` on `settled_on`, both included",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntercompanyPaymentListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page or a `to` before `from` (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Pays a payable of the active company (B) with an account another company (A) offered to it (ADR 0025). One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. Checks in this order: 403, 404 title, 422 kind/origin, 404/422 account, 422 shared owner, 422 opening date, 409 version, 422 amounts. No refusal shows the other company's data.",
+        "operationId": "finance_intercompany_payment_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterIntercompanyPaymentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The payment in B's view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntercompanyPaymentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create` or `shared_account:use`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The title is not the active company's; or the account was never offered to the active company: an own account, a forged id, a company with no link (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The title's version changed: another settlement of the same installment (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/intercompany-payments/{id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_payment_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The payment in the active company's view",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntercompanyPaymentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Neither side is the active company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "description": "Estorno (ADR 0025 Delta 2 D2.2), answered by the active company's side. Side expense (B): `settlement:delete` and `shared_account:use`; 403, 404, 422 side purged, 422 no shared owner, 422 settled debt. Side account (A): an owner of A only (no permission grants it); 403, 404, 422 side purged, 422 settled debt. One commit removes B's settlement (its installment is open again), A's transaction and both inter-company titles; audited in both companies with the side that reversed. Allowed after the offer was withdrawn or the link removed.",
+        "operationId": "finance_intercompany_payment_remove",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payment's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Reversed"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Side expense without `settlement:delete` or `shared_account:use`; side account and not an owner; an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a payment of the active company, or already reversed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A change at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/invoice-imports": {
       "get": {
         "tags": [
@@ -40588,6 +41046,16 @@
               }
             }
           },
+          "422": {
+            "description": "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {
@@ -40704,7 +41172,7 @@
             }
           },
           "422": {
-            "description": "A barter offset (`settlement_is_offset`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)",
+            "description": "A barter offset (`settlement_is_offset`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46592,7 +47060,7 @@
             }
           },
           "422": {
-            "description": "Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`)",
+            "description": "Installments with a settlement (`title_has_settlements`), a generated title's total (`title_total_fixed`), the category of an inter-company title (`title_category_fixed`), a category of the other kind (`category_kind_mismatch`), or invalid data (`invalid`, with `field`), such as other installments for a broker's payable (`installments`) or a plantio on a title that isn't a manual payable (`planting_id`), or a partner change on a title that isn't a manual payable (`partner_id`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -47290,7 +47758,7 @@
             }
           },
           "422": {
-            "description": "A settlement's transaction, removed only with its settlement (`transaction_from_settlement`)",
+            "description": "A settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -47415,7 +47883,7 @@
             }
           },
           "422": {
-            "description": "A settlement's transaction (`transaction_from_settlement`); `invalid` on `direction` (a different direction), on a field of the other shape, on `amount`, `description`, `planting_id`, on `to_account_id` (same account on both sides), on `occurred_on` (before the account's opening), or on `account_id` (the amount or an account changes while a saved account was removed); `category_kind_mismatch`",
+            "description": "A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); `invalid` on `direction` (a different direction), on a field of the other shape, on `amount`, `description`, `planting_id`, on `to_account_id` (same account on both sides), on `occurred_on` (before the account's opening), or on `account_id` (the amount or an account changes while a saved account was removed); `category_kind_mismatch`",
             "content": {
               "application/json": {
                 "schema": {
@@ -57289,6 +57757,201 @@
           }
         }
       },
+      "IntercompanyAccountData": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "transaction_id",
+          "receivable_title_id"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receivable_title_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The inter-company receivable from the expense's company"
+          },
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "IntercompanyExpenseData": {
+        "type": "object",
+        "required": [
+          "settlement_id",
+          "title_id",
+          "installment_number",
+          "payable_title_id"
+        ],
+        "properties": {
+          "installment_number": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
+          },
+          "payable_title_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The inter-company payable to the account's company"
+          },
+          "settlement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "IntercompanyPaymentBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/IntercompanyPaymentData"
+          }
+        }
+      },
+      "IntercompanyPaymentData": {
+        "type": "object",
+        "description": "One shape, two views: `side` `expense` (B) carries the settlement, the title and the payable;\n`account` (A) the transaction and the receivable, and the B title's description only",
+        "required": [
+          "id",
+          "side",
+          "other_company_name",
+          "account_name",
+          "description",
+          "amount",
+          "interest",
+          "discount",
+          "net",
+          "settled_on",
+          "other_company_purged",
+          "reversed",
+          "expense",
+          "account",
+          "created_at"
+        ],
+        "properties": {
+          "account": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IntercompanyAccountData",
+                "description": "Only on side `account`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "account_name": {
+            "type": "string",
+            "description": "The account's name as it was at the payment",
+            "example": "Cartão SCVC"
+          },
+          "amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Side `expense` only (from B's settlement); `null` on side `account`",
+            "example": 125000
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string",
+            "description": "The B title's description",
+            "example": "Peças do secador"
+          },
+          "discount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 0
+          },
+          "expense": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IntercompanyExpenseData",
+                "description": "Only on side `expense`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "interest": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 0
+          },
+          "net": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`amount + interest - discount`; the only amount A sees",
+            "example": 125000
+          },
+          "other_company_name": {
+            "type": "string",
+            "description": "The other company's name as it was at the payment",
+            "example": "Fazenda São Carlos"
+          },
+          "other_company_purged": {
+            "type": "boolean"
+          },
+          "reversed": {
+            "type": "boolean"
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-11"
+          },
+          "side": {
+            "type": "string",
+            "example": "expense"
+          }
+        }
+      },
+      "IntercompanyPaymentListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntercompanyPaymentData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
       "IntrospectForm": {
         "type": "object",
         "properties": {
@@ -64563,6 +65226,68 @@
           }
         }
       },
+      "RegisterIntercompanyPaymentBody": {
+        "type": "object",
+        "required": [
+          "title_id",
+          "installment_number",
+          "account_id",
+          "amount",
+          "settled_on"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An account offered to the active company (`GET /offered-accounts`)"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 125000,
+            "minimum": 1
+          },
+          "discount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0,
+            "minimum": 0
+          },
+          "installment_number": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1,
+            "minimum": 1
+          },
+          "interest": {
+            "type": "integer",
+            "format": "int64",
+            "example": 0,
+            "minimum": 0
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The payment date: the day the money left the other company's account",
+            "example": "2026-11-11"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A payable of the active company"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The title's version the client read; different answers 409",
+            "example": 3
+          }
+        },
+        "additionalProperties": false
+      },
       "RegisterLoginCodeBody": {
         "type": "object",
         "required": [
@@ -67596,6 +68321,7 @@
           "account_id",
           "account_name",
           "offset",
+          "intercompany",
           "amount",
           "interest",
           "discount",
@@ -67647,12 +68373,24 @@
             "type": "integer",
             "format": "int32"
           },
+          "intercompany": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettlementIntercompanyData",
+                "description": "Kind `intercompany` only (ADR 0025): `account_id` is `null`, the money left another company's account"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "interest": {
             "type": "integer",
             "format": "int64"
           },
           "kind": {
             "type": "string",
+            "description": "`payment`, `offset` (a barter compensation) or `intercompany` (paid with another company's offered account, ADR 0025)",
             "example": "payment"
           },
           "net": {
@@ -67739,6 +68477,31 @@
             "format": "date"
           },
           "settlement_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "SettlementIntercompanyData": {
+        "type": "object",
+        "description": "ADR 0025 AC-11: a settlement paid with another company's account; the screen labels it \"Paga\ncom a conta {account_name} da {company_name}\"",
+        "required": [
+          "payment_id",
+          "account_name",
+          "company_name"
+        ],
+        "properties": {
+          "account_name": {
+            "type": "string",
+            "description": "The account's name as it was at the payment",
+            "example": "Cartão SCVC"
+          },
+          "company_name": {
+            "type": "string",
+            "description": "The account's company's name as it was at the payment",
+            "example": "Fazenda São Carlos"
+          },
+          "payment_id": {
             "type": "string",
             "format": "uuid"
           }
@@ -69665,6 +70428,7 @@
               "kind",
               "partner_id",
               "partner_name",
+              "counterpart_company_name",
               "description",
               "category_id",
               "category_name",
@@ -69707,6 +70471,14 @@
                   "string",
                   "null"
                 ]
+              },
+              "counterpart_company_name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Origins `intercompany_receivable`/`intercompany_payable` only (ADR 0025): the other company's name as it was at the payment; `partner_id` is then `null`",
+                "example": "Fazenda São Carlos"
               },
               "created_at": {
                 "type": "string",
@@ -70615,6 +71387,7 @@
           "category_id",
           "category_name",
           "title_id",
+          "intercompany",
           "counterpart_account_id",
           "counterpart_account_name",
           "balance_after",
@@ -70699,12 +71472,24 @@
             "type": "string",
             "format": "uuid"
           },
+          "intercompany": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TransactionIntercompanyData",
+                "description": "Origin `intercompany` only (ADR 0025)"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "occurred_on": {
             "type": "string",
             "format": "date"
           },
           "origin": {
             "type": "string",
+            "description": "`manual`, `settlement`, `transfer` or `intercompany` (another company's payment from this account, ADR 0025)",
             "example": "manual"
           },
           "origin_id": {
@@ -70740,6 +71525,25 @@
             "format": "int64",
             "description": "Concurrency token for `PATCH /transactions/{id}`",
             "example": 0
+          }
+        }
+      },
+      "TransactionIntercompanyData": {
+        "type": "object",
+        "description": "ADR 0025 AC-11: the `Out` of a payment another company made with this company's account; the\nscreen labels it \"Pagamento da {company_name}: {description}\"",
+        "required": [
+          "payment_id",
+          "company_name"
+        ],
+        "properties": {
+          "company_name": {
+            "type": "string",
+            "description": "The paying company's name as it was at the payment",
+            "example": "Cerealista Pioneiro"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
