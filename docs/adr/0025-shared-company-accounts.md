@@ -890,7 +890,7 @@ Contract shape unchanged. One read rule and two classification lines change. Bot
 
 **7d. Facts for the PO: receipts on an inter-company payment.** These are facts only. The business rule is the PO's.
 - **B (the expense's company):** the settlement of kind `intercompany` is a normal `settlement` target of the documents routes, through `POST /documents` with target `settlement` and `GET /settlements/{id}/documents`. Only `offset` settlements are denied payment-proof types, so Comprovante, Recibo and Outro are accepted.
-- That settlement is **not** counted by the receipt indicators. `titles_missing_receipt`, the `receipt` filter and `receipt_missing` count `kind = 'payment'` only. A B title paid this way never shows "sem comprovante" and never satisfies "com comprovante" through that settlement.
+- *(Superseded by Delta 8, AC-36: it now counts.)* That settlement is **not** counted by the receipt indicators. `titles_missing_receipt`, the `receipt` filter and `receipt_missing` count `kind = 'payment'` only. A B title paid this way never shows "sem comprovante" and never satisfies "com comprovante" through that settlement.
 - **A (the account's company):** A has no settlement. Its records are an `intercompany` transaction and the receivable title. Transactions are not an attach target (the targets are title, settlement and contract). A can attach to its receivable title through target `title`, because no origin is refused there. A cannot read B's documents, and `IntercompanyPayment` carries no document fields.
 
 **7e. Design ↔ frontend YAML revisions.** The Designer cites `0a32f604` and S1-C used `01a796ae`. Between the two, the YAML differs only by:
@@ -899,3 +899,68 @@ Contract shape unchanged. One read rule and two classification lines change. Bot
 - (iii) Delta 6: the `offered_to_us` description.
 
 S1-C on `01a796ae` is on the right revision. Points (ii) and (iii) are the only ones that change what a screen may assume.
+
+## Delta 8 (2026-11-13): receipts on B's inter-company settlement count (AC-36), and stay B's only (AC-37)
+
+**Source:** spec `build/po-shared-accounts` @ `7b0da643`, AC-35 to AC-37 (PO, from recorded decisions; nothing new from the user). It replaces 7d's second bullet: that bullet described S1-B before AC-36, and AC-36 now asks for the opposite. **Additive to S1-B** (`build/be-78-s1b-payment` @ `38665ff4` plus its working tree on 2026-11-13): no route, body, status, error code or existing migration changes. It adds one migration and widens one predicate in three repository queries.
+
+**8a. The rule (one predicate, used everywhere a receipt indicator reads settlements).** A settlement *bears a receipt* when
+
+```sql
+s.deleted_at IS NULL AND s.kind IN ('payment', 'intercompany')
+```
+
+- `intercompany` counts exactly as `payment` does (AC-36, document-attachments AC-18/AC-49: every active settlement except a barter compensation).
+- `offset` stays out (ADR 0016 D-1). A reversed settlement (`deleted_at` set, which is what `DELETE /intercompany-payments/{id}` does to B's settlement) leaves every count. Its links are not unlinked, so its receipts stay visible on B's title and settlement, as for a reversed `payment` (ADR 0016 H1).
+- The list is explicit, not `kind <> 'offset'`. A future kind does not count until its ADR says so. **ADR 0024's `credit` kind** (`build/be-71-credit-s3b*`, not merged with S1-B): its receipt rule is ADR 0024's to state. Whichever branch merges second writes the union of the two lists in its own migration. It does not decide for the other.
+- A's receivable title has no settlement, so it is never "Sem comprovante" and never "Com comprovante" because of B's payment. Once B pays the inter-company payable, A's ordinary settlement on the receivable counts by the ordinary rule.
+
+**8b. Where (S1-B's tree; Forja).** `kind = 'payment'` becomes `kind IN ('payment', 'intercompany')` in these places, and nowhere else:
+
+| # | Place | What it drives |
+|---|---|---|
+| R1 | `title_repository.rs::document_clauses`, branch `Presence::With`: the `finance.settlements` sub-select | `GET /titles?receipt=with` (and its totals) |
+| R2 | `document_repository.rs::settlement_documents`: the `receipt_missing` expression | `receipt_missing` on each settlement of `GET /titles/{id}` and `GET /titles` |
+| R3 | `document_repository.rs` (the documents assembly, `LinkedNet` query): `s.kind = 'payment'` on the linked-net sum | the receipt's linked net and "com divergência" on a document |
+| V1 | view `finance.titles_missing_receipt` | `missing_receipt` on titles, `?receipt=without`, and the `NOT IN` of `?receipt=with` |
+| V2 | view `finance.titles_receipt_mismatch` (both `s.kind` and `s2.kind`) | `receipt_mismatch`, `?mismatch=true` |
+| V3 | view `finance.payment_proof_balances` | the same sum as R3 (no Rust reader today; changed so the one rule has one SQL text) |
+| V4 | view `finance.document_counting_links` (`v.settlement_kind`) | ADR 0016 H1's counting set (no Rust reader today; same reason) |
+
+R1–R3 are Rust strings with no DDL. V1 is the view AC-36 needs. V2–V4 keep "com divergência" and the documented H1 set consistent with V1. Without them, a B receipt whose amount differs from the payment would never show "com divergência", while an ordinary payment's would.
+
+`SettlementDocumentsData.kind` already answers `"payment"` for an `intercompany` settlement (`document.rs`: only `offset_id` gives `"offset"`). **That stays.** On the documents routes the settlement behaves as a payment, so ADR 0016's enum (`payment` | `offset`) gains no value and the documents panel needs no change. The settlement routes keep answering `kind: intercompany` (Delta 7a).
+
+**8c. Migration: yes, one, appended to S1-B's order.**
+- Name (the DBA confirms): **`20261111210000_count_intercompany_receipts`**, after `20261111190000_add_intercompany_payments_catalog` and `20261111200000_validate_intercompany_checks`. It is a new file, so Forja's two files stay untouched. It starts with `SET LOCAL lock_timeout = '5s'`.
+- **Up:**
+  - `CREATE OR REPLACE VIEW` for V1–V4. Each keeps its column list, names, types and order, and each keeps V1/V2's `DISTINCT` (M4). The only text change is the predicate.
+  - `CREATE INDEX settlements_active_receipt_idx ON finance.settlements (title_id) WHERE deleted_at IS NULL AND kind IN ('payment', 'intercompany');`. This is a plain `CREATE INDEX`: `settlements` is not on the large-tables list (as for `settlements_active_payment_idx`, add_documents L8).
+  - Why the index: `settlements` is in the M4 EXPLAIN test's `STRICT` list (never sequentially scanned). The `IN` predicate is not implied by `settlements_active_payment_idx`'s `kind = 'payment'`, so without a new partial index V1 and R1 can lose their index path.
+  - `settlements_active_payment_idx` is **kept** in this proposal (purely additive). Whether to drop it in the same migration is the DBA's call (8f).
+- **Down:** `CREATE OR REPLACE VIEW` V1–V4 back to the `20261105130000_add_documents` text, then `DROP INDEX finance.settlements_active_receipt_idx`. No data is touched, so down is always allowed.
+- **Deploy:** read-only definitions, no backfill. An old binary reads the same columns. Existing `intercompany` settlements (none outside test databases before S1-B ships) start counting at once.
+
+**8d. Contract (YAML).** **No schema change.** `missing_receipt`, `receipt_mismatch`, `receipt_missing` and `?receipt=` / `?mismatch=` keep their names, types and nullability (ADR 0016's contract). Only the set they count widens. The YAML gains a Delta 8 header line saying so.
+
+**8e. AC-37 as testable points (B = expense's company, A = account's company).** Setup: B pays with A's offered account, then attaches a Comprovante (and a Recibo) to its `intercompany` settlement. An owner of both companies runs every A call with `X-Company-Id: A`.
+1. `GET /titles` in A: A's receivable title answers `documents = 0`, `own_documents = 0`, `missing_receipt = false`, `receipt_mismatch = false`. It appears under neither `?receipt=with` nor `?receipt=without`. The list totals are equal before and after B's upload.
+2. `GET /titles/{receivable}` and `GET /titles/{receivable}/documents` in A: no document of B, and no settlement.
+3. `GET /settlements/{B's settlement id}/documents` in A → 404 `not_found`. `GET /documents/{B's document id}`, `/file`, `/preview`, `/versions`, `/versions/{n}/file` in A → 404 (the same answer as a random id).
+4. `GET /documents` in A (no filter, and `doc_type=comprovante`): B's documents are absent and the count is unchanged. `GET /documents/duplicates` in A with B's file `sha256` (and the access key, if any) → no match.
+5. `POST /documents` in A with target `settlement` = B's settlement id → 404. `POST /documents/{A's doc}/links` to B's settlement or B's title → 404. Nothing is written.
+6. `GET /intercompany-payments/{id}` in A, A's transaction (`GET /transactions`, the statement): no document field and no count. The body is byte-equal before and after B's upload.
+7. A's exports (the documents export, the company data export) and A's assistant (`finance_document_list`, `finance_document_get`) do not contain B's document, nor its id, name or count.
+8. In B, the same owner sees the receipt (`GET /settlements/{id}/documents`, the title's `missing_receipt = false`). A member of B without document permission does not, as today.
+9. A attaches its own document to the receivable (target `title`): it appears in A (`documents = 1`) and does not appear in B (B's payable and settlement counts unchanged).
+10. AC-36 counterpart in B: before the upload, B's title has `missing_receipt = true` and settlement `receipt_missing = true`, and it shows under `?receipt=without`. After the upload, both are `false` and the title shows under `?receipt=with`. After `DELETE /intercompany-payments/{id}`, the title has no active receipt-bearing settlement (so it is under neither filter, as with a reversed payment). The receipts are still listed under the reversed settlement.
+
+Points 1–9 hold by today's company scoping (`company_id = $1` on every documents query, and B's links carry `company_id = B`). They are **regression tests** that S1-B adds, not new code. Only point 10 needs 8b/8c. Point 1's counts are worth an explicit Postgres test, because they run through V1/V2 after the change.
+
+**8f. Review.** **The DBA reviews 8c** before Forja writes it: four view redefinitions, the new partial index, and whether to drop `settlements_active_payment_idx`. The M4 EXPLAIN test (`document_explain_tests.rs`) must still pass with `settlements` in `STRICT`. Add `settlements_active_receipt_idx` to its partial-index report list, and seed some `intercompany` settlements so the plan sees both kinds. QA [Security] needs no new review: 8e restates the existing isolation as tests.
+
+**8g. Validation expected (S1-B).**
+- Postgres tests: point 10 (both filters, `receipt_missing`, reversal), and V2 for a B receipt whose amount differs.
+- Points 1–9 as router or Postgres tests.
+- The migration's up/down test: the view definitions are restored, and the index exists or is gone.
+- The M4 EXPLAIN test green.
