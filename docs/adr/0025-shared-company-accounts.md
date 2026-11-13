@@ -1093,7 +1093,7 @@ Points 1–9 hold by today's company scoping (`company_id = $1` on every documen
 | 3 | title payable, not inter-company | 422 `intercompany_payable_only` / `intercompany_title_own_account` | B |
 | 4 | account resolution through a live offer | 404 `not_found` (never offered) / 422 `account_not_offered` (gone) | the offer, one body (D1.4) |
 | 5 | shared owner (D1.1) | 422 `account_not_offered` | the same body |
-| 6 | `check_version` | 409 `version_conflict` (as today) | B |
+| 6 | `check_version` | 409, the existing conflict body of `check_version` (as today) | B |
 | 7 | amounts and installment: `capped_money` ×3, `Settlement::intercompany` draft, `title.settle` | 422 on the field (as today) | B |
 | 8 | **`settled_on < account.opening_on()`** | 422 `invalid` on `settled_on`, "A data é anterior à abertura desta conta.", no date | **A, last** |
 | 9 | writes: system categories (I-1), then the commit with its lock re-checks: link/offer 422 `account_not_offered`, title version 409 | as today | — |
