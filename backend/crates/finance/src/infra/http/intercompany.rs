@@ -14,8 +14,7 @@ use uuid::Uuid;
 
 use crate::application::repositories::traits::sharing_repository::PaymentView;
 use crate::application::usecases::intercompany::list::{
-    GetIntercompanyPaymentUseCase, ListIntercompanyPaymentsRequest,
-    ListIntercompanyPaymentsUseCase,
+    GetIntercompanyPaymentUseCase, ListIntercompanyPaymentsRequest, ListIntercompanyPaymentsUseCase,
 };
 use crate::application::usecases::intercompany::register::{
     RegisterIntercompanyPaymentRequest, RegisterIntercompanyPaymentUseCase,

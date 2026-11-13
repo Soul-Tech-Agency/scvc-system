@@ -275,11 +275,9 @@ fn check_intercompany(state: &State, changes: &Changes) -> Result<(), Repository
             .into_iter()
             .chain(payment.account().map(|side| side.receivable_title_id))
             .collect();
-        if state
-            .settlements
-            .iter()
-            .any(|settlement| debts.contains(&settlement.title_id()) && settlement.deleted_at().is_none())
-        {
+        if state.settlements.iter().any(|settlement| {
+            debts.contains(&settlement.title_id()) && settlement.deleted_at().is_none()
+        }) {
             return Err(RepositoryError::Conflict(PAYMENT_SETTLED.to_string()));
         }
     }

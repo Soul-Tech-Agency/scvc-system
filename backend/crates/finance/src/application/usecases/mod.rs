@@ -78,7 +78,9 @@ use crate::application::repositories::traits::quality_standard_repository::Quali
 use crate::application::repositories::traits::sale_repository::SaleRepository;
 use crate::application::repositories::traits::settings_repository::SettingsRepository;
 use crate::application::repositories::traits::settlement_repository::SettlementRepository;
-use crate::application::repositories::traits::sharing_repository::{PaymentView, SharingRepository};
+use crate::application::repositories::traits::sharing_repository::{
+    PaymentView, SharingRepository,
+};
 use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::application::repositories::traits::transaction_repository::TransactionRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};

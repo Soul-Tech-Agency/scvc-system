@@ -6,8 +6,7 @@ use uuid::Uuid;
 
 use super::{conflict, intercompany_repository as payments, write_error};
 use crate::application::repositories::traits::sharing_repository::{
-    OfferState, PaymentFilter, PaymentView,
-    NamedOffer, OFFER_TARGET_GONE, SharingRepository,
+    NamedOffer, OFFER_TARGET_GONE, OfferState, PaymentFilter, PaymentView, SharingRepository,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::account_offer::{AccountOffer, AccountOfferData, OfferWithdrawal};

@@ -55,7 +55,10 @@ fn side_purged() -> UseCaseError {
 }
 
 pub fn transaction_from_payment() -> UseCaseError {
-    rule("transaction_from_intercompany_payment", TRANSACTION_FROM_PAYMENT)
+    rule(
+        "transaction_from_intercompany_payment",
+        TRANSACTION_FROM_PAYMENT,
+    )
 }
 
 fn is_conflict(error: &RepositoryError, name: &str) -> bool {

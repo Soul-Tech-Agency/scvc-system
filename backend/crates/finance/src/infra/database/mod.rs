@@ -16,8 +16,8 @@ pub mod fixation_repository;
 pub mod freight_repository;
 pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
-pub mod intercompany_repository;
 pub mod installment_backfill;
+pub mod intercompany_repository;
 pub mod monthly_withholding_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
@@ -140,8 +140,6 @@ mod account_opening_tests;
 #[cfg(test)]
 mod card_account_migration_tests;
 #[cfg(test)]
-mod intercompany_migration_tests;
-#[cfg(test)]
 mod contract_attachment_tests;
 #[cfg(test)]
 mod contract_buyer_tests;
@@ -155,6 +153,8 @@ pub(crate) mod document_tests;
 mod expense_report_tests;
 #[cfg(test)]
 mod fiscal_note_title_tests;
+#[cfg(test)]
+mod intercompany_migration_tests;
 #[cfg(test)]
 mod partner_contract_tests;
 #[cfg(test)]

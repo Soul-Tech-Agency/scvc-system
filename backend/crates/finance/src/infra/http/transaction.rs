@@ -9,7 +9,6 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, present};
-use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::usecases::Labels;
 use crate::application::usecases::transaction::get::{
@@ -28,6 +27,7 @@ use crate::application::usecases::transaction::update::{
     UpdateTransactionRequest, UpdateTransactionUseCase,
 };
 use crate::enterprise::entities::transaction::Transaction;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterTransactionBody {

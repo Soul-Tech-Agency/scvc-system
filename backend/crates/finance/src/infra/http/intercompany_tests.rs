@@ -436,7 +436,11 @@ async fn ac4_one_commit_writes_the_settlement_and_payable_in_b_and_the_out_and_r
     assert_eq!(payment["account_name"], "Cartão SCVC");
     assert_eq!(payment["description"], "Peças do secador");
     assert_eq!(
-        (&payment["amount"], &payment["interest"], &payment["discount"]),
+        (
+            &payment["amount"],
+            &payment["interest"],
+            &payment["discount"]
+        ),
         (&json!(1_000), &json!(50), &json!(20))
     );
     assert_eq!(payment["net"], 1_030);
@@ -473,7 +477,9 @@ async fn ac4_one_commit_writes_the_settlement_and_payable_in_b_and_the_out_and_r
     let account_view = &account_view["data"];
     let receivable_id = id(&account_view["account"]["receivable_title_id"]);
     let transaction_id = id(&account_view["account"]["transaction_id"]);
-    let receivable = api.read(api.farm, &format!("/titles/{receivable_id}")).await;
+    let receivable = api
+        .read(api.farm, &format!("/titles/{receivable_id}"))
+        .await;
     assert_eq!(receivable["data"]["kind"], "receivable");
     assert_eq!(receivable["data"]["origin"], "intercompany_receivable");
     assert_eq!(receivable["data"]["partner_id"], Value::Null);
@@ -492,7 +498,12 @@ async fn ac4_one_commit_writes_the_settlement_and_payable_in_b_and_the_out_and_r
     .unwrap();
     assert_eq!(
         transaction,
-        (api.farm, "out".to_string(), 1_030, "intercompany".to_string())
+        (
+            api.farm,
+            "out".to_string(),
+            1_030,
+            "intercompany".to_string()
+        )
     );
     assert_eq!(
         api.scalar("SELECT count(*) FROM finance.categories WHERE system_key LIKE 'intercompany%'")
@@ -502,9 +513,7 @@ async fn ac4_one_commit_writes_the_settlement_and_payable_in_b_and_the_out_and_r
 }
 
 #[sqlx::test(migrations = false)]
-async fn ac11_each_company_reads_its_view_with_the_other_by_name_and_none_of_its_ids(
-    pool: PgPool,
-) {
+async fn ac11_each_company_reads_its_view_with_the_other_by_name_and_none_of_its_ids(pool: PgPool) {
     let api = Api::new(&pool).await;
     let (title, payment) = api.pay(1_000).await;
     let payment_id = payment["id"].as_str().unwrap();
@@ -568,7 +577,10 @@ async fn ac11_each_company_reads_its_view_with_the_other_by_name_and_none_of_its
         json!({ "payment_id": payment_id, "account_name": "Cartão SCVC", "company_name": "Fazenda São Carlos" })
     );
     let settlements = api.read(api.grain, "/settlements").await;
-    assert_eq!(settlements["data"][0]["intercompany"], settlement["intercompany"]);
+    assert_eq!(
+        settlements["data"][0]["intercompany"],
+        settlement["intercompany"]
+    );
     assert_absent(&settlements, &[transaction_id, api.card], "B's settlements");
 
     let payable = api.read(api.grain, &format!("/titles/{payable_id}")).await;
@@ -576,7 +588,9 @@ async fn ac11_each_company_reads_its_view_with_the_other_by_name_and_none_of_its
         payable["data"]["counterpart_company_name"],
         "Fazenda São Carlos"
     );
-    let receivable = api.read(api.farm, &format!("/titles/{receivable_id}")).await;
+    let receivable = api
+        .read(api.farm, &format!("/titles/{receivable_id}"))
+        .await;
     assert_eq!(
         receivable["data"]["counterpart_company_name"],
         "Cerealista Pioneiro"
@@ -617,7 +631,10 @@ async fn ac7_the_payment_is_audited_in_both_companies_with_only_their_own_ids(po
     assert_eq!(expense["after"]["side"], "expense");
     assert_eq!(expense["after"]["other_company_name"], "Fazenda São Carlos");
     assert_eq!(account["after"]["side"], "account");
-    assert_eq!(account["after"]["other_company_name"], "Cerealista Pioneiro");
+    assert_eq!(
+        account["after"]["other_company_name"],
+        "Cerealista Pioneiro"
+    );
     assert_eq!(account["after"]["account_id"], api.card.to_string());
     assert_absent(
         &account,
@@ -643,9 +660,7 @@ async fn ac7_the_payment_is_audited_in_both_companies_with_only_their_own_ids(po
 }
 
 #[sqlx::test(migrations = false)]
-async fn ac3_ac34_without_a_permission_or_as_a_key_it_is_403_before_any_state_check(
-    pool: PgPool,
-) {
+async fn ac3_ac34_without_a_permission_or_as_a_key_it_is_403_before_any_state_check(pool: PgPool) {
     let api = Api::new(&pool).await;
     let title = api.payable(1_000).await;
     let before = api.rows().await;
@@ -674,8 +689,12 @@ async fn ac1_ac6_an_account_never_offered_to_b_answers_404_and_changes_nothing(p
     let api = Api::new(&pool).await;
     let title = api.payable(1_000).await;
     let own = api.account(api.grain, "Caixa", "2026-01-01").await;
-    let not_offered = api.account(api.farm, "Banco da fazenda", "2026-01-01").await;
-    let unlinked = api.account(api.third, "Caixa da terceira", "2026-01-01").await;
+    let not_offered = api
+        .account(api.farm, "Banco da fazenda", "2026-01-01")
+        .await;
+    let unlinked = api
+        .account(api.third, "Caixa da terceira", "2026-01-01")
+        .await;
     api.owners.own(api.third, api.owner);
     let (status, link) = api
         .call(
@@ -687,17 +706,23 @@ async fn ac1_ac6_an_account_never_offered_to_b_answers_404_and_changes_nothing(p
         )
         .await;
     assert_eq!(status, StatusCode::CREATED);
-    let to_third = api.account(api.farm, "Conta para a terceira", "2026-01-01").await;
+    let to_third = api
+        .account(api.farm, "Conta para a terceira", "2026-01-01")
+        .await;
     let (status, _) = api
         .call(
             api.farm,
             Who::Owner,
             Method::POST,
-            &format!("/sharing-links/{}/offers", link["data"]["id"].as_str().unwrap()),
+            &format!(
+                "/sharing-links/{}/offers",
+                link["data"]["id"].as_str().unwrap()
+            ),
             Some(json!({ "account_id": to_third })),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED);
+    let a_title = api.title(api.farm, TitleKind::Payable, 1_000).await;
     let before = api.rows().await;
 
     for (account, case) in [
@@ -720,11 +745,7 @@ async fn ac1_ac6_an_account_never_offered_to_b_answers_404_and_changes_nothing(p
             PAYER,
             Method::POST,
             PAY,
-            Some(Api::body(
-                api.title(api.farm, TitleKind::Payable, 1_000).await,
-                api.card,
-                1_000,
-            )),
+            Some(Api::body(a_title, api.card, 1_000)),
         )
         .await;
     assert_eq!(
@@ -805,7 +826,9 @@ async fn ac6_ac21_a_withdrawn_offer_a_removed_link_or_account_answers_one_422(po
 async fn ac6_a_removed_account_or_a_removed_company_answers_the_same_422(pool: PgPool) {
     let api = Api::new(&pool).await;
     let title = api.payable(1_000).await;
-    let other = api.account(api.farm, "Caixa da fazenda", "2026-01-01").await;
+    let other = api
+        .account(api.farm, "Caixa da fazenda", "2026-01-01")
+        .await;
     api.offer(other).await;
     sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
         .bind(other)
@@ -946,9 +969,7 @@ async fn the_refusals_come_in_the_bound_order(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn ac31_without_a_shared_owner_the_payment_is_422_until_one_is_shared_again(
-    pool: PgPool,
-) {
+async fn ac31_without_a_shared_owner_the_payment_is_422_until_one_is_shared_again(pool: PgPool) {
     let api = Api::new(&pool).await;
     let title = api.payable(1_000).await;
     let before = api.rows().await;
@@ -961,7 +982,13 @@ async fn ac31_without_a_shared_owner_the_payment_is_422_until_one_is_shared_agai
         json!({ "error": { "code": "account_not_offered", "message": NOT_OFFERED } })
     );
     let (_, offered) = api
-        .call(api.grain, Who::Owner, Method::GET, "/offered-accounts", None)
+        .call(
+            api.grain,
+            Who::Owner,
+            Method::GET,
+            "/offered-accounts",
+            None,
+        )
         .await;
     assert_eq!(offered["data"], json!([]), "AC-12: not listed either");
     assert_eq!(api.rows().await, before);
@@ -1033,7 +1060,11 @@ async fn ac10_b_reverses_and_everything_goes_in_one_commit(pool: PgPool) {
     let after = api.rows().await;
     assert_eq!(after.live_settlements, before.live_settlements);
     assert_eq!(after.live_transactions, before.live_transactions);
-    assert_eq!(after.live_titles, before.live_titles);
+    assert_eq!(
+        after.live_titles,
+        before.live_titles + 1,
+        "only B's expense title is new and live"
+    );
     assert_eq!(after.settled, before.settled);
     assert_eq!(after.reversed, 1);
     assert_eq!(api.balance(api.card).await, 0);
@@ -1054,7 +1085,11 @@ async fn ac10_b_reverses_and_everything_goes_in_one_commit(pool: PgPool) {
 
     let audits = api.audits("finance.intercompany_payment.remove").await;
     assert_eq!(audits.len(), 2);
-    assert!(audits.iter().all(|audit| audit["after"]["side"] == "expense"));
+    assert!(
+        audits
+            .iter()
+            .all(|audit| audit["after"]["side"] == "expense")
+    );
     let account_copy = audits
         .iter()
         .find(|audit| audit["company_id"] == api.farm.to_string())
@@ -1117,10 +1152,17 @@ async fn ac30_an_owner_of_a_reverses_even_without_a_shared_owner_and_no_member_o
     assert_eq!(api.balance(api.card).await, 0);
     api.owners.own(api.grain, farm_owner);
     let expense_title = api.read(api.grain, &format!("/titles/{title}")).await;
-    assert_eq!(expense_title["data"]["status"], "open", "B's payable is open again");
+    assert_eq!(
+        expense_title["data"]["status"], "open",
+        "B's payable is open again"
+    );
     let audits = api.audits("finance.intercompany_payment.remove").await;
     assert_eq!(audits.len(), 2);
-    assert!(audits.iter().all(|audit| audit["after"]["side"] == "account"));
+    assert!(
+        audits
+            .iter()
+            .all(|audit| audit["after"]["side"] == "account")
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -1162,7 +1204,11 @@ async fn a_settled_inter_company_title_blocks_the_reversal_on_either_side(pool: 
             Some(json!({ "title_id": payable, "installment_number": 1, "account_id": own, "amount": 30, "settled_on": "2026-11-12" })),
         )
         .await;
-    assert_eq!(status, StatusCode::CREATED, "an ordinary settlement of the debt: {body}");
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "an ordinary settlement of the debt: {body}"
+    );
     let before = api.rows().await;
 
     for (company, who) in [(api.grain, REVERSER), (api.farm, Who::Owner)] {
@@ -1198,7 +1244,9 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
         .as_str()
         .unwrap();
     let own = api.account(api.grain, "Caixa", "2026-01-01").await;
-    let farm_cash = api.account(api.farm, "Caixa da fazenda", "2026-01-01").await;
+    let farm_cash = api
+        .account(api.farm, "Caixa da fazenda", "2026-01-01")
+        .await;
     let expense_category: Uuid = sqlx::query_scalar(
         "SELECT id FROM finance.categories WHERE company_id = $1 AND system_key IS NULL AND kind = 'expense' LIMIT 1",
     )
@@ -1283,7 +1331,9 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
             api.grain,
             Method::POST,
             format!("/accounts/{}/transfer", api.card),
-            Some(json!({ "to_account_id": own, "amount": 1, "occurred_on": "2026-11-12", "description": "x" })),
+            Some(
+                json!({ "to_account_id": own, "amount": 1, "occurred_on": "2026-11-12", "description": "x" }),
+            ),
             StatusCode::NOT_FOUND,
             "not_found",
         ),
@@ -1291,7 +1341,9 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
             api.grain,
             Method::POST,
             format!("/accounts/{own}/transfer"),
-            Some(json!({ "to_account_id": api.card, "amount": 1, "occurred_on": "2026-11-12", "description": "x" })),
+            Some(
+                json!({ "to_account_id": api.card, "amount": 1, "occurred_on": "2026-11-12", "description": "x" }),
+            ),
             StatusCode::NOT_FOUND,
             "not_found",
         ),
@@ -1299,7 +1351,9 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
             api.grain,
             Method::POST,
             "/settlements".to_string(),
-            Some(json!({ "title_id": payable, "installment_number": 1, "account_id": api.card, "amount": 1, "settled_on": "2026-11-12" })),
+            Some(
+                json!({ "title_id": payable, "installment_number": 1, "account_id": api.card, "amount": 1, "settled_on": "2026-11-12" }),
+            ),
             StatusCode::NOT_FOUND,
             "not_found",
         ),
@@ -1307,7 +1361,9 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
             api.farm,
             Method::POST,
             "/settlements".to_string(),
-            Some(json!({ "title_id": payable, "installment_number": 1, "account_id": farm_cash, "amount": 1, "settled_on": "2026-11-12" })),
+            Some(
+                json!({ "title_id": payable, "installment_number": 1, "account_id": farm_cash, "amount": 1, "settled_on": "2026-11-12" }),
+            ),
             StatusCode::NOT_FOUND,
             "not_found",
         ),
@@ -1315,7 +1371,11 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
     for (company, method, uri, body, status, expected) in cases {
         let context = format!("{method} {uri}");
         let (got, response) = api.finance(company, method, &uri, body).await;
-        assert_eq!((got, code(&response)), (status, expected), "{context}: {response}");
+        assert_eq!(
+            (got, code(&response)),
+            (status, expected),
+            "{context}: {response}"
+        );
     }
     let (_, body) = api
         .finance(
@@ -1345,13 +1405,13 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn ac18_ac19_the_reports_count_b_s_expense_and_never_the_inter_company_debt(
-    pool: PgPool,
-) {
+async fn ac18_ac19_the_reports_count_b_s_expense_and_never_the_inter_company_debt(pool: PgPool) {
     let api = Api::new(&pool).await;
     let (title, payment) = api.pay(1_000).await;
     let own = api.account(api.grain, "Caixa", "2026-01-01").await;
-    let farm_cash = api.account(api.farm, "Caixa da fazenda", "2026-01-01").await;
+    let farm_cash = api
+        .account(api.farm, "Caixa da fazenda", "2026-01-01")
+        .await;
     let payable = payment["expense"]["payable_title_id"].clone();
     let (_, account_view) = api
         .call(
@@ -1363,10 +1423,9 @@ async fn ac18_ac19_the_reports_count_b_s_expense_and_never_the_inter_company_deb
         )
         .await;
     let receivable = account_view["data"]["account"]["receivable_title_id"].clone();
-    for (company, title_id, account) in [
-        (api.grain, payable, own),
-        (api.farm, receivable, farm_cash),
-    ] {
+    for (company, title_id, account) in
+        [(api.grain, payable, own), (api.farm, receivable, farm_cash)]
+    {
         let (status, body) = api
             .finance(
                 company,
@@ -1426,7 +1485,11 @@ async fn ac18_ac19_the_reports_count_b_s_expense_and_never_the_inter_company_deb
         -1_030,
         "A's balance and statement show the Out"
     );
-    assert_eq!(api.balance(own).await, -1_030, "only B's own settlement of the debt");
+    assert_eq!(
+        api.balance(own).await,
+        -1_030,
+        "only B's own settlement of the debt"
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -1437,7 +1500,13 @@ async fn the_list_answers_each_side_in_its_view_and_nothing_to_a_third(pool: PgP
     api.reverse(api.grain, REVERSER, &first["id"]).await;
 
     let (status, b_list) = api
-        .call(api.grain, Who::Member(&["settlement:read"]), Method::GET, PAY, None)
+        .call(
+            api.grain,
+            Who::Member(&["settlement:read"]),
+            Method::GET,
+            PAY,
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(b_list["meta"]["total"], 2);
@@ -1473,7 +1542,13 @@ async fn the_list_answers_each_side_in_its_view_and_nothing_to_a_third(pool: PgP
             .all(|payment| payment["side"] == "account" && payment["expense"].is_null())
     );
     let (_, none) = api
-        .call(api.farm, Who::Owner, Method::GET, &format!("{PAY}?side=expense"), None)
+        .call(
+            api.farm,
+            Who::Owner,
+            Method::GET,
+            &format!("{PAY}?side=expense"),
+            None,
+        )
         .await;
     assert_eq!(none["data"], json!([]));
     let (_, third) = api
@@ -1491,7 +1566,13 @@ async fn the_list_answers_each_side_in_its_view_and_nothing_to_a_third(pool: PgP
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = api
-        .call(api.grain, Who::Member(&["settlement:create"]), Method::GET, PAY, None)
+        .call(
+            api.grain,
+            Who::Member(&["settlement:create"]),
+            Method::GET,
+            PAY,
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
@@ -1525,17 +1606,18 @@ async fn ac13_two_payments_of_one_installment_at_the_same_time_leave_one(pool: P
             [StatusCode::CREATED, StatusCode::CONFLICT],
             "round {round}: {first_body} {second_body}"
         );
-        let settled: i64 = sqlx::query_scalar(
-            "SELECT settled FROM finance.installments WHERE title_id = $1",
-        )
-        .bind(title)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let settled: i64 =
+            sqlx::query_scalar("SELECT settled FROM finance.installments WHERE title_id = $1")
+                .bind(title)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(settled, 1_000, "round {round}");
     }
     assert!(
-        api.scalar("SELECT count(*) FROM finance.intercompany_payments").await <= 10
+        api.scalar("SELECT count(*) FROM finance.intercompany_payments")
+            .await
+            <= 10
     );
     assert_eq!(
         api.scalar(
@@ -1570,7 +1652,11 @@ async fn a_payment_racing_the_withdrawal_or_the_link_removal_ends_one_way_or_the
             api.pay_as(PAYER, Api::body(title, api.card, 1_000)),
             api.call(company, Who::Owner, Method::DELETE, &uri, None),
         );
-        assert_eq!(stop_status, StatusCode::NO_CONTENT, "round {round}: {stop_body}");
+        assert_eq!(
+            stop_status,
+            StatusCode::NO_CONTENT,
+            "round {round}: {stop_body}"
+        );
         match pay_status {
             StatusCode::CREATED => paid += 1,
             StatusCode::UNPROCESSABLE_ENTITY => {
@@ -1620,7 +1706,8 @@ async fn a_payment_racing_the_withdrawal_or_the_link_removal_ends_one_way_or_the
         }
     }
     assert_eq!(
-        api.scalar("SELECT count(*) FROM finance.intercompany_payments").await,
+        api.scalar("SELECT count(*) FROM finance.intercompany_payments")
+            .await,
         paid
     );
     assert_eq!(
@@ -1772,15 +1859,18 @@ async fn ac28_after_a_s_purge_b_keeps_its_rows_by_name_and_cannot_reverse_then_b
         "no id of the purged company stays"
     );
     assert_eq!(
-        api.scalar("SELECT count(*) FROM finance.intercompany_payments").await,
+        api.scalar("SELECT count(*) FROM finance.intercompany_payments")
+            .await,
         2
     );
     assert_eq!(
-        api.scalar("SELECT count(*) FROM finance.sharing_links").await,
+        api.scalar("SELECT count(*) FROM finance.sharing_links")
+            .await,
         0
     );
     assert_eq!(
-        api.scalar("SELECT count(*) FROM finance.account_offers").await,
+        api.scalar("SELECT count(*) FROM finance.account_offers")
+            .await,
         0
     );
     let (status, body) = api.reverse(api.grain, REVERSER, &live["id"]).await;
@@ -1801,7 +1891,9 @@ async fn ac28_after_a_s_purge_b_keeps_its_rows_by_name_and_cannot_reverse_then_b
     assert_eq!(view["data"]["other_company_purged"], true);
     assert_eq!(view["data"]["other_company_name"], "Fazenda São Carlos");
     assert_eq!(view["data"]["account_name"], "Cartão SCVC");
-    let payable = view["data"]["expense"]["payable_title_id"].as_str().unwrap();
+    let payable = view["data"]["expense"]["payable_title_id"]
+        .as_str()
+        .unwrap();
     let title = api.read(api.grain, &format!("/titles/{payable}")).await;
     assert_eq!(
         title["data"]["counterpart_company_name"],
@@ -1810,7 +1902,8 @@ async fn ac28_after_a_s_purge_b_keeps_its_rows_by_name_and_cannot_reverse_then_b
 
     api.purge(api.grain).await;
     assert_eq!(
-        api.scalar("SELECT count(*) FROM finance.intercompany_payments").await,
+        api.scalar("SELECT count(*) FROM finance.intercompany_payments")
+            .await,
         0
     );
 }
@@ -1866,7 +1959,8 @@ async fn ac28_after_b_s_purge_a_keeps_its_rows_and_cannot_reverse_then_a_s_purge
 
     api.purge(api.farm).await;
     assert_eq!(
-        api.scalar("SELECT count(*) FROM finance.intercompany_payments").await,
+        api.scalar("SELECT count(*) FROM finance.intercompany_payments")
+            .await,
         0
     );
 }
@@ -1880,7 +1974,8 @@ async fn purging_a_and_b_at_the_same_time_deletes_every_payment_row_once(pool: P
     tokio::join!(api.purge(api.farm), api.purge(api.grain));
 
     assert_eq!(
-        api.scalar("SELECT count(*) FROM finance.intercompany_payments").await,
+        api.scalar("SELECT count(*) FROM finance.intercompany_payments")
+            .await,
         0
     );
     assert_eq!(
@@ -1889,3 +1984,53 @@ async fn purging_a_and_b_at_the_same_time_deletes_every_payment_row_once(pool: P
     );
 }
 
+#[sqlx::test(migrations = false)]
+async fn delta7_titles_origin_filter_answers_only_the_caller_company_title(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let (_, payment) = api.pay(1_000).await;
+    let payment_id = payment["id"].as_str().unwrap();
+    let payable_id = payment["expense"]["payable_title_id"].clone();
+    let (_, account_view) = api
+        .call(
+            api.farm,
+            Who::Owner,
+            Method::GET,
+            &format!("{PAY}/{payment_id}"),
+            None,
+        )
+        .await;
+    let receivable_id = account_view["data"]["account"]["receivable_title_id"].clone();
+    let ids = |body: &Value| -> Vec<Value> {
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].clone())
+            .collect()
+    };
+
+    let payable = format!("/titles?origin=intercompany_payable&origin_id={payment_id}");
+    let receivable = format!("/titles?origin=intercompany_receivable&origin_id={payment_id}");
+    let in_b = api.read(api.grain, &payable).await;
+    assert_eq!(ids(&in_b), vec![payable_id.clone()], "{in_b}");
+    assert_eq!(
+        in_b["data"][0]["counterpart_company_name"],
+        "Fazenda São Carlos"
+    );
+    assert_eq!(
+        ids(&api.read(api.farm, &payable).await),
+        Vec::<Value>::new()
+    );
+
+    let in_a = api.read(api.farm, &receivable).await;
+    assert_eq!(ids(&in_a), vec![receivable_id], "{in_a}");
+    assert_eq!(
+        in_a["data"][0]["counterpart_company_name"],
+        "Cerealista Pioneiro"
+    );
+    assert_eq!(
+        ids(&api.read(api.grain, &receivable).await),
+        Vec::<Value>::new()
+    );
+    assert_ne!(payable_id, Value::Null);
+}

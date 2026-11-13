@@ -6,11 +6,17 @@ use crate::enterprise::value_objects::money::cents;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettlementKind {
-    Payment { account_id: Uuid },
-    Offset { offset_id: Uuid },
+    Payment {
+        account_id: Uuid,
+    },
+    Offset {
+        offset_id: Uuid,
+    },
     /// ADR 0025: paid with another company's offered account; the money left that company's
     /// account, so this settlement has no account of its own.
-    Intercompany { payment_id: Uuid },
+    Intercompany {
+        payment_id: Uuid,
+    },
 }
 
 impl SettlementKind {

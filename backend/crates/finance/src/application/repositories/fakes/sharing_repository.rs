@@ -8,8 +8,8 @@ use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::sharing_repository::{
     ExpenseView, LiveOffer, NamedOffer, OfferState, PaymentFilter, PaymentView, SharingRepository,
 };
-use crate::enterprise::entities::intercompany_payment::{IntercompanyPayment, PaymentSide};
 use crate::enterprise::entities::account_offer::AccountOffer;
+use crate::enterprise::entities::intercompany_payment::{IntercompanyPayment, PaymentSide};
 use crate::enterprise::entities::sharing_link::{SharingLink, pair};
 
 impl FakeFinance {
@@ -257,7 +257,12 @@ impl SharingRepository for FakeFinance {
             .iter()
             .filter_map(|payment| self.payment_view(company_id, payment))
             .filter(|view| filter.side.is_none_or(|side| side == view.side))
-            .filter(|view| filter.period.from().is_none_or(|from| view.settled_on >= from))
+            .filter(|view| {
+                filter
+                    .period
+                    .from()
+                    .is_none_or(|from| view.settled_on >= from)
+            })
             .filter(|view| filter.period.to().is_none_or(|to| view.settled_on <= to))
             .collect();
         views.sort_by(|a, b| {

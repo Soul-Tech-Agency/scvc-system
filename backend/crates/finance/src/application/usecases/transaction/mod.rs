@@ -6,10 +6,10 @@ pub mod update;
 
 use serde_json::json;
 
-use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 use crate::application::repositories::traits::transaction_repository::TransactionEntry;
 use crate::application::usecases::LabelIds;
 use crate::enterprise::entities::transaction::Transaction;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 pub fn transaction_json(transaction: &Transaction) -> serde_json::Value {
     json!({

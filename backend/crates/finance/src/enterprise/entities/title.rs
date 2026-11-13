@@ -1040,7 +1040,10 @@ mod tests {
                 TitleKind::Receivable,
                 TitleOrigin::IntercompanyReceivable(payment),
             ),
-            (TitleKind::Payable, TitleOrigin::IntercompanyPayable(payment)),
+            (
+                TitleKind::Payable,
+                TitleOrigin::IntercompanyPayable(payment),
+            ),
         ] {
             let mut title = draft(kind, None, origin).unwrap();
             assert!(title.is_generated());

@@ -3,8 +3,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::transaction_json;
-use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::usecases::{Repositories, rule};
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;

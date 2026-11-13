@@ -16,6 +16,7 @@ mod freight;
 mod harvest_closing;
 mod harvest_position;
 mod input_purchase;
+mod intercompany;
 mod partner_contract;
 mod partner_contract_attachment;
 mod purchase;
@@ -24,7 +25,6 @@ mod receiving_capacity;
 mod sale;
 mod settings;
 mod settlement;
-mod intercompany;
 mod sharing;
 mod title;
 pub mod title_from_fiscal_note;
@@ -883,9 +883,9 @@ mod attach_targets_tests;
 #[cfg(test)]
 mod document_tests;
 #[cfg(test)]
-mod sharing_tests;
-#[cfg(test)]
 mod intercompany_tests;
+#[cfg(test)]
+mod sharing_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

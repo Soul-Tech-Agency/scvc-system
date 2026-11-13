@@ -155,8 +155,10 @@ impl Kit {
         &self,
         actor: &Actor,
         request: RegisterIntercompanyPaymentRequest,
-    ) -> Result<crate::application::repositories::traits::sharing_repository::PaymentView, UseCaseError>
-    {
+    ) -> Result<
+        crate::application::repositories::traits::sharing_repository::PaymentView,
+        UseCaseError,
+    > {
         RegisterIntercompanyPaymentUseCase::new(self.sharing.clone())
             .handle(actor, request)
             .await

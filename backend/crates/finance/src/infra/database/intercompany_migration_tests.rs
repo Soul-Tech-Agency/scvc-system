@@ -13,16 +13,17 @@ const VALIDATE_DOWN: &str =
     include_str!("../../../migrations/20261111200000_validate_intercompany_checks.down.sql");
 
 async fn definition(pool: &PgPool, name: &str) -> (String, bool) {
-    sqlx::query_as("SELECT pg_get_constraintdef(oid), convalidated FROM pg_constraint WHERE conname = $1")
-        .bind(name)
-        .fetch_one(pool)
-        .await
-        .unwrap()
+    sqlx::query_as(
+        "SELECT pg_get_constraintdef(oid), convalidated FROM pg_constraint WHERE conname = $1",
+    )
+    .bind(name)
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 async fn insert_payment(pool: &PgPool, sides: &str) -> Result<(), sqlx::Error> {
-    let (expense, settlement, payable, account, account_id, transaction, receivable) = match sides
-    {
+    let (expense, settlement, payable, account, account_id, transaction, receivable) = match sides {
         "both" => (true, true, true, true, true, true, true),
         "half expense" => (true, true, false, true, true, true, true),
         "half account" => (true, true, true, true, true, false, true),
@@ -54,7 +55,9 @@ async fn insert_payment(pool: &PgPool, sides: &str) -> Result<(), sqlx::Error> {
 }
 
 fn constraint(error: &sqlx::Error) -> Option<&str> {
-    error.as_database_error().and_then(|error| error.constraint())
+    error
+        .as_database_error()
+        .and_then(|error| error.constraint())
 }
 
 #[sqlx::test(migrations = false)]
@@ -62,12 +65,43 @@ async fn every_widened_check_is_validated_and_names_the_new_values(pool: PgPool)
     migrate(&pool).await;
 
     for (name, values) in [
-        ("settlements_kind_check", vec!["payment", "offset", "intercompany", "intercompany_payment_id"]),
-        ("transactions_origin_check", vec!["transfer", "intercompany"]),
-        ("titles_origin_check", vec!["employee_payment", "intercompany_receivable", "intercompany_payable"]),
-        ("titles_partner_check", vec!["manual", "intercompany_receivable", "intercompany_payable"]),
-        ("categories_system_key_check", vec!["withheld_tax", "intercompany_receivable", "intercompany_payable"]),
-        ("settlements_intercompany_payment_fkey", vec!["intercompany_payments"]),
+        (
+            "settlements_kind_check",
+            vec![
+                "payment",
+                "offset",
+                "intercompany",
+                "intercompany_payment_id",
+            ],
+        ),
+        (
+            "transactions_origin_check",
+            vec!["transfer", "intercompany"],
+        ),
+        (
+            "titles_origin_check",
+            vec![
+                "employee_payment",
+                "intercompany_receivable",
+                "intercompany_payable",
+            ],
+        ),
+        (
+            "titles_partner_check",
+            vec!["manual", "intercompany_receivable", "intercompany_payable"],
+        ),
+        (
+            "categories_system_key_check",
+            vec![
+                "withheld_tax",
+                "intercompany_receivable",
+                "intercompany_payable",
+            ],
+        ),
+        (
+            "settlements_intercompany_payment_fkey",
+            vec!["intercompany_payments"],
+        ),
     ] {
         let (definition, validated) = definition(&pool, name).await;
         assert!(validated, "{name}");
@@ -86,7 +120,9 @@ async fn every_widened_check_is_validated_and_names_the_new_values(pool: PgPool)
     .fetch_optional(&pool)
     .await
     .unwrap();
-    assert!(index.is_some_and(|index| index.contains("WHERE (intercompany_payment_id IS NOT NULL)")));
+    assert!(
+        index.is_some_and(|index| index.contains("WHERE (intercompany_payment_id IS NOT NULL)"))
+    );
 }
 
 #[sqlx::test(migrations = false)]
