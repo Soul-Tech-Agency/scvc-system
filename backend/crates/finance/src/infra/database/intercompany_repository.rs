@@ -74,7 +74,11 @@ struct PaymentRow {
 }
 
 fn payment_of(row: PaymentRow) -> IntercompanyPayment {
-    let expense = match (row.expense_company_id, row.settlement_id, row.payable_title_id) {
+    let expense = match (
+        row.expense_company_id,
+        row.settlement_id,
+        row.payable_title_id,
+    ) {
         (Some(company_id), Some(settlement_id), Some(payable_title_id)) => Some(ExpenseSide {
             company_id,
             settlement_id,
@@ -143,7 +147,8 @@ pub(super) async fn find_payment(
     Ok(row.map(payment_of))
 }
 
-const SELECT_VIEWS: &str = "SELECT p.id, p.expense_company_id = $1 AS expense_side,
+const SELECT_VIEWS: &str =
+    "SELECT p.id, COALESCE(p.expense_company_id = $1, false) AS expense_side,
         p.expense_company_name, p.account_company_name, p.account_name, p.description,
         p.net_amount, p.settled_on, p.created_at, p.deleted_at IS NOT NULL AS reversed,
         CASE WHEN p.expense_company_id = $1 THEN p.account_company_id IS NULL
@@ -267,7 +272,10 @@ pub(super) async fn views_of(
     .bind(ids)
     .fetch_all(pool)
     .await?;
-    Ok(rows.into_iter().map(|row| view_of(company_id, row)).collect())
+    Ok(rows
+        .into_iter()
+        .map(|row| view_of(company_id, row))
+        .collect())
 }
 
 const FILTER_VIEWS: &str = " WHERE (p.expense_company_id = $1 OR p.account_company_id = $1)
@@ -306,7 +314,10 @@ pub(super) async fn views(
     .fetch_one(pool)
     .await?;
     Ok(Page {
-        items: rows.into_iter().map(|row| view_of(company_id, row)).collect(),
+        items: rows
+            .into_iter()
+            .map(|row| view_of(company_id, row))
+            .collect(),
         total,
     })
 }
