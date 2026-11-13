@@ -164,7 +164,7 @@ pub(super) fn document_clauses(filter: &TitleFilter, q_param: usize) -> String {
         ),
         Some(Presence::With) => clauses.push_str(
             " AND t.id IN (SELECT title_id FROM finance.settlements
-                          WHERE company_id = $1 AND deleted_at IS NULL AND kind = 'payment')
+                          WHERE company_id = $1 AND deleted_at IS NULL AND kind IN ('payment', 'intercompany'))
               AND t.id NOT IN (SELECT title_id FROM finance.titles_missing_receipt WHERE company_id = $1)",
         ),
         None => {}

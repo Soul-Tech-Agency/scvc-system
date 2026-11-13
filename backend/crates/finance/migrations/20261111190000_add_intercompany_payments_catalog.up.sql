@@ -1,8 +1,9 @@
 -- ADR 0025 S1-B (Delta 3b, Delta 4): the payment that writes in two companies. Catalog only: the
 -- new table, the settlements column with its FK NOT VALID, and each widened CHECK renamed, added
 -- NOT VALID and the old one dropped. Nothing scans a table here; 20261111200000 validates.
--- settlements_kind_check: the payment/offset/intercompany text of the DBA's 2.2 (the credit
--- branch of ADR 0024 is not in this base; whichever merges second adds the other's kind).
+-- settlements_kind_check: guarded by content (DBA, Delta 8 C4). It reads the live definition and
+-- adds only the intercompany branch on top of a known shape (payment/offset, or ADR 0024's
+-- payment/offset/credit); any other shape raises.
 SET LOCAL lock_timeout = '5s';
 
 DO $$
@@ -70,14 +71,37 @@ ALTER TABLE finance.settlements
   ADD CONSTRAINT settlements_intercompany_payment_fkey FOREIGN KEY (intercompany_payment_id)
   REFERENCES finance.intercompany_payments (id) NOT VALID;
 
-ALTER TABLE finance.settlements RENAME CONSTRAINT settlements_kind_check TO settlements_kind_check_old;
-ALTER TABLE finance.settlements ADD CONSTRAINT settlements_kind_check CHECK (
-  (kind = 'payment' AND account_id IS NOT NULL AND offset_id IS NULL AND intercompany_payment_id IS NULL)
-  OR (kind = 'offset' AND account_id IS NULL AND offset_id IS NOT NULL AND intercompany_payment_id IS NULL
-      AND interest = 0 AND discount = 0)
-  OR (kind = 'intercompany' AND account_id IS NULL AND offset_id IS NULL AND intercompany_payment_id IS NOT NULL)
-) NOT VALID;
-ALTER TABLE finance.settlements DROP CONSTRAINT settlements_kind_check_old;
+DO $$
+DECLARE
+  def TEXT;
+  kinds TEXT[];
+  body TEXT;
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO def FROM pg_constraint
+  WHERE conrelid = 'finance.settlements'::regclass AND conname = 'settlements_kind_check';
+  SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO kinds
+  FROM regexp_matches(def, 'kind = ''([a-z_]+)''', 'g') AS m;
+  IF kinds = ARRAY['offset', 'payment'] AND def NOT LIKE '%credit_use_id%' THEN
+    body := '(kind = ''payment'' AND account_id IS NOT NULL AND offset_id IS NULL AND intercompany_payment_id IS NULL)
+      OR (kind = ''offset'' AND account_id IS NULL AND offset_id IS NOT NULL AND intercompany_payment_id IS NULL
+          AND interest = 0 AND discount = 0)
+      OR (kind = ''intercompany'' AND account_id IS NULL AND offset_id IS NULL AND intercompany_payment_id IS NOT NULL)';
+  ELSIF kinds = ARRAY['credit', 'offset', 'payment'] AND def LIKE '%credit_use_id%' THEN
+    body := '(kind = ''payment'' AND account_id IS NOT NULL AND offset_id IS NULL AND credit_use_id IS NULL
+          AND intercompany_payment_id IS NULL)
+      OR (kind = ''offset'' AND account_id IS NULL AND offset_id IS NOT NULL AND credit_use_id IS NULL
+          AND intercompany_payment_id IS NULL AND interest = 0 AND discount = 0)
+      OR (kind = ''credit'' AND account_id IS NULL AND offset_id IS NULL AND credit_use_id IS NOT NULL
+          AND intercompany_payment_id IS NULL AND interest = 0 AND discount = 0)
+      OR (kind = ''intercompany'' AND account_id IS NULL AND offset_id IS NULL AND credit_use_id IS NULL
+          AND intercompany_payment_id IS NOT NULL)';
+  ELSE
+    RAISE EXCEPTION 'settlements_kind_check is not in a known shape (kinds %): %', kinds, def;
+  END IF;
+  ALTER TABLE finance.settlements RENAME CONSTRAINT settlements_kind_check TO settlements_kind_check_old;
+  EXECUTE 'ALTER TABLE finance.settlements ADD CONSTRAINT settlements_kind_check CHECK (' || body || ') NOT VALID';
+  ALTER TABLE finance.settlements DROP CONSTRAINT settlements_kind_check_old;
+END $$;
 
 ALTER TABLE finance.transactions RENAME CONSTRAINT transactions_origin_check TO transactions_origin_check_old;
 ALTER TABLE finance.transactions ADD CONSTRAINT transactions_origin_check CHECK (

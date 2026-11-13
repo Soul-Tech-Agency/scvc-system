@@ -20,7 +20,7 @@ Typed documents (nota fiscal, boleto, cupom, contrato, pedido, comprovante, reci
 ## Visible and counting links (Amendment 3, H1)
 
 - **Visible**: not unlinked, the document not purged, the title (direct or the settlement's) not removed. A **reversed settlement stays visible** ("baixa estornada"). Visible links drive the screens, "last link", the 10-per-target limit, retention and purge.
-- **Counting**: a visible title link, or a visible link to an active payment (not reversed, `kind = 'payment'`). Counting links drive the indicators.
+- **Counting**: a visible title link, or a visible link to an active receipt-bearing settlement (not reversed, `kind IN ('payment', 'intercompany')`: ADR 0025 Delta 8, AC-36; a barter `offset` never counts). Counting links drive the indicators. "Active payment" below means such a settlement.
 
 ## Indicators and filters (Decision 3)
 

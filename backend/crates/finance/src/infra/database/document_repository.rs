@@ -1004,7 +1004,7 @@ pub(super) async fn views_in(
          JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = l.company_id
          WHERE l.company_id = $1 AND l.document_id = ANY($2) AND l.unlinked_at IS NULL
            AND l.doc_type IN ('comprovante', 'recibo')
-           AND s.deleted_at IS NULL AND s.kind = 'payment'
+           AND s.deleted_at IS NULL AND s.kind IN ('payment', 'intercompany')
          ORDER BY s.settled_on, s.id",
     )
     .bind(company_id)
@@ -1818,7 +1818,7 @@ impl DocumentRepository for PgDocumentRepository {
                     (SELECT count(DISTINCT l.document_id) FROM finance.document_links l
                      JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
                      WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL),
-                    (s.deleted_at IS NULL AND s.kind = 'payment' AND NOT EXISTS (
+                    (s.deleted_at IS NULL AND s.kind IN ('payment', 'intercompany') AND NOT EXISTS (
                        SELECT 1 FROM finance.document_links l
                        JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
                        WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL

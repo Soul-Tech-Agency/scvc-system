@@ -79,6 +79,13 @@ One commit: B's settlement removed (its installment opens again), A's transactio
 - B's expense and category reports count the expense through its settlement, by its own category. A's reports do not move (origin `intercompany`, not `manual`).
 - The inter-company categories are left out of the category report and of the expense report (no line, no total, no supplier), and with them every settlement of the inter-company titles.
 
+## Receipts (Delta 8, AC-36, AC-37)
+
+- B's `intercompany` settlement takes Comprovante, Recibo and Outro like any settlement, and it bears a receipt exactly as a `payment` does: "Sem/Com comprovante", `?receipt=`, `receipt_missing`, "divergência" and the linked net all count `kind IN ('payment', 'intercompany')` (`docs/documents.md`). A reversal leaves the counts and keeps the receipts on the reversed settlement.
+- The receipt is B's only: A has no settlement, and every documents read is scoped to the caller's company, so nothing in A returns, counts or links B's documents. A attaches its own documents to its receivable title (target `title`).
+- Migration `20261111210000_count_intercompany_receipts`: the four views by `CREATE OR REPLACE`, guarded by content in up and down; `settlements_active_payment_idx` dropped (no new index: the M4 EXPLAIN test is green without one).
+- `settlements_kind_check` in `20261111190000` is written on top of the live definition: it adds the `intercompany` branch to a known shape (`payment`/`offset`, or ADR 0024's `payment`/`offset`/`credit`) and raises on any other; its down takes back only that branch.
+
 ## Purge (D4.3)
 
 `PURGE_ORDER`: the company's payment rows `FOR UPDATE` in id order first; after the settlements, transactions and titles: rows whose other side is already gone are deleted, then this company's side and `link_id` are nulled (one `UPDATE` per side); the links (offers by cascade) before the accounts; the same delete-and-null last as a sweep. The other company keeps its rows, readable by the snapshot names (`other_company_purged: true`), and the reversal answers 422 `intercompany_payment_side_purged` (AC-28). `created_by`/`deleted_by` stay until the row is deleted (I-3). `CompanyFinanceCounts` appends `sharing_links`, `account_offers`, `intercompany_payments`.

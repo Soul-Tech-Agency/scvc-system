@@ -39,12 +39,32 @@ ALTER TABLE finance.transactions ADD CONSTRAINT transactions_origin_check CHECK 
   origin IN ('manual', 'settlement', 'transfer')
 );
 
-ALTER TABLE finance.settlements DROP CONSTRAINT settlements_kind_check;
-ALTER TABLE finance.settlements ADD CONSTRAINT settlements_kind_check CHECK (
-  (kind = 'payment' AND account_id IS NOT NULL AND offset_id IS NULL)
-  OR (kind = 'offset' AND account_id IS NULL AND offset_id IS NOT NULL
-      AND interest = 0 AND discount = 0)
-);
+DO $$
+DECLARE
+  def TEXT;
+  kinds TEXT[];
+  body TEXT;
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO def FROM pg_constraint
+  WHERE conrelid = 'finance.settlements'::regclass AND conname = 'settlements_kind_check';
+  SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO kinds
+  FROM regexp_matches(def, 'kind = ''([a-z_]+)''', 'g') AS m;
+  IF kinds = ARRAY['intercompany', 'offset', 'payment'] AND def NOT LIKE '%credit_use_id%' THEN
+    body := '(kind = ''payment'' AND account_id IS NOT NULL AND offset_id IS NULL)
+      OR (kind = ''offset'' AND account_id IS NULL AND offset_id IS NOT NULL
+          AND interest = 0 AND discount = 0)';
+  ELSIF kinds = ARRAY['credit', 'intercompany', 'offset', 'payment'] AND def LIKE '%credit_use_id%' THEN
+    body := '(kind = ''payment'' AND account_id IS NOT NULL AND offset_id IS NULL AND credit_use_id IS NULL)
+      OR (kind = ''offset'' AND account_id IS NULL AND offset_id IS NOT NULL AND credit_use_id IS NULL
+          AND interest = 0 AND discount = 0)
+      OR (kind = ''credit'' AND account_id IS NULL AND offset_id IS NULL AND credit_use_id IS NOT NULL
+          AND interest = 0 AND discount = 0)';
+  ELSE
+    RAISE EXCEPTION 'settlements_kind_check is not in a known shape (kinds %): %', kinds, def;
+  END IF;
+  ALTER TABLE finance.settlements DROP CONSTRAINT settlements_kind_check;
+  EXECUTE 'ALTER TABLE finance.settlements ADD CONSTRAINT settlements_kind_check CHECK (' || body || ')';
+END $$;
 
 ALTER TABLE finance.settlements DROP CONSTRAINT settlements_intercompany_payment_fkey;
 ALTER TABLE finance.settlements DROP COLUMN intercompany_payment_id;
