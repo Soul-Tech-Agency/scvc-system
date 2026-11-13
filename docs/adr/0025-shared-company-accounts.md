@@ -831,6 +831,11 @@ The category id is needed **before** `commit()`, because B's usecase builds A's 
 
 The DBA agrees: migrate first, forward-fix after the first use, and **no feature flag needed** (the routes are inert until an owner of both creates a link). B-validate runs outside busy hours.
 
+**Added by Delta 8.1 (DBA C3), for `20261111210000_count_intercompany_receipts`:**
+- **Lock.** The four `CREATE OR REPLACE VIEW` take ACCESS EXCLUSIVE on the views only, for milliseconds. A `CREATE INDEX`, if the measurement ships one (8.1-C1), holds **SHARE on `finance.settlements`** for the whole build: payments and reversals wait, reads go on. `DROP INDEX settlements_active_payment_idx` is last; it takes a short ACCESS EXCLUSIVE and fails on `lock_timeout = '5s'` instead of stalling (rerun).
+- **Row count, before the release (DevOps).** Run `SELECT count(*) FROM finance.settlements` on the target. At about **2 million rows or more**, and only if an index ships, the index goes into its own `-- no-transaction` migration with `CREATE INDEX CONCURRENTLY`. An INVALID leftover is dropped and retried. Below that, the single migration ships as is.
+- **Merge gate (8.1-C5):** the release containing #78 and #71 train B passes the cross-ADR `settlements_kind_check` gate.
+
 ### D4.7 Contract revision
 
 **S1-B builds against this commit.** S1-A's DDL is unchanged from Delta 3a; its code points are in D4.1 and D4.2. The routes, bodies and codes are unchanged from `88d51881`, and the YAML is unchanged.
@@ -912,7 +917,7 @@ s.deleted_at IS NULL AND s.kind IN ('payment', 'intercompany')
 
 - `intercompany` counts exactly as `payment` does (AC-36, document-attachments AC-18/AC-49: every active settlement except a barter compensation).
 - `offset` stays out (ADR 0016 D-1). A reversed settlement (`deleted_at` set, which is what `DELETE /intercompany-payments/{id}` does to B's settlement) leaves every count. Its links are not unlinked, so its receipts stay visible on B's title and settlement, as for a reversed `payment` (ADR 0016 H1).
-- The list is explicit, not `kind <> 'offset'`. A future kind does not count until its ADR says so. **ADR 0024's `credit` kind** (`build/be-71-credit-s3b*`, not merged with S1-B): its receipt rule is ADR 0024's to state. Whichever branch merges second writes the union of the two lists in its own migration. It does not decide for the other.
+- *(Credit part corrected by 8.1-C5: no union in the views is needed.)* The list is explicit, not `kind <> 'offset'`. A future kind does not count until its ADR says so. **ADR 0024's `credit` kind** (`build/be-71-credit-s3b*`, not merged with S1-B): its receipt rule is ADR 0024's to state. Whichever branch merges second writes the union of the two lists in its own migration. It does not decide for the other.
 - A's receivable title has no settlement, so it is never "Sem comprovante" and never "Com comprovante" because of B's payment. Once B pays the inter-company payable, A's ordinary settlement on the receivable counts by the ordinary rule.
 
 **8b. Where (S1-B's tree; Forja).** `kind = 'payment'` becomes `kind IN ('payment', 'intercompany')` in these places, and nowhere else:
@@ -935,10 +940,10 @@ R1–R3 are Rust strings with no DDL. V1 is the view AC-36 needs. V2–V4 keep "
 - Name (the DBA confirms): **`20261111210000_count_intercompany_receipts`**, after `20261111190000_add_intercompany_payments_catalog` and `20261111200000_validate_intercompany_checks`. It is a new file, so Forja's two files stay untouched. It starts with `SET LOCAL lock_timeout = '5s'`.
 - **Up:**
   - `CREATE OR REPLACE VIEW` for V1–V4. Each keeps its column list, names, types and order, and each keeps V1/V2's `DISTINCT` (M4). The only text change is the predicate.
-  - `CREATE INDEX settlements_active_receipt_idx ON finance.settlements (title_id) WHERE deleted_at IS NULL AND kind IN ('payment', 'intercompany');`. This is a plain `CREATE INDEX`: `settlements` is not on the large-tables list (as for `settlements_active_payment_idx`, add_documents L8).
+  - *(Corrected by 8.1-C1: measured, not assumed, and the old index is dropped.)* `CREATE INDEX settlements_active_receipt_idx ON finance.settlements (title_id) WHERE deleted_at IS NULL AND kind IN ('payment', 'intercompany');`. This is a plain `CREATE INDEX`: `settlements` is not on the large-tables list (as for `settlements_active_payment_idx`, add_documents L8).
   - Why the index: `settlements` is in the M4 EXPLAIN test's `STRICT` list (never sequentially scanned). The `IN` predicate is not implied by `settlements_active_payment_idx`'s `kind = 'payment'`, so without a new partial index V1 and R1 can lose their index path.
   - `settlements_active_payment_idx` is **kept** in this proposal (purely additive). Whether to drop it in the same migration is the DBA's call (8f).
-- **Down:** `CREATE OR REPLACE VIEW` V1–V4 back to the `20261105130000_add_documents` text, then `DROP INDEX finance.settlements_active_receipt_idx`. No data is touched, so down is always allowed.
+- **Down** *(guarded, per 8.1-C4)*: `CREATE OR REPLACE VIEW` V1–V4 back to the `20261105130000_add_documents` text, then `DROP INDEX finance.settlements_active_receipt_idx`. No data is touched, so down is always allowed.
 - **Deploy:** read-only definitions, no backfill. An old binary reads the same columns. Existing `intercompany` settlements (none outside test databases before S1-B ships) start counting at once.
 
 **8d. Contract (YAML).** **No schema change.** `missing_receipt`, `receipt_mismatch`, `receipt_missing` and `?receipt=` / `?mismatch=` keep their names, types and nullability (ADR 0016's contract). Only the set they count widens. The YAML gains a Delta 8 header line saying so.
@@ -964,3 +969,75 @@ Points 1–9 hold by today's company scoping (`company_id = $1` on every documen
 - Points 1–9 as router or Postgres tests.
 - The migration's up/down test: the view definitions are restored, and the index exists or is gone.
 - The M4 EXPLAIN test green.
+
+## Delta 8.1 (2026-11-13): the Database Architect's corrections C1 to C6 to Delta 8, and a cross-ADR rule for `settlements_kind_check`
+
+**Source:** the DBA's review of `31302e8d`, `inbox/reports/alicerce-78-delta8.md`: **GO with corrections C1–C6**, all accepted. The review was static. No PostgreSQL was up, so **no EXPLAIN was measured**. This delta **corrects 8a, 8b and 8c in place of their text where they differ**. 8d, 8e and 8g stand. Forja already has these corrections; nothing else changes for him.
+
+**8.1-C1. Index: measured, not assumed (replaces 8c's index bullets).**
+- R2 and R3 look up settlements by `id`. The company-wide scans are V1, V2 and R1, which all filter `company_id = $1`. A `(title_id)` key has no company prefix, so 8c's argument is unverified. **No index ships on that argument.**
+- Forja runs the M4 EXPLAIN test in three variants, all with the old index dropped, and attaches the plans:
+  - **(a)** no new index;
+  - **(b)** `(title_id) WHERE deleted_at IS NULL AND kind IN ('payment','intercompany')`;
+  - **(c)** `(company_id, title_id)` with the same predicate.
+- **Ship (a)** if STRICT is green and the medians do not regress. Otherwise ship the cheapest of (b)/(c) that the plan uses. The DBA expects (c), as a hypothesis.
+- If an index ships, its name is `settlements_active_receipt_idx`.
+- **`settlements_active_payment_idx` is dropped in the same migration**, after the new index (if any), as the last statement.
+  - After Delta 8, no query filters `kind = 'payment'` alone.
+  - An old binary's `kind = 'payment'` still implies the `IN` predicate, so a rolling deploy is safe.
+  - Keeping the index only costs writes.
+- `document_explain_tests.rs`'s partial-index report list replaces the old name with the new one, or drops it under (a).
+
+**8.1-C2. M4 STRICT test.**
+- STRICT stays `document_links, documents, document_versions, settlements`: no sequential scan on any of them, for list and totals, under both `receipt=with` and `receipt=without`.
+- The seed adds `intercompany` settlements (a minority, some reversed). The plan for `?receipt=with` (R1 plus the `NOT IN` on V1) is asserted too.
+- If STRICT passes only because the seed is small, raise the seed (the test's L-1 rule).
+- The chosen variant's plan text goes in Forja's report.
+
+**8.1-C3. Migration shape (completes 8c).**
+- **Name approved:** `20261111210000_count_intercompany_receipts`, after S1-B's `…190000` and `…200000`, never renumbered.
+- **Order of statements:**
+  1. `SET LOCAL lock_timeout = '5s'`.
+  2. A precondition `DO` block (below).
+  3. `CREATE OR REPLACE VIEW` V1–V4, in any order. No object depends on them; do not DROP/CREATE.
+  4. The index, if any.
+  5. `DROP INDEX finance.settlements_active_payment_idx`, last.
+- **The precondition `DO` block raises unless:**
+  - `settlements_kind_check` exists and its definition names `intercompany` (S1-B's 190000 ran);
+  - all four views exist;
+  - each view's definition passes the content guard of 8.1-C4.
+- The migration touches only the catalog. It can ship in S1-B's release, and it does not wait for 200000's `VALIDATE`.
+- **Lock and row count:** see D4.6 (added by this delta).
+
+**8.1-C4. Content guards and the kind-coverage test.**
+- **Up:** the guard reads `pg_get_viewdef` of V1–V4 and raises unless each still has the add_documents shape. That is: it names `'payment'`, does not name `intercompany`, and names no other settlement kind such as `credit`. If another branch already changed a view, the author must write the union. The migration never overwrites it.
+- **Down:**
+  - It raises unless the live views equal this migration's up text, so a later union is never erased.
+  - It then restores V1–V4 to the add_documents text with `CREATE OR REPLACE`.
+  - It recreates `settlements_active_payment_idx` **first** and only then drops `settlements_active_receipt_idx` (if it exists), so there is never a gap.
+  - No data is touched.
+- **Kind-coverage test (Rust, Postgres), in S1-B:**
+  - It sets two explicit constants, `RECEIPT_KINDS = ['payment','intercompany']` and `NO_RECEIPT_KINDS = ['offset']`.
+  - It reads the live `settlements_kind_check`, extracts every kind, and **fails if a kind is in neither list**.
+  - It asserts that V1–V4 name exactly `RECEIPT_KINDS`. `pg_get_viewdef` prints `kind = ANY (ARRAY['payment'::text, 'intercompany'::text])`, so the test parses that form.
+  - Whoever adds a kind can only go green by deciding where it belongs.
+
+**8.1-C5. ADR 0024's `credit` (corrects 8a's credit bullet).**
+- ADR 0024 already states that receipt indicators **ignore `credit`** and that a credit takes no attachment (ADR 0024 Decision 8 reports line and "Known limits").
+- So #71 changes none of R1–R3 or V1–V4, and **no union in the views is needed**. `credit` goes in `NO_RECEIPT_KINDS` when the two branches meet. A union would be needed only if the PO later gives `credit` a receipt.
+- **The real conflict is `settlements_kind_check`.** #71's `20261110160000` and S1-B's `20261111190000` each rename the CHECK and re-add it from a fixed list (`payment|offset|credit` against `payment|offset|intercompany`). Each guard only tests that a CHECK exists.
+  - Whichever runs second silently removes the other's kind and its column condition (`credit_use_id` or `intercompany_payment_id`).
+  - With `NOT VALID`, the swap even succeeds over rows of the dropped kind, and fails only at `VALIDATE` or at the next UPDATE of such a row.
+  - On a fresh database #71 runs first (lower version), so S1-B's text erases `credit`.
+- **Cross-ADR rule** (the same text is in ADR 0024 Delta 6):
+  > **A migration that changes `finance.settlements_kind_check` edits it by content, never as a fixed list.** Its `DO` guard reads `pg_get_constraintdef` and raises unless the live definition holds exactly the kinds the author knows. It then writes the new CHECK as the live branches **plus** its own branch. Its down removes only its own branch, and only when no row of that kind exists. Every such migration ships the kind-coverage test above (every kind in the CHECK classified as receipt or no-receipt, and every receipt view naming exactly the receipt kinds).
+- **Integration gate (Maestro, DevOps):** #71 train B and #78 S1-B merge in either order. The second one merges rebased, with its CHECK migration timestamped after the first's and rewritten by the rule above.
+  - The gate: on a fresh database built from both, `settlements_kind_check` accepts **every** kind, `payment`, `offset`, `credit` and `intercompany`, each with its own column condition.
+  - Check it with `\d+ finance.settlements` plus an insert test per kind.
+  - The kind-coverage test and the CHECK content test are green.
+  - Until then, neither branch alone is blocked; only the second merge is. The DBA gives the exact union text to whoever merges second, on request through the Maestro.
+
+**8.1-C6. Five text spots and one sum (completes 8b).**
+- The view spots are V1 `s.kind`; V2's two predicates, the outer `s.kind` and the subquery's `s2.kind`; V3 `s.kind`; V4 `v.settlement_kind`. With R1–R3, that makes eight changes in all, all to the same `IN` list.
+- **R3, V3 and V2's subquery stay the same sum:** `SUM(amount + interest - discount)` over live comprovante/recibo links to receipt-bearing settlements.
+- Test: an `intercompany` settlement with a receipt whose amount differs gives `receipt_mismatch = true` on the title and the same `linked_net` on the document.

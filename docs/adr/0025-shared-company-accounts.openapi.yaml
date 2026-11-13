@@ -13,6 +13,7 @@
 # always present (null, never absent). GET /titles origin filter documented. No behavior change.
 # Delta 8 (2026-11-13, AC-36/AC-37): no schema change. ADR 0016's receipt indicators (missing_receipt, receipt_mismatch,
 # settlement receipt_missing, ?receipt=, ?mismatch=) count kind intercompany as payment; documents stay company-scoped (A never sees B's).
+# Delta 8.1 (2026-11-13, DBA C1-C6): migration shape, index by measurement, kind-coverage test. No schema change.
 openapi: 3.1.0
 info: { title: ADR 0025 shared company accounts fragment, version: "0025" }
 paths:
