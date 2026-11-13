@@ -1839,6 +1839,7 @@ async fn a_payment_racing_the_removal_of_a_s_account_never_deadlocks(pool: PgPoo
         api.offer(account).await;
         let title = api.payable(1_000).await;
         let uri = format!("/accounts/{account}");
+        let before = api.rows().await;
         let ((pay_status, pay_body), (remove_status, remove_body)) = tokio::join!(
             api.pay_as(PAYER, Api::body(title, account, 1_000)),
             api.finance(api.farm, Method::DELETE, &uri, None),
@@ -1857,13 +1858,35 @@ async fn a_payment_racing_the_removal_of_a_s_account_never_deadlocks(pool: PgPoo
             StatusCode::INTERNAL_SERVER_ERROR,
             "round {round}: {remove_body}"
         );
-        if pay_status == StatusCode::CREATED {
+        let paid = pay_status == StatusCode::CREATED;
+        if paid {
             assert_ne!(
                 remove_status,
                 StatusCode::OK,
                 "round {round}: removed with a non-zero balance"
             );
         }
+        let expected = Rows {
+            settlements: before.settlements + i64::from(paid),
+            live_settlements: before.live_settlements + i64::from(paid),
+            transactions: before.transactions + i64::from(paid),
+            live_transactions: before.live_transactions + i64::from(paid),
+            titles: before.titles + if paid { 2 } else { 0 },
+            live_titles: before.live_titles + if paid { 2 } else { 0 },
+            settled: before.settled + if paid { 1_000 } else { 0 },
+            payments: before.payments + i64::from(paid),
+            reversed: before.reversed,
+        };
+        assert_eq!(
+            api.rows().await,
+            expected,
+            "round {round}: {pay_status} {pay_body}: a refused payment wrote nothing, an accepted one wrote it all"
+        );
+        assert_eq!(
+            api.balance(account).await,
+            if paid { -1_000 } else { 0 },
+            "round {round}"
+        );
     }
 }
 
