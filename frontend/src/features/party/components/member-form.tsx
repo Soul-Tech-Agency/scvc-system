@@ -32,6 +32,7 @@ import { errorMessage, isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { usePermissionCatalog } from "@/lib/permission-catalog";
+import { useSharingLinks } from "@/features/finance/shared-accounts/api/shared-accounts";
 import { SharedAccountUseField } from "@/components/shared/shared-account-use-field";
 import { SHARED_ACCOUNT_USE, hasPermission, permissionLines } from "@/lib/permissions";
 
@@ -147,6 +148,7 @@ function MemberForm({ member }: { member: Member | null }) {
   });
   const role = useWatch({ control: form.control, name: "role" });
   const permissionCatalog = catalog.data;
+  const links = useSharingLinks({ enabled: isOwner && Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE)) });
 
   const reload = async () => {
     if (!base) {
@@ -293,6 +295,7 @@ function MemberForm({ member }: { member: Member | null }) {
                   <SharedAccountUseField
                     checked={field.value.includes(SHARED_ACCOUNT_USE)}
                     canGrant={isOwner}
+                    noLink={isOwner && links.isSuccess && links.data.length === 0}
                     onChange={(checked) =>
                       field.onChange(
                         checked

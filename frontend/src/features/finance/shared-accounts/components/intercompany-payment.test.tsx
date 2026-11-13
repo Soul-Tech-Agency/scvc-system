@@ -1,4 +1,4 @@
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -271,7 +271,7 @@ describe("inter-company payment in the settlement dialog", () => {
     await pickOffered(dialog);
     expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveTextContent("Cartão SCVC");
 
-    await userEvent.click(screen.getByRole("button", { name: "Perder permissão" }));
+    fireEvent.click(screen.getByRole("button", { name: "Perder permissão", hidden: true }));
 
     await waitFor(() => expect(within(dialog).queryByText("Conta de outra companhia")).not.toBeInTheDocument());
     await waitFor(() =>

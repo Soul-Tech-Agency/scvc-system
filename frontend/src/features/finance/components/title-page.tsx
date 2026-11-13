@@ -443,7 +443,7 @@ function SettlementsSection({
   const moved = TITLE_KIND_TEXTS[kind].moved;
   const canUseShared = useCan("shared_account:use");
   const showsReceiptLine = (settlement: Settlement) =>
-    !restrictedDocuments && settlement.offset === null && intercompanySettlementOf(settlement) === null;
+    !restrictedDocuments && settlement.offset === null;
   const reverseButton = (settlement: Settlement, wide: boolean) =>
     canReverse && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
       <Button
