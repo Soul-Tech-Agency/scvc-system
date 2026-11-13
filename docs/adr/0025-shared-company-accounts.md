@@ -424,6 +424,7 @@ The user decides (Q-3, the Maestro is asking). The PO's current text (AC-10 @ `8
   - the offer, link or ownership state, which give 422 `account_not_offered`;
   - the opening date, which gives the message above;
   - the purge, which gives `intercompany_payment_side_purged`.
+  - *(added by Delta 9, `DELETE` only)* a settlement on A's inter-company receivable, which gives 422 `intercompany_title_has_settlements` (Decision 3 "Reversal", D2.2, AC-10/AC-30).
 
   No error names A's balance, kind, other entries or ids. The account has no negative-balance rule, and none may be added on this route.
 
@@ -1041,3 +1042,32 @@ Points 1–9 hold by today's company scoping (`company_id = $1` on every documen
 - The view spots are V1 `s.kind`; V2's two predicates, the outer `s.kind` and the subquery's `s2.kind`; V3 `s.kind`; V4 `v.settlement_kind`. With R1–R3, that makes eight changes in all, all to the same `IN` list.
 - **R3, V3 and V2's subquery stay the same sum:** `SUM(amount + interest - discount)` over live comprovante/recibo links to receipt-bearing settlements.
 - Test: an `intercompany` settlement with a receipt whose amount differs gives `receipt_mismatch = true` on the title and the same `linked_net` on the document.
+
+## Delta 9 (2026-11-13): D1.4's list of A-dependent refusals completed to match D2.2 (Code Review of S1-B)
+
+**Source:** Prisma's S1-B review, `inbox/reports/prisma-cr-78-s1b.md` ("ADR inconsistency" and Info 1), at `build/be-78-s1b-payment` @ `bfddafd1`. **This is a text correction only. The contract and the code do not change.**
+
+**The disagreement.**
+- D1.4 says that on `POST`/`DELETE /intercompany-payments` only three refusals depend on A's state:
+  - the offer, link or ownership state;
+  - the opening date;
+  - the purge.
+- D2.2 (step 5 on B's side), Decision 3 "Reversal" and the YAML also refuse B's reversal with 422 `intercompany_title_has_settlements` when **A's** inter-company receivable has a settlement that is not removed. In the YAML, that is the `DELETE` description and the `settled` example.
+
+**D2.2 is right.**
+- **The spec requires it.** AC-10 says "if either inter-company title ... has a settlement", then 422. AC-30 says the same for A's side.
+- **The code does it.** In `usecases/intercompany/remove.rs`, `payable.has_settlements() || receivable.has_settlements()` returns `title_has_settlements()`.
+  - The commit checks it again under lock (`PAYMENT_SETTLED`).
+  - The order is D2.2's: after `side_purged` and, on B's side, after the shared-owner check.
+- **D1.4 was incomplete.** It gets one added bullet, in place, for `DELETE` only. `POST` gains nothing.
+
+**What the refusal tells B (accepted).**
+- B learns one fact: the inter-company debt already has a settlement on one of its two titles. The debt names B, and B is a party to it. The answer does not say which title.
+- It carries no amount, date, account, id or other entry of A. The message, "O acerto entre as companhias já tem baixas. Estorne-as antes.", interpolates nothing. So D1.4's principle holds: no error names A's balance, kind, other entries or ids.
+- The alternative breaks AC-10: let B's reversal through and remove A's settled receivable. It would also leave a receipt in A's books on a removed title.
+
+**Info 1 (S5, no change now).**
+- `find_intercompany_payment_other_company` (D2.2, assistant) does not exist in S1-B's tree. That is correct: it belongs to S5.
+- S5 also turns `finance_intercompany_payment_register`/`_remove` from `closed` into `write_s` in `backend/assistant-operations.txt`.
+- S1-B keeps them `closed`, following that file's own rule: a sensitive write with no enricher or gate stays `closed`.
+- Decision 9's table shows `write_s`, which is the S5 target, not the S1-B state.
