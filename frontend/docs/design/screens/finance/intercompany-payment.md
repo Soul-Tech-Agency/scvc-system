@@ -2,7 +2,7 @@
 
 **Route:** none of its own. It changes screens that exist: the settlement dialog (`settlement-dialog.md`), the conta's page (`title.md`), the contas lists (`titles.md`), the extrato (`transactions.md`), the title form (`title-form.md`), and the permissions matrix (`system/patterns-permissions-matrix.md`) · **Layout:** App · **Users:** the financial clerk and the owner of the company whose expense it is (B, the paying company); the owner of the company whose account pays (A) · **Permission:** pay: owner, or `settlement:create` **and** `shared_account:use` in B; estorno in B: owner, or `settlement:delete` **and** `shared_account:use` in B; estorno in A: an **owner** of A only · **Company kinds:** farm and grain merchant
 
-Rules: spec `docs/product/features/shared-company-accounts.md` (#78, S1: AC-1, AC-3 to AC-6, AC-10 to AC-13, AC-28, AC-30 to AC-34; S3: AC-18, AC-19) at `build/po-shared-accounts` @ `6718a4f4`. Contract: ADR 0025 Decisions 3 and 4, Delta 1 (D1.4 to D1.7), Delta 2 (D2.2), and the YAML at `build/arch-shared-accounts` @ `0a32f604` (`finance_intercompany_payment_*`, `finance_offered_account_list`, `SettlementDataDelta`, `TransactionDataDelta`, `TitleDataDelta`). The link and the offers: `shared-accounts.md`.
+Rules: spec `docs/product/features/shared-company-accounts.md` (#78, S1: AC-1, AC-3 to AC-6, AC-10 to AC-13, AC-28, AC-30 to AC-37; S3: AC-18, AC-19) at `build/po-shared-accounts` @ `7b0da643`. Contract: ADR 0025 Decisions 3 and 4, Delta 1 (D1.4 to D1.7), Delta 2 (D2.2), and the YAML at `build/arch-shared-accounts` @ `0a32f604` (`finance_intercompany_payment_*`, `finance_offered_account_list`, `SettlementDataDelta`, `TransactionDataDelta`, `TitleDataDelta`). The link and the offers: `shared-accounts.md`.
 
 Names used below: **B** is the active company whose conta a pagar is being paid (the expense's company); **A** is the other company, which offered the account. Example: B = Cerealista Pioneiro, A = Fazenda São Carlos, account "Cartão SCVC".
 
@@ -125,7 +125,7 @@ The names are those of when the payment was made (snapshots, Q-5); a later renam
 
 Under the table, only when the conta has such a baixa: "Uma baixa paga com a conta de outra companhia criou uma conta a pagar a ela." with the link "Ver o acerto" → `/financeiro/contas-a-pagar?origem=intercompany_payable&origem_id={payment_id}` (with `title:read`). With several, the link goes to the filter by origin only.
 
-**Correction in place** (ADR 0022) does not exist for this baixa: the row has no "Corrigir" item; the API refuses it (`settlement_intercompany`). The comprovante row follows `document-attachments.md` like any baixa **if** the settlement accepts attachments (depends on the backend, see Open points).
+**Correction in place** (ADR 0022) does not exist for this baixa: the row has no "Corrigir" item; the API refuses it (`settlement_intercompany`). **Comprovante (AC-36, AC-37):** B's inter-company baixa is an ordinary baixa of B for receipts: the "Comprovante" line of the Baixas table, "Anexar comprovante", the upload and the result view of `settlement-dialog.md`, and the types Comprovante, Recibo and Outro, all exactly as `document-attachments.md` (same permission: owner or `settlement:create`; nothing new). It **counts** in B's indicators and filters like any active baixa: the conta reads "Sem comprovante" while this baixa has none, and is in "Com comprovante" when every active baixa has one (AC-18/AC-49; only a troca compensation is excluded). Once estornada (B's estorno or A's owner's), its receipts stay in B's "Documentos" with "Baixa estornada" and leave the count (AC-25). If the API refuses an upload, its message shows in the upload dialog's `Alert`.
 
 ### Estornar in B (`ConfirmDialog`, `simple`, AC-10)
 
@@ -205,26 +205,41 @@ A lançamento with `origin: intercompany` and `intercompany: { payment_id, compa
 
 ### The inter-company conta a receber (origin `intercompany_receivable`)
 
-As B's payable in section 3, mirrored: "Receber de" is the company's name; "Origem" "Acerto entre companhias" with "Pagamento de «{descrição}» da {B} com a conta {conta} em {data}" and the link "Ver no extrato" → `/financeiro/lancamentos?conta={account.account_id}` (A's own account). A sees B's title **description only** (no link into B).
+As B's payable in section 3, mirrored: "Receber de" is the company's name; "Origem" "Acerto entre companhias" with "Pagamento de «{descrição}» da {B} com a conta {conta} em {data}" and the link "Ver no extrato" → `/financeiro/lancamentos?conta={account.account_id}` (A's own account). A sees B's title **description only** (no link into B). **B's receipts are never shown in A (AC-37):** A's receivable, A's transaction in the extrato, A's lists, filters and exports have no comprovante line, no document count, no "Ver vínculos" target and no text that hints a receipt exists in B; nothing changes when B attaches or removes one. A attaches **its own** documents to this receivable exactly as to any title of A (`document-attachments.md`, target "title", the conta's "Documentos" section); A's indicators count only A's documents and A's baixas.
 
 ## 5. The permission "Usar conta de outra companhia" (`shared_account:use`, AC-3, AC-32)
 
-In the members' and invitations' permissions (`PermissionsField`, `patterns-permissions-matrix.md`), **not a row of the matrix**: its action is not Ver/Criar/Editar/Remover. Below the matrix, a separate `Field` with a `Checkbox`:
+**Where.** Only in the member form (`screens/party/member-form.md`): in add mode, step 2 "Permissões"; in edit mode, the section "Permissões". It is the owner-granted `Checkbox` of `patterns-permissions-matrix.md` (6.10), inside the `FieldSet` "Permissões", **below the matrix and its helper line**. There is **no invitation flow** in the product (`add-member.md`: "A pessoa já precisa ter conta"; the Architect confirmed the ADR's word "invitation" names no flow), so the member form is the only place. Components: `FieldSet`, `Separator`, `Field` (horizontal), `Checkbox`, `FieldLabel`, `FieldDescription`; nothing new.
 
 ```
 +---------------------------------------------------------------+
+| (matriz de permissões)                                        |
+| Você só pode liberar permissões que você mesmo tem.           |
+| ------------------------------------------------------------- |
 | [ ] Usar conta de outra companhia                             |
 |     Dar baixa em contas a pagar desta companhia com uma conta |
 |     que outra companhia do mesmo dono ofereceu. Dê junto      |
-|     Criar e Remover em Baixas. Só um dono dá esta permissão.  |
+|     Criar e Remover em Baixas.                                |
+|     Só um dono pode dar esta permissão.   (non-owner editor) |
 +---------------------------------------------------------------+
 ```
 
-- **Editor is an owner:** enabled.
-- **Editor is not an owner** (has `member:update`): disabled and unchecked when the member lacks it, with the line "Só um dono pode dar esta permissão." When the member has it, it stays checked and **enabled**, so it can be removed (removing narrows access, D1.2).
-- "Marcar tudo" does not check it: it is chosen on its own.
-- **Integration keys:** not drawn (keys refuse it, 422).
-- A 403 on save when a non-owner tries anyway (stale role): the API's message in the form's `Alert`.
+**Rules**
+
+1. **Label:** "Usar conta de outra companhia". **Help (one line of meaning):** "Dar baixa em contas a pagar desta companhia com uma conta que outra companhia do mesmo dono ofereceu. Dê junto Criar e Remover em Baixas." ("Dê junto" is advice; the screen enforces nothing.)
+2. **Role "Dono":** the matrix is replaced by "Donos têm todas as permissões." and the checkbox is **not drawn** (an owner holds it); its value stays in the form state like the matrix's and is not sent for an owner.
+3. **Editor is an owner:** enabled.
+4. **Editor is not an owner** (has `member:create` or `member:update`): **visible, not hidden.** Unchecked: unavailable, and a second `FieldDescription` line "Só um dono pode dar esta permissão." (always visible text, joined to the checkbox by `aria-describedby`). Checked: **enabled**, to remove it (removing narrows access, D1.2); no reason line.
+5. **No link (AC-35):** the checkbox is shown and works the same; the grant is never blocked for want of a link or of an offered account. If the company's links are known to be none (the list `GET /sharing-links`, read only for an owner, best effort), a line is added under the help, final text: "Esta companhia ainda não tem vínculo com outra companhia. A permissão só vale quando houver vínculo e uma conta oferecida a esta companhia." If the links cannot be read (non-owner or error), or a link exists (with or without offered accounts), the line is left out. Removing a link or an offer never changes the checkbox: members keep the permission (the form shows it checked as saved).
+6. **Only in the paying company:** the help says "desta companhia"; nothing is asked of the account's company (U-3 a).
+7. "Marcar tudo", "Limpar", row and column buttons never touch it. **Integration keys:** not drawn (keys refuse it, 422). Shown only when `GET /permissions` lists it.
+8. **Read-only member view and list:** the `Permissões` `dl` shows it as **its own line after the resource lines**, only the label, "Usar conta de outra companhia" (no colon, no actions); an owner still reads "Todas". In the members list it counts as one permission in "{n} permissões".
+9. **Save refused** (403 `forbidden`, a stale role): the API's message in the form's destructive `Alert`; the matrix and the checkbox are read again from the server (as `member-form.md`).
+10. **Duplicate submit, cancel:** the form's own (the submit button disabled while pending; "Cancelar" leaves the form unchanged).
+
+**Keyboard and screen reader.** Tab order: the role cards → "Marcar tudo" → "Limpar" → the matrix cells row by row → **"Usar conta de outra companhia"** → the form's buttons. Space toggles. Accessible name "Usar conta de outra companhia" (the `FieldLabel`, by `htmlFor`); description = help (+ reason, + no-link line) by `aria-describedby`; role `checkbox`, state checked/unchecked; when unavailable, `aria-disabled="true"` and the reason is read with it. The change is not announced further (the state is the checkbox's own). Focus ring and 44 px target as the other checkboxes.
+
+**320 px (reflow, 1.4.10).** The `Field` stays horizontal: the checkbox with a 44 px row, the label and the descriptions wrap (`wrap-anywhere`), no horizontal scroll; the matrix keeps its own below-768 block layout above it.
 
 ## 6. Texts
 
@@ -261,11 +276,12 @@ The dialog, the tables and the lists keep their own rules (360 px: full-width di
 
 ## Acceptance criteria covered
 
-AC-1 (no account of a non-linked company appears: the group comes only from `GET /offered-accounts`), AC-3 (the permission gates the group and the estorno), AC-4 (one action, the notice names what is created), AC-5 (the titles name the company, no parceiro), AC-6 and AC-34 (refusals shown without A's data), AC-10 and AC-30 (estorno from B and from an owner of A), AC-11 (labels), AC-12 (grouped picker), AC-13 (no double submit; 409), AC-18 and AC-19 (where each side sees it), AC-28 (no estorno after a purge), AC-31 (the B-side refusal points to A's owner), AC-32 (owner-only grant). AC-7 is the API's (audit labels above). S5 (assistant) previews are the MCP's (ADR 0025 Decision 9).
+AC-1 (no account of a non-linked company appears: the group comes only from `GET /offered-accounts`), AC-3 (the permission gates the group and the estorno), AC-4 (one action, the notice names what is created), AC-5 (the titles name the company, no parceiro), AC-6 and AC-34 (refusals shown without A's data), AC-10 and AC-30 (estorno from B and from an owner of A), AC-11 (labels), AC-12 (grouped picker), AC-13 (no double submit; 409), AC-18 and AC-19 (where each side sees it), AC-28 (no estorno after a purge), AC-31 (the B-side refusal points to A's owner), AC-32 (owner-only grant), AC-35 (grant with no link; the no-link line; the permission survives an unlink), AC-36 (B's baixa takes receipts and counts in "Sem/Com comprovante"), AC-37 (A never shows B's receipt; A attaches its own to its receivable). AC-7 is the API's (audit labels above). S5 (assistant) previews are the MCP's (ADR 0025 Decision 9).
 
 ## Open points
 
-- **Attachments on an inter-company baixa:** whether `document-attachments.md`'s comprovante works for a settlement of kind `intercompany` is not in the ADR. Until the backend says yes, the comprovante row is drawn as for an offset (none).
+- **Closed (2026-11-13):** Q1 → AC-35 (section 5, rule 5); Q2 → AC-36 and AC-37 (sections 3 and 4); Q3 → no invitation flow (Architect).
+- **Backend gap (AC-36, not design):** the current S1-B code counts only settlements of kind `payment` for "Sem/Com comprovante"; until the Architect/backend fix it, an inter-company baixa without receipt may be missing from "Sem comprovante". The screen shows what the API returns; the frontend turns the comprovante row **on** for this baixa now (it was kept off by Esquadro pending Q2).
 - **The texts in "empresa"** (section 6): the API messages, the permission label and the system category names, for the Architect and the PO to change before S1-A/S1-B are built.
 - **The "da" article** in the labels assumes feminine names ("da Fazenda", "da Cerealista"); a company named "Sítio …" reads "da Sítio". Left as the spec wrote it.
 - **OQ-1 / U-5 (open):** the acerto is paid by ordinary baixas in each company. If the user asks for one action that settles both, it is S7 and a new screen.

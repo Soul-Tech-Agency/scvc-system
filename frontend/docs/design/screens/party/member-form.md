@@ -67,6 +67,8 @@ Who may open `/membros/{id}` but not change it (only `member:read`, or a restric
 - **Perfil** is the role badge of the list ("Dono" or "Restringido").
 - **Permissões** by role: an owner reads "Todas"; a restricted member with none reads "Nenhuma"; otherwise one line per resource, "{Recurso}: {Ação}, {Ação}", with the resource name and the action words of the matrix (6.10: "Parceiros: Ver, Criar"; "Chaves de integração: Ver, Revogar"). A resource that is not in the table of 6.10 shows its code, as in the matrix. The lines follow the order of the permissions the API sent, and a permission code the screen cannot read is left out.
 
+- **Owner-granted permission (#78).** Below the matrix, in the same step or section, the `Checkbox` "Usar conta de outra companhia" (`shared_account:use`): rules in `screens/finance/intercompany-payment.md` section 5. In the read-only view it is one more line under "Permissões", after the resource lines.
+
 ## Components
 
 `PageHeader` with `Breadcrumb`, `FieldGroup`, `Field`, `ContactInput` (without the code helper), `LabeledValue`, `FieldSet` with `RadioGroup` (cards, as in `company-create.md`), `PermissionsField`, `Alert`, `FormActions`, `Spinner`.
