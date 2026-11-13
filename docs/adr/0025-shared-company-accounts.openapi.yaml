@@ -1,0 +1,313 @@
+# ADR 0025 (2026-11-11): accounts shared between companies of the same owner (#78).
+# OpenAPI 3.1 fragment for the backend and for MSW. Money in cents, dates as the user's day (YYYY-MM-DD).
+# Every route runs in the active company (X-Company-Id). No request carries the other company's id, except POST /sharing-links
+# (the caller must be an owner of both). An account is resolved only through a live offer to the active company.
+# Forged ids (account never offered to the active company, title/payment of another company) -> 404 not_found.
+# Delta 1 (2026-11-11, QA Security review): live shared-owner check (M-1), owner-only grant of shared_account:use (L-1),
+# no A data in errors (L-2), order of checks (L-3), more indirect paths (L-4), reversal variants (a)/(b) (M-2, user's decision).
+# Delta 2 (2026-11-11, user U-1..U-6): FINAL. Reversal = variant (b): the same DELETE answered by the active side (B with
+# settlement:delete + shared_account:use; A by an owner only, no shared-owner check on A's side). Payables only (U-1). Cards count in
+# Caixa (U-2, no filter). Inter-company titles name the company, no partner (U-4).
+# Delta 3 (2026-11-11, DBA): A's view carries net only (amount/interest/discount null on side account).
+# Delta 7 (2026-11-12, S1-C gap 5): `required` lists match what S1-A (618f155a) and S1-B serialize; nullable fields are
+# always present (null, never absent). GET /titles origin filter documented. No behavior change.
+# Delta 8 (2026-11-13, AC-36/AC-37): no schema change. ADR 0016's receipt indicators (missing_receipt, receipt_mismatch,
+# settlement receipt_missing, ?receipt=, ?mismatch=) count kind intercompany as payment; documents stay company-scoped (A never sees B's).
+# Delta 8.1 (2026-11-13, DBA C1-C6): migration shape, index by measurement, kind-coverage test. No schema change.
+# Delta 10 (2026-11-13, QA Security L-1): POST /intercompany-payments checks the opening date last (after version and amounts). Codes unchanged.
+openapi: 3.1.0
+info: { title: ADR 0025 shared company accounts fragment, version: "0025" }
+paths:
+  /accounts:
+    post:
+      operationId: finance_account_register
+      description: "S2 delta only: kind gains `card` (no bank details). Existing route, otherwise unchanged."
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterAccountBodyDelta' }
+            examples:
+              card: { value: { name: "Cartão SCVC", kind: card, opening_balance: 0, opening_on: "2026-11-01" } }
+      responses:
+        '201': { description: "AccountData with kind card and bank null", content: { application/json: { schema: { $ref: '#/components/schemas/AccountDataDelta' }, examples: { card: { value: { data: { id: "ac000000-0000-4000-8000-0000000000c1", name: "Cartão SCVC", kind: card, bank: null, opening_balance: 0, opening_on: "2026-11-01", balance: 0, has_transactions: false } } } } } } }
+        '422':
+          description: errors
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              examples:
+                card_with_bank: { value: { error: { code: invalid, field: bank, message: "Cartão não tem banco, agência e número." } } }
+
+  /sharing-links:
+    get:
+      operationId: finance_sharing_link_list
+      description: "Owner only. Links where the active company is a side (removed ones left out). Order created_at DESC, id DESC."
+      responses:
+        '200': { description: links, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/SharingLink' } } } }, examples: { one: { value: { data: [ { $ref: '#/components/examples/LinkFromGrain/value' } ] } } } } } }
+        '403': { description: "`forbidden`: not an owner" }
+    post:
+      operationId: finance_sharing_link_register
+      description: "A user who is an owner of the active company AND of company_id. Order (binding, Delta 1 L-3): require_user -> owner here -> owner of company_id (403, same body for no such company) -> self 422 -> 409. Assistant: closed. Audited in both companies."
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [company_id], additionalProperties: false, properties: { company_id: { type: string, format: uuid, description: "the other company; never stored as client input beyond the pair" } } }
+            examples:
+              farm: { value: { company_id: "c0000000-0000-4000-8000-00000000fa01" } }
+      responses:
+        '201': { description: link, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SharingLink' } } }, examples: { new: { value: { data: { id: "5a000000-0000-4000-8000-000000000001", other_company: { name: "Fazenda São Carlos" }, created_at: "2026-11-11T17:00:00Z", offered_by_us: [], offered_to_us: [] } } } } } } }
+        '403': { description: "`forbidden`: not an owner of both, not a member of the other, or no such company (same body)" }
+        '409': { description: "company_link_exists", content: { application/json: { examples: { repeat: { value: { error: { code: company_link_exists, message: "Estas companhias já estão vinculadas." } } } } } } }
+        '422': { description: "invalid on company_id (the active company itself)", content: { application/json: { examples: { self: { value: { error: { code: invalid, field: company_id, message: "Escolha outra companhia." } } } } } } }
+  /sharing-links/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    delete:
+      operationId: finance_sharing_link_remove
+      description: "Owner of either side. Soft; withdraws its live offers in the same commit; past payments stay. A link id of which the active company is not a side, or removed -> 404 (after the owner check). Assistant: closed."
+      responses:
+        '204': { description: removed }
+        '403': { description: "`forbidden`: not an owner" }
+        '404': { description: "`not_found`: not a link of the active company, or already removed" }
+  /sharing-links/{id}/offers:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      operationId: finance_account_offer_register
+      description: "Owner of the account's company (the active one). offered_to is DERIVED from the link (its other side), never from the body. The account must be the active company's, not removed (404). Refused 422 link_owner_not_shared when the two companies no longer share an owner (Delta 1 M-1). Assistant: closed."
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [account_id], additionalProperties: false, properties: { account_id: { type: string, format: uuid } } }
+            examples:
+              card: { value: { account_id: "ac000000-0000-4000-8000-0000000000c1" } }
+      responses:
+        '201': { description: "the link with offered_by_us updated", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/SharingLink' } } } } } }
+        '403': { description: "`forbidden`" }
+        '404': { description: "`not_found`: link or account not of the active company, or removed" }
+        '422': { description: "link_owner_not_shared", content: { application/json: { examples: { not_shared: { value: { error: { code: link_owner_not_shared, message: "As companhias não têm mais um dono em comum." } } } } } } }
+        '409': { description: "account_already_offered", content: { application/json: { examples: { repeat: { value: { error: { code: account_already_offered, message: "Esta conta já está oferecida a esta companhia." } } } } } } }
+  /sharing-links/{id}/offers/{account_id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: account_id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: finance_account_offer_remove
+      description: "Owner of the account's company. Withdraws the live offer (soft). Assistant: closed."
+      responses:
+        '204': { description: withdrawn }
+        '404': { description: "`not_found`: no live offer of an own account on this link" }
+
+  /offered-accounts:
+    get:
+      operationId: finance_offered_account_list
+      description: "Owner or shared_account:use (AC-29). Live offers TO the active company whose two companies still share an owner (Delta 1 M-1): names only (Q4). The account picker's second group (AC-12). Order company_name, account_name."
+      responses:
+        '200':
+          description: offered accounts
+          content:
+            application/json:
+              schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/OfferedAccount' } } } }
+              examples:
+                one: { value: { data: [ { account_id: "ac000000-0000-4000-8000-0000000000c1", account_name: "Cartão SCVC", company_name: "Fazenda São Carlos" } ] } }
+        '403': { description: "`forbidden`" }
+
+  /intercompany-payments:
+    post:
+      operationId: finance_intercompany_payment_register
+      description: >-
+        In the expense's company B (active). settlement:create + shared_account:use. One commit: B's settlement (kind intercompany),
+        A's Out transaction of net = amount + interest - discount, A's inter-company receivable and B's inter-company payable of net,
+        due settled_on. Assistant: write_s, enricher, and full consent on both companies (gate).
+        Order (Delta 10, replaces Delta 1 L-3): 403 permission -> 404 title -> 422 kind/origin -> 404/422 account resolution -> 422 shared owner -> 409 version -> 422 amounts/installment -> 422 opening date (last, before any write).
+        No refusal names A's data (L-2).
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterIntercompanyPaymentBody' }
+            examples:
+              card_pays_expense: { value: { title_id: "71000000-0000-4000-8000-000000000001", installment_number: 1, account_id: "ac000000-0000-4000-8000-0000000000c1", amount: 125000, interest: 0, discount: 0, settled_on: "2026-11-11", version: 3 } }
+      responses:
+        '201': { description: "B's view", content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/IntercompanyPayment' } } }, examples: { expense_side: { $ref: '#/components/examples/PaymentExpenseSide' } } } } }
+        '400': { description: "`bad_request`: unknown field" }
+        '403':
+          description: "`forbidden`: missing settlement:create or shared_account:use; integration key; assistant without full on both"
+          content:
+            application/json:
+              examples:
+                assistant: { value: { error: { code: forbidden, message: "O assistente só usa a conta de outra companhia quando a conexão tem acesso completo às duas companhias." } } }
+        '404': { description: "`not_found`: title not of the active company; account never offered to the active company (own account, forged id, no link)" }
+        '409': { description: "`conflict`: the title's version changed (another settlement of the same installment)" }
+        '422':
+          description: errors
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              examples:
+                not_offered: { value: { error: { code: account_not_offered, message: "Esta conta não está disponível para esta companhia." } } }
+                receivable: { value: { error: { code: intercompany_payable_only, message: "Só contas a pagar podem ser pagas com a conta de outra companhia." } } }
+                circular: { value: { error: { code: intercompany_title_own_account, message: "Dê baixa no acerto entre as companhias com uma conta da própria companhia." } } }
+                exceeds: { value: { error: { code: settlement_exceeds_installment, message: "O valor passa do que falta pagar desta parcela." } } }
+                before_opening: { value: { error: { code: invalid, field: settled_on, message: "A data é anterior à abertura desta conta." } }, description: "no date of A's account (Delta 1 L-2)" }
+                no_shared_owner: { value: { error: { code: account_not_offered, message: "Esta conta não está disponível para esta companhia." } }, description: "the companies no longer share an owner (Delta 1 M-1): same body as a withdrawn offer" }
+    get:
+      operationId: finance_intercompany_payment_list
+      description: "settlement:read. Payments where the active company is either side, each in that side's view. Filters: side (expense | account), from, to on settled_on. Order settled_on DESC, created_at DESC, id DESC. Paginated as every list."
+      parameters:
+        - { name: side, in: query, schema: { type: string, enum: [expense, account] } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        '200': { description: list, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: '#/components/schemas/IntercompanyPayment' } } } }, examples: { account_side: { value: { data: [ { $ref: '#/components/examples/PaymentAccountSide/value/data' } ] } } } } } }
+  /intercompany-payments/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      operationId: finance_intercompany_payment_get
+      description: "settlement:read. The active company's view."
+      responses:
+        '200': { description: payment, content: { application/json: { schema: { type: object, properties: { data: { $ref: '#/components/schemas/IntercompanyPayment' } } }, examples: { expense_side: { $ref: '#/components/examples/PaymentExpenseSide' }, account_side: { $ref: '#/components/examples/PaymentAccountSide' } } } } }
+        '404': { description: "`not_found`: neither side is the active company" }
+    delete:
+      operationId: finance_intercompany_payment_remove
+      description: >-
+        Estorno (FINAL, ADR 0025 Delta 2 D2.2, user U-6 b). The same route, answered by the active company's side.
+        Side B (expense): settlement:delete + shared_account:use; order 403 -> 404 -> 422 side_purged -> 422 account_not_offered (no shared owner, AC-31) -> 422 intercompany_title_has_settlements.
+        Side A (account): an OWNER of A only (no permission grants it; a member gets 403); order 403 -> 404 -> 422 side_purged -> 422 intercompany_title_has_settlements; no shared-owner check.
+        Either side, one commit: B's settlement, A's transaction and both inter-company titles removed; B's installment is open again; audited in both companies with side.
+        Allowed after the offer was withdrawn or the link removed. A second reversal (either side) -> 404.
+        Assistant: write_s, full + live membership on both, the other company resolved from the payment row.
+      responses:
+        '204': { description: reversed }
+        '403': { description: "`forbidden`: side B without settlement:delete or shared_account:use; side A not an owner; assistant without full on both" }
+        '404': { description: "`not_found`" }
+        '422':
+          description: errors
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorBody' }
+              examples:
+                no_shared_owner: { value: { error: { code: account_not_offered, message: "Esta conta não está disponível para esta companhia." } } }
+                settled: { value: { error: { code: intercompany_title_has_settlements, message: "O acerto entre as companhias já tem baixas. Estorne-as antes." } } }
+                purged: { value: { error: { code: intercompany_payment_side_purged, message: "A outra companhia foi excluída; este pagamento não pode mais ser estornado." } } }
+
+  /titles:
+    get:
+      operationId: finance_title_list
+      description: "Delta only (Delta 7): the existing origin/origin_id filter (ADR 0022) accepts origin intercompany_payable (B) and intercompany_receivable (A); origin_id is the payment id (IntercompanyPayment.id). Each row carries counterpart_company_name (TitleDataDelta). Unknown values are refused as today."
+      parameters:
+        - { name: origin, in: query, schema: { type: string, description: "adds intercompany_payable, intercompany_receivable" } }
+        - { name: origin_id, in: query, schema: { type: string, format: uuid, description: "for the two inter-company origins: the payment id" } }
+  /titles/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    patch:
+      operationId: finance_title_update
+      description: "Delta only (Delta 1 L-4): the category of an inter-company title is fixed."
+      responses:
+        '422': { description: title_category_fixed, content: { application/json: { examples: { category: { value: { error: { code: title_category_fixed, message: "A categoria do acerto entre companhias não muda." } } } } } } }
+  /accounts/{id}/transfer:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      operationId: finance_account_transfer
+      description: "Unchanged. An offered account of another company as {id} or to_account_id -> 404 not_found (Delta 1 L-4; router test)."
+      responses:
+        '404': { description: "`not_found`" }
+  /settlements/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    delete:
+      operationId: finance_settlement_remove
+      description: "Delta only: a settlement of kind intercompany is refused (reverse through DELETE /intercompany-payments/{id}). Same refusal on ADR 0022's PATCH /settlements/{id}."
+      responses:
+        '422': { description: settlement_intercompany, content: { application/json: { examples: { intercompany: { value: { error: { code: settlement_intercompany, message: "Esta baixa foi paga com a conta de outra companhia. Estorne pelo pagamento." } } } } } } }
+  /transactions/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    delete:
+      operationId: finance_transaction_remove
+      description: "Delta only: a transaction of origin intercompany is refused. Same refusal on ADR 0022's PATCH /transactions/{id}."
+      responses:
+        '422': { description: transaction_from_intercompany_payment, content: { application/json: { examples: { intercompany: { value: { error: { code: transaction_from_intercompany_payment, message: "Este lançamento é de um pagamento para outra companhia: estorne pelo pagamento." } } } } } } }
+
+components:
+  schemas:
+    ErrorBody: { type: object, properties: { error: { type: object, required: [code, message], properties: { code: { type: string }, message: { type: string }, field: { type: string } } } } }
+    AccountKind: { type: string, enum: [bank, cash, card], description: "card = Cartão (S2). bank details only for bank." }
+    RegisterAccountBodyDelta:
+      type: object
+      properties: { kind: { $ref: '#/components/schemas/AccountKind' } }
+    AccountDataDelta:
+      type: object
+      properties: { data: { type: object, properties: { kind: { $ref: '#/components/schemas/AccountKind' }, bank: { type: [object, 'null'] } } } }
+    SharingLink:
+      type: object
+      required: [id, other_company, shared_owner, created_at, offered_by_us, offered_to_us]
+      properties:
+        id: { type: string, format: uuid }
+        other_company: { type: object, required: [name], properties: { name: { type: string } }, description: "name only; the other company's id is never answered" }
+        shared_owner: { type: boolean, description: "Delta 1 M-1: false when the two companies no longer share an owner; the offers are then unusable" }
+        created_at: { type: string, format: date-time }
+        offered_by_us: { type: array, items: { type: object, required: [account_id, account_name], properties: { account_id: { type: string, format: uuid }, account_name: { type: string } } } }
+        offered_to_us: { type: array, description: "Delta 6: names of the other company's accounts offered to the active company; [] when shared_owner is false", items: { type: object, required: [account_id, account_name], properties: { account_id: { type: string, format: uuid }, account_name: { type: string } } } }
+    OfferedAccount:
+      type: object
+      required: [account_id, account_name, company_name]
+      properties:
+        account_id: { type: string, format: uuid }
+        account_name: { type: string }
+        company_name: { type: string }
+    RegisterIntercompanyPaymentBody:
+      type: object
+      additionalProperties: false
+      required: [title_id, installment_number, account_id, amount, settled_on]
+      properties:
+        title_id: { type: string, format: uuid, description: "a payable of the active company" }
+        installment_number: { type: integer, minimum: 1 }
+        account_id: { type: string, format: uuid, description: "an account offered to the active company (from GET /offered-accounts)" }
+        amount: { type: integer, format: int64, minimum: 1 }
+        interest: { type: integer, format: int64, minimum: 0, default: 0 }
+        discount: { type: integer, format: int64, minimum: 0, default: 0 }
+        settled_on: { type: string, format: date }
+        version: { type: integer, format: int64, description: "the title's version the client read; different -> 409" }
+    IntercompanyPayment:
+      type: object
+      description: "One shape, two views. side = expense (B): settlement, title, payable. side = account (A): transaction, receivable, the B title's description only."
+      required: [id, side, other_company_name, account_name, description, amount, interest, discount, net, settled_on, other_company_purged, reversed, expense, account, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        side: { type: string, enum: [expense, account] }
+        other_company_name: { type: string, description: "snapshot at creation" }
+        account_name: { type: string, description: "snapshot at creation" }
+        description: { type: string, description: "the B title's description" }
+        amount: { type: [integer, 'null'], format: int64, description: "side expense only (from B's settlement); null on side account (Delta 3, DBA T7)" }
+        interest: { type: [integer, 'null'], format: int64, description: "side expense only; null on side account" }
+        discount: { type: [integer, 'null'], format: int64, description: "side expense only; null on side account" }
+        net: { type: integer, format: int64, description: "amount + interest - discount; the only amount A sees" }
+        settled_on: { type: string, format: date }
+        other_company_purged: { type: boolean }
+        reversed: { type: boolean }
+        expense: { type: [object, 'null'], description: "only on side expense", required: [settlement_id, title_id, installment_number, payable_title_id], properties: { settlement_id: { type: string, format: uuid }, title_id: { type: string, format: uuid }, installment_number: { type: integer }, payable_title_id: { type: string, format: uuid } } }
+        account: { type: [object, 'null'], description: "only on side account", required: [account_id, transaction_id, receivable_title_id], properties: { account_id: { type: string, format: uuid }, transaction_id: { type: string, format: uuid }, receivable_title_id: { type: string, format: uuid } } }
+        created_at: { type: string, format: date-time }
+    SettlementDataDelta:
+      type: object
+      description: "GET /titles/{id} settlements and /settlements: kind gains intercompany (account_id null)."
+      properties:
+        kind: { type: string, enum: [payment, offset, intercompany], description: "credit is added by ADR 0024" }
+        intercompany: { type: [object, 'null'], required: [payment_id, account_name, company_name], properties: { payment_id: { type: string, format: uuid }, account_name: { type: string }, company_name: { type: string } }, description: "label: Paga com a conta {account_name} da {company_name}" }
+    TransactionDataDelta:
+      type: object
+      description: "origin gains intercompany (no category)."
+      properties:
+        origin: { type: string, enum: [manual, settlement, transfer, intercompany] }
+        intercompany: { type: [object, 'null'], required: [payment_id, company_name], properties: { payment_id: { type: string, format: uuid }, company_name: { type: string } }, description: "label: Pagamento da {company_name}: {description}" }
+    TitleDataDelta:
+      type: object
+      description: "origin gains intercompany_receivable / intercompany_payable; partner_id null; counterpart named by company. Delta 7: counterpart_company_name is on every title (list and get), null outside the two origins."
+      required: [counterpart_company_name]
+      properties:
+        origin: { type: string, enum: [intercompany_receivable, intercompany_payable] }
+        partner_id: { type: 'null' }
+        counterpart_company_name: { type: [string, 'null'], description: "set only for the inter-company origins" }
+  examples:
+    LinkFromGrain:
+      value: { id: "5a000000-0000-4000-8000-000000000001", other_company: { name: "Fazenda São Carlos" }, created_at: "2026-11-11T17:00:00Z", offered_by_us: [], offered_to_us: [ { account_id: "ac000000-0000-4000-8000-0000000000c1", account_name: "Cartão SCVC" } ] }
+    PaymentExpenseSide:
+      value: { data: { id: "1c000000-0000-4000-8000-000000000001", side: expense, other_company_name: "Fazenda São Carlos", account_name: "Cartão SCVC", description: "Peças do secador", amount: 125000, interest: 0, discount: 0, net: 125000, settled_on: "2026-11-11", other_company_purged: false, reversed: false, expense: { settlement_id: "5e000000-0000-4000-8000-000000000001", title_id: "71000000-0000-4000-8000-000000000001", installment_number: 1, payable_title_id: "71000000-0000-4000-8000-0000000000b2" }, account: null, created_at: "2026-11-11T17:05:00Z" } }
+    PaymentAccountSide:
+      value: { data: { id: "1c000000-0000-4000-8000-000000000001", side: account, other_company_name: "Cerealista Pioneiro", account_name: "Cartão SCVC", description: "Peças do secador", amount: null, interest: null, discount: null, net: 125000, settled_on: "2026-11-11", other_company_purged: false, reversed: false, expense: null, account: { account_id: "ac000000-0000-4000-8000-0000000000c1", transaction_id: "7a000000-0000-4000-8000-000000000001", receivable_title_id: "71000000-0000-4000-8000-0000000000a1" }, created_at: "2026-11-11T17:05:00Z" } }
