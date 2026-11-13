@@ -15,7 +15,8 @@ use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use super::{router, sharing_router};
+use super::{documents_router, router, sharing_router};
+use crate::application::ports::fakes::fiscal_note_directory::FakeFiscalNoteDirectory;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::member_directory::FakeMemberDirectory;
 use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
@@ -55,6 +56,7 @@ struct Api {
     pool: PgPool,
     sharing: Router,
     finance: Router,
+    docs: Router,
     owners: Arc<FakeOwnerDirectory>,
     /// B, the expense's company.
     grain: Uuid,
@@ -106,10 +108,24 @@ impl Api {
             Arc::new(FakePlantingDirectory::default()),
             Arc::new(InMemoryFileStorage::default()),
         );
+        let docs = documents_router(
+            pool.clone(),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeProductCatalog::default()),
+            Arc::new(FakeHarvestCatalog::default()),
+            Arc::new(FakeTicketDirectory::default()),
+            Arc::new(FakeStockDirectory::default()),
+            Arc::new(FakeMemberDirectory::default()),
+            Arc::new(FakePlantingDirectory::default()),
+            Arc::new(InMemoryFileStorage::default()),
+            Arc::new(FakeFiscalNoteDirectory::default()),
+            shared_kernel::nfe::TrustAnchors::empty(),
+        );
         let mut api = Self {
             pool: pool.clone(),
             sharing: sharing_router(pool.clone(), owners.clone()),
             finance,
+            docs,
             owners,
             grain,
             farm,
@@ -2033,4 +2049,500 @@ async fn delta7_titles_origin_filter_answers_only_the_caller_company_title(pool:
         Vec::<Value>::new()
     );
     assert_ne!(payable_id, Value::Null);
+}
+
+const BOUNDARY: &str = "scvc-boundary";
+
+fn ids(body: &Value) -> Vec<Value> {
+    body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].clone())
+        .collect()
+}
+
+impl Api {
+    async fn docs_as(
+        &self,
+        company_id: Uuid,
+        who: Who<'_>,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        self.send(&self.docs, company_id, who, method, uri, body)
+            .await
+    }
+
+    async fn docs_read(&self, company_id: Uuid, uri: &str) -> Value {
+        let (status, body) = self
+            .docs_as(company_id, Who::Owner, Method::GET, uri, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        body
+    }
+
+    async fn upload(
+        &self,
+        company_id: Uuid,
+        doc_type: &str,
+        target: &str,
+        id: Uuid,
+        marker: &str,
+    ) -> (StatusCode, Value) {
+        let links = format!("[{{\"target\":\"{target}\",\"id\":\"{id}\"}}]");
+        let mut payload = Vec::new();
+        for (name, value) in [("type", doc_type), ("links", links.as_str())] {
+            payload.extend_from_slice(
+                format!(
+                    "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        payload.extend_from_slice(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{marker}.pdf\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        payload.extend_from_slice(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n");
+        payload.extend_from_slice(marker.as_bytes());
+        payload.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri("/documents")
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .header("idempotency-key", Uuid::now_v7().to_string())
+            .body(Body::from(payload))
+            .unwrap();
+        let actor = self.actor(company_id, Who::Owner);
+        let extensions = request.extensions_mut();
+        extensions.insert(actor.caller().clone());
+        extensions.insert(actor);
+        let response = self.docs.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn uploaded(
+        &self,
+        company_id: Uuid,
+        doc_type: &str,
+        target: &str,
+        id: Uuid,
+        marker: &str,
+    ) -> Uuid {
+        let (status, body) = self.upload(company_id, doc_type, target, id, marker).await;
+        assert_eq!(status, StatusCode::CREATED, "{doc_type}: {body}");
+        id_of(&body["data"]["id"])
+    }
+
+    async fn filtered(&self, company_id: Uuid, filter: &str) -> Vec<Value> {
+        ids(&self.read(company_id, &format!("/titles?{filter}")).await)
+    }
+
+    async fn receivable_of(&self, payment_id: &str) -> (Uuid, Value) {
+        let (status, view) = self
+            .call(
+                self.farm,
+                Who::Owner,
+                Method::GET,
+                &format!("{PAY}/{payment_id}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        (id_of(&view["data"]["account"]["receivable_title_id"]), view)
+    }
+}
+
+fn settlement_documents(body: &Value) -> Vec<Value> {
+    body["data"]["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["id"].clone())
+        .collect()
+}
+
+fn id_of(value: &Value) -> Uuid {
+    value.as_str().unwrap().parse().unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn delta8_ac36_b_s_intercompany_settlement_counts_for_receipts_and_a_reversal_leaves_the_count(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let (title, payment) = api.pay(1_000).await;
+    let settlement = id_of(&payment["expense"]["settlement_id"]);
+    let title_json = json!(title.to_string());
+
+    let before = api.read(api.grain, &format!("/titles/{title}")).await;
+    assert_eq!(
+        before["data"]["indicators"]["missing_receipt"], true,
+        "{before}"
+    );
+    assert_eq!(before["data"]["settlements"][0]["kind"], "intercompany");
+    assert_eq!(before["data"]["settlements"][0]["receipt_missing"], true);
+    assert!(
+        api.filtered(api.grain, "receipt=without")
+            .await
+            .contains(&title_json)
+    );
+    assert!(
+        !api.filtered(api.grain, "receipt=with")
+            .await
+            .contains(&title_json)
+    );
+
+    let receipt = api
+        .uploaded(api.grain, "comprovante", "settlement", settlement, "pix")
+        .await;
+    let recibo = api
+        .uploaded(api.grain, "recibo", "settlement", settlement, "recibo")
+        .await;
+    let other = api
+        .uploaded(api.grain, "outro", "settlement", settlement, "outro")
+        .await;
+
+    let after = api.read(api.grain, &format!("/titles/{title}")).await;
+    assert_eq!(
+        after["data"]["indicators"]["missing_receipt"], false,
+        "{after}"
+    );
+    assert_eq!(after["data"]["settlements"][0]["receipt_missing"], false);
+    assert_eq!(after["data"]["documents_count"], 3);
+    assert!(
+        !api.filtered(api.grain, "receipt=without")
+            .await
+            .contains(&title_json)
+    );
+    assert!(
+        api.filtered(api.grain, "receipt=with")
+            .await
+            .contains(&title_json)
+    );
+
+    let (status, body) = api.reverse(api.grain, REVERSER, &payment["id"]).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    assert!(
+        !api.filtered(api.grain, "receipt=without")
+            .await
+            .contains(&title_json)
+    );
+    assert!(
+        !api.filtered(api.grain, "receipt=with")
+            .await
+            .contains(&title_json)
+    );
+    let reversed = api.read(api.grain, &format!("/titles/{title}")).await;
+    assert_eq!(
+        reversed["data"]["indicators"]["missing_receipt"], false,
+        "{reversed}"
+    );
+    let kept = api
+        .docs_read(api.grain, &format!("/settlements/{settlement}/documents"))
+        .await;
+    assert_eq!(kept["data"]["reversed"], true, "{kept}");
+    let kept: BTreeSet<String> = settlement_documents(&kept)
+        .iter()
+        .map(|id| id.as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        kept,
+        [receipt, recibo, other]
+            .iter()
+            .map(Uuid::to_string)
+            .collect::<BTreeSet<_>>()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn delta8_c6_a_differing_intercompany_receipt_is_a_mismatch_with_one_linked_net(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let (title, payment) = api.pay(1_000).await;
+    let settlement = id_of(&payment["expense"]["settlement_id"]);
+    let receipt = api
+        .uploaded(api.grain, "comprovante", "settlement", settlement, "pix")
+        .await;
+    sqlx::query(
+        "INSERT INTO finance.document_payment_proofs (document_id, company_id, doc_type, source, amount)
+         VALUES ($1, $2, 'comprovante', 'manual', 999)
+         ON CONFLICT (document_id) DO UPDATE SET amount = 999",
+    )
+    .bind(receipt)
+    .bind(api.grain)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let read = api.read(api.grain, &format!("/titles/{title}")).await;
+    assert_eq!(
+        read["data"]["indicators"]["receipt_mismatch"], true,
+        "{read}"
+    );
+    assert!(
+        api.filtered(api.grain, "mismatch=true")
+            .await
+            .contains(&json!(title.to_string()))
+    );
+    let document = api
+        .docs_read(api.grain, &format!("/documents/{receipt}"))
+        .await;
+    assert_eq!(
+        document["data"]["warnings"]["divergence"]["amount"], 999,
+        "{document}"
+    );
+    assert_eq!(
+        document["data"]["warnings"]["divergence"]["linked_net_total"],
+        1_030
+    );
+    let view: i64 = sqlx::query_scalar(
+        "SELECT linked_net_total FROM finance.payment_proof_balances WHERE document_id = $1",
+    )
+    .bind(receipt)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(view, 1_030);
+}
+
+#[sqlx::test(migrations = false)]
+async fn delta8_ac37_nothing_in_a_returns_counts_or_reveals_b_s_receipt(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let (title, payment) = api.pay(1_000).await;
+    let payment_id = payment["id"].as_str().unwrap();
+    let settlement = id_of(&payment["expense"]["settlement_id"]);
+    let payable = id_of(&payment["expense"]["payable_title_id"]);
+    let (receivable, view_before) = api.receivable_of(payment_id).await;
+    let receivable_json = json!(receivable.to_string());
+    let a_titles = api.read(api.farm, "/titles").await;
+    let a_documents = api.docs_read(api.farm, "/documents").await;
+    let a_receipts = api.docs_read(api.farm, "/documents?type=comprovante").await;
+    let a_transactions = api.read(api.farm, "/transactions").await;
+    let a_export = crate::infra::database::export::export_company(&pool, api.farm)
+        .await
+        .unwrap();
+
+    let receipt = api
+        .uploaded(
+            api.grain,
+            "comprovante",
+            "settlement",
+            settlement,
+            "pix-da-cerealista",
+        )
+        .await;
+    api.uploaded(
+        api.grain,
+        "recibo",
+        "settlement",
+        settlement,
+        "recibo-da-cerealista",
+    )
+    .await;
+    let receipt_text = receipt.to_string();
+    let sha256: String =
+        sqlx::query_scalar("SELECT sha256 FROM finance.document_versions WHERE document_id = $1")
+            .bind(receipt)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    let titles = api.read(api.farm, "/titles").await;
+    assert_eq!(
+        titles, a_titles,
+        "point 1: A's list and totals are unchanged"
+    );
+    let row = titles["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == receivable_json)
+        .unwrap();
+    assert_eq!(row["documents_count"], 0, "{row}");
+    assert_eq!(row["indicators"]["missing_receipt"], false);
+    assert_eq!(row["indicators"]["receipt_mismatch"], false);
+    assert!(
+        !api.filtered(api.farm, "receipt=with")
+            .await
+            .contains(&receivable_json)
+    );
+    assert!(
+        !api.filtered(api.farm, "receipt=without")
+            .await
+            .contains(&receivable_json)
+    );
+
+    let get = api.read(api.farm, &format!("/titles/{receivable}")).await;
+    assert_eq!(get["data"]["settlements"], json!([]), "point 2: {get}");
+    let docs = api
+        .docs_read(api.farm, &format!("/titles/{receivable}/documents"))
+        .await;
+    assert!(!docs.to_string().contains(&receipt_text), "point 2: {docs}");
+
+    for uri in [
+        format!("/settlements/{settlement}/documents"),
+        format!("/documents/{receipt}"),
+        format!("/documents/{receipt}/file"),
+        format!("/documents/{receipt}/preview"),
+        format!("/documents/{receipt}/versions"),
+        format!("/documents/{receipt}/versions/1/file"),
+    ] {
+        let (status, body) = api
+            .docs_as(api.farm, Who::Owner, Method::GET, &uri, None)
+            .await;
+        let random = uri.replace(&receipt_text, &Uuid::now_v7().to_string());
+        let random = random.replace(&settlement.to_string(), &Uuid::now_v7().to_string());
+        let (random_status, random_body) = api
+            .docs_as(api.farm, Who::Owner, Method::GET, &random, None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "point 3 {uri}: {body}");
+        assert_eq!(
+            (status, &body),
+            (random_status, &random_body),
+            "point 3 {uri}"
+        );
+    }
+
+    assert_eq!(
+        api.docs_read(api.farm, "/documents").await,
+        a_documents,
+        "point 4"
+    );
+    assert_eq!(
+        api.docs_read(api.farm, "/documents?type=comprovante").await,
+        a_receipts,
+        "point 4"
+    );
+    let duplicates = api
+        .docs_read(api.farm, &format!("/documents/duplicates?sha256={sha256}"))
+        .await;
+    assert!(
+        !duplicates.to_string().contains(&receipt_text),
+        "point 4: {duplicates}"
+    );
+
+    let links_before = api
+        .scalar("SELECT count(*) FROM finance.document_links")
+        .await;
+    let documents_before = api.scalar("SELECT count(*) FROM finance.documents").await;
+    let (status, body) = api
+        .upload(api.farm, "comprovante", "settlement", settlement, "forjado")
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "point 5: {body}");
+    assert_eq!(
+        api.scalar("SELECT count(*) FROM finance.document_links")
+            .await,
+        links_before
+    );
+    assert_eq!(
+        api.scalar("SELECT count(*) FROM finance.documents").await,
+        documents_before
+    );
+
+    let (_, view_after) = api.receivable_of(payment_id).await;
+    assert_eq!(view_after, view_before, "point 6");
+    assert_eq!(
+        api.read(api.farm, "/transactions").await,
+        a_transactions,
+        "point 6"
+    );
+
+    let export = crate::infra::database::export::export_company(&pool, api.farm)
+        .await
+        .unwrap();
+    let text = |entries: Vec<shared_kernel::export::ExportEntry>| -> Vec<(String, Vec<u8>)> {
+        entries
+            .into_iter()
+            .map(|entry| entry.into_parts())
+            .collect()
+    };
+    let (export, a_export) = (text(export), text(a_export));
+    assert_eq!(export, a_export, "point 7");
+    assert!(
+        export.iter().all(|(_, bytes)| {
+            let content = String::from_utf8_lossy(bytes);
+            !content.contains(&receipt_text) && !content.contains("pix-da-cerealista")
+        }),
+        "point 7"
+    );
+
+    let in_b = api
+        .docs_read(api.grain, &format!("/settlements/{settlement}/documents"))
+        .await;
+    assert_eq!(settlement_documents(&in_b).len(), 2, "point 8: {in_b}");
+    let b_title = api.read(api.grain, &format!("/titles/{title}")).await;
+    assert_eq!(b_title["data"]["indicators"]["missing_receipt"], false);
+    let (status, _) = api
+        .docs_as(
+            api.grain,
+            Who::Member(&["title:read"]),
+            Method::GET,
+            &format!("/settlements/{settlement}/documents"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "point 8");
+
+    let b_payable = api.read(api.grain, &format!("/titles/{payable}")).await;
+    let own = api
+        .uploaded(api.farm, "outro", "title", receivable, "acerto-da-fazenda")
+        .await;
+    let mine = api.read(api.farm, &format!("/titles/{receivable}")).await;
+    assert_eq!(mine["data"]["documents_count"], 1, "point 9: {mine}");
+    assert_eq!(
+        api.read(api.grain, &format!("/titles/{title}")).await["data"]["documents_count"],
+        b_title["data"]["documents_count"],
+        "point 9"
+    );
+    assert_eq!(
+        api.read(api.grain, &format!("/titles/{payable}")).await["data"]["documents_count"],
+        b_payable["data"]["documents_count"],
+        "point 9"
+    );
+    assert_eq!(
+        settlement_documents(
+            &api.docs_read(api.grain, &format!("/settlements/{settlement}/documents"))
+                .await
+        )
+        .len(),
+        2
+    );
+
+    for target in [("settlement", settlement), ("title", title)] {
+        let (status, body) = api
+            .docs_as(
+                api.farm,
+                Who::Owner,
+                Method::POST,
+                &format!("/documents/{own}/links"),
+                Some(json!({ "links": [{ "target": target.0, "id": target.1 }] })),
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "point 5 {}: {body}",
+            target.0
+        );
+    }
+    assert_eq!(
+        api.scalar("SELECT count(*) FROM finance.document_links")
+            .await,
+        links_before + 1
+    );
 }

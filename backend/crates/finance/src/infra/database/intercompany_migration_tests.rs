@@ -11,6 +11,30 @@ const VALIDATE_UP: &str =
     include_str!("../../../migrations/20261111200000_validate_intercompany_checks.up.sql");
 const VALIDATE_DOWN: &str =
     include_str!("../../../migrations/20261111200000_validate_intercompany_checks.down.sql");
+const RECEIPTS_UP: &str =
+    include_str!("../../../migrations/20261111210000_count_intercompany_receipts.up.sql");
+const RECEIPTS_DOWN: &str =
+    include_str!("../../../migrations/20261111210000_count_intercompany_receipts.down.sql");
+const RECEIPT_KINDS: [&str; 2] = ["payment", "intercompany"];
+const NO_RECEIPT_KINDS: [&str; 1] = ["offset"];
+const RECEIPT_VIEWS: [&str; 4] = [
+    "titles_missing_receipt",
+    "titles_receipt_mismatch",
+    "payment_proof_balances",
+    "document_counting_links",
+];
+/// ADR 0024's settlements_kind_check as build/be-71-train-b's 20261110160000 writes it (its
+/// credit_uses FK left out).
+const CREDIT_SHAPE: &str = "ALTER TABLE finance.settlements ADD COLUMN credit_use_id UUID;
+ALTER TABLE finance.settlements DROP CONSTRAINT settlements_kind_check;
+ALTER TABLE finance.settlements
+  ADD CONSTRAINT settlements_kind_check CHECK (
+    (kind = 'payment' AND account_id IS NOT NULL AND offset_id IS NULL AND credit_use_id IS NULL)
+    OR (kind = 'offset' AND account_id IS NULL AND offset_id IS NOT NULL AND credit_use_id IS NULL
+        AND interest = 0 AND discount = 0)
+    OR (kind = 'credit' AND account_id IS NULL AND offset_id IS NULL AND credit_use_id IS NOT NULL
+        AND interest = 0 AND discount = 0)
+  );";
 
 async fn definition(pool: &PgPool, name: &str) -> (String, bool) {
     sqlx::query_as(
@@ -235,4 +259,257 @@ async fn the_catalog_up_refuses_a_missing_check(pool: PgPool) {
         refused.contains("titles_partner_check is missing on finance.titles or not a CHECK"),
         "{refused}"
     );
+}
+
+async fn run(tx: &mut sqlx::PgConnection, sql: &str) -> Result<(), String> {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(&mut *tx)
+        .await
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+async fn kinds(tx: &mut sqlx::PgConnection) -> (Vec<String>, String) {
+    let definition: String = sqlx::query_scalar(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'settlements_kind_check'",
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let kinds: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT m[1] FROM regexp_matches($1, 'kind = ''([a-z_]+)''', 'g') AS m ORDER BY 1",
+    )
+    .bind(&definition)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    (kinds, definition)
+}
+
+async fn view(tx: &mut sqlx::PgConnection, name: &str) -> String {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT pg_get_viewdef('finance.{name}'::regclass)"
+    )))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap()
+}
+
+async fn index(tx: &mut sqlx::PgConnection, name: &str) -> bool {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = $1)")
+        .bind(name)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+}
+
+fn every_settlement_kind() -> Vec<&'static str> {
+    use crate::enterprise::entities::settlement::SettlementKind;
+    let id = Uuid::nil();
+    let all = [
+        SettlementKind::Payment { account_id: id },
+        SettlementKind::Offset { offset_id: id },
+        SettlementKind::Intercompany { payment_id: id },
+    ];
+    for kind in all {
+        match kind {
+            SettlementKind::Payment { .. }
+            | SettlementKind::Offset { .. }
+            | SettlementKind::Intercompany { .. } => {}
+        }
+    }
+    all.iter().map(|kind| kind.as_str()).collect()
+}
+
+#[sqlx::test(migrations = false)]
+async fn delta8_c4_every_settlement_kind_is_accepted_and_decided_for_receipts(pool: PgPool) {
+    migrate(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let (live, definition) = kinds(&mut conn).await;
+
+    for kind in every_settlement_kind() {
+        assert!(
+            live.iter().any(|live| live == kind),
+            "{kind} refused by {definition}"
+        );
+    }
+    for kind in &live {
+        assert!(
+            RECEIPT_KINDS.contains(&kind.as_str()) || NO_RECEIPT_KINDS.contains(&kind.as_str()),
+            "settlement kind {kind} is neither a receipt kind nor a no-receipt kind: decide it"
+        );
+    }
+    for name in RECEIPT_VIEWS {
+        let text = view(&mut conn, name).await;
+        for kind in RECEIPT_KINDS {
+            assert!(
+                text.contains(&format!("'{kind}'")),
+                "{name} misses {kind}: {text}"
+            );
+        }
+        for kind in NO_RECEIPT_KINDS {
+            assert!(
+                !text.contains(&format!("'{kind}'")),
+                "{name} counts {kind}: {text}"
+            );
+        }
+    }
+    assert!(!index(&mut conn, "settlements_active_payment_idx").await);
+    assert!(!index(&mut conn, "settlements_active_receipt_idx").await);
+}
+
+#[sqlx::test(migrations = false)]
+async fn delta8_the_receipts_migration_round_trips_and_its_guards_refuse_another_branch_s_text(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let mut tx = pool.begin().await.unwrap();
+
+    run(&mut tx, RECEIPTS_DOWN).await.unwrap();
+    for name in RECEIPT_VIEWS {
+        let text = view(&mut tx, name).await;
+        assert!(
+            !text.contains("intercompany") && text.contains("'payment'"),
+            "{name}: {text}"
+        );
+    }
+    assert!(index(&mut tx, "settlements_active_payment_idx").await);
+    run(&mut tx, RECEIPTS_UP).await.unwrap();
+    for name in RECEIPT_VIEWS {
+        assert!(
+            view(&mut tx, name).await.contains("'intercompany'"),
+            "{name}"
+        );
+    }
+    assert!(!index(&mut tx, "settlements_active_payment_idx").await);
+    let refused = run(&mut tx, RECEIPTS_UP).await.unwrap_err();
+    assert!(
+        refused.contains("is not the add_documents text"),
+        "{refused}"
+    );
+    tx.rollback().await.unwrap();
+
+    let mut tx = pool.begin().await.unwrap();
+    run(
+        &mut tx,
+        "CREATE OR REPLACE VIEW finance.payment_proof_balances AS
+         SELECT l.company_id, l.document_id,
+                SUM(s.amount + s.interest - s.discount)::bigint AS linked_net_total,
+                count(*) AS active_settlements
+         FROM finance.document_links l
+         JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = l.company_id
+         WHERE l.unlinked_at IS NULL AND l.doc_type IN ('comprovante', 'recibo')
+           AND s.deleted_at IS NULL AND s.kind IN ('payment', 'intercompany', 'credit')
+         GROUP BY l.company_id, l.document_id",
+    )
+    .await
+    .unwrap();
+    let refused = run(&mut tx, RECEIPTS_DOWN).await.unwrap_err();
+    assert!(
+        refused.contains("payment_proof_balances is not 20261111210000's text"),
+        "{refused}"
+    );
+    tx.rollback().await.unwrap();
+
+    let mut tx = pool.begin().await.unwrap();
+    for sql in [RECEIPTS_DOWN, VALIDATE_DOWN, CATALOG_DOWN] {
+        run(&mut tx, sql).await.unwrap();
+    }
+    let refused = run(&mut tx, RECEIPTS_UP).await.unwrap_err();
+    assert!(refused.contains("run 20261111190000 first"), "{refused}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn delta8_the_catalog_adds_intercompany_on_top_of_adr_0024_s_credit_kind_and_takes_only_it_back(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let mut tx = pool.begin().await.unwrap();
+    for sql in [RECEIPTS_DOWN, VALIDATE_DOWN, CATALOG_DOWN] {
+        run(&mut tx, sql).await.unwrap();
+    }
+    assert_eq!(kinds(&mut tx).await.0, ["offset", "payment"]);
+    run(&mut tx, CREDIT_SHAPE).await.unwrap();
+
+    for round in 0..2 {
+        for sql in [CATALOG_UP, VALIDATE_UP, RECEIPTS_UP] {
+            run(&mut tx, sql).await.unwrap();
+        }
+        let (live, definition) = kinds(&mut tx).await;
+        assert_eq!(
+            live,
+            ["credit", "intercompany", "offset", "payment"],
+            "round {round}"
+        );
+        assert!(
+            definition.contains("(kind = 'intercompany'::text) AND (account_id IS NULL) AND (offset_id IS NULL) AND (credit_use_id IS NULL) AND (intercompany_payment_id IS NOT NULL)"),
+            "{definition}"
+        );
+        assert!(
+            definition.contains("(kind = 'credit'::text) AND (account_id IS NULL) AND (offset_id IS NULL) AND (credit_use_id IS NOT NULL) AND (intercompany_payment_id IS NULL)"),
+            "{definition}"
+        );
+        for sql in [RECEIPTS_DOWN, VALIDATE_DOWN, CATALOG_DOWN] {
+            run(&mut tx, sql).await.unwrap();
+        }
+        let (live, definition) = kinds(&mut tx).await;
+        assert_eq!(live, ["credit", "offset", "payment"], "round {round}");
+        assert!(
+            definition.contains("credit_use_id IS NOT NULL"),
+            "{definition}"
+        );
+    }
+
+    run(
+        &mut tx,
+        "ALTER TABLE finance.settlements DROP CONSTRAINT settlements_kind_check;
+         ALTER TABLE finance.settlements ADD CONSTRAINT settlements_kind_check
+           CHECK (kind IN ('payment', 'offset', 'credit', 'gift'))",
+    )
+    .await
+    .unwrap();
+    let refused = run(&mut tx, CATALOG_UP).await.unwrap_err();
+    assert!(
+        refused.contains("settlements_kind_check is not in a known shape"),
+        "{refused}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn delta8_an_offset_settlement_never_counts_for_receipts(pool: PgPool) {
+    migrate(&pool).await;
+    let company = Uuid::now_v7();
+    let (offset_title, payment_title) = (Uuid::now_v7(), Uuid::now_v7());
+    let mut tx = pool.begin().await.unwrap();
+    run(&mut tx, "SET LOCAL session_replication_role = replica")
+        .await
+        .unwrap();
+    for (title, kind, account, offset) in [
+        (offset_title, "offset", None, Some(Uuid::now_v7())),
+        (payment_title, "payment", Some(Uuid::now_v7()), None),
+    ] {
+        sqlx::query(
+            "INSERT INTO finance.settlements
+               (id, company_id, title_id, installment_number, account_id, offset_id, amount,
+                interest, discount, settled_on, created_at, kind)
+             VALUES ($1, $2, $3, 1, $4, $5, 100, 0, 0, '2026-11-11', now(), $6)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company)
+        .bind(title)
+        .bind(account)
+        .bind(offset)
+        .bind(kind)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    let missing: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT title_id FROM finance.titles_missing_receipt WHERE company_id = $1",
+    )
+    .bind(company)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(missing, [payment_title]);
 }
