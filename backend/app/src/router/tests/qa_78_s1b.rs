@@ -1,0 +1,210 @@
+//! QA of #78 S1-B (ADR 0025 Decision 3, spec AC-4, AC-10, AC-13, AC-30, AC-31), through the whole
+//! app: real sessions and the real party ownership adapter, a real PostgreSQL (`sqlx::test`).
+//! The developer's router tests use a fake `OwnerDirectory`; these do not.
+#![allow(clippy::unwrap_used)]
+
+use super::qa_78_s1a::{
+    Person, World, account, add_member, error_of, link, member_id, offer, send,
+};
+use super::*;
+
+async fn category(api: &Running, who: &Person, company: &str) -> String {
+    let (status, _, body) = api
+        .call(
+            "POST",
+            "/categories",
+            Some(&who.token),
+            Some(company),
+            Some(json!({ "name": format!("Peças {}", Uuid::now_v7()), "kind": "expense" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body["data"]["id"].as_str().unwrap().to_string()
+}
+
+async fn payable(api: &Running, who: &Person, company: &str, amount: i64) -> String {
+    let category = category(api, who, company).await;
+    let (status, _, body) = api
+        .call(
+            "POST",
+            "/titles",
+            Some(&who.token),
+            Some(company),
+            Some(json!({ "kind": "payable", "description": "Peças do secador", "category_id": category,
+                "installments": [{ "due_on": "2026-11-20", "amount": amount }] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body["data"]["id"].as_str().unwrap().to_string()
+}
+
+async fn pay(
+    api: &Running,
+    who: &Person,
+    company: &str,
+    title: &str,
+    account: &str,
+    amount: i64,
+) -> (StatusCode, Value) {
+    let (status, _, body) = api
+        .call(
+            "POST",
+            "/intercompany-payments",
+            Some(&who.token),
+            Some(company),
+            Some(
+                json!({ "title_id": title, "installment_number": 1, "account_id": account,
+                "amount": amount, "interest": 0, "discount": 0, "settled_on": "2026-11-11" }),
+            ),
+        )
+        .await;
+    (status, body)
+}
+
+async fn count(api: &Running, sql: &str) -> i64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_string()))
+        .fetch_one(&api.pool)
+        .await
+        .unwrap()
+}
+
+/// Ana's company `c` pays with Dora's account in `a`; Dora is made an owner of `c` so the pair
+/// shares her.
+#[sqlx::test]
+async fn s1b_register_reverse_and_the_live_shared_owner_through_the_real_party_adapter(
+    pool: PgPool,
+) {
+    let w = World::start(pool).await;
+    let api = &w.api;
+    let (status, body) = add_member(api, &w.ana, &w.c, "dora@example.com", "owner", &[]).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = link(api, &w.dora, &w.a, &w.c).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let link_id = body["data"]["id"].as_str().unwrap().to_string();
+    let card = account(api, &w.dora, &w.a, "Cartão SCVC").await;
+    let (status, body) = offer(api, &w.dora, &w.a, &link_id, &card).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // AC-4: Ana (owner of c) pays c's payable with a's card; one commit, both companies
+    let title = payable(api, &w.ana, &w.c, 100_000).await;
+    let (status, body) = pay(api, &w.ana, &w.c, &title, &card, 100_000).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let payment = body["data"]["id"].as_str().unwrap().to_string();
+    assert_eq!(body["data"]["other_company_name"], "Cerealista Pioneiro");
+    assert_eq!(
+        count(
+            api,
+            "SELECT count(*) FROM finance.intercompany_payments WHERE deleted_at IS NULL"
+        )
+        .await,
+        1
+    );
+    assert_eq!(count(api, "SELECT count(*) FROM finance.transactions WHERE origin = 'intercompany' AND amount = 100000 AND direction = 'out'").await, 1);
+    // A's owner reads the payment in A's view and sees only c's name
+    let (status, body) = send(
+        api,
+        "GET",
+        &format!("/intercompany-payments/{payment}"),
+        &w.dora.token,
+        &w.a,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["side"], "account");
+    assert!(
+        !body.to_string().contains(&title),
+        "A must not see c's title id: {body}"
+    );
+    // an unrelated company's owner: the payment does not exist for it
+    let (status, _) = send(
+        api,
+        "GET",
+        &format!("/intercompany-payments/{payment}"),
+        &w.dora.token,
+        &w.b,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // AC-13 through the full stack: two payments of one installment at the same time
+    let title2 = payable(api, &w.ana, &w.c, 50_000).await;
+    let (first, second) = tokio::join!(
+        pay(api, &w.ana, &w.c, &title2, &card, 50_000),
+        pay(api, &w.ana, &w.c, &title2, &card, 50_000)
+    );
+    let mut statuses = [first.0.as_u16(), second.0.as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(statuses[0], 201, "{first:?} {second:?}");
+    assert!(matches!(statuses[1], 409 | 422), "{first:?} {second:?}");
+    assert_eq!(
+        count(api, "SELECT count(*) FROM finance.settlements WHERE kind = 'intercompany' AND deleted_at IS NULL").await,
+        2
+    );
+
+    // AC-31: Ana demotes Dora in c; the pair shares no owner any more
+    let dora_in_c = member_id(api, &w.ana, &w.c, w.dora.id).await;
+    let (status, _, body) = api
+        .call(
+            "PATCH",
+            &format!("/members/{dora_in_c}"),
+            Some(&w.ana.token),
+            Some(&w.c),
+            Some(json!({ "role": "restricted", "permissions": [] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let before = count(api, "SELECT count(*) FROM finance.settlements").await;
+    let title3 = payable(api, &w.ana, &w.c, 10_000).await;
+    let (status, body) = pay(api, &w.ana, &w.c, &title3, &card, 10_000).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(error_of(&body).0, "account_not_offered");
+    assert_eq!(
+        count(api, "SELECT count(*) FROM finance.settlements").await,
+        before
+    );
+    // c's owner cannot reverse (a use of the offered account) ...
+    let (status, body) = send(
+        api,
+        "DELETE",
+        &format!("/intercompany-payments/{payment}"),
+        &w.ana.token,
+        &w.c,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(error_of(&body).0, "account_not_offered");
+    // ... a's owner can, with no shared owner left (AC-30): everything goes together
+    let (status, body) = send(
+        api,
+        "DELETE",
+        &format!("/intercompany-payments/{payment}"),
+        &w.dora.token,
+        &w.a,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(
+        count(
+            api,
+            "SELECT count(*) FROM finance.intercompany_payments WHERE deleted_at IS NOT NULL"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        count(
+            api,
+            &format!("SELECT settled FROM finance.installments WHERE title_id = '{title}'")
+        )
+        .await,
+        0,
+        "c's installment is open again"
+    );
+    // a's restricted member Ana (member of A, not an owner) cannot reverse the other payment
+    let (status, _) = send(api, "GET", "/intercompany-payments", &w.ana.token, &w.a).await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "a restricted member without settlement:read"
+    );
+}

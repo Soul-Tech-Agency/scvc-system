@@ -9,12 +9,18 @@ const DORA_A: &str = "11.222.333/0001-81";
 const DORA_B: &str = "11.222.333/0002-62";
 const ANA_C: &str = "11.444.777/0001-61";
 
-struct Person {
-    id: Uuid,
-    token: String,
+pub(super) struct Person {
+    pub(super) id: Uuid,
+    pub(super) token: String,
 }
 
-async fn person(api: &Running, name: &str, email: &str, phone: &str, document: &str) -> Person {
+pub(super) async fn person(
+    api: &Running,
+    name: &str,
+    email: &str,
+    phone: &str,
+    document: &str,
+) -> Person {
     let (status, _, body) = api
         .call(
             "POST",
@@ -63,7 +69,7 @@ async fn person(api: &Running, name: &str, email: &str, phone: &str, document: &
     }
 }
 
-async fn company(api: &Running, who: &Person, name: &str, document: &str) -> String {
+pub(super) async fn company(api: &Running, who: &Person, name: &str, document: &str) -> String {
     let (status, _, body) = api
         .call(
             "POST",
@@ -77,7 +83,7 @@ async fn company(api: &Running, who: &Person, name: &str, document: &str) -> Str
     body["data"]["id"].as_str().unwrap().to_string()
 }
 
-async fn account(api: &Running, who: &Person, company: &str, name: &str) -> String {
+pub(super) async fn account(api: &Running, who: &Person, company: &str, name: &str) -> String {
     let (status, _, body) = api
         .call(
             "POST",
@@ -91,7 +97,7 @@ async fn account(api: &Running, who: &Person, company: &str, name: &str) -> Stri
     body["data"]["id"].as_str().unwrap().to_string()
 }
 
-async fn add_member(
+pub(super) async fn add_member(
     api: &Running,
     by: &Person,
     company: &str,
@@ -111,7 +117,7 @@ async fn add_member(
     (status, body)
 }
 
-async fn member_id(api: &Running, by: &Person, company: &str, user: Uuid) -> String {
+pub(super) async fn member_id(api: &Running, by: &Person, company: &str, user: Uuid) -> String {
     let (status, _, body) = api
         .call("GET", "/members", Some(&by.token), Some(company), None)
         .await;
@@ -127,7 +133,7 @@ async fn member_id(api: &Running, by: &Person, company: &str, user: Uuid) -> Str
         .to_string()
 }
 
-async fn link(api: &Running, who: &Person, from: &str, to: &str) -> (StatusCode, Value) {
+pub(super) async fn link(api: &Running, who: &Person, from: &str, to: &str) -> (StatusCode, Value) {
     let (status, _, body) = api
         .call(
             "POST",
@@ -140,7 +146,7 @@ async fn link(api: &Running, who: &Person, from: &str, to: &str) -> (StatusCode,
     (status, body)
 }
 
-async fn offer(
+pub(super) async fn offer(
     api: &Running,
     who: &Person,
     company: &str,
@@ -159,7 +165,7 @@ async fn offer(
     (status, body)
 }
 
-async fn send(
+pub(super) async fn send(
     api: &Running,
     method: &str,
     path: &str,
@@ -172,7 +178,7 @@ async fn send(
     (status, body)
 }
 
-fn error_of(body: &Value) -> (&str, &str) {
+pub(super) fn error_of(body: &Value) -> (&str, &str) {
     (
         body["error"]["code"].as_str().unwrap(),
         body["error"]["message"].as_str().unwrap_or_default(),
@@ -194,17 +200,17 @@ async fn live(api: &Running, table: &str) -> i64 {
 }
 
 /// Dora owns grain A and farm B, Ana owns C and is a restricted member of A.
-struct World {
-    api: Running,
-    dora: Person,
-    ana: Person,
-    a: String,
-    b: String,
-    c: String,
+pub(super) struct World {
+    pub(super) api: Running,
+    pub(super) dora: Person,
+    pub(super) ana: Person,
+    pub(super) a: String,
+    pub(super) b: String,
+    pub(super) c: String,
 }
 
 impl World {
-    async fn start(pool: PgPool) -> Self {
+    pub(super) async fn start(pool: PgPool) -> Self {
         let api = Running::start(pool).await;
         let dora = person(
             &api,
