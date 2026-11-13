@@ -20,7 +20,7 @@ import { PeriodFilter } from "@/components/shared/period-filter";
 import { FilterField } from "@/components/shared/filter-field";
 import { openPeriodControl } from "../lib/open-period";
 import { Button } from "@/components/ui/button";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { MINUS_SIGN, formatMoney, isBeyondSafeInteger } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
@@ -46,6 +46,13 @@ import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { PLANTING_TEXTS, PlantingFilter, useShowsPlanting } from "./planting-field";
+import { ReverseIntercompanyDialog } from "../shared-accounts/components/reverse-intercompany-dialog";
+import {
+  intercompanyTransactionOf,
+  receivableSettlementHref,
+  transactionDescription,
+} from "../shared-accounts/intercompany";
+import { REVERSE_TEXTS, accountReverseDescription, accountReverseTitle, paidTo } from "../shared-accounts/texts";
 import { RemoveTransactionDialog } from "./remove-transaction-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { TextLink } from "@/components/shared/text-link";
@@ -120,6 +127,22 @@ function OriginLine({
   period: PeriodValue;
 }) {
   const canSeeTitles = useCan("title:read");
+  const intercompany = intercompanyTransactionOf(transaction);
+  if (intercompany) {
+    return (
+      <>
+        {paidTo(intercompany.company_name)}
+        {canSeeTitles ? (
+          <>
+            {" · "}
+            <TextLink href={receivableSettlementHref(intercompany.payment_id)}>
+              {REVERSE_TEXTS.seeReceivable}
+            </TextLink>
+          </>
+        ) : null}
+      </>
+    );
+  }
   if (transaction.origin === "settlement") {
     const label =
       directionOf(transaction) === "out"
@@ -179,15 +202,17 @@ function useTransactionActions(selectAccount: (id: string) => void) {
   const canDelete = useCan("transaction:delete");
   const canEditSettlements = useCan("settlement:update");
   const canEditTransactions = useCan("transaction:update");
+  const isOwner = useIsOwner();
   const pathname = usePathname();
   const search = useSearchParams().toString();
   const here = `${pathname}${search ? `?${search}` : ""}`;
-  return (transaction: Transaction, onRemove: () => void): RowAction[] => {
+  return (transaction: Transaction, onRemove: () => void, onReverse: () => void): RowAction[] => {
     const counterpart = transaction.counterpart_account_id;
     const titleHrefOf = transaction.title_id ? titlePath(transaction.title_id, directionOf(transaction)) : null;
     const fromSettlement = transaction.origin === "settlement";
+    const intercompany = intercompanyTransactionOf(transaction);
     return [
-      ...(!fromSettlement && canEditTransactions
+      ...(!fromSettlement && !intercompany && canEditTransactions
         ? [{ kind: "link" as const, label: TRANSACTIONS_TEXTS.edit, href: transactionEditPath(transaction.id, here) }]
         : []),
       ...(fromSettlement && titleHrefOf && canSeeTitles
@@ -236,10 +261,18 @@ function useTransactionActions(selectAccount: (id: string) => void) {
               kind: "destructive" as const,
               label: "Remover",
               onSelect: onRemove,
-              disabledHint:
-                transaction.origin === "settlement" ? TRANSACTIONS_TEXTS.fromSettlement : null,
+              disabledHint: intercompany
+                ? isOwner
+                  ? REVERSE_TEXTS.removeHintOwner(intercompany.company_name)
+                  : REVERSE_TEXTS.removeHintOthers(intercompany.company_name)
+                : transaction.origin === "settlement"
+                  ? TRANSACTIONS_TEXTS.fromSettlement
+                  : null,
             },
           ]
+        : []),
+      ...(intercompany && isOwner
+        ? [{ kind: "destructive" as const, label: REVERSE_TEXTS.reverseItem, onSelect: onReverse }]
         : []),
     ];
   };
@@ -276,6 +309,8 @@ function TransactionsList() {
   const [removing, setRemoving] = useState<Transaction | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [removed, setRemoved] = useState(false);
+  const [reversing, setReversing] = useState<Transaction | null>(null);
+  const [reversed, setReversed] = useState(false);
 
   if (isForbidden(transactions.error)) return <ForbiddenState />;
 
@@ -321,7 +356,7 @@ function TransactionsList() {
       meta: { className: "whitespace-normal wrap-anywhere" },
       cell: (info) => (
         <span className="flex flex-col">
-          <span>{info.row.original.description}</span>
+          <span>{transactionDescription(info.row.original.description, intercompanyTransactionOf(info.row.original))}</span>
           <span className="text-sm text-muted-foreground">
             <OriginLine transaction={info.row.original} period={period.value} />
           </span>
@@ -363,7 +398,7 @@ function TransactionsList() {
       cell: (info) => (
         <RowActions
           label={menuLabel(info.row.original)}
-          actions={actionsFor(info.row.original, () => askRemove(info.row.original))}
+          actions={actionsFor(info.row.original, () => askRemove(info.row.original), () => setReversing(info.row.original))}
         />
       ),
     }),
@@ -538,7 +573,7 @@ function TransactionsList() {
           <div className="flex flex-col gap-1">
             <div className="flex items-start justify-between gap-3">
               <span className="min-w-0 pt-2.5 font-medium wrap-anywhere">
-                {transaction.description}
+                {transactionDescription(transaction.description, intercompanyTransactionOf(transaction))}
               </span>
               <div className="flex shrink-0 items-start gap-1">
                 <span className="pt-2.5">
@@ -546,7 +581,7 @@ function TransactionsList() {
                 </span>
                 <RowActions
                   label={menuLabel(transaction)}
-                  actions={actionsFor(transaction, () => askRemove(transaction))}
+                  actions={actionsFor(transaction, () => askRemove(transaction), () => setReversing(transaction))}
                 />
               </div>
             </div>
@@ -565,6 +600,28 @@ function TransactionsList() {
             ) : null}
           </div>
         )}
+      />
+      <ReverseIntercompanyDialog
+        side="account"
+        paymentId={reversing ? (intercompanyTransactionOf(reversing)?.payment_id ?? null) : null}
+        company={reversing ? (intercompanyTransactionOf(reversing)?.company_name ?? "") : ""}
+        title={accountReverseTitle(reversing ? (intercompanyTransactionOf(reversing)?.company_name ?? "") : "")}
+        description={accountReverseDescription(
+          formatMoney(reversing?.amount ?? 0),
+          reversing ? (intercompanyTransactionOf(reversing)?.company_name ?? "") : "",
+        )}
+        open={reversing !== null}
+        onOpenChange={(open) => {
+          if (!open) setReversing(null);
+        }}
+        onReversed={() => setReversed(true)}
+        onRefresh={() => setReversing(null)}
+        onCloseAutoFocus={(event) => {
+          if (!reversed) return;
+          setReversed(false);
+          event.preventDefault();
+          focusPageHeading();
+        }}
       />
       <RemoveTransactionDialog
         target={removing}

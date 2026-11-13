@@ -104,6 +104,8 @@ export const TITLE_ORIGINS = [
   "brokerage",
   "monthly_withholding",
   "employee_payment",
+  "intercompany_payable",
+  "intercompany_receivable",
 ] as const;
 export type TitleOrigin = (typeof TITLE_ORIGINS)[number];
 
@@ -122,6 +124,8 @@ export const TITLE_ORIGIN_LABELS: Readonly<Record<TitleOrigin, string>> = {
   brokerage: "Comissão de corretagem",
   monthly_withholding: "Imposto retido",
   employee_payment: "Pagamento a funcionário",
+  intercompany_payable: "Acerto entre companhias",
+  intercompany_receivable: "Acerto entre companhias",
 };
 
 export function titleOriginLabel(origin: string): string {
@@ -130,9 +134,16 @@ export function titleOriginLabel(origin: string): string {
 
 type OriginWords = { indefinite: string; definite: string };
 
-type OperationOrigin = Exclude<TitleOrigin, "manual" | "monthly_withholding" | "brokerage">;
+type OperationOrigin = Exclude<
+  TitleOrigin,
+  "manual" | "monthly_withholding" | "brokerage" | "intercompany_payable" | "intercompany_receivable"
+>;
 
 export const WITHHELD_TAX_ORIGIN = "monthly_withholding";
+
+export function isIntercompanyOrigin(origin: string): origin is "intercompany_payable" | "intercompany_receivable" {
+  return origin === "intercompany_payable" || origin === "intercompany_receivable";
+}
 
 export const WITHHELD_TAX_TOTAL_NOTICE =
   "Esta conta soma os impostos retidos nas compras do mês. O valor muda quando uma compra do mês muda.";
@@ -163,7 +174,13 @@ const ORIGIN_WORDS: Readonly<Record<OperationOrigin, OriginWords>> = {
 };
 
 export function originWords(origin: string): OriginWords {
-  if (isTitleOrigin(origin) && origin !== "manual" && origin !== WITHHELD_TAX_ORIGIN && origin !== BROKERAGE_ORIGIN) {
+  if (
+    isTitleOrigin(origin) &&
+    origin !== "manual" &&
+    origin !== WITHHELD_TAX_ORIGIN &&
+    origin !== BROKERAGE_ORIGIN &&
+    !isIntercompanyOrigin(origin)
+  ) {
     return ORIGIN_WORDS[origin];
   }
   return { indefinite: "uma operação", definite: "a operação" };

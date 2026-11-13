@@ -1,6 +1,6 @@
 "use client";
 
-import { Coins, HandCoins } from "lucide-react";
+import { Building2, Coins, HandCoins } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useState, type ReactNode } from "react";
 
@@ -49,6 +49,7 @@ import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { SettlementDialog } from "./settlement-dialog";
 import { TextLink } from "@/components/shared/text-link";
+import { counterpartCompanyOf } from "../shared-accounts/intercompany";
 import { TitleOrigin, useOriginHref } from "./title-origin";
 
 export const DEFAULT_TITLE_PERIOD = "todos";
@@ -58,8 +59,8 @@ const STATUSES = ["open", "overdue", "settled", "todas"] as const;
 type StatusFilter = (typeof STATUSES)[number];
 
 const ORIGINS: Readonly<Record<TitleKind, readonly string[]>> = {
-  payable: ["manual", "purchase", "freight", "input_purchase", "brokerage", "monthly_withholding"],
-  receivable: ["manual", "sale", "fixation", "withdrawal"],
+  payable: ["manual", "purchase", "freight", "input_purchase", "brokerage", "monthly_withholding", "intercompany_payable"],
+  receivable: ["manual", "sale", "fixation", "withdrawal", "intercompany_receivable"],
 };
 
 type KindTexts = {
@@ -224,9 +225,18 @@ function useTitleActions(kind: TitleKind) {
 }
 
 function SecondLine({ title }: { title: Title }) {
+  const company = counterpartCompanyOf(title);
   return (
     <span className="text-sm text-muted-foreground wrap-anywhere">
-      {`${payeeLabel(title)} · ${title.category_name ?? REMOVED_CATEGORY_LABEL}`}
+      {company ? (
+        <>
+          <Building2 aria-hidden="true" className="mr-1 inline size-3.5 align-text-bottom" />
+          <span className="sr-only">companhia </span>
+          {`${company} · ${title.category_name ?? REMOVED_CATEGORY_LABEL}`}
+        </>
+      ) : (
+        `${payeeLabel(title)} · ${title.category_name ?? REMOVED_CATEGORY_LABEL}`
+      )}
       {title.kind === "payable" && title.planting_name ? ` · ${title.planting_name}` : null}
     </span>
   );

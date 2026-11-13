@@ -101,7 +101,7 @@ export type OffsetInfo = {
 export type SettlementDocuments = {
   settlement_id: string;
   reversed: boolean;
-  kind: "payment" | "offset";
+  kind: "payment" | "offset" | "intercompany";
   net: number;
   settled_on?: string | null;
   installment_number?: number | null;

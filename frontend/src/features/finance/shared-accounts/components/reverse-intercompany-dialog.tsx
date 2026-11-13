@@ -1,0 +1,77 @@
+"use client";
+
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { TextLink } from "@/components/shared/text-link";
+import { useCan } from "@/lib/account/active-company-context";
+import { notify } from "@/lib/notify";
+
+import { isNotFound } from "../../lib/page-errors";
+import { useRemoveIntercompanyPayment } from "../api/shared-accounts";
+import { payableSettlementHref, receivableSettlementHref } from "../intercompany";
+import { REVERSE_TEXTS, otherOwnerHint } from "../texts";
+
+export type ReverseIntercompanyProps = {
+  side: "expense" | "account";
+  paymentId: string | null;
+  company: string;
+  title: string;
+  description: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onReversed: () => void;
+  onRefresh: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
+};
+
+export function ReverseIntercompanyDialog({
+  side,
+  paymentId,
+  company,
+  title,
+  description,
+  open,
+  onOpenChange,
+  onReversed,
+  onRefresh,
+  onCloseAutoFocus,
+}: ReverseIntercompanyProps) {
+  const remove = useRemoveIntercompanyPayment();
+  const canSeeTitles = useCan("title:read");
+  const expense = side === "expense";
+  const settlementLink =
+    canSeeTitles && paymentId ? (
+      <TextLink href={expense ? payableSettlementHref(paymentId) : receivableSettlementHref(paymentId)}>
+        {expense ? REVERSE_TEXTS.seeSettlement : REVERSE_TEXTS.seeReceivable}
+      </TextLink>
+    ) : null;
+  return (
+    <ConfirmDialog
+      open={open && paymentId !== null}
+      onOpenChange={onOpenChange}
+      title={title}
+      description={description}
+      confirmLabel={expense ? REVERSE_TEXTS.expenseConfirm : REVERSE_TEXTS.accountConfirm}
+      pendingLabel={REVERSE_TEXTS.pending}
+      codes={["forbidden", "intercompany_title_has_settlements", ...(expense ? ["account_not_offered"] : [])]}
+      codeHints={{
+        intercompany_title_has_settlements: settlementLink,
+        account_not_offered: otherOwnerHint(company),
+      }}
+      blockingCodes={{ intercompany_payment_side_purged: null }}
+      onConfirm={async () => {
+        if (!paymentId) return;
+        try {
+          await remove.mutateAsync(paymentId);
+        } catch (error) {
+          if (!isNotFound(error)) throw error;
+          notify.info(expense ? REVERSE_TEXTS.expenseGone : REVERSE_TEXTS.accountGone);
+          onRefresh();
+          return;
+        }
+        notify.success(expense ? REVERSE_TEXTS.expenseDone : REVERSE_TEXTS.accountDone);
+        onReversed();
+      }}
+      onCloseAutoFocus={onCloseAutoFocus}
+    />
+  );
+}
