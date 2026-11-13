@@ -1030,7 +1030,7 @@ Points 1–9 hold by today's company scoping (`company_id = $1` on every documen
   - Whichever runs second silently removes the other's kind and its column condition (`credit_use_id` or `intercompany_payment_id`).
   - With `NOT VALID`, the swap even succeeds over rows of the dropped kind, and fails only at `VALIDATE` or at the next UPDATE of such a row.
   - On a fresh database #71 runs first (lower version), so S1-B's text erases `credit`.
-- **Cross-ADR rule** (the same text is in ADR 0024 Delta 6):
+- **Cross-ADR rule** (the same text is in ADR 0024 Delta 6; *generalised by Delta 11 / ADR 0024 Delta 7*):
   > **A migration that changes `finance.settlements_kind_check` edits it by content, never as a fixed list.** Its `DO` guard reads `pg_get_constraintdef` and raises unless the live definition holds exactly the kinds the author knows. It then writes the new CHECK as the live branches **plus** its own branch. Its down removes only its own branch, and only when no row of that kind exists. Every such migration ships the kind-coverage test above (every kind in the CHECK classified as receipt or no-receipt, and every receipt view naming exactly the receipt kinds).
 - **Integration gate (Maestro, DevOps):** #71 train B and #78 S1-B merge in either order. The second one merges rebased, with its CHECK migration timestamped after the first's and rewritten by the rule above.
   - The gate: on a fresh database built from both, `settlements_kind_check` accepts **every** kind, `payment`, `offset`, `credit` and `intercompany`, each with its own column condition.
@@ -1123,3 +1123,27 @@ Points 1–9 hold by today's company scoping (`company_id = $1` on every documen
   - everything valid with a date before opening gives 422 `invalid`/`settled_on`.
 - Vigia's evidence test `sec_a_stale_version_tells_b_the_opening_date_of_a_s_account` is inverted and renamed (for example `sec_a_stale_version_answers_409_whatever_the_date`): with a stale version, a date before and a date on or after A's opening give the **same** status, code and message, and no row changes.
 - A new or extended test: with every check valid and a date before opening, the answer is the 422, and **no row changes in either company**, A's system categories included (step 8 comes before I-1's category write).
+
+## Delta 11 (2026-11-13): shared database objects across unreleased branches, the order-independent rule (generalises Delta 8.1-C5)
+
+**Source:** the Database Architect's review of #71 train B's migration guards (`build/be-71-b-check-guards` @ `9fc23cec`, `inbox/reports/alicerce-71-b-check-guards.md`, §6 and C2). **Renumbering is withdrawn:** with content guards on both sides, the result no longer depends on which branch's migration runs first. **This text generalises and replaces** the `settlements_kind_check`-only rule (ADR 0024 Delta 6, ADR 0025 Delta 8.1-C5). **ADR 0024 and ADR 0025 carry it word for word.**
+
+**Scope.** It covers every CHECK constraint, view or index of the database that **more than one unreleased branch** changes. These are the *shared objects*. Today they are:
+- `finance.settlements_kind_check`, `finance.transactions_origin_check` and `finance.titles_partner_check` (#71-B and #78, guarded on both sides);
+- `finance.titles_origin_check` and `finance.categories_system_key_check` (#78 today, with a second writer announced: CR-6 title origin);
+- the four receipt views `titles_missing_receipt`, `titles_receipt_mismatch`, `payment_proof_balances` and `document_counting_links` (#78 Delta 8).
+
+**The order-independent rule:**
+1. **Unique versions.** A migration version is unique across all unreleased branches. It is never reused, and never changed once released. Facts: sqlx applies an older unapplied version after newer ones without error, and an applied version missing from the source fails with `VersionMissing`.
+2. **Content guards, up and down.** Every migration that rewrites a shared object reads the live definition (`pg_get_constraintdef`, `pg_get_viewdef`, `pg_get_indexdef`). It accepts exactly the known shapes, {base, base + each other branch's known addition}. It adds or removes **only its own part**, and raises on anything else. It never writes a shared object as a fixed list.
+3. **The both-orders test uses the real files.** On the integrated tree, a test migrates a fresh database in both orders (#71-B then #78, and #78 then #71-B), from the **real migration files** (`include_str!`, never copies in `testdata/`). It asserts that the final definition of every shared object is identical in both orders.
+4. **Releases are cumulative.** A release carries every migration already applied in any environment it will meet (because of `VersionMissing`). Renumbering does not fix this; only shipping the union does.
+5. **Whoever adds a value extends the guards.** The branch that adds a value to a shared object extends the accepted shapes of the existing guards in the same change. From a third concurrent writer onward, a guard stops enumerating shapes: it parses the live list and appends its one value.
+6. **Classification test.** Every value in a shared kind CHECK is classified wherever a consumer decides by kind. For `settlements_kind_check`, that is the kind-coverage test of ADR 0025 Delta 8.1-C4: `RECEIPT_KINDS` / `NO_RECEIPT_KINDS`, every kind in the live CHECK in exactly one list, and each receipt view naming exactly `RECEIPT_KINDS`. `credit` is in `NO_RECEIPT_KINDS` (ADR 0024). A new value goes green only after someone decides where it belongs.
+
+**Integration gate (DevOps; for every merge that brings together branches touching a shared object):**
+- **No duplicate migration versions** in the merged `migrations/` (no repeated version prefix).
+- **The both-orders test (point 3) is green**, run on the integrated tree with the real migration files.
+- **`\d+` of the affected tables is compared** between the two orders, on databases migrated through both branches: `finance.settlements`, `finance.transactions`, `finance.titles` and `finance.categories`, plus `\d+` of the four receipt views. They must be identical. `settlements_kind_check` must accept every kind (`payment`, `offset`, `credit`, `intercompany`), each with its own column condition.
+- **Releases are cumulative** (point 4), and this is stated in the release notes.
+- The DBA confirms the guard shapes of any new shared object before merge.
