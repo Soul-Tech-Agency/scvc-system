@@ -15,42 +15,16 @@ export type SharedPaths = paths;
 type RawLink = components["schemas"]["SharingLink"];
 type RawPayment = components["schemas"]["IntercompanyPayment"];
 
-export type AccountOffer = { account_id: string; account_name: string };
-
-export type SharingLink = {
-  id: string;
-  other_company: { name: string };
-  shared_owner: boolean;
-  created_at: string;
-  offered_by_us: AccountOffer[];
-  offered_to_us: AccountOffer[];
-};
+export type AccountOffer = RawLink["offered_by_us"][number];
+export type SharingLink = RawLink;
 
 export type OfferedAccount = components["schemas"]["OfferedAccount"];
 export type RegisterIntercompanyPaymentBody = components["schemas"]["RegisterIntercompanyPaymentBody"];
 
-export type IntercompanyPayment = Omit<RawPayment, "other_company_purged"> & { other_company_purged: boolean };
+export type IntercompanyPayment = RawPayment;
 
-function offersOf(rows: RawLink["offered_by_us"]): AccountOffer[] {
-  return rows.flatMap((row) =>
-    row.account_id !== undefined ? [{ account_id: row.account_id, account_name: row.account_name ?? "" }] : [],
-  );
-}
-
-export function linkOf(raw: RawLink): SharingLink {
-  return {
-    id: raw.id,
-    other_company: raw.other_company,
-    shared_owner: raw.shared_owner ?? true,
-    created_at: raw.created_at,
-    offered_by_us: offersOf(raw.offered_by_us),
-    offered_to_us: offersOf(raw.offered_to_us),
-  };
-}
-
-export function paymentOf(raw: RawPayment): IntercompanyPayment {
-  return { ...raw, other_company_purged: raw.other_company_purged ?? false };
-}
+export const linkOf = (raw: RawLink): SharingLink => raw;
+export const paymentOf = (raw: RawPayment): IntercompanyPayment => raw;
 
 export const SHARING_KEY = [FINANCE_SCOPE, "sharing-links"] as const;
 export const OFFERED_KEY = [FINANCE_SCOPE, "offered-accounts"] as const;
@@ -78,6 +52,21 @@ export function offeredAccountsQueryOptions() {
 
 export function useSharingLinks({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({ ...sharingLinksQueryOptions(), enabled });
+}
+
+export function intercompanyPaymentQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: [FINANCE_SCOPE, "intercompany-payments", id] as const,
+    queryFn: async ({ signal }) => {
+      const body = dataOf(await sharedApi.GET("/intercompany-payments/{id}", { params: { path: { id } }, signal }));
+      if (!body.data) throw new Error("empty");
+      return paymentOf(body.data);
+    },
+  });
+}
+
+export function useIntercompanyPayment(id: string | null, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...intercompanyPaymentQueryOptions(id ?? ""), enabled: enabled && id !== null, retry: false });
 }
 
 export function useOfferedAccounts({ enabled = true }: { enabled?: boolean } = {}) {

@@ -43,3 +43,8 @@ export function payableSettlementHref(paymentId: string): string {
 export function receivableSettlementHref(paymentId: string): string {
   return `/financeiro/contas-a-receber?origem=intercompany_receivable&origem_id=${paymentId}`;
 }
+
+export function counterpartCompanyOf(row: object): string | null {
+  if (!("counterpart_company_name" in row)) return null;
+  return typeof row.counterpart_company_name === "string" ? row.counterpart_company_name : null;
+}

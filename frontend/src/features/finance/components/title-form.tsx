@@ -51,6 +51,8 @@ import {
   TITLE_KIND_TEXTS,
   WITHHELD_TAX_ORIGIN,
   WITHHELD_TAX_TOTAL_NOTICE,
+  REMOVED_CATEGORY_LABEL,
+  isIntercompanyOrigin,
   originWords,
   type TitleKind,
 } from "../lib/labels";
@@ -58,6 +60,7 @@ import { isForbidden, isNotFound } from "../lib/page-errors";
 import { titleHref, titleListPath } from "../lib/paths";
 import { sameInstallments } from "../schemas/installments-schema";
 import { titleFormSchema, type TitleFormInput, type TitleFormValues } from "../schemas/title-schema";
+import { TITLE_TEXTS } from "../shared-accounts/texts";
 import { CategorySelect } from "./category-select";
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { InstallmentsField, InstallmentsTable } from "./installments-field";
@@ -99,6 +102,7 @@ const CHANGES_ALLOWED = "Você pode mudar a descrição, a categoria e a divisã
 
 export function generatedNotice(origin: string): string {
   if (origin === WITHHELD_TAX_ORIGIN) return `${WITHHELD_TAX_TOTAL_NOTICE} ${CHANGES_ALLOWED}`;
+  if (isIntercompanyOrigin(origin)) return TITLE_TEXTS.generatedNotice;
   return `Esta conta vem de ${originWords(origin).indefinite}. O valor total é o da operação e não muda. ${CHANGES_ALLOWED}`;
 }
 
@@ -426,6 +430,20 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
               )}
             />
           )}
+          {current && isIntercompanyOrigin(current.origin) ? (
+            <LabeledValueList>
+              <LabeledValue
+                label="Categoria"
+                value={
+                  <span className="flex flex-col">
+                    <span>{current.category_name ?? REMOVED_CATEGORY_LABEL}</span>
+                    <span className="text-sm text-muted-foreground">{TITLE_TEXTS.categoryFixed}</span>
+                  </span>
+                }
+                className="sm:grid-cols-1 sm:gap-1"
+              />
+            </LabeledValueList>
+          ) : (
           <FormField
             control={form.control}
             name="category"
@@ -444,6 +462,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
               />
             )}
           />
+          )}
         </div>
         {withPlanting ? (
           <PlantingField

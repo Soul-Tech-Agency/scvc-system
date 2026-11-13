@@ -7,6 +7,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
+import { failure, sharedHttp } from "@/features/finance/shared-accounts/test/serve";
 
 import { MemberAddPage } from "./member-form";
 
@@ -65,8 +66,11 @@ describe("shared_account:use in the member form (AC-32)", { timeout: 20_000 }, (
     renderInCompany(<MemberAddPage />, { membership: restrictedTo("member:create", "partner:read") });
 
     const box = await screen.findByRole("checkbox", { name: NAME });
-    expect(box).toBeDisabled();
+    expect(box).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(box);
     expect(box).not.toBeChecked();
+    box.focus();
+    expect(box).toHaveFocus();
     expect(screen.getByText("Só um dono pode dar esta permissão.", { selector: "span" })).toBeInTheDocument();
   });
 
@@ -82,5 +86,67 @@ describe("shared_account:use in the member form (AC-32)", { timeout: 20_000 }, (
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/membros"));
     expect(sent()).toEqual({ contact: "+5514999999999", role: "restricted", permissions: ["partner:read"] });
+  });
+
+  describe("no link yet (AC-35)", () => {
+    const LINE = /Esta companhia ainda não tem vínculo com outra companhia\. A permissão só vale quando houver vínculo e uma conta oferecida a esta companhia\./;
+
+    function serveLinks(data: unknown[]) {
+      const calls: string[] = [];
+      server.use(
+        sharedHttp.get("/sharing-links", ({ response }) => {
+          calls.push("links");
+          return response(200).json({ data } as never);
+        }),
+      );
+      return calls;
+    }
+
+    it("adds the line for an owner with no links, and the grant still works", async () => {
+      vi.spyOn(notify, "success").mockImplementation(() => 1);
+      const sent = serve();
+      serveLinks([]);
+      renderInCompany(<MemberAddPage />);
+
+      const box = await screen.findByRole("checkbox", { name: NAME });
+      expect(await screen.findByText(LINE)).toBeInTheDocument();
+      expect(box).toHaveAccessibleDescription(LINE);
+      await userEvent.type(screen.getByRole("textbox", { name: "E-mail ou celular da pessoa" }), "14999999999");
+      await userEvent.click(box);
+      await userEvent.click(screen.getByRole("button", { name: "Adicionar membro" }));
+      await waitFor(() => expect(router.push).toHaveBeenCalledWith("/membros"));
+      expect(sent()).toMatchObject({ permissions: ["shared_account:use"] });
+    });
+
+    it("leaves the line out when a link exists, even with no offered account", async () => {
+      serve();
+      const calls = serveLinks([
+        { id: "l1", other_company: { name: "Fazenda" }, shared_owner: true, created_at: "2026-11-01T10:00:00Z", offered_by_us: [], offered_to_us: [] },
+      ]);
+      renderInCompany(<MemberAddPage />);
+
+      await screen.findByRole("checkbox", { name: NAME });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      expect(screen.queryByText(LINE)).not.toBeInTheDocument();
+    });
+
+    it("leaves the line out when the links cannot be read, and does not ask as a non-owner", async () => {
+      serve();
+      server.use(sharedHttp.get("/sharing-links", ({ response }) => response.untyped(failure(500, "internal", "Erro."))));
+      renderInCompany(<MemberAddPage />);
+      await screen.findByRole("checkbox", { name: NAME });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByText(LINE)).not.toBeInTheDocument();
+    });
+
+    it("does not read the links for a non-owner", async () => {
+      serve();
+      const calls = serveLinks([]);
+      renderInCompany(<MemberAddPage />, { membership: restrictedTo("member:create", "partner:read") });
+      await screen.findByRole("checkbox", { name: NAME });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(calls).toHaveLength(0);
+      expect(screen.queryByText(LINE)).not.toBeInTheDocument();
+    });
   });
 });

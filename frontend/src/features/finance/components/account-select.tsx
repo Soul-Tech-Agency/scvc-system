@@ -64,7 +64,7 @@ export function AccountSelect({
   const listed = value ? accounts.find((account) => account.id === value) : undefined;
   const detail = useQuery({
     ...accountQueryOptions(value ?? ""),
-    enabled: canRead && value !== null && !listed && !list.isPending,
+    enabled: canRead && value !== null && !listed && !list.isPending && !offered,
     retry: false,
   });
 
@@ -89,7 +89,7 @@ export function AccountSelect({
     }));
 
   const offeredItems = offeredList.isPending
-    ? [{ value: "__offered-loading__", label: OFFERED_GROUP_TEXTS.loading, disabled: true }]
+    ? []
     : offeredList.isError
       ? isForbidden(offeredList.error)
         ? []

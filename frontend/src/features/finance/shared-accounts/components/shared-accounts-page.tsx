@@ -228,7 +228,7 @@ function LinkCard({
           )}
         </section>
         <div className="flex max-sm:flex-col sm:justify-end">
-          <Button type="button" variant="outline" className="text-destructive max-sm:h-11" onClick={onUndo}>
+          <Button type="button" variant="destructive" className="max-sm:h-11" onClick={onUndo}>
             {TEXTS.undo}
           </Button>
         </div>

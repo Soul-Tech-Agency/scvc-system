@@ -36,7 +36,7 @@ import { cn } from "@/lib/utils";
 import { useAccounts } from "../api/accounts";
 import { financeAccountKeys, titleKeys } from "../api/keys";
 import { useRegisterSettlement, useRemoveSettlement, type Settlement } from "../api/settlements";
-import type { Installment, Title } from "../api/titles";
+import { titleQueryOptions, type Installment, type Title } from "../api/titles";
 import {
   ACCOUNTS_NO_PERMISSION,
   payeeLabel,
@@ -253,12 +253,17 @@ function SettlementForm({
   const interest = typeof values.interest === "number" ? values.interest : 0;
   const discount = typeof values.discount === "number" ? values.discount : 0;
   const net = settlementNet(amount ?? 0, interest, discount);
-  const offeredRows = useOfferedAccounts({ enabled: false });
+  const canUseShared = useCan("shared_account:use");
+  const mayUseOffered = allowOffered && canReadAccounts && canUseShared;
+  const offeredRows = useOfferedAccounts({ enabled: mayUseOffered });
   const offeredChoice =
-    allowOffered && values.account
+    mayUseOffered && values.account
       ? (offeredRows.data ?? []).find((each) => each.account_id === values.account)
       : undefined;
   const account = list.find((each) => each.id === values.account) ?? null;
+  const offeredSettled = !mayUseOffered || (!offeredRows.isPending && !offeredRows.isFetching);
+  const staleAccount =
+    Boolean(values.account) && accounts.data !== undefined && account === null && !offeredChoice && offeredSettled;
   const showExtras =
     extrasOpen || interest > 0 || discount > 0 || Boolean(errors.interest) || Boolean(errors.discount);
   const missing = chosen && amount !== null && amount > 0 && amount < chosen.open ? chosen.open - amount : null;
@@ -276,6 +281,10 @@ function SettlementForm({
     focused.current = true;
     form.setFocus(canReadAccounts && (accountCount ?? 0) > 1 ? "account" : "amount");
   }, [accountCount, canReadAccounts, form]);
+
+  useEffect(() => {
+    if (staleAccount) form.setValue("account", null);
+  }, [staleAccount, form]);
 
   const changeInstallment = (next: string) => {
     form.setValue("installment", next, { shouldValidate: form.formState.isSubmitted });
@@ -309,7 +318,20 @@ function SettlementForm({
         if (error.code === "settlement_exceeds_installment") {
           void queryClient.invalidateQueries({ queryKey: titleKeys.all });
         }
+        if (isNotFound(error)) {
+          const titleStillThere = await queryClient
+            .fetchQuery({ ...titleQueryOptions(title.id), staleTime: 0 })
+            .then(() => true)
+            .catch((reason: unknown) => !isNotFound(reason));
+          if (!titleStillThere) {
+            notify.error(error.message);
+            void refresh();
+            onCancel();
+            throw error;
+          }
+        }
         if (error.code === "account_not_offered" || isNotFound(error)) {
+          form.setValue("account", null);
           void queryClient.invalidateQueries({ queryKey: OFFERED_KEY });
           void queryClient.invalidateQueries({ queryKey: titleKeys.all });
           throw new ApiError({
@@ -327,6 +349,14 @@ function SettlementForm({
 
   const onSubmit = async (valid: SettlementFormValues) => {
     setConflict(false);
+    if (!offeredChoice && !list.some((each) => each.id === valid.account)) {
+      form.setValue("account", null);
+      throw new ApiError({
+        status: 422,
+        code: "account_not_offered",
+        message: INTERCOMPANY_TEXTS.notAvailable,
+      });
+    }
     if (offeredChoice) {
       await submitIntercompany(valid, offeredChoice.company_name);
       return;

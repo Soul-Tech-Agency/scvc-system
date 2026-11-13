@@ -77,6 +77,7 @@ export type PermissionsFieldProps = {
   error?: string;
   legend?: string;
   description?: ReactNode;
+  footer?: ReactNode;
   ref?: Ref<PermissionsFieldHandle>;
 };
 
@@ -94,6 +95,7 @@ export function PermissionsField({
   error,
   legend = PERMISSIONS_LEGEND,
   description,
+  footer,
   ref,
 }: PermissionsFieldProps) {
   const id = useId();
@@ -336,6 +338,7 @@ export function PermissionsField({
       ) : null}
       {error ? <FieldErrorMessage id={errorId} message={error} /> : null}
       {limited ? <FieldDescription id={helpId}>{NOT_GRANTABLE_HELP}</FieldDescription> : null}
+      {footer}
     </FieldSet>
   );
 }
