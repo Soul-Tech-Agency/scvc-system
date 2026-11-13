@@ -201,6 +201,33 @@ describe("inter-company titles (AC-5, AC-11)", () => {
     expect(screen.queryByText("Sem comprovante")).not.toBeInTheDocument();
   });
 
+  it("keeps the receipt line and upload on A's own ordinary baixa of the receivable, and none on the inter-company row (AC-37)", async () => {
+    serveTitle(() =>
+      Object.assign(settlementTitle("intercompany_receivable"), {
+        settlements: [
+          Object.assign(aSettlement({ id: "s-own", settled_on: "2026-11-12" }), {
+            receipt_missing: true,
+            documents_count: 0,
+          }),
+          Object.assign(aSettlement({ id: "s-ic", settled_on: "2026-11-11", account_id: null, account_name: null, kind: "intercompany" }), {
+            intercompany: { payment_id: PAYMENT_ID, account_name: "Cartão SCVC", company_name: OTHER },
+            receipt_missing: true,
+            documents_count: 3,
+          }),
+        ],
+      }),
+    );
+    server.use(sharedHttp.get("/intercompany-payments/{id}", ({ response }) => response.untyped(failure(404, "not_found", "Registro não encontrado."))));
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+
+    const baixas = await screen.findByRole("table", { name: "Baixas da conta" });
+    expect(await within(baixas).findByText("Sem comprovante")).toBeInTheDocument();
+    expect(within(baixas).getAllByText("Sem comprovante")).toHaveLength(1);
+    expect(within(baixas).getByRole("button", { name: "Anexar comprovante à baixa de 12/11/2026" })).toBeInTheDocument();
+    expect(within(baixas).queryByRole("button", { name: /à baixa de 11\/11\/2026/ })).not.toBeInTheDocument();
+    expect(within(baixas).queryByRole("button", { name: /Ver \(3\)|3 comprovantes/ })).not.toBeInTheDocument();
+  });
+
   it("hides Estornar for a member without shared_account:use (AC-3)", async () => {
     serveTitle(() =>
       Object.assign(settlementTitle("intercompany_payable"), {
