@@ -948,21 +948,16 @@ async fn the_refusals_come_in_the_bound_order(pool: PgPool) {
     let title = api.payable(1_000).await;
     let late = api.account(api.farm, "Conta nova", "2026-11-12").await;
     api.offer(late).await;
+    let before = api.rows().await;
+    let categories = api.scalar("SELECT count(*) FROM finance.categories").await;
     let mut body = Api::body(title, late, 5_000);
     body["version"] = json!(7);
 
     let (status, response) = api.pay_as(PAYER, body.clone()).await;
     assert_eq!(
         (status, code(&response)),
-        (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
-        "the opening date before the version and the amount: {response}"
-    );
-    body["settled_on"] = json!("2026-11-12");
-    let (status, response) = api.pay_as(PAYER, body.clone()).await;
-    assert_eq!(
-        (status, code(&response)),
         (StatusCode::CONFLICT, "conflict"),
-        "the version before the amount: {response}"
+        "Delta 10: the version before the amount and the opening date: {response}"
     );
     body["version"] = json!(0);
     let (status, response) = api.pay_as(PAYER, body.clone()).await;
@@ -972,16 +967,61 @@ async fn the_refusals_come_in_the_bound_order(pool: PgPool) {
             StatusCode::UNPROCESSABLE_ENTITY,
             "settlement_exceeds_installment"
         ),
-        "{response}"
+        "the installment before the opening date: {response}"
+    );
+    body["amount"] = json!(0);
+    let (status, response) = api.pay_as(PAYER, body.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+    assert_eq!(
+        response["error"]["field"], "amount",
+        "the amount before the opening date: {response}"
+    );
+    body["amount"] = json!(1_000);
+    let (status, response) = api.pay_as(PAYER, body.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+    assert_eq!(
+        response["error"]["field"], "settled_on",
+        "the opening date last: {response}"
+    );
+    assert_eq!(api.rows().await, before, "a refused date writes nothing");
+    assert_eq!(
+        api.scalar("SELECT count(*) FROM finance.categories").await,
+        categories,
+        "not even A's or B's system categories"
     );
     api.owners.disown(api.farm, api.owner);
-    body["settled_on"] = json!("2026-11-11");
     let (status, response) = api.pay_as(PAYER, body).await;
     assert_eq!(
         (status, code(&response)),
         (StatusCode::UNPROCESSABLE_ENTITY, "account_not_offered"),
         "the shared owner before the opening date: {response}"
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn sec_l1_a_stale_version_answers_the_same_for_any_date_and_tells_nothing_of_a_s_opening(
+    pool: PgPool,
+) {
+    let api = Api::new(&pool).await;
+    let title = api.payable(1_000).await;
+    let late = api.account(api.farm, "Conta nova", "2026-11-12").await;
+    api.offer(late).await;
+    let before = api.rows().await;
+
+    let mut answers = Vec::new();
+    for settled_on in ["2026-11-11", "2026-11-12", "2026-11-20"] {
+        let mut body = Api::body(title, late, 1_000);
+        body["version"] = json!(7);
+        body["settled_on"] = json!(settled_on);
+        answers.push(api.pay_as(PAYER, body).await);
+    }
+
+    assert_eq!(answers[0].0, StatusCode::CONFLICT, "{}", answers[0].1);
+    assert!(
+        answers.iter().all(|answer| *answer == answers[0]),
+        "{answers:?}"
+    );
+    assert_eq!(api.rows().await, before);
 }
 
 #[sqlx::test(migrations = false)]

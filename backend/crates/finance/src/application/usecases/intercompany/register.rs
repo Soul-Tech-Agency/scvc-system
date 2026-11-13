@@ -45,9 +45,10 @@ impl RegisterIntercompanyPaymentUseCase {
     }
 
     /// In the expense's company B, the active one (ADR 0025 Decision 3). The checks run in the
-    /// order D1.5 binds: permission 403, title 404, title kind/origin 422, account resolution
-    /// 404/422, shared owner 422, opening date 422, version 409, amounts 422. No refusal names A's
-    /// data (D1.4).
+    /// order ADR 0025 Delta 10 binds: permission 403, title 404, title kind/origin 422, account
+    /// resolution 404/422, shared owner 422, version 409, amounts and installment 422, and the
+    /// opening date 422 last, before any write: passing it always means a real, audited payment.
+    /// No refusal names A's data (D1.4).
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -110,10 +111,6 @@ impl RegisterIntercompanyPaymentUseCase {
         {
             return Err(account_not_offered());
         }
-        if request.settled_on < account.opening_on() {
-            return Err(before_opening());
-        }
-
         check_version(&title, request.version)?;
         capped_money("amount", request.amount)?;
         capped_money("interest", request.interest)?;
@@ -130,6 +127,9 @@ impl RegisterIntercompanyPaymentUseCase {
             settled_on: request.settled_on,
         })?;
         title.settle(request.installment_number, request.amount)?;
+        if request.settled_on < account.opening_on() {
+            return Err(before_opening());
+        }
         let net = settlement.net();
 
         let receivable_category = system_category_of(

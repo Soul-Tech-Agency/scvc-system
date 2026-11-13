@@ -31,14 +31,14 @@ Body of the register: `{ title_id, installment_number, account_id, amount, inter
 
 **Labels** (AC-11, from the snapshots, at read time): a settlement of kind `intercompany` carries `intercompany { payment_id, account_name, company_name }` ("Paga com a conta {conta} da {A}"); a transaction of origin `intercompany` carries `intercompany { payment_id, company_name }` ("Pagamento da {B}: {descrição}"); an inter-company title carries `counterpart_company_name`. `load_labels` reads them through `SharingRepository::intercompany_views_of` for the active company.
 
-## The register, checks in order (D1.5, binding)
+## The register, checks in order (Delta 10, binding; replaces D1.5's order)
 
 1. `require_user`, `settlement:create`, `shared_account:use`: 403, nothing written.
 2. The title of B, not removed: 404. A receivable: 422 `intercompany_payable_only`. An inter-company title: 422 `intercompany_title_own_account`.
 3. The account, only through an offer to B (`SharingRepository::offer_state`): never offered to B (an own account, a forged id, another company's account never offered, an offer to a third company, a purged link): **404**. Offers to B exist but none is live, or its link is removed: 422 `account_not_offered`. A removed (no name from `OwnerDirectory::company_names`) or A's account removed: the same 422.
 4. `OwnerDirectory::share_an_owner(A, B)` false: the same 422 (AC-31, M-1).
-5. `settled_on` before the account's opening: 422 `invalid` on `settled_on`, "A data é anterior à abertura desta conta.", without the date (D1.4, D2.3).
-6. The title's version: 409. The amounts (cap, `net > 0`) and `settlement_exceeds_installment`: 422.
+5. The title's version: 409. The amounts (cap, `net > 0`) and `settlement_exceeds_installment`: 422.
+6. `settled_on` before the account's opening: 422 `invalid` on `settled_on`, "A data é anterior à abertura desta conta.", without the date (D1.4, D2.3). Last, before any write, so passing it always means a real payment, audited in both companies (QA Security L-1): no B-only refusal tells B about A's opening date.
 
 No refusal carries A's balance, kind, ids or other entries.
 

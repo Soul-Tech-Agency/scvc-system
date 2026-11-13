@@ -278,7 +278,27 @@ async fn the_refusals_come_in_the_bound_order_and_write_nothing() {
     };
     assert_eq!(
         rule_code(&kit.register(&payer, before_opening).await),
-        "settled_on"
+        "409",
+        "Delta 10: the version before the opening date"
+    );
+    let before_opening = RegisterIntercompanyPaymentRequest {
+        settled_on: date("2026-11-09"),
+        amount: 5_000,
+        ..kit.request(title.id(), kit.card)
+    };
+    assert_eq!(
+        rule_code(&kit.register(&payer, before_opening).await),
+        "settlement_exceeds_installment",
+        "Delta 10: the installment before the opening date"
+    );
+    let before_opening = RegisterIntercompanyPaymentRequest {
+        settled_on: date("2026-11-09"),
+        ..kit.request(title.id(), kit.card)
+    };
+    assert_eq!(
+        rule_code(&kit.register(&payer, before_opening).await),
+        "settled_on",
+        "Delta 10: the opening date last"
     );
     let stale = RegisterIntercompanyPaymentRequest {
         amount: 5_000,
