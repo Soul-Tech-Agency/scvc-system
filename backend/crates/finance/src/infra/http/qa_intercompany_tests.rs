@@ -1993,3 +1993,183 @@ async fn qa_migrations_down_over_real_payments_refuses_and_changes_nothing(pool:
         .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+// ---- Delta a5221203 (F-1): the key's single owner, #78 alone, and the unreleased int-78 state ----
+
+const OLD_180000_UP: &str = include_str!("../database/fixtures/qa/20261111180000_int78_old.up.sql");
+
+async fn key_def(pool: &PgPool) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint
+         WHERE conrelid = 'finance.accounts'::regclass AND conname = 'accounts_id_company_key'",
+    )
+    .fetch_optional(pool)
+    .await
+    .unwrap()
+}
+
+async fn table_exists(pool: &PgPool, name: &str) -> bool {
+    sqlx::query_scalar::<_, bool>("SELECT to_regclass($1) IS NOT NULL")
+        .bind(name)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Everything on `finance.accounts` the key could disturb (constraints, indexes), as text.
+async fn accounts_catalog(pool: &PgPool) -> Vec<String> {
+    let mut out: Vec<String> = sqlx::query_scalar(
+        "SELECT conname || ' ' || pg_get_constraintdef(oid) || ' ' || convalidated FROM pg_constraint
+         WHERE conrelid = 'finance.accounts'::regclass ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    out.extend(
+        sqlx::query_scalar::<_, String>(
+            "SELECT indexdef FROM pg_indexes WHERE schemaname='finance' AND tablename='accounts' ORDER BY 1",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap(),
+    );
+    out
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_delta_a5221203_key_exists_after_180000_and_through_every_down_until_its_own(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let migrator = sqlx::migrate!();
+    let before = |version: i64| {
+        migrator
+            .migrations
+            .iter()
+            .map(|m| m.version)
+            .filter(|v| *v < version)
+            .max()
+            .unwrap()
+    };
+    let key = Some("UNIQUE (id, company_id)".to_string());
+    let full_catalog = accounts_catalog(&pool).await;
+    let full_finger = fingerprint(&pool).await;
+    assert_eq!(
+        key_def(&pool).await,
+        key,
+        "after 180000 (and the rest) the key exists"
+    );
+    for round in 0..2 {
+        // 210, 200, 190, then S1-A (180000) itself: the key stays at every step
+        for v in [
+            20261111210000_i64,
+            20261111200000,
+            20261111190000,
+            20261111180000,
+        ] {
+            migrator.undo(&pool, before(v)).await.unwrap();
+            assert_eq!(
+                key_def(&pool).await,
+                key,
+                "round {round}: key after the down of {v}"
+            );
+        }
+        assert!(
+            !table_exists(&pool, "finance.sharing_links").await,
+            "round {round}"
+        );
+        assert!(
+            !table_exists(&pool, "finance.account_offers").await,
+            "round {round}"
+        );
+        // the card-account migration (170000) too; the key is still there
+        migrator.undo(&pool, before(20261111170000)).await.unwrap();
+        assert_eq!(
+            key_def(&pool).await,
+            key,
+            "round {round}: key after the card down"
+        );
+        // only its own down drops it
+        migrator.undo(&pool, before(20261110140000)).await.unwrap();
+        assert_eq!(
+            key_def(&pool).await,
+            None,
+            "round {round}: its own down drops it"
+        );
+        migrator.run(&pool).await.unwrap();
+        assert_eq!(key_def(&pool).await, key, "round {round}: up again");
+        assert_eq!(accounts_catalog(&pool).await, full_catalog, "round {round}");
+        assert_eq!(fingerprint(&pool).await, full_finger, "round {round}");
+        assert!(table_exists(&pool, "finance.sharing_links").await);
+    }
+    // S1-A's own up neither adds nor needs to add the key: with the key present it applies cleanly,
+    // and its down over empty tables leaves the key (checked above); with real offers it refuses.
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_delta_a5221203_an_int78_database_with_the_old_180000_is_refused_by_checksum_and_untouched(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    // Rebuild the int-78 @ 1aa5cf2c state: no 140000 row (that migration did not exist), the OLD
+    // 180000 (which added the key itself) recorded with its old checksum.
+    sqlx::query("DELETE FROM finance._sqlx_migrations WHERE version = 20261110140000")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let updated = sqlx::query(
+        "UPDATE finance._sqlx_migrations SET checksum = sha384(convert_to($1, 'UTF8')) WHERE version = 20261111180000",
+    )
+    .bind(OLD_180000_UP)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(updated.rows_affected(), 1);
+    let rows_before: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT version, checksum FROM finance._sqlx_migrations ORDER BY version")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let catalog_before = accounts_catalog(&pool).await;
+    let finger_before = fingerprint(&pool).await;
+
+    let err = crate::migrate(&pool).await.expect_err("must refuse");
+    let text = err.to_string();
+    assert!(
+        text.contains("20261111180000"),
+        "names the edited migration: {text}"
+    );
+    assert!(
+        matches!(&err, sqlx::Error::Migrate(m) if matches!(**m, sqlx::migrate::MigrateError::VersionMismatch(20261111180000))),
+        "expected VersionMismatch(20261111180000), got {err:?}"
+    );
+    // sqlx 0.9 applies pending migrations in order and checks each applied one as it reaches it:
+    // 140000 (pending in this state) may run before the refusal at 180000. It is idempotent and
+    // accepts the existing key; nothing else may change and 180000 keeps its old checksum.
+    let rows_after: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT version, checksum FROM finance._sqlx_migrations ORDER BY version")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let added: Vec<i64> = rows_after
+        .iter()
+        .filter(|r| !rows_before.iter().any(|b| b.0 == r.0))
+        .map(|r| r.0)
+        .collect();
+    println!("int-78 refusal: versions recorded by the refused run: {added:?}");
+    assert!(
+        added.is_empty() || added == [20261110140000],
+        "only the neutral key migration may have run: {added:?}"
+    );
+    assert!(
+        rows_before.iter().all(|b| rows_after.contains(b)),
+        "old rows untouched"
+    );
+    assert_eq!(accounts_catalog(&pool).await, catalog_before);
+    assert_eq!(fingerprint(&pool).await, finger_before);
+    assert_eq!(
+        key_def(&pool).await.as_deref(),
+        Some("UNIQUE (id, company_id)")
+    );
+    println!("int-78 refusal: {text}");
+}
