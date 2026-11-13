@@ -1,4 +1,5 @@
 import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useQuery } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
+import { titleKeys } from "../../api/keys";
 import type { Title } from "../../api/titles";
 import { SettlementDialog } from "../../components/settlement-dialog";
 import { ACCOUNT_ID, TITLE_ID, aSettlement, aTitle, anAccount } from "../../test/factories";
@@ -346,16 +348,44 @@ describe("inter-company payment in the settlement dialog", () => {
     expect(intercompany).toBe(0);
   });
 
-  it("turns a 404 on the account into the not-available text and reads the offers again", async () => {
+  it("turns a 404 on the account into the not-available text and reads the offers and the titles again", async () => {
     serveOwn();
-    serveOffered([CARD_OFFER]);
-    server.use(sharedHttp.post("/intercompany-payments", ({ response }) => response.untyped(failure(404, "not_found", "Registro não encontrado."))));
-    const dialog = await open(aTitle());
+    let offeredReads = 0;
+    server.use(
+      sharedHttp.get("/offered-accounts", ({ response }) => {
+        offeredReads += 1;
+        return response(200).json({ data: [CARD_OFFER] });
+      }),
+      sharedHttp.post("/intercompany-payments", ({ response }) => response.untyped(failure(404, "not_found", "Registro não encontrado."))),
+    );
+    let titleReads = 0;
+    function TitlesProbe() {
+      useQuery({
+        queryKey: [...titleKeys.all, "probe"],
+        queryFn: () => {
+          titleReads += 1;
+          return Promise.resolve(titleReads);
+        },
+      });
+      return null;
+    }
+    renderPage(
+      <>
+        <TitlesProbe />
+        <Opener title={aTitle()} />
+      </>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
+    const dialog = await screen.findByRole("dialog", { name: "Dar baixa em Energia de setembro" });
     await pickOffered(dialog);
+    await waitFor(() => expect(titleReads).toBe(1));
+    const offeredBefore = offeredReads;
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
 
     expect(await within(dialog).findByText("Esta conta não está disponível para esta companhia.")).toBeInTheDocument();
+    await waitFor(() => expect(offeredReads).toBeGreaterThan(offeredBefore));
+    await waitFor(() => expect(titleReads).toBe(2));
   });
 
   it("offers only own accounts to settle an inter-company payable (intercompany_title_own_account)", async () => {

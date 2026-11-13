@@ -186,6 +186,15 @@ describe("A's statement line (AC-11, AC-30)", () => {
     await waitFor(() => expect(calls).toEqual([PAYMENT_ID]));
   });
 
+  it("shows nothing about a receipt on A's statement line (AC-37)", async () => {
+    renderPage(<TransactionsPage />);
+    await openMenu();
+
+    expect(await screen.findAllByText("Pagamento da Cerealista Pioneiro: Energia de setembro")).not.toHaveLength(0);
+    expect(screen.queryByText(/comprovante/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /comprovante|documento/i })).not.toBeInTheDocument();
+  });
+
   it("gives a member who is not an owner no reversal and a different hint", async () => {
     renderPage(<TransactionsPage />, {
       membership: restrictedTo("transaction:read", "transaction:delete", "account:read"),
