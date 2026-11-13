@@ -27,6 +27,7 @@ use crate::application::usecases::transaction::update::{
     UpdateTransactionRequest, UpdateTransactionUseCase,
 };
 use crate::enterprise::entities::transaction::Transaction;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterTransactionBody {
@@ -73,6 +74,16 @@ pub struct UpdateTransactionBody {
     to_account_id: Option<Uuid>,
 }
 
+/// ADR 0025 AC-11: the `Out` of a payment another company made with this company's account; the
+/// screen labels it "Pagamento da {company_name}: {description}"
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TransactionIntercompanyData {
+    payment_id: Uuid,
+    /// The paying company's name as it was at the payment
+    #[schema(example = "Cerealista Pioneiro")]
+    company_name: String,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TransactionData {
     id: Uuid,
@@ -85,6 +96,7 @@ pub struct TransactionData {
     amount: i64,
     occurred_on: NaiveDate,
     description: String,
+    /// `manual`, `settlement`, `transfer` or `intercompany` (another company's payment from this account, ADR 0025)
     #[schema(example = "manual")]
     origin: String,
     #[schema(required = true)]
@@ -95,6 +107,9 @@ pub struct TransactionData {
     category_name: Option<String>,
     #[schema(required = true)]
     title_id: Option<Uuid>,
+    /// Origin `intercompany` only (ADR 0025)
+    #[schema(required = true)]
+    intercompany: Option<TransactionIntercompanyData>,
     #[schema(required = true)]
     counterpart_account_id: Option<Uuid>,
     /// The other side's account name on a transfer side, also when that account was removed
@@ -129,6 +144,7 @@ impl TransactionData {
             category_id: transaction.origin().category_id(),
             category_name: None,
             title_id: None,
+            intercompany: None,
             counterpart_account_id: None,
             counterpart_account_name: None,
             balance_after: None,
@@ -151,6 +167,17 @@ impl TransactionData {
                 .and_then(|id| labels.category(id))
                 .map(|category| category.name().to_string()),
             title_id: entry.title_id,
+            intercompany: match entry.transaction.origin() {
+                TransactionOrigin::Intercompany(id) => {
+                    labels
+                        .intercompany(id)
+                        .map(|view| TransactionIntercompanyData {
+                            payment_id: view.id,
+                            company_name: view.other_company_name.clone(),
+                        })
+                }
+                _ => None,
+            },
             counterpart_account_id: entry.counterpart_account_id,
             counterpart_account_name: entry
                 .counterpart_account_id
@@ -345,7 +372,7 @@ pub async fn get(
         (status = 403, description = "Missing `transaction:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such transaction in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A settlement's transaction, removed only with its settlement (`transaction_from_settlement`)", body = ErrorBody),
+        (status = 422, description = "A settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -378,7 +405,7 @@ pub async fn remove(
         (status = 403, description = "Missing `transaction:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such transaction in the company, or it was removed; or the new account or category doesn't exist in the company or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "`version` is not the saved one (a transfer: either side's), or a concurrent write won (`conflict`). Nothing written", body = ErrorBody),
-        (status = 422, description = "A settlement's transaction (`transaction_from_settlement`); `invalid` on `direction` (a different direction), on a field of the other shape, on `amount`, `description`, `planting_id`, on `to_account_id` (same account on both sides), on `occurred_on` (before the account's opening), or on `account_id` (the amount or an account changes while a saved account was removed); `category_kind_mismatch`", body = ErrorBody),
+        (status = 422, description = "A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); `invalid` on `direction` (a different direction), on a field of the other shape, on `amount`, `description`, `planting_id`, on `to_account_id` (same account on both sides), on `occurred_on` (before the account's opening), or on `account_id` (the amount or an account changes while a saved account was removed); `category_kind_mismatch`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

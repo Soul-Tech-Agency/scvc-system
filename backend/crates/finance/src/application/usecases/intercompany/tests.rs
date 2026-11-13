@@ -1,0 +1,408 @@
+//! Use-case tests of the inter-company payment (ADR 0025 S1-B), on the fakes. The router and
+//! Postgres tests are in `infra/http/intercompany_tests.rs`.
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use chrono::NaiveDate;
+use shared_kernel::{Actor, DomainError, UseCaseError};
+use uuid::Uuid;
+
+use super::register::{RegisterIntercompanyPaymentRequest, RegisterIntercompanyPaymentUseCase};
+use super::remove::{RemoveIntercompanyPaymentRequest, RemoveIntercompanyPaymentUseCase};
+use crate::application::ports::fakes::owner_directory::FakeOwnerDirectory;
+use crate::application::repositories::fakes::FakeFinance;
+use crate::application::usecases::fixtures::repositories;
+use crate::application::usecases::sharing::Sharing;
+use crate::application::usecases::sharing::register_link::{
+    RegisterSharingLinkRequest, RegisterSharingLinkUseCase,
+};
+use crate::application::usecases::sharing::register_offer::{
+    RegisterAccountOfferRequest, RegisterAccountOfferUseCase,
+};
+use crate::enterprise::entities::account::Account;
+use crate::enterprise::entities::category::Category;
+use crate::enterprise::entities::intercompany_payment::PaymentSide;
+use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::category_kind::CategoryKind;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+struct Kit {
+    store: Arc<FakeFinance>,
+    owners: Arc<FakeOwnerDirectory>,
+    sharing: Sharing,
+    grain: Uuid,
+    farm: Uuid,
+    owner: Uuid,
+    card: Uuid,
+}
+
+fn date(text: &str) -> NaiveDate {
+    text.parse().unwrap()
+}
+
+impl Kit {
+    async fn new() -> Self {
+        let store = Arc::new(FakeFinance::default());
+        let owners = Arc::new(FakeOwnerDirectory::default());
+        let (grain, farm, owner) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        owners.company(grain, "Cerealista Pioneiro");
+        owners.company(farm, "Fazenda São Carlos");
+        owners.own(grain, owner);
+        owners.own(farm, owner);
+        let sharing = Sharing {
+            repositories: repositories(&store),
+            owners: owners.clone(),
+        };
+        let card = Account::new(
+            farm,
+            "Cartão SCVC",
+            AccountKind::Card,
+            None,
+            0,
+            date("2026-11-10"),
+        )
+        .unwrap();
+        store.seed(|state| state.accounts.push(card.clone()));
+        let kit = Self {
+            store,
+            owners,
+            sharing,
+            grain,
+            farm,
+            owner,
+            card: card.id(),
+        };
+        let link = RegisterSharingLinkUseCase::new(kit.sharing.clone())
+            .handle(
+                &kit.owner_in(grain),
+                RegisterSharingLinkRequest { company_id: farm },
+            )
+            .await
+            .unwrap();
+        RegisterAccountOfferUseCase::new(kit.sharing.clone())
+            .handle(
+                &kit.owner_in(farm),
+                RegisterAccountOfferRequest {
+                    link_id: link.id,
+                    account_id: card.id(),
+                },
+            )
+            .await
+            .unwrap();
+        kit
+    }
+
+    fn owner_in(&self, company_id: Uuid) -> Actor {
+        Actor::user(None, self.owner, company_id, true, BTreeSet::new())
+    }
+
+    fn member_in(&self, company_id: Uuid, permissions: &[&str]) -> Actor {
+        Actor::user(
+            None,
+            Uuid::now_v7(),
+            company_id,
+            false,
+            permissions.iter().map(|p| p.to_string()).collect(),
+        )
+    }
+
+    fn title(&self, company_id: Uuid, kind: TitleKind) -> Title {
+        let category = Category::new(
+            company_id,
+            "Peças",
+            match kind {
+                TitleKind::Payable => CategoryKind::Expense,
+                TitleKind::Receivable => CategoryKind::Income,
+            },
+        )
+        .unwrap();
+        let title = Title::new(TitleDraft {
+            company_id,
+            kind,
+            partner_id: (kind == TitleKind::Receivable).then(Uuid::now_v7),
+            description: "Peças do secador",
+            category_id: category.id(),
+            origin: TitleOrigin::Manual,
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-11-20"),
+                amount: 1_000,
+            }],
+        })
+        .unwrap();
+        self.store.seed(|state| {
+            state.categories.push(category.clone());
+            state.titles.push(title.clone());
+        });
+        title
+    }
+
+    fn request(&self, title_id: Uuid, account_id: Uuid) -> RegisterIntercompanyPaymentRequest {
+        RegisterIntercompanyPaymentRequest {
+            title_id,
+            installment_number: 1,
+            account_id,
+            amount: 1_000,
+            interest: 50,
+            discount: 20,
+            settled_on: date("2026-11-11"),
+            version: None,
+        }
+    }
+
+    async fn register(
+        &self,
+        actor: &Actor,
+        request: RegisterIntercompanyPaymentRequest,
+    ) -> Result<
+        crate::application::repositories::traits::sharing_repository::PaymentView,
+        UseCaseError,
+    > {
+        RegisterIntercompanyPaymentUseCase::new(self.sharing.clone())
+            .handle(actor, request)
+            .await
+    }
+}
+
+fn rule_code(result: &Result<impl std::fmt::Debug, UseCaseError>) -> &str {
+    match result {
+        Err(UseCaseError::Domain(DomainError::Rule { code, .. })) => code,
+        Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => field,
+        Err(UseCaseError::NotFound(_)) => "404",
+        Err(UseCaseError::Forbidden(_)) => "403",
+        Err(UseCaseError::Repository(_)) => "409",
+        _ => "other",
+    }
+}
+
+#[tokio::test]
+async fn the_payment_writes_both_companies_and_audits_each_with_its_own_ids() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+
+    let view = kit
+        .register(
+            &kit.member_in(kit.grain, &["settlement:create", "shared_account:use"]),
+            kit.request(title.id(), kit.card),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.side, PaymentSide::Expense);
+    assert_eq!(view.other_company_name, "Fazenda São Carlos");
+    assert_eq!(view.net, 1_030);
+    let state = kit.store.state();
+    let out = state
+        .transactions
+        .iter()
+        .find(|transaction| transaction.company_id() == kit.farm)
+        .unwrap();
+    assert_eq!(out.amount(), 1_030);
+    let debts: Vec<(Uuid, TitleKind, Option<Uuid>)> = state
+        .titles
+        .iter()
+        .filter(|title| title.origin().is_intercompany())
+        .map(|title| (title.company_id(), title.kind(), title.partner_id()))
+        .collect();
+    assert_eq!(
+        debts,
+        [
+            (kit.farm, TitleKind::Receivable, None),
+            (kit.grain, TitleKind::Payable, None)
+        ]
+    );
+    let copies: Vec<Option<Uuid>> = state
+        .actions
+        .iter()
+        .filter(|action| action.action == "finance.intercompany_payment.create")
+        .map(|action| action.company_id)
+        .collect();
+    assert_eq!(copies, [Some(kit.grain), Some(kit.farm)]);
+}
+
+#[tokio::test]
+async fn the_refusals_come_in_the_bound_order_and_write_nothing() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    let receivable = kit.title(kit.grain, TitleKind::Receivable);
+    let payer = kit.member_in(kit.grain, &["settlement:create", "shared_account:use"]);
+    let commits = kit.store.commits();
+
+    let forged = kit.request(Uuid::now_v7(), Uuid::now_v7());
+    assert_eq!(
+        rule_code(
+            &kit.register(&kit.member_in(kit.grain, &["settlement:create"]), forged)
+                .await
+        ),
+        "403"
+    );
+    assert_eq!(
+        rule_code(
+            &kit.register(&payer, kit.request(Uuid::now_v7(), Uuid::now_v7()))
+                .await
+        ),
+        "404"
+    );
+    assert_eq!(
+        rule_code(
+            &kit.register(&payer, kit.request(receivable.id(), Uuid::now_v7()))
+                .await
+        ),
+        "intercompany_payable_only"
+    );
+    assert_eq!(
+        rule_code(
+            &kit.register(&payer, kit.request(title.id(), Uuid::now_v7()))
+                .await
+        ),
+        "404"
+    );
+    let before_opening = RegisterIntercompanyPaymentRequest {
+        settled_on: date("2026-11-09"),
+        amount: 5_000,
+        version: Some(9),
+        ..kit.request(title.id(), kit.card)
+    };
+    kit.owners.disown(kit.farm, kit.owner);
+    assert_eq!(
+        rule_code(&kit.register(&payer, before_opening).await),
+        "account_not_offered"
+    );
+    kit.owners.own(kit.farm, kit.owner);
+    let before_opening = RegisterIntercompanyPaymentRequest {
+        settled_on: date("2026-11-09"),
+        amount: 5_000,
+        version: Some(9),
+        ..kit.request(title.id(), kit.card)
+    };
+    assert_eq!(
+        rule_code(&kit.register(&payer, before_opening).await),
+        "409",
+        "Delta 10: the version before the opening date"
+    );
+    let before_opening = RegisterIntercompanyPaymentRequest {
+        settled_on: date("2026-11-09"),
+        amount: 5_000,
+        ..kit.request(title.id(), kit.card)
+    };
+    assert_eq!(
+        rule_code(&kit.register(&payer, before_opening).await),
+        "settlement_exceeds_installment",
+        "Delta 10: the installment before the opening date"
+    );
+    let before_opening = RegisterIntercompanyPaymentRequest {
+        settled_on: date("2026-11-09"),
+        ..kit.request(title.id(), kit.card)
+    };
+    assert_eq!(
+        rule_code(&kit.register(&payer, before_opening).await),
+        "settled_on",
+        "Delta 10: the opening date last"
+    );
+    let stale = RegisterIntercompanyPaymentRequest {
+        amount: 5_000,
+        version: Some(9),
+        ..kit.request(title.id(), kit.card)
+    };
+    assert_eq!(rule_code(&kit.register(&payer, stale).await), "409");
+    let too_much = RegisterIntercompanyPaymentRequest {
+        amount: 5_000,
+        ..kit.request(title.id(), kit.card)
+    };
+    assert_eq!(
+        rule_code(&kit.register(&payer, too_much).await),
+        "settlement_exceeds_installment"
+    );
+    assert_eq!(kit.store.commits(), commits);
+}
+
+#[tokio::test]
+async fn an_owner_of_a_reverses_without_a_shared_owner_and_b_does_not() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    let view = kit
+        .register(&kit.owner_in(kit.grain), kit.request(title.id(), kit.card))
+        .await
+        .unwrap();
+    kit.owners.disown(kit.farm, kit.owner);
+    let remove = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone());
+    let request = || RemoveIntercompanyPaymentRequest { id: view.id };
+
+    let from_b = remove
+        .handle(
+            &kit.member_in(kit.grain, &["settlement:delete", "shared_account:use"]),
+            request(),
+        )
+        .await;
+    assert_eq!(rule_code(&from_b), "account_not_offered");
+    let member_of_a = remove
+        .handle(
+            &kit.member_in(kit.farm, &["settlement:delete", "shared_account:use"]),
+            request(),
+        )
+        .await;
+    assert_eq!(rule_code(&member_of_a), "403");
+
+    remove
+        .handle(&kit.owner_in(kit.farm), request())
+        .await
+        .unwrap();
+
+    let state = kit.store.state();
+    assert!(state.intercompany_payments[0].is_reversed());
+    assert!(
+        state
+            .titles
+            .iter()
+            .filter(|title| title.origin().is_intercompany())
+            .all(Title::is_removed)
+    );
+    assert_eq!(
+        state
+            .titles
+            .iter()
+            .find(|stored| stored.id() == title.id())
+            .unwrap()
+            .settled(),
+        0
+    );
+    let sides: Vec<&str> = state
+        .actions
+        .iter()
+        .filter(|action| action.action == "finance.intercompany_payment.remove")
+        .map(|action| {
+            action.after.as_ref().unwrap()["side"]
+                .as_str()
+                .unwrap_or_default()
+        })
+        .collect();
+    assert_eq!(sides, ["account", "account"]);
+}
+
+#[tokio::test]
+async fn a_paying_company_without_a_name_is_an_internal_error_and_writes_nothing() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    let commits = kit.store.commits();
+    kit.owners.forget_name(kit.grain);
+
+    let result = kit
+        .register(
+            &kit.member_in(kit.grain, &["settlement:create", "shared_account:use"]),
+            kit.request(title.id(), kit.card),
+        )
+        .await;
+
+    assert!(
+        matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Unexpected(_)
+            ))
+        ),
+        "{result:?}"
+    );
+    assert_eq!(kit.store.commits(), commits);
+    assert!(kit.store.state().transactions.is_empty());
+}

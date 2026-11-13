@@ -1,0 +1,278 @@
+use chrono::{NaiveDate, Utc};
+use serde_json::json;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::capped_money;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{account_not_offered, before_opening, commit_error, payable_only, title_own_account};
+use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
+use crate::application::repositories::traits::unit_of_work::{Changes, OfferUse, Stored};
+use crate::application::usecases::settlement::settlement_json;
+use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
+use crate::application::usecases::system_category_of;
+use crate::application::usecases::title::check_version;
+use crate::enterprise::entities::intercompany_payment::{
+    AccountSide, ExpenseSide, IntercompanyPayment, IntercompanyPaymentData, PaymentSnapshots,
+};
+use crate::enterprise::entities::settlement::{IntercompanySettlementDraft, Settlement};
+use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::cash_direction::CashDirection;
+use crate::enterprise::value_objects::system_category::SystemCategory;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+pub struct RegisterIntercompanyPaymentRequest {
+    pub title_id: Uuid,
+    pub installment_number: i16,
+    pub account_id: Uuid,
+    pub amount: i64,
+    pub interest: i64,
+    pub discount: i64,
+    pub settled_on: NaiveDate,
+    pub version: Option<i64>,
+}
+
+pub struct RegisterIntercompanyPaymentUseCase {
+    sharing: Sharing,
+}
+
+impl RegisterIntercompanyPaymentUseCase {
+    pub fn new(sharing: Sharing) -> Self {
+        Self { sharing }
+    }
+
+    /// In the expense's company B, the active one (ADR 0025 Decision 3). The checks run in the
+    /// order ADR 0025 Delta 10 binds: permission 403, title 404, title kind/origin 422, account
+    /// resolution 404/422, shared owner 422, version 409, amounts and installment 422, and the
+    /// opening date 422 last, before any write: passing it always means a real, audited payment.
+    /// No refusal names A's data (D1.4).
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RegisterIntercompanyPaymentRequest,
+    ) -> Result<PaymentView, UseCaseError> {
+        let user_id = actor.caller().require_user()?;
+        actor.require("settlement:create")?;
+        actor.require(SHARED_ACCOUNT_USE)?;
+        let expense_company = actor.company_id();
+        let repositories = &self.sharing.repositories;
+
+        let mut title = repositories
+            .titles
+            .find(expense_company, request.title_id)
+            .await?
+            .filter(|title| !title.is_removed())
+            .ok_or(UseCaseError::NotFound("title"))?;
+        if title.kind() != TitleKind::Payable {
+            return Err(payable_only());
+        }
+        if title.origin().is_intercompany() {
+            return Err(title_own_account());
+        }
+
+        let offer = match repositories
+            .sharing
+            .offer_state(expense_company, request.account_id)
+            .await?
+        {
+            OfferState::Never => return Err(UseCaseError::NotFound("account")),
+            OfferState::Gone => return Err(account_not_offered()),
+            OfferState::Live(offer) => offer,
+        };
+        let account_company = offer.account_company_id;
+        let names = self
+            .sharing
+            .owners
+            .company_names(&[account_company, expense_company])
+            .await?;
+        let Some(account_company_name) = names.get(&account_company).cloned() else {
+            return Err(account_not_offered());
+        };
+        let Some(expense_company_name) = names.get(&expense_company).cloned() else {
+            return Err(shared_kernel::RepositoryError::Unexpected(
+                "the paying company has no name in the owner directory".into(),
+            )
+            .into());
+        };
+        let account = repositories
+            .accounts
+            .find(account_company, request.account_id)
+            .await?
+            .filter(|account| !account.is_removed())
+            .ok_or_else(account_not_offered)?;
+        if !self
+            .sharing
+            .owners
+            .share_an_owner(account_company, expense_company)
+            .await?
+        {
+            return Err(account_not_offered());
+        }
+        check_version(&title, request.version)?;
+        capped_money("amount", request.amount)?;
+        capped_money("interest", request.interest)?;
+        capped_money("discount", request.discount)?;
+        let payment_id = Uuid::now_v7();
+        let settlement = Settlement::intercompany(IntercompanySettlementDraft {
+            company_id: expense_company,
+            payment_id,
+            title_id: title.id(),
+            installment_number: request.installment_number,
+            amount: request.amount,
+            interest: request.interest,
+            discount: request.discount,
+            settled_on: request.settled_on,
+        })?;
+        title.settle(request.installment_number, request.amount)?;
+        if request.settled_on < account.opening_on() {
+            return Err(before_opening());
+        }
+        let net = settlement.net();
+
+        let receivable_category = system_category_of(
+            repositories,
+            actor,
+            account_company,
+            SystemCategory::IntercompanyReceivable,
+        )
+        .await?;
+        let payable_category = system_category_of(
+            repositories,
+            actor,
+            expense_company,
+            SystemCategory::IntercompanyPayable,
+        )
+        .await?;
+
+        let transaction = Transaction::new(TransactionDraft {
+            company_id: account_company,
+            account_id: account.id(),
+            direction: CashDirection::Out,
+            amount: net,
+            occurred_on: request.settled_on,
+            description: title.description(),
+            origin: TransactionOrigin::Intercompany(payment_id),
+        })?;
+        let debt = |company_id, kind, category_id, origin| {
+            Title::new(TitleDraft {
+                company_id,
+                kind,
+                partner_id: None,
+                description: title.description(),
+                category_id,
+                origin,
+                installments: vec![InstallmentDraft {
+                    due_on: request.settled_on,
+                    amount: net,
+                }],
+            })
+        };
+        let receivable = debt(
+            account_company,
+            TitleKind::Receivable,
+            receivable_category.id(),
+            TitleOrigin::IntercompanyReceivable(payment_id),
+        )?;
+        let payable = debt(
+            expense_company,
+            TitleKind::Payable,
+            payable_category.id(),
+            TitleOrigin::IntercompanyPayable(payment_id),
+        )?;
+        let payment = IntercompanyPayment::new(IntercompanyPaymentData {
+            id: payment_id,
+            link_id: Some(offer.link_id),
+            expense: Some(ExpenseSide {
+                company_id: expense_company,
+                settlement_id: settlement.id(),
+                payable_title_id: payable.id(),
+            }),
+            account: Some(AccountSide {
+                company_id: account_company,
+                account_id: account.id(),
+                transaction_id: transaction.id(),
+                receivable_title_id: receivable.id(),
+            }),
+            snapshots: PaymentSnapshots {
+                expense_company_name: expense_company_name.clone(),
+                account_company_name: account_company_name.clone(),
+                account_name: account.name().to_string(),
+                description: title.description().to_string(),
+            },
+            net_amount: net,
+            settled_on: request.settled_on,
+            created_by: user_id,
+            created_at: Utc::now(),
+            reversal: None,
+        });
+
+        let expense_copy = ActionPerformed::new(
+            actor,
+            "finance.intercompany_payment.create",
+            "intercompany_payment",
+            payment_id,
+        )
+        .after(json!({
+            "side": "expense",
+            "other_company_name": account_company_name,
+            "account_name": account.name(),
+            "description": title.description(),
+            "net": net,
+            "settled_on": request.settled_on,
+            "settlement": settlement_json(&settlement),
+            "payable_title_id": payable.id(),
+        }))
+        .personal_fields(["/description", "/account_name"])
+        .subject_ids(title.partner_id());
+        let account_copy = ActionPerformed::new(
+            actor,
+            "finance.intercompany_payment.create",
+            "intercompany_payment",
+            payment_id,
+        )
+        .after(json!({
+            "side": "account",
+            "other_company_name": expense_company_name,
+            "account_id": account.id(),
+            "account_name": account.name(),
+            "description": title.description(),
+            "net": net,
+            "settled_on": request.settled_on,
+            "transaction_id": transaction.id(),
+            "receivable_title_id": receivable.id(),
+        }))
+        .personal_fields(["/description", "/account_name"]);
+
+        let changes = Changes {
+            actions: both_companies(actor, account_company, expense_copy, account_copy),
+            offer_uses: vec![OfferUse {
+                link_id: offer.link_id,
+                offer_id: offer.offer_id,
+                offered_to_company_id: expense_company,
+            }],
+            intercompany_payments: vec![Stored::New(payment)],
+            titles: vec![
+                Stored::Changed(title),
+                Stored::New(receivable),
+                Stored::New(payable),
+            ],
+            settlements: vec![Stored::New(settlement)],
+            transactions: vec![Stored::New(transaction)],
+            ..Changes::default()
+        };
+        repositories
+            .unit_of_work
+            .commit(changes)
+            .await
+            .map_err(commit_error)?;
+
+        repositories
+            .sharing
+            .intercompany_view(expense_company, payment_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("intercompany_payment"))
+    }
+}

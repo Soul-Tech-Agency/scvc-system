@@ -36,7 +36,7 @@ use crate::infra::database::repositories;
 
 type SharingState = State<Arc<Sharing>>;
 
-/// The sharing routes. `app` merges this router beside `router`, with the party ownership port.
+/// The sharing routes and the inter-company payments' (ADR 0025 S1-A, S1-B). `app` merges this router beside `router`, with the party ownership port.
 pub fn sharing_router(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
     let state = Sharing {
         repositories: repositories(&pool),
@@ -51,6 +51,14 @@ pub fn sharing_router(pool: PgPool, owners: Arc<dyn OwnerDirectory>) -> Router {
             delete(remove_offer),
         )
         .route("/offered-accounts", get(list_offered))
+        .route(
+            "/intercompany-payments",
+            get(super::intercompany::list).post(super::intercompany::register),
+        )
+        .route(
+            "/intercompany-payments/{id}",
+            get(super::intercompany::get).delete(super::intercompany::remove),
+        )
         .with_state(Arc::new(state))
 }
 

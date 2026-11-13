@@ -1,0 +1,167 @@
+use chrono::Utc;
+use serde_json::json;
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use super::{account_not_offered, commit_error, side_purged, title_has_settlements};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
+use crate::enterprise::entities::intercompany_payment::PaymentSide;
+
+pub struct RemoveIntercompanyPaymentRequest {
+    pub id: Uuid,
+}
+
+pub struct RemoveIntercompanyPaymentUseCase {
+    sharing: Sharing,
+}
+
+fn may_reverse_as_expense(actor: &Actor) -> Result<(), UseCaseError> {
+    actor.require("settlement:delete")?;
+    actor.require(SHARED_ACCOUNT_USE)
+}
+
+impl RemoveIntercompanyPaymentUseCase {
+    pub fn new(sharing: Sharing) -> Self {
+        Self { sharing }
+    }
+
+    /// The estorno (ADR 0025 Delta 2 D2.2), answered by the active company's side. B: 403
+    /// permission, 404, 422 side purged, 422 no shared owner, 422 settled debt. A, an owner only:
+    /// 403, 404, 422 side purged, 422 settled debt; no shared-owner check. One commit removes B's
+    /// settlement (its installment opens again), A's transaction and both inter-company titles.
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: RemoveIntercompanyPaymentRequest,
+    ) -> Result<(), UseCaseError> {
+        let user_id = actor.caller().require_user()?;
+        if may_reverse_as_expense(actor).is_err() {
+            actor.require_owner()?;
+        }
+        let company_id = actor.company_id();
+        let repositories = &self.sharing.repositories;
+        let mut payment = repositories
+            .sharing
+            .intercompany_payment(company_id, request.id)
+            .await?
+            .filter(|payment| !payment.is_reversed())
+            .ok_or(UseCaseError::NotFound("intercompany_payment"))?;
+        let side = payment
+            .side_of(company_id)
+            .ok_or(UseCaseError::NotFound("intercompany_payment"))?;
+        match side {
+            PaymentSide::Expense => may_reverse_as_expense(actor)?,
+            PaymentSide::Account => actor.require_owner()?,
+        }
+        let (Some(expense), Some(account)) = (payment.expense(), payment.account()) else {
+            return Err(side_purged());
+        };
+        if side == PaymentSide::Expense
+            && !self
+                .sharing
+                .owners
+                .share_an_owner(account.company_id, expense.company_id)
+                .await?
+        {
+            return Err(account_not_offered());
+        }
+
+        let mut settlement = repositories
+            .settlements
+            .find(expense.company_id, expense.settlement_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("settlement"))?;
+        let mut expense_title = repositories
+            .titles
+            .find_any(expense.company_id, settlement.title_id())
+            .await?
+            .ok_or(UseCaseError::NotFound("title"))?;
+        let mut payable = repositories
+            .titles
+            .find_any(expense.company_id, expense.payable_title_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("title"))?;
+        let mut receivable = repositories
+            .titles
+            .find_any(account.company_id, account.receivable_title_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("title"))?;
+        if payable.has_settlements() || receivable.has_settlements() {
+            return Err(title_has_settlements());
+        }
+        let mut transaction = repositories
+            .transactions
+            .find(account.company_id, account.transaction_id)
+            .await?
+            .ok_or(UseCaseError::NotFound("transaction"))?;
+
+        expense_title.unsettle(settlement.installment_number(), settlement.amount())?;
+        settlement.remove();
+        transaction.remove();
+        payable.remove();
+        receivable.remove();
+        payment.reverse(user_id, Utc::now());
+
+        let other = payment.other_company_id(side).unwrap_or(company_id);
+        let copy = |own_side: PaymentSide, ids: serde_json::Value| {
+            ActionPerformed::new(
+                actor,
+                "finance.intercompany_payment.remove",
+                "intercompany_payment",
+                payment.id(),
+            )
+            .after(json!({
+                "side": side.as_str(),
+                "other_company_name": payment.other_company_name(own_side),
+                "account_name": payment.snapshots().account_name,
+                "description": payment.snapshots().description,
+                "net": payment.net_amount(),
+                "settled_on": payment.settled_on(),
+                "records": ids,
+            }))
+            .personal_fields(["/description", "/account_name"])
+        };
+        let expense_copy = copy(
+            PaymentSide::Expense,
+            json!({
+                "settlement_id": expense.settlement_id,
+                "title_id": expense_title.id(),
+                "payable_title_id": expense.payable_title_id,
+            }),
+        )
+        .subject_ids(expense_title.partner_id());
+        let account_copy = copy(
+            PaymentSide::Account,
+            json!({
+                "account_id": account.account_id,
+                "transaction_id": account.transaction_id,
+                "receivable_title_id": account.receivable_title_id,
+            }),
+        );
+        let (own, theirs) = match side {
+            PaymentSide::Expense => (expense_copy, account_copy),
+            PaymentSide::Account => (account_copy, expense_copy),
+        };
+
+        let changes = Changes {
+            actions: both_companies(actor, other, own, theirs),
+            intercompany_payments: vec![Stored::Changed(payment)],
+            titles: vec![
+                Stored::Changed(expense_title),
+                Stored::Changed(payable),
+                Stored::Changed(receivable),
+            ],
+            settlements: vec![Stored::Changed(settlement)],
+            transactions: vec![Stored::Changed(transaction)],
+            ..Changes::default()
+        };
+        repositories
+            .unit_of_work
+            .commit(changes)
+            .await
+            .map_err(commit_error)?;
+        Ok(())
+    }
+}

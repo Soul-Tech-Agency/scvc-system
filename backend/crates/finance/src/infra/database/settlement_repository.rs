@@ -13,8 +13,9 @@ use crate::enterprise::entities::settlement::{Settlement, SettlementRecord};
 
 macro_rules! select_settlements {
     () => {
-        "SELECT id, company_id, title_id, installment_number, account_id, offset_id, amount,
-                interest, discount, settled_on, created_at, deleted_at
+        "SELECT id, company_id, title_id, installment_number, account_id, offset_id,
+                intercompany_payment_id, amount, interest, discount, settled_on, created_at,
+                deleted_at
          FROM finance.settlements"
     };
 }
@@ -37,6 +38,7 @@ struct SettlementRow {
     installment_number: i16,
     account_id: Option<Uuid>,
     offset_id: Option<Uuid>,
+    intercompany_payment_id: Option<Uuid>,
     amount: i64,
     interest: i64,
     discount: i64,
@@ -54,6 +56,7 @@ impl SettlementRow {
             installment_number: self.installment_number,
             account_id: self.account_id,
             offset_id: self.offset_id,
+            intercompany_payment_id: self.intercompany_payment_id,
             amount: self.amount,
             interest: self.interest,
             discount: self.discount,

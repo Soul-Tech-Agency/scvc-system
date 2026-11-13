@@ -17,6 +17,7 @@ use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
 use crate::enterprise::entities::input_purchase::InputPurchase;
+use crate::enterprise::entities::intercompany_payment::IntercompanyPayment;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_contract::PartnerContract;
@@ -60,6 +61,24 @@ impl<T> Stored<T> {
     }
 }
 
+/// A use of an account offered to the paying company (ADR 0025 Decision 3): the commit locks the
+/// link, then the offer, `FOR SHARE` at its top and refuses (conflict `OFFER_GONE`) when either is
+/// no longer live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OfferUse {
+    pub link_id: Uuid,
+    pub offer_id: Uuid,
+    pub offered_to_company_id: Uuid,
+}
+
+/// The conflict a commit answers when the offer or its link stopped being live before it.
+pub const OFFER_GONE: &str = "finance.account_offers.gone";
+/// The conflict a reversal's commit answers when the payment row, locked, is already reversed.
+pub const PAYMENT_GONE: &str = "finance.intercompany_payments.gone";
+/// The conflict a reversal's commit answers when an inter-company title, locked, has a live
+/// settlement.
+pub const PAYMENT_SETTLED: &str = "finance.intercompany_payments.settled";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsChange {
     pub before: Settings,
@@ -74,6 +93,12 @@ pub struct Changes {
     /// A `New` offer is inserted from its link (target computed in SQL, link `FOR SHARE`); a
     /// `Changed` one is a withdrawal (link `FOR SHARE`, then the offer).
     pub account_offers: Vec<Stored<AccountOffer>>,
+    /// Locked right after a reversed payment's row, before any other write.
+    pub offer_uses: Vec<OfferUse>,
+    /// A `New` payment is inserted before the settlements (their FK points to it); a `Changed` one
+    /// is a reversal: its row is locked `FOR UPDATE` at the very top of the commit, then the
+    /// `titles` of these changes in id order, and it is marked reversed last.
+    pub intercompany_payments: Vec<Stored<IntercompanyPayment>>,
     pub accounts: Vec<Stored<Account>>,
     pub purged_accounts: Vec<Account>,
     pub transactions: Vec<Stored<Transaction>>,

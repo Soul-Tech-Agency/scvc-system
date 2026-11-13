@@ -2276,7 +2276,28 @@ async fn the_migration_goes_down_and_up_again(pool: PgPool) {
         "/migrations/20261107130300_add_installments_title_company_fkey.up.sql"
     ))
     .unwrap();
-    for sql in [&fkey_down, &down, &up, &down, &up, &fkey_up] {
+    // 20261111210000 (ADR 0025 Delta 8) redefines four of this migration's views and drops its
+    // settlements_active_payment_idx: undo it first and redo it at the end too.
+    let receipts_down = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/migrations/20261111210000_count_intercompany_receipts.down.sql"
+    ))
+    .unwrap();
+    let receipts_up = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/migrations/20261111210000_count_intercompany_receipts.up.sql"
+    ))
+    .unwrap();
+    for sql in [
+        &receipts_down,
+        &fkey_down,
+        &down,
+        &up,
+        &down,
+        &up,
+        &fkey_up,
+        &receipts_up,
+    ] {
         let mut tx = pool.begin().await.unwrap();
         sqlx::raw_sql(sqlx::AssertSqlSafe(sql.clone()))
             .execute(&mut *tx)

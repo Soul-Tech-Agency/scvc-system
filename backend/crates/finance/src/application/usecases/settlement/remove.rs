@@ -7,7 +7,7 @@ use super::settlement_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::reverse_offset;
 use crate::application::usecases::{Labels, Repositories};
-use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
 
 pub struct RemoveSettlementRequest {
     pub id: Uuid,
@@ -40,6 +40,9 @@ impl RemoveSettlementUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("settlement"))?;
+        if stored.intercompany_payment_id().is_some() {
+            return Err(UseCaseError::Domain(settlement_intercompany()));
+        }
         if let Some(offset_id) = stored.offset_id() {
             let mut labels = Labels::default();
             for offset in self

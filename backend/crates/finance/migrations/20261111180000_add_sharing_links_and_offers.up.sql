@@ -3,8 +3,6 @@
 -- computed from the link in the repository (one INSERT ... SELECT ... FOR SHARE OF l), never from input.
 SET LOCAL lock_timeout = '5s';
 
-ALTER TABLE finance.accounts ADD CONSTRAINT accounts_id_company_key UNIQUE (id, company_id);
-
 CREATE TABLE finance.sharing_links (
   id              UUID PRIMARY KEY,
   low_company_id  UUID NOT NULL,

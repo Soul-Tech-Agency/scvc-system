@@ -13,6 +13,7 @@ pub mod fixation;
 pub mod freight;
 pub mod harvest_closing;
 pub mod input_purchase;
+pub mod intercompany_payment;
 pub mod monthly_withholding;
 pub mod offset;
 pub mod partner_contract;

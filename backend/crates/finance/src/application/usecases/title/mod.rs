@@ -93,7 +93,14 @@ pub fn label_ids<'a>(
         if title.is_generated() {
             ids.origin_statuses.push(title.origin());
         }
+        ids.intercompany_payments
+            .extend(title.origin().intercompany_payment_id());
     }
+    ids.intercompany_payments.extend(
+        settlements
+            .iter()
+            .filter_map(Settlement::intercompany_payment_id),
+    );
     ids.accounts
         .extend(settlements.iter().filter_map(Settlement::account_id));
     ids.offsets

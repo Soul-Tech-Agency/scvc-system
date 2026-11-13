@@ -1,0 +1,99 @@
+# Payments with another company's account (`IntercompanyPayment`)
+
+ADR 0025 S1-B (Decision 3; Delta 1 D1.1, D1.4 to D1.6; Delta 2 D2.2, D2.3; Delta 3b as corrected by Delta 4). Company **B** (the expense's company, the active one) pays one of its payables with an account that company **A** offered to it (`docs/sharing-links.md`). Payments only: nothing is received into A's account (U-1).
+
+## What one commit writes
+
+| Row | Company | Content |
+|---|---|---|
+| `Settlement` | B | kind `intercompany`, `intercompany_payment_id`, no `account_id`; amount, interest, discount, settled_on. B's title is saved with its version |
+| `Transaction` | A | `Out` of `net = amount + interest − discount` on the offered account, `occurred_on = settled_on`, origin `intercompany` (`origin_id` = the payment), description = B's title's description |
+| `Title` receivable | A | origin `intercompany_receivable` (the payment id), one installment of `net` due `settled_on`, system category `intercompany_receivable`, no partner |
+| `Title` payable | B | origin `intercompany_payable`, the same shape, system category `intercompany_payable`, no partner |
+| `IntercompanyPayment` | both | `finance.intercompany_payments`: each side's ids, the link, `net_amount`, `settled_on`, the snapshots `expense_company_name`, `account_company_name`, `account_name`, `description` (as they were at creation, Q-5) |
+
+The inter-company titles are ordinary titles otherwise: each company settles its own with an ordinary settlement (OQ-1/U-5 default). They name the other company instead of a partner (`counterpart_company_name`), and their partner never changes.
+
+**System categories** "Acerto entre companhias (a receber)" (income) and "(a pagar)" (expense), keys `intercompany_receivable`/`intercompany_payable`, are **not** among a company's defaults (`SystemCategory::INTERCOMPANY`, not `EVERY`). The first payment creates the missing one in each company in its own small commit before the payment's (`system_category_of`, `CategoryRepository::ensure_system`: `INSERT ... ON CONFLICT (company_id, system_key) DO NOTHING`, then read back; "(sistema)" is appended when a live category already has the name), audited `finance.category.register_system` in that company (D4.5).
+
+## Routes
+
+| Route | Who | Answer |
+|---|---|---|
+| `POST /intercompany-payments` (`finance_intercompany_payment_register`) | in B: a user with `settlement:create` **and** `shared_account:use` | 201, B's view |
+| `GET /intercompany-payments` (`_list`) | `settlement:read` | the payments where the active company is either side, reversed ones included, each in its side's view; filters `side` (`expense`/`account`), `from`, `to` on `settled_on`; `settled_on` DESC, `created_at` DESC, `id` DESC; paginated |
+| `GET /intercompany-payments/{id}` (`_get`) | `settlement:read` | the active company's view; 404 when it is neither side |
+| `DELETE /intercompany-payments/{id}` (`_remove`) | B: `settlement:delete` **and** `shared_account:use`; A: an **owner** only | 204 |
+
+Body of the register: `{ title_id, installment_number, account_id, amount, interest?, discount?, settled_on, version? }`, unknown fields 400. No company id is ever read from the client: A is the offer's `account_company_id`.
+
+**Views** (`PaymentView`, DBA 2.3: the SQL never selects the other side's ids): `id`, `side`, `other_company_name`, `account_name`, `description`, `net`, `settled_on`, `other_company_purged`, `reversed`, `created_at`; side `expense` adds `amount`, `interest`, `discount` and `expense { settlement_id, title_id, installment_number, payable_title_id }`; side `account` has those amounts `null` and `account { account_id, transaction_id, receivable_title_id }`.
+
+**Labels** (AC-11, from the snapshots, at read time): a settlement of kind `intercompany` carries `intercompany { payment_id, account_name, company_name }` ("Paga com a conta {conta} da {A}"); a transaction of origin `intercompany` carries `intercompany { payment_id, company_name }` ("Pagamento da {B}: {descrição}"); an inter-company title carries `counterpart_company_name`. `load_labels` reads them through `SharingRepository::intercompany_views_of` for the active company.
+
+## The register, checks in order (Delta 10, binding; replaces D1.5's order)
+
+1. `require_user`, `settlement:create`, `shared_account:use`: 403, nothing written.
+2. The title of B, not removed: 404. A receivable: 422 `intercompany_payable_only`. An inter-company title: 422 `intercompany_title_own_account`.
+3. The account, only through an offer to B (`SharingRepository::offer_state`): never offered to B (an own account, a forged id, another company's account never offered, an offer to a third company, a purged link): **404**. Offers to B exist but none is live, or its link is removed: 422 `account_not_offered`. A removed (no name from `OwnerDirectory::company_names`) or A's account removed: the same 422.
+4. `OwnerDirectory::share_an_owner(A, B)` false: the same 422 (AC-31, M-1).
+5. The title's version: 409. The amounts (cap, `net > 0`) and `settlement_exceeds_installment`: 422.
+6. `settled_on` before the account's opening: 422 `invalid` on `settled_on`, "A data é anterior à abertura desta conta.", without the date (D1.4, D2.3). Last, before any write, so passing it always means a real payment, audited in both companies (QA Security L-1): no B-only refusal tells B about A's opening date.
+
+No refusal carries A's balance, kind, ids or other entries.
+
+## The reversal (D2.2)
+
+| Side | Checks, in order |
+|---|---|
+| B | 403 permission → 404 (not B's, or already reversed) → 422 `intercompany_payment_side_purged` → 422 `account_not_offered` (no shared owner) → 422 `intercompany_title_has_settlements` |
+| A | 403 (an owner only; no permission grants it) → 404 → 422 side purged → 422 settled debt. **No shared-owner check** |
+
+One commit: B's settlement removed (its installment opens again), A's transaction removed, both inter-company titles removed, the payment row `deleted_at`/`deleted_by`. Allowed after the offer was withdrawn or the link removed. Audited `finance.intercompany_payment.remove` in both companies, each copy with its own ids and `side` = the side that reversed.
+
+## Audit (Decision 7)
+
+`finance.intercompany_payment.create` / `.remove`: one `ActionPerformed` per company (the active one first), each with only its company's record ids and the other company's **name**; `/description` and `/account_name` are personal fields. B's copy names the settlement (and its title's partner as subject), the title and the payable; A's copy names the account, the transaction and the receivable.
+
+## Locks (Delta 3b, DBA 3.1)
+
+- Register: `Changes.offer_uses` locks the link, then the offer, `FOR SHARE`, at the top of the commit, each still live, otherwise `OFFER_GONE` → 422 `account_not_offered`. Then the existing order: categories, titles (B's by version), the payment row insert (before the settlements: `settlements_intercompany_payment_fkey`), the settlement, A's `Out` (A's account `FOR SHARE`; a removed account is a 409).
+- Reversal: the payment row `FOR UPDATE` first, `deleted_at` read on the locked row (`PAYMENT_GONE` → 404), then every title of the commit in global id order `FOR UPDATE`, then the inter-company titles' live settlements (`PAYMENT_SETTLED` → 422), then the writes, the row marked reversed last (`WHERE deleted_at IS NULL`).
+- Two payments of one installment: B's title version makes one 409 (AC-13). Two reversals: the second finds the row reversed, 404.
+- Account removal in A locks the account only and never touches offers.
+
+## Indirect paths, each refused with nothing changed (D1.6, AC-33)
+
+| Path | Answer |
+|---|---|
+| `DELETE`/`PATCH /settlements/{id}` of kind `intercompany` | 422 `settlement_intercompany` "Esta baixa foi paga com a conta de outra companhia. Estorne pelo pagamento." |
+| `DELETE`/`PATCH /transactions/{id}` of origin `intercompany` | 422 `transaction_from_intercompany_payment` "Este lançamento é de um pagamento para outra companhia: estorne pelo pagamento." |
+| `PATCH /titles/{id}` changing an inter-company title's category | 422 `title_category_fixed` "A categoria do acerto entre companhias não muda." |
+| Removing an inter-company title | 422 `title_generated` |
+| Barter offset (`Offset::plan`) | inter-company titles are left out of the candidates by origin |
+| `POST /accounts/{id}/transfer`, `POST /settlements` with A's account in B | 404 (single-company lookup) |
+
+## Reports (AC-18, AC-19)
+
+- A's balance, statement and receiving capacity's "Caixa" show the `Out` (an ordinary transaction of A). B's accounts do not move.
+- B's expense and category reports count the expense through its settlement, by its own category. A's reports do not move (origin `intercompany`, not `manual`).
+- The inter-company categories are left out of the category report and of the expense report (no line, no total, no supplier), and with them every settlement of the inter-company titles.
+
+## Receipts (Delta 8, AC-36, AC-37)
+
+- B's `intercompany` settlement takes Comprovante, Recibo and Outro like any settlement, and it bears a receipt exactly as a `payment` does: "Sem/Com comprovante", `?receipt=`, `receipt_missing`, "divergência" and the linked net all count `kind IN ('payment', 'intercompany')` (`docs/documents.md`). A reversal leaves the counts and keeps the receipts on the reversed settlement.
+- The receipt is B's only: A has no settlement, and every documents read is scoped to the caller's company, so nothing in A returns, counts or links B's documents. A attaches its own documents to its receivable title (target `title`).
+- Migration `20261111210000_count_intercompany_receipts`: the four views by `CREATE OR REPLACE`, guarded by content in up and down; `settlements_active_payment_idx` dropped (no new index: the M4 EXPLAIN test is green without one).
+- `settlements_kind_check` in `20261111190000` is written on top of the live definition: it adds the `intercompany` branch to a known shape (`payment`/`offset`, or ADR 0024's `payment`/`offset`/`credit`) and raises on any other; its down takes back only that branch.
+
+## Purge (D4.3)
+
+`PURGE_ORDER`: the company's payment rows `FOR UPDATE` in id order first; after the settlements, transactions and titles: rows whose other side is already gone are deleted, then this company's side and `link_id` are nulled (one `UPDATE` per side); the links (offers by cascade) before the accounts; the same delete-and-null last as a sweep. The other company keeps its rows, readable by the snapshot names (`other_company_purged: true`), and the reversal answers 422 `intercompany_payment_side_purged` (AC-28). `created_by`/`deleted_by` stay until the row is deleted (I-3). `CompanyFinanceCounts` appends `sharing_links`, `account_offers`, `intercompany_payments`.
+
+## Tables
+
+`finance.intercompany_payments` (migration `20261111190000`): see Delta 3b. The pairwise CHECKs `intercompany_payments_expense_side`/`_account_side` keep each side whole, `_one_side` keeps one, `_link` allows `link_id` only while both exist. No foreign key on the side columns (purge deadlocks); `settlements.intercompany_payment_id` references the row (`NOT VALID`, validated by `20261111200000` with the widened CHECKs and the partial index `settlements_intercompany_payment_idx`). The downs refuse while any inter-company row or system category exists. Deploy: migrate first; forward-fix only after the first inter-company row.
+
+## Not here
+
+The export columns (S3), the assistant's gate "full on both" and the enrichers (S5): until S5, `finance_intercompany_payment_register`/`_remove` are `closed` in `assistant-operations.txt`. Closing periods (S6) do not exist.

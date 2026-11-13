@@ -8,6 +8,8 @@ pub enum SystemCategory {
     DryingCleaningFee,
     BrokerCommission,
     WithheldTax,
+    IntercompanyReceivable,
+    IntercompanyPayable,
 }
 
 text_enum!(SystemCategory, "system_key", "Categoria do sistema inválida.", {
@@ -17,9 +19,22 @@ text_enum!(SystemCategory, "system_key", "Categoria do sistema inválida.", {
     DryingCleaningFee => "drying_cleaning_fee",
     BrokerCommission => "broker_commission",
     WithheldTax => "withheld_tax",
+    IntercompanyReceivable => "intercompany_receivable",
+    IntercompanyPayable => "intercompany_payable",
 });
 
 impl SystemCategory {
+    /// ADR 0025 (D4.5): created lazily, in the company that needs one, by the first inter-company
+    /// payment; never among a company's defaults. Left out of every revenue and expense figure.
+    pub const INTERCOMPANY: [SystemCategory; 2] = [
+        SystemCategory::IntercompanyReceivable,
+        SystemCategory::IntercompanyPayable,
+    ];
+
+    pub fn is_intercompany(&self) -> bool {
+        Self::INTERCOMPANY.contains(self)
+    }
+
     pub const EVERY: [SystemCategory; 6] = [
         SystemCategory::GrainPurchase,
         SystemCategory::GrainSale,
@@ -37,6 +52,8 @@ impl SystemCategory {
             SystemCategory::DryingCleaningFee => "Taxa de secagem e limpeza",
             SystemCategory::BrokerCommission => "Comissão de corretagem",
             SystemCategory::WithheldTax => "Impostos retidos",
+            SystemCategory::IntercompanyReceivable => "Acerto entre companhias (a receber)",
+            SystemCategory::IntercompanyPayable => "Acerto entre companhias (a pagar)",
         }
     }
 
@@ -45,8 +62,11 @@ impl SystemCategory {
             SystemCategory::GrainPurchase
             | SystemCategory::Freight
             | SystemCategory::BrokerCommission
-            | SystemCategory::WithheldTax => CategoryKind::Expense,
-            SystemCategory::GrainSale | SystemCategory::DryingCleaningFee => CategoryKind::Income,
+            | SystemCategory::WithheldTax
+            | SystemCategory::IntercompanyPayable => CategoryKind::Expense,
+            SystemCategory::GrainSale
+            | SystemCategory::DryingCleaningFee
+            | SystemCategory::IntercompanyReceivable => CategoryKind::Income,
         }
     }
 }
@@ -84,6 +104,30 @@ mod tests {
                 ("Comissão de corretagem", CategoryKind::Expense),
                 ("Impostos retidos", CategoryKind::Expense),
             ]
+        );
+    }
+
+    #[test]
+    fn the_intercompany_categories_are_named_by_companhia_and_never_defaults() {
+        assert_eq!(
+            SystemCategory::INTERCOMPANY.map(|key| (key.as_str(), key.name(), key.kind())),
+            [
+                (
+                    "intercompany_receivable",
+                    "Acerto entre companhias (a receber)",
+                    CategoryKind::Income
+                ),
+                (
+                    "intercompany_payable",
+                    "Acerto entre companhias (a pagar)",
+                    CategoryKind::Expense
+                ),
+            ]
+        );
+        assert!(
+            SystemCategory::EVERY
+                .iter()
+                .all(|key| !key.is_intercompany())
         );
     }
 }

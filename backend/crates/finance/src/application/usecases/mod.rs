@@ -21,6 +21,7 @@ pub mod freight;
 pub mod harvest_closing;
 pub mod harvest_position;
 pub mod input_purchase;
+pub mod intercompany;
 pub mod movement;
 pub mod partner_contract;
 pub mod producer_withholding;
@@ -77,7 +78,9 @@ use crate::application::repositories::traits::quality_standard_repository::Quali
 use crate::application::repositories::traits::sale_repository::SaleRepository;
 use crate::application::repositories::traits::settings_repository::SettingsRepository;
 use crate::application::repositories::traits::settlement_repository::SettlementRepository;
-use crate::application::repositories::traits::sharing_repository::SharingRepository;
+use crate::application::repositories::traits::sharing_repository::{
+    PaymentView, SharingRepository,
+};
 use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::application::repositories::traits::transaction_repository::TransactionRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
@@ -278,6 +281,33 @@ pub async fn system_category(
         .ok_or(UseCaseError::NotFound("category"))
 }
 
+/// ADR 0025 D4.5: the system category `key` of `company_id`, which may be another company than
+/// the actor's (A's receivable category from B's request), created in its own small commit when
+/// missing and audited there as `finance.category.register_system`.
+pub async fn system_category_of(
+    repositories: &Repositories,
+    actor: &Actor,
+    company_id: Uuid,
+    key: SystemCategory,
+) -> Result<Category, UseCaseError> {
+    if let Some(category) = repositories.categories.system(company_id, key).await? {
+        return Ok(category);
+    }
+    let category = Category::system(company_id, key);
+    let mut action = ActionPerformed::new(
+        actor,
+        "finance.category.register_system",
+        "category",
+        category.id(),
+    )
+    .after(category_json(&category));
+    action.company_id = Some(company_id);
+    Ok(repositories
+        .categories
+        .ensure_system(&category, &action)
+        .await?)
+}
+
 pub async fn ensure_categories(
     repositories: &Repositories,
     actor: &Actor,
@@ -379,6 +409,7 @@ pub struct Labels {
     commissions: HashMap<Uuid, Commission>,
     plantings: HashMap<Uuid, PlantingInfo>,
     offsets: HashMap<Uuid, Offset>,
+    intercompany: HashMap<Uuid, PaymentView>,
     members: HashMap<Uuid, String>,
     documents: HashMap<Uuid, String>,
     partner_contracts: HashMap<Uuid, String>,
@@ -456,6 +487,11 @@ impl Labels {
         self.commissions.get(&delivery_id)
     }
 
+    /// An inter-company payment in the active company's view (ADR 0025 AC-11 labels).
+    pub fn intercompany(&self, payment_id: Uuid) -> Option<&PaymentView> {
+        self.intercompany.get(&payment_id)
+    }
+
     pub fn offset(&self, id: Uuid) -> Option<&Offset> {
         self.offsets.get(&id)
     }
@@ -481,6 +517,7 @@ pub struct LabelIds {
     pub commissions: Vec<Uuid>,
     pub plantings: Vec<Uuid>,
     pub offsets: Vec<Uuid>,
+    pub intercompany_payments: Vec<Uuid>,
     pub members: Vec<Uuid>,
     pub documents: Vec<Uuid>,
     pub partner_contracts: Vec<Uuid>,
@@ -676,6 +713,16 @@ pub async fn load_labels(
             .await?
         {
             labels.offsets.insert(offset.id(), offset);
+        }
+    }
+    let payment_ids = unique(ids.intercompany_payments);
+    if !payment_ids.is_empty() {
+        for view in repositories
+            .sharing
+            .intercompany_views_of(company_id, &payment_ids)
+            .await?
+        {
+            labels.intercompany.insert(view.id, view);
         }
     }
     let member_ids = unique(ids.members);

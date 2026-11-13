@@ -16,6 +16,7 @@ mod freight;
 mod harvest_closing;
 mod harvest_position;
 mod input_purchase;
+mod intercompany;
 mod partner_contract;
 mod partner_contract_attachment;
 mod purchase;
@@ -480,6 +481,10 @@ pub struct DocumentsApiDoc;
         sharing::register_offer,
         sharing::remove_offer,
         sharing::list_offered,
+        intercompany::register,
+        intercompany::list,
+        intercompany::get,
+        intercompany::remove,
         title::list,
         title::get,
         title::update,
@@ -604,6 +609,7 @@ pub struct DocumentsApiDoc;
         transaction::RegisterTransactionBody,
         transaction::UpdateTransactionBody,
         transaction::TransactionData,
+        transaction::TransactionIntercompanyData,
         transaction::TransactionBody,
         transaction::TransactionListBody,
         category::RegisterCategoryBody,
@@ -648,6 +654,7 @@ pub struct DocumentsApiDoc;
         settlement::UpdateSettlementBody,
         settlement::SettlementData,
         settlement::SettlementOffsetData,
+        settlement::SettlementIntercompanyData,
         settlement::SettlementBody,
         settlement::SettlementListBody,
         board_price::RegisterBoardPriceBody,
@@ -829,6 +836,12 @@ pub struct DocumentsApiDoc;
         sharing::OfferedAccountListBody,
         sharing::RegisterSharingLinkBody,
         sharing::RegisterAccountOfferBody,
+        intercompany::RegisterIntercompanyPaymentBody,
+        intercompany::IntercompanyExpenseData,
+        intercompany::IntercompanyAccountData,
+        intercompany::IntercompanyPaymentData,
+        intercompany::IntercompanyPaymentBody,
+        intercompany::IntercompanyPaymentListBody,
         attach_targets::AttachTargetsData,
         attach_targets::AttachTargetData,
         attach_targets::AttachLabelData,
@@ -869,6 +882,8 @@ impl Modify for ActiveCompanyHeader {
 mod attach_targets_tests;
 #[cfg(test)]
 mod document_tests;
+#[cfg(test)]
+mod intercompany_tests;
 #[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]

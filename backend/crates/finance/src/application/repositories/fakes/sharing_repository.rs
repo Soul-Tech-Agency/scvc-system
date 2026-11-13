@@ -2,12 +2,57 @@ use async_trait::async_trait;
 use shared_kernel::RepositoryError;
 use uuid::Uuid;
 
-use super::FakeFinance;
-use crate::application::repositories::traits::sharing_repository::{NamedOffer, SharingRepository};
+use shared_kernel::{Page, PageRequest};
+
+use super::{FakeFinance, paginate};
+use crate::application::repositories::traits::sharing_repository::{
+    ExpenseView, LiveOffer, NamedOffer, OfferState, PaymentFilter, PaymentView, SharingRepository,
+};
 use crate::enterprise::entities::account_offer::AccountOffer;
+use crate::enterprise::entities::intercompany_payment::{IntercompanyPayment, PaymentSide};
 use crate::enterprise::entities::sharing_link::{SharingLink, pair};
 
 impl FakeFinance {
+    fn payment_view(&self, company_id: Uuid, payment: &IntercompanyPayment) -> Option<PaymentView> {
+        let side = payment.side_of(company_id)?;
+        let state = self.state();
+        let expense = match side {
+            PaymentSide::Expense => payment.expense().and_then(|expense| {
+                state
+                    .settlements
+                    .iter()
+                    .find(|settlement| settlement.id() == expense.settlement_id)
+                    .map(|settlement| ExpenseView {
+                        settlement_id: settlement.id(),
+                        title_id: settlement.title_id(),
+                        installment_number: settlement.installment_number(),
+                        payable_title_id: expense.payable_title_id,
+                        amount: settlement.amount(),
+                        interest: settlement.interest(),
+                        discount: settlement.discount(),
+                    })
+            }),
+            PaymentSide::Account => None,
+        };
+        Some(PaymentView {
+            id: payment.id(),
+            side,
+            other_company_name: payment.other_company_name(side).to_string(),
+            account_name: payment.snapshots().account_name.clone(),
+            description: payment.snapshots().description.clone(),
+            net: payment.net_amount(),
+            settled_on: payment.settled_on(),
+            other_company_purged: payment.other_company_id(side).is_none(),
+            reversed: payment.is_reversed(),
+            expense,
+            account: match side {
+                PaymentSide::Account => payment.account(),
+                PaymentSide::Expense => None,
+            },
+            created_at: payment.created_at(),
+        })
+    }
+
     fn named(&self, offers: Vec<AccountOffer>) -> Vec<NamedOffer> {
         let state = self.state();
         let mut named: Vec<NamedOffer> = offers
@@ -141,6 +186,101 @@ impl SharingRepository for FakeFinance {
             .iter()
             .filter(|offer| offer.link_id() == link_id && !offer.is_withdrawn())
             .copied()
+            .collect())
+    }
+
+    async fn offer_state(
+        &self,
+        offered_to_company_id: Uuid,
+        account_id: Uuid,
+    ) -> Result<OfferState, RepositoryError> {
+        let state = self.state();
+        let mut offers: Vec<(bool, LiveOffer)> = state
+            .account_offers
+            .iter()
+            .filter(|offer| {
+                offer.account_id() == account_id
+                    && offer.offered_to_company_id() == offered_to_company_id
+            })
+            .map(|offer| {
+                let link_live = state
+                    .sharing_links
+                    .iter()
+                    .any(|link| link.id() == offer.link_id() && !link.is_removed());
+                (
+                    link_live && !offer.is_withdrawn(),
+                    LiveOffer {
+                        offer_id: offer.id(),
+                        link_id: offer.link_id(),
+                        account_company_id: offer.account_company_id(),
+                    },
+                )
+            })
+            .collect();
+        offers.sort_by_key(|(live, _)| !*live);
+        Ok(match offers.first() {
+            None => OfferState::Never,
+            Some((false, _)) => OfferState::Gone,
+            Some((true, offer)) => OfferState::Live(*offer),
+        })
+    }
+
+    async fn intercompany_payment(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<IntercompanyPayment>, RepositoryError> {
+        Ok(self
+            .state()
+            .intercompany_payments
+            .iter()
+            .find(|payment| payment.id() == id && payment.side_of(company_id).is_some())
+            .cloned())
+    }
+
+    async fn intercompany_view(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<PaymentView>, RepositoryError> {
+        Ok(self.intercompany_views_of(company_id, &[id]).await?.pop())
+    }
+
+    async fn intercompany_views(
+        &self,
+        company_id: Uuid,
+        filter: &PaymentFilter,
+        page: &PageRequest,
+    ) -> Result<Page<PaymentView>, RepositoryError> {
+        let payments = self.state().intercompany_payments.clone();
+        let mut views: Vec<PaymentView> = payments
+            .iter()
+            .filter_map(|payment| self.payment_view(company_id, payment))
+            .filter(|view| filter.side.is_none_or(|side| side == view.side))
+            .filter(|view| {
+                filter
+                    .period
+                    .from()
+                    .is_none_or(|from| view.settled_on >= from)
+            })
+            .filter(|view| filter.period.to().is_none_or(|to| view.settled_on <= to))
+            .collect();
+        views.sort_by(|a, b| {
+            (b.settled_on, b.created_at, b.id).cmp(&(a.settled_on, a.created_at, a.id))
+        });
+        Ok(paginate(views, page))
+    }
+
+    async fn intercompany_views_of(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<PaymentView>, RepositoryError> {
+        let payments = self.state().intercompany_payments.clone();
+        Ok(payments
+            .iter()
+            .filter(|payment| ids.contains(&payment.id()))
+            .filter_map(|payment| self.payment_view(company_id, payment))
             .collect())
     }
 }

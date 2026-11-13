@@ -39,6 +39,7 @@ use crate::enterprise::value_objects::account_kind::AccountKind;
 
 const ROUNDS: usize = 10;
 const S1A_MIGRATION: i64 = 20261111180000;
+const ACCOUNTS_KEY_MIGRATION: i64 = 20261110140000;
 
 struct Pg {
     pool: PgPool,
@@ -498,6 +499,120 @@ async fn the_s1a_migration_down_refuses_while_a_link_exists(pool: PgPool) {
             .unwrap();
     assert_eq!(table, None);
     migrator.run(&pool).await.unwrap();
+}
+
+async fn accounts_key(pool: &PgPool) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint
+         WHERE conrelid = 'finance.accounts'::regclass AND conname = 'accounts_id_company_key'",
+    )
+    .fetch_optional(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_accounts_key_belongs_to_its_own_migration_and_s1a_alone_goes_down_and_up(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let migrator = sqlx::migrate!();
+    let before = |version: i64| {
+        migrator
+            .migrations
+            .iter()
+            .map(|migration| migration.version)
+            .filter(|v| *v < version)
+            .max()
+            .unwrap()
+    };
+    let key = Some("UNIQUE (id, company_id)".to_string());
+    assert_eq!(accounts_key(&pool).await, key);
+    for round in 0..2 {
+        migrator.undo(&pool, before(S1A_MIGRATION)).await.unwrap();
+        assert_eq!(
+            accounts_key(&pool).await,
+            key,
+            "round {round}: S1-A's down leaves the key"
+        );
+        migrator
+            .undo(&pool, before(ACCOUNTS_KEY_MIGRATION))
+            .await
+            .unwrap();
+        assert_eq!(
+            accounts_key(&pool).await,
+            None,
+            "round {round}: the key's own down drops it"
+        );
+        migrator.run(&pool).await.unwrap();
+        assert_eq!(accounts_key(&pool).await, key, "round {round}");
+    }
+}
+
+const KEY_UP: &str =
+    include_str!("../../../migrations/20261110140000_add_accounts_id_company_key.up.sql");
+const CREDITS_UP: &str =
+    include_str!("fixtures/train_a/20261110150000_add_customer_credits.up.sql");
+const CREDITS_DOWN: &str =
+    include_str!("fixtures/train_a/20261110150000_add_customer_credits.down.sql");
+
+async fn raw(pool: &PgPool, sql: &'static str) {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// build/be-71-a-accounts-key's customer-credit migration (a fixture copy, not in `migrate!()`)
+/// sits between the key's migration and S1-A in version order and holds foreign keys on the key.
+#[sqlx::test(migrations = false)]
+async fn with_the_credit_migration_present_the_key_stays_until_its_own_down_and_s1a_applies(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let migrator = sqlx::migrate!();
+    let before = |version: i64| {
+        migrator
+            .migrations
+            .iter()
+            .map(|migration| migration.version)
+            .filter(|v| *v < version)
+            .max()
+            .unwrap()
+    };
+    let key = Some("UNIQUE (id, company_id)".to_string());
+    migrator
+        .undo(&pool, before(ACCOUNTS_KEY_MIGRATION))
+        .await
+        .unwrap();
+    assert_eq!(accounts_key(&pool).await, None);
+    // Version order: 140000 (key), 150000 (credits), then the rest of the history, S1-A included.
+    raw(&pool, KEY_UP).await;
+    raw(&pool, CREDITS_UP).await;
+    migrator.run(&pool).await.unwrap();
+    assert_eq!(accounts_key(&pool).await, key);
+
+    migrator.undo(&pool, before(S1A_MIGRATION)).await.unwrap();
+    assert_eq!(accounts_key(&pool).await, key, "S1-A's down leaves the key");
+    assert!(
+        migrator
+            .undo(&pool, before(ACCOUNTS_KEY_MIGRATION))
+            .await
+            .is_err(),
+        "the key's down refuses while the credit foreign keys depend on it"
+    );
+    assert_eq!(accounts_key(&pool).await, key);
+
+    raw(&pool, CREDITS_DOWN).await;
+    assert_eq!(
+        accounts_key(&pool).await,
+        key,
+        "the credits' down leaves it too"
+    );
+    migrator
+        .undo(&pool, before(ACCOUNTS_KEY_MIGRATION))
+        .await
+        .unwrap();
+    assert_eq!(accounts_key(&pool).await, None);
 }
 
 #[sqlx::test(migrations = false)]

@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use super::transaction_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::intercompany::transaction_from_payment;
 use crate::application::usecases::{Repositories, rule};
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -44,6 +45,9 @@ impl RemoveTransactionUseCase {
                     "transaction_from_settlement",
                     "Este lançamento é de uma baixa: estorne a baixa para removê-lo.",
                 ));
+            }
+            TransactionOrigin::Intercompany(_) => {
+                return Err(transaction_from_payment());
             }
             TransactionOrigin::Manual(_) => vec![transaction.clone()],
             TransactionOrigin::Transfer(transfer_id) => {

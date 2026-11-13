@@ -70,11 +70,25 @@ pub struct SettlementOffsetData {
     sale_id: Uuid,
 }
 
+/// ADR 0025 AC-11: a settlement paid with another company's account; the screen labels it "Paga
+/// com a conta {account_name} da {company_name}"
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SettlementIntercompanyData {
+    payment_id: Uuid,
+    /// The account's name as it was at the payment
+    #[schema(example = "Cartão SCVC")]
+    account_name: String,
+    /// The account's company's name as it was at the payment
+    #[schema(example = "Fazenda São Carlos")]
+    company_name: String,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SettlementData {
     id: Uuid,
     title_id: Uuid,
     installment_number: i16,
+    /// `payment`, `offset` (a barter compensation) or `intercompany` (paid with another company's offered account, ADR 0025)
     #[schema(example = "payment")]
     kind: String,
     #[schema(required = true)]
@@ -84,6 +98,9 @@ pub struct SettlementData {
     account_name: Option<String>,
     #[schema(required = true)]
     offset: Option<SettlementOffsetData>,
+    /// Kind `intercompany` only (ADR 0025): `account_id` is `null`, the money left another company's account
+    #[schema(required = true)]
+    intercompany: Option<SettlementIntercompanyData>,
     amount: i64,
     interest: i64,
     discount: i64,
@@ -117,6 +134,14 @@ impl SettlementData {
                     id: offset.id(),
                     contract_id: offset.contract_id(),
                     sale_id: offset.sale_id(),
+                }),
+            intercompany: settlement
+                .intercompany_payment_id()
+                .and_then(|id| labels.intercompany(id))
+                .map(|view| SettlementIntercompanyData {
+                    payment_id: view.id,
+                    account_name: view.account_name.clone(),
+                    company_name: view.other_company_name.clone(),
                 }),
             amount: settlement.amount(),
             interest: settlement.interest(),
@@ -290,6 +315,7 @@ pub async fn get(
         (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -322,7 +348,7 @@ pub async fn remove(
         (status = 403, description = "Missing `settlement:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was reversed; or the account doesn't exist in the company, or was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "`version` is not the title's, or a concurrent write on the title won (`conflict`). Nothing written", body = ErrorBody),
-        (status = 422, description = "A barter offset (`settlement_is_offset`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)", body = ErrorBody),
+        (status = 422, description = "A barter offset (`settlement_is_offset`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

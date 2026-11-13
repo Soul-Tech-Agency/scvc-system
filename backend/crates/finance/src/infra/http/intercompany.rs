@@ -1,0 +1,319 @@
+//! Payments with another company's offered account (ADR 0025 S1-B). Every route answers in the
+//! active company's view: B, the expense's company, or A, the account's company.
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
+use shared_kernel::{Actor, PageMeta, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::application::repositories::traits::sharing_repository::PaymentView;
+use crate::application::usecases::intercompany::list::{
+    GetIntercompanyPaymentUseCase, ListIntercompanyPaymentsRequest, ListIntercompanyPaymentsUseCase,
+};
+use crate::application::usecases::intercompany::register::{
+    RegisterIntercompanyPaymentRequest, RegisterIntercompanyPaymentUseCase,
+};
+use crate::application::usecases::intercompany::remove::{
+    RemoveIntercompanyPaymentRequest, RemoveIntercompanyPaymentUseCase,
+};
+use crate::application::usecases::sharing::Sharing;
+use crate::enterprise::entities::intercompany_payment::PaymentSide;
+
+type SharingState = State<Arc<Sharing>>;
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterIntercompanyPaymentBody {
+    /// A payable of the active company
+    title_id: Uuid,
+    #[schema(example = 1, minimum = 1)]
+    installment_number: i16,
+    /// An account offered to the active company (`GET /offered-accounts`)
+    account_id: Uuid,
+    #[schema(example = 125_000, minimum = 1)]
+    amount: i64,
+    #[serde(default)]
+    #[schema(example = 0, minimum = 0)]
+    interest: i64,
+    #[serde(default)]
+    #[schema(example = 0, minimum = 0)]
+    discount: i64,
+    /// The payment date: the day the money left the other company's account
+    #[schema(example = "2026-11-11")]
+    settled_on: NaiveDate,
+    /// The title's version the client read; different answers 409
+    #[schema(example = 3)]
+    version: Option<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IntercompanyExpenseData {
+    settlement_id: Uuid,
+    title_id: Uuid,
+    #[schema(example = 1)]
+    installment_number: i16,
+    /// The inter-company payable to the account's company
+    payable_title_id: Uuid,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IntercompanyAccountData {
+    account_id: Uuid,
+    transaction_id: Uuid,
+    /// The inter-company receivable from the expense's company
+    receivable_title_id: Uuid,
+}
+
+/// One shape, two views: `side` `expense` (B) carries the settlement, the title and the payable;
+/// `account` (A) the transaction and the receivable, and the B title's description only
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IntercompanyPaymentData {
+    id: Uuid,
+    #[schema(example = "expense")]
+    side: String,
+    /// The other company's name as it was at the payment
+    #[schema(example = "Fazenda São Carlos")]
+    other_company_name: String,
+    /// The account's name as it was at the payment
+    #[schema(example = "Cartão SCVC")]
+    account_name: String,
+    /// The B title's description
+    #[schema(example = "Peças do secador")]
+    description: String,
+    /// Side `expense` only (from B's settlement); `null` on side `account`
+    #[schema(required = true, example = 125_000)]
+    amount: Option<i64>,
+    #[schema(required = true, example = 0)]
+    interest: Option<i64>,
+    #[schema(required = true, example = 0)]
+    discount: Option<i64>,
+    /// `amount + interest - discount`; the only amount A sees
+    #[schema(example = 125_000)]
+    net: i64,
+    #[schema(example = "2026-11-11")]
+    settled_on: NaiveDate,
+    other_company_purged: bool,
+    reversed: bool,
+    /// Only on side `expense`
+    #[schema(required = true)]
+    expense: Option<IntercompanyExpenseData>,
+    /// Only on side `account`
+    #[schema(required = true)]
+    account: Option<IntercompanyAccountData>,
+    created_at: DateTime<Utc>,
+}
+
+impl From<PaymentView> for IntercompanyPaymentData {
+    fn from(view: PaymentView) -> Self {
+        Self {
+            id: view.id,
+            side: view.side.as_str().to_string(),
+            other_company_name: view.other_company_name,
+            account_name: view.account_name,
+            description: view.description,
+            amount: view.expense.map(|expense| expense.amount),
+            interest: view.expense.map(|expense| expense.interest),
+            discount: view.expense.map(|expense| expense.discount),
+            net: view.net,
+            settled_on: view.settled_on,
+            other_company_purged: view.other_company_purged,
+            reversed: view.reversed,
+            expense: view.expense.map(|expense| IntercompanyExpenseData {
+                settlement_id: expense.settlement_id,
+                title_id: expense.title_id,
+                installment_number: expense.installment_number,
+                payable_title_id: expense.payable_title_id,
+            }),
+            account: view.account.map(|account| IntercompanyAccountData {
+                account_id: account.account_id,
+                transaction_id: account.transaction_id,
+                receivable_title_id: account.receivable_title_id,
+            }),
+            created_at: view.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IntercompanyPaymentBody {
+    data: IntercompanyPaymentData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IntercompanyPaymentListBody {
+    data: Vec<IntercompanyPaymentData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentSideQuery {
+    Expense,
+    Account,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct IntercompanyPaymentListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+    /// `expense` (the active company paid) or `account` (its account paid)
+    #[param(value_type = Option<String>, example = "expense")]
+    side: Option<PaymentSideQuery>,
+    #[param(example = "2026-11-01")]
+    from: Option<NaiveDate>,
+    #[param(example = "2026-11-30")]
+    to: Option<NaiveDate>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/intercompany-payments",
+    operation_id = "finance_intercompany_payment_register",
+    tag = "finance",
+    description = "Pays a payable of the active company (B) with an account another company (A) offered to it (ADR 0025). One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. Checks in this order: 403, 404 title, 422 kind/origin, 404/422 account, 422 shared owner, 422 opening date, 409 version, 422 amounts. No refusal shows the other company's data.",
+    security(("session" = []), ("integration_key" = [])),
+    request_body = RegisterIntercompanyPaymentBody,
+    responses(
+        (status = 201, description = "The payment in B's view", body = IntercompanyPaymentBody),
+        (status = 400, description = "Malformed body or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:create` or `shared_account:use`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The title is not the active company's; or the account was never offered to the active company: an own account, a forged id, a company with no link (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The title's version changed: another settlement of the same installment (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A receivable (`intercompany_payable_only`); an inter-company title (`intercompany_title_own_account`); the offer withdrawn, its link removed, the account or the other company removed, or the two companies no longer share an owner (`account_not_offered`, one body for all); a date before the account's opening (`invalid`, field `settled_on`, without the date); more than the installment owes (`settlement_exceeds_installment`); invalid amounts or installment (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(sharing): SharingState,
+    actor: Actor,
+    ApiJson(body): ApiJson<RegisterIntercompanyPaymentBody>,
+) -> Result<(StatusCode, Json<IntercompanyPaymentBody>), UseCaseError> {
+    let view = RegisterIntercompanyPaymentUseCase::new(Sharing::clone(&sharing))
+        .handle(
+            &actor,
+            RegisterIntercompanyPaymentRequest {
+                title_id: body.title_id,
+                installment_number: body.installment_number,
+                account_id: body.account_id,
+                amount: body.amount,
+                interest: body.interest,
+                discount: body.discount,
+                settled_on: body.settled_on,
+                version: body.version,
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(IntercompanyPaymentBody { data: view.into() }),
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/intercompany-payments",
+    operation_id = "finance_intercompany_payment_list",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(IntercompanyPaymentListQuery),
+    responses(
+        (status = 200, description = "The payments where the active company is either side, reversed ones included, each in that side's view; `settled_on` DESC, `created_at` DESC, `id` DESC; `from` and `to` on `settled_on`, both included", body = IntercompanyPaymentListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page or a `to` before `from` (`invalid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list(
+    State(sharing): SharingState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<IntercompanyPaymentListQuery>,
+) -> Result<Json<IntercompanyPaymentListBody>, UseCaseError> {
+    let response = ListIntercompanyPaymentsUseCase::new(Sharing::clone(&sharing))
+        .handle(
+            &actor,
+            ListIntercompanyPaymentsRequest {
+                page: query.page,
+                per_page: query.per_page,
+                side: query.side.map(|side| match side {
+                    PaymentSideQuery::Expense => PaymentSide::Expense,
+                    PaymentSideQuery::Account => PaymentSide::Account,
+                }),
+                from: query.from,
+                to: query.to,
+            },
+        )
+        .await?;
+    Ok(Json(IntercompanyPaymentListBody {
+        data: response.data.into_iter().map(Into::into).collect(),
+        meta: response.meta,
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/intercompany-payments/{id}",
+    operation_id = "finance_intercompany_payment_get",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The payment's id")),
+    responses(
+        (status = 200, description = "The payment in the active company's view", body = IntercompanyPaymentBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "Neither side is the active company (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn get(
+    State(sharing): SharingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<IntercompanyPaymentBody>, UseCaseError> {
+    let view = GetIntercompanyPaymentUseCase::new(Sharing::clone(&sharing))
+        .handle(&actor, id)
+        .await?;
+    Ok(Json(IntercompanyPaymentBody { data: view.into() }))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/intercompany-payments/{id}",
+    operation_id = "finance_intercompany_payment_remove",
+    tag = "finance",
+    description = "Estorno (ADR 0025 Delta 2 D2.2), answered by the active company's side. Side expense (B): `settlement:delete` and `shared_account:use`; 403, 404, 422 side purged, 422 no shared owner, 422 settled debt. Side account (A): an owner of A only (no permission grants it); 403, 404, 422 side purged, 422 settled debt. One commit removes B's settlement (its installment is open again), A's transaction and both inter-company titles; audited in both companies with the side that reversed. Allowed after the offer was withdrawn or the link removed.",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The payment's id")),
+    responses(
+        (status = 204, description = "Reversed"),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Side expense without `settlement:delete` or `shared_account:use`; side account and not an owner; an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "Not a payment of the active company, or already reversed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "A change at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn remove(
+    State(sharing): SharingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<StatusCode, UseCaseError> {
+    RemoveIntercompanyPaymentUseCase::new(Sharing::clone(&sharing))
+        .handle(&actor, RemoveIntercompanyPaymentRequest { id })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

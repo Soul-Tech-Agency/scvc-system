@@ -13,6 +13,8 @@ pub enum TitleOriginKind {
     Brokerage,
     MonthlyWithholding,
     EmployeePayment,
+    IntercompanyReceivable,
+    IntercompanyPayable,
 }
 
 text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
@@ -26,6 +28,8 @@ text_enum!(TitleOriginKind, "origin", "Origem inválida.", {
     Brokerage => "brokerage",
     MonthlyWithholding => "monthly_withholding",
     EmployeePayment => "employee_payment",
+    IntercompanyReceivable => "intercompany_receivable",
+    IntercompanyPayable => "intercompany_payable",
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -40,6 +44,10 @@ pub enum TitleOrigin {
     Brokerage(Uuid),
     MonthlyWithholding(Uuid),
     EmployeePayment(Uuid),
+    /// ADR 0025: the account's company's claim on the paying company; the id is the payment's.
+    IntercompanyReceivable(Uuid),
+    /// ADR 0025: the paying company's debt to the account's company; the id is the payment's.
+    IntercompanyPayable(Uuid),
 }
 
 impl TitleOrigin {
@@ -63,6 +71,12 @@ impl TitleOrigin {
                 Ok(TitleOrigin::MonthlyWithholding(id))
             }
             (TitleOriginKind::EmployeePayment, Some(id)) => Ok(TitleOrigin::EmployeePayment(id)),
+            (TitleOriginKind::IntercompanyReceivable, Some(id)) => {
+                Ok(TitleOrigin::IntercompanyReceivable(id))
+            }
+            (TitleOriginKind::IntercompanyPayable, Some(id)) => {
+                Ok(TitleOrigin::IntercompanyPayable(id))
+            }
         }
     }
 
@@ -78,6 +92,8 @@ impl TitleOrigin {
             TitleOrigin::Brokerage(_) => TitleOriginKind::Brokerage,
             TitleOrigin::MonthlyWithholding(_) => TitleOriginKind::MonthlyWithholding,
             TitleOrigin::EmployeePayment(_) => TitleOriginKind::EmployeePayment,
+            TitleOrigin::IntercompanyReceivable(_) => TitleOriginKind::IntercompanyReceivable,
+            TitleOrigin::IntercompanyPayable(_) => TitleOriginKind::IntercompanyPayable,
         }
     }
 
@@ -92,12 +108,28 @@ impl TitleOrigin {
             | TitleOrigin::InputPurchase(id)
             | TitleOrigin::Brokerage(id)
             | TitleOrigin::MonthlyWithholding(id)
-            | TitleOrigin::EmployeePayment(id) => Some(*id),
+            | TitleOrigin::EmployeePayment(id)
+            | TitleOrigin::IntercompanyReceivable(id)
+            | TitleOrigin::IntercompanyPayable(id) => Some(*id),
         }
     }
 
     pub fn is_generated(&self) -> bool {
         !matches!(self, TitleOrigin::Manual)
+    }
+
+    /// The payment of an inter-company title (ADR 0025), for either side.
+    pub fn intercompany_payment_id(&self) -> Option<Uuid> {
+        match self {
+            TitleOrigin::IntercompanyReceivable(id) | TitleOrigin::IntercompanyPayable(id) => {
+                Some(*id)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn is_intercompany(&self) -> bool {
+        self.intercompany_payment_id().is_some()
     }
 }
 
@@ -121,6 +153,8 @@ mod tests {
             TitleOrigin::Brokerage(id),
             TitleOrigin::MonthlyWithholding(id),
             TitleOrigin::EmployeePayment(id),
+            TitleOrigin::IntercompanyReceivable(id),
+            TitleOrigin::IntercompanyPayable(id),
         ] {
             assert_eq!(
                 TitleOrigin::new(origin.kind(), origin.id()).unwrap(),

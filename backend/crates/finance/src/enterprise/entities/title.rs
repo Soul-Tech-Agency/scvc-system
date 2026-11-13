@@ -176,6 +176,19 @@ pub fn payee_optional(kind: TitleKind, origin: TitleOrigin) -> bool {
     kind == TitleKind::Payable && origin.kind() == TitleOriginKind::Manual
 }
 
+/// A manual payable may have no payee; an inter-company title (ADR 0025) names the other company
+/// instead of a partner, and never gets one.
+fn partner_optional(kind: TitleKind, origin: TitleOrigin) -> bool {
+    payee_optional(kind, origin) || origin.is_intercompany()
+}
+
+pub fn title_category_fixed() -> DomainError {
+    DomainError::Rule {
+        code: "title_category_fixed",
+        message: "A categoria do acerto entre companhias não muda.".to_string(),
+    }
+}
+
 pub fn fiscal_invoice_not_allowed() -> DomainError {
     DomainError::Invalid {
         field: "fiscal_invoice_id",
@@ -192,7 +205,7 @@ pub fn planting_not_allowed() -> DomainError {
 
 impl Title {
     pub fn new(draft: TitleDraft<'_>) -> Result<Self, DomainError> {
-        if draft.partner_id.is_none() && !payee_optional(draft.kind, draft.origin) {
+        if draft.partner_id.is_none() && !partner_optional(draft.kind, draft.origin) {
             return Err(partner_required());
         }
         Ok(Self {
@@ -216,7 +229,7 @@ impl Title {
         if record.installments.is_empty() {
             return Err(invalid_installments("Informe ao menos uma parcela."));
         }
-        if record.partner_id.is_none() && !payee_optional(record.kind, record.origin) {
+        if record.partner_id.is_none() && !partner_optional(record.kind, record.origin) {
             return Err(partner_required());
         }
         Ok(Self {
@@ -395,6 +408,14 @@ impl Title {
             });
         }
         self.partner_id = partner_id;
+        Ok(())
+    }
+
+    /// ADR 0025 Delta 1 L-4: an inter-company title keeps its system category.
+    pub fn check_category_change(&self) -> Result<(), DomainError> {
+        if self.origin.is_intercompany() {
+            return Err(title_category_fixed());
+        }
         Ok(())
     }
 
@@ -1009,6 +1030,55 @@ mod tests {
                 })
             ));
         }
+    }
+
+    #[test]
+    fn an_intercompany_title_has_no_partner_never_gets_one_and_keeps_its_category() {
+        let payment = Uuid::now_v7();
+        for (kind, origin) in [
+            (
+                TitleKind::Receivable,
+                TitleOrigin::IntercompanyReceivable(payment),
+            ),
+            (
+                TitleKind::Payable,
+                TitleOrigin::IntercompanyPayable(payment),
+            ),
+        ] {
+            let mut title = draft(kind, None, origin).unwrap();
+            assert!(title.is_generated());
+            assert_eq!(title.origin().intercompany_payment_id(), Some(payment));
+            assert!(matches!(
+                title.set_payee(Some(Uuid::now_v7())),
+                Err(DomainError::Invalid {
+                    field: "partner_id",
+                    ..
+                })
+            ));
+            assert!(matches!(
+                title.check_category_change(),
+                Err(DomainError::Rule {
+                    code: "title_category_fixed",
+                    ..
+                })
+            ));
+            assert!(matches!(
+                title.replace_installments(vec![installment("2026-05-10", 1)]),
+                Err(DomainError::Rule {
+                    code: "title_total_fixed",
+                    ..
+                })
+            ));
+            title
+                .replace_installments(vec![installment("2026-05-10", 85_000)])
+                .unwrap();
+        }
+        assert!(
+            draft(TitleKind::Payable, None, TitleOrigin::Manual)
+                .unwrap()
+                .check_category_change()
+                .is_ok()
+        );
     }
 
     #[test]

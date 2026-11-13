@@ -31,6 +31,22 @@ async fn seed(pool: &PgPool, company_id: Uuid, titles: i64, documents: i64) {
          SELECT gen_random_uuid(), $1, t.id, 1, $3, 10000, 0, 0, DATE '2026-06-01', now(), 'payment'
          FROM finance.titles t CROSS JOIN generate_series(1, 2)
          WHERE t.company_id = $1",
+        "INSERT INTO finance.intercompany_payments
+           (id, expense_company_id, settlement_id, payable_title_id, expense_company_name,
+            account_company_name, account_name, description, net_amount, settled_on, created_by,
+            created_at, deleted_at, deleted_by)
+         SELECT gen_random_uuid(), $1, gen_random_uuid(), gen_random_uuid(), 'B', 'A', 'Cartão',
+                t.id::text, 10000, DATE '2026-06-01', gen_random_uuid(), now(),
+                CASE WHEN abs(hashtext(t.id::text)) % 80 = 1 THEN now() END,
+                CASE WHEN abs(hashtext(t.id::text)) % 80 = 1 THEN gen_random_uuid() END
+         FROM finance.titles t
+         WHERE t.company_id = $1 AND abs(hashtext(t.id::text)) % 20 = 1",
+        "INSERT INTO finance.settlements
+           (id, company_id, title_id, installment_number, account_id, amount, interest, discount,
+            settled_on, created_at, kind, intercompany_payment_id, deleted_at)
+         SELECT p.settlement_id, $1, p.description::uuid, 1, NULL, 10000, 0, 0, p.settled_on,
+                now(), 'intercompany', p.id, p.deleted_at
+         FROM finance.intercompany_payments p WHERE p.expense_company_id = $1",
         "INSERT INTO finance.documents (id, company_id, doc_type, version, created_by, created_at, updated_at)
          SELECT gen_random_uuid(), $1, 'comprovante', 0, gen_random_uuid(), now(), now()
          FROM generate_series(1, $5)",
@@ -172,6 +188,13 @@ async fn the_documents_filters_use_the_partial_indexes_under_a_generic_plan(pool
             },
         ),
         (
+            "receipt_with",
+            TitleFilter {
+                receipt: Some(Presence::With),
+                ..TitleFilter::default()
+            },
+        ),
+        (
             "invoice_without",
             TitleFilter {
                 invoice: Some(Presence::Without),
@@ -236,12 +259,17 @@ async fn the_documents_filters_use_the_partial_indexes_under_a_generic_plan(pool
                 "document_links_company_settlement_idx",
                 "document_links_company_title_idx",
                 "document_links_live_title_idx",
-                "settlements_active_payment_idx",
+                "settlements_active_receipt_idx",
+                "settlements_company_idx",
+                "settlements_title_idx",
             ]
             .iter()
             .filter(|index| text.contains(*index))
             .copied()
             .collect::<Vec<_>>();
+            if name.starts_with("receipt_") {
+                eprintln!("M4 plan {name} {kind}:\n{text}");
+            }
             report.push(format!(
                 "{name} {kind}: median {:.1} ms (min {:.1}, max {:.1}), scoped satellite scans {scoped}, partial indexes {partial:?}",
                 times[1], times[0], times[2]

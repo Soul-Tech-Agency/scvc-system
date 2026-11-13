@@ -1,15 +1,16 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::RepositoryError;
+use shared_kernel::{Page, PageRequest, RepositoryError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::{conflict, write_error};
+use super::{conflict, intercompany_repository as payments, write_error};
 use crate::application::repositories::traits::sharing_repository::{
-    NamedOffer, OFFER_TARGET_GONE, SharingRepository,
+    NamedOffer, OFFER_TARGET_GONE, OfferState, PaymentFilter, PaymentView, SharingRepository,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::account_offer::{AccountOffer, AccountOfferData, OfferWithdrawal};
+use crate::enterprise::entities::intercompany_payment::IntercompanyPayment;
 use crate::enterprise::entities::sharing_link::{LinkRemoval, SharingLink, SharingLinkData, pair};
 
 const SELECT_LINKS: &str = "SELECT id, low_company_id, high_company_id, created_by, created_at,
@@ -211,6 +212,47 @@ impl SharingRepository for PgSharingRepository {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().map(|row| offer_of(row).offer).collect())
+    }
+
+    async fn offer_state(
+        &self,
+        offered_to_company_id: Uuid,
+        account_id: Uuid,
+    ) -> Result<OfferState, RepositoryError> {
+        payments::offer_state(&self.pool, offered_to_company_id, account_id).await
+    }
+
+    async fn intercompany_payment(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<IntercompanyPayment>, RepositoryError> {
+        payments::find_payment(&self.pool, company_id, id).await
+    }
+
+    async fn intercompany_view(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<PaymentView>, RepositoryError> {
+        payments::view(&self.pool, company_id, id).await
+    }
+
+    async fn intercompany_views(
+        &self,
+        company_id: Uuid,
+        filter: &PaymentFilter,
+        page: &PageRequest,
+    ) -> Result<Page<PaymentView>, RepositoryError> {
+        payments::views(&self.pool, company_id, filter, page).await
+    }
+
+    async fn intercompany_views_of(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<PaymentView>, RepositoryError> {
+        payments::views_of(&self.pool, company_id, ids).await
     }
 }
 

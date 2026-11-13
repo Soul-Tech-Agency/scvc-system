@@ -28,6 +28,20 @@ impl FakeOwnerDirectory {
     pub fn disown(&self, company_id: Uuid, user_id: Uuid) {
         self.owners.lock().unwrap().remove(&(company_id, user_id));
     }
+
+    /// A company the directory answers no name for, its owners kept.
+    pub fn forget_name(&self, company_id: Uuid) {
+        self.names.lock().unwrap().remove(&company_id);
+    }
+
+    /// A removed company: no name, and no shared owner with anyone.
+    pub fn remove_company(&self, company_id: Uuid) {
+        self.names.lock().unwrap().remove(&company_id);
+        self.owners
+            .lock()
+            .unwrap()
+            .retain(|(company, _)| *company != company_id);
+    }
 }
 
 #[async_trait]

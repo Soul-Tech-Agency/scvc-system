@@ -116,6 +116,42 @@ impl CategoryRepository for PgCategoryRepository {
         Ok(())
     }
 
+    async fn ensure_system(
+        &self,
+        category: &Category,
+        action: &ActionPerformed,
+    ) -> Result<Category, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        let inserted = sqlx::query(
+            "INSERT INTO finance.categories (id, company_id, name, kind, system_key, created_at)
+             SELECT $1, $2,
+                    CASE WHEN EXISTS (
+                      SELECT 1 FROM finance.categories
+                      WHERE company_id = $2 AND name = $3 AND deleted_at IS NULL)
+                    THEN $3 || ' (sistema)' ELSE $3 END,
+                    $4, $5, $6
+             ON CONFLICT (company_id, system_key) WHERE system_key IS NOT NULL DO NOTHING",
+        )
+        .bind(category.id())
+        .bind(category.company_id())
+        .bind(category.name())
+        .bind(category.kind().as_str())
+        .bind(category.system_key().map(|key| key.as_str()))
+        .bind(category.created_at())
+        .execute(&mut *tx)
+        .await?;
+        if inserted.rows_affected() > 0 {
+            outbox::enqueue(&mut tx, action, &[]).await?;
+        }
+        tx.commit().await?;
+        let key = category
+            .system_key()
+            .ok_or_else(|| RepositoryError::Conflict("finance.categories".to_string()))?;
+        self.system(category.company_id(), key)
+            .await?
+            .ok_or_else(|| RepositoryError::Conflict("finance.categories".to_string()))
+    }
+
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Category>, RepositoryError> {
         sqlx::query_as::<_, CategoryRow>(concat!(
             select_categories!(),
@@ -284,6 +320,8 @@ impl CategoryRepository for PgCategoryRepository {
                         AND x.occurred_on BETWEEN $2 AND $3), 0))::bigint AS done
              FROM finance.categories c
              WHERE c.company_id = $1 AND c.deleted_at IS NULL
+               AND c.system_key IS DISTINCT FROM 'intercompany_receivable'
+               AND c.system_key IS DISTINCT FROM 'intercompany_payable'
              ORDER BY c.kind, c.name, c.id",
         )
         .bind(company_id)

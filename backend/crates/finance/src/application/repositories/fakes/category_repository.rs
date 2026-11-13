@@ -36,6 +36,24 @@ impl CategoryRepository for FakeFinance {
         Ok(())
     }
 
+    async fn ensure_system(
+        &self,
+        category: &Category,
+        action: &ActionPerformed,
+    ) -> Result<Category, RepositoryError> {
+        let mut state = self.state();
+        if let Some(stored) = state.categories.iter().find(|stored| {
+            stored.company_id() == category.company_id()
+                && stored.system_key().is_some()
+                && stored.system_key() == category.system_key()
+        }) {
+            return Ok(stored.clone());
+        }
+        state.categories.push(category.clone());
+        state.actions.push(action.clone());
+        Ok(category.clone())
+    }
+
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Category>, RepositoryError> {
         Ok(self
             .state()

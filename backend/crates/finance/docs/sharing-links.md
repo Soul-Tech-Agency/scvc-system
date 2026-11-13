@@ -45,4 +45,4 @@ Each write records one `ActionPerformed` per company, the active company's first
 
 ## Not yet (other slices)
 
-The payment with an offered account and its reversal (S1-B), the export of links and offers (S3), the removed company's effects beyond the lists (S4), and the assistant's gate (S5).
+The payment with an offered account and its reversal are in `docs/intercompany-payments.md` (S1-B). The export of links and offers (S3), the removed company's effects beyond the lists (S4), and the assistant's gate (S5).

@@ -2045,7 +2045,8 @@ fn every_operation_documents_the_responses_it_can_give() {
             } else if method == "delete"
                 && (path.ends_with("/attachments/{attachment_id}")
                     || path == "/partner-contracts/{id}"
-                    || path.starts_with("/sharing-links/"))
+                    || path.starts_with("/sharing-links/")
+                    || path == "/intercompany-payments/{id}")
             {
                 "204"
             } else {
@@ -2110,7 +2111,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 128);
+    assert_eq!(total, 132);
 }
 
 impl Api {

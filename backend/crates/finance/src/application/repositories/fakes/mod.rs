@@ -98,6 +98,8 @@ pub struct State {
     pub partner_contract_attachments: Vec<PartnerContractAttachment>,
     pub sharing_links: Vec<crate::enterprise::entities::sharing_link::SharingLink>,
     pub account_offers: Vec<crate::enterprise::entities::account_offer::AccountOffer>,
+    pub intercompany_payments:
+        Vec<crate::enterprise::entities::intercompany_payment::IntercompanyPayment>,
     pub inbox: HashSet<(Uuid, String)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
