@@ -3,14 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { ActiveCompanyProvider, useActiveCompany } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import type { Title } from "../../api/titles";
 import { SettlementDialog } from "../../components/settlement-dialog";
-import { TITLE_ID, aTitle, anAccount } from "../../test/factories";
+import { ACCOUNT_ID, TITLE_ID, aSettlement, aTitle, anAccount } from "../../test/factories";
 import { renderPage, serveAccounts } from "../../test/helpers";
 import { CARD_OFFER, OFFERED_ID, PAYMENT_ID, failure, serveOffered, sharedHttp } from "../test/serve";
 
@@ -32,6 +34,9 @@ const PAYMENT = {
   settled_on: "2026-11-11",
   other_company_purged: false,
   reversed: false,
+  created_at: "2026-11-11T12:00:00Z",
+  expense: { settlement_id: "s1", title_id: "t-exp", installment_number: 1, payable_title_id: "t-pay" },
+  account: null,
 };
 
 function Opener({ title }: { title: Title }) {
@@ -43,6 +48,22 @@ function Opener({ title }: { title: Title }) {
       </button>
       <SettlementDialog open={open} onOpenChange={setOpen} title={title} />
     </>
+  );
+}
+
+function Revoker({ title }: { title: Title }) {
+  const base = useActiveCompany();
+  const [revoked, setRevoked] = useState(false);
+  if (!base) return null;
+  return (
+    <ActiveCompanyProvider
+      value={{ ...base, membership: revoked ? restrictedTo("account:read", "settlement:create", "title:read") : base.membership }}
+    >
+      <button type="button" onClick={() => setRevoked(true)}>
+        Perder permissão
+      </button>
+      <Opener title={title} />
+    </ActiveCompanyProvider>
   );
 }
 
@@ -147,12 +168,13 @@ describe("inter-company payment in the settlement dialog", () => {
   });
 
   it.each([
-    [422, "account_not_offered", "Esta conta não está disponível para esta companhia.", undefined],
-    [422, "invalid", "A data é anterior à abertura desta conta.", "settled_on"],
-    [422, "intercompany_payable_only", "Só contas a pagar podem ser pagas com a conta de outra companhia.", undefined],
-    [422, "intercompany_title_own_account", "Dê baixa no acerto entre as companhias com uma conta da própria companhia.", undefined],
-    [422, "settlement_exceeds_installment", "O valor passa do que falta pagar desta parcela.", "amount"],
-  ] as const)("shows the refusal %s %s in the dialog without losing what was typed (AC-6, AC-34)", async (status, code, message, field) => {
+    [422, "account_not_offered", "Esta conta não está disponível para esta companhia.", undefined, "account"],
+    [422, "invalid", "A data é anterior à abertura desta conta.", "settled_on", "date"],
+    [422, "intercompany_payable_only", "Só contas a pagar podem ser pagas com a conta de outra companhia.", undefined, "alert"],
+    [422, "intercompany_title_own_account", "Dê baixa no acerto entre as companhias com uma conta da própria companhia.", undefined, "alert"],
+    [422, "settlement_exceeds_installment", "O valor passa do que falta pagar desta parcela.", "amount", "amount"],
+    [403, "forbidden", "O assistente só usa a conta de outra companhia quando a conexão tem acesso completo às duas companhias.", undefined, "alert"],
+  ] as const)("lands %s %s on the %s (AC-6, AC-34)", async (status, code, message, field, target) => {
     serveOwn();
     serveOffered([CARD_OFFER]);
     server.use(sharedHttp.post("/intercompany-payments", ({ response }) => response.untyped(failure(status, code, message, field))));
@@ -161,8 +183,167 @@ describe("inter-company payment in the settlement dialog", () => {
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
 
-    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    const text = await within(dialog).findByText(message);
+    const control = {
+      account: () => within(dialog).getByRole("combobox", { name: "Pagar com a conta" }),
+      date: () => within(dialog).getByRole("textbox", { name: "Data da baixa" }),
+      amount: () => within(dialog).getByRole("textbox", { name: "Valor pago" }),
+    };
+    for (const [name, find] of Object.entries(control)) {
+      const invalid = find().getAttribute("aria-invalid") === "true";
+      expect(invalid, name).toBe(name === target);
+      if (name === target) expect(find().getAttribute("aria-describedby") ?? "").toContain(text.id);
+    }
+    if (target === "alert") expect(text.closest("[role='alert']")).not.toBeNull();
+    if (target !== "account") expect(within(dialog).getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.840,00");
+  });
+
+  it("shows the conflict alert on a 409 and keeps the typed values (AC-13)", async () => {
+    serveOwn();
+    serveOffered([CARD_OFFER]);
+    server.use(sharedHttp.post("/intercompany-payments", ({ response }) => response.untyped(failure(409, "conflict", "Registro alterado."))));
+    const dialog = await open(aTitle());
+    await pickOffered(dialog);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+
+    expect(await within(dialog).findByText("Esta conta foi alterada por outra pessoa. Atualize e tente de novo.")).toBeInTheDocument();
     expect(within(dialog).getByRole("textbox", { name: "Valor pago" })).toHaveValue("1.840,00");
+  });
+
+  it("never asks GET /accounts/{id} for an offered account (other company)", async () => {
+    serveOwn();
+    serveOffered([CARD_OFFER]);
+    const probed: string[] = [];
+    server.use(
+      http.get("/accounts/{id}", ({ params, response }) => {
+        probed.push(String(params.id));
+        return response.untyped(failure(404, "not_found", "Registro não encontrado."));
+      }),
+    );
+    const dialog = await open(aTitle());
+    await pickOffered(dialog);
+
+    await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveTextContent("Cartão SCVC · Fazenda São Carlos"));
+    expect(probed).toEqual([]);
+  });
+
+  it("fails closed when the offer is withdrawn: clears the account and never reaches POST /settlements", async () => {
+    serveOwn();
+    serveOffered([CARD_OFFER]);
+    const ordinary: unknown[] = [];
+    server.use(
+      http.post("/settlements", async ({ request, response }) => {
+        ordinary.push(await request.json());
+        return response.untyped(failure(404, "not_found", "Registro não encontrado."));
+      }),
+      sharedHttp.post("/intercompany-payments", ({ response }) => {
+        serveOffered([]);
+        return response.untyped(failure(422, "account_not_offered", "Esta conta não está disponível para esta companhia."));
+      }),
+    );
+    const dialog = await open(aTitle());
+    await pickOffered(dialog);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+    expect(await within(dialog).findByText("Esta conta não está disponível para esta companhia.")).toBeInTheDocument();
+    const account = within(dialog).getByRole("combobox", { name: "Pagar com a conta" });
+    await waitFor(() => expect(account).not.toHaveTextContent("Cartão SCVC"));
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Dar baixa" })).toBeEnabled());
+    expect(ordinary).toEqual([]);
+  });
+
+  it("clears an offered choice when shared_account:use is gone and never posts it as ordinary", async () => {
+    serveOwn();
+    serveOffered([CARD_OFFER]);
+    const ordinary: unknown[] = [];
+    server.use(
+      http.post("/settlements", async ({ request, response }) => {
+        ordinary.push(await request.json());
+        return response.untyped(failure(404, "not_found", "Registro não encontrado."));
+      }),
+    );
+    renderPage(<Revoker title={aTitle()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Abrir" }));
+    const dialog = await screen.findByRole("dialog", { name: "Dar baixa em Energia de setembro" });
+    await pickOffered(dialog);
+    expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).toHaveTextContent("Cartão SCVC");
+
+    await userEvent.click(screen.getByRole("button", { name: "Perder permissão" }));
+
+    await waitFor(() => expect(within(dialog).queryByText("Conta de outra companhia")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(within(dialog).getByRole("combobox", { name: "Pagar com a conta" })).not.toHaveTextContent("Cartão SCVC"),
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Dar baixa" })).toBeEnabled());
+    expect(ordinary).toEqual([]);
+  });
+
+  it("tells a vanished title from an account that is not offered on a 404", async () => {
+    serveOwn();
+    serveOffered([CARD_OFFER]);
+    server.use(sharedHttp.post("/intercompany-payments", ({ response }) => response.untyped(failure(404, "not_found", "Conta não encontrada."))));
+    server.use(http.get("/titles/{id}", ({ response }) => response(200).json({ data: aTitle() })));
+    const dialog = await open(aTitle());
+    await pickOffered(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+    expect(await within(dialog).findByText("Esta conta não está disponível para esta companhia.")).toBeInTheDocument();
+  });
+
+  it("closes the dialog with the API message when the title itself is gone on a 404", async () => {
+    serveOwn();
+    serveOffered([CARD_OFFER]);
+    server.use(
+      sharedHttp.post("/intercompany-payments", ({ response }) => response.untyped(failure(404, "not_found", "Conta a pagar não encontrada."))),
+      http.get("/titles/{id}", ({ response }) => response.untyped(failure(404, "not_found", "Conta a pagar não encontrada."))),
+    );
+    const error = vi.spyOn(notify, "error");
+    const dialog = await open(aTitle());
+    await pickOffered(dialog);
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Conta a pagar não encontrada."));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("keeps an ordinary settlement exactly as before when offers exist", async () => {
+    serveOwn();
+    serveOffered([CARD_OFFER]);
+    const ordinary: unknown[] = [];
+    let intercompany = 0;
+    server.use(
+      http.post("/settlements", async ({ request, response }) => {
+        ordinary.push(await request.json());
+        return response(201).json({ data: aSettlement() });
+      }),
+      sharedHttp.post("/intercompany-payments", ({ response }) => {
+        intercompany += 1;
+        return response(201).json({ data: PAYMENT });
+      }),
+    );
+    const dialog = await open(aTitle());
+    const account = within(dialog).getByRole("combobox", { name: "Pagar com a conta" });
+    await waitFor(() => expect(account).toHaveTextContent("Sicredi Principal"));
+    await waitFor(() => expect(within(dialog).queryByText("Conta de outra companhia")).not.toBeInTheDocument());
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Dar baixa" }));
+
+    await waitFor(() => expect(ordinary).toHaveLength(1));
+    expect(ordinary[0]).toEqual({
+      title_id: TITLE_ID,
+      installment_number: 1,
+      account_id: ACCOUNT_ID,
+      amount: 184_000,
+      interest: 0,
+      discount: 0,
+      settled_on: todayInBrasilia(),
+      version: 3,
+    });
+    expect(intercompany).toBe(0);
   });
 
   it("turns a 404 on the account into the not-available text and reads the offers again", async () => {

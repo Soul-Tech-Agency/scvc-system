@@ -141,7 +141,7 @@ type OperationOrigin = Exclude<
 
 export const WITHHELD_TAX_ORIGIN = "monthly_withholding";
 
-export function isIntercompanyOrigin(origin: string): boolean {
+export function isIntercompanyOrigin(origin: string): origin is "intercompany_payable" | "intercompany_receivable" {
   return origin === "intercompany_payable" || origin === "intercompany_receivable";
 }
 

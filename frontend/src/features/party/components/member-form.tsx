@@ -281,29 +281,29 @@ function MemberForm({ member }: { member: Member | null }) {
           control={form.control}
           name="permissions"
           render={({ field, fieldState }) => (
-            <>
-              <PermissionsField
-                ref={field.ref}
-                catalog={permissionCatalog}
-                value={field.value}
-                onChange={field.onChange}
-                grantable={isOwner ? "all" : (membership?.permissions ?? [])}
-                error={fieldState.error?.message}
-              />
-              {permissionCatalog.includes(SHARED_ACCOUNT_USE) ? (
-                <SharedAccountUseField
-                  checked={field.value.includes(SHARED_ACCOUNT_USE)}
-                  canGrant={isOwner}
-                  onChange={(checked) =>
-                    field.onChange(
-                      checked
-                        ? [...field.value, SHARED_ACCOUNT_USE]
-                        : field.value.filter((code) => code !== SHARED_ACCOUNT_USE),
-                    )
-                  }
-                />
-              ) : null}
-            </>
+            <PermissionsField
+              ref={field.ref}
+              catalog={permissionCatalog}
+              value={field.value}
+              onChange={field.onChange}
+              grantable={isOwner ? "all" : (membership?.permissions ?? [])}
+              error={fieldState.error?.message}
+              footer={
+                permissionCatalog.includes(SHARED_ACCOUNT_USE) ? (
+                  <SharedAccountUseField
+                    checked={field.value.includes(SHARED_ACCOUNT_USE)}
+                    canGrant={isOwner}
+                    onChange={(checked) =>
+                      field.onChange(
+                        checked
+                          ? [...field.value, SHARED_ACCOUNT_USE]
+                          : field.value.filter((code) => code !== SHARED_ACCOUNT_USE),
+                      )
+                    }
+                  />
+                ) : null
+              }
+            />
           )}
         />
       ) : catalog.isPending ? (

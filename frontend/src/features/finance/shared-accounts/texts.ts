@@ -25,7 +25,6 @@ export const SHARED_ACCOUNTS_TEXTS = {
   submit: "Vincular",
   submitPending: "Vinculando…",
   noOtherCompany: "Você não é dono de outra companhia. Para vincular, é preciso ser dono das duas.",
-  exists: "Estas companhias já estão vinculadas.",
   goneOffer: "Esta conta ou este vínculo não existe mais.",
 } as const;
 
@@ -77,7 +76,6 @@ export const UNDO_DESCRIPTION =
 export const OFFERED_GROUP_TEXTS = {
   own: "Desta companhia",
   other: "De outras companhias",
-  loading: "Carregando contas de outras companhias…",
   error: "Não foi possível carregar as contas de outras companhias.",
 } as const;
 
@@ -88,7 +86,6 @@ export function offeredAccountName(account: string, company: string): string {
 export const INTERCOMPANY_TEXTS = {
   noticeTitle: "Conta de outra companhia",
   notAvailable: "Esta conta não está disponível para esta companhia.",
-  offline: "Sem conexão com o servidor. Confira a internet e tente de novo.",
 } as const;
 
 export function intercompanyNotice(account: string, company: string, net: string): string {
