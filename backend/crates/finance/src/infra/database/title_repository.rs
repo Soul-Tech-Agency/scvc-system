@@ -143,13 +143,21 @@ impl PgTitleRepository {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<Title>, RepositoryError> {
-        let mut conn = self.pool.acquire().await?;
+        // The title row and its installments are two reads: one snapshot, or a commit between
+        // them pairs the old `version` with the new `settled` (ADR 0025 AC-13: the late payment
+        // then answers 422 instead of the 409 `check_version` owes it).
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
         let rows = sqlx::query_as::<_, TitleRow>(query)
             .bind(company_id)
             .bind(id)
-            .fetch_all(&mut *conn)
+            .fetch_all(&mut *tx)
             .await?;
-        Ok(assemble(&mut conn, rows).await?.into_iter().next())
+        let titles = assemble(&mut tx, rows).await?;
+        tx.commit().await?;
+        Ok(titles.into_iter().next())
     }
 }
 

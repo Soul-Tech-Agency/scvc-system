@@ -1829,6 +1829,55 @@ async fn a_payment_racing_the_withdrawal_or_the_link_removal_ends_one_way_or_the
     );
 }
 
+/// AC-13: the second of two payments of one installment answers 409 from `check_version`, because
+/// the title it read is a snapshot: its `version` and its installments' `settled` come from one
+/// moment. A read that took the title row, then the installments after a commit in between, would
+/// pair the old version with the new `settled` and answer 422 `settlement_exceeds_installment`.
+/// Here a writer flips both in one transaction, version and settled together, while the loader
+/// reads: the two never disagree.
+#[sqlx::test(migrations = false)]
+async fn a_title_is_loaded_as_one_snapshot_whatever_commits_while_it_is_read(pool: PgPool) {
+    use crate::application::repositories::traits::title_repository::TitleRepository;
+    use crate::infra::database::title_repository::PgTitleRepository;
+
+    let api = Api::new(&pool).await;
+    let title = api.payable(1_000).await;
+    let writer_pool = pool.clone();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer_stop = stop.clone();
+    let writer = tokio::spawn(async move {
+        while !writer_stop.load(std::sync::atomic::Ordering::Relaxed) {
+            let mut tx = writer_pool.begin().await.unwrap();
+            sqlx::query(
+                "UPDATE finance.installments SET settled = 1000 - settled WHERE title_id = $1",
+            )
+            .bind(title)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            sqlx::query("UPDATE finance.titles SET version = version + 1 WHERE id = $1")
+                .bind(title)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+    });
+    let repository = PgTitleRepository::new(pool.clone());
+    for round in 0..1_000 {
+        let loaded = repository.find(api.grain, title).await.unwrap().unwrap();
+        let settled = loaded.installments()[0].settled();
+        assert_eq!(
+            settled == 1_000,
+            loaded.version() % 2 == 1,
+            "round {round}: version {} with settled {settled}",
+            loaded.version()
+        );
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    writer.await.unwrap();
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_payment_racing_the_removal_of_a_s_account_never_deadlocks(pool: PgPool) {
     let api = Api::new(&pool).await;
