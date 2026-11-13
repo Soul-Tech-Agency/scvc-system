@@ -2638,3 +2638,133 @@ async fn delta8_ac37_nothing_in_a_returns_counts_or_reveals_b_s_receipt(pool: Pg
         links_before + 1
     );
 }
+
+// QA [Security] (Vigia-Sec), #78 S1-B review @ bfddafd1: refusals compared with a random id, and
+// what a refused request can tell B about A.
+
+/// Status, code and message only: what a caller can compare between two refusals.
+fn refusal(status: StatusCode, body: &Value) -> (StatusCode, String, String) {
+    (
+        status,
+        code(body).to_string(),
+        body["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
+    )
+}
+
+#[sqlx::test(migrations = false)]
+async fn sec_every_forged_id_answers_like_a_random_id_and_writes_nothing(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let title = api.payable(1_000).await;
+    let a_payable = api.title(api.farm, TitleKind::Payable, 1_000).await;
+    let third_payable = api.title(api.third, TitleKind::Payable, 1_000).await;
+    let b_own = api.account(api.grain, "Caixa B", "2026-01-01").await;
+    let a_not_offered = api.account(api.farm, "Conta A", "2026-01-01").await;
+    let third_account = api.account(api.third, "Conta C", "2026-01-01").await;
+    let before = api.rows().await;
+
+    let (status, body) = api
+        .pay_as(PAYER, Api::body(Uuid::now_v7(), api.card, 1_000))
+        .await;
+    let random_title = refusal(status, &body);
+    assert_eq!(random_title.0, StatusCode::NOT_FOUND, "{body}");
+    for forged in [a_payable, third_payable] {
+        let (status, body) = api.pay_as(PAYER, Api::body(forged, api.card, 1_000)).await;
+        assert_eq!(
+            refusal(status, &body),
+            random_title,
+            "title {forged}: {body}"
+        );
+    }
+
+    let (status, body) = api
+        .pay_as(PAYER, Api::body(title, Uuid::now_v7(), 1_000))
+        .await;
+    let random_account = refusal(status, &body);
+    assert_eq!(random_account.0, StatusCode::NOT_FOUND, "{body}");
+    for forged in [b_own, a_not_offered, third_account] {
+        let (status, body) = api.pay_as(PAYER, Api::body(title, forged, 1_000)).await;
+        assert_eq!(
+            refusal(status, &body),
+            random_account,
+            "account {forged}: {body}"
+        );
+    }
+    assert_eq!(api.rows().await, before);
+}
+
+#[sqlx::test(migrations = false)]
+async fn sec_a_third_company_reads_and_reverses_a_payment_like_a_random_id(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let (_, payment) = api.pay(1_000).await;
+    let id = payment["id"].as_str().unwrap().to_string();
+    let random = Uuid::now_v7().to_string();
+    for method in [Method::GET, Method::DELETE] {
+        let (status, body) = api
+            .call(
+                api.third,
+                Who::Owner,
+                method.clone(),
+                &format!("{PAY}/{random}"),
+                None,
+            )
+            .await;
+        let expected = refusal(status, &body);
+        assert_eq!(expected.0, StatusCode::NOT_FOUND, "{method} {body}");
+        let (status, body) = api
+            .call(
+                api.third,
+                Who::Owner,
+                method.clone(),
+                &format!("{PAY}/{id}"),
+                None,
+            )
+            .await;
+        assert_eq!(refusal(status, &body), expected, "{method}: {body}");
+    }
+    let (status, _) = api
+        .call(
+            api.grain,
+            Who::Owner,
+            Method::GET,
+            &format!("{PAY}/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "the payment is still there");
+}
+
+/// Evidence for the finding on the bound order (D1.5): with a stale `version`, a date before A's
+/// opening answers 422 and a date on or after it answers 409, and neither writes. B can find the
+/// opening date of A's offered account without a payment.
+#[sqlx::test(migrations = false)]
+async fn sec_a_stale_version_tells_b_the_opening_date_of_a_s_account(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let title = api.payable(1_000).await;
+    let account = api
+        .account(api.farm, "Conta aberta em junho", "2026-06-15")
+        .await;
+    api.offer(account).await;
+    let before = api.rows().await;
+    let probe = |day: &'static str| {
+        let mut body = Api::body(title, account, 1_000);
+        body["version"] = json!(99);
+        body["settled_on"] = json!(day);
+        body
+    };
+    let (status, body) = api.pay_as(PAYER, probe("2026-06-14")).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
+        "{body}"
+    );
+    let (status, body) = api.pay_as(PAYER, probe("2026-06-15")).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "conflict"),
+        "{body}"
+    );
+    assert_eq!(api.rows().await, before, "no probe writes");
+}
