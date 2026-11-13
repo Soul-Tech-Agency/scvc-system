@@ -1,22 +1,19 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import createClient from "openapi-fetch";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
-import { API_BASE_URL, apiMiddleware, dataOf } from "@/lib/api/client";
+import { dataOf } from "@/lib/api/client";
 
-import type { components, paths } from "../../api/shared-accounts-contract";
+import type { components } from "@/lib/api/shared-accounts-contract";
+import { sharedApi, SHARING_KEY, type SharingLink } from "@/lib/sharing-links";
 import { FINANCE_SCOPE } from "../../api/keys";
 import { refreshAfterSettlement } from "../../api/settlements";
 
-export const sharedApi = createClient<paths>({ baseUrl: API_BASE_URL, credentials: "include" });
-sharedApi.use(apiMiddleware);
-
-export type SharedPaths = paths;
+export { sharedApi, SHARING_KEY, sharingLinksQueryOptions, useSharingLinks } from "@/lib/sharing-links";
+export type { SharedPaths, SharingLink } from "@/lib/sharing-links";
 type RawLink = components["schemas"]["SharingLink"];
 type RawPayment = components["schemas"]["IntercompanyPayment"];
 
 export type AccountOffer = RawLink["offered_by_us"][number];
-export type SharingLink = RawLink;
 
 export type OfferedAccount = components["schemas"]["OfferedAccount"];
 export type RegisterIntercompanyPaymentBody = components["schemas"]["RegisterIntercompanyPaymentBody"];
@@ -26,18 +23,7 @@ export type IntercompanyPayment = RawPayment;
 export const linkOf = (raw: RawLink): SharingLink => raw;
 export const paymentOf = (raw: RawPayment): IntercompanyPayment => raw;
 
-export const SHARING_KEY = [FINANCE_SCOPE, "sharing-links"] as const;
 export const OFFERED_KEY = [FINANCE_SCOPE, "offered-accounts"] as const;
-
-export function sharingLinksQueryOptions() {
-  return queryOptions({
-    queryKey: SHARING_KEY,
-    queryFn: async ({ signal }) => {
-      const body = dataOf(await sharedApi.GET("/sharing-links", { signal }));
-      return (body.data ?? []).map(linkOf);
-    },
-  });
-}
 
 export async function fetchOfferedAccounts(signal?: AbortSignal): Promise<OfferedAccount[]> {
   return dataOf(await sharedApi.GET("/offered-accounts", { signal })).data ?? [];
@@ -48,10 +34,6 @@ export function offeredAccountsQueryOptions() {
     queryKey: OFFERED_KEY,
     queryFn: ({ signal }) => fetchOfferedAccounts(signal),
   });
-}
-
-export function useSharingLinks({ enabled = true }: { enabled?: boolean } = {}) {
-  return useQuery({ ...sharingLinksQueryOptions(), enabled });
 }
 
 export function intercompanyPaymentQueryOptions(id: string) {

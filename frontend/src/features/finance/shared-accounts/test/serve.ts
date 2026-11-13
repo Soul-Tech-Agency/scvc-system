@@ -4,7 +4,7 @@ import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
 import type { SharedPaths } from "../api/shared-accounts";
-import type { components } from "../../api/shared-accounts-contract";
+import type { components } from "@/lib/api/shared-accounts-contract";
 
 export const sharedHttp = createOpenApiHttp<SharedPaths>({ baseUrl: API_URL });
 

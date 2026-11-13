@@ -32,7 +32,7 @@ import { errorMessage, isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { usePermissionCatalog } from "@/lib/permission-catalog";
-import { useSharingLinks } from "@/features/finance/shared-accounts/api/shared-accounts";
+import { useSharingLinks } from "@/lib/sharing-links";
 import { SharedAccountUseField } from "@/components/shared/shared-account-use-field";
 import { SHARED_ACCOUNT_USE, hasPermission, permissionLines } from "@/lib/permissions";
 

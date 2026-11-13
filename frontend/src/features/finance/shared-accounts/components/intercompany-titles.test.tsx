@@ -164,8 +164,18 @@ describe("inter-company titles (AC-5, AC-11)", () => {
     expect(await screen.findByRole("dialog", { name: /Anexar comprovante à baixa de/ })).toBeInTheDocument();
   });
 
-  it("shows nothing of B's receipt on A's receivable and its baixa-less page (AC-37)", async () => {
-    serveTitle(() => settlementTitle("intercompany_receivable"));
+  it("shows nothing of B's receipt on A's receivable even when its baixa carries receipt data (AC-37)", async () => {
+    serveTitle(() =>
+      Object.assign(settlementTitle("intercompany_receivable"), {
+        settlements: [
+          Object.assign(aSettlement({ account_id: null, account_name: null, kind: "intercompany" }), {
+            intercompany: { payment_id: PAYMENT_ID, account_name: "Cartão SCVC", company_name: OTHER },
+            receipt_missing: true,
+            documents_count: 2,
+          }),
+        ],
+      }),
+    );
     server.use(
       sharedHttp.get("/intercompany-payments/{id}", ({ response }) =>
         response(200).json({
@@ -183,10 +193,12 @@ describe("inter-company titles (AC-5, AC-11)", () => {
     );
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
 
+    const baixas = await screen.findByRole("table", { name: "Baixas da conta" });
+    expect(within(baixas).getByText(`Paga com a conta Cartão SCVC da ${OTHER}`)).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Ver no extrato" })).toBeInTheDocument();
+    expect(within(baixas).queryByText(/comprovante/i)).not.toBeInTheDocument();
+    expect(within(baixas).queryByRole("button", { name: /comprovante|Ver \(/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Sem comprovante")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /comprovante/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /comprovante|vínculos/i })).not.toBeInTheDocument();
   });
 
   it("hides Estornar for a member without shared_account:use (AC-3)", async () => {
