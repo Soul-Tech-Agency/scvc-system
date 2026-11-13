@@ -11,4 +11,3 @@ END $$;
 
 DROP TABLE finance.account_offers;
 DROP TABLE finance.sharing_links;
-ALTER TABLE finance.accounts DROP CONSTRAINT accounts_id_company_key;
