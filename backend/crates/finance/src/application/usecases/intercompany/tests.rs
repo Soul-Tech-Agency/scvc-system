@@ -359,3 +359,30 @@ async fn an_owner_of_a_reverses_without_a_shared_owner_and_b_does_not() {
         .collect();
     assert_eq!(sides, ["account", "account"]);
 }
+
+#[tokio::test]
+async fn a_paying_company_without_a_name_is_an_internal_error_and_writes_nothing() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    let commits = kit.store.commits();
+    kit.owners.forget_name(kit.grain);
+
+    let result = kit
+        .register(
+            &kit.member_in(kit.grain, &["settlement:create", "shared_account:use"]),
+            kit.request(title.id(), kit.card),
+        )
+        .await;
+
+    assert!(
+        matches!(
+            result,
+            Err(UseCaseError::Repository(
+                shared_kernel::RepositoryError::Unexpected(_)
+            ))
+        ),
+        "{result:?}"
+    );
+    assert_eq!(kit.store.commits(), commits);
+    assert!(kit.store.state().transactions.is_empty());
+}

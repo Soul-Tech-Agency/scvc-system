@@ -90,7 +90,12 @@ impl RegisterIntercompanyPaymentUseCase {
         let Some(account_company_name) = names.get(&account_company).cloned() else {
             return Err(account_not_offered());
         };
-        let expense_company_name = names.get(&expense_company).cloned().unwrap_or_default();
+        let Some(expense_company_name) = names.get(&expense_company).cloned() else {
+            return Err(shared_kernel::RepositoryError::Unexpected(
+                "the paying company has no name in the owner directory".into(),
+            )
+            .into());
+        };
         let account = repositories
             .accounts
             .find(account_company, request.account_id)

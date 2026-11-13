@@ -1604,6 +1604,15 @@ async fn ac13_two_payments_of_one_installment_at_the_same_time_leave_one(pool: P
         intercompany["interest"] = json!(0);
         intercompany["discount"] = json!(0);
         let ordinary = json!({ "title_id": title, "version": 0, "installment_number": 1, "account_id": own, "amount": 1_000, "settled_on": "2026-11-11" });
+        let before = api.rows().await;
+        let audits_before: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM outbox.events")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        let payment_audits_before = api
+            .audits("finance.intercompany_payment.create")
+            .await
+            .len();
         let ((first_status, first_body), (second_status, second_body)) = if round % 2 == 0 {
             tokio::join!(
                 api.pay_as(PAYER, intercompany.clone()),
@@ -1629,6 +1638,49 @@ async fn ac13_two_payments_of_one_installment_at_the_same_time_leave_one(pool: P
                 .await
                 .unwrap();
         assert_eq!(settled, 1_000, "round {round}");
+        let intercompany_won = round % 2 == 0 || first_status == StatusCode::CREATED;
+        let after = api.rows().await;
+        let expected = Rows {
+            settlements: before.settlements + 1,
+            live_settlements: before.live_settlements + 1,
+            transactions: before.transactions + 1,
+            live_transactions: before.live_transactions + 1,
+            titles: before.titles + if intercompany_won { 2 } else { 0 },
+            live_titles: before.live_titles + if intercompany_won { 2 } else { 0 },
+            settled: before.settled + 1_000,
+            payments: before.payments + i64::from(intercompany_won),
+            reversed: before.reversed,
+        };
+        assert_eq!(
+            after, expected,
+            "round {round}: the refused one wrote nothing"
+        );
+        assert_eq!(
+            api.audits("finance.intercompany_payment.create")
+                .await
+                .len(),
+            payment_audits_before + if intercompany_won { 2 } else { 0 },
+            "round {round}"
+        );
+        let actions: Vec<String> = sqlx::query_scalar(
+            "SELECT payload->'payload'->>'action' FROM outbox.events
+             WHERE event_type = 'ActionPerformed' AND NOT (id = ANY($1))
+               AND payload->'payload'->>'action' NOT LIKE 'finance.category.%'
+             ORDER BY id",
+        )
+        .bind(audits_before)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let winner: &[&str] = if intercompany_won {
+            &[
+                "finance.intercompany_payment.create",
+                "finance.intercompany_payment.create",
+            ]
+        } else {
+            &["finance.settlement.register"]
+        };
+        assert_eq!(actions, winner, "round {round}: only the winner is audited");
     }
     assert!(
         api.scalar("SELECT count(*) FROM finance.intercompany_payments")
