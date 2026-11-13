@@ -114,13 +114,14 @@ describe("QA boundaries of the inter-company baixa (AC-4, AC-12, AC-13)", () => 
     expect(screen.queryByText("Não foi possível carregar as contas de outras companhias.")).not.toBeInTheDocument();
   });
 
-  it("shows the disabled loading row while the offers load", async () => {
+  it("draws no group and no loading row while the offers load (L1), only the own accounts", async () => {
     serveAccounts([anAccount()]);
     server.use(sharedHttp.get("/offered-accounts", async () => new Promise(() => undefined)));
     const dialog = await open(aTitle());
     await userEvent.click(within(dialog).getByRole("combobox", { name: NAME }));
-    const row = await screen.findByRole("option", { name: "Carregando contas de outras companhias…" });
-    expect(row).toHaveAttribute("aria-disabled", "true");
+    await screen.findByRole("listbox");
+    expect(screen.queryByText("De outras companhias")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Carregando contas de outras companhias/)).not.toBeInTheDocument();
   });
 
   it("an offered account withdrawn between picking and paying: 422 puts the text under the field and re-reads the offers", async () => {
