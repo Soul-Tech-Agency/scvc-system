@@ -24,9 +24,28 @@ ALTER TABLE finance.categories ADD CONSTRAINT categories_system_key_check CHECK 
                  'broker_commission', 'withheld_tax')
 );
 
-ALTER TABLE finance.titles DROP CONSTRAINT titles_partner_check;
-ALTER TABLE finance.titles ADD CONSTRAINT titles_partner_check
-  CHECK (partner_id IS NOT NULL OR (kind = 'payable' AND origin = 'manual'));
+DO $$
+DECLARE
+  def TEXT;
+  literals TEXT[];
+  body TEXT;
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO def FROM pg_constraint
+  WHERE conrelid = 'finance.titles'::regclass AND conname = 'titles_partner_check';
+  SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO literals
+  FROM regexp_matches(def, '''([a-z_]+)''', 'g') AS m;
+  IF literals = ARRAY['intercompany_payable', 'intercompany_receivable', 'manual', 'payable'] THEN
+    body := 'partner_id IS NOT NULL OR (kind = ''payable'' AND origin = ''manual'')';
+  ELSIF literals = ARRAY['intercompany_payable', 'intercompany_receivable', 'manual', 'payable', 'receivable', 'sale'] THEN
+    body := 'partner_id IS NOT NULL
+      OR (kind = ''payable'' AND origin = ''manual'')
+      OR (kind = ''receivable'' AND origin = ''sale'')';
+  ELSE
+    RAISE EXCEPTION 'titles_partner_check is not in a known shape (values %): %', literals, def;
+  END IF;
+  ALTER TABLE finance.titles DROP CONSTRAINT titles_partner_check;
+  EXECUTE 'ALTER TABLE finance.titles ADD CONSTRAINT titles_partner_check CHECK (' || body || ')';
+END $$;
 
 ALTER TABLE finance.titles DROP CONSTRAINT titles_origin_check;
 ALTER TABLE finance.titles ADD CONSTRAINT titles_origin_check CHECK (
@@ -34,10 +53,26 @@ ALTER TABLE finance.titles ADD CONSTRAINT titles_origin_check CHECK (
              'brokerage', 'monthly_withholding', 'employee_payment')
 );
 
-ALTER TABLE finance.transactions DROP CONSTRAINT transactions_origin_check;
-ALTER TABLE finance.transactions ADD CONSTRAINT transactions_origin_check CHECK (
-  origin IN ('manual', 'settlement', 'transfer')
-);
+DO $$
+DECLARE
+  def TEXT;
+  origins TEXT[];
+  list TEXT;
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO def FROM pg_constraint
+  WHERE conrelid = 'finance.transactions'::regclass AND conname = 'transactions_origin_check';
+  SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO origins
+  FROM regexp_matches(def, '''([a-z_]+)''', 'g') AS m;
+  IF origins = ARRAY['intercompany', 'manual', 'settlement', 'transfer'] THEN
+    list := '''manual'', ''settlement'', ''transfer''';
+  ELSIF origins = ARRAY['credit_refund', 'customer_credit', 'intercompany', 'manual', 'settlement', 'transfer'] THEN
+    list := '''manual'', ''settlement'', ''transfer'', ''customer_credit'', ''credit_refund''';
+  ELSE
+    RAISE EXCEPTION 'transactions_origin_check is not in a known shape (origins %): %', origins, def;
+  END IF;
+  ALTER TABLE finance.transactions DROP CONSTRAINT transactions_origin_check;
+  EXECUTE 'ALTER TABLE finance.transactions ADD CONSTRAINT transactions_origin_check CHECK (origin IN (' || list || '))';
+END $$;
 
 DO $$
 DECLARE

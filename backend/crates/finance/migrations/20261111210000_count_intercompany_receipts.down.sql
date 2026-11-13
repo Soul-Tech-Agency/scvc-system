@@ -61,5 +61,3 @@ WHERE s.deleted_at IS NULL AND s.kind = 'payment'
     WHERE l2.document_id = l.document_id AND l2.unlinked_at IS NULL
       AND s2.deleted_at IS NULL AND s2.kind = 'payment'
   );
-
-DROP INDEX IF EXISTS finance.settlements_active_receipt_idx;

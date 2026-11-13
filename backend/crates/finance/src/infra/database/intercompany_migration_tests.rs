@@ -513,3 +513,176 @@ async fn delta8_an_offset_settlement_never_counts_for_receipts(pool: PgPool) {
     .unwrap();
     assert_eq!(missing, [payment_title]);
 }
+
+/// ADR 0024's transactions_origin_check as build/be-71-train-b's 20261110160000 writes it.
+const CREDIT_ORIGINS_SHAPE: &str =
+    "ALTER TABLE finance.transactions DROP CONSTRAINT transactions_origin_check;
+ALTER TABLE finance.transactions
+  ADD CONSTRAINT transactions_origin_check CHECK (
+    origin IN ('manual', 'settlement', 'transfer', 'customer_credit', 'credit_refund')
+  );";
+/// ADR 0012 Delta 1.2's titles_partner_check as build/be-71-train-b's 20261110210000 writes it.
+const SALE_RECEIVABLE_SHAPE: &str =
+    "ALTER TABLE finance.titles DROP CONSTRAINT titles_partner_check;
+ALTER TABLE finance.titles
+  ADD CONSTRAINT titles_partner_check
+  CHECK (
+    partner_id IS NOT NULL
+    OR (kind = 'payable' AND origin = 'manual')
+    OR (kind = 'receivable' AND origin = 'sale')
+  );";
+
+async fn literals(tx: &mut sqlx::PgConnection, name: &str) -> (Vec<String>, String) {
+    let definition: String = sqlx::query_scalar(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = $1",
+    )
+    .bind(name)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let literals: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT m[1] FROM regexp_matches($1, '''([a-z_]+)''', 'g') AS m ORDER BY 1",
+    )
+    .bind(&definition)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    (literals, definition)
+}
+
+async fn base_with(pool: &PgPool, shape: &str) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let mut tx = pool.begin().await.unwrap();
+    for sql in [RECEIPTS_DOWN, VALIDATE_DOWN, CATALOG_DOWN, shape] {
+        run(&mut tx, sql).await.unwrap();
+    }
+    tx
+}
+
+#[sqlx::test(migrations = false)]
+async fn s1b_c1_the_catalog_adds_intercompany_on_top_of_adr_0024_s_credit_origins_and_takes_only_it_back(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let mut tx = base_with(&pool, CREDIT_ORIGINS_SHAPE).await;
+    let credit = [
+        "credit_refund",
+        "customer_credit",
+        "manual",
+        "settlement",
+        "transfer",
+    ];
+    assert_eq!(
+        literals(&mut tx, "transactions_origin_check").await.0,
+        credit
+    );
+
+    for round in 0..2 {
+        for sql in [CATALOG_UP, VALIDATE_UP, RECEIPTS_UP] {
+            run(&mut tx, sql).await.unwrap();
+        }
+        let (live, definition) = literals(&mut tx, "transactions_origin_check").await;
+        assert_eq!(
+            live,
+            [
+                "credit_refund",
+                "customer_credit",
+                "intercompany",
+                "manual",
+                "settlement",
+                "transfer"
+            ],
+            "round {round}: {definition}"
+        );
+        for sql in [RECEIPTS_DOWN, VALIDATE_DOWN, CATALOG_DOWN] {
+            run(&mut tx, sql).await.unwrap();
+        }
+        assert_eq!(
+            literals(&mut tx, "transactions_origin_check").await.0,
+            credit,
+            "round {round}"
+        );
+    }
+
+    run(
+        &mut tx,
+        "ALTER TABLE finance.transactions DROP CONSTRAINT transactions_origin_check;
+         ALTER TABLE finance.transactions ADD CONSTRAINT transactions_origin_check
+           CHECK (origin IN ('manual', 'settlement', 'transfer', 'gift'))",
+    )
+    .await
+    .unwrap();
+    let refused = run(&mut tx, CATALOG_UP).await.unwrap_err();
+    assert!(
+        refused.contains("transactions_origin_check is not in a known shape"),
+        "{refused}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn s1b_c1_the_catalog_adds_the_intercompany_branch_on_top_of_the_sale_receivable_branch_and_takes_only_it_back(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let mut tx = base_with(&pool, SALE_RECEIVABLE_SHAPE).await;
+    let sale = ["manual", "payable", "receivable", "sale"];
+    assert_eq!(literals(&mut tx, "titles_partner_check").await.0, sale);
+
+    for round in 0..2 {
+        for sql in [CATALOG_UP, VALIDATE_UP, RECEIPTS_UP] {
+            run(&mut tx, sql).await.unwrap();
+        }
+        let (live, definition) = literals(&mut tx, "titles_partner_check").await;
+        assert_eq!(
+            live,
+            [
+                "intercompany_payable",
+                "intercompany_receivable",
+                "manual",
+                "payable",
+                "receivable",
+                "sale"
+            ],
+            "round {round}: {definition}"
+        );
+        assert!(
+            definition.contains("((kind = 'receivable'::text) AND (origin = 'sale'::text))"),
+            "{definition}"
+        );
+        for sql in [RECEIPTS_DOWN, VALIDATE_DOWN, CATALOG_DOWN] {
+            run(&mut tx, sql).await.unwrap();
+        }
+        let (live, definition) = literals(&mut tx, "titles_partner_check").await;
+        assert_eq!(live, sale, "round {round}");
+        assert!(
+            definition.contains("((kind = 'receivable'::text) AND (origin = 'sale'::text))"),
+            "{definition}"
+        );
+    }
+
+    run(
+        &mut tx,
+        "ALTER TABLE finance.titles DROP CONSTRAINT titles_partner_check;
+         ALTER TABLE finance.titles ADD CONSTRAINT titles_partner_check
+           CHECK (partner_id IS NOT NULL OR origin = 'gift')",
+    )
+    .await
+    .unwrap();
+    let refused = run(&mut tx, CATALOG_UP).await.unwrap_err();
+    assert!(
+        refused.contains("titles_partner_check is not in a known shape"),
+        "{refused}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn s1b_t2_the_list_indexes_carry_the_idx_suffix(pool: PgPool) {
+    migrate(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    for name in [
+        "intercompany_payments_expense_list_idx",
+        "intercompany_payments_account_list_idx",
+    ] {
+        assert!(index(&mut conn, name).await, "{name}");
+    }
+    assert!(!index(&mut conn, "intercompany_payments_expense_list").await);
+}

@@ -1,9 +1,11 @@
 -- ADR 0025 S1-B (Delta 3b, Delta 4): the payment that writes in two companies. Catalog only: the
 -- new table, the settlements column with its FK NOT VALID, and each widened CHECK renamed, added
--- NOT VALID and the old one dropped. Nothing scans a table here; 20261111200000 validates.
--- settlements_kind_check: guarded by content (DBA, Delta 8 C4). It reads the live definition and
--- adds only the intercompany branch on top of a known shape (payment/offset, or ADR 0024's
--- payment/offset/credit); any other shape raises.
+-- NOT VALID and the old one dropped. No table is scanned; 20261111200000 validates.
+-- Three CHECKs are read and rewritten by content, never as fixed text (DBA Delta 8 C4, S1-B C1):
+-- settlements_kind_check, transactions_origin_check and titles_partner_check. Each DO block reads
+-- pg_get_constraintdef, accepts only a known shape (the base, or the base plus ADR 0024/0012
+-- train B's credit kind, credit origins and sale-receivable branch), adds only the intercompany
+-- value or branch on top, and raises on any other shape. The down takes back only its own.
 SET LOCAL lock_timeout = '5s';
 
 DO $$
@@ -63,8 +65,8 @@ CREATE UNIQUE INDEX intercompany_payments_settlement_uq  ON finance.intercompany
 CREATE UNIQUE INDEX intercompany_payments_transaction_uq ON finance.intercompany_payments (transaction_id)      WHERE transaction_id IS NOT NULL;
 CREATE UNIQUE INDEX intercompany_payments_payable_uq     ON finance.intercompany_payments (payable_title_id)    WHERE payable_title_id IS NOT NULL;
 CREATE UNIQUE INDEX intercompany_payments_receivable_uq  ON finance.intercompany_payments (receivable_title_id) WHERE receivable_title_id IS NOT NULL;
-CREATE INDEX intercompany_payments_expense_list ON finance.intercompany_payments (expense_company_id, settled_on DESC, id) WHERE expense_company_id IS NOT NULL;
-CREATE INDEX intercompany_payments_account_list ON finance.intercompany_payments (account_company_id, settled_on DESC, id) WHERE account_company_id IS NOT NULL;
+CREATE INDEX intercompany_payments_expense_list_idx ON finance.intercompany_payments (expense_company_id, settled_on DESC, id) WHERE expense_company_id IS NOT NULL;
+CREATE INDEX intercompany_payments_account_list_idx ON finance.intercompany_payments (account_company_id, settled_on DESC, id) WHERE account_company_id IS NOT NULL;
 
 ALTER TABLE finance.settlements ADD COLUMN intercompany_payment_id UUID;
 ALTER TABLE finance.settlements
@@ -103,11 +105,27 @@ BEGIN
   ALTER TABLE finance.settlements DROP CONSTRAINT settlements_kind_check_old;
 END $$;
 
-ALTER TABLE finance.transactions RENAME CONSTRAINT transactions_origin_check TO transactions_origin_check_old;
-ALTER TABLE finance.transactions ADD CONSTRAINT transactions_origin_check CHECK (
-  origin IN ('manual', 'settlement', 'transfer', 'intercompany')
-) NOT VALID;
-ALTER TABLE finance.transactions DROP CONSTRAINT transactions_origin_check_old;
+DO $$
+DECLARE
+  def TEXT;
+  origins TEXT[];
+  list TEXT;
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO def FROM pg_constraint
+  WHERE conrelid = 'finance.transactions'::regclass AND conname = 'transactions_origin_check';
+  SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO origins
+  FROM regexp_matches(def, '''([a-z_]+)''', 'g') AS m;
+  IF origins = ARRAY['manual', 'settlement', 'transfer'] THEN
+    list := '''manual'', ''settlement'', ''transfer'', ''intercompany''';
+  ELSIF origins = ARRAY['credit_refund', 'customer_credit', 'manual', 'settlement', 'transfer'] THEN
+    list := '''manual'', ''settlement'', ''transfer'', ''customer_credit'', ''credit_refund'', ''intercompany''';
+  ELSE
+    RAISE EXCEPTION 'transactions_origin_check is not in a known shape (origins %): %', origins, def;
+  END IF;
+  ALTER TABLE finance.transactions RENAME CONSTRAINT transactions_origin_check TO transactions_origin_check_old;
+  EXECUTE 'ALTER TABLE finance.transactions ADD CONSTRAINT transactions_origin_check CHECK (origin IN (' || list || ')) NOT VALID';
+  ALTER TABLE finance.transactions DROP CONSTRAINT transactions_origin_check_old;
+END $$;
 
 ALTER TABLE finance.titles RENAME CONSTRAINT titles_origin_check TO titles_origin_check_old;
 ALTER TABLE finance.titles ADD CONSTRAINT titles_origin_check CHECK (
@@ -117,13 +135,32 @@ ALTER TABLE finance.titles ADD CONSTRAINT titles_origin_check CHECK (
 ) NOT VALID;
 ALTER TABLE finance.titles DROP CONSTRAINT titles_origin_check_old;
 
-ALTER TABLE finance.titles RENAME CONSTRAINT titles_partner_check TO titles_partner_check_old;
-ALTER TABLE finance.titles ADD CONSTRAINT titles_partner_check CHECK (
-  partner_id IS NOT NULL
-  OR (kind = 'payable' AND origin = 'manual')
-  OR origin IN ('intercompany_receivable', 'intercompany_payable')
-) NOT VALID;
-ALTER TABLE finance.titles DROP CONSTRAINT titles_partner_check_old;
+DO $$
+DECLARE
+  def TEXT;
+  literals TEXT[];
+  body TEXT;
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO def FROM pg_constraint
+  WHERE conrelid = 'finance.titles'::regclass AND conname = 'titles_partner_check';
+  SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO literals
+  FROM regexp_matches(def, '''([a-z_]+)''', 'g') AS m;
+  IF literals = ARRAY['manual', 'payable'] THEN
+    body := 'partner_id IS NOT NULL
+      OR (kind = ''payable'' AND origin = ''manual'')
+      OR origin IN (''intercompany_receivable'', ''intercompany_payable'')';
+  ELSIF literals = ARRAY['manual', 'payable', 'receivable', 'sale'] THEN
+    body := 'partner_id IS NOT NULL
+      OR (kind = ''payable'' AND origin = ''manual'')
+      OR (kind = ''receivable'' AND origin = ''sale'')
+      OR origin IN (''intercompany_receivable'', ''intercompany_payable'')';
+  ELSE
+    RAISE EXCEPTION 'titles_partner_check is not in a known shape (values %): %', literals, def;
+  END IF;
+  ALTER TABLE finance.titles RENAME CONSTRAINT titles_partner_check TO titles_partner_check_old;
+  EXECUTE 'ALTER TABLE finance.titles ADD CONSTRAINT titles_partner_check CHECK (' || body || ') NOT VALID';
+  ALTER TABLE finance.titles DROP CONSTRAINT titles_partner_check_old;
+END $$;
 
 ALTER TABLE finance.categories RENAME CONSTRAINT categories_system_key_check TO categories_system_key_check_old;
 ALTER TABLE finance.categories ADD CONSTRAINT categories_system_key_check CHECK (
