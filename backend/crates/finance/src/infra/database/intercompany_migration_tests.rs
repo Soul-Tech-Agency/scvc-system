@@ -686,3 +686,146 @@ async fn s1b_t2_the_list_indexes_carry_the_idx_suffix(pool: PgPool) {
     }
     assert!(!index(&mut conn, "intercompany_payments_expense_list").await);
 }
+
+#[sqlx::test(migrations = false)]
+async fn c3_titles_origin_and_category_keys_take_only_the_intercompany_values_up_and_down(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let origins = [
+        "brokerage",
+        "employee_payment",
+        "fixation",
+        "freight",
+        "input_purchase",
+        "manual",
+        "monthly_withholding",
+        "purchase",
+        "sale",
+        "withdrawal",
+    ];
+    let keys = [
+        "broker_commission",
+        "drying_cleaning_fee",
+        "freight",
+        "grain_purchase",
+        "grain_sale",
+        "withheld_tax",
+    ];
+    let with = |base: &[&str]| -> Vec<String> {
+        let mut all: Vec<String> = base.iter().map(|value| value.to_string()).collect();
+        all.extend([
+            "intercompany_payable".into(),
+            "intercompany_receivable".into(),
+        ]);
+        all.sort();
+        all
+    };
+    let mut tx = pool.begin().await.unwrap();
+    for round in 0..2 {
+        assert_eq!(
+            literals(&mut tx, "titles_origin_check").await.0,
+            with(&origins),
+            "round {round}"
+        );
+        assert_eq!(
+            literals(&mut tx, "categories_system_key_check").await.0,
+            with(&keys),
+            "round {round}"
+        );
+        for sql in [RECEIPTS_DOWN, VALIDATE_DOWN, CATALOG_DOWN] {
+            run(&mut tx, sql).await.unwrap();
+        }
+        assert_eq!(
+            literals(&mut tx, "titles_origin_check").await.0,
+            origins,
+            "round {round}"
+        );
+        assert_eq!(
+            literals(&mut tx, "categories_system_key_check").await.0,
+            keys,
+            "round {round}"
+        );
+        for sql in [CATALOG_UP, VALIDATE_UP, RECEIPTS_UP] {
+            run(&mut tx, sql).await.unwrap();
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn c3_an_unknown_titles_origin_or_category_key_shape_raises_and_changes_nothing(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    for (name, table, column) in [
+        ("titles_origin_check", "finance.titles", "origin"),
+        (
+            "categories_system_key_check",
+            "finance.categories",
+            "system_key",
+        ),
+    ] {
+        let mut tx = pool.begin().await.unwrap();
+        for sql in [RECEIPTS_DOWN, VALIDATE_DOWN, CATALOG_DOWN] {
+            run(&mut tx, sql).await.unwrap();
+        }
+        run(
+            &mut tx,
+            &format!(
+                "ALTER TABLE {table} DROP CONSTRAINT {name};
+                 ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({column} IN ('manual', 'gift'))"
+            ),
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        let before = literals(&mut conn, name).await;
+        let tables_before = intercompany_table_count(&mut conn).await;
+
+        let refused = run(&mut conn, &format!("BEGIN; {CATALOG_UP}; COMMIT;"))
+            .await
+            .unwrap_err();
+        run(&mut conn, "ROLLBACK").await.unwrap();
+
+        assert!(
+            refused.contains(&format!("{name} is not in a known shape")),
+            "{refused}"
+        );
+        assert_eq!(literals(&mut conn, name).await, before, "{name}");
+        assert_eq!(
+            intercompany_table_count(&mut conn).await,
+            tables_before,
+            "{name}"
+        );
+
+        let mut tx = pool.begin().await.unwrap();
+        run(
+            &mut tx,
+            &format!(
+                "ALTER TABLE {table} DROP CONSTRAINT {name};
+                 ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({column} IN ({}))",
+                if name == "titles_origin_check" {
+                    "'manual', 'purchase', 'sale', 'fixation', 'withdrawal', 'freight', 'input_purchase', 'brokerage', 'monthly_withholding', 'employee_payment'"
+                } else {
+                    "'grain_purchase', 'grain_sale', 'freight', 'drying_cleaning_fee', 'broker_commission', 'withheld_tax'"
+                }
+            ),
+        )
+        .await
+        .unwrap();
+        for sql in [CATALOG_UP, VALIDATE_UP, RECEIPTS_UP] {
+            run(&mut tx, sql).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+}
+
+async fn intercompany_table_count(conn: &mut sqlx::PgConnection) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'finance' AND table_name = 'intercompany_payments'",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap()
+}

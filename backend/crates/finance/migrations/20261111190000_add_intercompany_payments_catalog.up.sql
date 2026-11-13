@@ -1,11 +1,12 @@
 -- ADR 0025 S1-B (Delta 3b, Delta 4): the payment that writes in two companies. Catalog only: the
 -- new table, the settlements column with its FK NOT VALID, and each widened CHECK renamed, added
 -- NOT VALID and the old one dropped. No table is scanned; 20261111200000 validates.
--- Three CHECKs are read and rewritten by content, never as fixed text (DBA Delta 8 C4, S1-B C1):
--- settlements_kind_check, transactions_origin_check and titles_partner_check. Each DO block reads
--- pg_get_constraintdef, accepts only a known shape (the base, or the base plus ADR 0024/0012
--- train B's credit kind, credit origins and sale-receivable branch), adds only the intercompany
--- value or branch on top, and raises on any other shape. The down takes back only its own.
+-- All five CHECKs are read and rewritten by content, never as fixed text (DBA Delta 8 C4, S1-B
+-- C1, #71-B C3): settlements_kind_check, transactions_origin_check, titles_partner_check,
+-- titles_origin_check and categories_system_key_check. Each DO block reads pg_get_constraintdef,
+-- accepts only a known shape (the base, or for the first three the base plus ADR 0024/0012 train
+-- B's credit kind, credit origins and sale-receivable branch), adds only the intercompany value or
+-- branch on top, and raises on any other shape. The down takes back only its own.
 SET LOCAL lock_timeout = '5s';
 
 DO $$
@@ -127,13 +128,22 @@ BEGIN
   ALTER TABLE finance.transactions DROP CONSTRAINT transactions_origin_check_old;
 END $$;
 
-ALTER TABLE finance.titles RENAME CONSTRAINT titles_origin_check TO titles_origin_check_old;
-ALTER TABLE finance.titles ADD CONSTRAINT titles_origin_check CHECK (
-  origin IN ('manual', 'purchase', 'sale', 'fixation', 'withdrawal', 'freight', 'input_purchase',
-             'brokerage', 'monthly_withholding', 'employee_payment',
-             'intercompany_receivable', 'intercompany_payable')
-) NOT VALID;
-ALTER TABLE finance.titles DROP CONSTRAINT titles_origin_check_old;
+DO $$
+DECLARE
+  def TEXT;
+  live TEXT[];
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO def FROM pg_constraint
+  WHERE conrelid = 'finance.titles'::regclass AND conname = 'titles_origin_check';
+  SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO live
+  FROM regexp_matches(def, '''([a-z_]+)''', 'g') AS m;
+  IF live IS DISTINCT FROM ARRAY['brokerage', 'employee_payment', 'fixation', 'freight', 'input_purchase', 'manual', 'monthly_withholding', 'purchase', 'sale', 'withdrawal'] THEN
+    RAISE EXCEPTION 'titles_origin_check is not in a known shape (values %): %', live, def;
+  END IF;
+  ALTER TABLE finance.titles RENAME CONSTRAINT titles_origin_check TO titles_origin_check_old;
+  EXECUTE 'ALTER TABLE finance.titles ADD CONSTRAINT titles_origin_check CHECK (origin IN (''manual'', ''purchase'', ''sale'', ''fixation'', ''withdrawal'', ''freight'', ''input_purchase'', ''brokerage'', ''monthly_withholding'', ''employee_payment'', ''intercompany_receivable'', ''intercompany_payable'')) NOT VALID';
+  ALTER TABLE finance.titles DROP CONSTRAINT titles_origin_check_old;
+END $$;
 
 DO $$
 DECLARE
@@ -162,10 +172,19 @@ BEGIN
   ALTER TABLE finance.titles DROP CONSTRAINT titles_partner_check_old;
 END $$;
 
-ALTER TABLE finance.categories RENAME CONSTRAINT categories_system_key_check TO categories_system_key_check_old;
-ALTER TABLE finance.categories ADD CONSTRAINT categories_system_key_check CHECK (
-  system_key IN ('grain_purchase', 'grain_sale', 'freight', 'drying_cleaning_fee',
-                 'broker_commission', 'withheld_tax',
-                 'intercompany_receivable', 'intercompany_payable')
-) NOT VALID;
-ALTER TABLE finance.categories DROP CONSTRAINT categories_system_key_check_old;
+DO $$
+DECLARE
+  def TEXT;
+  live TEXT[];
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO def FROM pg_constraint
+  WHERE conrelid = 'finance.categories'::regclass AND conname = 'categories_system_key_check';
+  SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO live
+  FROM regexp_matches(def, '''([a-z_]+)''', 'g') AS m;
+  IF live IS DISTINCT FROM ARRAY['broker_commission', 'drying_cleaning_fee', 'freight', 'grain_purchase', 'grain_sale', 'withheld_tax'] THEN
+    RAISE EXCEPTION 'categories_system_key_check is not in a known shape (values %): %', live, def;
+  END IF;
+  ALTER TABLE finance.categories RENAME CONSTRAINT categories_system_key_check TO categories_system_key_check_old;
+  EXECUTE 'ALTER TABLE finance.categories ADD CONSTRAINT categories_system_key_check CHECK (system_key IN (''grain_purchase'', ''grain_sale'', ''freight'', ''drying_cleaning_fee'', ''broker_commission'', ''withheld_tax'', ''intercompany_receivable'', ''intercompany_payable'')) NOT VALID';
+  ALTER TABLE finance.categories DROP CONSTRAINT categories_system_key_check_old;
+END $$;

@@ -18,11 +18,21 @@ BEGIN
   END IF;
 END $$;
 
-ALTER TABLE finance.categories DROP CONSTRAINT categories_system_key_check;
-ALTER TABLE finance.categories ADD CONSTRAINT categories_system_key_check CHECK (
-  system_key IN ('grain_purchase', 'grain_sale', 'freight', 'drying_cleaning_fee',
-                 'broker_commission', 'withheld_tax')
-);
+DO $$
+DECLARE
+  def TEXT;
+  live TEXT[];
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO def FROM pg_constraint
+  WHERE conrelid = 'finance.categories'::regclass AND conname = 'categories_system_key_check';
+  SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO live
+  FROM regexp_matches(def, '''([a-z_]+)''', 'g') AS m;
+  IF live IS DISTINCT FROM ARRAY['broker_commission', 'drying_cleaning_fee', 'freight', 'grain_purchase', 'grain_sale', 'intercompany_payable', 'intercompany_receivable', 'withheld_tax'] THEN
+    RAISE EXCEPTION 'categories_system_key_check is not in a known shape (values %): %', live, def;
+  END IF;
+  ALTER TABLE finance.categories DROP CONSTRAINT categories_system_key_check;
+  EXECUTE 'ALTER TABLE finance.categories ADD CONSTRAINT categories_system_key_check CHECK (system_key IN (''grain_purchase'', ''grain_sale'', ''freight'', ''drying_cleaning_fee'', ''broker_commission'', ''withheld_tax''))';
+END $$;
 
 DO $$
 DECLARE
@@ -47,11 +57,21 @@ BEGIN
   EXECUTE 'ALTER TABLE finance.titles ADD CONSTRAINT titles_partner_check CHECK (' || body || ')';
 END $$;
 
-ALTER TABLE finance.titles DROP CONSTRAINT titles_origin_check;
-ALTER TABLE finance.titles ADD CONSTRAINT titles_origin_check CHECK (
-  origin IN ('manual', 'purchase', 'sale', 'fixation', 'withdrawal', 'freight', 'input_purchase',
-             'brokerage', 'monthly_withholding', 'employee_payment')
-);
+DO $$
+DECLARE
+  def TEXT;
+  live TEXT[];
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO def FROM pg_constraint
+  WHERE conrelid = 'finance.titles'::regclass AND conname = 'titles_origin_check';
+  SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO live
+  FROM regexp_matches(def, '''([a-z_]+)''', 'g') AS m;
+  IF live IS DISTINCT FROM ARRAY['brokerage', 'employee_payment', 'fixation', 'freight', 'input_purchase', 'intercompany_payable', 'intercompany_receivable', 'manual', 'monthly_withholding', 'purchase', 'sale', 'withdrawal'] THEN
+    RAISE EXCEPTION 'titles_origin_check is not in a known shape (values %): %', live, def;
+  END IF;
+  ALTER TABLE finance.titles DROP CONSTRAINT titles_origin_check;
+  EXECUTE 'ALTER TABLE finance.titles ADD CONSTRAINT titles_origin_check CHECK (origin IN (''manual'', ''purchase'', ''sale'', ''fixation'', ''withdrawal'', ''freight'', ''input_purchase'', ''brokerage'', ''monthly_withholding'', ''employee_payment''))';
+END $$;
 
 DO $$
 DECLARE
