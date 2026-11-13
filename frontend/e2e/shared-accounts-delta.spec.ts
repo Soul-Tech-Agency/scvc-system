@@ -126,7 +126,7 @@ test.describe("title page: Pagar a / Origem blocks, links end to end, category l
     await expect(page).toHaveURL(new RegExp(`${EXPENSE_TITLE}$`));
   });
 
-  test("A receivable: mirrored, link to its own statement, no receipt anything (AC-37)", async ({ page }) => {
+  test("A receivable without baixa: mirrored, link to its own statement, B's receipt invisible (AC-37; A's own baixa is in shared-accounts-receipt.spec.ts)", async ({ page }) => {
     await open(
       page,
       baseHandlers([ownerCompany, farmOwned], {
