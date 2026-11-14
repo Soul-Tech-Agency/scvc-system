@@ -13,12 +13,12 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    FarmingPlantingDirectory, FinanceCostDirectory, FinancePlantingExpenses,
-    FinanceSalaryDirectory, FiscalNoteDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
-    InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
-    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerDirectory,
-    PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory, WeighingTicketDirectory,
-    fiscal_ports,
+    FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory, FinancePayrollDirectory,
+    FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory, InventoryHarvestCatalog,
+    InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
+    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
+    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
+    StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment};
 use crate::gateways::Gateways;
@@ -380,6 +380,20 @@ fn api_routes(
                 },
             ),
             farming::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            payroll::router(
+                pool.clone(),
+                payroll::Ports {
+                    companies: Arc::new(PartyCompanyDirectory::new(pool.clone())),
+                    employees: Arc::new(StaffPayrollEmployeeDirectory::new(pool.clone())),
+                    partners: partners.clone(),
+                    fields: Arc::new(FarmingFieldDirectory::new(pool.clone())),
+                    finance: Arc::new(FinancePayrollDirectory::new(pool.clone())),
+                    storage: gateways.file_storage.clone(),
+                },
+            ),
+            payroll::COMPANY_KINDS,
         ))
         .merge(data_export::router(
             pool.clone(),
@@ -1148,6 +1162,7 @@ mod tests {
             procurement::migrate(&pool).await.unwrap();
             drying::migrate(&pool).await.unwrap();
             farming::migrate(&pool).await.unwrap();
+            payroll::migrate(&pool).await.unwrap();
             data_export::migrate(&pool).await.unwrap();
             let messages = Arc::new(SentMessages::default());
             let dispatcher = crate::dispatcher::Dispatcher::new(
@@ -3096,7 +3111,7 @@ mod tests {
             "SELECT table_schema || '.' || table_name FROM information_schema.columns
              WHERE column_name = 'company_id'
                AND table_schema IN ('party', 'inventory', 'weighing', 'finance', 'fiscal', 'tasks', 'staff',
-                                    'procurement', 'drying')
+                                    'procurement', 'drying', 'payroll')
              ORDER BY 1",
         )
         .fetch_all(pool)
@@ -3237,6 +3252,16 @@ mod tests {
             .unwrap();
         }
         salaried_employee(&api, &token, &company, "111.444.777-35", Some(300_000)).await;
+        let (status, _, rubrics) = api
+            .call(
+                "GET",
+                "/payroll/rubrics",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{rubrics}");
         for _ in 0..4 {
             api.dispatcher.deliver_pending().await;
         }
@@ -3272,6 +3297,11 @@ mod tests {
             own_rows
                 .iter()
                 .any(|(table, _)| table == "procurement.purchase_requests")
+        );
+        assert!(
+            own_rows
+                .iter()
+                .any(|(table, _)| table == "payroll.cost_centers")
         );
 
         let (status, _, requested) = api
@@ -3446,6 +3476,7 @@ mod tests {
                 "compras_internas",
                 "tarefas",
                 "funcionarios",
+                "folha",
                 "secagem",
                 "auditoria",
                 "LEIA-ME.txt"
@@ -5035,6 +5066,41 @@ mod tests {
         assert_eq!(requests_of_merchant, StatusCode::OK);
         assert_eq!(requests_of_farm, StatusCode::OK);
         assert_eq!(requests_of_anonymous, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn payroll_is_mounted_inside_the_auth_and_module_gates(pool: PgPool) {
+        let api = Running::start(pool).await;
+        let token = api.sign_up_and_log_in().await;
+        let company = api.company_of(&token).await;
+
+        let (owner, _, body) = api
+            .call(
+                "GET",
+                "/payroll/cost-centers",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        let (anonymous, _, _) = api
+            .call("GET", "/payroll/cost-centers", None, None, None)
+            .await;
+        let (no_company, _, _) = api
+            .call("GET", "/payroll/cost-centers", Some(&token), None, None)
+            .await;
+
+        assert_eq!(owner, StatusCode::OK, "{body}");
+        assert!(
+            body["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|center| center["kind"] == "administrative"),
+            "{body}"
+        );
+        assert_eq!(anonymous, StatusCode::UNAUTHORIZED);
+        assert_ne!(no_company, StatusCode::OK);
     }
 
     #[sqlx::test]
