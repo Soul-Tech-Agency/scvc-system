@@ -4,6 +4,7 @@ use shared_kernel::{Caller, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::usecases::salary::run::{
     LaunchRunCounts, LaunchSalariesRequest, LaunchSalariesUseCase,
@@ -17,12 +18,14 @@ use crate::infra::database::salary_ledger_repository::PgSalaryLedgerRepository;
 pub async fn launch_salaries(
     pool: PgPool,
     finance: Arc<dyn FinanceDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
     request_id: Option<Uuid>,
 ) -> Result<LaunchRunCounts, UseCaseError> {
     let usecase = LaunchSalariesUseCase::new(
         Arc::new(PgSalaryLedgerRepository::new(pool.clone())),
         Arc::new(PgEmployeeRepository::new(pool)),
         finance,
+        companies,
         Arc::new(SystemClock),
     );
     let response = usecase

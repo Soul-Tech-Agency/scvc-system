@@ -71,6 +71,24 @@ pub trait SalaryLedgerRepository: Send + Sync {
         inbox: &InboxEntry,
     ) -> Result<bool, RepositoryError>;
 
+    /// One launch of the company by id, whatever its status; `None` when it doesn't exist
+    /// (a purge deleted it) or belongs to another company.
+    async fn find_launch(
+        &self,
+        company_id: Uuid,
+        launch_id: Uuid,
+    ) -> Result<Option<SalaryLaunch>, RepositoryError>;
+
+    /// The employee's rows in status `launched` with a due month from `from` on, whose
+    /// payables finance has registered (the daily job asks finance which of them are
+    /// settled, AC-42; an older settled month can no longer produce a candidate).
+    async fn launched(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        from: Month,
+    ) -> Result<Vec<SalaryLaunch>, RepositoryError>;
+
     /// Newest due month first.
     async fn launches(
         &self,

@@ -9,13 +9,16 @@ fn run(pool: sqlx::PgPool, request_id: Option<uuid::Uuid>) -> RunFuture {
     Box::pin(async move {
         let finance =
             std::sync::Arc::new(crate::adapters::FinanceSalaryDirectory::new(pool.clone()));
-        let counts = staff::launch_salaries(pool, finance, request_id).await?;
+        let companies =
+            std::sync::Arc::new(crate::adapters::PartyCompanyDirectory::new(pool.clone()));
+        let counts = staff::launch_salaries(pool, finance, companies, request_id).await?;
         tracing::info!(
             companies = counts.companies,
             employees = counts.employees,
             launched = counts.launched,
             retried = counts.retried,
             skipped_paid = counts.skipped_paid,
+            ensured_on_settlement = counts.ensured_on_settlement,
             failed = counts.failed,
             "salary launches"
         );

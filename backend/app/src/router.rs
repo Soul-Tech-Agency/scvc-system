@@ -472,6 +472,7 @@ mod tests {
     mod fix_invoice_detail_matching;
     mod partner_incomplete;
     mod qa_74_s1_salary_guard;
+    mod qa_74_s2_staff;
     mod qa_78_s1a;
     mod qa_78_s1b;
     mod qa_documents_app;
@@ -8245,11 +8246,12 @@ mod tests {
             settle(&api).await;
 
             let directory = || std::sync::Arc::new(FinanceSalaryDirectory::new(pool.clone()));
-            let first = staff::launch_salaries(pool.clone(), directory(), None)
+            let companies = || std::sync::Arc::new(PartyCompanyDirectory::new(pool.clone()));
+            let first = staff::launch_salaries(pool.clone(), directory(), companies(), None)
                 .await
                 .unwrap();
             settle(&api).await;
-            let second = staff::launch_salaries(pool.clone(), directory(), None)
+            let second = staff::launch_salaries(pool.clone(), directory(), companies(), None)
                 .await
                 .unwrap();
             settle(&api).await;

@@ -22,9 +22,9 @@ use crate::enterprise::entities::salary_launch::{
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::SALARY_READ_PERMISSION as PAYMENT_READ;
 use crate::enterprise::value_objects::salary::{
-    REJECTED_RETRY_AFTER_HOURS, STUCK_REQUEST_AFTER_HOURS, SalaryTerms,
+    PlannedMonth, REJECTED_RETRY_AFTER_HOURS, STUCK_REQUEST_AFTER_HOURS, SalaryTerms,
     admission_past_launch_message, first_due_month, last_due_month, older_than, planned_months,
-    salary_window,
+    reference_month_for, salary_window,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,7 +40,19 @@ pub enum LedgerCommand {
     /// After remove: withdraw every month.
     Remove,
     /// The daily job: missing months, rejected ones (daily), stuck requests (E1-L4).
+    /// `settled` holds the due months of the employee's launched rows whose payable finance
+    /// reports settled in full: the job ensures the two months after each, as the
+    /// `Settled` event does (AC-42, ADR 0015 Delta A.4).
     Job {
+        today: NaiveDate,
+        paid: BTreeSet<Month>,
+        settled: BTreeSet<Month>,
+    },
+    /// Finance settled the launch's payable in full (ADR 0015 Change 1, S2): ensure the two
+    /// due months after the launch's, within the cap of the current month + 2. `paid` holds
+    /// the reference months of those candidates that finance already pays by hand.
+    Settled {
+        launch_id: Uuid,
         today: NaiveDate,
         paid: BTreeSet<Month>,
     },
@@ -65,7 +77,8 @@ pub enum LedgerCommand {
 impl LedgerCommand {
     pub fn launch_id(&self) -> Option<Uuid> {
         match self {
-            Self::Registered { launch_id, .. }
+            Self::Settled { launch_id, .. }
+            | Self::Registered { launch_id, .. }
             | Self::Rejected { launch_id, .. }
             | Self::Canceled { launch_id }
             | Self::CancelRefused { launch_id, .. } => Some(*launch_id),
@@ -90,6 +103,8 @@ pub struct LedgerEffects {
     /// Candidate months not launched because a registered manual `Salário` already
     /// holds their reference month (AC-33). No ledger row is written for them.
     pub skipped_paid: usize,
+    /// Months launched by the ensure after a settled month (`Settled` and the job's AC-42).
+    pub ensured_on_settlement: usize,
 }
 
 impl LedgerEffects {
@@ -104,6 +119,7 @@ struct Working<'a> {
     now: DateTime<Utc>,
     rows: Vec<(SalaryLaunch, bool)>,
     effects: LedgerEffects,
+    counted_beyond: BTreeSet<Month>,
 }
 
 pub fn decide(
@@ -123,6 +139,7 @@ pub fn decide(
             .map(|row| (row.clone(), false))
             .collect(),
         effects: LedgerEffects::default(),
+        counted_beyond: BTreeSet::new(),
     };
     match command {
         LedgerCommand::Reconcile {
@@ -131,7 +148,16 @@ pub fn decide(
             paid,
         } => working.reconcile(*today, *retry_rejected, paid)?,
         LedgerCommand::Remove => working.withdraw_after(None, WithdrawalReason::Removed),
-        LedgerCommand::Job { today, paid } => working.job(*today, paid)?,
+        LedgerCommand::Job {
+            today,
+            paid,
+            settled,
+        } => working.job(*today, paid, settled)?,
+        LedgerCommand::Settled {
+            launch_id,
+            today,
+            paid,
+        } => working.settled(*launch_id, *today, paid)?,
         LedgerCommand::Registered {
             launch_id,
             employee_payment_id,
@@ -259,7 +285,12 @@ impl Working<'_> {
     /// and a purge is never refused forever (DB L2, QA L-1). Refused months are asked
     /// again while the employee has terms, the month that pays the termination included,
     /// after the month turn too (QA L-2).
-    fn job(&mut self, today: NaiveDate, paid: &BTreeSet<Month>) -> Result<(), DomainError> {
+    fn job(
+        &mut self,
+        today: NaiveDate,
+        paid: &BTreeSet<Month>,
+        settled: &BTreeSet<Month>,
+    ) -> Result<(), DomainError> {
         self.resend_stuck();
         let Some(terms) = self.terms() else {
             return Ok(());
@@ -268,7 +299,13 @@ impl Working<'_> {
             row.status() == SalaryLaunchStatus::Rejected
                 && older_than(row.last_requested_at(), now, REJECTED_RETRY_AFTER_HOURS)
         })?;
-        self.schedule(&terms, today, paid)
+        self.schedule(&terms, today, paid)?;
+        // AC-42: the same ensure as the `Settled` event, for the months already settled. A
+        // lost or late event is healed here, and a month the event already launched is held.
+        for month in settled {
+            self.ensure_after(&terms, *month, today, paid)?;
+        }
+        Ok(())
     }
 
     fn resend_stuck(&mut self) {
@@ -375,17 +412,106 @@ impl Working<'_> {
                 self.effects.skipped_paid += 1;
                 continue;
             }
-            let launch = SalaryLaunch::new(
-                self.employee.company_id(),
-                self.employee.id(),
-                terms,
-                planned,
-                self.now,
-            );
-            self.request(&launch);
-            self.effects.inserted.push(launch);
+            self.insert(terms, planned);
         }
         Ok(())
+    }
+
+    fn insert(&mut self, terms: &SalaryTerms, planned: PlannedMonth) {
+        let launch = SalaryLaunch::new(
+            self.employee.company_id(),
+            self.employee.id(),
+            terms,
+            planned,
+            self.now,
+        );
+        self.request(&launch);
+        self.effects.inserted.push(launch);
+    }
+
+    /// S2: the launch of due month S is settled in full; ensure S + 1 and S + 2.
+    fn settled(
+        &mut self,
+        launch_id: Uuid,
+        today: NaiveDate,
+        paid: &BTreeSet<Month>,
+    ) -> Result<(), DomainError> {
+        let Some(index) = self.find(launch_id) else {
+            return Ok(());
+        };
+        let Some(terms) = self.terms() else {
+            return Ok(());
+        };
+        let settled = self.rows[index].0.due_month();
+        self.ensure_after(&terms, settled, today, paid)
+    }
+
+    /// The ensure shared by the `Settled` event and the job (AC-42): after the settled due
+    /// month S, launch S + 1 and S + 2, each only within the cap (the current month + 2),
+    /// the termination bound and the first due month, when the ledger holds no live row for
+    /// it and finance holds no manual `Salário` for its reference month. Repeating it
+    /// inserts nothing. The month turn stays the floor.
+    fn ensure_after(
+        &mut self,
+        terms: &SalaryTerms,
+        settled: Month,
+        today: NaiveDate,
+        paid: &BTreeSet<Month>,
+    ) -> Result<(), DomainError> {
+        let cap = Month::of(today).next().next();
+        let first = first_due_month(terms.starts_month(), self.employee.admitted_on());
+        let mut launched = Vec::new();
+        for month in [settled.next(), settled.next().next()] {
+            let held = self
+                .rows
+                .iter()
+                .any(|(row, _)| row.holds_the_month() && row.due_month() == month)
+                || self
+                    .effects
+                    .inserted
+                    .iter()
+                    .any(|row| row.due_month() == month);
+            if month > cap || month < first || !self.within(month) || held {
+                continue;
+            }
+            let reference_month = reference_month_for(month);
+            if paid.contains(&reference_month) {
+                // `schedule` already counts the months of the window (up to C + 1); count
+                // each month beyond it once, however many settled months reach it.
+                if month > Month::of(today).next() && self.counted_beyond.insert(month) {
+                    self.effects.skipped_paid += 1;
+                }
+                continue;
+            }
+            let planned = PlannedMonth {
+                due_month: month,
+                reference_month,
+                due_on: terms.due_rule().due_on(month)?,
+            };
+            self.insert(terms, planned);
+            launched.push(month);
+        }
+        if !launched.is_empty() {
+            self.effects.ensured_on_settlement += launched.len();
+            let action = self.settled_action(settled, &launched);
+            self.effects.actions.push(action);
+        }
+        Ok(())
+    }
+
+    fn settled_action(&self, settled: Month, launched: &[Month]) -> ActionPerformed {
+        ActionPerformed::new(
+            self.origin,
+            "staff.employee.salary_launch_settled",
+            "employee",
+            self.employee.id(),
+        )
+        .after(json!({
+            "settled_due_month": settled.label(),
+            "launched_due_months": launched.iter().map(|month| month.label()).collect::<Vec<_>>(),
+        }))
+        .read_permission(PAYMENT_READ)
+        .subject_ids(self.employee.subject_ids())
     }
 
     fn find(&self, launch_id: Uuid) -> Option<usize> {

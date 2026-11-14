@@ -176,6 +176,37 @@ impl SalaryLedgerRepository for FakeStore {
             .is_empty())
     }
 
+    async fn find_launch(
+        &self,
+        company_id: Uuid,
+        launch_id: Uuid,
+    ) -> Result<Option<SalaryLaunch>, RepositoryError> {
+        Ok(self
+            .launches()
+            .into_iter()
+            .find(|launch| launch.id() == launch_id && launch.company_id() == company_id))
+    }
+
+    async fn launched(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        from: Month,
+    ) -> Result<Vec<SalaryLaunch>, RepositoryError> {
+        let mut rows: Vec<SalaryLaunch> = self
+            .rows_of(employee_id)
+            .into_iter()
+            .filter(|launch| {
+                launch.company_id() == company_id
+                    && launch.due_month() >= from
+                    && launch.status()
+                        == crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Launched
+            })
+            .collect();
+        rows.sort_by_key(SalaryLaunch::due_month);
+        Ok(rows)
+    }
+
     async fn launches(
         &self,
         company_id: Uuid,

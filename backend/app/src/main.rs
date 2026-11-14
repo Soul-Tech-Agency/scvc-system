@@ -27,9 +27,9 @@ use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
 use crate::adapters::{
-    FarmingPlantingDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
-    InventoryStockDirectory, PartyMemberDirectory, PartyPartnerDirectory, PartyRecipientDirectory,
-    WeighingTicketDirectory,
+    FarmingPlantingDirectory, FinanceSalaryDirectory, InventoryHarvestCatalog,
+    InventoryProductCatalog, InventoryStockDirectory, PartyCompanyDirectory, PartyMemberDirectory,
+    PartyPartnerDirectory, PartyRecipientDirectory, WeighingTicketDirectory,
 };
 use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
@@ -226,7 +226,11 @@ fn subscribers(
         pool.clone(),
         gateways.file_storage.clone(),
     ));
-    subscribers.extend(staff::subscribers(pool.clone()));
+    subscribers.extend(staff::subscribers(
+        pool.clone(),
+        Arc::new(FinanceSalaryDirectory::new(pool.clone())),
+        Arc::new(PartyCompanyDirectory::new(pool.clone())),
+    ));
     subscribers.extend(procurement::subscribers(pool.clone()));
     subscribers.extend(drying::subscribers(pool.clone()));
     subscribers.extend(farming::subscribers(pool.clone()));
@@ -531,6 +535,7 @@ mod tests {
             "ScheduledSalaryRejected",
             "ScheduledSalaryCanceled",
             "ScheduledSalaryCancelRefused",
+            "ScheduledSalarySettled",
         ] {
             assert!(types.contains(event_type), "{event_type}");
         }

@@ -207,6 +207,7 @@ impl Kit {
             self.world.store.clone(),
             self.world.store.clone(),
             Arc::new(finance),
+            Arc::new(self.world.companies()),
             clock(day),
         )
         .handle(&Caller::system(None), LaunchSalariesRequest)
@@ -641,6 +642,7 @@ async fn a_request_stuck_a_day_is_asked_again_with_the_same_launch() {
         kit.world.store.clone(),
         kit.world.store.clone(),
         Arc::new(kit.world.finance()),
+        Arc::new(kit.world.companies()),
         Arc::new(FixedClock(moment("2026-11-05") + Duration::hours(1))),
     )
     .handle(&Caller::system(None), LaunchSalariesRequest)
@@ -2076,6 +2078,7 @@ mod duplicate_guard {
         let command = LedgerCommand::Job {
             today: date("2026-11-04"),
             paid: [month("2026-10")].into(),
+            settled: Default::default(),
         };
 
         let effects = decide(
@@ -2265,3 +2268,752 @@ mod duplicate_guard {
 
 mod qa_s1_calibre;
 mod qa_s1_guard;
+
+/// #74 S2, launch on settlement (ADR 0015 Change 1; AC-37 to AC-42).
+mod settled {
+    use shared_kernel::events::InboxEntry;
+
+    use crate::application::usecases::employee::SalaryPorts;
+
+    use super::super::settled::{LaunchOnSettlementRequest, LaunchOnSettlementUseCase};
+    use super::*;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+
+    fn paid_by_hand(kit: &Kit, partner: Uuid, reference: &str) -> FakeFinanceDirectory {
+        kit.world
+            .finance()
+            .salary_paid(kit.world.company_id, partner, date(reference))
+    }
+
+    impl Kit {
+        async fn settle_with(
+            &self,
+            day: &str,
+            due_month: &str,
+            finance: FakeFinanceDirectory,
+            companies: FakeCompanyDirectory,
+            entry: InboxEntry,
+        ) -> bool {
+            self.settle_launch(day, self.launch(due_month).id(), finance, companies, entry)
+                .await
+        }
+
+        async fn settle_launch(
+            &self,
+            day: &str,
+            launch_id: Uuid,
+            finance: FakeFinanceDirectory,
+            companies: FakeCompanyDirectory,
+            inbox: InboxEntry,
+        ) -> bool {
+            LaunchOnSettlementUseCase::new(
+                self.world.store.clone(),
+                self.world.store.clone(),
+                Arc::new(finance),
+                Arc::new(companies),
+                clock(day),
+            )
+            .handle(
+                &system(self.world.company_id),
+                LaunchOnSettlementRequest { launch_id, inbox },
+            )
+            .await
+            .unwrap()
+            .data
+        }
+
+        async fn settle(&self, day: &str, due_month: &str) -> bool {
+            self.settle_with(
+                day,
+                due_month,
+                self.world.finance(),
+                self.world.companies(),
+                inbox("staff.test"),
+            )
+            .await
+        }
+
+        fn due(&self) -> Vec<String> {
+            self.months().into_iter().map(|(month, _)| month).collect()
+        }
+    }
+
+    /// AC-37: payment 1 paid on 07/11 launches "Salário 12/2026", due 01/2027.
+    #[tokio::test]
+    async fn the_first_month_settled_launches_the_month_after_the_next() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+
+        let applied = kit.settle("2026-11-07", "2026-11").await;
+
+        assert!(applied);
+        assert_eq!(kit.due(), ["2026-11", "2026-12", "2027-01"]);
+        let january = kit.launch("2027-01");
+        assert_eq!(january.status(), Requested);
+        assert_eq!(january.reference_month().label(), "2026-12");
+        assert_eq!(january.due_on(), date("2027-01-07"));
+        assert_eq!(january.amount(), 250_000);
+        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), 3);
+        let audit = kit
+            .world
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "staff.employee.salary_launch_settled")
+            .unwrap();
+        let after = audit.after.unwrap();
+        assert_eq!(after["settled_due_month"], "2026-11");
+        assert_eq!(after["launched_due_months"], serde_json::json!(["2027-01"]));
+    }
+
+    /// AC-39: December paid early in November → only January, not February.
+    #[tokio::test]
+    async fn the_cap_is_the_current_month_plus_two() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+
+        kit.settle("2026-11-10", "2026-12").await;
+
+        assert_eq!(kit.due(), ["2026-11", "2026-12", "2027-01"]);
+        assert!(!kit.due().contains(&"2027-02".to_string()));
+        assert_eq!(
+            kit.launch("2027-01").status(),
+            Requested,
+            "the one month within C + 2"
+        );
+    }
+
+    /// AC-39 and AC-40: February is launched by the job when the month turns (the floor).
+    #[tokio::test]
+    async fn the_month_turn_still_launches_what_the_cap_held_back() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        kit.settle("2026-11-10", "2026-12").await;
+
+        let december = kit.job("2026-12-01").await;
+        let january = kit.job("2027-01-01").await;
+
+        assert_eq!(december.launched, 0, "the window is December and January");
+        assert_eq!(january.launched, 1, "February joins the window in January");
+        assert_eq!(kit.due(), ["2026-11", "2026-12", "2027-01", "2027-02"]);
+    }
+
+    /// AC-40: nothing settled → the job alone still launches C and C + 1.
+    #[tokio::test]
+    async fn without_a_settlement_the_job_launches_as_before() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+
+        kit.job("2026-12-01").await;
+
+        assert_eq!(kit.due(), ["2026-11", "2026-12", "2027-01"]);
+    }
+
+    /// A repeated delivery (the inbox), a re-settlement after an estorno (a new event) and
+    /// a settlement of the next month insert nothing twice (AC-41).
+    #[tokio::test]
+    async fn a_repeated_or_re_settled_event_inserts_nothing_more() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        let entry = inbox("staff.test");
+        let first = kit
+            .settle_with(
+                "2026-11-07",
+                "2026-11",
+                kit.world.finance(),
+                kit.world.companies(),
+                entry,
+            )
+            .await;
+        let redelivered = kit
+            .settle_with(
+                "2026-11-07",
+                "2026-11",
+                kit.world.finance(),
+                kit.world.companies(),
+                entry,
+            )
+            .await;
+        let re_settled = kit.settle("2026-11-09", "2026-11").await;
+
+        assert_eq!((first, redelivered, re_settled), (true, false, false));
+        assert_eq!(kit.due(), ["2026-11", "2026-12", "2027-01"]);
+        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), 3);
+    }
+
+    /// The event can overtake finance's `Registered` answer: the row is still `requested`
+    /// and its month is known.
+    #[tokio::test]
+    async fn the_event_before_the_registered_answer_still_launches() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+
+        kit.settle("2026-11-07", "2026-11").await;
+
+        assert_eq!(kit.due(), ["2026-11", "2026-12", "2027-01"]);
+    }
+
+    /// AC-41, termination: the bound is the month that pays the termination month.
+    #[tokio::test]
+    async fn a_terminated_employee_gets_nothing_beyond_the_bound() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        kit.terminate("2026-11-06", &carlos, "2026-11-30").await;
+
+        let applied = kit.settle("2026-11-07", "2026-11").await;
+
+        assert!(!applied);
+        assert_eq!(kit.due(), ["2026-11", "2026-12"]);
+    }
+
+    /// The month right after a termination bound is not launched, the one inside still is.
+    #[tokio::test]
+    async fn a_termination_in_december_still_allows_january() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        kit.terminate("2026-11-06", &carlos, "2026-12-20").await;
+
+        kit.settle("2026-11-07", "2026-11").await;
+
+        assert_eq!(kit.due(), ["2026-11", "2026-12", "2027-01"]);
+    }
+
+    /// A removed company gets no scheduled work: acknowledged, no write, and the event is
+    /// not recorded as processed.
+    #[tokio::test]
+    async fn a_removed_company_is_acknowledged_without_a_write() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        let before = kit.world.store.events().len();
+
+        let applied = kit
+            .settle_with(
+                "2026-11-07",
+                "2026-11",
+                kit.world.finance(),
+                FakeCompanyDirectory::default(),
+                inbox("staff.test"),
+            )
+            .await;
+
+        assert!(!applied);
+        assert_eq!(kit.due(), ["2026-11", "2026-12"]);
+        assert_eq!(kit.world.store.events().len(), before);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_launch_or_another_companys_launch_is_acknowledged() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        let other = Uuid::now_v7();
+
+        let unknown = kit
+            .settle_launch(
+                "2026-11-07",
+                Uuid::now_v7(),
+                kit.world.finance(),
+                kit.world.companies(),
+                inbox("staff.test"),
+            )
+            .await;
+        let of_other_company = LaunchOnSettlementUseCase::new(
+            kit.world.store.clone(),
+            kit.world.store.clone(),
+            Arc::new(kit.world.finance()),
+            Arc::new(kit.world.companies().with(other, "Outra", "98765432000198")),
+            clock("2026-11-07"),
+        )
+        .handle(
+            &system(other),
+            LaunchOnSettlementRequest {
+                launch_id: kit.launch("2026-11").id(),
+                inbox: inbox("staff.test"),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!((unknown, of_other_company), (false, false));
+        assert_eq!(kit.due(), ["2026-11", "2026-12"]);
+    }
+
+    /// AC-33 on the month S2 would launch: a manual Salário for December (the reference of
+    /// January's due month) is respected, and AC-38 counts the skipped month as present.
+    #[tokio::test]
+    async fn a_month_paid_by_hand_is_not_launched() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+
+        let applied = kit
+            .settle_with(
+                "2026-11-07",
+                "2026-11",
+                paid_by_hand(&kit, kit.world.carlos_partner, "2026-12-01"),
+                kit.world.companies(),
+                inbox("staff.test"),
+            )
+            .await;
+
+        assert!(!applied);
+        assert_eq!(kit.due(), ["2026-11", "2026-12"]);
+    }
+
+    /// A manual payment for another month does not block the launch.
+    #[tokio::test]
+    async fn a_manual_payment_of_another_month_does_not_block() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+
+        kit.settle_with(
+            "2026-11-07",
+            "2026-11",
+            paid_by_hand(&kit, kit.world.carlos_partner, "2026-10-01"),
+            kit.world.companies(),
+            inbox("staff.test"),
+        )
+        .await;
+
+        assert_eq!(kit.due(), ["2026-11", "2026-12", "2027-01"]);
+    }
+
+    /// AC-41, PJ: the same rules with its due day (AC-21). The registration launches 12 and
+    /// 01; February (due 02/2027, day 28) can only come from the settlement of December.
+    #[tokio::test]
+    async fn a_pj_gets_the_next_month_on_its_own_day() {
+        let kit = Kit::new();
+        kit.register(
+            "2026-11-04",
+            RegisterEmployeeRequest {
+                kind: Some("contractor".to_string()),
+                pay_day: Some(28),
+                salary: Some(400_000),
+                ..kit.registered(0, "2026-11-01")
+            },
+        )
+        .await;
+        kit.register_all().await;
+        assert_eq!(kit.due(), ["2026-12", "2027-01"]);
+        kit.settle("2026-11-07", "2026-12").await;
+        assert_eq!(kit.due(), ["2026-12", "2027-01"], "2027-02 is beyond C + 2");
+
+        let applied = kit.settle("2026-12-10", "2026-12").await;
+
+        assert!(applied);
+        assert_eq!(kit.due(), ["2026-12", "2027-01", "2027-02"]);
+        assert_eq!(kit.launch("2027-02").due_on(), date("2027-02-28"));
+    }
+
+    /// AC-38: a month skipped for a manual payment counts as present; the next one is
+    /// still launched.
+    #[tokio::test]
+    async fn a_next_month_paid_by_hand_does_not_stop_the_one_after() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+
+        let applied = kit
+            .settle_with(
+                "2026-12-10",
+                "2026-12",
+                paid_by_hand(&kit, kit.world.carlos_partner, "2026-12-01"),
+                kit.world.companies(),
+                inbox("staff.test"),
+            )
+            .await;
+
+        assert!(applied);
+        assert_eq!(
+            kit.due(),
+            ["2026-11", "2026-12", "2027-02"],
+            "01 skipped, 02 launched"
+        );
+    }
+
+    /// A removed employee (terms gone) is left alone.
+    #[tokio::test]
+    async fn a_removed_employee_launches_nothing() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        let _ = kit.remove("2026-11-06", &carlos).await;
+
+        let applied = kit.settle("2026-11-07", "2026-11").await;
+
+        assert!(!applied);
+        assert!(!kit.due().contains(&"2027-01".to_string()));
+    }
+
+    /// The job skips a removed company, the resend of stuck requests included.
+    #[tokio::test]
+    async fn the_job_skips_a_removed_company_and_its_stuck_resends() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        let requested = kit.count("EmployeeSalaryLaunchRequested");
+
+        let counts = LaunchSalariesUseCase::new(
+            kit.world.store.clone(),
+            kit.world.store.clone(),
+            Arc::new(kit.world.finance()),
+            Arc::new(FakeCompanyDirectory::default()),
+            clock("2026-12-01"),
+        )
+        .handle(&Caller::system(None), LaunchSalariesRequest)
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(
+            (counts.companies, counts.launched, counts.retried),
+            (0, 0, 0)
+        );
+        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), requested);
+        assert_eq!(kit.due(), ["2026-11", "2026-12"]);
+    }
+
+    fn settled_payment(
+        kit: &Kit,
+        launch_month: &str,
+        title_status: Option<&str>,
+        payment_status: &str,
+    ) -> FakeFinanceDirectory {
+        kit.world.finance().payment(
+            kit.world.company_id,
+            kit.launch(launch_month).id(),
+            crate::application::ports::finance_directory::DirectorySalaryPayment {
+                employee_payment_id: Uuid::now_v7(),
+                payment_status: payment_status.to_string(),
+                title_id: Some(Uuid::now_v7()),
+                title_status: title_status.map(str::to_string),
+                open_amount: Some(0),
+                title_next_due_on: None,
+                title_overdue: Some(false),
+            },
+        )
+    }
+
+    async fn carlos_launched(kit: &Kit) {
+        kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+    }
+
+    /// AC-42, test 1: a month settled before the update is ensured by the job.
+    #[tokio::test]
+    async fn the_job_ensures_the_months_after_a_settled_one() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+
+        let counts = kit
+            .job_with(
+                "2026-11-10",
+                settled_payment(&kit, "2026-11", Some("settled"), "registered"),
+            )
+            .await;
+
+        assert_eq!(counts.ensured_on_settlement, 1);
+        assert_eq!(
+            kit.due(),
+            ["2026-11", "2026-12", "2027-01"],
+            "the cap is C + 2"
+        );
+    }
+
+    /// Test 2: a second run inserts nothing, and the run record carries the count.
+    #[tokio::test]
+    async fn a_second_run_ensures_nothing() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        let finance = || settled_payment(&kit, "2026-11", Some("settled"), "registered");
+
+        kit.job_with("2026-11-10", finance()).await;
+        let again = kit.job_with("2026-11-11", finance()).await;
+
+        assert_eq!((again.launched, again.ensured_on_settlement), (0, 0));
+        assert_eq!(kit.due(), ["2026-11", "2026-12", "2027-01"]);
+        let runs: Vec<_> = kit
+            .world
+            .store
+            .actions()
+            .into_iter()
+            .filter(|action| action.action == "staff.salary_launch_run")
+            .collect();
+        assert_eq!(runs[0].after.as_ref().unwrap()["ensured_on_settlement"], 1);
+    }
+
+    /// Tests 3 and 4, AC-38 and AC-41: a partial, a reverted (open) or a removed payable, or
+    /// a canceled payment, launches nothing; months already launched stay.
+    #[tokio::test]
+    async fn a_partial_reverted_removed_or_canceled_payable_launches_nothing() {
+        for (title, payment) in [
+            (Some("partial"), "registered"),
+            (Some("open"), "registered"),
+            (None, "registered"),
+            (Some("settled"), "canceled"),
+        ] {
+            let kit = Kit::new();
+            carlos_launched(&kit).await;
+
+            let counts = kit
+                .job_with(
+                    "2026-11-10",
+                    settled_payment(&kit, "2026-11", title, payment),
+                )
+                .await;
+
+            assert_eq!(counts.ensured_on_settlement, 0, "{title:?} {payment}");
+            assert_eq!(kit.due(), ["2026-11", "2026-12"], "{title:?} {payment}");
+        }
+    }
+
+    /// Test 5: a candidate beyond the window that finance pays by hand is skipped, and the
+    /// event and the job agree on it.
+    #[tokio::test]
+    async fn the_job_skips_a_candidate_paid_by_hand_beyond_the_window() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        let finance = settled_payment(&kit, "2026-11", Some("settled"), "registered").salary_paid(
+            kit.world.company_id,
+            kit.world.carlos_partner,
+            date("2026-12-01"),
+        );
+
+        let counts = kit.job_with("2026-11-10", finance).await;
+
+        assert_eq!(counts.ensured_on_settlement, 0);
+        assert_eq!(kit.due(), ["2026-11", "2026-12"]);
+    }
+
+    async fn update_with(kit: &Kit, finance: FakeFinanceDirectory, day: &str, salary: i64) {
+        let carlos = kit.world.store.employees().into_iter().last().unwrap();
+        UpdateEmployeeUseCase::new(
+            kit.world.store.clone(),
+            kit.world.store.clone(),
+            Arc::new(kit.world.partners()),
+            Arc::new(kit.world.memberships()),
+            SalaryPorts {
+                ledger: kit.world.store.clone(),
+                finance: Arc::new(finance),
+                clock: clock(day),
+            },
+        )
+        .handle(
+            &kit.actor(),
+            UpdateEmployeeRequest {
+                salary: Some(Some(salary)),
+                version: Some(carlos.version()),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    /// Delta A.5, tests 1 and 2: a rejected C + 2 row (created by S2) whose month is paid by
+    /// hand is not asked again by a terms change; once the payment is canceled it is.
+    #[tokio::test]
+    async fn a_rejected_row_at_c_plus_two_paid_by_hand_is_not_asked_again_on_an_update() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        kit.settle("2026-11-07", "2026-11").await;
+        kit.answer(LedgerCommand::Rejected {
+            launch_id: kit.launch("2027-01").id(),
+            code: "not_found".to_string(),
+        })
+        .await;
+        let requests = kit.count("EmployeeSalaryLaunchRequested");
+
+        update_with(
+            &kit,
+            paid_by_hand(&kit, kit.world.carlos_partner, "2026-12-01"),
+            "2026-11-08",
+            270_000,
+        )
+        .await;
+
+        assert_eq!(kit.launch("2027-01").status(), Rejected);
+        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), requests);
+
+        update_with(&kit, kit.world.finance(), "2026-11-09", 280_000).await;
+
+        assert_eq!(kit.launch("2027-01").status(), Requested);
+        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), requests + 1);
+    }
+
+    /// Delta A.5, test 3: the read stops at the termination bound.
+    #[tokio::test]
+    async fn the_paid_read_stops_at_the_termination_bound() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.terminate("2026-11-05", &carlos, "2026-10-31").await;
+        let employee = kit.world.store.employee(carlos.id()).unwrap();
+        let finance = ["2026-10-01", "2026-11-01", "2026-12-01"].into_iter().fold(
+            kit.world.finance(),
+            |finance, month| {
+                finance.salary_paid(kit.world.company_id, kit.world.carlos_partner, date(month))
+            },
+        );
+
+        let paid = super::super::paid_reference_months(&finance, &employee, date("2026-11-06"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            paid.iter().map(|month| month.label()).collect::<Vec<_>>(),
+            ["2026-10"],
+            "due 11 is the last month the termination keeps"
+        );
+    }
+
+    /// The widened read for an active employee reaches C + 2's reference.
+    #[tokio::test]
+    async fn the_paid_read_of_an_active_employee_reaches_the_cap() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        let employee = kit.world.store.employee(carlos.id()).unwrap();
+        let finance = paid_by_hand(&kit, kit.world.carlos_partner, "2026-12-01");
+
+        let paid = super::super::paid_reference_months(&finance, &employee, date("2026-11-06"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            paid.iter().map(|m| m.label()).collect::<Vec<_>>(),
+            ["2026-12"]
+        );
+    }
+
+    /// CR R-L1: a candidate beyond the window paid by hand is counted once, however many
+    /// settled months reach it, and a window month is counted only by `schedule`.
+    #[tokio::test]
+    async fn a_skipped_candidate_is_counted_once_in_the_run_record() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        let finance = settled_payment(&kit, "2026-11", Some("settled"), "registered")
+            .payment(
+                kit.world.company_id,
+                kit.launch("2026-12").id(),
+                crate::application::ports::finance_directory::DirectorySalaryPayment {
+                    employee_payment_id: Uuid::now_v7(),
+                    payment_status: "registered".to_string(),
+                    title_id: Some(Uuid::now_v7()),
+                    title_status: Some("settled".to_string()),
+                    open_amount: Some(0),
+                    title_next_due_on: None,
+                    title_overdue: Some(false),
+                },
+            )
+            .salary_paid(
+                kit.world.company_id,
+                kit.world.carlos_partner,
+                date("2026-12-01"),
+            );
+
+        let counts = kit.job_with("2026-11-10", finance).await;
+
+        assert_eq!(
+            counts.skipped_paid, 1,
+            "01/2027 once, not once per settled month"
+        );
+        assert_eq!(kit.due(), ["2026-11", "2026-12"]);
+    }
+
+    /// Test 6: the event and the job on the same month give one row, in either order.
+    #[tokio::test]
+    async fn the_event_and_the_job_on_the_same_month_launch_one_row() {
+        let first_event = Kit::new();
+        carlos_launched(&first_event).await;
+        first_event.settle("2026-11-07", "2026-11").await;
+        first_event
+            .job_with(
+                "2026-11-10",
+                settled_payment(&first_event, "2026-11", Some("settled"), "registered"),
+            )
+            .await;
+        assert_eq!(first_event.due(), ["2026-11", "2026-12", "2027-01"]);
+
+        let first_job = Kit::new();
+        carlos_launched(&first_job).await;
+        first_job
+            .job_with(
+                "2026-11-10",
+                settled_payment(&first_job, "2026-11", Some("settled"), "registered"),
+            )
+            .await;
+        let applied = first_job.settle("2026-11-11", "2026-11").await;
+        assert!(!applied);
+        assert_eq!(first_job.due(), ["2026-11", "2026-12", "2027-01"]);
+    }
+
+    /// CR L1: one company whose read fails does not stop the daily run.
+    #[tokio::test]
+    async fn a_company_that_cannot_be_read_does_not_stop_the_run() {
+        struct Unreadable;
+
+        #[async_trait::async_trait]
+        impl crate::application::ports::company_directory::CompanyDirectory for Unreadable {
+            async fn find(
+                &self,
+                _company_id: Uuid,
+            ) -> Result<
+                Option<crate::application::ports::company_directory::DirectoryCompany>,
+                UseCaseError,
+            > {
+                Err(UseCaseError::Repository(
+                    shared_kernel::RepositoryError::Unexpected("read failed".into()),
+                ))
+            }
+        }
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+
+        let counts = LaunchSalariesUseCase::new(
+            kit.world.store.clone(),
+            kit.world.store.clone(),
+            Arc::new(kit.world.finance()),
+            Arc::new(Unreadable),
+            clock("2026-12-01"),
+        )
+        .handle(&Caller::system(None), LaunchSalariesRequest)
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!((counts.failed, counts.launched), (1, 0));
+    }
+
+    /// Only `System` consumes the event.
+    #[tokio::test]
+    async fn a_person_cannot_run_the_consumer() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+
+        let result = LaunchOnSettlementUseCase::new(
+            kit.world.store.clone(),
+            kit.world.store.clone(),
+            Arc::new(kit.world.finance()),
+            Arc::new(kit.world.companies()),
+            clock("2026-11-07"),
+        )
+        .handle(
+            &kit.actor(),
+            LaunchOnSettlementRequest {
+                launch_id: kit.launch("2026-11").id(),
+                inbox: inbox("staff.test"),
+            },
+        )
+        .await;
+
+        assert!(matches!(result, Err(UseCaseError::Forbidden(_))));
+    }
+}
