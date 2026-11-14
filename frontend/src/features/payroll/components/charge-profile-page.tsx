@@ -13,7 +13,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { currentMonthInBrasilia, isYearMonth } from "@/lib/month";
@@ -29,6 +29,7 @@ import { ChargeProfileDialog } from "./charge-profile-dialog";
 import { CompetenceSelect } from "./competence-select";
 import { ProfileBadge, ValidityBadge, type ValidityState } from "./payroll-badges";
 import { SettingsNav } from "./settings-nav";
+import { ScrollTable } from "./scroll-table";
 
 export const CHARGE_PROFILE_TEXTS = {
   title: "Folha",
@@ -136,7 +137,7 @@ function History({ profiles, today }: { profiles: ChargeProfile[]; today: string
         {CHARGE_PROFILE_TEXTS.historyTitle}
       </h2>
       <div className="hidden md:block">
-        <Table>
+        <ScrollTable label={CHARGE_PROFILE_TEXTS.historyCaption}>
           <TableCaption className="sr-only">{CHARGE_PROFILE_TEXTS.historyCaption}</TableCaption>
           <TableHeader>
             <TableRow>
@@ -165,7 +166,7 @@ function History({ profiles, today }: { profiles: ChargeProfile[]; today: string
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </ScrollTable>
       </div>
       <ul aria-label={CHARGE_PROFILE_TEXTS.historyCaption} className="flex flex-col gap-3 md:hidden">
         {profiles.map((profile) => (

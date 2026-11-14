@@ -388,7 +388,7 @@ function Withholdings({
       <h2 id={headingId} className="text-lg font-semibold">
         {title}
       </h2>
-      <Table>
+      <ScrollTable label={CHARGES_TEXTS.withholdingsCaption(month, thirteenth)}>
         <TableCaption className="sr-only">{CHARGES_TEXTS.withholdingsCaption(month, thirteenth)}</TableCaption>
         <TableHeader>
           <TableRow>
@@ -414,7 +414,7 @@ function Withholdings({
             </TableRow>
           ))}
         </TableBody>
-      </Table>
+      </ScrollTable>
       <p className="text-sm text-muted-foreground">{CHARGES_TEXTS.withholdingsNote}</p>
     </section>
   );

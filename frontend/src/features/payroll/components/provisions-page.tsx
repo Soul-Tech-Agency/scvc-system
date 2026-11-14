@@ -16,7 +16,7 @@ import { SearchInput } from "@/components/shared/search-input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { addMonths, currentMonthInBrasilia, isYearMonth } from "@/lib/month";
@@ -35,6 +35,7 @@ import { CompetenceSelect } from "./competence-select";
 import { ProfileBadge } from "./payroll-badges";
 import { BalanceMoney, NegativeBadge, SignedMoney, thirteenthOf, vacationOf } from "./provision-parts";
 import { ProvisionStatementSheet } from "./provision-statement-sheet";
+import { ScrollTable } from "./scroll-table";
 
 export const PROVISIONS_TEXTS = {
   title: "Provisões",
@@ -221,7 +222,7 @@ function ProvisionsTable({
   onOpen: (row: ProvisionBalance, trigger: HTMLElement) => void;
 }) {
   return (
-    <Table>
+    <ScrollTable label={PROVISIONS_TEXTS.caption(month)}>
       <TableCaption className="sr-only">{PROVISIONS_TEXTS.caption(month)}</TableCaption>
       <TableHeader>
         <TableRow>
@@ -295,7 +296,7 @@ function ProvisionsTable({
           <TableCell />
         </TableRow>
       </TableFooter>
-    </Table>
+    </ScrollTable>
   );
 }
 

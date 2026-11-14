@@ -50,6 +50,9 @@ describe("ChargeProfilePage", () => {
     expect(screen.getByText("INCRA 0,20%")).toBeInTheDocument();
 
     const history = screen.getByRole("table", { name: "Vigências do perfil de encargos" });
+    // N1: the table scrolls in its own named, focusable region (axe scrollable-region-focusable).
+    expect(history.parentElement).toBe(screen.getByRole("region", { name: "Vigências do perfil de encargos" }));
+    expect(history.parentElement).toHaveAttribute("tabindex", "0");
     const rows = within(history).getAllByRole("row");
     expect(rows).toHaveLength(3);
     expect(within(rows[1]).getByText("01/2027 em diante")).toBeInTheDocument();

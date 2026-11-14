@@ -73,6 +73,9 @@ describe("ProvisionsPage", () => {
     const { container } = renderPayrollPage(<ProvisionsPage />, { searchParams: "?competencia=2026-10" });
 
     const table = await screen.findByRole("table", { name: "Saldo das provisões em 10/2026" });
+    // N1: the table scrolls in its own named, focusable region (axe scrollable-region-focusable).
+    expect(table.parentElement).toBe(screen.getByRole("region", { name: "Saldo das provisões em 10/2026" }));
+    expect(table.parentElement).toHaveAttribute("tabindex", "0");
     expect(served.queries[0].get("competence")).toBe("2026-10-01");
     expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
       "Funcionário",
