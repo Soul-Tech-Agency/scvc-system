@@ -10,6 +10,8 @@ import {
   type NumberFieldValue,
 } from "@/lib/form-schemas";
 
+import { startsMessage } from "../lib/salary-change";
+
 export const TEXT_MAX_LENGTH = 200;
 const REASON_MIN_LENGTH = 3;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -121,7 +123,13 @@ export function employeeSchema({ dayLaborer, found }: { dayLaborer: boolean; fou
 export type EmployeeInput = z.input<ReturnType<typeof employeeSchema>>;
 export type EmployeeValues = z.output<ReturnType<typeof employeeSchema>>;
 
-export function employeeEditSchema(options: { kind: SalaryKind; salaryEditable: boolean; salarySet: boolean }) {
+export function employeeEditSchema(options: {
+  kind: SalaryKind;
+  salaryEditable: boolean;
+  salarySet: boolean;
+  savedSalary?: number | null;
+  today?: string;
+}) {
   const dayLaborer = options.kind === "day_laborer";
   return z
     .object({
@@ -129,11 +137,18 @@ export function employeeEditSchema(options: { kind: SalaryKind; salaryEditable: 
       admitted_on: dateSchema({ requiredMessage: dayLaborer ? "Informe a data de início." : "Informe a data de admissão." }),
       notes: limitedText(null),
       ...salaryShape,
+      starts_month: z.string(),
     })
     .transform((values, context) => {
       const salary = options.salaryEditable
         ? checkSalary(options.kind, values, context, { optionalGroup: !options.salarySet })
         : { salary: null, pay_day: null, salary_category_id: null };
+      const changing =
+        options.salaryEditable && options.salarySet && salary.salary !== null && salary.salary !== options.savedSalary;
+      if (changing && options.today) {
+        const message = startsMessage(values.starts_month, options.today);
+        if (message) context.addIssue({ code: "custom", message, path: ["starts_month"], input: "" });
+      }
       return { ...values, ...salary };
     });
 }

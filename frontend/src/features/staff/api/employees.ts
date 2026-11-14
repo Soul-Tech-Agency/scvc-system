@@ -11,6 +11,7 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import { partnerKeys, partnerQueryOptions, type Partner, type PartnerType } from "@/lib/records/partners";
 
+import { salaryChangeOf, type UpdateEmployeeWithStart } from "./salary-change";
 import { employeeKeys, memberKeys, staffKeys, type EmployeeListParams } from "./keys";
 
 export type Employee = components["schemas"]["EmployeeData"];
@@ -79,10 +80,10 @@ export function useRegisterEmployee() {
 }
 
 export function useUpdateEmployee(id: string) {
-  return useStaffMutation(
-    async (body: UpdateEmployeeBody) =>
-      dataOf(await api.PATCH("/employees/{id}", { params: { path: { id } }, body })).data,
-  );
+  return useStaffMutation(async (body: UpdateEmployeeWithStart) => {
+    const answer = dataOf(await api.PATCH("/employees/{id}", { params: { path: { id } }, body }));
+    return { employee: answer.data, change: salaryChangeOf(answer) };
+  });
 }
 
 export function useTerminateEmployee(id: string) {

@@ -73,6 +73,7 @@ export function SalaryFields<T extends SalaryForm & FieldValues, O>({
   autoFocusSalary,
   salaryNote,
   dayNote,
+  afterSalary,
   disabled,
 }: {
   control: Control<T, unknown, O>;
@@ -80,6 +81,7 @@ export function SalaryFields<T extends SalaryForm & FieldValues, O>({
   autoFocusSalary?: boolean;
   salaryNote?: string;
   dayNote?: string;
+  afterSalary?: React.ReactNode;
   disabled?: boolean;
 }) {
   return (
@@ -103,6 +105,7 @@ export function SalaryFields<T extends SalaryForm & FieldValues, O>({
           />
         )}
       />
+      {afterSalary}
       {kind === "contractor" ? (
         <FormField
           control={control}
