@@ -643,12 +643,16 @@ impl Assistant {
             .into_iter()
             .flatten()
             .find(|installment| installment["number"].as_i64() == Some(number));
+        let mut lines = vec![format!(
+            "Estorna a baixa de {} de {partner} (parcela {number}, {})",
+            brl(amount),
+            text(&settlement["settled_on"])
+        )];
+        if title["origin"] == "employee_payment" {
+            lines.push(corrections::SALARY_REOPENED.to_owned());
+        }
         Ok(Enriched {
-            lines: vec![format!(
-                "Estorna a baixa de {} de {partner} (parcela {number}, {})",
-                brl(amount),
-                text(&settlement["settled_on"])
-            )],
+            lines,
             detail: json!({
                 "partner": title["partner_name"],
                 "title": title["description"],
