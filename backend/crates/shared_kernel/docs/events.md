@@ -143,6 +143,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `ScheduledSalaryRejected` | `company_id`, `launch_id`, `code: String` (`partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`) | `finance` | `staff` |
 | `ScheduledSalaryCanceled` | `company_id`, `launch_id` | `finance` | `staff` |
 | `ScheduledSalaryCancelRefused` | `company_id`, `launch_id`, `code: String` (`title_has_settlements`) | `finance` | `staff` |
+| `ScheduledSalarySettled` | `company_id`, `launch_id`, `employee_payment_id`, `title_id`, `settled_on: NaiveDate` (date of the settlement that completed it); published in the same transaction as any commit that leaves the payable of a registered `scheduled_salary` payment fully settled when it was not at load; a reversal publishes nothing, a re-settlement publishes again | `finance` | `staff` |
 | `FieldApplicationStockRequested` | `application_id`, `company_id`, `harvest_id`, `occurred_at`, `items: Vec<FieldApplicationItem>` (`product_id`, `quantity: i64`) | `farming` | `inventory` |
 | `FieldApplicationStockPosted` | `application_id`, `company_id`, `items: Vec<FieldApplicationItemCost>` (`product_id`, `movement_id`, `cost: i64`) | `inventory` | `farming` |
 | `FieldApplicationStockRejected` | `application_id`, `company_id`, `code`, `product_id: Option<Uuid>` | `inventory` | `farming` |
