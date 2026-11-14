@@ -100,6 +100,6 @@ test.describe("Contracts totals, collapsed line (QA 626a r2)", () => {
     const text = (await region.locator("p").first().innerText()).trim();
     console.log(`FARM-EMPTY summary="${text}" kind=${kind}`);
     expect(kind).toBe("sale");
-    expect(text).toBe("Nenhum contrato · Venda 0,00 sc");
+    expect(text.replace(/\s/g, " ")).toBe("Nenhum contrato · Venda 0,00 sc");
   });
 });
