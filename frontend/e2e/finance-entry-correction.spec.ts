@@ -133,6 +133,11 @@ test.describe("Editar a baixa (S2)", () => {
       const table = page.getByRole("region", { name: "Baixas da conta" });
       await expect(table.getByRole("button", { name: "Editar a baixa de 25/09/2026" })).toBeVisible();
       await expect(table.getByRole("button", { name: "Estornar a baixa de 25/09/2026" })).toBeVisible();
+      const sizes = await table.evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }));
+      expect(sizes.scroll).toBe(sizes.client);
+      const area = await table.boundingBox();
+      const reverse = await table.getByRole("button", { name: "Estornar a baixa de 25/09/2026" }).boundingBox();
+      expect(area && reverse && reverse.x + reverse.width <= area.x + area.width).toBe(true);
       await expectAccessible(page);
 
       await table.getByRole("button", { name: "Editar a baixa de 25/09/2026" }).click();

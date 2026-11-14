@@ -293,7 +293,7 @@ function InstallmentsSection({
       </Button>
     ) : null;
   return (
-    <section aria-labelledby="parcelas" className="flex flex-col gap-3">
+    <section aria-labelledby="parcelas" data-full-width className="flex flex-col gap-3">
       <SectionHeading id="parcelas" headingRef={headingRef}>
         {TITLE_PAGE_TEXTS.installments}
       </SectionHeading>
@@ -476,7 +476,7 @@ function SettlementsSection({
       </Button>
     ) : null;
   return (
-    <section aria-labelledby="baixas" className="flex flex-col gap-3">
+    <section aria-labelledby="baixas" data-full-width className="flex flex-col gap-3">
       <SectionHeading id="baixas" headingRef={headingRef}>
         {TITLE_PAGE_TEXTS.settlements}
       </SectionHeading>
@@ -699,7 +699,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
   const leave = () => router.push(listPath);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 xl:max-w-5xl xl:[&>*:not([data-full-width])]:max-w-3xl">
       <DocumentTitle title={title.description} />
       <PageHeader
         className="pb-0"
@@ -855,7 +855,7 @@ function TitleView({ title, kind }: { title: TitleWithPaymentAccount; kind: Titl
 function LoadingTitle({ kind }: { kind: TitleKind }) {
   const texts = TITLE_KIND_TEXTS[kind];
   return (
-    <div className="mx-auto w-full max-w-3xl">
+    <div className="mx-auto w-full max-w-3xl xl:max-w-5xl">
       <div className="pb-3">
         <PageBreadcrumb trail={[{ label: texts.list, href: titleListPath(kind) }]} current="Conta" />
       </div>
@@ -884,7 +884,7 @@ function TitleLoader({ id, kind }: { id: string; kind: TitleKind }) {
   }
   if (!title.data) {
     return (
-      <div className="mx-auto w-full max-w-3xl">
+      <div className="mx-auto w-full max-w-3xl xl:max-w-5xl">
         <PageHeader
           title="Conta"
           breadcrumb={
