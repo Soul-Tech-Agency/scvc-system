@@ -14031,7 +14031,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `pay_day`, `salary_category_id` (a first salary needs the whole group), and the `version` read; any other field, `kind` included, answers 400",
+          "description": "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), and the `version` read; any other field, `kind` included, answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -14043,7 +14043,7 @@
         },
         "responses": {
           "200": {
-            "description": "The employee with the changes and `launched_months` (the months this change requested); `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read`",
+            "description": "The employee with the changes and `launched_months` (the months this change requested), `amount_changed_months` and `paid_at_old_amount` when the amount changed; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -14093,7 +14093,7 @@
             }
           },
           "409": {
-            "description": "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), or another `version` (`conflict`)",
+            "description": "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), another `version` (`conflict`), or a month in range still being launched when the amount changes (`salary_launch_pending`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14103,7 +14103,7 @@
             }
           },
           "422": {
-            "description": "The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`)",
+            "description": "The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `salary_starts_reference_month` (not the first day of a month, or later than next month), `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -54227,6 +54227,16 @@
             "type": "string",
             "format": "date"
           },
+          "amount_changed_months": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "In the answer of `update`, when the amount changed: the reference months (`yyyy-mm`)\nof the launched payables whose new amount was asked of finance (`null` without\n`employee_payment:read`)."
+          },
           "canceled_months": {
             "type": [
               "array",
@@ -54273,6 +54283,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "paid_at_old_amount": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaidAtOldAmountData",
+                "description": "In the answer of `update`, when the amount grew: the months already paid for less\nthan the new amount, and what is missing (AC-47); shown once, never stored."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "partner_document": {
@@ -58810,6 +58831,29 @@
           }
         }
       },
+      "PaidAtOldAmountData": {
+        "type": "object",
+        "description": "The months already paid at the old amount after a raise (AC-47), shown once.",
+        "required": [
+          "months",
+          "total_missing"
+        ],
+        "properties": {
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaidMonthData"
+            },
+            "description": "Oldest first."
+          },
+          "total_missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents: the sum of the non-null `missing_amount`.",
+            "example": 40000
+          }
+        }
+      },
       "PaidFromBody": {
         "type": "object",
         "required": [
@@ -58825,6 +58869,45 @@
             "type": "string",
             "format": "date",
             "example": "2026-03-10"
+          }
+        }
+      },
+      "PaidMonthData": {
+        "type": "object",
+        "description": "A reference month already paid for less than the new amount (AC-47).",
+        "required": [
+          "reference_month",
+          "paid_amount",
+          "missing_amount",
+          "several_salaries"
+        ],
+        "properties": {
+          "missing_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents, above zero; `null` when several salaries exist for the month.",
+            "example": 20000
+          },
+          "paid_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents; `null` when several salaries exist for the month.",
+            "example": 100000
+          },
+          "reference_month": {
+            "type": "string",
+            "description": "`yyyy-mm`.",
+            "example": "2026-10"
+          },
+          "several_salaries": {
+            "type": "boolean",
+            "description": "An automatic and a manual salary exist for the month: ask the clerk to check."
           }
         }
       },
@@ -65986,6 +66069,7 @@
           "failure_code",
           "failure_message",
           "cancel_reason",
+          "pending_amount",
           "employee_payment_id",
           "payment_status",
           "title_id",
@@ -66067,6 +66151,15 @@
               "null"
             ],
             "description": "`registered` or `canceled` (a clerk may cancel it in finance)."
+          },
+          "pending_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents: the amount an asked raise will give the payable, until finance answers (`null`\nwhen no change is pending).",
+            "example": 270000
           },
           "reference_month": {
             "type": "string",
@@ -70493,6 +70586,15 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "salary_starts_reference_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "First day of the reference month a new `salary` amount applies from. Only read when\n`salary` changes on an employee whose terms already exist; absent or `null` is the\ncurrent month. Any past month, at most the next one (422 `invalid` otherwise). The\nlaunched payables from that month on, not yet settled, take the new amount.",
+            "example": "2026-11-01"
           },
           "terminated_on": {
             "type": [
