@@ -135,6 +135,16 @@ describe("RunPage", () => {
         against: 1,
         data: [
           {
+            employee_id: "e-ana",
+            partner_id: "p-ana",
+            employee_name: "Ana Souza",
+            employee_purged: false,
+            change: "changed",
+            fields: ["lines", "bases"],
+            before: { earnings: 325_000, deductions: 34_000, net: 291_000 },
+            after: { earnings: 326_875, deductions: 34_000, net: 292_875 },
+          },
+          {
             employee_id: "e-removed",
             partner_id: "p-removed",
             employee_name: null,
@@ -164,8 +174,15 @@ describe("RunPage", () => {
     expect(screen.getByText("Para ver os totais calculados de uma versão, abra a versão.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Comparar a versão 1 com a atual" }));
     const dialog = await screen.findByRole("dialog", { name: "Mudanças da versão 1 para a 2" });
-    expect(await within(dialog).findByText("1 entrou")).toBeInTheDocument();
-    expect(within(dialog).getByText("Entrou na folha")).toBeInTheDocument();
+    expect(await within(dialog).findByText("1 alterado · 1 entrou")).toBeInTheDocument();
+    const ana = within(dialog).getByRole("heading", { name: /Ana Souza/ }).closest("li") as HTMLElement;
+    expect(within(ana).getByText("Alterado")).toBeInTheDocument();
+    expect(within(ana).getByText("Mudou: Rubricas, Bases")).toBeInTheDocument();
+    expect(within(ana).getByText(/^Proventos/)).toHaveTextContent("Proventos R$ 3.250,00 → passou para R$ 3.268,75");
+    expect(within(ana).getByText(/^Descontos/)).toHaveTextContent(/^Descontos R\$\s340,00$/);
+    const added = within(dialog).getByRole("heading", { name: /Funcionário removido/ }).closest("li") as HTMLElement;
+    expect(within(added).getByText("Entrou na folha")).toBeInTheDocument();
+    expect(within(added).getByText(/^Proventos/)).toHaveTextContent("Proventos R$ 1.000,00 · Descontos R$ 0,00 · Líquido R$ 1.000,00");
     expect(within(dialog).getByText("Para conferir as rubricas, abra o funcionário em cada versão.")).toBeInTheDocument();
     expect(served.diffs).toEqual([{ number: 2, against: "1" }]);
     await userEvent.keyboard("{Escape}");
@@ -177,6 +194,24 @@ describe("RunPage", () => {
     expect(served.reads[served.reads.length - 1].get("version")).toBe("1");
     expect(screen.getByText("Versão 1 · Substituída")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Corrigir (nova versão)" })).not.toBeInTheDocument();
+  });
+
+  it("offers 'Tentar de novo' when the comparison fails", async () => {
+    serveRubrics(RUBRICS);
+    const served = serveRunDetail({ versions: [v1, v2], diffFailsOnce: true });
+    renderPayrollPage(<RunPage id={v2.id} />);
+
+    await userEvent.click(await screen.findByRole("tab", { name: "Versões" }));
+    await userEvent.click(screen.getByRole("button", { name: "Comparar a versão 1 com a atual" }));
+    const dialog = await screen.findByRole("dialog", { name: "Mudanças da versão 1 para a 2" });
+    expect(await within(dialog).findByText("Não foi possível comparar as versões.")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Tentar de novo" }));
+    expect(
+      await within(dialog).findByText(
+        "Nenhuma mudança nos funcionários entre a versão 1 e a 2. Os totais do contador de cada versão estão na lista de versões.",
+      ),
+    ).toBeInTheDocument();
+    expect(served.diffs).toHaveLength(2);
   });
 
   it("reverses the run from the menu and shows the reversed notice", async () => {

@@ -248,7 +248,13 @@ function RunDetail({ id }: { id: string }) {
           description={
             <span className="flex flex-col gap-1">
               <span>
-                {RUN_TEXTS.recordedAt} <DateTime value={detail.created_at} /> {RUN_TEXTS.by} <MemberName name={memberName(detail.created_by)} />
+                {RUN_TEXTS.recordedAt} <DateTime value={detail.created_at} />
+                {memberName(detail.created_by) === undefined ? null : (
+                  <>
+                    {" "}
+                    {RUN_TEXTS.by} <MemberName name={memberName(detail.created_by)} />
+                  </>
+                )}
               </span>
               {detail.reason ? <span>{RUN_TEXTS.reason(detail.reason)}</span> : null}
             </span>

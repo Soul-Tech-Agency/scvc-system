@@ -50,6 +50,8 @@ export const RUN_TABS_TEXTS = {
   noChanges: (from: number, to: number) =>
     `Nenhuma mudança nos funcionários entre a versão ${from} e a ${to}. Os totais do contador de cada versão estão na lista de versões.`,
   diffError: "Não foi possível comparar as versões.",
+  retry: "Tentar de novo",
+  becomes: "passou para",
   openVersion: "Para ver os totais calculados de uma versão, abra a versão.",
   unknownMember: "membro não identificado",
   reason: (text: string) => `Motivo: ${text}`,
@@ -134,6 +136,49 @@ export function RunRubricsTab({
   );
 }
 
+const TOTAL_LABELS = [
+  ["earnings", "Proventos"],
+  ["deductions", "Descontos"],
+  ["net", "Líquido"],
+] as const;
+
+function DiffTotals({ entry }: { entry: EmployeeDiffData }) {
+  const single = entry.change === "added" ? entry.after : entry.change === "removed" ? entry.before : null;
+  if (single) {
+    return (
+      <span className="text-sm tabular-nums">
+        {TOTAL_LABELS.map(([key, label], index) => (
+          <Fragment key={key}>
+            {index > 0 ? " · " : null}
+            {label} <Money value={single[key]} />
+          </Fragment>
+        ))}
+      </span>
+    );
+  }
+  return (
+    <>
+      {TOTAL_LABELS.map(([key, label]) => {
+        const before = entry.before?.[key] ?? null;
+        const after = entry.after?.[key] ?? null;
+        return (
+          <span key={key} className="text-sm tabular-nums">
+            {label}{" "}
+            {before !== null && after !== null && before === after ? (
+              <Money value={after} />
+            ) : (
+              <>
+                {before === null ? "—" : <Money value={before} />} <span aria-hidden="true">→</span>{" "}
+                <span className="sr-only">{RUN_TABS_TEXTS.becomes}</span> {after === null ? "—" : <Money value={after} />}
+              </>
+            )}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
 function DiffList({ entries, from, to }: { entries: readonly EmployeeDiffData[]; from: number; to: number }) {
   const counts = { changed: 0, added: 0, removed: 0, same: 0 };
   for (const entry of entries) {
@@ -153,23 +198,16 @@ function DiffList({ entries, from, to }: { entries: readonly EmployeeDiffData[];
       <ul className="flex flex-col gap-3">
         {shown.map((entry) => (
           <li key={entry.employee_id} className="flex flex-col gap-1 rounded-lg border p-3">
-            <span className="flex flex-wrap items-center gap-2 font-medium">
+            <h3 className="flex flex-wrap items-center gap-2 font-medium">
               {entry.employee_purged ? RUN_TABS_TEXTS.removed : (entry.employee_name ?? RUN_TABS_TEXTS.removed)}
-              <Badge variant={entry.change === "changed" ? "warning" : "outline"}>
-                {RUN_TABS_TEXTS.changes[entry.change] ?? entry.change}
-              </Badge>
-            </span>
+              <Badge variant="outline">{RUN_TABS_TEXTS.changes[entry.change] ?? entry.change}</Badge>
+            </h3>
             {entry.fields.length > 0 ? (
               <span className="text-sm text-muted-foreground">
                 {RUN_TABS_TEXTS.changed(entry.fields.map((field) => RUN_TABS_TEXTS.fields[field] ?? field).join(", "))}
               </span>
             ) : null}
-            {(["earnings", "deductions", "net"] as const).map((key) => (
-              <span key={key} className="text-sm tabular-nums">
-                {key === "earnings" ? "Proventos" : key === "deductions" ? "Descontos" : "Líquido"}{" "}
-                {entry.before ? <Money value={entry.before[key]} /> : "—"} → {entry.after ? <Money value={entry.after[key]} /> : "—"}
-              </span>
-            ))}
+            <DiffTotals entry={entry} />
           </li>
         ))}
       </ul>
@@ -202,11 +240,18 @@ function DiffDialog({
           <DialogTitle>{RUN_TABS_TEXTS.diffTitle(against ?? 0, current)}</DialogTitle>
         </DialogHeader>
         {diff.isPending ? (
-          <Skeleton className="h-24 w-full" />
+          <div className="flex flex-col gap-3" aria-busy="true">
+            {Array.from({ length: 3 }, (_, index) => (
+              <Skeleton key={index} className="h-16 w-full" />
+            ))}
+          </div>
         ) : diff.isError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {RUN_TABS_TEXTS.diffError}
-          </p>
+          <div role="alert" className="flex flex-col items-start gap-2">
+            <p className="text-sm text-destructive">{RUN_TABS_TEXTS.diffError}</p>
+            <Button type="button" variant="outline" onClick={() => void diff.refetch()}>
+              {RUN_TABS_TEXTS.retry}
+            </Button>
+          </div>
         ) : (
           <DiffList entries={diff.data.data} from={against ?? 0} to={current} />
         )}
@@ -215,7 +260,8 @@ function DiffDialog({
   );
 }
 
-export function MemberName({ name }: { name: string | null }) {
+export function MemberName({ name }: { name: string | null | undefined }) {
+  if (name === undefined) return null;
   if (name) return <>{name}</>;
   return (
     <>
@@ -235,7 +281,7 @@ export function RunVersionsTab({
   runId: string;
   versions: readonly VersionSummaryData[];
   current: number;
-  memberName: (userId: string) => string | null;
+  memberName: (userId: string) => string | null | undefined;
   onView: (number: number) => void;
 }) {
   const [comparing, setComparing] = useState<number | null>(null);
