@@ -546,7 +546,7 @@ async fn the_monthly_reconciliation_compares_the_net_with_the_salary_payable() {
         action(farm.october.partners[2]).decision.action,
         Action::Launch
     );
-    assert_eq!(action(paid).deadline, Some("2026-11-06".parse().unwrap()));
+    assert_eq!(action(paid).deadline, Some("2026-11-07".parse().unwrap()));
     assert!(rows.iter().all(|row| !row.purged));
     let pay = NetPayQuery::new(farm.world.store.clone(), farm.world.store.clone())
         .net_pay(

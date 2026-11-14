@@ -2666,7 +2666,9 @@ async fn qa_p2_document_date_bounds(pool: PgPool) {
     let run = record_october(&env, &router, env.a).await;
     let uri = format!("/payroll/runs/{run}/documents");
     let pdf = minimal_pdf();
-    let today = Utc::now()
+    let today = T0
+        .parse::<chrono::DateTime<Utc>>()
+        .unwrap()
         .with_timezone(&chrono_tz::America::Sao_Paulo)
         .date_naive();
     let attach = |date: String| {

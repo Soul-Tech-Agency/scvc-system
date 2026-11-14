@@ -303,7 +303,7 @@ async fn qa_p4d1_monthly_reconciliation_splits_a_line_by_purpose_and_applies_the
         line0.to_string().as_str(),
         "salary keeps the line id as origin"
     );
-    assert_eq!(e0["deadline"], "2026-11-06", "5th business day of November");
+    assert_eq!(e0["deadline"], "2026-11-07", "5th business day of November");
     assert_eq!(partner0, w.partners[0]);
     let expect = [
         (1, "none", Value::Null),
