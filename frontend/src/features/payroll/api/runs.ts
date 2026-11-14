@@ -29,11 +29,12 @@ export async function fetchRuns(query: RunListQuery, signal?: AbortSignal): Prom
   return dataOf(await payrollApi.GET("/payroll/runs", { params: { query }, signal }));
 }
 
-export function useRuns(query: RunListQuery) {
+export function useRuns(query: RunListQuery, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: runKeys.list(query),
     queryFn: ({ signal }) => fetchRuns(query, signal),
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 

@@ -1,4 +1,5 @@
 import {
+  Clock,
   Archive,
   CircleDot,
   FileSpreadsheet,
@@ -21,7 +22,7 @@ import {
 
 import { StatusBadge } from "@/components/shared/status-badge";
 
-import type { RubricNature, RunType, TotalsStatus } from "../api/types";
+import type { ChargeStatus, RubricNature, RunType, TotalsStatus } from "../api/types";
 import { RUBRIC_NATURE_LABELS, RUN_TYPE_LABELS } from "../lib/labels";
 
 export type ValidityState = "current" | "future" | "ended";
@@ -101,4 +102,11 @@ export function VersionBadge({ number, current }: { number: number; current: boo
   ) : (
     <StatusBadge variant="secondary" icon={History} label={`Versão ${number} · Substituída`} />
   );
+}
+
+export function DivergenceBadge({ status }: { status: ChargeStatus }) {
+  if (status === "ok") return <StatusBadge variant="success" icon={CheckCircle2} label="Confere" />;
+  if (status === "divergent") return <StatusBadge variant="warning" icon={TriangleAlert} label="Diverge" />;
+  if (status === "no_breakdown") return <StatusBadge variant="outline" icon={Minus} label="Guia sem discriminação" />;
+  return <StatusBadge variant="outline" icon={Clock} label="Sem guia" />;
 }

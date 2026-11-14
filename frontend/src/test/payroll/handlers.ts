@@ -1,5 +1,6 @@
 import type {
   ChargeProfileData,
+  ChargesData,
   ChargeRatesBody,
   CreateChargeProfileBody,
   ErrorBody,
@@ -474,12 +475,15 @@ export function serveRunDetail({
   documents = [],
   diff,
   failure,
+  diffFailsOnce = false,
 }: {
   versions: RunData[];
   documents?: RunDocumentData[];
   diff?: DiffBody;
   failure?: Failure;
+  diffFailsOnce?: boolean;
 }): RunDetailServer {
+  let diffFailure = diffFailsOnce;
   const record: RunDetailServer = { reads: [], diffs: [], reversed: [] };
   let all = [...versions];
   const latest = () => all.reduce((top, each) => (each.number > top.number ? each : top));
@@ -507,6 +511,10 @@ export function serveRunDetail({
     }),
     payrollHttp.get("/payroll/runs/{id}/versions/{number}/diff", ({ params, request, response }) => {
       record.diffs.push({ number: Number(params.number), against: new URL(request.url).searchParams.get("against") });
+      if (diffFailure) {
+        diffFailure = false;
+        return response("default").json(anError("internal", "Erro interno."), { status: 500 });
+      }
       return response(200).json(diff ?? { number: Number(params.number), against: 1, data: [] });
     }),
     payrollHttp.post("/payroll/runs/{id}/reverse", async ({ request, response }) => {
@@ -527,4 +535,70 @@ export function serveMemberNames(members: { user_id: string; name: string }[]) {
       HttpResponse.json({ data: members, meta: { page: 1, per_page: 100, total: members.length } }),
     ),
   );
+}
+
+export function aCharges(overrides: Partial<ChargesData> = {}): ChargesData {
+  const noGuide = (estimated: number) => ({
+    estimated,
+    actual: null,
+    difference: null,
+    status: "no_guide" as const,
+    cost_basis: "estimate" as const,
+  });
+  return {
+    competence: "2026-10-01",
+    profile_missing: false,
+    profile_valid_from: "2026-01-01",
+    fgts: noGuide(108_714),
+    social_security: {
+      group: noGuide(36_691),
+      employer_inss: 0,
+      rat: 0,
+      third_parties: 36_691,
+      employee_inss: { run: 138_449, guide: null, divergent: false },
+      irrf: { run: 34_000, guide: null, divergent: false },
+    },
+    social_security_thirteenth: null,
+    guides: [],
+    fgts_by_employee: [
+      {
+        employee_id: "01960000-0000-7000-8000-0000000e1001",
+        partner_id: "01960000-0000-7000-8000-0000000e2001",
+        employee_name: "Ana Souza",
+        employee_purged: false,
+        reported: 26_150,
+        estimated: 26_150,
+      },
+      {
+        employee_id: "e-removed",
+        partner_id: "p-removed",
+        employee_name: null,
+        employee_purged: true,
+        reported: 8_000,
+        estimated: 8_001,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+export function serveCharges(
+  charges: ChargesData,
+  { runs = [], failure }: { runs?: RunSummaryData[]; failure?: Failure } = {},
+): { competences: (string | null)[] } {
+  const record = { competences: [] as (string | null)[] };
+  server.use(
+    payrollHttp.get("/payroll/charges", ({ request, response }) => {
+      record.competences.push(new URL(request.url).searchParams.get("competence"));
+      if (failure) return response("default").json(failure.body, { status: failure.status });
+      return response(200).json({ data: charges });
+    }),
+    payrollHttp.get("/payroll/runs", ({ response }) =>
+      response(200).json({
+        data: runs,
+        meta: { page: 1, per_page: 100, total: runs.length, missing_competences: [], counts: { total: runs.length, void: 0, differs: 0 } },
+      }),
+    ),
+  );
+  return record;
 }
