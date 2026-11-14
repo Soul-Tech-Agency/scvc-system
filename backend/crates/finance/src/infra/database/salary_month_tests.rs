@@ -451,3 +451,88 @@ async fn a_settlement_after_the_manual_registration_finds_the_payable_removed(po
             .unwrap();
     assert_eq!(settlements, 0);
 }
+
+/// DBA M1: a commit that carries the salary-month guard and a #78 lock part is refused before
+/// it takes any lock or writes anything, not even its inbox row.
+#[sqlx::test(migrations = false)]
+async fn a_salary_month_commit_with_an_offer_use_is_refused_before_any_write(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let event_id = Uuid::now_v7();
+    let changes = Changes {
+        inbox: Some(InboxEntry {
+            event_id,
+            subscriber: "finance.EmployeeSalaryLaunchRequested",
+        }),
+        salary_month: Some(
+            crate::application::repositories::traits::unit_of_work::SalaryMonthGuard::new(
+                pg.company_id,
+                pg.employee,
+                date(MONTH),
+                &[],
+            ),
+        ),
+        offer_uses: vec![
+            crate::application::repositories::traits::unit_of_work::OfferUse {
+                link_id: Uuid::now_v7(),
+                offer_id: Uuid::now_v7(),
+                offered_to_company_id: pg.company_id,
+            },
+        ],
+        ..Changes::default()
+    };
+
+    let result = pg.repositories.unit_of_work.commit(changes).await;
+
+    assert!(
+        matches!(&result, Err(shared_kernel::RepositoryError::Unexpected(source))
+            if source.to_string().contains("offer_uses")),
+        "{result:?}"
+    );
+    let inbox: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.inbox WHERE event_id = $1")
+        .bind(event_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(inbox, 0);
+}
+
+/// The rule leaves valid input alone: a manual Salário paid at registration carries a settlement
+/// and a transaction with the guard, and commits.
+#[sqlx::test(migrations = false)]
+async fn a_manual_salary_paid_at_registration_still_commits_under_the_guard(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+
+    let response = RegisterEmployeePaymentUseCase::new(pg.repositories.clone(), pg.ports.clone())
+        .handle(
+            &pg.clerk,
+            RegisterEmployeePaymentRequest {
+                employee_id: pg.employee,
+                kind: Some("salary".to_string()),
+                reference_month: Some("2026-10".to_string()),
+                amount: 250_000,
+                days: None,
+                category_id: pg.salaries,
+                notes: None,
+                due_on: None,
+                paid_from: Some(crate::application::usecases::commercial::PaidFromInput {
+                    account_id: pg.account,
+                    settled_on: date("2026-10-05"),
+                }),
+            },
+        )
+        .await
+        .unwrap();
+
+    let (settlements, transactions): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM finance.settlements s
+                   JOIN finance.titles t ON t.id = s.title_id
+                  WHERE t.origin = 'employee_payment' AND t.origin_id = $1),
+                (SELECT count(*) FROM finance.transactions WHERE company_id = $2)",
+    )
+    .bind(response.data.id())
+    .bind(pg.company_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((settlements, transactions), (1, 1));
+}

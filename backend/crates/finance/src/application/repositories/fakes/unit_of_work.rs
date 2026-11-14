@@ -629,6 +629,7 @@ impl UnitOfWork for FakeFinance {
         {
             return Ok(false);
         }
+        changes.check_salary_month_disjoint()?;
         if let Some(guard) = &changes.salary_month {
             check_salary_month(&mut state, guard, &changes)?;
         }

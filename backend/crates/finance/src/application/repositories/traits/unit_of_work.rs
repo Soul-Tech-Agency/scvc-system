@@ -192,6 +192,50 @@ pub struct Changes {
 }
 
 impl Changes {
+    /// The #78 parts of a commit that take their own locks in the unit of work before any write:
+    /// the reversal prefix (`intercompany_payments`), the offer locks (`offer_uses`) and the
+    /// sharing writes (`sharing_links`, `account_offers`, `purged_accounts`). Settlements and
+    /// transactions are not among them: a Salário paid at registration carries both.
+    fn intercompany_locked_parts(&self) -> Vec<&'static str> {
+        [
+            (
+                "intercompany_payments",
+                self.intercompany_payments.is_empty(),
+            ),
+            ("offer_uses", self.offer_uses.is_empty()),
+            ("sharing_links", self.sharing_links.is_empty()),
+            ("account_offers", self.account_offers.is_empty()),
+            ("purged_accounts", self.purged_accounts.is_empty()),
+        ]
+        .into_iter()
+        .filter(|(_, empty)| !empty)
+        .map(|(name, _)| name)
+        .collect()
+    }
+
+    /// The salary-month guard and the #78 lock prefixes never share a transaction (DBA M1 on the
+    /// #74 S1b + #78 merge). Their lock orders conflict both ways (guard: payment, then payable;
+    /// reversal: inter-company payment, then titles), so no order of the two in `apply` would be
+    /// safe. Only the two Salário writers set the guard and none of them sets a #78 part; a
+    /// commit that combines them is a programming error, refused before any lock or write.
+    pub fn check_salary_month_disjoint(&self) -> Result<(), RepositoryError> {
+        if self.salary_month.is_none() {
+            return Ok(());
+        }
+        let parts = self.intercompany_locked_parts();
+        if parts.is_empty() {
+            return Ok(());
+        }
+        Err(RepositoryError::Unexpected(
+            format!(
+                "a salary-month commit must not carry {}: its locks would conflict with the \
+                 guard's (ADR 0015 Delta A.1, DBA M1)",
+                parts.join(", ")
+            )
+            .into(),
+        ))
+    }
+
     pub fn audited(action: ActionPerformed) -> Self {
         Self {
             actions: vec![action],
@@ -210,4 +254,181 @@ impl Changes {
 #[async_trait]
 pub trait UnitOfWork: Send + Sync {
     async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError>;
+}
+
+#[cfg(test)]
+mod salary_month_disjoint_tests {
+    use chrono::{NaiveDate, Utc};
+
+    use super::*;
+    use crate::enterprise::entities::intercompany_payment::{
+        IntercompanyPaymentData, PaymentSnapshots,
+    };
+    use crate::enterprise::entities::settlement::SettlementDraft;
+    use crate::enterprise::entities::sharing_link::SharingLink;
+    use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+    use crate::enterprise::value_objects::account_kind::AccountKind;
+    use crate::enterprise::value_objects::cash_direction::CashDirection;
+    use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+
+    fn date(text: &str) -> NaiveDate {
+        text.parse().unwrap()
+    }
+
+    fn guarded() -> Changes {
+        Changes {
+            salary_month: Some(SalaryMonthGuard::new(
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                date("2026-11-01"),
+                &[],
+            )),
+            ..Changes::default()
+        }
+    }
+
+    fn account() -> Account {
+        Account::new(
+            Uuid::now_v7(),
+            "Cartão SCVC",
+            AccountKind::Card,
+            None,
+            0,
+            date("2026-01-01"),
+        )
+        .unwrap()
+    }
+
+    fn link() -> SharingLink {
+        SharingLink::new(Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Utc::now()).unwrap()
+    }
+
+    fn intercompany_payment() -> IntercompanyPayment {
+        IntercompanyPayment::new(IntercompanyPaymentData {
+            id: Uuid::now_v7(),
+            link_id: None,
+            expense: None,
+            account: None,
+            snapshots: PaymentSnapshots {
+                expense_company_name: "Cerealista Pioneiro".to_string(),
+                account_company_name: "Fazenda São Carlos".to_string(),
+                account_name: "Cartão SCVC".to_string(),
+                description: "Salário de novembro".to_string(),
+            },
+            net_amount: 250_000,
+            settled_on: date("2026-11-07"),
+            created_by: Uuid::now_v7(),
+            created_at: Utc::now(),
+            reversal: None,
+        })
+    }
+
+    /// One commit per #78 part, each also carrying the salary-month guard.
+    fn each_intercompany_part() -> Vec<(&'static str, Changes)> {
+        let link = link();
+        let offer = AccountOffer::new(
+            &link,
+            link.low_company_id(),
+            Uuid::now_v7(),
+            Uuid::now_v7(),
+            Utc::now(),
+        )
+        .unwrap();
+        vec![
+            (
+                "intercompany_payments",
+                Changes {
+                    intercompany_payments: vec![Stored::Changed(intercompany_payment())],
+                    ..guarded()
+                },
+            ),
+            (
+                "offer_uses",
+                Changes {
+                    offer_uses: vec![OfferUse {
+                        link_id: Uuid::now_v7(),
+                        offer_id: Uuid::now_v7(),
+                        offered_to_company_id: Uuid::now_v7(),
+                    }],
+                    ..guarded()
+                },
+            ),
+            (
+                "sharing_links",
+                Changes {
+                    sharing_links: vec![Stored::New(link)],
+                    ..guarded()
+                },
+            ),
+            (
+                "account_offers",
+                Changes {
+                    account_offers: vec![Stored::New(offer)],
+                    ..guarded()
+                },
+            ),
+            (
+                "purged_accounts",
+                Changes {
+                    purged_accounts: vec![account()],
+                    ..guarded()
+                },
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_salary_month_commit_with_any_intercompany_lock_part_is_refused_naming_it() {
+        for (part, changes) in each_intercompany_part() {
+            let error = changes.check_salary_month_disjoint().unwrap_err();
+
+            assert!(
+                matches!(&error, RepositoryError::Unexpected(source) if source.to_string().contains(part)),
+                "{part}: {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_parts_without_the_guard_pass() {
+        for (part, mut changes) in each_intercompany_part() {
+            changes.salary_month = None;
+
+            assert!(changes.check_salary_month_disjoint().is_ok(), "{part}");
+        }
+    }
+
+    #[test]
+    fn a_salary_paid_at_registration_keeps_its_settlement_and_transaction() {
+        let company_id = Uuid::now_v7();
+        let settlement = Settlement::new(SettlementDraft {
+            company_id,
+            title_id: Uuid::now_v7(),
+            installment_number: 1,
+            account_id: Uuid::now_v7(),
+            amount: 250_000,
+            interest: 0,
+            discount: 0,
+            settled_on: date("2026-11-07"),
+        })
+        .unwrap();
+        let transaction = Transaction::new(TransactionDraft {
+            company_id,
+            account_id: Uuid::now_v7(),
+            direction: CashDirection::Out,
+            amount: 250_000,
+            occurred_on: date("2026-11-07"),
+            description: "Salário de novembro",
+            origin: TransactionOrigin::Settlement(settlement.id()),
+        })
+        .unwrap();
+        let changes = Changes {
+            settlements: vec![Stored::New(settlement)],
+            transactions: vec![Stored::New(transaction)],
+            ..guarded()
+        };
+
+        assert!(changes.check_salary_month_disjoint().is_ok());
+        assert!(guarded().check_salary_month_disjoint().is_ok());
+    }
 }

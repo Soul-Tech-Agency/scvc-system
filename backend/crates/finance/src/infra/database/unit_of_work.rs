@@ -1896,12 +1896,16 @@ fn contention_is_conflict(error: RepositoryError) -> RepositoryError {
 
 impl PgUnitOfWork {
     async fn apply(&self, changes: Changes) -> Result<bool, RepositoryError> {
+        changes.check_salary_month_disjoint()?;
         let mut tx = self.pool.begin().await?;
         if let Some(entry) = &changes.inbox
             && !inbox::record(&mut tx, INBOX, entry).await?
         {
             return Ok(false);
         }
+        // The salary-month guard first, then the #78 prefixes. Never combine them in one commit
+        // (cycle on the inter-company payment row and the payable); `check_salary_month_disjoint`
+        // above refuses a commit that does.
         if let Some(guard) = &changes.salary_month {
             lock_salary_month(&mut tx, guard, &changes).await?;
         }
