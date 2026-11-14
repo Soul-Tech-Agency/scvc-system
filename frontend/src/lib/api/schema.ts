@@ -9873,6 +9873,10 @@ export interface components {
             rate: string;
             withheld_by_default: boolean;
         };
+        RegisteredEmployeePaymentBody: {
+            data: components["schemas"]["EmployeePaymentData"];
+            salary_duplicate?: components["schemas"]["SalaryDuplicateData"] | null;
+        };
         RegisteredMovementBody: {
             data: components["schemas"]["MovementData"];
             negative_balances: components["schemas"]["NegativeBalanceData"][];
@@ -10139,6 +10143,24 @@ export interface components {
         };
         /** @enum {string} */
         SalaryDueRuleData: "fifth_business_day" | "fixed_day";
+        /**
+         * @description What a manual Salário did to the automatic launches of its month (AC-35): `null` unless the
+         *     payment is a Salário and an automatic launch of that employee and month was registered.
+         */
+        SalaryDuplicateData: {
+            /** @description The automatic payments canceled by this registration; empty for `warning`. */
+            canceled_payment_ids: string[];
+            /**
+             * @description `canceled`: the automatic launches with no settlement were canceled (it wins when both
+             *     kinds exist); `warning`: every automatic launch of the month has a settlement, nothing
+             *     changed.
+             */
+            outcome: components["schemas"]["SalaryDuplicateOutcomeData"];
+            /** @example 2026-10 */
+            reference_month: string;
+        };
+        /** @enum {string} */
+        SalaryDuplicateOutcomeData: "canceled" | "warning";
         SalaryLaunchData: {
             /**
              * Format: int64
@@ -21593,13 +21615,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The payment and its payable to the employee, described `{tipo} {mm/aaaa}` (`Salário 09/2026`, `Diárias 09/2026 (4,5 dias)`) */
+            /** @description The payment and its payable to the employee, described `{tipo} {mm/aaaa}` (`Salário 09/2026`, `Diárias 09/2026 (4,5 dias)`). For a `salary`, the automatic launches of that employee and month with no settlement at all are canceled in the same operation (the clerk as actor) and listed in `salary_duplicate` (`outcome: canceled`); when every one has a settlement nothing changes (`outcome: warning`); `salary_duplicate` is `null` when there is no automatic launch of that month, and for every other kind */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EmployeePaymentBody"];
+                    "application/json": components["schemas"]["RegisteredEmployeePaymentBody"];
                 };
             };
             /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
@@ -21638,7 +21660,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The category or the account was removed at the same time (`conflict`) */
+            /** @description The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
