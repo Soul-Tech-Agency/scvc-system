@@ -79,16 +79,22 @@ function GroupBlock({
   );
 }
 
-function EmptyTotals({ params, farm }: { params: ContractsTotalsParams; farm: boolean }) {
+function emptyTotalsLines(params: ContractsTotalsParams, farm: boolean): { heading: string; figures: string } {
   const parts = [`${TOTALS_TEXTS.sale} ${formatQuantity(0, "sc")}`];
   if (!farm && params.kind !== "sale") parts.push(`${TOTALS_TEXTS.purchase} ${formatQuantity(0, "sc")}`);
   if (params.kind === "purchase") parts.splice(0, 1);
+  return {
+    heading: params.status === "closed" ? TOTALS_TEXTS.noneClosed : TOTALS_TEXTS.none,
+    figures: parts.join(" · "),
+  };
+}
+
+function EmptyTotals({ params, farm }: { params: ContractsTotalsParams; farm: boolean }) {
+  const { heading, figures } = emptyTotalsLines(params, farm);
   return (
     <div className="flex flex-col gap-1 text-sm">
-      <p className="text-muted-foreground">
-        {params.status === "closed" ? TOTALS_TEXTS.noneClosed : TOTALS_TEXTS.none}
-      </p>
-      <p className="tabular-nums">{parts.join(" · ")}</p>
+      <p className="text-muted-foreground">{heading}</p>
+      <p className="tabular-nums">{figures}</p>
     </div>
   );
 }
@@ -209,10 +215,8 @@ export function ContractsTotalsPanel({ params }: { params: ContractsTotalsParams
 
 function summaryOf(params: ContractsTotalsParams, groups: TotalsGroup[], farm: boolean, situationFirst: boolean): string {
   if (groups.length === 0) {
-    if (params.status === "open") return TOTALS_TEXTS.noOpen.replace(/\.$/, "");
-    const parts = [TOTALS_TEXTS.none, `${TOTALS_TEXTS.sale} ${formatQuantity(0, "sc")}`];
-    if (!farm && params.kind !== "sale") parts.push(`${TOTALS_TEXTS.purchase} ${formatQuantity(0, "sc")}`);
-    return parts.join(" · ");
+    const { heading, figures } = emptyTotalsLines(params, farm);
+    return `${heading} · ${figures}`;
   }
-  return totalsSummary(groups, !params.product_id, situationFirst);
+  return totalsSummary(groups, !params.product_id, situationFirst, params.status === "open");
 }

@@ -144,11 +144,17 @@ export function productSummary(product: TotalsProduct, situationFirst = false): 
   return parts.join(" · ");
 }
 
-export function totalsSummary(groups: readonly TotalsGroup[], withProductName: boolean, situationFirst = false): string {
+export function totalsSummary(
+  groups: readonly TotalsGroup[],
+  withProductName: boolean,
+  situationFirst = false,
+  statusOpen = false,
+): string {
   const products = groups.flatMap((group) => group.products);
   if (products.length === 0) return "";
   if (products.length === 1 && groups.length === 1) {
     const [product] = products;
+    if (statusOpen && hasOpenSection(product) && !hasOpenContracts(product)) return TOTALS_TEXTS.noOpen.replace(/\.$/, "");
     const line = productSummary(product, situationFirst);
     return withProductName ? `${productLabel(product.product_name)}: ${line}` : line;
   }

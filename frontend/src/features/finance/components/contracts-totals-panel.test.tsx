@@ -295,6 +295,30 @@ describe("ContractsTotalsPanel: collapsed by default", () => {
     expect(await screen.findByTitle(/^Soja: Mais venda do que compra · Venda /)).toBeInTheDocument();
   });
 
+  it("says Nenhum contrato aberto on Abertos when the only product has just closed contracts", async () => {
+    const product = aTotalsProduct({
+      open: { sale: aSide(aFigure(0, 0)), purchase: aSide(aFigure(0, 0)) },
+      closed: { sale: null, purchase: null },
+      situation: { contracted: { direction: "balanced", difference: 0 }, to_move: { direction: "balanced", difference: 0 } },
+      has_closed: true,
+    });
+    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup({ products: [product] })] }));
+    renderPage(<ContractsTotalsPanel params={{ status: "open" }} />);
+    const summary = await screen.findByTitle("Nenhum contrato aberto");
+    expect(summary).toHaveTextContent(/^Nenhum contrato aberto$/);
+    expect(screen.getByRole("button", { name: "Ver totais dos contratos" })).toHaveAttribute("aria-describedby", summary.id);
+  });
+
+  it.each([
+    [{ status: "open" as const }, "Nenhum contrato · Venda 0,00 sc · Compra 0,00 sc"],
+    [{ status: "closed" as const }, "Nenhum contrato encerrado · Venda 0,00 sc · Compra 0,00 sc"],
+    [{ kind: "purchase" as const }, "Nenhum contrato · Compra 0,00 sc"],
+  ])("writes the empty answer on the closed line as the open block does (%o)", async (params, line) => {
+    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [] }));
+    renderPage(<ContractsTotalsPanel params={params} />);
+    expect(await screen.findByTitle(line)).toBeInTheDocument();
+  });
+
   it("never adds two products: says how many products in how many safras", async () => {
     serveContractsTotals(() => ({
       company_kind: "grain_merchant",
