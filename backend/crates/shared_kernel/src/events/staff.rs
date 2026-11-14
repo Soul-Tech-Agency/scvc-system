@@ -32,7 +32,8 @@ pub struct ScheduledSalaryRegistered {
     pub title_id: Uuid,
 }
 
-/// `code`: `partner_not_employee`, `not_found`, `category_kind_mismatch` or `invalid`.
+/// `code`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid` or
+/// `paid_by_hand` (a registered manual Salário of that month exists; staff withdraws the month).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledSalaryRejected {
     pub company_id: Uuid,
@@ -65,6 +66,16 @@ pub struct ScheduledSalarySettled {
     pub settled_on: NaiveDate,
 }
 
+/// `finance` canceled an unsettled scheduled salary launch because the clerk registered a manual
+/// Salário of the same employee and reference month (`manual_payment_id`), in the same transaction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledSalaryReplacedByManual {
+    pub company_id: Uuid,
+    pub launch_id: Uuid,
+    pub employee_payment_id: Uuid,
+    pub manual_payment_id: Uuid,
+}
+
 impl_event!(
     EmployeeSalaryLaunchRequested,
     EmployeeSalaryLaunchWithdrawn,
@@ -72,7 +83,8 @@ impl_event!(
     ScheduledSalaryRejected,
     ScheduledSalaryCanceled,
     ScheduledSalaryCancelRefused,
-    ScheduledSalarySettled
+    ScheduledSalarySettled,
+    ScheduledSalaryReplacedByManual
 );
 
 #[cfg(test)]
@@ -126,6 +138,22 @@ mod tests {
             title_id: Uuid::now_v7(),
             settled_on: "2026-11-07".parse().unwrap(),
         });
+    }
+
+    #[test]
+    fn the_replaced_by_manual_event_has_the_fields_of_the_catalog() {
+        let event = ScheduledSalaryReplacedByManual {
+            company_id: Uuid::now_v7(),
+            launch_id: Uuid::now_v7(),
+            employee_payment_id: Uuid::now_v7(),
+            manual_payment_id: Uuid::now_v7(),
+        };
+        assert_round_trip(event.clone());
+        let envelope = EventEnvelope::new(&Caller::system(None), &event);
+
+        assert_eq!(envelope.event_type, "ScheduledSalaryReplacedByManual");
+        assert!(!envelope.sensitive);
+        assert_eq!(envelope.payload.as_object().unwrap().len(), 4);
     }
 
     #[test]
