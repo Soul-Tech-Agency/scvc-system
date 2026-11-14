@@ -24,6 +24,8 @@ pub mod partner_contract_repository;
 pub mod payroll_queries;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
+#[cfg(test)]
+mod qa_payroll_queries_tests;
 pub mod quality_standard_repository;
 pub mod queries;
 pub mod sale_repository;
