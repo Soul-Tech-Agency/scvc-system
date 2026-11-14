@@ -970,7 +970,7 @@ async fn launches_read(api: &Running, hired: &Hired) -> Vec<(String, String, Val
             )
         })
         .collect();
-    items.sort_by(|a, b| (a.0.clone(), a.1.clone()).cmp(&(b.0.clone(), b.1.clone())));
+    items.sort_by_key(|a| (a.0.clone(), a.1.clone()));
     items
 }
 
