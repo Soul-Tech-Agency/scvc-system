@@ -10,7 +10,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { addMonths } from "@/lib/month";
 import { useMediaQuery } from "@/lib/use-media-query";
 
@@ -20,6 +20,7 @@ import type { RunType } from "../api/types";
 import { RUN_TYPE_LABELS } from "../lib/labels";
 import { runPath } from "../lib/paths";
 import { BalanceMoney, SignedMoney } from "./provision-parts";
+import { ScrollTable } from "./scroll-table";
 
 const PAGE_MONTHS = 12;
 const MAX_MONTHS = 121;
@@ -125,6 +126,7 @@ function StatementTable({ rows, part }: { rows: readonly StatementRow[]; part: P
   const own = rows.filter((row) => principalOf(row, part) !== 0 || chargesOf(row, part) !== 0);
   const current = rows[0] ? balanceOf(rows[0], part) : 0;
   const title = part === "vacation" ? STATEMENT_TEXTS.vacation : STATEMENT_TEXTS.thirteenth;
+  const caption = part === "vacation" ? STATEMENT_TEXTS.vacationCaption : STATEMENT_TEXTS.thirteenthCaption;
   return (
     <section className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -136,10 +138,8 @@ function StatementTable({ rows, part }: { rows: readonly StatementRow[]; part: P
       {own.length === 0 ? (
         <p className="text-sm text-muted-foreground">{STATEMENT_TEXTS.noMovement}</p>
       ) : (
-        <Table>
-          <TableCaption className="sr-only">
-            {part === "vacation" ? STATEMENT_TEXTS.vacationCaption : STATEMENT_TEXTS.thirteenthCaption}
-          </TableCaption>
+        <ScrollTable label={caption}>
+          <TableCaption className="sr-only">{caption}</TableCaption>
           <TableHeader>
             <TableRow>
               <TableHead scope="col">{STATEMENT_TEXTS.columns.month}</TableHead>
@@ -178,7 +178,7 @@ function StatementTable({ rows, part }: { rows: readonly StatementRow[]; part: P
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </ScrollTable>
       )}
       {current < 0 ? <p className="text-sm text-destructive">{STATEMENT_TEXTS.overpaid}</p> : null}
     </section>

@@ -129,6 +129,19 @@ describe("ProvisionStatementSheet", () => {
     ]);
     expect(within(sheet).queryByRole("button", { name: "Ver anteriores" })).not.toBeInTheDocument();
 
+    // D4 (axe scrollable-region-focusable at 360 px): each table scrolls in its own named, focusable region,
+    // with no nested scroller between them.
+    for (const [table, name] of [
+      [vacation, "Extrato da provisão de férias"],
+      [thirteenth, "Extrato da provisão de 13º salário"],
+    ] as const) {
+      const region = within(sheet).getByRole("region", { name });
+      expect(region).toHaveAttribute("tabindex", "0");
+      expect(table.parentElement).toBe(region);
+      region.focus();
+      expect(region).toHaveFocus();
+    }
+
     await userEvent.click(within(sheet).getByRole("button", { name: "Como é calculado" }));
     expect(within(sheet).getByText(/Férias: 1\/12 do mês mais 1\/3 de férias/)).toBeInTheDocument();
     expect(await seriousAxeViolations(container, { modalOpen: true })).toEqual([]);
