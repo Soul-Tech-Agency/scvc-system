@@ -5,6 +5,9 @@
 
 use super::*;
 use crate::application::ports::finance_directory::DirectorySalaryPayment;
+use crate::application::usecases::employee::update::{
+    UpdateEmployeeRequest, UpdateEmployeeUseCase,
+};
 
 fn replaced(pg: &Pg, launch: &SalaryLaunch) -> ScheduledSalaryReplacedByManual {
     ScheduledSalaryReplacedByManual {
@@ -407,4 +410,88 @@ async fn qa_s1b_a_kept_row_is_replaced_by_a_manual_payment(pool: PgPool) {
         audits.last().unwrap()["after"]["reason"],
         "replaced_by_manual"
     );
+}
+
+/// Maestro's case on ab36d191 (AC-34 after Delta A.8): a `kept` row (its settlement reversed)
+/// receives `ReplacedByManual` and becomes `withdrawn`. The termination is undone, so the
+/// month is back inside the window: while the manual Salário is registered nothing is asked;
+/// once it is canceled, the next job launches the month again (a new row; the withdrawn one
+/// stays as history).
+#[sqlx::test(migrations = false)]
+async fn qa_s1b_a_replaced_kept_month_is_relaunched_after_the_manual_payment_is_canceled(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let (carlos, _, december) = carlos_registered(&pg).await;
+    pg.terminate_usecase("2026-11-05")
+        .handle(
+            &owner(pg.world.company_id),
+            TerminateEmployeeRequest {
+                id: carlos.id(),
+                terminated_on: Some(date("2026-10-31")),
+            },
+        )
+        .await
+        .unwrap();
+    pg.deliver(&shared_kernel::events::ScheduledSalaryCancelRefused {
+        company_id: pg.world.company_id,
+        launch_id: december.id(),
+        code: "title_has_settlements".to_string(),
+    })
+    .await;
+    let kept = pg.launch(&carlos, "2026-12").await;
+    assert_eq!(kept.status(), SalaryLaunchStatus::Kept);
+    pg.deliver(&replaced(&pg, &kept)).await;
+    assert_eq!(
+        pg.launch(&carlos, "2026-12").await.status(),
+        SalaryLaunchStatus::Withdrawn
+    );
+
+    UpdateEmployeeUseCase::new(
+        pg.employees(),
+        pg.punches(),
+        Arc::new(pg.world.partners()),
+        Arc::new(pg.world.memberships()),
+        SalaryPorts {
+            ledger: Arc::new(pg.ledger()),
+            finance: Arc::new(paid(&pg, "2026-11-01")),
+            clock: Arc::new(FixedClock(moment("2026-11-06"))),
+        },
+    )
+    .handle(
+        &owner(pg.world.company_id),
+        UpdateEmployeeRequest {
+            terminated_on: Some(None),
+            ..UpdateEmployeeRequest::new(carlos.id())
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        pg.statuses(&carlos).await,
+        [
+            ("2026-11".to_string(), SalaryLaunchStatus::Launched),
+            ("2026-12".to_string(), SalaryLaunchStatus::Withdrawn),
+        ],
+        "undone, but December's reference month is still paid by hand"
+    );
+
+    let canceled = job(&pg, pg.world.finance(), "2026-11-07")
+        .handle(&Caller::system(None), LaunchSalariesRequest)
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(canceled.launched, 1, "{canceled:?}");
+    let decembers: Vec<SalaryLaunchStatus> = pg
+        .statuses(&carlos)
+        .await
+        .into_iter()
+        .filter(|(month, _)| month == "2026-12")
+        .map(|(_, status)| status)
+        .collect();
+    assert_eq!(decembers.len(), 2, "{decembers:?}");
+    assert!(decembers.contains(&SalaryLaunchStatus::Withdrawn));
+    assert!(decembers.contains(&SalaryLaunchStatus::Requested));
 }
