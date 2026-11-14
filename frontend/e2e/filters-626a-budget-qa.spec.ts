@@ -38,6 +38,31 @@ async function open(page: Page, path: string) {
   await page.getByRole("group", { name: "Filtros da lista" }).waitFor();
 }
 
+const PARTNER_NOTE = /^Mostra os contratos em que /;
+
+async function expectPartnerNote(page: Page, width: number) {
+  const group = page.getByRole("group", { name: "Filtros da lista" });
+  const note = page.getByText(PARTNER_NOTE);
+  await expect(note).toBeVisible();
+  await expect(group.getByText(PARTNER_NOTE)).toHaveCount(0);
+  const totals = page.getByRole("region", { name: "Totais dos contratos" });
+  const next = (await totals.count()) > 0 ? totals : page.getByRole("table").first();
+  const groupBox = (await group.boundingBox())!;
+  const nextBox = (await next.boundingBox())!;
+  const noteBox = (await note.boundingBox())!;
+  const together = nextBox.y - groupBox.y;
+  console.log(`NOTE contracts w=${width} note=${Math.round(noteBox.height)} together=${Math.round(together)}`);
+  if (width >= 1280) {
+    expect(together).toBeLessThanOrEqual(108.5);
+    expect(noteBox.height).toBeLessThanOrEqual(20.5);
+  } else if (width >= 768) {
+    expect(together).toBeLessThanOrEqual(164.5);
+  } else {
+    expect(together).toBeLessThanOrEqual(216.5);
+    expect(noteBox.height).toBeLessThanOrEqual(60.5);
+  }
+}
+
 const SCREENS: [string, string, string][] = [
   ["contracts", "/comercial/contratos", "/comercial/contratos?situacao=todos&produto=00000000-0000-4000-8000-000000000001&parceiro=00000000-0000-4000-8000-000000000002"],
   ["tickets", "/balanca/tickets", "/balanca/tickets"],
@@ -57,6 +82,7 @@ for (const [name, path, filtered] of SCREENS) {
       if (width >= 1280) expect(box.height).toBeLessThanOrEqual(40.5);
       else if (width >= 768) expect(box.height).toBeLessThanOrEqual(88.5);
       else expect(box.height).toBeLessThanOrEqual(96.5);
+      if (name === "contracts") await expect(page.getByText(PARTNER_NOTE)).toHaveCount(0);
       await waitForAnimations(page);
       expect(await wcagViolations(page)).toEqual([]);
     });
@@ -69,6 +95,7 @@ for (const [name, path, filtered] of SCREENS) {
       if (width >= 1280) expect(box.height).toBeLessThanOrEqual(80.5);
       else if (width >= 768) expect(box.height).toBeLessThanOrEqual(128.5);
       else expect(box.height).toBeLessThanOrEqual(148.5);
+      if (name === "contracts") await expectPartnerNote(page, width);
     });
   });
 }
