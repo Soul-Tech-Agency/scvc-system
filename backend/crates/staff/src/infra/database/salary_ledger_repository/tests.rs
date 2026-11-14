@@ -11,6 +11,7 @@ use sqlx::PgPool;
 
 use super::*;
 use crate::application::ports::fakes::clock::FixedClock;
+use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::usecases::employee::SalaryPorts;
 use crate::application::usecases::employee::purge::{PurgeEmployeeRequest, PurgeEmployeeUseCase};
@@ -314,6 +315,7 @@ async fn terminate_racing_scheduled_salary_registered_still_withdraws(pool: PgPo
         &LedgerCommand::Reconcile {
             today: date("2026-11-10"),
             retry_rejected: false,
+            paid: Default::default(),
         },
         &actor,
         moment("2026-11-10"),
@@ -492,7 +494,12 @@ async fn the_job_launches_the_new_month_once_and_records_its_run(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let carlos = pg.carlos().await;
     let run = |day: &str| {
-        LaunchSalariesUseCase::new(Arc::new(pg.ledger()), Arc::new(FixedClock(moment(day))))
+        LaunchSalariesUseCase::new(
+            Arc::new(pg.ledger()),
+            pg.employees(),
+            Arc::new(FakeFinanceDirectory::default()),
+            Arc::new(FixedClock(moment(day))),
+        )
     };
 
     let first = run("2026-12-01")
@@ -525,6 +532,8 @@ async fn the_job_asks_again_a_request_stuck_for_a_day(pool: PgPool) {
 
     LaunchSalariesUseCase::new(
         Arc::new(pg.ledger()),
+        pg.employees(),
+        Arc::new(FakeFinanceDirectory::default()),
         Arc::new(FixedClock(
             moment("2026-11-05") + chrono::Duration::hours(1),
         )),
@@ -610,7 +619,12 @@ mod qa {
     use crate::infra::database::export::export_company;
 
     fn job(pg: &Pg, now: DateTime<Utc>) -> LaunchSalariesUseCase {
-        LaunchSalariesUseCase::new(Arc::new(pg.ledger()), Arc::new(FixedClock(now)))
+        LaunchSalariesUseCase::new(
+            Arc::new(pg.ledger()),
+            pg.employees(),
+            Arc::new(FakeFinanceDirectory::default()),
+            Arc::new(FixedClock(now)),
+        )
     }
 
     async fn run_job(pg: &Pg, now: DateTime<Utc>) -> crate::LaunchRunCounts {
@@ -1167,6 +1181,7 @@ mod qa {
             &LedgerCommand::Reconcile {
                 today: date("2026-11-30"),
                 retry_rejected: false,
+                paid: Default::default(),
             },
             &actor,
             moment("2026-11-30"),
@@ -1174,9 +1189,12 @@ mod qa {
         .await
         .unwrap();
         let ledger = Arc::new(pg.ledger());
+        let employees = pg.employees();
         let b = tokio::spawn(async move {
             LaunchSalariesUseCase::new(
                 ledger,
+                employees,
+                Arc::new(FakeFinanceDirectory::default()),
                 Arc::new(FixedClock(at(date("2026-12-01"), "00:05"))),
             )
             .handle(&Caller::system(None), LaunchSalariesRequest)
@@ -1316,11 +1334,16 @@ mod qa_delta1 {
     use super::*;
 
     async fn run_job(pg: &Pg, now: DateTime<Utc>) -> crate::LaunchRunCounts {
-        LaunchSalariesUseCase::new(Arc::new(pg.ledger()), Arc::new(FixedClock(now)))
-            .handle(&Caller::system(None), LaunchSalariesRequest)
-            .await
-            .unwrap()
-            .data
+        LaunchSalariesUseCase::new(
+            Arc::new(pg.ledger()),
+            pg.employees(),
+            Arc::new(FakeFinanceDirectory::default()),
+            Arc::new(FixedClock(now)),
+        )
+        .handle(&Caller::system(None), LaunchSalariesRequest)
+        .await
+        .unwrap()
+        .data
     }
 
     async fn deliver_at<E: Event>(pg: &Pg, event: &E, occurred_at: DateTime<Utc>) {

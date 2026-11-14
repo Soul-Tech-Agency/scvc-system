@@ -471,6 +471,7 @@ mod tests {
     mod e2e_nfe_approval;
     mod fix_invoice_detail_matching;
     mod partner_incomplete;
+    mod qa_74_s1_salary_guard;
     mod qa_78_s1a;
     mod qa_78_s1b;
     mod qa_documents_app;
@@ -8243,9 +8244,14 @@ mod tests {
             let hired = hire(&api, "registered", json!({})).await;
             settle(&api).await;
 
-            let first = staff::launch_salaries(pool.clone(), None).await.unwrap();
+            let directory = || std::sync::Arc::new(FinanceSalaryDirectory::new(pool.clone()));
+            let first = staff::launch_salaries(pool.clone(), directory(), None)
+                .await
+                .unwrap();
             settle(&api).await;
-            let second = staff::launch_salaries(pool, None).await.unwrap();
+            let second = staff::launch_salaries(pool.clone(), directory(), None)
+                .await
+                .unwrap();
             settle(&api).await;
 
             assert_eq!(first.launched, 0, "{first:?}");

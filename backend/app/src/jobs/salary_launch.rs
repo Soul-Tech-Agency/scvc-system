@@ -7,12 +7,15 @@ const RUNS_AT_MINUTE: u32 = 5;
 
 fn run(pool: sqlx::PgPool, request_id: Option<uuid::Uuid>) -> RunFuture {
     Box::pin(async move {
-        let counts = staff::launch_salaries(pool, request_id).await?;
+        let finance =
+            std::sync::Arc::new(crate::adapters::FinanceSalaryDirectory::new(pool.clone()));
+        let counts = staff::launch_salaries(pool, finance, request_id).await?;
         tracing::info!(
             companies = counts.companies,
             employees = counts.employees,
             launched = counts.launched,
             retried = counts.retried,
+            skipped_paid = counts.skipped_paid,
             failed = counts.failed,
             "salary launches"
         );
