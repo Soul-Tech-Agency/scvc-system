@@ -1,0 +1,21 @@
+const ROOT = ["payroll"] as const;
+
+export const payrollKeys = {
+  all: ROOT,
+};
+
+export const chargeProfileKeys = {
+  all: [...ROOT, "charge-profiles"] as const,
+  list: () => [...chargeProfileKeys.all, "list"] as const,
+};
+
+export const rubricKeys = {
+  all: [...ROOT, "rubrics"] as const,
+  list: () => [...rubricKeys.all, "list"] as const,
+};
+
+export const runKeys = {
+  all: [...ROOT, "runs"] as const,
+  lists: () => [...runKeys.all, "list"] as const,
+  list: (query: unknown) => [...runKeys.lists(), query] as const,
+};
