@@ -56,7 +56,8 @@ impl TitleRepository for FakeFinance {
             .titles
             .iter()
             .find(|title| title.company_id() == company_id && title.id() == id)
-            .cloned())
+            .cloned()
+            .map(Title::reloaded))
     }
 
     async fn find_employee_payment_title_any(
@@ -72,7 +73,8 @@ impl TitleRepository for FakeFinance {
                 title.company_id() == company_id
                     && title.origin() == TitleOrigin::EmployeePayment(payment_id)
             })
-            .cloned())
+            .cloned()
+            .map(Title::reloaded))
     }
 
     async fn by_origins(
@@ -90,6 +92,7 @@ impl TitleRepository for FakeFinance {
                     && origins.contains(&title.origin())
             })
             .cloned()
+            .map(Title::reloaded)
             .collect())
     }
 

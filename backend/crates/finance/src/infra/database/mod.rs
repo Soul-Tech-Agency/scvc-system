@@ -151,6 +151,10 @@ mod fiscal_note_title_tests;
 #[cfg(test)]
 mod partner_contract_tests;
 #[cfg(test)]
+mod salary_month_tests;
+#[cfg(test)]
+mod scheduled_salary_settled_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod transaction_correction_tests;

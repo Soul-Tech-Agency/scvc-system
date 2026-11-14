@@ -164,6 +164,28 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
         .collect()
     }
 
+    async fn registered_salaries(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        reference_month: NaiveDate,
+    ) -> Result<Vec<EmployeePayment>, RepositoryError> {
+        sqlx::query_as::<_, EmployeePaymentRow>(concat!(
+            select_employee_payments!(),
+            " WHERE p.company_id = $1 AND p.employee_id = $2 AND p.reference_month = $3
+                AND p.kind = 'salary' AND p.status = 'registered'
+              ORDER BY p.id"
+        ))
+        .bind(company_id)
+        .bind(employee_id)
+        .bind(reference_month)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(restore)
+        .collect()
+    }
+
     async fn registered_between(
         &self,
         company_id: Uuid,
