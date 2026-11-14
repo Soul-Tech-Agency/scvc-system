@@ -46,7 +46,10 @@ function setup(reply: () => Response | Promise<Response> | null = () => null) {
       bodies.push(body);
       const custom = await reply();
       if (custom) return custom;
-      return response(201).json({ data: body.kind === "daily_wage" ? aDailyWage() : anEmployeePayment(), salary_duplicate: null });
+      return response(201).json({
+        data: body.kind === "daily_wage" ? aDailyWage() : anEmployeePayment(),
+        salary_duplicate: null,
+      });
     }),
   );
   return bodies;

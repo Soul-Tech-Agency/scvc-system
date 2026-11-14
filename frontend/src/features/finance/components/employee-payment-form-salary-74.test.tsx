@@ -5,17 +5,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { addMonths, currentMonthInBrasilia, formatYearMonth } from "@/lib/month";
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
-import { aPartner, errorBody } from "@/test/factories";
+import { draftKey } from "@/lib/drafts";
+import { aPartner, aUser, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
-import { restrictedTo } from "@/test/render";
+import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
+import { accountKeys } from "@/lib/account/keys";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 
 import type { RegisteredEmployeePayment, SalaryDuplicate } from "../api/employee-payments";
 import { aCategory, anAccount } from "../test/factories";
 import { EMPLOYEE_ID, anEmployeePayment, serveEmployeePayments, serveEmploymentKind } from "../test/employee-payments";
-import { renderPage, serveAccounts, serveCategories, servePartners } from "../test/helpers";
+import { activeCompany, renderPage, serveAccounts, serveCategories, servePartners } from "../test/helpers";
 import { EmployeePaymentFormPage } from "./employee-payment-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -23,6 +26,8 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 5_000 });
 
+const USER = aUser();
+const COMPANY = activeCompany;
 const NOW = currentMonthInBrasilia();
 const PREVIOUS = addMonths(NOW, -1);
 const PREVIOUS_TEXT = formatYearMonth(PREVIOUS);
@@ -133,6 +138,37 @@ describe("S1b: the reference month is the month worked", () => {
     await screen.findByRole("button", { name: "Corrigir o mês" });
     await userEvent.click(screen.getByRole("button", { name: "Registrar pagamento" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
+  });
+});
+
+describe("S1b: a restored draft keeps its month", () => {
+  beforeEach(() => resetNavigation());
+
+  it("does not overwrite the restored month with the default when the employment kind loads", async () => {
+    setup(null, null as never);
+    sessionStorage.setItem(
+      draftKey(USER.id, COMPANY.id, "pagamento-a-funcionario"),
+      JSON.stringify({
+        version: 1,
+        savedAt: new Date().toISOString(),
+        step: "o-pagamento",
+        furthest: "o-pagamento",
+        values: { employee: EMPLOYEE_ID, kind: "salary", days: "", month: "2026-03", payment: "due", notes: "" },
+        omitted: [],
+      }),
+    );
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(accountKeys.me(), USER);
+    renderInCompany(
+      <NuqsTestingAdapter hasMemory>
+        <EmployeePaymentFormPage />
+      </NuqsTestingAdapter>,
+      { company: COMPANY, userId: USER.id, queryClient },
+    );
+    const field = await screen.findByRole("textbox", { name: MONTH_FIELD });
+    await waitFor(() => expect(field).toHaveValue("03/2026"));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Tipo" })).toHaveTextContent("Salário"));
+    expect(field).toHaveValue("03/2026");
   });
 });
 

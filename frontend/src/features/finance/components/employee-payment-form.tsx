@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info, Minus, Plus, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ComponentProps, type Ref, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type Ref } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -16,7 +16,6 @@ import { MonthInput } from "@/components/shared/month-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
-import { STEP_BACK_LABEL } from "@/components/shared/step-actions";
 import { StepForm, type StepDefinition, type StepSubmitContext } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -263,7 +262,6 @@ function PaymentStep({
   onKindChange,
   onMonthTouched,
   currentMonth,
-  monthFocusRef,
 }: {
   form: PaymentForm;
   suggestion: string | null;
@@ -272,7 +270,6 @@ function PaymentStep({
   onKindChange: (kind: string) => void;
   onMonthTouched: () => void;
   currentMonth: string;
-  monthFocusRef: RefObject<boolean>;
 }) {
   const kind = useWatch({ control: form.control, name: "kind" });
   const days = useWatch({ control: form.control, name: "days" });
@@ -288,12 +285,6 @@ function PaymentStep({
   );
   const halves = daily ? parseHalfDays(days) : null;
   const echo = typeof monthValue === "string" ? referenceMonthEcho(kind, monthValue) : null;
-
-  useEffect(() => {
-    if (!monthFocusRef.current) return;
-    monthFocusRef.current = false;
-    form.setFocus("month");
-  }, [monthFocusRef, form]);
 
   const perDay = halves !== null && typeof amount === "number" && amount > 0 ? perDayAmount(amount, halves) : null;
 
@@ -588,17 +579,13 @@ function EmployeePaymentForm() {
   );
   const kindTouched = useRef(false);
   const monthTouched = useRef(false);
-  const focusMonth = useRef(false);
   const announcement = useRef(EMPLOYEE_PAYMENT_FORM_TEXTS.cleared);
+  const monthDirty = Boolean(form.formState.dirtyFields.month);
+  const applyDefaultMonth = useEffectEvent((kind: string) => {
+    if (!monthTouched.current && !monthDirty) form.setValue("month", defaultReferenceMonth(kind, month));
+  });
   const applyKindMonth = (kind: string) => {
     if (!monthTouched.current) form.setValue("month", defaultReferenceMonth(kind, month));
-  };
-  const fixMonth = () => {
-    focusMonth.current = true;
-    const back = Array.from(document.querySelectorAll<HTMLButtonElement>(`form button`)).find(
-      (button) => button.textContent?.trim() === STEP_BACK_LABEL,
-    );
-    back?.click();
   };
   const categoryDefaulted = useRef(false);
   const [employeeName, setEmployeeName] = useState<string | null>(null);
@@ -611,9 +598,9 @@ function EmployeePaymentForm() {
     const daily = employment.data === "day_laborer";
     const next = daily ? "daily_wage" : "salary";
     form.setValue("kind", next);
-    if (!monthTouched.current) form.setValue("month", defaultReferenceMonth(next, month));
+    applyDefaultMonth(next);
     setSuggested(daily);
-  }, [employee, employment.isPending, employment.data, form, month]);
+  }, [employee, employment.isPending, employment.data, form]);
 
   useEffect(() => {
     if (categoryDefaulted.current || salaries === null) return;
@@ -700,7 +687,6 @@ function EmployeePaymentForm() {
             monthTouched.current = true;
           }}
           currentMonth={month}
-          monthFocusRef={focusMonth}
         />
       ),
     },
@@ -708,8 +694,8 @@ function EmployeePaymentForm() {
       id: "a-conta",
       title: EMPLOYEE_PAYMENT_FORM_TEXTS.stepTitle,
       fields: ["payment", "dueOn", "paidAccount", "paidOn", "category", "notes"],
-      render: () => (
-        <TitleStep form={form} onFixMonth={fixMonth} />
+      render: ({ goToStep }) => (
+        <TitleStep form={form} onFixMonth={() => goToStep("o-pagamento", { focus: "month" })} />
       ),
     },
   ];
@@ -732,9 +718,7 @@ function EmployeePaymentForm() {
         another={{
           label: EMPLOYEE_PAYMENT_FORM_TEXTS.another,
           pendingLabel: EMPLOYEE_PAYMENT_FORM_TEXTS.pending,
-          get announcement() {
-            return announcement.current;
-          },
+          announcement: () => announcement.current,
         }}
       />
     </>
