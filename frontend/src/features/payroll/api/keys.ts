@@ -27,3 +27,10 @@ export const chargeKeys = {
   all: [...ROOT, "charges"] as const,
   month: (competence: string) => [...chargeKeys.all, competence] as const,
 };
+
+export const provisionKeys = {
+  all: [...ROOT, "provisions"] as const,
+  list: (competence: string) => [...provisionKeys.all, "list", competence] as const,
+  statement: (employeeId: string, from: string, to: string) =>
+    [...provisionKeys.all, "statement", employeeId, from, to] as const,
+};

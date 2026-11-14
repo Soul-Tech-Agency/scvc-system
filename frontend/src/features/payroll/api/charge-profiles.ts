@@ -5,6 +5,7 @@ import { dataOf } from "@/lib/api/client";
 
 import { invalidateOnConflict } from "../lib/conflict";
 import { payrollApi } from "./client";
+import { invalidateDerivedFigures } from "./derived";
 import { chargeProfileKeys } from "./keys";
 import type { ChargeProfileData, ChargeRatesBody, CreateChargeProfileBody } from "./types";
 
@@ -37,7 +38,8 @@ function useProfileMutation<TVariables>(mutationFn: (variables: TVariables) => P
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: chargeProfileKeys.all }),
+    onSuccess: () =>
+      Promise.all([queryClient.invalidateQueries({ queryKey: chargeProfileKeys.all }), invalidateDerivedFigures(queryClient)]),
     onError: (error) => {
       refreshPermissionsOnForbidden(queryClient, error);
       invalidateOnConflict(queryClient, error, chargeProfileKeys.all);

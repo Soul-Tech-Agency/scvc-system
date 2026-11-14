@@ -10,6 +10,7 @@ import { dataOf } from "@/lib/api/client";
 import { payrollApi } from "./client";
 import { runKeys } from "./keys";
 import { invalidateOnConflict } from "../lib/conflict";
+import { invalidateDerivedFigures } from "./derived";
 import type {
   CorrectRunBody,
   DiffBody,
@@ -47,7 +48,7 @@ export function useReverseRun() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: ReverseRunBody }) => reverseRun(id, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: runKeys.all }),
+    onSuccess: () => Promise.all([queryClient.invalidateQueries({ queryKey: runKeys.all }), invalidateDerivedFigures(queryClient)]),
     onError: (error) => {
       refreshPermissionsOnForbidden(queryClient, error);
       invalidateOnConflict(queryClient, error, runKeys.all);
@@ -103,7 +104,7 @@ function useRunWrite<TVariables>(mutationFn: (variables: TVariables) => Promise<
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: runKeys.all }),
+    onSuccess: () => Promise.all([queryClient.invalidateQueries({ queryKey: runKeys.all }), invalidateDerivedFigures(queryClient)]),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
 }

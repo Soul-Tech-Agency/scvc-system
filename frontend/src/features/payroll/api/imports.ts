@@ -7,6 +7,7 @@ import { fileNameFromDisposition } from "@/lib/files";
 import type { DownloadedFile } from "@/lib/records/invoices";
 
 import { payrollApi } from "./client";
+import { invalidateDerivedFigures } from "./derived";
 import { runKeys } from "./keys";
 import type { CommitImportBody, RunData, RunType, ValidatedImportBody } from "./types";
 
@@ -55,7 +56,7 @@ export function useCommitImport() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: CommitImportBody }) => commitImport(id, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: runKeys.all }),
+    onSuccess: () => Promise.all([queryClient.invalidateQueries({ queryKey: runKeys.all }), invalidateDerivedFigures(queryClient)]),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
   });
 }
