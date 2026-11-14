@@ -79,6 +79,14 @@ pub trait SalaryLedgerRepository: Send + Sync {
         launch_id: Uuid,
     ) -> Result<Option<SalaryLaunch>, RepositoryError>;
 
+    /// The employee's rows in status `launched`, whose payables finance has registered
+    /// (the daily job asks finance which of them are settled, AC-42).
+    async fn launched(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<Vec<SalaryLaunch>, RepositoryError>;
+
     /// Newest due month first.
     async fn launches(
         &self,

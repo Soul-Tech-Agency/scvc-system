@@ -1682,3 +1682,49 @@ async fn the_settled_event_of_an_unknown_launch_is_acknowledged(pool: PgPool) {
 
     assert_eq!(pg.count("salary_launches").await, 2);
 }
+
+/// QA Security I-2: the consumer acts as `System` in the payload's company and does not
+/// trust the envelope's actor. An envelope that claims a user, with another company in the
+/// payload, finds no launch there and writes nothing; with the launch's company it still
+/// runs as `System`.
+#[sqlx::test(migrations = false)]
+async fn the_settled_consumer_ignores_the_actor_of_the_envelope(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let november = pg.launch(&carlos, "2026-11").await;
+    let subscriber = pg.subscriber("ScheduledSalarySettled");
+    let claimed = |company_id: Uuid| {
+        let mut envelope = EventEnvelope::new(
+            &Caller::system(None),
+            &ScheduledSalarySettled {
+                company_id,
+                launch_id: november.id(),
+                employee_payment_id: Uuid::now_v7(),
+                title_id: Uuid::now_v7(),
+                settled_on: date("2026-11-07"),
+            },
+        );
+        envelope.actor = shared_kernel::CallerKind::User(Uuid::now_v7());
+        envelope
+    };
+
+    subscriber.handle(&claimed(Uuid::now_v7())).await.unwrap();
+    assert_eq!(
+        pg.count("salary_launches").await,
+        2,
+        "another company: nothing"
+    );
+    assert!(
+        actions(&pool, "staff.employee.salary_launch_settled")
+            .await
+            .is_empty()
+    );
+
+    subscriber
+        .handle(&claimed(pg.world.company_id))
+        .await
+        .unwrap();
+    for audit in actions(&pool, "staff.employee.salary_launch_settled").await {
+        assert_eq!(audit["actor"]["kind"], "system");
+    }
+}

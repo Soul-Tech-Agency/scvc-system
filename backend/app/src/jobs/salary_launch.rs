@@ -18,6 +18,7 @@ fn run(pool: sqlx::PgPool, request_id: Option<uuid::Uuid>) -> RunFuture {
             launched = counts.launched,
             retried = counts.retried,
             skipped_paid = counts.skipped_paid,
+            ensured_on_settlement = counts.ensured_on_settlement,
             failed = counts.failed,
             "salary launches"
         );

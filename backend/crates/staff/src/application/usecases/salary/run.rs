@@ -12,9 +12,11 @@ use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
+use crate::enterprise::entities::salary_launch::SalaryLaunch;
 use crate::enterprise::services::salary_ledger::LedgerCommand;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary::reference_month_for;
 
 pub struct LaunchSalariesRequest;
 
@@ -25,6 +27,8 @@ pub struct LaunchRunCounts {
     pub launched: usize,
     pub retried: usize,
     pub skipped_paid: usize,
+    /// Months launched after a month settled in full (AC-42).
+    pub ensured_on_settlement: usize,
     pub failed: usize,
 }
 
@@ -76,8 +80,18 @@ impl LaunchSalariesUseCase {
         let today = date_of(now);
         let mut counts = LaunchRunCounts::default();
         for company_id in self.ledger.companies().await? {
-            if self.companies.find(company_id).await?.is_none() {
-                continue;
+            match self.companies.find(company_id).await {
+                Ok(Some(_)) => {}
+                Ok(None) => continue,
+                Err(error) => {
+                    counts.failed += 1;
+                    tracing::error!(
+                        %company_id,
+                        error = %error,
+                        "salary launch could not read one company"
+                    );
+                    continue;
+                }
             }
             let actor = Actor::system(caller.request_id(), company_id);
             let employees = self
@@ -87,8 +101,8 @@ impl LaunchSalariesUseCase {
             counts.companies += 1;
             for employee_id in employees {
                 counts.employees += 1;
-                let paid = match self.paid_months(company_id, employee_id, today).await {
-                    Ok(paid) => paid,
+                let reads = match self.reads(company_id, employee_id, today).await {
+                    Ok(reads) => reads,
                     Err(error) => {
                         counts.failed += 1;
                         tracing::error!(
@@ -100,7 +114,12 @@ impl LaunchSalariesUseCase {
                         continue;
                     }
                 };
-                let command = LedgerCommand::Job { today, paid };
+                let (paid, settled) = reads;
+                let command = LedgerCommand::Job {
+                    today,
+                    paid,
+                    settled,
+                };
                 match self
                     .ledger
                     .apply(company_id, employee_id, &command, &actor, now)
@@ -110,6 +129,7 @@ impl LaunchSalariesUseCase {
                         counts.launched += effects.inserted.len();
                         counts.retried += effects.retried;
                         counts.skipped_paid += effects.skipped_paid;
+                        counts.ensured_on_settlement += effects.ensured_on_settlement;
                     }
                     Ok(None) => {}
                     Err(error) => {
@@ -136,22 +156,69 @@ impl LaunchSalariesUseCase {
             "launched": counts.launched,
             "retried": counts.retried,
             "skipped_paid": counts.skipped_paid,
+            "ensured_on_settlement": counts.ensured_on_settlement,
             "failed": counts.failed,
         }));
         self.ledger.record_run(&action).await?;
         Ok(LaunchSalariesResponse { data: counts })
     }
 
-    /// An employee that no longer exists or has no terms to schedule has nothing to guard.
-    async fn paid_months(
+    /// Both reads of the employee's decision, before his transaction (E5-4): the reference
+    /// months paid by hand (AC-33) and the due months of his launched rows that finance
+    /// reports settled in full (AC-42). An employee that no longer exists or has no terms to
+    /// schedule has nothing to guard.
+    async fn reads(
         &self,
         company_id: Uuid,
         employee_id: Uuid,
         today: chrono::NaiveDate,
-    ) -> Result<BTreeSet<Month>, UseCaseError> {
-        match self.employees.find_by_id(company_id, employee_id).await? {
-            Some(employee) => paid_reference_months(self.finance.as_ref(), &employee, today).await,
-            None => Ok(BTreeSet::new()),
+    ) -> Result<(BTreeSet<Month>, BTreeSet<Month>), UseCaseError> {
+        let Some(employee) = self.employees.find_by_id(company_id, employee_id).await? else {
+            return Ok((BTreeSet::new(), BTreeSet::new()));
+        };
+        let paid = paid_reference_months(self.finance.as_ref(), &employee, today).await?;
+        if employee.salary().is_none() || employee.is_removed() {
+            return Ok((paid, BTreeSet::new()));
         }
+        let launched = self.ledger.launched(company_id, employee_id).await?;
+        let ids: Vec<Uuid> = launched.iter().map(SalaryLaunch::id).collect();
+        if ids.is_empty() {
+            return Ok((paid, BTreeSet::new()));
+        }
+        let payments = self.finance.salary_payments(company_id, &ids).await?;
+        let settled: BTreeSet<Month> = launched
+            .iter()
+            .filter(|launch| {
+                payments.get(&launch.id()).is_some_and(|payment| {
+                    payment.payment_status == "registered"
+                        && payment.title_status.as_deref() == Some("settled")
+                })
+            })
+            .map(SalaryLaunch::due_month)
+            .collect();
+        // The ensure may reach a month past the window (C + 2): guard those references too.
+        let cap = Month::of(today).next().next();
+        let extra: Vec<Month> = settled
+            .iter()
+            .flat_map(|month| [month.next(), month.next().next()])
+            .filter(|month| *month <= cap)
+            .map(reference_month_for)
+            .filter(|reference| !paid.contains(reference))
+            .collect();
+        let mut paid = paid;
+        if !extra.is_empty() {
+            let days: Vec<chrono::NaiveDate> =
+                extra.iter().map(|month| month.first_day()).collect();
+            let found = self
+                .finance
+                .salary_payment_months(company_id, &[employee.partner_id()], &days)
+                .await?;
+            paid.extend(
+                extra
+                    .into_iter()
+                    .filter(|month| found.contains(&(employee.partner_id(), month.first_day()))),
+            );
+        }
+        Ok((paid, settled))
     }
 }

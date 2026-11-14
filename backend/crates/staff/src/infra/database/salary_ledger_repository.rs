@@ -380,6 +380,23 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
         Ok(launches(row.into_iter().collect())?.pop())
     }
 
+    async fn launched(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<Vec<SalaryLaunch>, RepositoryError> {
+        let rows = sqlx::query_as::<_, LaunchRow>(concat!(
+            select_launches!(),
+            " WHERE company_id = $1 AND employee_id = $2 AND status = 'launched'
+              ORDER BY due_month"
+        ))
+        .bind(company_id)
+        .bind(employee_id)
+        .fetch_all(&self.pool)
+        .await?;
+        launches(rows)
+    }
+
     async fn launches(
         &self,
         company_id: Uuid,
