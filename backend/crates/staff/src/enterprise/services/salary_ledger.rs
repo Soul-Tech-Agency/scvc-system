@@ -261,7 +261,7 @@ impl Working<'_> {
         };
         self.check_admission(&terms)?;
         if retry_rejected {
-            self.ask_again(&terms, |row, _| {
+            self.ask_again(&terms, paid, |row, _| {
                 row.status() == SalaryLaunchStatus::Rejected
             })?;
         }
@@ -278,7 +278,7 @@ impl Working<'_> {
         let Some(terms) = self.terms() else {
             return Ok(());
         };
-        self.ask_again(&terms, |row, now| {
+        self.ask_again(&terms, paid, |row, now| {
             row.status() == SalaryLaunchStatus::Rejected
                 && older_than(row.last_requested_at(), now, REJECTED_RETRY_AFTER_HOURS)
         })?;
@@ -324,9 +324,15 @@ impl Working<'_> {
         }
     }
 
+    /// Asks again the rows `due` picks. A `Rejected` row whose reference month is in `paid`
+    /// is left as it is, with no write and no event: finance would now accept it and a
+    /// second `Salário` would be registered next to the one paid by hand (AC-33). It is
+    /// re-checked on every decision, so a manual payment canceled later frees it (AC-34),
+    /// and it counts in `skipped_paid`.
     fn ask_again(
         &mut self,
         terms: &SalaryTerms,
+        paid: &BTreeSet<Month>,
         due: impl Fn(&SalaryLaunch, DateTime<Utc>) -> bool,
     ) -> Result<(), DomainError> {
         let now = self.now;
@@ -334,6 +340,12 @@ impl Working<'_> {
         for index in 0..self.rows.len() {
             let month = self.rows[index].0.due_month();
             if month < first || !self.within(month) || !due(&self.rows[index].0, now) {
+                continue;
+            }
+            if self.rows[index].0.status() == SalaryLaunchStatus::Rejected
+                && paid.contains(&self.rows[index].0.reference_month())
+            {
+                self.effects.skipped_paid += 1;
                 continue;
             }
             let due_on = terms.due_rule().due_on(month)?;
