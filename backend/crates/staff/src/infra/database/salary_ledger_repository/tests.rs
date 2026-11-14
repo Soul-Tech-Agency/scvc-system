@@ -1858,3 +1858,5 @@ async fn a_paid_by_hand_refusal_withdraws_the_requested_month(pool: PgPool) {
     assert_eq!(withdrawn.status(), SalaryLaunchStatus::Withdrawn);
     assert_eq!(withdrawn.cancel_reason(), Some("replaced_by_manual"));
 }
+
+mod qa_s1b;
