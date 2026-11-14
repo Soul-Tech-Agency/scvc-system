@@ -1,6 +1,7 @@
 pub mod company_data_repository;
 pub mod employee_repository;
 pub mod export;
+pub mod payroll_queries;
 pub mod queries;
 pub mod salary_ledger_repository;
 pub mod time_punch_repository;
