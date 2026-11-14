@@ -32,10 +32,14 @@ const OFFSET: &str = "Esta baixa é uma compensação da troca e não pode ser e
 const UNCHANGED_ONE: &str = "O saldo da conta não muda.";
 const UNCHANGED_ALL: &str = "Os saldos das contas não mudam.";
 const UNCONFIRMED_THESE: &str = "Não consegui confirmar estas; vou conferir.";
-/// The effect on employees' pay of settling a salary payable (ADR 0015 Delta A.9, S-1).
-pub const SALARY_SETTLED: &str = "Pagamento de funcionário: se for o salário programado, quitar esta parcela pode lançar desde já os salários dos próximos meses (até dois).";
-/// The effect on employees' pay of reopening a salary payable (ADR 0015 Delta A.9, S-1).
-pub const SALARY_REOPENED: &str = "Pagamento de funcionário: se for o salário programado, ao estornar esta baixa ele volta a ficar em aberto, e um Salário lançado à mão para o mesmo mês passará a substituí-lo.";
+/// A baixa that leaves a salary payable's installment paid (`assistant-texts.md` 15.5).
+pub const SALARY_SETTLED: &str = "Pagamento a funcionário: se este for um salário lançado automaticamente, com esta baixa a parcela fica paga, e o sistema pode lançar desde já os salários dos próximos meses (até dois).";
+/// A correction that leaves a salary payable's installment paid (15.5).
+pub const SALARY_SETTLED_BY_UPDATE: &str = "Pagamento a funcionário: se este for um salário lançado automaticamente, com esta correção a parcela fica paga, e o sistema pode lançar desde já os salários dos próximos meses (até dois).";
+/// A correction that reopens a salary payable's installment (15.5).
+pub const SALARY_REOPENED_BY_UPDATE: &str = "Pagamento a funcionário: se este for um salário lançado automaticamente, com esta correção a parcela volta a ter valor em aberto. Os salários dos próximos meses que já foram lançados continuam lançados.";
+/// An estorno of a salary payable's baixa (15.5).
+pub const SALARY_REOPENED: &str = "Pagamento a funcionário: se este for um salário lançado automaticamente, ao estornar esta baixa a parcela volta a ter valor em aberto. Se ela ficar sem nenhuma baixa, registrar um pagamento do tipo Salário para o mesmo mês cancela este salário.";
 
 /// What the items of one preview share: the titles read, the installments'
 /// open amounts as the earlier items leave them, the titles whose `version`
@@ -141,15 +145,22 @@ fn partner_of(title: &Value) -> String {
     }
 }
 
-/// The salary line of an item on a title of origin `employee_payment` whose
-/// installment goes from open to settled, or from settled to open.
-pub fn salary_line(title: &Value, open: i64, open_after: i64) -> Option<&'static str> {
+/// The salary line (15.5) of a register or correction on a title of origin
+/// `employee_payment` whose installment goes from open to paid, or, for a
+/// correction, from paid to open.
+pub fn salary_line(
+    operation_id: &str,
+    title: &Value,
+    open: i64,
+    open_after: i64,
+) -> Option<&'static str> {
     if title["origin"] != "employee_payment" {
         return None;
     }
-    match (open > 0, open_after > 0) {
-        (true, false) => Some(SALARY_SETTLED),
-        (false, true) => Some(SALARY_REOPENED),
+    match (operation_id, open > 0, open_after > 0) {
+        (SETTLEMENT_REGISTER, true, false) => Some(SALARY_SETTLED),
+        (SETTLEMENT_UPDATE, true, false) => Some(SALARY_SETTLED_BY_UPDATE),
+        (SETTLEMENT_UPDATE, false, true) => Some(SALARY_REOPENED_BY_UPDATE),
         _ => None,
     }
 }
@@ -238,7 +249,7 @@ impl Assistant {
             brl(amount),
             date(&body["settled_on"])
         )];
-        lines.extend(salary_line(&title, open, open_after).map(str::to_owned));
+        lines.extend(salary_line(SETTLEMENT_REGISTER, &title, open, open_after).map(str::to_owned));
         if body["settled_on"] == installment["due_on"] {
             lines.push(due_line(&installment["due_on"]));
             batch.due += 1;
@@ -356,7 +367,7 @@ impl Assistant {
         batch.opens.insert((title_id, number), open_after);
         lines.push(format!("  Falta na parcela depois: {}", brl(open_after)));
         lines.push(format!("  {TITLE_KEY}{title_id}"));
-        lines.extend(salary_line(&title, open, open_after).map(str::to_owned));
+        lines.extend(salary_line(SETTLEMENT_UPDATE, &title, open, open_after).map(str::to_owned));
         if settled_on == installment["due_on"] {
             lines.push(due_line(&installment["due_on"]));
             batch.due += 1;

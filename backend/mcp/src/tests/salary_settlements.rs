@@ -11,9 +11,13 @@ use serde_json::{Value, json};
 
 use super::writes::{SALARY_TITLE, SALE_TITLE, Shared, write_api};
 use super::{FULL, server_with};
-use crate::corrections::{SALARY_REOPENED, SALARY_SETTLED};
 
 const MANUAL_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
+/// The texts of `assistant-texts.md` 15.5 (`build/design-74-salary-on-settlement` @ 8a4e0945), word for word.
+const SALARY_SETTLED: &str = "Pagamento a funcionário: se este for um salário lançado automaticamente, com esta baixa a parcela fica paga, e o sistema pode lançar desde já os salários dos próximos meses (até dois).";
+const SALARY_SETTLED_BY_UPDATE: &str = "Pagamento a funcionário: se este for um salário lançado automaticamente, com esta correção a parcela fica paga, e o sistema pode lançar desde já os salários dos próximos meses (até dois).";
+const SALARY_REOPENED_BY_UPDATE: &str = "Pagamento a funcionário: se este for um salário lançado automaticamente, com esta correção a parcela volta a ter valor em aberto. Os salários dos próximos meses que já foram lançados continuam lançados.";
+const SALARY_REOPENED: &str = "Pagamento a funcionário: se este for um salário lançado automaticamente, ao estornar esta baixa a parcela volta a ter valor em aberto. Se ela ficar sem nenhuma baixa, registrar um pagamento do tipo Salário para o mesmo mês cancela este salário.";
 const ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000020";
 const DUE: &str = "Atenção: a data do pagamento é igual ao vencimento da parcela (10/11/2026). Confira no extrato do banco se o dinheiro entrou ou saiu nesse dia.";
 
@@ -110,7 +114,7 @@ fn lines(item: &Value) -> Vec<String> {
 fn salary_lines(item: &Value) -> Vec<String> {
     lines(item)
         .into_iter()
-        .filter(|line| line.contains("Pagamento de funcionário"))
+        .filter(|line| line.starts_with("Pagamento a funcionário"))
         .collect()
 }
 
@@ -190,17 +194,20 @@ async fn a_salary_correction_states_the_effect_in_both_directions() {
     assert_eq!(answer["items"][0]["detail"]["open_after"], 0, "{answer}");
     assert_eq!(
         salary_lines(&answer["items"][0]),
-        vec![SALARY_SETTLED],
+        vec![SALARY_SETTLED_BY_UPDATE],
         "{answer}"
     );
     assert_eq!(answer["items"][1]["detail"]["open_after"], 100, "{answer}");
     assert_eq!(
         salary_lines(&answer["items"][1]),
-        vec![SALARY_REOPENED],
+        vec![SALARY_REOPENED_BY_UPDATE],
         "{answer}"
     );
     let registered = json!(ledger.lock().unwrap().previews).to_string();
-    assert!(registered.contains(SALARY_SETTLED) && registered.contains(SALARY_REOPENED));
+    assert!(
+        registered.contains(SALARY_SETTLED_BY_UPDATE)
+            && registered.contains(SALARY_REOPENED_BY_UPDATE)
+    );
 }
 
 #[tokio::test]
@@ -219,7 +226,10 @@ async fn a_correction_on_another_origin_or_that_keeps_the_state_has_no_salary_li
     assert!(salary_lines(&answer["items"][0]).is_empty(), "{answer}");
 
     let answer = preview(&server, json!([correct(first, 1300)])).await;
-    assert_eq!(salary_lines(&answer["items"][0]), vec![SALARY_SETTLED]);
+    assert_eq!(
+        salary_lines(&answer["items"][0]),
+        vec![SALARY_SETTLED_BY_UPDATE]
+    );
 }
 
 #[tokio::test]
