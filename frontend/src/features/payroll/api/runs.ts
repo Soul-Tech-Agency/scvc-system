@@ -1,6 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
+import { fileNameFromDisposition } from "@/lib/files";
+import type { DownloadedFile } from "@/lib/records/invoices";
 
 import { dataOf } from "@/lib/api/client";
 
@@ -9,6 +11,7 @@ import { runKeys } from "./keys";
 import { invalidateOnConflict } from "../lib/conflict";
 import type {
   CorrectRunBody,
+  DiffBody,
   DraftEmployeeData,
   RecordRunBody,
   ReverseRunBody,
@@ -109,4 +112,31 @@ export function useRecordRun() {
 
 export function useCorrectRun() {
   return useRunWrite(({ id, body }: { id: string; body: CorrectRunBody }) => correctRun(id, body));
+}
+
+export const RUN_PDF_FILE_NAME = "folha-do-contador.pdf";
+
+export async function fetchRunDocument(id: string): Promise<DownloadedFile> {
+  const result = await payrollApi.GET("/payroll/documents/{id}/file", { params: { path: { id } }, parseAs: "blob" });
+  return {
+    blob: dataOf(result),
+    fileName: fileNameFromDisposition(result.response.headers.get("Content-Disposition")) ?? RUN_PDF_FILE_NAME,
+  };
+}
+
+export async function fetchRunDiff(id: string, number: number, against: number, signal?: AbortSignal): Promise<DiffBody> {
+  return dataOf(
+    await payrollApi.GET("/payroll/runs/{id}/versions/{number}/diff", {
+      params: { path: { id, number }, query: { against } },
+      signal,
+    }),
+  );
+}
+
+export function useRunDiff(id: string, number: number, against: number | null) {
+  return useQuery({
+    queryKey: [...runKeys.details(), id, "diff", number, against] as const,
+    queryFn: ({ signal }) => fetchRunDiff(id, number, against ?? number - 1, signal),
+    enabled: against !== null,
+  });
 }

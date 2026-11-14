@@ -317,9 +317,9 @@ type Operation<TPath, TQuery, TBody, TResponse, TStatus extends 200 | 201 = 200>
 
 type IdPath = { id: string };
 
-type FileOperation<TQuery> = Body<never> & {
-  parameters: Params<never, TQuery>;
-  responses: { 200: { headers: Headers; content: { "text/csv": string } } } & {
+type FileOperation<TPath, TQuery> = Body<never> & {
+  parameters: Params<TPath, TQuery>;
+  responses: { 200: { headers: Headers; content: { "application/octet-stream": string } } } & {
     default: { headers: Headers; content: { "application/json": ErrorBody } };
   };
 };
@@ -356,7 +356,10 @@ export type PayrollPaths = {
     post: Operation<IdPath, never, ReverseRunBody, Data<RunData>, 201>;
   };
   "/payroll/import-template": {
-    get: FileOperation<{ format?: "csv" | "xlsx" }>;
+    get: FileOperation<never, { format?: "csv" | "xlsx" }>;
+  };
+  "/payroll/documents/{id}/file": {
+    get: FileOperation<IdPath, never>;
   };
   "/payroll/imports/{id}/commit": {
     post: Operation<IdPath, never, CommitImportBody, Data<RunData>>;

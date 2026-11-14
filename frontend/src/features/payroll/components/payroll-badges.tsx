@@ -1,5 +1,9 @@
 import {
   Archive,
+  CircleDot,
+  FileSpreadsheet,
+  History,
+  Pencil,
   Calendar,
   DoorOpen,
   Gift,
@@ -81,4 +85,20 @@ export function TotalsBadge({ status }: { status: TotalsStatus }) {
   if (status === "matches") return <StatusBadge variant="success" icon={CheckCircle2} label="Confere" />;
   if (status === "differs") return <StatusBadge variant="warning" icon={TriangleAlert} label="Não confere" />;
   return <ReversedBadge />;
+}
+
+export function SourceBadge({ source }: { source: string }) {
+  return source === "manual" ? (
+    <StatusBadge variant="outline" icon={Pencil} label="Manual" />
+  ) : (
+    <StatusBadge variant="outline" icon={FileSpreadsheet} label="Importada" />
+  );
+}
+
+export function VersionBadge({ number, current }: { number: number; current: boolean }) {
+  return current ? (
+    <StatusBadge variant="outline" icon={CircleDot} label={`Versão ${number} · Atual`} />
+  ) : (
+    <StatusBadge variant="secondary" icon={History} label={`Versão ${number} · Substituída`} />
+  );
 }
