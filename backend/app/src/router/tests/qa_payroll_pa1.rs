@@ -1946,3 +1946,483 @@ async fn qa_pa1_a_rel2_database_is_upgraded_by_payroll_migrate(pool: PgPool) {
     assert!(!centers["data"].as_array().unwrap().is_empty(), "{centers}");
     assert_eq!(applied(&api.pool).await, applied_after);
 }
+
+// ---------------------------------------------------------------- Amendment 12 (head 87398085)
+
+fn by_employee<'a>(rows: &'a Value, employee: &str) -> &'a Value {
+    rows["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["employee_id"] == employee)
+        .unwrap_or_else(|| panic!("{employee} not in {rows}"))
+}
+
+fn named(row: &Value) -> (Value, Value, Value) {
+    (
+        row["employee_name"].clone(),
+        row["employee_purged"].clone(),
+        row["terminated_on"].clone(),
+    )
+}
+
+/// Amendment 12, 1-2 over the real staff / party adapters: GET /payroll/provisions names each
+/// employee (current, terminated with `terminated_on`, purged with null name and its amounts still
+/// counted); the provision openings carry the same name / purged pair on list, set and update; the
+/// statement's consumption rows carry the run id and the accrual and opening rows null. Another
+/// company's employee is neither listed nor accepted.
+#[sqlx::test]
+async fn qa_pa1_amendment_12_provision_names_terminated_on_and_the_statement_run_id(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let token = api.sign_up_and_log_in().await;
+    let company = second_company(&api, &token).await;
+    let elsewhere = api.company_of(&token).await;
+    let ana = employee(
+        &api,
+        &token,
+        &company,
+        "Ana Lima",
+        "123.456.789-09",
+        "Tratorista",
+    )
+    .await;
+    let bruno = employee(
+        &api,
+        &token,
+        &company,
+        "Bruno Reis",
+        "987.654.321-00",
+        "Operador",
+    )
+    .await;
+    let carla = employee(
+        &api,
+        &token,
+        &company,
+        "Carla Dias",
+        "246.813.579-28",
+        "Cozinheira",
+    )
+    .await;
+    let stranger = employee(
+        &api,
+        &token,
+        &elsewhere,
+        "Davi Souza",
+        "135.792.468-28",
+        "Vaqueiro",
+    )
+    .await;
+    let rubric = earning_rubric(&api, &token, &company).await;
+    let rubrics = ok(&api, &token, &company, "GET", "/payroll/rubrics", None).await;
+    let vacation = rubrics["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|rubric| rubric["management_category"] == "vacation")
+        .expect("a seeded vacation rubric")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // Openings: Ana's in January, Carla's (purged later) in October.
+    let ana_opening = ok(&api, &token, &company, "POST", "/payroll/provision-openings", Some(json!({
+        "employee_id": ana.employee, "kind": "vacation_due", "as_of": "2026-01-01", "amount": 120_000, "document_id": null }))).await;
+    assert_eq!(
+        (
+            ana_opening["data"]["employee_name"].clone(),
+            ana_opening["data"]["employee_purged"].clone()
+        ),
+        (json!("Ana Lima"), json!(false)),
+        "{ana_opening}"
+    );
+    let carla_opening = ok(&api, &token, &company, "POST", "/payroll/provision-openings", Some(json!({
+        "employee_id": carla.employee, "kind": "vacation_proportional", "as_of": "2026-10-01", "amount": 77_000, "document_id": null }))).await;
+    assert_eq!(
+        carla_opening["data"]["employee_name"], "Carla Dias",
+        "{carla_opening}"
+    );
+    let (status, _, refused) = api
+        .call("POST", "/payroll/provision-openings", Some(&token), Some(&company), Some(json!({
+            "employee_id": stranger.employee, "kind": "vacation_due", "as_of": "2026-10-01", "amount": 1, "document_id": null })))
+        .await;
+    assert!(
+        status.is_client_error() && status != StatusCode::FORBIDDEN,
+        "{status} {refused}"
+    );
+
+    // October: Ana takes vacation (consumption), Bruno and Carla only salary.
+    let mut ana_line = line(&ana.employee, json!("Tratorista"), &rubric, 300_000);
+    ana_line["lines"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "rubric_id": vacation, "reference": null, "amount": 50_000 }));
+    let recorded = ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        "/payroll/runs",
+        Some(json!({
+        "competence": "2026-10-01", "run_type": "monthly",
+        "reported": { "earnings": 650_000, "deductions": 0, "net": 650_000 },
+        "employees": [
+            ana_line.clone(),
+            line(&bruno.employee, json!("Operador"), &rubric, 200_000),
+            line(&carla.employee, json!("Cozinheira"), &rubric, 100_000),
+        ] })),
+    )
+    .await;
+    let run = recorded["data"]["id"].as_str().unwrap().to_string();
+    // A correction raises Ana's vacation: a consumption adjustment of the same run.
+    ana_line["lines"][1]["amount"] = json!(60_000);
+    ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        &format!("/payroll/runs/{run}/versions"),
+        Some(json!({
+        "base_number": 1, "reason": "Ajuste de férias",
+        "reported": { "earnings": 660_000, "deductions": 0, "net": 660_000 },
+        "employees": [
+            ana_line,
+            line(&bruno.employee, json!("Operador"), &rubric, 200_000),
+            line(&carla.employee, json!("Cozinheira"), &rubric, 100_000),
+        ] })),
+    )
+    .await;
+
+    let uri = "/payroll/provisions?competence=2026-10-01";
+    let before = ok(&api, &token, &company, "GET", uri, None).await;
+    for person in [&ana, &bruno, &carla] {
+        assert_eq!(
+            named(by_employee(&before, &person.employee)).1,
+            json!(false),
+            "{before}"
+        );
+        assert_eq!(
+            named(by_employee(&before, &person.employee)).2,
+            Value::Null,
+            "{before}"
+        );
+    }
+    let carla_before = by_employee(&before, &carla.employee).clone();
+
+    // Bruno is terminated on 20/10; Carla removed and purged.
+    ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        &format!("/employees/{}/terminate", bruno.employee),
+        Some(json!({ "terminated_on": "2026-10-20" })),
+    )
+    .await;
+    for path in [
+        format!("/employees/{}", carla.employee),
+        format!("/partners/{}", carla.partner),
+    ] {
+        ok(&api, &token, &company, "DELETE", &path, None).await;
+    }
+    ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        &format!("/partners/{}/purge", carla.partner),
+        None,
+    )
+    .await;
+    api.dispatcher.deliver_pending().await;
+
+    let after = ok(&api, &token, &company, "GET", uri, None).await;
+    assert_eq!(after["data"].as_array().unwrap().len(), 3, "{after}");
+    assert_eq!(
+        named(by_employee(&after, &ana.employee)),
+        (json!("Ana Lima"), json!(false), Value::Null)
+    );
+    assert_eq!(
+        named(by_employee(&after, &bruno.employee)),
+        (json!("Bruno Reis"), json!(false), json!("2026-10-20")),
+        "a terminated employee keeps the name and shows the date"
+    );
+    let carla_after = by_employee(&after, &carla.employee);
+    assert_eq!(
+        named(carla_after),
+        (Value::Null, json!(true), Value::Null),
+        "{carla_after}"
+    );
+    assert_eq!(
+        (carla_after["month"].clone(), carla_after["balance"].clone()),
+        (
+            carla_before["month"].clone(),
+            carla_before["balance"].clone()
+        ),
+        "the purged employee's amounts still count"
+    );
+    assert!(!after.to_string().contains("Carla"), "{after}");
+    let other = ok(&api, &token, &elsewhere, "GET", uri, None).await;
+    assert!(!other.to_string().contains(&ana.employee), "{other}");
+
+    let openings = ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        "/payroll/provision-openings",
+        None,
+    )
+    .await;
+    let opening = |employee: &str| {
+        openings["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["employee_id"] == employee)
+            .unwrap_or_else(|| panic!("{employee} not in {openings}"))
+            .clone()
+    };
+    let (a, c) = (opening(&ana.employee), opening(&carla.employee));
+    assert_eq!(
+        (a["employee_name"].clone(), a["employee_purged"].clone()),
+        (json!("Ana Lima"), json!(false))
+    );
+    assert_eq!(
+        (
+            c["employee_name"].clone(),
+            c["employee_purged"].clone(),
+            c["amount"].clone()
+        ),
+        (Value::Null, json!(true), json!(77_000))
+    );
+    assert!(!openings.to_string().contains("Carla"), "{openings}");
+    let updated = ok(
+        &api,
+        &token,
+        &company,
+        "PATCH",
+        &format!(
+            "/payroll/provision-openings/{}",
+            ana_opening["data"]["id"].as_str().unwrap()
+        ),
+        Some(json!({ "amount": 130_000 })),
+    )
+    .await;
+    assert_eq!(
+        (
+            updated["data"]["employee_name"].clone(),
+            updated["data"]["employee_purged"].clone(),
+            updated["data"]["amount"].clone()
+        ),
+        (json!("Ana Lima"), json!(false), json!(130_000))
+    );
+
+    let statement = ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        &format!(
+            "/payroll/provisions/{}?from=2026-01-01&to=2026-10-01",
+            ana.employee
+        ),
+        None,
+    )
+    .await;
+    let rows = statement["data"].as_array().unwrap();
+    let kinds: BTreeSet<&str> = rows
+        .iter()
+        .map(|row| row["kind"].as_str().unwrap())
+        .collect();
+    for kind in ["opening", "accrual", "consumption"] {
+        assert!(kinds.contains(kind), "no {kind} row: {statement}");
+    }
+    for row in rows {
+        let expected = match row["kind"].as_str().unwrap() {
+            "opening" | "accrual" => Value::Null,
+            _ => json!(run),
+        };
+        assert_eq!(row["run_id"], expected, "{row}");
+        assert!(row.as_object().unwrap().contains_key("run_id"), "{row}");
+    }
+}
+
+// ---------------------------------------------------------------- Amendment 12, 4: the uploads
+
+type Held = (
+    tokio::sync::mpsc::Sender<Result<bytes::Bytes, std::io::Error>>,
+    tokio::task::JoinHandle<StatusCode>,
+);
+
+/// Starts an upload whose body has sent its first part and then waits: when this returns, the
+/// handler has started reading the body, so the request is past the upload limiter.
+async fn held_upload(api: &Running, path: &str, credential: &str, company: &str) -> Held {
+    let (sender, receiver) = tokio::sync::mpsc::channel(1);
+    let body = Body::from_stream(futures_util::stream::unfold(
+        receiver,
+        |mut receiver| async move { receiver.recv().await.map(|chunk| (chunk, receiver)) },
+    ));
+    let mut builder = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header("origin", "https://app.example.com")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={BOUNDARY}"),
+        )
+        .header("x-company-id", company);
+    builder = if credential.starts_with("Bearer ") {
+        builder.header("authorization", credential)
+    } else {
+        builder.header("cookie", format!("session={credential}"))
+    };
+    let request = builder.body(body).unwrap();
+    let router = api.router.clone();
+    let task = tokio::spawn(async move { router.oneshot(request).await.unwrap().status() });
+    let start = format!(
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.pdf\"\r\nContent-Type: application/pdf\r\n\r\n"
+    );
+    sender.send(Ok(bytes::Bytes::from(start))).await.unwrap();
+    // The channel holds one chunk: this send returns only once the first was read.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        sender.send(Ok(bytes::Bytes::from_static(b"%PDF-1.4\n"))),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("{path}: the body was never read"))
+    .unwrap();
+    (sender, task)
+}
+
+/// Amendment 12, 4 through the real middleware stack: POST /payroll/imports and
+/// POST /payroll/runs/{id}/documents take the held-body upload slots (2 per caller, 4 per company)
+/// and answer 503 busy beyond them, while payroll's other routes never wait for a slot; a caller
+/// without payroll:create is refused 403 before its body is read (a body that never ends).
+#[sqlx::test]
+async fn qa_pa1_payroll_uploads_take_the_held_body_slots_and_answer_busy(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let token = api.sign_up_and_log_in().await;
+    let company = api.company_of(&token).await;
+    let first = integration_key(&api, &token, &company, &[PR, PC]).await;
+    let second = integration_key(&api, &token, &company, &[PC]).await;
+    let reader = integration_key(&api, &token, &company, &[PR]).await;
+    let run = uuid::Uuid::now_v7();
+    let documents = format!("/payroll/runs/{run}/documents");
+
+    // No payroll:create: 403 while the body is still open, so nothing was read.
+    for path in ["/payroll/imports", documents.as_str()] {
+        let (sender, task) = {
+            let (sender, receiver) =
+                tokio::sync::mpsc::channel::<Result<bytes::Bytes, std::io::Error>>(1);
+            let body = Body::from_stream(futures_util::stream::unfold(
+                receiver,
+                |mut receiver| async move { receiver.recv().await.map(|chunk| (chunk, receiver)) },
+            ));
+            let request = Request::builder()
+                .method("POST")
+                .uri(path)
+                .header("origin", "https://app.example.com")
+                .header(
+                    "content-type",
+                    format!("multipart/form-data; boundary={BOUNDARY}"),
+                )
+                .header("x-company-id", &company)
+                .header("authorization", &reader)
+                .body(body)
+                .unwrap();
+            let router = api.router.clone();
+            (
+                sender,
+                tokio::spawn(async move { router.oneshot(request).await.unwrap() }),
+            )
+        };
+        let response = tokio::time::timeout(std::time::Duration::from_secs(30), task)
+            .await
+            .unwrap_or_else(|_| panic!("{path}: waited for the body before the permission"))
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
+        let body: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(body["error"]["code"], "forbidden", "{path}: {body}");
+        drop(sender);
+    }
+
+    // The owner holds two uploads: its third is busy, on either route, without reading a body.
+    let mut held = vec![
+        held_upload(&api, "/payroll/imports", &token, &company).await,
+        held_upload(&api, &documents, &token, &company).await,
+    ];
+    let busy_body = json!({ "error": { "code": "busy",
+        "message": "Muitos arquivos sendo enviados agora. Tente novamente em instantes." } });
+    for path in ["/payroll/imports", documents.as_str()] {
+        let (status, body) = multipart(
+            &api,
+            path,
+            &token,
+            &company,
+            &[("document_date", "2026-10-31")],
+            ("a.pdf", "application/pdf", PDF),
+        )
+        .await;
+        assert_eq!(
+            (status, body),
+            (StatusCode::SERVICE_UNAVAILABLE, busy_body.clone()),
+            "{path}"
+        );
+    }
+    // Payroll's other routes take no slot.
+    for (method, path) in [
+        ("GET", documents.clone()),
+        ("GET", "/payroll/runs".to_string()),
+        ("POST", format!("/payroll/imports/{run}/commit")),
+    ] {
+        let (status, _, body) = api
+            .call(method, &path, Some(&token), Some(&company), Some(json!({})))
+            .await;
+        assert_ne!(
+            status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "{method} {path}: {body}"
+        );
+    }
+    // Another caller of the company still gets a slot: the company holds 2 of its 4.
+    held.push(held_upload(&api, "/payroll/imports", &first, &company).await);
+    held.push(held_upload(&api, &documents, &first, &company).await);
+    // The company now holds 4: a third caller of it is busy.
+    let (status, body) = multipart(
+        &api,
+        "/payroll/imports",
+        &second,
+        &company,
+        &[],
+        ("a.csv", "text/csv", b"x"),
+    )
+    .await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::SERVICE_UNAVAILABLE, busy_body.clone())
+    );
+
+    // Released: every held upload ends without a 5xx and the slots come back.
+    for (sender, task) in held {
+        drop(sender);
+        let status = tokio::time::timeout(std::time::Duration::from_secs(30), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!status.is_server_error(), "{status}");
+    }
+    let (status, body) = multipart(
+        &api,
+        &documents,
+        &second,
+        &company,
+        &[("document_date", "2026-10-31")],
+        ("a.pdf", "application/pdf", PDF),
+    )
+    .await;
+    assert_ne!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(!status.is_server_error(), "{status} {body}");
+}
