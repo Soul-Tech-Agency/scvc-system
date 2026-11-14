@@ -55,6 +55,9 @@ impl SalaryLaunchStatus {
     }
 }
 
+/// The rejection code finance answers when a registered manual Salário of the month exists.
+pub const PAID_BY_HAND: &str = "paid_by_hand";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WithdrawalReason {
     Terminated,
@@ -382,12 +385,50 @@ impl SalaryLaunch {
             return false;
         }
         self.rejection_code = Some(code.to_string());
+        if code == PAID_BY_HAND {
+            // Finance would register a second Salário next to the manual one: the month is
+            // withdrawn, never retried, and says why (`withdrawn` without a withdrawal).
+            self.withdrawal_requested_at = None;
+            self.status = SalaryLaunchStatus::Withdrawn;
+            return true;
+        }
         self.status = if self.withdrawal_requested_at.is_some() {
             SalaryLaunchStatus::Withdrawn
         } else {
             SalaryLaunchStatus::Rejected
         };
         true
+    }
+
+    /// Finance canceled this launch because the clerk registered a manual Salário of the
+    /// same month (S1b, AC-35). `launched`, `withdrawing` or `requested` (the outbox does not
+    /// order `Registered` before this event) become `withdrawn`, and a termination that was
+    /// pending on the row is superseded: `withdrawal_requested_at` is cleared, which is what
+    /// tells the list `replaced_by_manual` from `terminated`. `true` when the row changed.
+    pub fn replaced_by_manual(&mut self) -> bool {
+        match self.status {
+            SalaryLaunchStatus::Launched
+            | SalaryLaunchStatus::Withdrawing
+            | SalaryLaunchStatus::Requested => {
+                self.status = SalaryLaunchStatus::Withdrawn;
+                self.withdrawal_requested_at = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Why a `withdrawn` or withdrawing row stopped, as the list says it: `terminated` once a
+    /// withdrawal was asked, `replaced_by_manual` for a withdrawn row nobody asked to
+    /// withdraw (the S1b transitions are the only way there), none otherwise.
+    pub fn cancel_reason(&self) -> Option<&'static str> {
+        if self.withdrawal_requested_at.is_some() {
+            Some("terminated")
+        } else if self.status == SalaryLaunchStatus::Withdrawn {
+            Some("replaced_by_manual")
+        } else {
+            None
+        }
     }
 
     #[cfg(test)]
@@ -448,6 +489,89 @@ mod tests {
         )
         .unwrap()[0];
         SalaryLaunch::new(Uuid::now_v7(), Uuid::now_v7(), &terms, planned, Utc::now())
+    }
+
+    fn launched() -> SalaryLaunch {
+        let mut launch = december();
+        launch.registered(Uuid::now_v7(), Uuid::now_v7());
+        launch
+    }
+
+    /// ADR 0015 Delta A.2: `withdrawn` with no `withdrawal_requested_at` is reachable only
+    /// through the two S1b transitions, which is what makes `replaced_by_manual` derivable.
+    #[test]
+    fn a_withdrawn_month_nobody_asked_to_withdraw_comes_only_from_a_manual_payment() {
+        let now = Utc::now();
+        let mut by_termination = launched();
+        by_termination.withdraw(now);
+        by_termination.canceled();
+        let mut rejected_after_termination = december();
+        rejected_after_termination.withdraw(now);
+        rejected_after_termination.rejected_now("not_found");
+        let mut rejected_withdrawn = december();
+        rejected_withdrawn.rejected_now("not_found");
+        rejected_withdrawn.withdraw(now);
+        for row in [
+            &by_termination,
+            &rejected_after_termination,
+            &rejected_withdrawn,
+        ] {
+            assert_eq!(row.status(), SalaryLaunchStatus::Withdrawn);
+            assert_eq!(row.cancel_reason(), Some("terminated"));
+        }
+
+        let mut replaced_launched = launched();
+        let mut replaced_withdrawing = launched();
+        replaced_withdrawing.withdraw(now);
+        let mut replaced_requested = december();
+        replaced_requested.withdraw(now);
+        let mut paid_by_hand = december();
+        paid_by_hand.withdraw(now);
+        assert!(paid_by_hand.rejected_now(PAID_BY_HAND));
+        for row in [
+            &mut replaced_launched,
+            &mut replaced_withdrawing,
+            &mut replaced_requested,
+        ] {
+            assert!(row.replaced_by_manual());
+        }
+        for row in [
+            &replaced_launched,
+            &replaced_withdrawing,
+            &replaced_requested,
+            &paid_by_hand,
+        ] {
+            assert_eq!(row.status(), SalaryLaunchStatus::Withdrawn);
+            assert_eq!(
+                row.withdrawal_requested_at(),
+                None,
+                "a pending termination is superseded"
+            );
+            assert_eq!(row.cancel_reason(), Some("replaced_by_manual"));
+        }
+        assert_eq!(launched().cancel_reason(), None);
+    }
+
+    #[test]
+    fn a_paid_by_hand_refusal_withdraws_a_requested_month_for_good() {
+        let mut row = december();
+
+        assert!(row.rejected_now(PAID_BY_HAND));
+
+        assert_eq!(row.status(), SalaryLaunchStatus::Withdrawn);
+        assert!(!row.holds_the_month());
+        assert!(!row.request_again(&terms(250_000), row.due_on(), Utc::now()));
+    }
+
+    #[test]
+    fn a_replacement_changes_only_a_live_month_and_is_idempotent() {
+        let mut row = launched();
+        assert!(row.replaced_by_manual());
+        assert!(!row.replaced_by_manual(), "withdrawn stays withdrawn");
+        let mut rejected = december();
+        rejected.rejected_now("not_found");
+        assert!(!rejected.replaced_by_manual());
+        assert_eq!(rejected.status(), SalaryLaunchStatus::Rejected);
     }
 
     #[test]

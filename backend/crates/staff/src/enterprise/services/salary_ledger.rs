@@ -68,6 +68,11 @@ pub enum LedgerCommand {
     Canceled {
         launch_id: Uuid,
     },
+    /// Finance canceled the launch because a manual Salário of the month was registered
+    /// (S1b, AC-35).
+    ReplacedByManual {
+        launch_id: Uuid,
+    },
     CancelRefused {
         launch_id: Uuid,
         code: String,
@@ -81,6 +86,7 @@ impl LedgerCommand {
             | Self::Registered { launch_id, .. }
             | Self::Rejected { launch_id, .. }
             | Self::Canceled { launch_id }
+            | Self::ReplacedByManual { launch_id }
             | Self::CancelRefused { launch_id, .. } => Some(*launch_id),
             _ => None,
         }
@@ -169,6 +175,7 @@ pub fn decide(
         LedgerCommand::Canceled { launch_id } => {
             working.answer(*launch_id, SalaryLaunch::canceled, Some(None));
         }
+        LedgerCommand::ReplacedByManual { launch_id } => working.replaced_by_manual(*launch_id),
         LedgerCommand::CancelRefused { launch_id, code } => {
             working.answer(
                 *launch_id,
@@ -537,6 +544,34 @@ impl Working<'_> {
             };
             self.withdrawal_event(&row, reason);
         }
+    }
+
+    fn replaced_by_manual(&mut self, launch_id: Uuid) {
+        let Some(index) = self.find(launch_id) else {
+            return;
+        };
+        if !self.rows[index].0.replaced_by_manual() {
+            return;
+        }
+        self.rows[index].1 = true;
+        let row = self.rows[index].0.clone();
+        let action = ActionPerformed::new(
+            self.origin,
+            "staff.employee.salary_launch_cancel",
+            "employee",
+            self.employee.id(),
+        )
+        .after(json!({
+            "launch_id": row.id(),
+            "due_month": row.due_month().label(),
+            "employee_payment_id": row.employee_payment_id(),
+            "title_id": row.title_id(),
+            "outcome": row.status().as_str(),
+            "reason": "replaced_by_manual",
+        }))
+        .read_permission(PAYMENT_READ)
+        .subject_ids(self.employee.subject_ids());
+        self.effects.actions.push(action);
     }
 
     /// `audit`: `None` records nothing; `Some(code)` records the withdrawal's outcome.

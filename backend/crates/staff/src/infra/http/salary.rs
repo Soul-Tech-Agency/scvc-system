@@ -100,7 +100,8 @@ pub struct SalaryLaunchData {
     failure_code: Option<String>,
     #[schema(required = true)]
     failure_message: Option<String>,
-    /// `terminated` or `removed`, once a withdrawal was asked.
+    /// `terminated` or `removed` once a withdrawal was asked; `replaced_by_manual` when
+    /// finance canceled the launch because a manual Salário of that month was registered.
     #[schema(required = true, example = "terminated")]
     cancel_reason: Option<String>,
     #[schema(required = true)]
@@ -128,10 +129,9 @@ impl SalaryLaunchData {
         let failure_code = launch
             .rejection_code()
             .filter(|_| launch.status() == SalaryLaunchStatus::Rejected);
-        // The employee is visible (not removed), so a withdrawal came from a termination.
-        let cancel_reason = launch
-            .withdrawal_requested_at()
-            .map(|_| "terminated".to_string());
+        // The employee is visible (not removed), so a withdrawal came from a termination;
+        // a `withdrawn` row nobody asked to withdraw was replaced by a manual Salário (S1b).
+        let cancel_reason = launch.cancel_reason().map(str::to_string);
         Self {
             id: launch.id(),
             due_month: launch.due_month().label(),

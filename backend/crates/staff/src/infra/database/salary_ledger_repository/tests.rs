@@ -4,7 +4,8 @@ use std::time::Duration;
 use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, CompanyPurged, Event, EventEnvelope, EventSubscriber, PartnerPurged,
-    ScheduledSalaryCanceled, ScheduledSalaryRegistered, ScheduledSalarySettled,
+    ScheduledSalaryCanceled, ScheduledSalaryRegistered, ScheduledSalaryRejected,
+    ScheduledSalaryReplacedByManual, ScheduledSalarySettled,
 };
 use shared_kernel::{Caller, UseCaseError};
 use sqlx::PgPool;
@@ -1809,4 +1810,51 @@ async fn the_job_ensures_the_months_after_a_settled_one_and_records_it(pool: PgP
     let runs = actions(&pool, "staff.salary_launch_run").await;
     assert_eq!(runs[0]["after"]["ensured_on_settlement"], 1);
     assert_eq!(runs[1]["after"]["ensured_on_settlement"], 0);
+}
+
+/// #74 S1b through PostgreSQL: a launched month replaced by a manual Salário becomes
+/// `withdrawn` once, with the audit reason, and the month is free again in the ledger.
+#[sqlx::test(migrations = false)]
+async fn a_manual_payment_replaces_a_launched_month_once(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let november = pg.launch(&carlos, "2026-11").await;
+    pg.deliver(&pg.registered(&november)).await;
+    let launched = pg.launch(&carlos, "2026-11").await;
+
+    pg.deliver(&ScheduledSalaryReplacedByManual {
+        company_id: pg.world.company_id,
+        launch_id: november.id(),
+        employee_payment_id: launched.employee_payment_id().unwrap(),
+        manual_payment_id: Uuid::now_v7(),
+    })
+    .await;
+
+    let replaced = pg.launch(&carlos, "2026-11").await;
+    assert_eq!(replaced.status(), SalaryLaunchStatus::Withdrawn);
+    assert_eq!(replaced.cancel_reason(), Some("replaced_by_manual"));
+    assert_eq!(replaced.version(), launched.version() + 1, "applied once");
+    let audits = actions(&pool, "staff.employee.salary_launch_cancel").await;
+    assert_eq!(audits.len(), 1);
+    assert_eq!(audits[0]["after"]["reason"], "replaced_by_manual");
+    assert_eq!(audits[0]["actor"]["kind"], "system");
+}
+
+/// Finance's `paid_by_hand` refusal withdraws a requested month; no request is repeated.
+#[sqlx::test(migrations = false)]
+async fn a_paid_by_hand_refusal_withdraws_the_requested_month(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let november = pg.launch(&carlos, "2026-11").await;
+
+    pg.deliver(&ScheduledSalaryRejected {
+        company_id: pg.world.company_id,
+        launch_id: november.id(),
+        code: "paid_by_hand".to_string(),
+    })
+    .await;
+
+    let withdrawn = pg.launch(&carlos, "2026-11").await;
+    assert_eq!(withdrawn.status(), SalaryLaunchStatus::Withdrawn);
+    assert_eq!(withdrawn.cancel_reason(), Some("replaced_by_manual"));
 }

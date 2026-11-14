@@ -2,6 +2,7 @@ pub mod access;
 pub mod answer;
 pub mod launches;
 pub mod preview;
+pub mod replaced;
 pub mod run;
 pub mod settled;
 #[cfg(test)]
