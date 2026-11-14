@@ -401,7 +401,8 @@ impl SalaryLaunch {
     }
 
     /// Finance canceled this launch because the clerk registered a manual Salário of the
-    /// same month (S1b, AC-35). `launched`, `withdrawing` or `requested` (the outbox does not
+    /// same month (S1b, AC-35). `launched`, `withdrawing`, `kept` (finance kept the payable for its settlements, later
+    /// reversed) or `requested` (the outbox does not
     /// order `Registered` before this event) become `withdrawn`, and a termination that was
     /// pending on the row is superseded: `withdrawal_requested_at` is cleared, which is what
     /// tells the list `replaced_by_manual` from `terminated`. `true` when the row changed.
@@ -409,6 +410,7 @@ impl SalaryLaunch {
         match self.status {
             SalaryLaunchStatus::Launched
             | SalaryLaunchStatus::Withdrawing
+            | SalaryLaunchStatus::Kept
             | SalaryLaunchStatus::Requested => {
                 self.status = SalaryLaunchStatus::Withdrawn;
                 self.withdrawal_requested_at = None;

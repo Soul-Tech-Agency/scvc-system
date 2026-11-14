@@ -61,7 +61,7 @@ pub(crate) fn subscribers_at(
         )));
     }
     subscribers.push(Arc::new(ScheduledSalaryReplacedSubscriber::new(
-        ReplacedByManualUseCase::new(ledger.clone(), companies.clone(), Arc::new(SystemClock)),
+        ReplacedByManualUseCase::new(ledger.clone(), companies.clone(), clock.clone()),
     )));
     subscribers.push(Arc::new(ScheduledSalarySettledSubscriber::new(
         LaunchOnSettlementUseCase::new(ledger, employees, finance, companies, clock),

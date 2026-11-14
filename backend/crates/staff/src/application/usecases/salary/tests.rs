@@ -3057,7 +3057,7 @@ mod replaced {
 
     /// Launched, withdrawing and requested rows all become `withdrawn`; idempotent.
     #[tokio::test]
-    async fn the_launch_becomes_withdrawn_whatever_its_state_and_only_once() {
+    async fn a_launched_and_a_withdrawing_month_become_withdrawn_and_only_once() {
         let kit = Kit::new();
         let carlos = kit.carlos("2026-11-04").await;
         kit.register_all().await;
@@ -3097,6 +3097,41 @@ mod replaced {
         assert_eq!(audits.len(), 2);
         assert_eq!(
             audits[0].after.as_ref().unwrap()["reason"],
+            "replaced_by_manual"
+        );
+    }
+
+    /// L3 (Delta A.8): a `kept` row (the withdrawal was refused for settlements, since
+    /// reversed) joins the replacement, so the month is free for AC-34's relaunch.
+    #[tokio::test]
+    async fn a_kept_month_is_replaced_and_audited_like_the_others() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        kit.terminate("2026-11-05", &carlos, "2026-10-31").await;
+        kit.answer(LedgerCommand::CancelRefused {
+            launch_id: kit.launch("2026-12").id(),
+            code: "title_has_settlements".to_string(),
+        })
+        .await;
+        assert_eq!(kit.launch("2026-12").status(), Kept);
+        assert_eq!(kit.launch("2026-12").cancel_reason(), Some("terminated"));
+
+        assert!(kit.replace("2026-12").await);
+
+        let row = kit.launch("2026-12");
+        assert_eq!(row.status(), Withdrawn);
+        assert_eq!(row.withdrawal_requested_at(), None);
+        assert_eq!(row.cancel_reason(), Some("replaced_by_manual"));
+        let audit = kit
+            .world
+            .store
+            .actions()
+            .into_iter()
+            .rfind(|action| action.action == "staff.employee.salary_launch_cancel")
+            .unwrap();
+        assert_eq!(
+            audit.after.as_ref().unwrap()["reason"],
             "replaced_by_manual"
         );
     }
