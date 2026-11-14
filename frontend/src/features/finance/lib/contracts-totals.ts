@@ -144,6 +144,16 @@ export function productSummary(product: TotalsProduct, situationFirst = false): 
   return parts.join(" · ");
 }
 
+const NO_OPEN_LINE = TOTALS_TEXTS.noOpen.replace(/\.$/, "");
+
+function noOpenContracts(product: TotalsProduct, statusOpen: boolean): boolean {
+  return statusOpen && hasOpenSection(product) && !hasOpenContracts(product);
+}
+
+export function productLine(product: TotalsProduct, statusOpen: boolean): string {
+  return noOpenContracts(product, statusOpen) ? NO_OPEN_LINE : productSummary(product);
+}
+
 export function totalsSummary(
   groups: readonly TotalsGroup[],
   withProductName: boolean,
@@ -154,7 +164,7 @@ export function totalsSummary(
   if (products.length === 0) return "";
   if (products.length === 1 && groups.length === 1) {
     const [product] = products;
-    if (statusOpen && hasOpenSection(product) && !hasOpenContracts(product)) return TOTALS_TEXTS.noOpen.replace(/\.$/, "");
+    if (noOpenContracts(product, statusOpen)) return NO_OPEN_LINE;
     const line = productSummary(product, situationFirst);
     return withProductName ? `${productLabel(product.product_name)}: ${line}` : line;
   }

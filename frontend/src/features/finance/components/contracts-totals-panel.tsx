@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 
 import { useContractsTotals, type TotalsGroup } from "../api/contracts-totals";
 import type { ContractsTotalsParams } from "../api/keys";
-import { TOTALS_TEXTS, harvestLabel, isRemovedName, productLabel, productSummary, totalsSummary } from "../lib/contracts-totals";
+import { TOTALS_TEXTS, harvestLabel, isRemovedName, productLabel, productLine, totalsSummary } from "../lib/contracts-totals";
 import { isForbidden } from "../lib/page-errors";
 import { harvestPositionPath } from "../lib/paths";
 import { ProductBlock } from "./contracts-totals-product";
@@ -52,7 +52,7 @@ function GroupBlock({
               </span>
               <span className="flex flex-col gap-0.5 text-sm font-normal text-muted-foreground group-data-[state=open]:hidden">
                 {group.products.map((product) => (
-                  <span key={product.product_id}>{`${productLabel(product.product_name)}: ${productSummary(product)}`}</span>
+                  <span key={product.product_id}>{`${productLabel(product.product_name)}: ${productLine(product, statusOpen)}`}</span>
                 ))}
               </span>
             </span>

@@ -111,6 +111,26 @@ describe("ContractsTotalsPanel", () => {
     ).toBeInTheDocument();
   });
 
+  it("names a closed safra's product with only closed contracts as 'Nenhum contrato aberto' on Abertos", async () => {
+    const milho = aTotalsProduct({
+      product_id: "00000000-0000-4000-8000-0000000000c2",
+      product_name: "Milho",
+      open: { sale: aSide(aFigure(0, 0)), purchase: aSide(aFigure(0, 0)) },
+      closed: { sale: null, purchase: null },
+      situation: { contracted: { direction: "balanced", difference: 0 }, to_move: { direction: "balanced", difference: 0 } },
+      has_closed: true,
+    });
+    serveContractsTotals(() => ({
+      company_kind: "grain_merchant",
+      groups: [aTotalsGroup(), aTotalsGroup({ harvest_id: "00000000-0000-4000-8000-0000000000b2", harvest_name: "Milho 2024/25", products: [milho] })],
+    }));
+    renderPage(<ContractsTotalsPanel params={{ status: "open" }} />);
+    await openTotals();
+
+    const line = await screen.findByText(/^Milho: /);
+    expect(line).toHaveTextContent(/^Milho: Nenhum contrato aberto$/);
+  });
+
   it("does not mention closed contracts with Abertos when has_closed is false", async () => {
     const product = aTotalsProduct({ closed: { sale: null, purchase: null }, has_closed: false });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup({ products: [product] })] }));
