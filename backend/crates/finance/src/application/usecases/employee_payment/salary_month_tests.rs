@@ -75,9 +75,26 @@ async fn manual(
     kind: &str,
     month: &str,
 ) -> Result<RegisterEmployeePaymentResponse, UseCaseError> {
+    manual_as(
+        kit,
+        &["employee_payment:create", "employee_payment:read"],
+        employee,
+        kind,
+        month,
+    )
+    .await
+}
+
+async fn manual_as(
+    kit: &Kit,
+    granted: &[&str],
+    employee: Uuid,
+    kind: &str,
+    month: &str,
+) -> Result<RegisterEmployeePaymentResponse, UseCaseError> {
     RegisterEmployeePaymentUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
-            &kit.member(&["employee_payment:create"]),
+            &kit.member(granted),
             RegisterEmployeePaymentRequest {
                 employee_id: employee,
                 kind: Some(kind.to_string()),
@@ -194,6 +211,37 @@ async fn a_manual_salary_cancels_the_unsettled_launch_of_its_month_in_its_own_co
             manual_payment_id: response.data.id(),
         }]
     );
+}
+
+#[tokio::test]
+async fn a_clerk_without_employee_payment_read_sees_the_outcome_but_not_the_canceled_ids() {
+    let kit = Kit::new();
+    let jose = kit.employee("José");
+    let launch = launched(&kit, jose, "2026-10-01").await;
+
+    let response = manual_as(
+        &kit,
+        &["employee_payment:create"],
+        jose,
+        "salary",
+        "2026-10",
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        response.salary_duplicate,
+        Some(SalaryDuplicate {
+            reference_month: date("2026-10-01"),
+            outcome: SalaryDuplicateOutcome::Canceled,
+            canceled_payment_ids: vec![],
+        })
+    );
+    assert_eq!(
+        status(&kit, launch.payment_id),
+        EmployeePaymentStatus::Canceled
+    );
+    assert_eq!(replaced_events(&kit).len(), 1);
 }
 
 #[tokio::test]

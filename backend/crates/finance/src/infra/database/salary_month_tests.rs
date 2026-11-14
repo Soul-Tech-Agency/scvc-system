@@ -95,7 +95,7 @@ impl Pg {
             employee: kit.employee("José"),
             repositories,
             ports: kit.ports.clone(),
-            clerk: kit.member(&["employee_payment:create"]),
+            clerk: kit.member(&["employee_payment:create", "employee_payment:read"]),
             system: kit.system(),
             owner: kit.owner(),
             salaries,

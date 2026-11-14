@@ -11,7 +11,7 @@ use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
-use crate::enterprise::entities::employee_payment::EmployeePayment;
+use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentOrigin};
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
@@ -86,7 +86,7 @@ impl SalaryMonthGuard {
     ) -> Self {
         let mut scheduled: Vec<(Uuid, i64)> = registered
             .iter()
-            .filter(|payment| payment.origin().id().is_some())
+            .filter(|payment| matches!(payment.origin(), EmployeePaymentOrigin::ScheduledSalary(_)))
             .map(|payment| (payment.id(), payment.version()))
             .collect();
         scheduled.sort();
@@ -97,7 +97,7 @@ impl SalaryMonthGuard {
             scheduled,
             manual_registered: registered
                 .iter()
-                .any(|payment| payment.origin().id().is_none()),
+                .any(|payment| matches!(payment.origin(), EmployeePaymentOrigin::Manual)),
         }
     }
 }

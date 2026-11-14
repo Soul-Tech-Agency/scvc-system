@@ -127,7 +127,8 @@ pub struct SalaryDuplicateData {
     /// kinds exist); `warning`: every automatic launch of the month has a settlement, nothing
     /// changed.
     outcome: SalaryDuplicateOutcomeData,
-    /// The automatic payments canceled by this registration; empty for `warning`.
+    /// The automatic payments canceled by this registration; empty for `warning`, and empty for a
+    /// caller without `employee_payment:read`.
     canceled_payment_ids: Vec<Uuid>,
 }
 
@@ -154,6 +155,7 @@ impl SalaryDuplicateData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct RegisteredEmployeePaymentBody {
     data: EmployeePaymentData,
+    #[schema(required = true)]
     salary_duplicate: Option<SalaryDuplicateData>,
 }
 

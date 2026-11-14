@@ -58,6 +58,19 @@ pub struct SalaryDuplicate {
     pub canceled_payment_ids: Vec<Uuid>,
 }
 
+/// ADR 0015 Delta A.6: the canceled payments' ids only for a caller who may read employee
+/// payments; the outcome and the month for whoever registers.
+fn visible_to(actor: &Actor, duplicate: SalaryDuplicate) -> SalaryDuplicate {
+    if actor.has("employee_payment:read") {
+        duplicate
+    } else {
+        SalaryDuplicate {
+            canceled_payment_ids: Vec::new(),
+            ..duplicate
+        }
+    }
+}
+
 pub struct RegisterEmployeePaymentUseCase {
     repositories: Repositories,
     ports: Ports,
@@ -170,7 +183,9 @@ impl RegisterEmployeePaymentUseCase {
         changes.employee_payments.push(Stored::New(payment.clone()));
         changes.titles.push(Stored::New(title));
         let salary_duplicate = if payment.kind() == EmployeePaymentKind::Salary {
-            self.commit_replacing(actor, &payment, changes).await?
+            self.commit_replacing(actor, &payment, changes)
+                .await?
+                .map(|duplicate| visible_to(actor, duplicate))
         } else {
             self.repositories.unit_of_work.commit(changes).await?;
             None
