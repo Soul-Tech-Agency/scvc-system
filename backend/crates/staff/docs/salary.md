@@ -74,7 +74,11 @@ The decisions are the pure domain service `enterprise/services/salary_ledger.rs:
 | daily job (`Job`) | re-send the `requested` months stuck 24 hours (same launch, `attempts + 1`, E1-L4) of **every** employee, removed or long terminated included, so a waiting withdrawal always ends; ask again, while the employee has terms, the `rejected` months last asked 12 hours ago inside the schedule (the month that pays the termination month included, after the month turn too); launch the missing months |
 | `ScheduledSalaryRegistered` | `requested` → `launched` (audit `staff.employee.salary_launch`), or `withdrawing` and `EmployeeSalaryLaunchWithdrawn` when a withdrawal waited |
 | `ScheduledSalaryRejected` | `requested` → `rejected`, or `withdrawn` when a withdrawal waited; ignored when answered before the row was last asked (a late copy of an earlier attempt, CR L1) |
+| `ScheduledSalaryRejected` with `code = paid_by_hand` | `requested` → `withdrawn` for good, `withdrawal_requested_at` cleared (finance found a registered manual Salário of the month); the job never retries it, and S1's guard keeps the month skipped while that payment stays registered |
+| `ScheduledSalaryReplacedByManual` | `launched`, `withdrawing`, `kept` or `requested` → `withdrawn`, `withdrawal_requested_at` cleared; audit `reason: replaced_by_manual` (S1b, AC-35) |
 | `ScheduledSalaryCanceled` / `CancelRefused` | `withdrawing` → `withdrawn` / `kept` (audit `staff.employee.salary_launch_cancel`) |
+
+`cancel_reason` of the launches list is derived, not stored (Delta A.2): `terminated`/`removed` while `withdrawal_requested_at` is set; `replaced_by_manual` for a `withdrawn` row with none, which only the two S1b transitions above produce (a unit test pins it); the manual payment id is not exposed. A pending S3 amount change on the row is cleared too once S3 exists.
 
 Invariant (Erratum 2, E2-3): `staff` never enqueues `EmployeeSalaryLaunchWithdrawn` for a launch whose `ScheduledSalaryRegistered` it hasn't applied; a re-send of a `requested` month is always a `Requested`. A payment that already exists, canceled by a clerk or not, is answered `Registered` (E2-1): the month is `launched` and the list shows `payment_status: canceled`; it is never launched again.
 
@@ -125,7 +129,7 @@ The employee's answers carry `salary`, `pay_day`, `salary_due_rule`, `salary_cat
 
 - `staff.employee.salary_set`: before and after of the terms; personal `/amount`, `/pay_day`; `read_permission` `employee_payment:read`. The register and update records never carry the salary.
 - `staff.employee.salary_launch` (on `ScheduledSalaryRegistered`): due and reference month, `launch_id`, payment and title ids, amount; personal `/amount`; `read_permission` `employee_payment:read` (AC-27).
-- `staff.employee.salary_launch_cancel`: the withdrawal's outcome (`withdrawn` or `kept`), with `read_permission`.
+- `staff.employee.salary_launch_cancel`: the withdrawal's outcome (`withdrawn` or `kept`, with the finance `code`), or a replacement by a manual payment (`withdrawn`, with `reason: replaced_by_manual`), with `read_permission`.
 - `staff.salary_launch_run`: one per job run, counts only.
 
 All with the employee's partner (and linked user) in `subject_ids`; the actor is `System` for the job and the answers.

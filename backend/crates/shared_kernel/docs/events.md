@@ -140,10 +140,11 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `EmployeeSalaryLaunchRequested` | `company_id`, `launch_id`, `partner_id`, `reference_month: NaiveDate` (1st of the month), `amount: i64` (cents), `due_on: NaiveDate`, `category_id` | `staff` | `finance` |
 | `EmployeeSalaryLaunchWithdrawn` | `company_id`, `launch_id`, `reason: String` (`terminated` or `removed`) | `staff` | `finance` |
 | `ScheduledSalaryRegistered` | `company_id`, `launch_id`, `employee_payment_id`, `title_id` | `finance` | `staff` |
-| `ScheduledSalaryRejected` | `company_id`, `launch_id`, `code: String` (`partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`) | `finance` | `staff` |
+| `ScheduledSalaryRejected` | `company_id`, `launch_id`, `code: String` (`partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `paid_by_hand`: a registered manual Salário of that month exists, staff withdraws the month) | `finance` | `staff` |
 | `ScheduledSalaryCanceled` | `company_id`, `launch_id` | `finance` | `staff` |
 | `ScheduledSalaryCancelRefused` | `company_id`, `launch_id`, `code: String` (`title_has_settlements`) | `finance` | `staff` |
 | `ScheduledSalarySettled` | `company_id`, `launch_id`, `employee_payment_id`, `title_id`, `settled_on: NaiveDate` (date of the settlement that completed it); published in the same transaction as any commit that leaves the payable of a registered `scheduled_salary` payment fully settled when it was not at load; a reversal publishes nothing, a re-settlement publishes again | `finance` | `staff` |
+| `ScheduledSalaryReplacedByManual` | `company_id`, `launch_id`, `employee_payment_id` (the canceled scheduled payment), `manual_payment_id`; published in the same transaction as the manual Salário registration that canceled an unsettled scheduled launch of the same employee and reference month, once per canceled launch | `finance` | `staff` |
 | `FieldApplicationStockRequested` | `application_id`, `company_id`, `harvest_id`, `occurred_at`, `items: Vec<FieldApplicationItem>` (`product_id`, `quantity: i64`) | `farming` | `inventory` |
 | `FieldApplicationStockPosted` | `application_id`, `company_id`, `items: Vec<FieldApplicationItemCost>` (`product_id`, `movement_id`, `cost: i64`) | `inventory` | `farming` |
 | `FieldApplicationStockRejected` | `application_id`, `company_id`, `code`, `product_id: Option<Uuid>` | `inventory` | `farming` |

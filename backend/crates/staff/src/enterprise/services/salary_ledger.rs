@@ -68,6 +68,11 @@ pub enum LedgerCommand {
     Canceled {
         launch_id: Uuid,
     },
+    /// Finance canceled the launch because a manual Salário of the month was registered
+    /// (S1b, AC-35).
+    ReplacedByManual {
+        launch_id: Uuid,
+    },
     CancelRefused {
         launch_id: Uuid,
         code: String,
@@ -81,6 +86,7 @@ impl LedgerCommand {
             | Self::Registered { launch_id, .. }
             | Self::Rejected { launch_id, .. }
             | Self::Canceled { launch_id }
+            | Self::ReplacedByManual { launch_id }
             | Self::CancelRefused { launch_id, .. } => Some(*launch_id),
             _ => None,
         }
@@ -169,6 +175,7 @@ pub fn decide(
         LedgerCommand::Canceled { launch_id } => {
             working.answer(*launch_id, SalaryLaunch::canceled, Some(None));
         }
+        LedgerCommand::ReplacedByManual { launch_id } => working.replaced_by_manual(*launch_id),
         LedgerCommand::CancelRefused { launch_id, code } => {
             working.answer(
                 *launch_id,
@@ -539,6 +546,19 @@ impl Working<'_> {
         }
     }
 
+    fn replaced_by_manual(&mut self, launch_id: Uuid) {
+        let Some(index) = self.find(launch_id) else {
+            return;
+        };
+        if !self.rows[index].0.replaced_by_manual() {
+            return;
+        }
+        self.rows[index].1 = true;
+        let row = self.rows[index].0.clone();
+        let action = self.cancel_record(&row, "reason", json!("replaced_by_manual"));
+        self.effects.actions.push(action);
+    }
+
     /// `audit`: `None` records nothing; `Some(code)` records the withdrawal's outcome.
     fn answer(
         &mut self,
@@ -581,20 +601,32 @@ impl Working<'_> {
     }
 
     fn cancel_action(&self, row: &SalaryLaunch, code: Option<&str>) -> ActionPerformed {
+        self.cancel_record(row, "code", json!(code))
+    }
+
+    /// The record of a launch that stopped: the outcome plus one more field, the finance
+    /// `code` of a withdrawal answer or the `reason` of a replacement by a manual payment.
+    fn cancel_record(
+        &self,
+        row: &SalaryLaunch,
+        field: &str,
+        value: serde_json::Value,
+    ) -> ActionPerformed {
+        let mut after = json!({
+            "launch_id": row.id(),
+            "due_month": row.due_month().label(),
+            "employee_payment_id": row.employee_payment_id(),
+            "title_id": row.title_id(),
+            "outcome": row.status().as_str(),
+        });
+        after[field] = value;
         ActionPerformed::new(
             self.origin,
             "staff.employee.salary_launch_cancel",
             "employee",
             self.employee.id(),
         )
-        .after(json!({
-            "launch_id": row.id(),
-            "due_month": row.due_month().label(),
-            "employee_payment_id": row.employee_payment_id(),
-            "title_id": row.title_id(),
-            "outcome": row.status().as_str(),
-            "code": code,
-        }))
+        .after(after)
         .read_permission(PAYMENT_READ)
         .subject_ids(self.employee.subject_ids())
     }

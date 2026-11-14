@@ -3017,3 +3017,243 @@ mod settled {
         assert!(matches!(result, Err(UseCaseError::Forbidden(_))));
     }
 }
+
+/// #74 S1b, a manual Salário replaced a launch (ADR 0015 Change 1, AC-35).
+mod replaced {
+    use super::super::replaced::{ReplacedByManualRequest, ReplacedByManualUseCase};
+    use super::*;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+
+    impl Kit {
+        async fn replace_in(
+            &self,
+            companies: FakeCompanyDirectory,
+            launch_id: Uuid,
+            entry: shared_kernel::events::InboxEntry,
+        ) -> bool {
+            ReplacedByManualUseCase::new(
+                self.world.store.clone(),
+                Arc::new(companies),
+                clock("2026-11-07"),
+            )
+            .handle(
+                &system(self.world.company_id),
+                ReplacedByManualRequest {
+                    launch_id,
+                    inbox: entry,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+        }
+
+        async fn replace(&self, due_month: &str) -> bool {
+            self.replace_in(
+                self.world.companies(),
+                self.launch(due_month).id(),
+                inbox("staff.test"),
+            )
+            .await
+        }
+    }
+
+    /// Launched, withdrawing and requested rows all become `withdrawn`; idempotent.
+    #[tokio::test]
+    async fn a_launched_and_a_withdrawing_month_become_withdrawn_and_only_once() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        kit.terminate("2026-11-05", &carlos, "2026-10-31").await;
+        assert_eq!(kit.launch("2026-11").status(), Launched);
+        assert_eq!(kit.launch("2026-12").status(), Withdrawing);
+
+        let entry = inbox("staff.test");
+        let launch_id = kit.launch("2026-11").id();
+        let first = kit
+            .replace_in(kit.world.companies(), launch_id, entry)
+            .await;
+        let again = kit
+            .replace_in(kit.world.companies(), launch_id, entry)
+            .await;
+        let other_event = kit.replace("2026-11").await;
+        let withdrawing = kit.replace("2026-12").await;
+
+        assert_eq!(
+            (first, again, other_event, withdrawing),
+            (true, false, false, true)
+        );
+        for month in ["2026-11", "2026-12"] {
+            assert_eq!(kit.launch(month).status(), Withdrawn);
+            assert_eq!(
+                kit.launch(month).cancel_reason(),
+                Some("replaced_by_manual")
+            );
+        }
+        let audits: Vec<_> = kit
+            .world
+            .store
+            .actions()
+            .into_iter()
+            .filter(|action| action.action == "staff.employee.salary_launch_cancel")
+            .collect();
+        assert_eq!(audits.len(), 2);
+        assert_eq!(
+            audits[0].after.as_ref().unwrap()["reason"],
+            "replaced_by_manual"
+        );
+    }
+
+    /// L3 (Delta A.8): a `kept` row (the withdrawal was refused for settlements, since
+    /// reversed) joins the replacement, so the month is free for AC-34's relaunch.
+    #[tokio::test]
+    async fn a_kept_month_is_replaced_and_audited_like_the_others() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        kit.terminate("2026-11-05", &carlos, "2026-10-31").await;
+        kit.answer(LedgerCommand::CancelRefused {
+            launch_id: kit.launch("2026-12").id(),
+            code: "title_has_settlements".to_string(),
+        })
+        .await;
+        assert_eq!(kit.launch("2026-12").status(), Kept);
+        assert_eq!(kit.launch("2026-12").cancel_reason(), Some("terminated"));
+
+        assert!(kit.replace("2026-12").await);
+
+        let row = kit.launch("2026-12");
+        assert_eq!(row.status(), Withdrawn);
+        assert_eq!(row.withdrawal_requested_at(), None);
+        assert_eq!(row.cancel_reason(), Some("replaced_by_manual"));
+        let audit = kit
+            .world
+            .store
+            .actions()
+            .into_iter()
+            .rfind(|action| action.action == "staff.employee.salary_launch_cancel")
+            .unwrap();
+        assert_eq!(
+            audit.after.as_ref().unwrap()["reason"],
+            "replaced_by_manual"
+        );
+    }
+
+    /// `requested`: the outbox does not order `Registered` before this event, and a later
+    /// `Registered` for the withdrawn row is ignored.
+    #[tokio::test]
+    async fn a_requested_month_is_replaced_and_a_late_registered_is_ignored() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+
+        assert!(kit.replace("2026-11").await);
+        let late = kit
+            .answer(LedgerCommand::Registered {
+                launch_id: kit.launch("2026-11").id(),
+                employee_payment_id: Uuid::now_v7(),
+                title_id: Uuid::now_v7(),
+            })
+            .await;
+
+        assert!(!late);
+        assert_eq!(kit.launch("2026-11").status(), Withdrawn);
+        assert_eq!(kit.launch("2026-11").employee_payment_id(), None);
+    }
+
+    /// A removed company, or a launch that is not there: acknowledged with no write.
+    #[tokio::test]
+    async fn a_removed_company_or_an_unknown_launch_is_acknowledged() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        let launch_id = kit.launch("2026-11").id();
+
+        let removed = kit
+            .replace_in(
+                FakeCompanyDirectory::default(),
+                launch_id,
+                inbox("staff.test"),
+            )
+            .await;
+        let unknown = kit
+            .replace_in(kit.world.companies(), Uuid::now_v7(), inbox("staff.test"))
+            .await;
+
+        assert_eq!((removed, unknown), (false, false));
+        assert_eq!(kit.launch("2026-11").status(), Requested);
+    }
+
+    /// Finance's `paid_by_hand` refusal: `withdrawn`, never retried by the job.
+    #[tokio::test]
+    async fn a_paid_by_hand_refusal_is_withdrawn_and_the_job_never_retries_it() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        kit.answer(LedgerCommand::Rejected {
+            launch_id: kit.launch("2026-11").id(),
+            code: "paid_by_hand".to_string(),
+        })
+        .await;
+        assert_eq!(kit.launch("2026-11").status(), Withdrawn);
+        let requests = kit.count("EmployeeSalaryLaunchRequested");
+
+        let counts = kit
+            .job_with(
+                "2026-11-09",
+                kit.world.finance().salary_paid(
+                    kit.world.company_id,
+                    kit.world.carlos_partner,
+                    date("2026-10-01"),
+                ),
+            )
+            .await;
+
+        // December, still `requested` for a day, is re-sent; November is not touched.
+        assert_eq!((counts.retried, counts.launched), (1, 0));
+        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), requests + 1);
+        assert_eq!(kit.launch("2026-11").status(), Withdrawn);
+        assert_eq!(kit.launch("2026-11").attempts(), 1);
+    }
+
+    /// AC-34: the manual payment canceled later, the next job launches the month again.
+    #[tokio::test]
+    async fn after_the_manual_payment_is_canceled_the_next_job_launches_the_month() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        kit.replace("2026-11").await;
+        let skipped = kit
+            .job_with(
+                "2026-11-09",
+                kit.world.finance().salary_paid(
+                    kit.world.company_id,
+                    kit.world.carlos_partner,
+                    date("2026-10-01"),
+                ),
+            )
+            .await;
+        assert_eq!((skipped.launched, skipped.skipped_paid), (0, 1));
+
+        let freed = kit.job("2026-11-10").await;
+
+        assert_eq!(freed.launched, 1);
+        assert_eq!(
+            kit.launch("2026-11").status(),
+            Requested,
+            "a new row for the month"
+        );
+    }
+
+    /// A pending termination on the row is superseded by the manual payment.
+    #[tokio::test]
+    async fn a_pending_termination_is_superseded() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.terminate("2026-11-05", &carlos, "2026-10-31").await;
+        assert!(kit.launch("2026-12").withdrawal_requested_at().is_some());
+
+        kit.replace("2026-12").await;
+
+        let row = kit.launch("2026-12");
+        assert_eq!(row.withdrawal_requested_at(), None);
+        assert_eq!(row.cancel_reason(), Some("replaced_by_manual"));
+    }
+}

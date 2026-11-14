@@ -13,6 +13,7 @@ use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::usecases::company_data::purge::PurgeCompanyDataUseCase;
 use crate::application::usecases::employee::clear_purged_partner::ClearPurgedPartnerUseCase;
 use crate::application::usecases::salary::answer::RecordSalaryAnswerUseCase;
+use crate::application::usecases::salary::replaced::ReplacedByManualUseCase;
 use crate::application::usecases::salary::settled::LaunchOnSettlementUseCase;
 use crate::infra::clock::SystemClock;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
@@ -20,7 +21,10 @@ use crate::infra::database::employee_repository::PgEmployeeRepository;
 use crate::infra::database::salary_ledger_repository::PgSalaryLedgerRepository;
 use company_purged::CompanyPurgedSubscriber;
 use partner_purged::PartnerPurgedSubscriber;
-use scheduled_salary::{Answer, ScheduledSalarySettledSubscriber, ScheduledSalarySubscriber};
+use scheduled_salary::{
+    Answer, ScheduledSalaryReplacedSubscriber, ScheduledSalarySettledSubscriber,
+    ScheduledSalarySubscriber,
+};
 
 pub fn subscribers(
     pool: PgPool,
@@ -56,6 +60,9 @@ pub(crate) fn subscribers_at(
             RecordSalaryAnswerUseCase::new(ledger.clone()),
         )));
     }
+    subscribers.push(Arc::new(ScheduledSalaryReplacedSubscriber::new(
+        ReplacedByManualUseCase::new(ledger.clone(), companies.clone(), clock.clone()),
+    )));
     subscribers.push(Arc::new(ScheduledSalarySettledSubscriber::new(
         LaunchOnSettlementUseCase::new(ledger, employees, finance, companies, clock),
     )));
@@ -97,6 +104,10 @@ mod tests {
                 (
                     "staff.ScheduledSalaryCancelRefused",
                     "ScheduledSalaryCancelRefused"
+                ),
+                (
+                    "staff.ScheduledSalaryReplacedByManual",
+                    "ScheduledSalaryReplacedByManual"
                 ),
                 ("staff.ScheduledSalarySettled", "ScheduledSalarySettled"),
             ]
