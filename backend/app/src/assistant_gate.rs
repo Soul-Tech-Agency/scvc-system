@@ -18,6 +18,9 @@ const ENABLE_MESSAGE: &str = "O assistente não pode ativar o assistente da empr
 const GRANT_MESSAGE: &str =
     "O assistente não torna ninguém dono nem dá permissão para gerenciar membros.";
 const SALARY_MESSAGE: &str = "Salário de funcionário não pode ser lançado nem alterado pelo assistente. Use a tela Funcionários.";
+const PAYROLL_MESSAGE: &str =
+    "Folha de pagamento não pode ser lançada nem alterada pelo assistente. Use a tela Folha.";
+const PAYROLL_PREFIX: &str = "payroll_";
 const BODY_MESSAGE: &str = "Esta operação não recebe corpo.";
 const PREVIEW_MESSAGE: &str = "Gere a prévia da nota antes de emitir.";
 const PRODUCTION_MESSAGE: &str =
@@ -64,6 +67,7 @@ pub enum Refusal {
     GrantsOwnerOrMembers,
     BodyNotTaken,
     EmployeeSalary,
+    Payroll,
     PreviewRequired,
     SwitchesToProduction,
     NotAllowed,
@@ -80,6 +84,7 @@ impl IntoResponse for Refusal {
             Self::EnablesTheAssistant => forbidden(ENABLE_MESSAGE),
             Self::GrantsOwnerOrMembers => forbidden(GRANT_MESSAGE),
             Self::EmployeeSalary => forbidden(SALARY_MESSAGE),
+            Self::Payroll => forbidden(PAYROLL_MESSAGE),
             Self::PreviewRequired => forbidden(PREVIEW_MESSAGE),
             Self::SwitchesToProduction => forbidden(PRODUCTION_MESSAGE),
             Self::TooManyItems => error_response(
@@ -103,6 +108,11 @@ pub fn is_write(class: Class) -> bool {
 pub fn admits(scope: Scope, operation: Option<&Operation>) -> Result<(), Refusal> {
     match operation {
         Some(operation) if operation.class == Class::Purge => Err(Refusal::Purge),
+        Some(operation)
+            if operation.class == Class::Closed && operation.id.starts_with(PAYROLL_PREFIX) =>
+        {
+            Err(Refusal::Payroll)
+        }
         Some(operation) if scope.reaches(operation.class) => Ok(()),
         _ => Err(Refusal::Closed),
     }
@@ -321,6 +331,37 @@ mod tests {
         assert_eq!(
             admits(Scope::Full, Some(&operation("x", Class::Purge, false))),
             Err(Refusal::Purge)
+        );
+    }
+
+    #[test]
+    fn a_closed_payroll_operation_points_to_the_folha_screen() {
+        for scope in [Scope::Read, Scope::PartnersTitles, Scope::Full] {
+            assert_eq!(
+                admits(
+                    scope,
+                    Some(&operation("payroll_run_record", Class::Closed, true))
+                ),
+                Err(Refusal::Payroll)
+            );
+            assert_eq!(
+                admits(
+                    scope,
+                    Some(&operation("party_user_register", Class::Closed, true))
+                ),
+                Err(Refusal::Closed)
+            );
+            assert_eq!(
+                admits(
+                    scope,
+                    Some(&operation("payroll_charges_get", Class::Read, false))
+                ),
+                Ok(())
+            );
+        }
+        assert_eq!(
+            Refusal::Payroll.into_response().status(),
+            StatusCode::FORBIDDEN
         );
     }
 
