@@ -256,12 +256,28 @@ describe("RunPage", () => {
     const { unmount } = renderPayrollPage(<RunPage id={v1.id} />);
     await userEvent.upload(await screen.findByLabelText("PDF do contador", { selector: "input" }), new File(["x"], "folha.pdf", { type: "application/pdf" }));
     await userEvent.click(screen.getByRole("button", { name: "Anexar PDF" }));
-    expect(await screen.findByText("O arquivo não é um PDF válido.")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("O arquivo não é um PDF válido.");
     unmount();
 
     renderPayrollPage(<RunPage id={v1.id} />, { membership: restrictedTo("payroll:read") });
     expect(await screen.findByText("Nenhum PDF do contador anexado.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Anexar PDF" })).not.toBeInTheDocument();
+  });
+
+  it("puts a 422 on another field under the PDF field, not in the retry alert", async () => {
+    serveRubrics(RUBRICS);
+    serveRunDetail({
+      versions: [v1],
+      uploadFailures: [{ status: 422, body: anError("invalid", "Informe uma data válida.", "document_date") }],
+    });
+    renderPayrollPage(<RunPage id={v1.id} />);
+    await userEvent.upload(
+      await screen.findByLabelText("PDF do contador", { selector: "input" }),
+      new File(["%PDF"], "folha.pdf", { type: "application/pdf" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Anexar PDF" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Informe uma data válida.");
+    expect(screen.queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
   });
 
   it("reverses the run from the menu and shows the reversed notice", async () => {

@@ -169,7 +169,10 @@ function employeeName(row: EmployeeFgtsData): string {
 
 function GroupBlocks({ month, groups, fgtsByEmployee }: { month: string; groups: GroupRow[]; fgtsByEmployee: EmployeeFgtsData[] | null }) {
   return (
-    <div className="flex flex-col gap-3">
+    <section aria-labelledby="charges-groups" className="flex flex-col gap-3">
+      <h2 id="charges-groups" className="sr-only">
+        {CHARGES_TEXTS.phoneCaption(month)}
+      </h2>
       <ul aria-label={CHARGES_TEXTS.phoneCaption(month)} className="flex flex-col gap-3">
         {groups.map((row) => (
           <li key={row.key} className="flex flex-col gap-2 rounded-lg border p-3">
@@ -229,7 +232,7 @@ function GroupBlocks({ month, groups, fgtsByEmployee }: { month: string; groups:
         ))}
       </ul>
       <p className="text-sm text-muted-foreground">{CHARGES_TEXTS.costNote}</p>
-    </div>
+    </section>
   );
 }
 

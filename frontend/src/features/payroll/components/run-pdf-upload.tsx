@@ -60,7 +60,7 @@ export function RunPdfUpload({ runId, onAttached }: { runId: string; onAttached:
     } catch (error) {
       if (isHandledByTheShell(error)) return;
       if (isApiError(error) && error.status === 413) setFieldError(RUN_PDF_TEXTS.tooLarge);
-      else if (isApiError(error) && error.status === 422 && error.field === "file") setFieldError(error.message);
+      else if (isApiError(error) && error.status === 422 && error.field) setFieldError(error.message);
       else if (isTimeoutOrBusy(error) || isNetworkError(error)) setFailure(`${errorMessage(error)} ${RUN_PDF_TEXTS.nothingStored}`);
       else setFailure(errorMessage(error));
     } finally {
@@ -90,7 +90,7 @@ export function RunPdfUpload({ runId, onAttached }: { runId: string; onAttached:
             disabled={percent !== null}
           />
           {fieldError ? (
-            <p id="run-pdf-error" className="text-sm text-destructive">
+            <p id="run-pdf-error" role="alert" className="text-sm text-destructive">
               {fieldError}
             </p>
           ) : null}

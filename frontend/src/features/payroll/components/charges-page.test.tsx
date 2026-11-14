@@ -187,6 +187,7 @@ describe("ChargesPage", () => {
     const { container } = renderPayrollPage(<ChargesPage />);
 
     const blocks = await screen.findByRole("list", { name: "Encargos de 10/2026" });
+    expect(screen.getByRole("heading", { level: 2, name: "Encargos de 10/2026" })).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Encargos estimados e guias de 10/2026" })).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Retenções dos funcionários em 10/2026" })).not.toBeInTheDocument();
     const social = within(blocks).getByRole("heading", { name: /Previdência/ }).closest("li") as HTMLElement;
