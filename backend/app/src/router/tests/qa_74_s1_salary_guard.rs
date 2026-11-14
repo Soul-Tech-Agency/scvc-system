@@ -265,6 +265,61 @@ async fn qa_the_daily_job_skips_a_month_paid_by_hand_until_the_payment_is_cancel
     );
 }
 
+/// A manual Salário of `reference` stored before the release (AC-36), written straight to the
+/// tables as the old manual registration did: a registered payment with origin `manual` and its
+/// single-installment payable, beside the automatic launch of the same month.
+async fn seed_stored_manual_salary(api: &Running, hired: &Hired, reference: NaiveDate) {
+    let company: uuid::Uuid = hired.company.parse().unwrap();
+    let employee: uuid::Uuid = hired.partner_id.parse().unwrap();
+    let category: uuid::Uuid = hired.category_id.parse().unwrap();
+    let payment = uuid::Uuid::now_v7();
+    let title = uuid::Uuid::now_v7();
+    let due_on = this_month();
+    let mut tx = api.pool.begin().await.unwrap();
+    sqlx::query(
+        "INSERT INTO finance.employee_payments
+           (id, company_id, employee_id, kind, reference_month, amount, half_days, due_on,
+            category_id, notes, status, version, created_at, origin, origin_id)
+         VALUES ($1, $2, $3, 'salary', $4, 150000, NULL, $5, $6, NULL, 'registered', 1, now(),
+                 'manual', NULL)",
+    )
+    .bind(payment)
+    .bind(company)
+    .bind(employee)
+    .bind(reference)
+    .bind(due_on)
+    .bind(category)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.titles
+           (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+            version, created_at, deleted_at, planting_id, fiscal_invoice_id)
+         VALUES ($1, $2, 'payable', $3, 'Salário', $4, 'employee_payment', $5, 1, now(), NULL,
+                 NULL, NULL)",
+    )
+    .bind(title)
+    .bind(company)
+    .bind(employee)
+    .bind(category)
+    .bind(payment)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+         VALUES ($1, $2, 1, $3, 150000, 0)",
+    )
+    .bind(title)
+    .bind(company)
+    .bind(due_on)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
 #[sqlx::test]
 async fn qa_an_existing_duplicate_stays_as_it_is(pool: PgPool) {
     let api = Running::start(pool).await;
@@ -273,8 +328,11 @@ async fn qa_an_existing_duplicate_stays_as_it_is(pool: PgPool) {
     let previous = this_month() - Months::new(1);
     let launched = payments(&api, &hired, "scheduled_salary").await;
     assert_eq!(launched.len(), 2, "{launched:?}");
-    pay_by_hand(&api, &hired, "salary", previous).await;
-    pay_by_hand(&api, &hired, "salary", this_month()).await;
+    // AC-36 (PO ruling after S1b): the pair was stored before the release, so it is seeded in the
+    // database, not registered through the API (that is AC-35's case, which cancels the launch:
+    // `qa_74_s2_staff::qa_s1b_e2e_a_manual_salario_replaces_the_automatic_launch`).
+    seed_stored_manual_salary(&api, &hired, previous).await;
+    seed_stored_manual_salary(&api, &hired, this_month()).await;
 
     let counts = job(&api).await;
 
