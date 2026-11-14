@@ -351,6 +351,7 @@ impl EmployeeRepository for PgEmployeeRepository {
         }
         for statement in [
             "DELETE FROM staff.salary_launches WHERE company_id = $1 AND employee_id = $2",
+            "DELETE FROM staff.employee_salary_history WHERE company_id = $1 AND employee_id = $2",
             "DELETE FROM staff.employee_salaries WHERE company_id = $1 AND employee_id = $2",
             "DELETE FROM staff.time_sheet_closings WHERE company_id = $1 AND employee_id = $2",
         ] {

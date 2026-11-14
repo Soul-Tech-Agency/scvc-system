@@ -46,6 +46,29 @@ impl staff::FinanceDirectory for FinanceSalaryDirectory {
             .collect())
     }
 
+    async fn salary_payments_since(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+        from_reference_month: NaiveDate,
+    ) -> Result<Vec<staff::DirectoryPaidSalary>, UseCaseError> {
+        Ok(finance::find_salary_payments_since(
+            &self.pool,
+            company_id,
+            partner_id,
+            from_reference_month,
+        )
+        .await?
+        .into_iter()
+        .map(|payment| staff::DirectoryPaidSalary {
+            reference_month: payment.reference_month,
+            origin: payment.origin,
+            amount: payment.amount,
+            has_settlement: payment.has_settlement,
+        })
+        .collect())
+    }
+
     async fn salary_payment_months(
         &self,
         company_id: Uuid,

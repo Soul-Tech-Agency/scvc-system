@@ -325,6 +325,7 @@ async fn terminate_racing_scheduled_salary_registered_still_withdraws(pool: PgPo
             today: date("2026-11-10"),
             retry_rejected: false,
             paid: Default::default(),
+            raise: None,
         },
         &actor,
         moment("2026-11-10"),
@@ -1194,6 +1195,7 @@ mod qa {
                 today: date("2026-11-30"),
                 retry_rejected: false,
                 paid: Default::default(),
+                raise: None,
             },
             &actor,
             moment("2026-11-30"),
@@ -1857,4 +1859,233 @@ async fn a_paid_by_hand_refusal_withdraws_the_requested_month(pool: PgPool) {
     let withdrawn = pg.launch(&carlos, "2026-11").await;
     assert_eq!(withdrawn.status(), SalaryLaunchStatus::Withdrawn);
     assert_eq!(withdrawn.cancel_reason(), Some("replaced_by_manual"));
+}
+
+const RAISE_DOWN: &str =
+    include_str!("../../../../migrations/20261114140000_add_salary_raise.down.sql");
+
+async fn run_down(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::raw_sql(RAISE_DOWN).execute(&mut *tx).await?;
+    tx.commit().await
+}
+
+/// Database Architect (a): right after up, the history is empty and no change is pending.
+#[sqlx::test(migrations = false)]
+async fn the_raise_migration_adds_nothing_to_existing_data(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.carlos().await;
+
+    let history: i64 = sqlx::query_scalar("SELECT count(*) FROM staff.employee_salary_history")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM staff.salary_launches WHERE pending_amount IS NOT NULL",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!((history, pending), (0, 0));
+}
+
+/// (b) the down refuses while a history row exists.
+#[sqlx::test(migrations = false)]
+async fn the_raise_down_refuses_with_a_history_row(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    sqlx::query(
+        "INSERT INTO staff.employee_salary_history
+           (employee_id, company_id, until_reference_month, amount, created_at)
+         VALUES ($1, $2, '2026-11-01', 100, now())",
+    )
+    .bind(carlos.id())
+    .bind(pg.world.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let error = run_down(&pool).await.unwrap_err().to_string();
+
+    assert!(
+        error.contains("employee_salary_history has rows"),
+        "{error}"
+    );
+}
+
+/// (c) the down refuses while a change is pending.
+#[sqlx::test(migrations = false)]
+async fn the_raise_down_refuses_with_a_pending_change(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.carlos().await;
+    sqlx::query(
+        "UPDATE staff.salary_launches SET pending_amount = 300000, amount_change_id = $1
+         WHERE id = (SELECT id FROM staff.salary_launches LIMIT 1)",
+    )
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let error = run_down(&pool).await.unwrap_err().to_string();
+
+    assert!(error.contains("pending amount changes"), "{error}");
+}
+
+/// (d) the down passes on an empty schema and leaves the old shape, then up again works.
+#[sqlx::test(migrations = false)]
+async fn the_raise_down_passes_when_nothing_would_be_lost(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.carlos().await;
+
+    run_down(&pool).await.unwrap();
+
+    let table: Option<String> =
+        sqlx::query_scalar("SELECT to_regclass('staff.employee_salary_history')::text")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let column: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.columns
+         WHERE table_schema = 'staff' AND table_name = 'salary_launches'
+           AND column_name IN ('pending_amount', 'amount_change_id')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((table, column), (None, 0));
+}
+
+/// The constraints of the up: the pair, the amount, and the composite key that keeps a
+/// history row inside its employee's company.
+#[sqlx::test(migrations = false)]
+async fn the_raise_tables_refuse_inconsistent_rows(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let lonely_amount = sqlx::query(
+        "UPDATE staff.salary_launches SET pending_amount = 300000 WHERE employee_id = $1",
+    )
+    .bind(carlos.id())
+    .execute(&pool)
+    .await;
+    let zero = sqlx::query(
+        "UPDATE staff.salary_launches SET pending_amount = 0, amount_change_id = $2
+         WHERE employee_id = $1",
+    )
+    .bind(carlos.id())
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await;
+    let other_company = sqlx::query(
+        "INSERT INTO staff.employee_salary_history
+           (employee_id, company_id, until_reference_month, amount, created_at)
+         VALUES ($1, $2, '2026-11-01', 100, now())",
+    )
+    .bind(carlos.id())
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await;
+    let not_a_month = sqlx::query(
+        "INSERT INTO staff.employee_salary_history
+           (employee_id, company_id, until_reference_month, amount, created_at)
+         VALUES ($1, $2, '2026-11-15', 100, now())",
+    )
+    .bind(carlos.id())
+    .bind(pg.world.company_id)
+    .execute(&pool)
+    .await;
+
+    assert!(lonely_amount.is_err());
+    assert!(zero.is_err());
+    assert!(
+        other_company.is_err(),
+        "the history cannot name another company's employee"
+    );
+    assert!(not_a_month.is_err());
+}
+
+/// The raise through PostgreSQL: the history is stored under the employee lock, the launched
+/// months get their pending change and event, and a second raise replaces the first.
+#[sqlx::test(migrations = false)]
+async fn a_raise_stores_the_history_and_asks_finance_for_each_launched_month(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    pg.deliver(&pg.registered(&pg.launch(&carlos, "2026-11").await))
+        .await;
+    pg.deliver(&pg.registered(&pg.launch(&carlos, "2026-12").await))
+        .await;
+    let current = pg
+        .employees()
+        .find_by_id(pg.world.company_id, carlos.id())
+        .await
+        .unwrap()
+        .unwrap();
+    let mut raised = current.clone();
+    raised.set_salary(Some(
+        current.salary().copied().unwrap().with_amount(270_000),
+    ));
+
+    let effects = pg
+        .ledger()
+        .save(
+            &raised,
+            &[],
+            &LedgerCommand::Reconcile {
+                today: date("2026-11-08"),
+                retry_rejected: true,
+                paid: Default::default(),
+                raise: Some(crate::enterprise::services::salary_ledger::SalaryRaise {
+                    start: crate::enterprise::value_objects::month::Month::parse("2026-11")
+                        .unwrap(),
+                    previous_amount: 250_000,
+                }),
+            },
+            &shared_kernel::Actor::system(None, pg.world.company_id),
+            moment("2026-11-08"),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        effects.amount_changed_months.len(),
+        1,
+        "only December's reference is November"
+    );
+    let mut conn = pool.acquire().await.unwrap();
+    let history = super::load_history(&mut conn, pg.world.company_id, carlos.id())
+        .await
+        .unwrap();
+    drop(conn);
+    assert_eq!(history.rows().len(), 1);
+    assert_eq!(history.rows()[0].1, 250_000);
+    let december = pg.launch(&carlos, "2026-12").await;
+    assert_eq!(december.pending_amount(), Some(270_000));
+    assert_eq!(
+        events(&pool, "EmployeeSalaryLaunchAmountChanged")
+            .await
+            .len(),
+        1
+    );
+    let audits = actions(&pool, "staff.employee.salary_raise").await;
+    assert_eq!(audits.len(), 1);
+    assert_eq!(audits[0]["read_permission"], "employee_payment:read");
+    assert!(
+        audits[0]["personal_fields"]
+            .to_string()
+            .contains("/history")
+    );
+
+    pg.deliver(&shared_kernel::events::ScheduledSalaryAmountChanged {
+        company_id: pg.world.company_id,
+        launch_id: december.id(),
+        change_id: december.amount_change_id().unwrap(),
+        amount: 270_000,
+    })
+    .await;
+    let applied = pg.launch(&carlos, "2026-12").await;
+    assert_eq!(
+        (applied.amount(), applied.pending_amount()),
+        (270_000, None)
+    );
 }

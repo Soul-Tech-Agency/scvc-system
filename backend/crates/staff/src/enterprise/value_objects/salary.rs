@@ -229,6 +229,11 @@ impl SalaryTerms {
         }))
     }
 
+    /// The same terms at another amount: the amount in force for one reference month.
+    pub fn with_amount(self, amount: i64) -> Self {
+        Self { amount, ..self }
+    }
+
     /// The terms starting at `starts_month` instead (the first set, Erratum 4, E4-1).
     pub fn starting(self, starts_month: Month) -> Self {
         Self {

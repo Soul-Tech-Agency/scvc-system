@@ -42,6 +42,15 @@ impl FinanceDirectory for UnwiredFinanceDirectory {
         Err(unwired())
     }
 
+    async fn salary_payments_since(
+        &self,
+        _company_id: Uuid,
+        _partner_id: Uuid,
+        _from_reference_month: chrono::NaiveDate,
+    ) -> Result<Vec<crate::DirectoryPaidSalary>, shared_kernel::UseCaseError> {
+        Err(unwired())
+    }
+
     async fn salary_payments(
         &self,
         _company_id: Uuid,

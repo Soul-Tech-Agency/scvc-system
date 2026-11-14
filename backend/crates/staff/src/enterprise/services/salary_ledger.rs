@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::events::{
-    ActionPerformed, EmployeeSalaryLaunchRequested, EmployeeSalaryLaunchWithdrawn, EventEnvelope,
+    ActionPerformed, EmployeeSalaryLaunchAmountChanged, EmployeeSalaryLaunchRequested,
+    EmployeeSalaryLaunchWithdrawn, EventEnvelope,
 };
 use shared_kernel::{Actor, DomainError};
 use uuid::Uuid;
@@ -26,6 +27,15 @@ use crate::enterprise::value_objects::salary::{
     admission_past_launch_message, first_due_month, last_due_month, older_than, planned_months,
     reference_month_for, salary_window,
 };
+use crate::enterprise::value_objects::salary_history::SalaryHistory;
+
+/// A raise of the salary from a reference month (#74 S3): the amount that was in force
+/// before it, for the history, and the first reference month the new amount applies to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SalaryRaise {
+    pub start: Month,
+    pub previous_amount: i64,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerCommand {
@@ -36,6 +46,9 @@ pub enum LedgerCommand {
         today: NaiveDate,
         retry_rejected: bool,
         paid: BTreeSet<Month>,
+        /// The amount changed from a reference month: the history and the launched months
+        /// from it on change (`None` for any other change).
+        raise: Option<SalaryRaise>,
     },
     /// After remove: withdraw every month.
     Remove,
@@ -65,6 +78,19 @@ pub enum LedgerCommand {
         launch_id: Uuid,
         code: String,
     },
+    /// Finance set a launched month's payment and payable to the pending amount (S3).
+    AmountChanged {
+        launch_id: Uuid,
+        change_id: Uuid,
+        /// The amount finance now holds for the launch.
+        amount: i64,
+    },
+    /// Finance refused the amount change; the amount stays (S3).
+    AmountChangeRefused {
+        launch_id: Uuid,
+        change_id: Uuid,
+        code: String,
+    },
     Canceled {
         launch_id: Uuid,
     },
@@ -85,6 +111,8 @@ impl LedgerCommand {
             Self::Settled { launch_id, .. }
             | Self::Registered { launch_id, .. }
             | Self::Rejected { launch_id, .. }
+            | Self::AmountChanged { launch_id, .. }
+            | Self::AmountChangeRefused { launch_id, .. }
             | Self::Canceled { launch_id }
             | Self::ReplacedByManual { launch_id }
             | Self::CancelRefused { launch_id, .. } => Some(*launch_id),
@@ -109,6 +137,10 @@ pub struct LedgerEffects {
     /// Candidate months not launched because a registered manual `Salário` already
     /// holds their reference month (AC-33). No ledger row is written for them.
     pub skipped_paid: usize,
+    /// The history after a raise, to replace the stored one (S3).
+    pub history: Option<SalaryHistory>,
+    /// The reference months of the launched rows whose amount change was asked (S3).
+    pub amount_changed_months: Vec<Month>,
     /// Months launched by the ensure after a settled month (`Settled` and the job's AC-42).
     pub ensured_on_settlement: usize,
 }
@@ -121,6 +153,7 @@ impl LedgerEffects {
 
 struct Working<'a> {
     employee: &'a Employee,
+    history: SalaryHistory,
     origin: &'a Actor,
     now: DateTime<Utc>,
     rows: Vec<(SalaryLaunch, bool)>,
@@ -131,12 +164,14 @@ struct Working<'a> {
 pub fn decide(
     employee: &Employee,
     rows: &[SalaryLaunch],
+    history: &SalaryHistory,
     command: &LedgerCommand,
     origin: &Actor,
     now: DateTime<Utc>,
 ) -> Result<LedgerEffects, DomainError> {
     let mut working = Working {
         employee,
+        history: history.clone(),
         origin,
         now,
         rows: rows
@@ -152,7 +187,8 @@ pub fn decide(
             today,
             retry_rejected,
             paid,
-        } => working.reconcile(*today, *retry_rejected, paid)?,
+            raise,
+        } => working.reconcile(*today, *retry_rejected, paid, raise.as_ref())?,
         LedgerCommand::Remove => working.withdraw_after(None, WithdrawalReason::Removed),
         LedgerCommand::Job {
             today,
@@ -172,6 +208,16 @@ pub fn decide(
         LedgerCommand::Rejected { launch_id, code } => {
             working.answer(*launch_id, |row| row.rejected(code, now), None);
         }
+        LedgerCommand::AmountChanged {
+            launch_id,
+            change_id,
+            amount,
+        } => working.amount_changed(*launch_id, *change_id, *amount),
+        LedgerCommand::AmountChangeRefused {
+            launch_id,
+            change_id,
+            code,
+        } => working.amount_change_refused(*launch_id, *change_id, code),
         LedgerCommand::Canceled { launch_id } => {
             working.answer(*launch_id, SalaryLaunch::canceled, Some(None));
         }
@@ -265,7 +311,11 @@ impl Working<'_> {
         today: NaiveDate,
         retry_rejected: bool,
         paid: &BTreeSet<Month>,
+        raise: Option<&SalaryRaise>,
     ) -> Result<(), DomainError> {
+        if let Some(raise) = raise {
+            self.raise(raise)?;
+        }
         if let Some(bound) = self.bound() {
             self.withdraw_after(Some(bound), WithdrawalReason::Terminated);
         }
@@ -379,7 +429,8 @@ impl Working<'_> {
                 continue;
             }
             let due_on = terms.due_rule().due_on(month)?;
-            if self.rows[index].0.request_again(terms, due_on, now) {
+            let row_terms = self.terms_for(terms, self.rows[index].0.reference_month());
+            if self.rows[index].0.request_again(&row_terms, due_on, now) {
                 self.rows[index].1 = true;
                 let row = self.rows[index].0.clone();
                 self.request(&row);
@@ -425,10 +476,11 @@ impl Working<'_> {
     }
 
     fn insert(&mut self, terms: &SalaryTerms, planned: PlannedMonth) {
+        let row_terms = self.terms_for(terms, planned.reference_month);
         let launch = SalaryLaunch::new(
             self.employee.company_id(),
             self.employee.id(),
-            terms,
+            &row_terms,
             planned,
             self.now,
         );
@@ -519,6 +571,187 @@ impl Working<'_> {
         }))
         .read_permission(PAYMENT_READ)
         .subject_ids(self.employee.subject_ids())
+    }
+
+    /// The terms at the amount in force for `reference` (AC-46): the history for the months
+    /// before a raise, the latest amount from it on.
+    fn terms_for(&self, terms: &SalaryTerms, reference: Month) -> SalaryTerms {
+        terms.with_amount(self.history.amount_for(reference, terms.amount()))
+    }
+
+    /// S3: the amount changed from `raise.start`. The history keeps the old amount for the
+    /// months before it, and each launched month from it on is asked to change (a month
+    /// still `requested` in range refuses: it would be created with the old amount).
+    fn raise(&mut self, raise: &SalaryRaise) -> Result<(), DomainError> {
+        let Some(terms) = self.terms() else {
+            return Ok(());
+        };
+        if self.rows.iter().any(|(row, _)| {
+            row.status() == SalaryLaunchStatus::Requested && row.reference_month() >= raise.start
+        }) {
+            return Err(DomainError::Rule {
+                code: "salary_launch_pending",
+                message: "Os meses ainda estão sendo lançados. Tente de novo em instantes."
+                    .to_string(),
+            });
+        }
+        self.history = self
+            .history
+            .raised(raise.previous_amount, raise.start, terms.amount());
+        self.effects.history = Some(self.history.clone());
+        for index in 0..self.rows.len() {
+            let reference = self.rows[index].0.reference_month();
+            if reference < raise.start {
+                continue;
+            }
+            let amount = self.history.amount_for(reference, terms.amount());
+            let change_id = Uuid::now_v7();
+            if !self.rows[index].0.request_amount_change(amount, change_id) {
+                continue;
+            }
+            self.rows[index].1 = true;
+            let row = self.rows[index].0.clone();
+            self.effects.amount_changed_months.push(reference);
+            self.effects.events.push(EventEnvelope::new(
+                self.origin,
+                &EmployeeSalaryLaunchAmountChanged {
+                    company_id: row.company_id(),
+                    launch_id: row.id(),
+                    change_id,
+                    amount,
+                },
+            ));
+        }
+        let months: Vec<String> = self
+            .effects
+            .amount_changed_months
+            .iter()
+            .map(|month| month.label())
+            .collect();
+        let history: Vec<serde_json::Value> = self
+            .history
+            .rows()
+            .iter()
+            .map(|(until, amount)| json!({ "until": until.label(), "amount": amount }))
+            .collect();
+        let action = ActionPerformed::new(
+            self.origin,
+            "staff.employee.salary_raise",
+            "employee",
+            self.employee.id(),
+        )
+        .after(json!({
+            "starts_reference_month": raise.start.label(),
+            "previous_amount": raise.previous_amount,
+            "amount": terms.amount(),
+            "amount_changed_months": months,
+            "history": history,
+        }))
+        .personal_fields(["/previous_amount", "/amount", "/history"])
+        .read_permission(PAYMENT_READ)
+        .subject_ids(self.employee.subject_ids());
+        self.effects.actions.push(action);
+        Ok(())
+    }
+
+    fn amount_changed(&mut self, launch_id: Uuid, change_id: Uuid, finance_amount: i64) {
+        let Some(index) = self.find(launch_id) else {
+            return;
+        };
+        let before = self.rows[index].0.amount();
+        if !self.rows[index].0.amount_changed(change_id) {
+            self.resend_amount(index, change_id, finance_amount);
+            return;
+        }
+        self.rows[index].1 = true;
+        let row = self.rows[index].0.clone();
+        let action = ActionPerformed::new(
+            self.origin,
+            "staff.employee.salary_launch_amount",
+            "employee",
+            self.employee.id(),
+        )
+        .before(json!({ "amount": before }))
+        .after(json!({
+            "launch_id": row.id(),
+            "due_month": row.due_month().label(),
+            "reference_month": row.reference_month().label(),
+            "amount": row.amount(),
+            "outcome": "changed",
+        }))
+        .personal_fields(["/before/amount", "/after/amount"])
+        .read_permission(PAYMENT_READ)
+        .subject_ids(self.employee.subject_ids());
+        self.effects.actions.push(action);
+    }
+
+    /// A stale answer that left finance on a superseded amount: ask for the target again
+    /// (ADR 0015 Delta A.10), one event, audited.
+    fn resend_amount(&mut self, index: usize, stale_change_id: Uuid, finance_amount: i64) {
+        let new_change_id = Uuid::now_v7();
+        let Some(target) = self.rows[index]
+            .0
+            .resend_amount_change(finance_amount, new_change_id)
+        else {
+            return;
+        };
+        self.rows[index].1 = true;
+        let row = self.rows[index].0.clone();
+        self.effects.events.push(EventEnvelope::new(
+            self.origin,
+            &EmployeeSalaryLaunchAmountChanged {
+                company_id: row.company_id(),
+                launch_id: row.id(),
+                change_id: new_change_id,
+                amount: target,
+            },
+        ));
+        let action = ActionPerformed::new(
+            self.origin,
+            "staff.employee.salary_launch_amount_resent",
+            "employee",
+            self.employee.id(),
+        )
+        .before(json!({ "finance_amount": finance_amount }))
+        .after(json!({
+            "launch_id": row.id(),
+            "due_month": row.due_month().label(),
+            "reference_month": row.reference_month().label(),
+            "amount": target,
+            "stale_change_id": stale_change_id,
+            "change_id": new_change_id,
+        }))
+        .personal_fields(["/before/finance_amount", "/after/amount"])
+        .read_permission(PAYMENT_READ)
+        .subject_ids(self.employee.subject_ids());
+        self.effects.actions.push(action);
+    }
+
+    fn amount_change_refused(&mut self, launch_id: Uuid, change_id: Uuid, code: &str) {
+        let Some(index) = self.find(launch_id) else {
+            return;
+        };
+        if !self.rows[index].0.amount_change_refused(change_id) {
+            return;
+        }
+        self.rows[index].1 = true;
+        let row = self.rows[index].0.clone();
+        let action = ActionPerformed::new(
+            self.origin,
+            "staff.employee.salary_launch_amount",
+            "employee",
+            self.employee.id(),
+        )
+        .after(json!({
+            "launch_id": row.id(),
+            "due_month": row.due_month().label(),
+            "reference_month": row.reference_month().label(),
+            "outcome": "refused",
+            "code": code,
+        }))
+        .read_permission(PAYMENT_READ)
+        .subject_ids(self.employee.subject_ids());
+        self.effects.actions.push(action);
     }
 
     fn find(&self, launch_id: Uuid) -> Option<usize> {

@@ -7,7 +7,8 @@ use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
 use crate::application::ports::finance_directory::{
-    DirectoryCategory, DirectoryCategoryKind, DirectorySalaryPayment, FinanceDirectory,
+    DirectoryCategory, DirectoryCategoryKind, DirectoryPaidSalary, DirectorySalaryPayment,
+    FinanceDirectory,
 };
 
 #[derive(Default, Clone)]
@@ -16,6 +17,8 @@ pub struct FakeFinanceDirectory {
     payments: HashMap<(Uuid, Uuid), DirectorySalaryPayment>,
     /// (company, partner, reference month) with a registered `Salário` payment.
     paid: HashSet<(Uuid, Uuid, NaiveDate)>,
+    /// Registered `Salário` payments for `salary_payments_since`: (company, partner, payment).
+    paid_salaries: Vec<(Uuid, Uuid, DirectoryPaidSalary)>,
     /// Counts the `salary_payment_months` calls (a new hire is never checked).
     pub salary_month_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -42,6 +45,17 @@ impl FakeFinanceDirectory {
     /// canceled one, or another kind (Diária, Adiantamento), is simply not added.
     pub fn salary_paid(mut self, company_id: Uuid, partner_id: Uuid, month: NaiveDate) -> Self {
         self.paid.insert((company_id, partner_id, month));
+        self
+    }
+
+    /// A registered `Salário` payment of the partner, for `salary_payments_since`.
+    pub fn salary_payment(
+        mut self,
+        company_id: Uuid,
+        partner_id: Uuid,
+        payment: crate::application::ports::finance_directory::DirectoryPaidSalary,
+    ) -> Self {
+        self.paid_salaries.push((company_id, partner_id, payment));
         self
     }
 
@@ -86,6 +100,26 @@ impl FinanceDirectory for FakeFinanceDirectory {
             .flat_map(|partner| months.iter().map(move |month| (*partner, *month)))
             .filter(|(partner, month)| self.paid.contains(&(company_id, *partner, *month)))
             .collect())
+    }
+
+    async fn salary_payments_since(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+        from_reference_month: NaiveDate,
+    ) -> Result<Vec<DirectoryPaidSalary>, UseCaseError> {
+        let mut found: Vec<DirectoryPaidSalary> = self
+            .paid_salaries
+            .iter()
+            .filter(|(company, partner, payment)| {
+                *company == company_id
+                    && *partner == partner_id
+                    && payment.reference_month >= from_reference_month
+            })
+            .map(|(_, _, payment)| payment.clone())
+            .collect();
+        found.sort_by_key(|payment| payment.reference_month);
+        Ok(found)
     }
 
     async fn salary_payments(

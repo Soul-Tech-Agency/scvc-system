@@ -6,5 +6,6 @@ pub mod month;
 pub mod pairing;
 pub mod punch_origin;
 pub mod salary;
+pub mod salary_history;
 pub mod text;
 pub mod time_sheet;

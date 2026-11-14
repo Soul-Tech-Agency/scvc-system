@@ -112,6 +112,10 @@ pub struct SalaryLaunch {
     attempts: i32,
     last_requested_at: DateTime<Utc>,
     withdrawal_requested_at: Option<DateTime<Utc>>,
+    /// A raise asked to finance and not answered yet (#74 S3): the amount the payable will
+    /// have, and the id of the request that its answer must carry.
+    pending_amount: Option<i64>,
+    amount_change_id: Option<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -132,6 +136,8 @@ pub struct SalaryLaunchRecord {
     pub attempts: i32,
     pub last_requested_at: DateTime<Utc>,
     pub withdrawal_requested_at: Option<DateTime<Utc>>,
+    pub pending_amount: Option<i64>,
+    pub amount_change_id: Option<Uuid>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -167,6 +173,8 @@ impl SalaryLaunch {
             attempts: 1,
             last_requested_at: now,
             withdrawal_requested_at: None,
+            pending_amount: None,
+            amount_change_id: None,
             version: 1,
             created_at: now,
         }
@@ -179,6 +187,9 @@ impl SalaryLaunch {
         }
         if status == SalaryLaunchStatus::Rejected && record.rejection_code.is_none() {
             return Err(corrupt("a rejected launch has no code"));
+        }
+        if record.pending_amount.is_some() != record.amount_change_id.is_some() {
+            return Err(corrupt("a pending amount and its change id go together"));
         }
         if record.employee_payment_id.is_some() != record.title_id.is_some() {
             return Err(corrupt("payment and title ids go together"));
@@ -208,6 +219,8 @@ impl SalaryLaunch {
             attempts: record.attempts,
             last_requested_at: record.last_requested_at,
             withdrawal_requested_at: record.withdrawal_requested_at,
+            pending_amount: record.pending_amount,
+            amount_change_id: record.amount_change_id,
             version: record.version,
             created_at: record.created_at,
         })
@@ -267,6 +280,14 @@ impl SalaryLaunch {
 
     pub fn last_requested_at(&self) -> DateTime<Utc> {
         self.last_requested_at
+    }
+
+    pub fn pending_amount(&self) -> Option<i64> {
+        self.pending_amount
+    }
+
+    pub fn amount_change_id(&self) -> Option<Uuid> {
+        self.amount_change_id
     }
 
     pub fn withdrawal_requested_at(&self) -> Option<DateTime<Utc>> {
@@ -400,6 +421,61 @@ impl SalaryLaunch {
         true
     }
 
+    /// A raise from a start reference month asks finance to set this launched month's payment
+    /// and payable to `amount`. Only a `launched` row changes; a second request replaces the
+    /// first (its answer is then ignored by `change_id`). `false` when nothing needs asking.
+    pub fn request_amount_change(&mut self, amount: i64, change_id: Uuid) -> bool {
+        if self.status != SalaryLaunchStatus::Launched
+            || (self.amount == amount && self.pending_amount.is_none())
+        {
+            return false;
+        }
+        self.pending_amount = Some(amount);
+        self.amount_change_id = Some(change_id);
+        true
+    }
+
+    /// Finance set the new amount: it becomes the row's, when the answer is the pending
+    /// change's. `true` when the row changed; a stale or repeated answer changes nothing.
+    pub fn amount_changed(&mut self, change_id: Uuid) -> bool {
+        match (self.amount_change_id, self.pending_amount) {
+            (Some(id), Some(amount)) if id == change_id => {
+                self.amount = amount;
+                self.pending_amount = None;
+                self.amount_change_id = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A stale answer (not the pending change's) reports `finance_amount`. The target is the
+    /// pending amount, else the row's. When finance holds something else, the target is asked
+    /// again under `change_id` (ADR 0015 Delta A.10); returns it. `None` when nothing is needed.
+    pub fn resend_amount_change(&mut self, finance_amount: i64, change_id: Uuid) -> Option<i64> {
+        if self.status != SalaryLaunchStatus::Launched {
+            return None;
+        }
+        let target = self.pending_amount.unwrap_or(self.amount);
+        if target == finance_amount {
+            return None;
+        }
+        self.pending_amount = Some(target);
+        self.amount_change_id = Some(change_id);
+        Some(target)
+    }
+
+    /// Finance refused the change: the amount stays, the pending change goes.
+    pub fn amount_change_refused(&mut self, change_id: Uuid) -> bool {
+        if self.amount_change_id == Some(change_id) {
+            self.pending_amount = None;
+            self.amount_change_id = None;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Finance canceled this launch because the clerk registered a manual Salário of the
     /// same month (S1b, AC-35). `launched`, `withdrawing`, `kept` (finance kept the payable for its settlements, later
     /// reversed) or `requested` (the outbox does not
@@ -414,6 +490,8 @@ impl SalaryLaunch {
             | SalaryLaunchStatus::Requested => {
                 self.status = SalaryLaunchStatus::Withdrawn;
                 self.withdrawal_requested_at = None;
+                self.pending_amount = None;
+                self.amount_change_id = None;
                 true
             }
             _ => false,

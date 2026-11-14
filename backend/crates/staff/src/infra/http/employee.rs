@@ -9,7 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::error::StaffError;
-use super::salary::{LaunchedMonthData, SalaryDueRuleData};
+use super::salary::{LaunchedMonthData, PaidAtOldAmountData, SalaryDueRuleData};
 use super::{StaffState, present};
 use crate::application::usecases::employee::EmployeeLabels;
 use crate::application::usecases::employee::get::GetEmployeeRequest;
@@ -22,6 +22,7 @@ use crate::application::usecases::employee::terminate::TerminateEmployeeRequest;
 use crate::application::usecases::employee::update::UpdateEmployeeRequest;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
+use crate::enterprise::services::salary_raise::PaidAtOldAmount;
 use crate::enterprise::value_objects::employment_kind::{EmploymentKind, EmploymentStatus};
 use crate::enterprise::value_objects::month::Month;
 
@@ -106,6 +107,13 @@ pub struct UpdateEmployeeBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Uuid>)]
     salary_category_id: Option<Option<Uuid>>,
+    /// First day of the reference month a new `salary` amount applies from. Only read when
+    /// `salary` changes on an employee whose terms already exist; absent or `null` is the
+    /// current month. Any past month, at most the next one (422 `invalid` otherwise). The
+    /// launched payables from that month on, not yet settled, take the new amount.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<NaiveDate>, example = "2026-11-01")]
+    salary_starts_reference_month: Option<Option<NaiveDate>>,
     version: Option<i64>,
 }
 
@@ -164,6 +172,15 @@ pub struct EmployeeData {
     /// started (`null` without `employee_payment:read`).
     #[serde(skip_serializing_if = "Option::is_none")]
     canceled_months: Option<Vec<String>>,
+    /// In the answer of `update`, when the amount changed: the reference months (`yyyy-mm`)
+    /// of the launched payables whose new amount was asked of finance (`null` without
+    /// `employee_payment:read`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    amount_changed_months: Option<Vec<String>>,
+    /// In the answer of `update`, when the amount grew: the months already paid for less
+    /// than the new amount, and what is missing (AC-47); shown once, never stored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    paid_at_old_amount: Option<PaidAtOldAmountData>,
 }
 
 impl EmployeeData {
@@ -202,6 +219,8 @@ impl EmployeeData {
             deleted_at: employee.deleted_at(),
             launched_months: None,
             canceled_months: None,
+            amount_changed_months: None,
+            paid_at_old_amount: None,
         }
         .with_salary(employee, labels)
     }
@@ -225,6 +244,21 @@ impl EmployeeData {
         self.launched_months = labels
             .salary_visible()
             .then(|| launched.iter().map(LaunchedMonthData::new).collect());
+        self
+    }
+
+    fn raised(
+        mut self,
+        changed: Option<&[Month]>,
+        paid: Option<&PaidAtOldAmount>,
+        labels: &EmployeeLabels,
+    ) -> Self {
+        if !labels.salary_visible() {
+            return self;
+        }
+        self.amount_changed_months =
+            changed.map(|months| months.iter().map(|month| month.label()).collect());
+        self.paid_at_old_amount = paid.map(PaidAtOldAmountData::from);
         self
     }
 
@@ -424,16 +458,16 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The employee's id")),
     request_body(
         content = UpdateEmployeeBody,
-        description = "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `pay_day`, `salary_category_id` (a first salary needs the whole group), and the `version` read; any other field, `kind` included, answers 400"
+        description = "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), and the `version` read; any other field, `kind` included, answers 400"
     ),
     responses(
-        (status = 200, description = "The employee with the changes and `launched_months` (the months this change requested); `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read`", body = EmployeeBody),
+        (status = 200, description = "The employee with the changes and `launched_months` (the months this change requested), `amount_changed_months` and `paid_at_old_amount` when the amount changed; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read`", body = EmployeeBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee:update`, `time_punch:update` when `user_id` links, changes, or unlinks the account, or `employee_payment:read` and `employee_payment:create` with a salary field (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed, or a `user_id` that is no account (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), or another `version` (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`)", body = ErrorBody),
+        (status = 409, description = "Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), another `version` (`conflict`), or a month in range still being launched when the amount changes (`salary_launch_pending`)", body = ErrorBody),
+        (status = 422, description = "The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `salary_starts_reference_month` (not the first day of a month, or later than next month), `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -457,13 +491,19 @@ pub async fn update(
                 salary: body.salary,
                 pay_day: body.pay_day,
                 salary_category_id: body.salary_category_id,
+                salary_starts_reference_month: body.salary_starts_reference_month.flatten(),
                 version: body.version,
             },
         )
         .await?;
     Ok(Json(EmployeeBody {
         data: EmployeeData::new(&response.data, &response.labels)
-            .launched(&response.launched, &response.labels),
+            .launched(&response.launched, &response.labels)
+            .raised(
+                response.amount_changed_months.as_deref(),
+                response.paid_at_old_amount.as_ref(),
+                &response.labels,
+            ),
     }))
 }
 

@@ -106,6 +106,14 @@ mod tests {
                     "ScheduledSalaryCancelRefused"
                 ),
                 (
+                    "staff.ScheduledSalaryAmountChanged",
+                    "ScheduledSalaryAmountChanged"
+                ),
+                (
+                    "staff.ScheduledSalaryAmountChangeRefused",
+                    "ScheduledSalaryAmountChangeRefused"
+                ),
+                (
                     "staff.ScheduledSalaryReplacedByManual",
                     "ScheduledSalaryReplacedByManual"
                 ),
