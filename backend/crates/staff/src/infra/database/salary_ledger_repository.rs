@@ -384,14 +384,17 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
         &self,
         company_id: Uuid,
         employee_id: Uuid,
+        from: Month,
     ) -> Result<Vec<SalaryLaunch>, RepositoryError> {
         let rows = sqlx::query_as::<_, LaunchRow>(concat!(
             select_launches!(),
             " WHERE company_id = $1 AND employee_id = $2 AND status = 'launched'
+                AND due_month >= $3
               ORDER BY due_month"
         ))
         .bind(company_id)
         .bind(employee_id)
+        .bind(from.first_day())
         .fetch_all(&self.pool)
         .await?;
         launches(rows)

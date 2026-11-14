@@ -119,6 +119,7 @@ struct Working<'a> {
     now: DateTime<Utc>,
     rows: Vec<(SalaryLaunch, bool)>,
     effects: LedgerEffects,
+    counted_beyond: BTreeSet<Month>,
 }
 
 pub fn decide(
@@ -138,6 +139,7 @@ pub fn decide(
             .map(|row| (row.clone(), false))
             .collect(),
         effects: LedgerEffects::default(),
+        counted_beyond: BTreeSet::new(),
     };
     match command {
         LedgerCommand::Reconcile {
@@ -474,7 +476,11 @@ impl Working<'_> {
             }
             let reference_month = reference_month_for(month);
             if paid.contains(&reference_month) {
-                self.effects.skipped_paid += 1;
+                // `schedule` already counts the months of the window (up to C + 1); count
+                // each month beyond it once, however many settled months reach it.
+                if month > Month::of(today).next() && self.counted_beyond.insert(month) {
+                    self.effects.skipped_paid += 1;
+                }
                 continue;
             }
             let planned = PlannedMonth {

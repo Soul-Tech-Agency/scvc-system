@@ -16,7 +16,6 @@ use crate::enterprise::entities::salary_launch::SalaryLaunch;
 use crate::enterprise::services::salary_ledger::LedgerCommand;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::month::Month;
-use crate::enterprise::value_objects::salary::reference_month_for;
 
 pub struct LaunchSalariesRequest;
 
@@ -180,7 +179,10 @@ impl LaunchSalariesUseCase {
         if employee.salary().is_none() || employee.is_removed() {
             return Ok((paid, BTreeSet::new()));
         }
-        let launched = self.ledger.launched(company_id, employee_id).await?;
+        let launched = self
+            .ledger
+            .launched(company_id, employee_id, Month::of(today))
+            .await?;
         let ids: Vec<Uuid> = launched.iter().map(SalaryLaunch::id).collect();
         if ids.is_empty() {
             return Ok((paid, BTreeSet::new()));
@@ -196,29 +198,6 @@ impl LaunchSalariesUseCase {
             })
             .map(SalaryLaunch::due_month)
             .collect();
-        // The ensure may reach a month past the window (C + 2): guard those references too.
-        let cap = Month::of(today).next().next();
-        let extra: Vec<Month> = settled
-            .iter()
-            .flat_map(|month| [month.next(), month.next().next()])
-            .filter(|month| *month <= cap)
-            .map(reference_month_for)
-            .filter(|reference| !paid.contains(reference))
-            .collect();
-        let mut paid = paid;
-        if !extra.is_empty() {
-            let days: Vec<chrono::NaiveDate> =
-                extra.iter().map(|month| month.first_day()).collect();
-            let found = self
-                .finance
-                .salary_payment_months(company_id, &[employee.partner_id()], &days)
-                .await?;
-            paid.extend(
-                extra
-                    .into_iter()
-                    .filter(|month| found.contains(&(employee.partner_id(), month.first_day()))),
-            );
-        }
         Ok((paid, settled))
     }
 }

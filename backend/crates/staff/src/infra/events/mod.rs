@@ -7,6 +7,7 @@ use std::sync::Arc;
 use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
+use crate::application::ports::clock::Clock;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::usecases::company_data::purge::PurgeCompanyDataUseCase;
@@ -25,6 +26,17 @@ pub fn subscribers(
     pool: PgPool,
     finance: Arc<dyn FinanceDirectory>,
     companies: Arc<dyn CompanyDirectory>,
+) -> Vec<Arc<dyn EventSubscriber>> {
+    subscribers_at(pool, finance, companies, Arc::new(SystemClock))
+}
+
+/// [`subscribers`] with the clock the `ScheduledSalarySettled` consumer reads "today" from
+/// (the cap of the current month + 2), so a test does not depend on the wall clock.
+pub(crate) fn subscribers_at(
+    pool: PgPool,
+    finance: Arc<dyn FinanceDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
+    clock: Arc<dyn Clock>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let company_data = Arc::new(PgCompanyDataRepository::new(pool.clone()));
     let employees = Arc::new(PgEmployeeRepository::new(pool.clone()));
@@ -45,13 +57,7 @@ pub fn subscribers(
         )));
     }
     subscribers.push(Arc::new(ScheduledSalarySettledSubscriber::new(
-        LaunchOnSettlementUseCase::new(
-            ledger,
-            employees,
-            finance,
-            companies,
-            Arc::new(SystemClock),
-        ),
+        LaunchOnSettlementUseCase::new(ledger, employees, finance, companies, clock),
     )));
     subscribers
 }

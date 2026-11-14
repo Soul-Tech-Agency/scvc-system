@@ -19,7 +19,7 @@ use crate::application::usecases::{rule, subjects};
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::{
-    self, CATEGORY_REQUIRED, SalaryTerms, planned_months, salary_window,
+    self, CATEGORY_REQUIRED, SalaryTerms, last_due_month, reference_month_for, salary_window,
 };
 
 /// The month the schedule starts at when the salary is first set now (Erratum 4, E4-1):
@@ -46,7 +46,7 @@ pub(crate) async fn first_starts_month(
     ))
 }
 
-/// The reference months of the employee's window that finance already holds a registered
+/// The reference months of the employee's window, widened to C + 2, that finance already holds a registered
 /// `Salário` for, of any origin (AC-33, AC-34). The window is the one `decide` will use for
 /// the employee as he will be saved, so the answer covers every month it can launch. Read
 /// before the transaction (E5-4). A month the ledger already holds is in the answer too;
@@ -65,10 +65,22 @@ pub(crate) async fn paid_reference_months(
         employee.terminated_on(),
         today,
     );
-    let references: Vec<Month> = planned_months(terms.due_rule(), window)?
-        .into_iter()
-        .map(|planned| planned.reference_month)
-        .collect();
+    // S1's window plus S2's cap (C + 2), still within the termination bound (ADR 0015
+    // Delta A.5): every month a ledger row can hold. `schedule` iterates the window only,
+    // so the wider set launches nothing new; `ask_again` and the S2 ensure share it.
+    let Some((first, last)) = window else {
+        return Ok(BTreeSet::new());
+    };
+    let mut upper = last.max(Month::of(today).next().next());
+    if let Some(terminated_on) = employee.terminated_on() {
+        upper = upper.min(last_due_month(terminated_on));
+    }
+    let mut references: Vec<Month> = Vec::new();
+    let mut month = first;
+    while month <= upper {
+        references.push(reference_month_for(month));
+        month = month.next();
+    }
     if references.is_empty() {
         return Ok(BTreeSet::new());
     }

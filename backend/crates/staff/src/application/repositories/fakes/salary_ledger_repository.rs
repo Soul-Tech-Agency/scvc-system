@@ -191,12 +191,14 @@ impl SalaryLedgerRepository for FakeStore {
         &self,
         company_id: Uuid,
         employee_id: Uuid,
+        from: Month,
     ) -> Result<Vec<SalaryLaunch>, RepositoryError> {
         let mut rows: Vec<SalaryLaunch> = self
             .rows_of(employee_id)
             .into_iter()
             .filter(|launch| {
                 launch.company_id() == company_id
+                    && launch.due_month() >= from
                     && launch.status()
                         == crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Launched
             })

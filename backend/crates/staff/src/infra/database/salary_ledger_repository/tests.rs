@@ -34,7 +34,7 @@ use crate::enterprise::entities::salary_launch::SalaryLaunchStatus;
 use crate::infra::database::employee_repository::PgEmployeeRepository;
 use crate::infra::database::testing::{action, actions, events, migrate};
 use crate::infra::database::time_punch_repository::PgTimePunchRepository;
-use crate::infra::events::subscribers;
+use crate::infra::events::{subscribers, subscribers_at};
 
 struct Pg {
     pool: PgPool,
@@ -1692,7 +1692,15 @@ async fn the_settled_consumer_ignores_the_actor_of_the_envelope(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let carlos = pg.carlos().await;
     let november = pg.launch(&carlos, "2026-11").await;
-    let subscriber = pg.subscriber("ScheduledSalarySettled");
+    let subscriber = subscribers_at(
+        pool.clone(),
+        Arc::new(pg.world.finance()),
+        Arc::new(pg.world.companies()),
+        Arc::new(FixedClock(moment("2026-11-07"))),
+    )
+    .into_iter()
+    .find(|subscriber| subscriber.event_type() == "ScheduledSalarySettled")
+    .unwrap();
     let claimed = |company_id: Uuid| {
         let mut envelope = EventEnvelope::new(
             &Caller::system(None),
@@ -1724,7 +1732,81 @@ async fn the_settled_consumer_ignores_the_actor_of_the_envelope(pool: PgPool) {
         .handle(&claimed(pg.world.company_id))
         .await
         .unwrap();
-    for audit in actions(&pool, "staff.employee.salary_launch_settled").await {
-        assert_eq!(audit["actor"]["kind"], "system");
-    }
+    let audits = actions(&pool, "staff.employee.salary_launch_settled").await;
+    assert_eq!(audits.len(), 1, "January is within the cap of 07/11");
+    assert_eq!(audits[0]["actor"]["kind"], "system");
+    assert_eq!(pg.count("salary_launches").await, 3);
+}
+
+/// R-L4: the daily job's ensure through PostgreSQL: `launched` (only rows from the current
+/// month on), the settled month from finance, the new row, the run record.
+#[sqlx::test(migrations = false)]
+async fn the_job_ensures_the_months_after_a_settled_one_and_records_it(pool: PgPool) {
+    use crate::application::ports::finance_directory::DirectorySalaryPayment;
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let november = pg.launch(&carlos, "2026-11").await;
+    let december = pg.launch(&carlos, "2026-12").await;
+    pg.deliver(&pg.registered(&november)).await;
+    pg.deliver(&pg.registered(&december)).await;
+    let ledger = pg.ledger();
+    let from_december = ledger
+        .launched(
+            pg.world.company_id,
+            carlos.id(),
+            crate::enterprise::value_objects::month::Month::parse("2026-12").unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        from_december
+            .iter()
+            .map(|launch| launch.due_month().label())
+            .collect::<Vec<_>>(),
+        ["2026-12"],
+        "only launched rows from the month on"
+    );
+    let finance = pg.world.finance().payment(
+        pg.world.company_id,
+        november.id(),
+        DirectorySalaryPayment {
+            employee_payment_id: Uuid::now_v7(),
+            payment_status: "registered".to_string(),
+            title_id: Some(Uuid::now_v7()),
+            title_status: Some("settled".to_string()),
+            open_amount: Some(0),
+            title_next_due_on: None,
+            title_overdue: Some(false),
+        },
+    );
+    let run = |finance: FakeFinanceDirectory, day: &str| {
+        LaunchSalariesUseCase::new(
+            Arc::new(pg.ledger()),
+            pg.employees(),
+            Arc::new(finance),
+            Arc::new(pg.world.companies()),
+            Arc::new(FixedClock(moment(day))),
+        )
+    };
+
+    let first = run(finance.clone(), "2026-11-10")
+        .handle(&Caller::system(None), LaunchSalariesRequest)
+        .await
+        .unwrap()
+        .data;
+    let again = run(finance, "2026-11-11")
+        .handle(&Caller::system(None), LaunchSalariesRequest)
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!((first.ensured_on_settlement, first.launched), (1, 1));
+    assert_eq!((again.ensured_on_settlement, again.launched), (0, 0));
+    assert_eq!(
+        pg.launch(&carlos, "2027-01").await.due_on(),
+        date("2027-01-07")
+    );
+    let runs = actions(&pool, "staff.salary_launch_run").await;
+    assert_eq!(runs[0]["after"]["ensured_on_settlement"], 1);
+    assert_eq!(runs[1]["after"]["ensured_on_settlement"], 0);
 }

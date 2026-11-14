@@ -2270,6 +2270,8 @@ mod duplicate_guard {
 mod settled {
     use shared_kernel::events::InboxEntry;
 
+    use crate::application::usecases::employee::SalaryPorts;
+
     use super::super::settled::{LaunchOnSettlementRequest, LaunchOnSettlementUseCase};
     use super::*;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
@@ -2786,6 +2788,140 @@ mod settled {
         let counts = kit.job_with("2026-11-10", finance).await;
 
         assert_eq!(counts.ensured_on_settlement, 0);
+        assert_eq!(kit.due(), ["2026-11", "2026-12"]);
+    }
+
+    async fn update_with(kit: &Kit, finance: FakeFinanceDirectory, day: &str, salary: i64) {
+        let carlos = kit.world.store.employees().into_iter().last().unwrap();
+        UpdateEmployeeUseCase::new(
+            kit.world.store.clone(),
+            kit.world.store.clone(),
+            Arc::new(kit.world.partners()),
+            Arc::new(kit.world.memberships()),
+            SalaryPorts {
+                ledger: kit.world.store.clone(),
+                finance: Arc::new(finance),
+                clock: clock(day),
+            },
+        )
+        .handle(
+            &kit.actor(),
+            UpdateEmployeeRequest {
+                salary: Some(Some(salary)),
+                version: Some(carlos.version()),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await
+        .unwrap();
+    }
+
+    /// Delta A.5, tests 1 and 2: a rejected C + 2 row (created by S2) whose month is paid by
+    /// hand is not asked again by a terms change; once the payment is canceled it is.
+    #[tokio::test]
+    async fn a_rejected_row_at_c_plus_two_paid_by_hand_is_not_asked_again_on_an_update() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        kit.settle("2026-11-07", "2026-11").await;
+        kit.answer(LedgerCommand::Rejected {
+            launch_id: kit.launch("2027-01").id(),
+            code: "not_found".to_string(),
+        })
+        .await;
+        let requests = kit.count("EmployeeSalaryLaunchRequested");
+
+        update_with(
+            &kit,
+            paid_by_hand(&kit, kit.world.carlos_partner, "2026-12-01"),
+            "2026-11-08",
+            270_000,
+        )
+        .await;
+
+        assert_eq!(kit.launch("2027-01").status(), Rejected);
+        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), requests);
+
+        update_with(&kit, kit.world.finance(), "2026-11-09", 280_000).await;
+
+        assert_eq!(kit.launch("2027-01").status(), Requested);
+        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), requests + 1);
+    }
+
+    /// Delta A.5, test 3: the read stops at the termination bound.
+    #[tokio::test]
+    async fn the_paid_read_stops_at_the_termination_bound() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.terminate("2026-11-05", &carlos, "2026-10-31").await;
+        let employee = kit.world.store.employee(carlos.id()).unwrap();
+        let finance = ["2026-10-01", "2026-11-01", "2026-12-01"].into_iter().fold(
+            kit.world.finance(),
+            |finance, month| {
+                finance.salary_paid(kit.world.company_id, kit.world.carlos_partner, date(month))
+            },
+        );
+
+        let paid = super::super::paid_reference_months(&finance, &employee, date("2026-11-06"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            paid.iter().map(|month| month.label()).collect::<Vec<_>>(),
+            ["2026-10"],
+            "due 11 is the last month the termination keeps"
+        );
+    }
+
+    /// The widened read for an active employee reaches C + 2's reference.
+    #[tokio::test]
+    async fn the_paid_read_of_an_active_employee_reaches_the_cap() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        let employee = kit.world.store.employee(carlos.id()).unwrap();
+        let finance = paid_by_hand(&kit, kit.world.carlos_partner, "2026-12-01");
+
+        let paid = super::super::paid_reference_months(&finance, &employee, date("2026-11-06"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            paid.iter().map(|m| m.label()).collect::<Vec<_>>(),
+            ["2026-12"]
+        );
+    }
+
+    /// CR R-L1: a candidate beyond the window paid by hand is counted once, however many
+    /// settled months reach it, and a window month is counted only by `schedule`.
+    #[tokio::test]
+    async fn a_skipped_candidate_is_counted_once_in_the_run_record() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        let finance = settled_payment(&kit, "2026-11", Some("settled"), "registered")
+            .payment(
+                kit.world.company_id,
+                kit.launch("2026-12").id(),
+                crate::application::ports::finance_directory::DirectorySalaryPayment {
+                    employee_payment_id: Uuid::now_v7(),
+                    payment_status: "registered".to_string(),
+                    title_id: Some(Uuid::now_v7()),
+                    title_status: Some("settled".to_string()),
+                    open_amount: Some(0),
+                    title_next_due_on: None,
+                    title_overdue: Some(false),
+                },
+            )
+            .salary_paid(
+                kit.world.company_id,
+                kit.world.carlos_partner,
+                date("2026-12-01"),
+            );
+
+        let counts = kit.job_with("2026-11-10", finance).await;
+
+        assert_eq!(
+            counts.skipped_paid, 1,
+            "01/2027 once, not once per settled month"
+        );
         assert_eq!(kit.due(), ["2026-11", "2026-12"]);
     }
 
