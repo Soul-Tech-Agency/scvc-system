@@ -1915,6 +1915,147 @@ mod duplicate_guard {
             .collect()
     }
 
+    async fn reject_both(kit: &Kit) {
+        for month in ["2026-11", "2026-12"] {
+            kit.answer(LedgerCommand::Rejected {
+                launch_id: kit.launch(month).id(),
+                code: "not_found".to_string(),
+            })
+            .await;
+        }
+    }
+
+    /// CR M1: a rejected month whose reference month a clerk paid by hand is not asked again.
+    #[tokio::test]
+    async fn a_rejected_month_paid_by_hand_is_not_asked_again_by_the_job() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        reject_both(&kit).await;
+        let requests = kit.count("EmployeeSalaryLaunchRequested");
+
+        let counts = kit
+            .job_with(
+                "2026-11-05",
+                paid_by_hand(&kit, kit.world.carlos_partner, "2026-10-01"),
+            )
+            .await;
+
+        assert_eq!(
+            (counts.retried, counts.launched, counts.skipped_paid),
+            (1, 0, 1)
+        );
+        assert_eq!(kit.launch("2026-11").status(), Rejected, "stays rejected");
+        assert_eq!(kit.launch("2026-11").attempts(), 1, "no write");
+        assert_eq!(kit.launch("2026-12").status(), Requested, "the unpaid one");
+        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), requests + 1);
+    }
+
+    /// CR M1: the natural fix of a rejection, a terms change, asks nothing for that month.
+    #[tokio::test]
+    async fn a_terms_change_does_not_ask_a_rejected_month_paid_by_hand() {
+        let kit = Kit::new();
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.answer(LedgerCommand::Rejected {
+            launch_id: kit.launch("2026-11").id(),
+            code: "not_found".to_string(),
+        })
+        .await;
+        let requests = kit.count("EmployeeSalaryLaunchRequested");
+        let version = kit.world.store.employee(carlos.id()).unwrap().version();
+
+        UpdateEmployeeUseCase::new(
+            kit.world.store.clone(),
+            kit.world.store.clone(),
+            Arc::new(kit.world.partners()),
+            Arc::new(kit.world.memberships()),
+            SalaryPorts {
+                ledger: kit.world.store.clone(),
+                finance: Arc::new(paid_by_hand(&kit, kit.world.carlos_partner, "2026-10-01")),
+                clock: clock("2026-11-05"),
+            },
+        )
+        .handle(
+            &kit.actor(),
+            UpdateEmployeeRequest {
+                salary: Some(Some(270_000)),
+                version: Some(version),
+                ..UpdateEmployeeRequest::new(carlos.id())
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(kit.launch("2026-11").status(), Rejected);
+        assert_eq!(kit.launch("2026-11").amount(), 250_000);
+        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), requests);
+    }
+
+    /// AC-34 on a rejected row: the manual payment canceled → the next run asks again.
+    #[tokio::test]
+    async fn a_canceled_manual_payment_frees_the_rejected_month() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        reject_both(&kit).await;
+        kit.job_with(
+            "2026-11-05",
+            paid_by_hand(&kit, kit.world.carlos_partner, "2026-10-01"),
+        )
+        .await;
+        assert_eq!(kit.launch("2026-11").status(), Rejected);
+
+        let counts = kit.job("2026-11-06").await;
+
+        assert_eq!(counts.retried, 1);
+        assert_eq!(kit.launch("2026-11").status(), Requested);
+        assert_eq!(kit.launch("2026-11").attempts(), 2);
+    }
+
+    /// AC-34, the window does not slide: a month skipped for a manual payment that is
+    /// canceled three months later is launched by the next job run.
+    #[tokio::test]
+    async fn a_manual_payment_canceled_months_later_frees_the_skipped_month() {
+        let kit = Kit::new();
+        register_with(
+            &kit,
+            paid_by_hand(&kit, kit.world.carlos_partner, "2026-11-01"),
+            kit.world.carlos_partner,
+            "2026-11-04",
+        )
+        .await;
+        assert_eq!(kit.months().len(), 1, "December skipped, only November");
+        let still_paid = kit
+            .job_with(
+                "2027-02-10",
+                paid_by_hand(&kit, kit.world.carlos_partner, "2026-11-01"),
+            )
+            .await;
+        assert_eq!(still_paid.skipped_paid, 1);
+        assert!(!kit.months().iter().any(|(month, _)| month == "2026-12"));
+
+        let canceled = kit.job("2027-02-11").await;
+
+        assert!(canceled.launched >= 1);
+        assert!(kit.months().iter().any(|(month, _)| month == "2026-12"));
+        assert_eq!(kit.launch("2026-12").status(), Requested);
+    }
+
+    /// The existing behaviour holds when nothing is paid.
+    #[tokio::test]
+    async fn a_rejected_month_not_paid_is_still_asked_again() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        reject_both(&kit).await;
+
+        let counts = kit
+            .job_with(
+                "2026-11-05",
+                paid_by_hand(&kit, kit.world.carlos_partner, "2026-09-01"),
+            )
+            .await;
+
+        assert_eq!((counts.retried, counts.skipped_paid), (2, 0));
+    }
+
     #[test]
     fn decide_skips_a_paid_month_and_still_launches_the_next() {
         let world = World::new();
