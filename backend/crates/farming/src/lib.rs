@@ -12,6 +12,7 @@ pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};
 pub use application::ports::stock_directory::StockDirectory;
 pub use application::queries::planting::PlantingSummary;
 pub use infra::database::export::export_company;
+pub use infra::database::payroll_queries::{PayrollField, find_field};
 pub use infra::database::queries::find_plantings;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, Ports, router};
