@@ -1,15 +1,22 @@
 use async_trait::async_trait;
+use chrono::Utc;
 use shared_kernel::RepositoryError;
+use shared_kernel::events::EventEnvelope;
 
 use super::contract_repository::highest_sequence;
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
 use super::{FakeFinance, State};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+use crate::application::usecases::employee_payment::salary_settled::{
+    SettledPayable, settled_event, settled_payables,
+};
+use crate::enterprise::entities::employee_payment::EmployeePaymentOrigin;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
+use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -49,7 +56,7 @@ fn plan_months(state: &State, changes: &Changes) -> Result<MonthPlan, Repository
                 .iter()
                 .find(|title| title.origin() == origin && !title.is_removed())
                 .cloned()
-                .map(Stored::Changed),
+                .map(|title| Stored::Changed(title.reloaded())),
         };
         match current {
             Some(Stored::Changed(mut title)) => {
@@ -419,6 +426,40 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     Ok(())
 }
 
+fn settled_salary_events(
+    state: &State,
+    changes: &Changes,
+    settled: &[SettledPayable],
+) -> Vec<EventEnvelope> {
+    settled
+        .iter()
+        .filter_map(|payable| {
+            let payment = state.employee_payments.iter().find(|payment| {
+                payment.company_id() == payable.company_id
+                    && payment.id() == payable.employee_payment_id
+                    && payment.status() == EmployeePaymentStatus::Registered
+            })?;
+            let EmployeePaymentOrigin::ScheduledSalary(launch_id) = payment.origin() else {
+                return None;
+            };
+            let settled_on = payable
+                .settled_on
+                .or_else(|| {
+                    state
+                        .settlements
+                        .iter()
+                        .filter(|settlement| {
+                            settlement.title_id() == payable.title_id && !settlement.is_removed()
+                        })
+                        .map(|settlement| settlement.settled_on())
+                        .max()
+                })
+                .unwrap_or_else(|| Utc::now().date_naive());
+            Some(settled_event(changes, payable, launch_id, settled_on))
+        })
+        .collect()
+}
+
 #[async_trait]
 impl UnitOfWork for FakeFinance {
     async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
@@ -473,6 +514,9 @@ impl UnitOfWork for FakeFinance {
             !writes || !changes.actions.is_empty(),
             "a commit that writes data must carry its ActionPerformed"
         );
+
+        let settled = settled_payables(&changes);
+        let derived = (!settled.is_empty()).then(|| changes.clone());
 
         let Changes {
             accounts,
@@ -688,8 +732,13 @@ impl UnitOfWork for FakeFinance {
                 *stored = removed;
             }
         }
+        let settled_events = match &derived {
+            Some(derived) => settled_salary_events(&state, derived, &settled),
+            None => Vec::new(),
+        };
         state.actions.extend(actions);
         state.events.extend(events);
+        state.events.extend(settled_events);
         if let Some(inbox) = inbox {
             state
                 .inbox

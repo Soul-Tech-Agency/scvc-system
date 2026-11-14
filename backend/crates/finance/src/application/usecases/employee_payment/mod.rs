@@ -2,6 +2,7 @@ pub mod cancel;
 pub mod get;
 pub mod list;
 pub mod register;
+pub mod salary_settled;
 pub mod scheduled_salary;
 pub mod summary;
 
