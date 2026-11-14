@@ -33,7 +33,7 @@ mod staff_company_data;
 mod staff_employee_directory;
 mod tasks_company_data;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 mod weighing_company_data;
 mod weighing_ticket_directory;
 

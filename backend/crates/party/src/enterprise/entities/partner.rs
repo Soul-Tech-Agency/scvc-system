@@ -6,7 +6,9 @@ use shared_kernel::value_objects::{Address, Document, PartnerType, Phone};
 use uuid::Uuid;
 
 use super::required_name;
+use crate::enterprise::value_objects::partner::missing_field::MissingField;
 use crate::enterprise::value_objects::partner::normalized_name::NormalizedName;
+use crate::enterprise::value_objects::partner::person_kind::PersonKind;
 use crate::enterprise::value_objects::partner::phones::{PartnerPhone, PartnerPhones};
 use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
 
@@ -17,7 +19,8 @@ pub struct Partner {
     name: String,
     normalized_name: NormalizedName,
     phones: PartnerPhones,
-    document: Document,
+    document: Option<Document>,
+    person_kind: PersonKind,
     types: Vec<PartnerType>,
     state_registration: Option<StateRegistration>,
     address: Option<Address>,
@@ -30,7 +33,8 @@ pub struct PartnerRecord {
     pub company_id: Uuid,
     pub name: String,
     pub phones: PartnerPhones,
-    pub document: Document,
+    pub document: Option<Document>,
+    pub person_kind: Option<PersonKind>,
     pub types: Vec<PartnerType>,
     pub state_registration: Option<StateRegistration>,
     pub address: Option<Address>,
@@ -39,16 +43,19 @@ pub struct PartnerRecord {
 }
 
 impl Partner {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         company_id: Uuid,
         name: &str,
         phones: PartnerPhones,
-        document: Document,
+        document: Option<Document>,
+        person_kind: Option<PersonKind>,
         types: Vec<PartnerType>,
         state_registration: Option<StateRegistration>,
         address: Option<Address>,
     ) -> Result<Self, DomainError> {
         let name = required_name(name)?;
+        let person_kind = PersonKind::effective(document.as_ref(), person_kind)?;
         check_types(&types)?;
 
         Ok(Self {
@@ -58,6 +65,7 @@ impl Partner {
             name,
             phones,
             document,
+            person_kind,
             types,
             state_registration,
             address,
@@ -69,6 +77,10 @@ impl Partner {
     pub fn restore(record: PartnerRecord) -> Result<Self, DomainError> {
         let name = required_name(&record.name)?;
         check_types(&record.types)?;
+        let person_kind = match &record.document {
+            Some(document) => PersonKind::of(document),
+            None => PersonKind::effective(None, record.person_kind)?,
+        };
 
         Ok(Self {
             id: record.id,
@@ -77,6 +89,7 @@ impl Partner {
             name,
             phones: record.phones,
             document: record.document,
+            person_kind,
             types: record.types,
             state_registration: record.state_registration,
             address: record.address,
@@ -110,8 +123,27 @@ impl Partner {
         &self.phones
     }
 
-    pub fn document(&self) -> &Document {
-        &self.document
+    pub fn document(&self) -> Option<&Document> {
+        self.document.as_ref()
+    }
+
+    pub fn person_kind(&self) -> PersonKind {
+        self.person_kind
+    }
+
+    pub fn missing_fields(&self) -> Vec<MissingField> {
+        let mut missing = Vec::new();
+        if self.document.is_none() {
+            missing.push(MissingField::Document);
+        }
+        if self.phone().is_none() {
+            missing.push(MissingField::Phone);
+        }
+        missing
+    }
+
+    pub fn incomplete(&self) -> bool {
+        !self.missing_fields().is_empty()
     }
 
     pub fn types(&self) -> &[PartnerType] {
@@ -150,8 +182,18 @@ impl Partner {
         self.phones = phones;
     }
 
-    pub fn change_document(&mut self, document: Document) {
+    pub fn change_document(
+        &mut self,
+        document: Option<Document>,
+        person_kind: Option<PersonKind>,
+    ) -> Result<(), DomainError> {
+        let requested = match (&document, person_kind) {
+            (None, None) => Some(self.person_kind),
+            (_, requested) => requested,
+        };
+        self.person_kind = PersonKind::effective(document.as_ref(), requested)?;
         self.document = document;
+        Ok(())
     }
 
     pub fn change_types(&mut self, types: Vec<PartnerType>) -> Result<(), DomainError> {
@@ -203,7 +245,8 @@ mod tests {
             Uuid::now_v7(),
             name,
             PartnerPhones::single(Phone::new("+5514999999999").unwrap()),
-            Document::new("52998224725").unwrap(),
+            Some(Document::new("52998224725").unwrap()),
+            None,
             types,
             None,
             None,
@@ -290,7 +333,8 @@ mod tests {
             company_id,
             "João",
             PartnerPhones::single(Phone::new("+5514999999999").unwrap()),
-            Document::new("52998224725").unwrap(),
+            Some(Document::new("52998224725").unwrap()),
+            None,
             vec![PartnerType::Customer],
             None,
             None,
@@ -376,7 +420,8 @@ mod tests {
             company_id: source.company_id(),
             name: source.name().to_string(),
             phones: source.phones().clone(),
-            document: source.document().clone(),
+            document: source.document().cloned(),
+            person_kind: None,
             types: source.types().to_vec(),
             state_registration: None,
             address: None,
@@ -398,7 +443,8 @@ mod tests {
                 company_id: source.company_id(),
                 name: source.name().to_string(),
                 phones: source.phones().clone(),
-                document: source.document().clone(),
+                document: source.document().cloned(),
+                person_kind: None,
                 types: vec![],
                 state_registration: None,
                 address: None,
@@ -407,5 +453,143 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    fn bare(
+        document: Option<&str>,
+        person_kind: Option<PersonKind>,
+        phones: PartnerPhones,
+    ) -> Result<Partner, DomainError> {
+        Partner::new(
+            Uuid::now_v7(),
+            "Sem Documento",
+            phones,
+            document.map(|document| Document::new(document).unwrap()),
+            person_kind,
+            vec![PartnerType::Producer],
+            None,
+            None,
+        )
+    }
+
+    #[test]
+    fn a_partner_without_document_and_phone_is_incomplete_and_keeps_the_kind_given() {
+        let partner = bare(None, Some(PersonKind::Company), PartnerPhones::empty()).unwrap();
+
+        assert_eq!(partner.document(), None);
+        assert_eq!(partner.person_kind(), PersonKind::Company);
+        assert_eq!(
+            partner.missing_fields(),
+            [MissingField::Document, MissingField::Phone]
+        );
+        assert!(partner.incomplete());
+    }
+
+    #[test]
+    fn missing_fields_lists_only_what_is_missing_in_order() {
+        let with_phone = PartnerPhones::single(Phone::new("+5514999999999").unwrap());
+        let no_document = bare(None, Some(PersonKind::Individual), with_phone.clone()).unwrap();
+        let no_phone = bare(Some("52998224725"), None, PartnerPhones::empty()).unwrap();
+        let complete = bare(Some("52998224725"), None, with_phone).unwrap();
+
+        assert_eq!(no_document.missing_fields(), [MissingField::Document]);
+        assert_eq!(no_phone.missing_fields(), [MissingField::Phone]);
+        assert!(complete.missing_fields().is_empty());
+        assert!(!complete.incomplete());
+    }
+
+    #[test]
+    fn without_a_document_the_kind_is_required_and_with_one_it_must_agree() {
+        assert!(matches!(
+            bare(None, None, PartnerPhones::empty()),
+            Err(DomainError::Invalid {
+                field: "person_kind",
+                ..
+            })
+        ));
+        assert!(matches!(
+            bare(
+                Some("52998224725"),
+                Some(PersonKind::Company),
+                PartnerPhones::empty()
+            ),
+            Err(DomainError::Invalid {
+                field: "document",
+                ..
+            })
+        ));
+        assert_eq!(
+            bare(Some("11222333000181"), None, PartnerPhones::empty())
+                .unwrap()
+                .person_kind(),
+            PersonKind::Company
+        );
+    }
+
+    #[test]
+    fn clearing_the_document_keeps_the_kind_and_filling_it_completes_the_partner() {
+        let phone = PartnerPhones::single(Phone::new("+5514999999999").unwrap());
+        let mut partner = bare(Some("11222333000181"), None, phone).unwrap();
+
+        partner.change_document(None, None).unwrap();
+        assert_eq!(partner.person_kind(), PersonKind::Company);
+        assert_eq!(partner.missing_fields(), [MissingField::Document]);
+
+        partner
+            .change_document(Some(Document::new("52998224725").unwrap()), None)
+            .unwrap();
+        assert_eq!(partner.person_kind(), PersonKind::Individual);
+        assert!(!partner.incomplete());
+    }
+
+    #[test]
+    fn change_document_refuses_a_disagreeing_kind_and_keeps_the_old_values() {
+        let mut partner = bare(Some("52998224725"), None, PartnerPhones::empty()).unwrap();
+
+        assert!(
+            partner
+                .change_document(
+                    Some(Document::new("11222333000181").unwrap()),
+                    Some(PersonKind::Individual)
+                )
+                .is_err()
+        );
+        assert_eq!(partner.document().unwrap().as_str(), "52998224725");
+        assert_eq!(partner.person_kind(), PersonKind::Individual);
+
+        partner
+            .change_document(None, Some(PersonKind::Company))
+            .unwrap();
+        assert_eq!(partner.person_kind(), PersonKind::Company);
+    }
+
+    #[test]
+    fn restore_derives_the_kind_from_the_document_and_needs_one_without_it() {
+        let source = bare(Some("52998224725"), None, PartnerPhones::empty()).unwrap();
+        let record = |document: Option<Document>, person_kind| PartnerRecord {
+            id: source.id(),
+            company_id: source.company_id(),
+            name: source.name().to_string(),
+            phones: PartnerPhones::empty(),
+            document,
+            person_kind,
+            types: vec![PartnerType::Producer],
+            state_registration: None,
+            address: None,
+            created_at: source.created_at(),
+            deleted_at: None,
+        };
+
+        let legacy = Partner::restore(record(source.document().cloned(), None)).unwrap();
+        assert_eq!(legacy.person_kind(), PersonKind::Individual);
+        let drifted = Partner::restore(record(
+            source.document().cloned(),
+            Some(PersonKind::Company),
+        ))
+        .unwrap();
+        assert_eq!(drifted.person_kind(), PersonKind::Individual);
+        let without = Partner::restore(record(None, Some(PersonKind::Company))).unwrap();
+        assert_eq!(without.person_kind(), PersonKind::Company);
+        assert!(Partner::restore(record(None, None)).is_err());
     }
 }

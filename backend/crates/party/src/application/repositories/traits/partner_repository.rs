@@ -51,6 +51,7 @@ impl PartnerSearch {
 pub struct PartnerFilter {
     pub partner_type: Option<PartnerType>,
     pub search: Option<PartnerSearch>,
+    pub incomplete: Option<bool>,
 }
 
 #[async_trait]

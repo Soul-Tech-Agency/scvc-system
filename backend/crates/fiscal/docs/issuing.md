@@ -23,7 +23,7 @@
 
 `IssueInvoiceUseCase` receives a `finance` sale:
 
-1. Checks: the profile is complete, with a valid certificate (`fiscal_profile_incomplete`); the sale exists and is `Priced` (`FinanceDirectory`); it has no issued note `Processing` or `Authorized` (`sale_already_invoiced`); the buyer has a name, a document, and an address, plus a state registration if he has one (`PartnerDirectory`, `recipient_incomplete`); the product has a `ProductTax` (`product_without_ncm`); and there is a rule for it (see Choosing a note's tax rule in `docs/tax-rules.md`, `tax_rule_missing`).
+1. Checks: the profile is complete, with a valid certificate (`fiscal_profile_incomplete`); the sale exists and is `Priced` (`FinanceDirectory`); it has no issued note `Processing` or `Authorized` (`sale_already_invoiced`); the buyer exists and has a CPF/CNPJ, then the freight's carrier, when the partner exists, has a CPF/CNPJ (see The CPF/CNPJ guardrail below); the buyer has an address, plus a state registration if he has one (`PartnerDirectory`, `recipient_incomplete`); the product has a `ProductTax` (`product_without_ncm`); and there is a rule for it (see Choosing a note's tax rule in `docs/tax-rules.md`, `tax_rule_missing`).
 2. Builds the `NfeDocument`:
    - emitter: the profile, with the company's document (CNPJ or CPF);
    - recipient: the buyer, with `indIEDest`;
@@ -65,6 +65,17 @@
 
 - The retry's body is read with `ApiJson` like the other routes; an empty body is a retry without a new text. The retry's preview reads its body the same way.
 
+## The CPF/CNPJ guardrail (ADR 0026, D5)
+
+A partner may be registered without a CPF/CNPJ (`PartnerInfo.document` is `None`). An NF-e needs the document of its recipient and of its carrier, so `prepare()` refuses it:
+
+- right after loading the buyer and the carrier, before the address check, the tax profile derived from the document, the reservation of a number, and any call to the SEFAZ. A refusal takes no number and writes no note, no audit, and no tax profile;
+- the recipient first (`recipient_incomplete`), then the carrier (`carrier_incomplete`), so with both missing the recipient is named. `{nome}` is the partner's registered name, also in homologation;
+- a carrier that is not found keeps the note without the `transporta` identity, as before;
+- issue, preview, retry, and the processing check all pass through it. A retry of a rejected note, or a processing check of a note never signed, refuses the same way and leaves the note as it was (the check counts it as failed and tries it again on its next run). A note that has a signed XML is never rebuilt from the partner's current data, nor is an authorized one (get, download, DANFE, cancel read the stored note and files).
+
+**Every future issuer** of a fiscal document (entry or producer note, other models) reuses `recipient_without_document` and `carrier_without_document` from `issuing.rs`, with these codes and messages. Nothing else in `fiscal` blocks on a missing document: invoice labels, partner tax profiles (`partner_document` is `null`), and `derived_key` (no derived profile without a document) tolerate it. A missing phone never blocks.
+
 ## Errors
 
 | Code | Status | Message | When |
@@ -73,6 +84,8 @@
 | `sale_not_priced` | 422 | A nota só é emitida para uma venda com todo o preço definido. Esta venda está {sem preço / cancelada / estornada / com preço parcial}. | issue or retry of a sale not `priced` or not fully priced |
 | `sale_already_invoiced` | 422 | Esta venda já tem uma nota emitida em processamento ou autorizada. | issue, or retry while another note of the sale is processing or authorized |
 | `recipient_incomplete` | 422 | O cadastro do cliente está incompleto: {o que falta}. Complete-o antes de emitir a nota. | no buyer, no address, or a state registration neither numeric nor ISENTO |
+| `recipient_incomplete` | 422 | Não é possível emitir NF-e: o destinatário {nome} está sem CPF/CNPJ. | issue, preview, retry, or the processing check, when the buyer has no CPF/CNPJ; no number is taken |
+| `carrier_incomplete` | 422 | Não é possível emitir NF-e: o transportador {nome} está sem CPF/CNPJ. | the same, when the freight's carrier exists and has no CPF/CNPJ (the buyer is checked first) |
 | `product_without_ncm` | 422 | O produto da venda não tem NCM. Informe os dados fiscais do produto. | issue or retry |
 | `nfe_data_pending` | 422 | Os impostos da regra fiscal (...) e o meio de pagamento das parcelas ainda não foram definidos com o contador. A nota não pode ser montada. | issue or retry while Pending 1 (`docs/pending.md`) is open; no number is taken |
 | `nfe_not_buildable` | 422 | a text over its NF-e limit: which one and the limit (see Issuing engine); the MEI regime: O motor de NF-e ainda não emite pelo regime MEI (CRT 4).; anything else the engine can't build: Não foi possível montar a nota com estes dados. | issue or retry |

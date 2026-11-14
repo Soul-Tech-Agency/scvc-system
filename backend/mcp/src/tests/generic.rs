@@ -6,7 +6,7 @@ use axum::routing::get;
 use serde_json::{Value, json};
 
 use super::writes::{Shared, write_api};
-use super::{CONNECTION, FULL, TOKEN, WRITER, server_with};
+use super::{CONNECTION, FULL, INCOMPLETE_PARTNER, TOKEN, WRITER, server_with};
 
 const TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 const ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000020";
@@ -440,6 +440,248 @@ async fn the_generic_partner_update_preview_shows_the_current_phones_without_the
             .get("label")
             .is_none()
     );
+}
+
+fn item_lines<'a>(shown: &'a Value, operation_id: &str) -> Vec<&'a str> {
+    shown["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["operation_id"] == operation_id)
+        .unwrap()["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+#[tokio::test]
+async fn b5_a_partner_without_document_and_phone_previews_with_the_incomplete_line() {
+    let (server, ledger) = full().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "party_partner_register",
+            "body": { "name": "Ana", "person_kind": "individual", "types": ["producer"] },
+        }]),
+    )
+    .await;
+
+    assert!(!is_error, "{shown}");
+    let lines = item_lines(&shown, "party_partner_register");
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.ends_with("Cadastro incompleto: faltam CPF/CNPJ e telefone.")),
+        "{shown}"
+    );
+    assert_eq!(
+        shown["apply"]["items"][0]["body"],
+        json!({ "name": "Ana", "person_kind": "individual", "types": ["producer"] })
+    );
+    let registered = ledger.lock().unwrap().previews.last().cloned().unwrap();
+    assert!(
+        registered
+            .to_string()
+            .contains("Cadastro incompleto: faltam CPF/CNPJ e telefone.")
+    );
+}
+
+#[tokio::test]
+async fn b5_a_partner_edit_names_what_stays_missing_and_a_complete_one_has_no_line() {
+    let (server, _) = full().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "party_partner_update",
+            "path_params": { "id": INCOMPLETE_PARTNER },
+            "body": { "name": "Sem CPF Ltda" },
+        }]),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    assert!(
+        item_lines(&shown, "party_partner_update")
+            .iter()
+            .any(|line| line.ends_with("Cadastro incompleto: falta CPF/CNPJ.")),
+        "{shown}"
+    );
+
+    let (is_error, shown) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "party_partner_update",
+            "path_params": { "id": INCOMPLETE_PARTNER },
+            "body": { "document": "52998224725" },
+        }]),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    assert!(
+        !shown.to_string().contains("Cadastro incompleto"),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn b5_preview_write_says_a_partner_may_be_incomplete_and_how_to_remind_the_member() {
+    let (server, _) = full().await;
+    let body: Value = server
+        .rpc(Some(FULL), "tools/list", json!({}))
+        .await
+        .json()
+        .await
+        .unwrap();
+    let description = body["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "preview_write")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for expected in [
+        "CPF/CNPJ e telefone podem ficar em branco (cadastro incompleto)",
+        "sem CPF/CNPJ, pergunte só se é pessoa física ou jurídica (person_kind)",
+        "depois de salvar um parceiro com cadastro incompleto, lembre o membro: \
+Cadastro incompleto: lembre de preencher CPF/CNPJ e telefone.",
+    ] {
+        assert!(description.contains(expected), "{expected}: {description}");
+    }
+}
+
+#[tokio::test]
+async fn an_unknown_field_is_refused_at_preview_at_the_top_level_and_nested_and_nothing_is_registered()
+ {
+    let (server, ledger) = full().await;
+
+    let (error, text) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "party_partner_update",
+            "path_params": { "id": "0190a8a8-7b1c-7c3e-8f00-000000000010" },
+            "body": { "name": "Outro", "apelido": "x" },
+        }]),
+    )
+    .await;
+    assert!(error, "{text}");
+    assert!(
+        text.to_string()
+            .contains("body: campo desconhecido apelido."),
+        "{text}"
+    );
+
+    let (error, text) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "tasks_task_register",
+            "body": {
+                "area_id": "0190a8a8-7b1c-7c3e-8f00-000000000050",
+                "title": "Trocar lâmpada",
+                "responsibles": [{
+                    "kind": "member", "id": "0190a8a8-7b1c-7c3e-8f00-000000000051", "cargo": "x",
+                }],
+            },
+        }]),
+    )
+    .await;
+    assert!(error, "{text}");
+    assert!(
+        text.to_string()
+            .contains("body.responsibles[0]: campo desconhecido cargo."),
+        "{text}"
+    );
+
+    let ledger = ledger.lock().unwrap();
+    assert!(ledger.previews.is_empty());
+    assert_eq!(ledger.runs, 0);
+}
+
+#[tokio::test]
+async fn merge_79_incomplete_partner_bodies_pass_the_strict_preview_and_echoed_or_wrong_fields_do_not()
+ {
+    let (server, ledger) = full().await;
+
+    let (is_error, shown) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "party_partner_register",
+            "body": { "name": "Cerealista Sem CNPJ", "types": ["grain_merchant"],
+                "document": null, "person_kind": "company", "phone": null, "phones": [] },
+        }]),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    assert!(
+        item_lines(&shown, "party_partner_register")
+            .iter()
+            .any(|line| line.ends_with("Cadastro incompleto: faltam CPF/CNPJ e telefone.")),
+        "{shown}"
+    );
+    let registered = ledger.lock().unwrap().previews.len();
+
+    let (is_error, shown) = preview(
+        &server,
+        FULL,
+        json!([{
+            "operation_id": "party_partner_update",
+            "path_params": { "id": INCOMPLETE_PARTNER },
+            "body": { "phones": [] },
+        }]),
+    )
+    .await;
+    assert!(!is_error, "{shown}");
+    assert!(
+        item_lines(&shown, "party_partner_update")
+            .iter()
+            .any(|line| line.ends_with("Cadastro incompleto: faltam CPF/CNPJ e telefone.")),
+        "{shown}"
+    );
+    let registered = registered + 1;
+    assert_eq!(ledger.lock().unwrap().previews.len(), registered);
+
+    for (item, refusal) in [
+        (
+            json!({ "operation_id": "party_partner_register", "body": { "name": "Ana",
+                "types": ["producer"], "person_kind": "individual",
+                "incomplete": true, "missing_fields": ["document", "phone"] } }),
+            "body: campo desconhecido incomplete.",
+        ),
+        (
+            json!({ "operation_id": "party_partner_register", "body": { "name": "Ana",
+                "types": ["producer"], "person_kind": "pf" } }),
+            "body.person_kind: valor inválido.",
+        ),
+        (
+            json!({ "operation_id": "party_partner_update",
+                "path_params": { "id": INCOMPLETE_PARTNER },
+                "body": { "phones": [{ "phone": "(14) 98888-7777", "is_main": true, "apelido": "x" }] } }),
+            "body.phones[0]: campo desconhecido apelido.",
+        ),
+        (
+            json!({ "operation_id": "tasks_task_register", "body": {
+                "area_id": "0190a8a8-7b1c-7c3e-8f00-000000000050", "title": "Trocar lâmpada",
+                "responsibles": [{ "kind": "individual", "id": "0190a8a8-7b1c-7c3e-8f00-000000000051" }] } }),
+            "body.responsibles[0].kind: valor fora das opções permitidas.",
+        ),
+    ] {
+        let (error, text) = preview(&server, FULL, json!([item])).await;
+        assert!(error, "{refusal}: {text}");
+        assert!(text.to_string().contains(refusal), "{refusal}: {text}");
+    }
+    let ledger = ledger.lock().unwrap();
+    assert_eq!(ledger.previews.len(), registered);
+    assert_eq!(ledger.runs, 0);
 }
 
 #[test]

@@ -7,7 +7,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `FinanceDirectory` | `sales(company_id, ids)`: the sale's buyer, product, quantity, items, value, date, ticket, freight, receivable installments, `status` (as `finance` stores it: `pending`, `priced`, `canceled`, or `reverted`), and `fully_priced`; a note is issued only for a sale `priced` and fully priced (`sale_not_priced`); `operation_ids(company_id, kind, ids)`: which purchases, sales, input purchases, or freights exist | `finance::find_sales` and `finance::find_operation_ids` |
-| `PartnerDirectory` | `details(company_id, ids)`: name, document, state registration, and address | `party::find_partner_details` |
+| `PartnerDirectory` | `details(company_id, ids)`: name, document (`None` when the partner has no CPF/CNPJ, ADR 0026), state registration, and address | `party::find_partner_details` |
 | `CompanyDirectory` | `documents(ids)`: the companies' documents | `party::find_companies` |
 | `ProductCatalog` | `find(company_id, ids)`: name, unit, and category | `inventory::find_products` |
 | `TicketDirectory` | `find(company_id, ids)`: the plates | `weighing::find_tickets` |

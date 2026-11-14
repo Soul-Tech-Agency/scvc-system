@@ -11,9 +11,13 @@ pub mod user_repository;
 #[cfg(test)]
 mod migration_tests;
 #[cfg(test)]
+mod partner_document_migration_tests;
+#[cfg(test)]
 mod partner_phone_migration_tests;
 #[cfg(test)]
 mod phone_migration_tests;
+#[cfg(test)]
+mod qa_partner_incomplete_tests;
 
 use shared_kernel::value_objects::{Email, Permission};
 use shared_kernel::{DomainError, RepositoryError};
@@ -436,7 +440,8 @@ mod tests {
             company_id: partner.company_id(),
             name: name.to_string(),
             phones: partner.phones().clone(),
-            document: Document::new(document).unwrap(),
+            document: Some(Document::new(document).unwrap()),
+            person_kind: None,
             types: vec![PartnerType::Producer],
             state_registration: None,
             address: None,
@@ -664,7 +669,7 @@ mod tests {
             Some("110042490114")
         );
         assert_eq!(details[0].address, Some(address));
-        assert_eq!(details[0].document, *stored.document());
+        assert_eq!(details[0].document.as_ref(), stored.document());
     }
 
     #[sqlx::test(migrations = false)]
@@ -716,7 +721,7 @@ mod tests {
 
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].name, "João");
-        assert_eq!(found[0].document.as_ref(), Some(good.document()));
+        assert_eq!(found[0].document.as_ref(), good.document());
         assert_eq!(found[1].name, "Maria");
         assert_eq!(found[1].document, None);
         assert!(

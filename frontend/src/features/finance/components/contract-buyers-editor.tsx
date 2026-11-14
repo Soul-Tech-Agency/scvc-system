@@ -91,7 +91,7 @@ export function ContractBuyersEditor({
   const atLimit = value.length >= MAX_ADDITIONAL_BUYERS;
   const principalName = principal.name ?? REMOVED_PARTNER_LABEL;
 
-  const add = (id: string | null, record: { name: string; document: string } | null) => {
+  const add = (id: string | null, record: { name: string; document: string | null } | null) => {
     if (id === null) return;
     const name = record?.name ?? REMOVED_PARTNER_LABEL;
     if (id === principal.id || value.includes(id)) {

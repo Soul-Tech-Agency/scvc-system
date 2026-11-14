@@ -12,7 +12,7 @@ pub struct PartnerSummary {
 pub struct EmployeePartner {
     pub id: Uuid,
     pub name: String,
-    pub document: String,
+    pub document: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +26,7 @@ pub struct PartnerDocument {
 pub struct PartnerDetails {
     pub id: Uuid,
     pub name: String,
-    pub document: Document,
+    pub document: Option<Document>,
     pub state_registration: Option<String>,
     pub address: Option<Address>,
 }

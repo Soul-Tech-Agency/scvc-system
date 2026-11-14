@@ -7,7 +7,7 @@ Used by the filters and the forms of the stock screens, and by finance, weighing
 | Component | Chooses | Source | Each option shows |
 |---|---|---|---|
 | `ProductCombobox` | a product | `GET /products?search=` (needs `product:read`) | the name; below, in `text-muted-foreground`, "Categoria · Tipo · unidade" ("Combustíveis · Diesel S10 · L") |
-| `PartnerCombobox` | a partner | `GET /partners?search=` and `type=` (needs `partner:read`) | the name; below, the masked document |
+| `PartnerCombobox` | a partner | `GET /partners?search=` and `type=` (needs `partner:read`) | the name; below, the masked document ("sem CPF/CNPJ" when there is none); an incomplete partner has a `TriangleAlert` icon after the name with the hidden text "Cadastro incompleto" and stays selectable (#79, `screens/party/partner-incomplete.md` 7) |
 | `HarvestSelect` | a harvest | `GET /harvests?crop=` (needs `harvest:read`) | the name; below, the period ("01/09/2025 a 30/04/2026"); when the form passes a balance (exits and transfers), also the quantity available in it |
 
 - **Search:** the API does it (`search`), debounced 300 ms; at most 20 options are listed, with "Digite para encontrar outros." under them when there are more. While loading, 3 skeleton options; on error, the option "Não foi possível carregar. Tentar de novo."; nothing found: "Nenhum produto encontrado." / "Nenhum parceiro encontrado." with, for a member who may create it, the link "Cadastrar produto" / "Cadastrar parceiro" (opens in the same tab). `HarvestSelect` has no search; when its list is empty it shows "Nenhuma safra encontrada." and, for a member with `harvest:create`, the link "Cadastrar safra".

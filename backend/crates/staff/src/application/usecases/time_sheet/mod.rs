@@ -171,7 +171,9 @@ pub(crate) async fn time_sheet(
         company_name: company.as_ref().map(|company| company.name.clone()),
         company_document: company.map(|company| company.document).filter(|_| shown),
         employee_name: partner.as_ref().map(|partner| partner.name.clone()),
-        employee_document: partner.map(|partner| partner.document).filter(|_| shown),
+        employee_document: partner
+            .and_then(|partner| partner.document)
+            .filter(|_| shown),
     };
     Ok(TimeSheetView {
         employee,

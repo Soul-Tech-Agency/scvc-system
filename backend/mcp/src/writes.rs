@@ -38,7 +38,10 @@ pub const PARTNERS: WriteTool = WriteTool {
 corretores, motoristas, cerealistas; nunca funcionários). Não grava nada: devolve cada item como será salvo \
 (numa edição, o antes e o depois) e uma confirmação válida por 10 minutos. Mostre a prévia ao membro e só \
 depois chame apply_confirmed com o objeto apply, sem mudar nada. Campo que a fonte não mostra é perguntado ao \
-membro, nunca inventado. Até 100 itens.",
+membro, nunca inventado. CPF/CNPJ e telefone podem ficar em branco: o parceiro é salvo como cadastro \
+incompleto, sem bloquear; não insista neles. Sem CPF/CNPJ, pergunte se é pessoa física ou jurídica e envie \
+person_kind (individual ou company). Depois de salvar um cadastro incompleto, lembre o membro: Cadastro \
+incompleto: lembre de preencher CPF/CNPJ e telefone. Até 100 itens.",
     resource: "/partners",
     create: "party_partner_register",
     update: "party_partner_update",
@@ -292,7 +295,11 @@ impl Assistant {
                     let (method, path, _) =
                         operation(tool.create).ok_or_else(|| at("operação indisponível."))?;
                     writes.push(json!({ "method": method, "path": path, "body": body }));
-                    shown.push(json!({ "index": index, "action": "create", "after": body }));
+                    let mut entry = json!({ "index": index, "action": "create", "after": body });
+                    if let Some(line) = enrichers::incomplete_line(tool.create, body, None) {
+                        entry["lines"] = json!([line]);
+                    }
+                    shown.push(entry);
                 }
                 Some("update") => {
                     let id = item["id"]
@@ -317,8 +324,17 @@ impl Assistant {
                         "name": current["name"].as_str().or(current["description"].as_str()),
                         "before": before, "after": body,
                     });
-                    if let Some(note) = crate::enrichers::body_note(tool.update, &body) {
-                        entry["lines"] = json!([note]);
+                    let lines: Vec<String> = crate::enrichers::body_note(tool.update, &body)
+                        .map(str::to_owned)
+                        .into_iter()
+                        .chain(enrichers::incomplete_line(
+                            tool.update,
+                            &body,
+                            Some(&current),
+                        ))
+                        .collect();
+                    if !lines.is_empty() {
+                        entry["lines"] = json!(lines);
                     }
                     shown.push(entry);
                     writes.push(json!({

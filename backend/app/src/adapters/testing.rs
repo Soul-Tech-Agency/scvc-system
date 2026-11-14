@@ -111,6 +111,25 @@ pub async fn partner_of(
     created["data"]["id"].as_str().unwrap().parse().unwrap()
 }
 
+pub async fn partner_without_document_of(
+    pool: &PgPool,
+    owner: Uuid,
+    company_id: Uuid,
+    name: &str,
+    types: &[&str],
+) -> Uuid {
+    let body = json!({ "name": name, "person_kind": "individual", "types": types });
+    let created = call(
+        pool,
+        as_owner(post("/partners"), owner, company_id)
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+    )
+    .await;
+    assert!(created["data"]["document"].is_null(), "{created}");
+    created["data"]["id"].as_str().unwrap().parse().unwrap()
+}
+
 pub async fn payment_account_of(
     pool: &PgPool,
     owner: Uuid,

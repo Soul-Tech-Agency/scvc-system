@@ -140,7 +140,7 @@ export function useSaleBuyer(saleId: string | null, { enabled = true } = {}) {
   return useQuery({
     queryKey: [...operationKeys.detail("sale", saleId ?? ""), "buyer"] as const,
     queryFn: ({ signal }) => fetchSale(saleId ?? "", signal),
-    select: (sale) => ({ id: sale.buyer_id, name: sale.buyer_name }),
+    select: (sale) => ({ id: sale.buyer_id, name: sale.buyer_name, ticketId: sale.ticket_id }),
     enabled: enabled && saleId !== null && canRead,
   });
 }

@@ -13,13 +13,14 @@ use crate::application::repositories::traits::partner_repository::{
     PartnerFilter, PartnerRepository,
 };
 use crate::enterprise::entities::partner::{Partner, PartnerRecord};
+use crate::enterprise::value_objects::partner::person_kind::PersonKind;
 use crate::enterprise::value_objects::partner::phones::{PartnerPhone, PartnerPhones, PhoneLabel};
 use crate::enterprise::value_objects::partner::state_registration::StateRegistration;
 
 macro_rules! select_partners {
     () => {
-        "SELECT p.id, p.company_id, p.name, p.phone, p.document, p.types, p.state_registration,
-                p.created_at, p.deleted_at,
+        "SELECT p.id, p.company_id, p.name, p.phone, p.document, p.person_kind, p.types,
+                p.state_registration, p.created_at, p.deleted_at,
                 a.street, a.number, a.complement, a.district, a.city, a.city_code, a.state, a.zip
          FROM party.partners p
          LEFT JOIN party.partner_addresses a ON a.partner_id = p.id"
@@ -39,7 +40,8 @@ macro_rules! filter_partners {
                             SELECT 1 FROM party.partner_phones ph
                             WHERE ph.company_id = p.company_id AND ph.partner_id = p.id
                               AND (ph.phone LIKE '+' || $5 || '%'
-                                   OR ph.phone LIKE '+55' || $5 || '%')))))"
+                                   OR ph.phone LIKE '+55' || $5 || '%')))))
+            AND ($6::bool IS NULL OR ((p.document IS NULL OR p.phone = '') = $6))"
     };
 }
 
@@ -49,7 +51,8 @@ pub(super) struct PartnerRow {
     pub company_id: Uuid,
     pub name: String,
     pub phone: String,
-    pub document: String,
+    pub document: Option<String>,
+    pub person_kind: Option<String>,
     pub types: Vec<String>,
     pub state_registration: Option<String>,
     pub created_at: DateTime<Utc>,
@@ -232,7 +235,18 @@ impl PartnerRow {
             company_id: self.company_id,
             name: self.name,
             phones: partner_phones((self.company_id, self.id), &self.phone, phones)?,
-            document: Document::new(&self.document).map_err(corrupt)?,
+            document: self
+                .document
+                .as_deref()
+                .map(Document::new)
+                .transpose()
+                .map_err(corrupt)?,
+            person_kind: self
+                .person_kind
+                .as_deref()
+                .map(str::parse::<PersonKind>)
+                .transpose()
+                .map_err(corrupt)?,
             types: partner_types(&self.types)?,
             state_registration: self
                 .state_registration
@@ -377,13 +391,14 @@ impl PartnerRepository for PgPartnerRepository {
         let rows = sqlx::query_as::<_, PartnerRow>(concat!(
             select_partners!(),
             filter_partners!(),
-            " ORDER BY p.created_at DESC, p.id DESC LIMIT $6 OFFSET $7"
+            " ORDER BY p.created_at DESC, p.id DESC LIMIT $7 OFFSET $8"
         ))
         .bind(company_id)
         .bind(partner_type)
         .bind(name)
         .bind(document)
         .bind(phone)
+        .bind(filter.incomplete)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -399,6 +414,7 @@ impl PartnerRepository for PgPartnerRepository {
         .bind(name)
         .bind(document)
         .bind(phone)
+        .bind(filter.incomplete)
         .fetch_one(&self.pool)
         .await?;
 
@@ -432,16 +448,17 @@ impl PartnerRepository for PgPartnerRepository {
         let mut tx = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO party.partners
-               (id, company_id, name, normalized_name, phone, document, types, state_registration,
-                created_at, deleted_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+               (id, company_id, name, normalized_name, phone, document, person_kind, types,
+                state_registration, created_at, deleted_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         )
         .bind(partner.id())
         .bind(partner.company_id())
         .bind(partner.name())
         .bind(partner.normalized_name().as_str())
         .bind(partner.phone().map_or("", Phone::as_str))
-        .bind(partner.document().as_str())
+        .bind(partner.document().map(Document::as_str))
+        .bind(partner.person_kind().as_str())
         .bind(types_of(partner))
         .bind(partner.state_registration().map(StateRegistration::as_str))
         .bind(partner.created_at())
@@ -463,8 +480,8 @@ impl PartnerRepository for PgPartnerRepository {
         let mut tx = self.pool.begin().await?;
         let updated = sqlx::query(
             "UPDATE party.partners SET
-               name = $3, normalized_name = $4, phone = $5, document = $6, types = $7,
-               state_registration = $8, deleted_at = $9
+               name = $3, normalized_name = $4, phone = $5, document = $6, person_kind = $7,
+               types = $8, state_registration = $9, deleted_at = $10
              WHERE id = $1 AND company_id = $2",
         )
         .bind(partner.id())
@@ -472,7 +489,8 @@ impl PartnerRepository for PgPartnerRepository {
         .bind(partner.name())
         .bind(partner.normalized_name().as_str())
         .bind(partner.phone().map_or("", Phone::as_str))
-        .bind(partner.document().as_str())
+        .bind(partner.document().map(Document::as_str))
+        .bind(partner.person_kind().as_str())
         .bind(types_of(partner))
         .bind(partner.state_registration().map(StateRegistration::as_str))
         .bind(partner.deleted_at())
@@ -741,7 +759,8 @@ mod tests {
                 company.id(),
                 PartnerFilter {
                     partner_type: Some(PartnerType::Carrier),
-                    search: None
+                    search: None,
+                    incomplete: None,
                 }
             )
             .await,
@@ -753,7 +772,8 @@ mod tests {
                 company.id(),
                 PartnerFilter {
                     partner_type: None,
-                    search: PartnerSearch::new("joao")
+                    search: PartnerSearch::new("joao"),
+                    incomplete: None,
                 }
             )
             .await,
@@ -765,7 +785,8 @@ mod tests {
                 company.id(),
                 PartnerFilter {
                     partner_type: None,
-                    search: PartnerSearch::new("11.444.777")
+                    search: PartnerSearch::new("11.444.777"),
+                    incomplete: None,
                 }
             )
             .await,
@@ -777,6 +798,7 @@ mod tests {
                 &PartnerFilter {
                     partner_type: Some(PartnerType::Driver),
                     search: None,
+                    incomplete: None,
                 },
                 &page(),
             )
@@ -828,7 +850,8 @@ mod tests {
                 company.id(),
                 PartnerFilter {
                     partner_type: Some(PartnerType::Broker),
-                    search: None
+                    search: None,
+                    incomplete: None,
                 }
             )
             .await,
@@ -896,7 +919,8 @@ mod tests {
                     company.id(),
                     PartnerFilter {
                         partner_type: Some(partner_type),
-                        search: None
+                        search: None,
+                        incomplete: None,
                     }
                 )
                 .await,
@@ -1057,13 +1081,13 @@ mod tests {
 
         assert!(
             repository
-                .document_taken(company.id(), first.document(), None)
+                .document_taken(company.id(), first.document().unwrap(), None)
                 .await
                 .unwrap()
         );
         assert!(
             !repository
-                .document_taken(company.id(), first.document(), Some(first.id()))
+                .document_taken(company.id(), first.document().unwrap(), Some(first.id()))
                 .await
                 .unwrap()
         );
@@ -1353,7 +1377,8 @@ mod tests {
                     company.id(),
                     PartnerFilter {
                         partner_type: None,
-                        search: PartnerSearch::new(term)
+                        search: PartnerSearch::new(term),
+                        incomplete: None,
                     }
                 )
                 .await,
@@ -1367,6 +1392,7 @@ mod tests {
                 &PartnerFilter {
                     partner_type: None,
                     search: PartnerSearch::new("1832"),
+                    incomplete: None,
                 },
                 &page(),
             )
@@ -1428,7 +1454,8 @@ mod tests {
                 company.id(),
                 PartnerFilter {
                     partner_type: None,
-                    search: PartnerSearch::new("1432")
+                    search: PartnerSearch::new("1432"),
+                    incomplete: None,
                 }
             )
             .await,
@@ -1441,7 +1468,8 @@ mod tests {
             company_id: other.id(),
             name: forged.name().to_string(),
             phones: forged.phones().clone(),
-            document: forged.document().clone(),
+            document: forged.document().cloned(),
+            person_kind: None,
             types: forged.types().to_vec(),
             state_registration: None,
             address: None,
@@ -1568,5 +1596,157 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    async fn stored_identity(pool: &PgPool, id: Uuid) -> (Option<String>, Option<String>) {
+        sqlx::query_as("SELECT document, person_kind FROM party.partners WHERE id = $1")
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn register_and_save_write_the_effective_kind_and_a_cleared_document_keeps_it(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let mut with = partner(company.id(), "Empresa", "11222333000181");
+        repository
+            .register(&with, &action(with.id()))
+            .await
+            .unwrap();
+        assert_eq!(
+            stored_identity(&pool, with.id()).await,
+            (
+                Some("11222333000181".to_string()),
+                Some("company".to_string())
+            )
+        );
+
+        with.change_document(None, None).unwrap();
+        repository.save(&with, &action(with.id())).await.unwrap();
+
+        assert_eq!(
+            stored_identity(&pool, with.id()).await,
+            (None, Some("company".to_string()))
+        );
+        let loaded = repository
+            .find_by_id(company.id(), with.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(loaded.document(), None);
+        assert_eq!(loaded.person_kind(), PersonKind::Company);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_legacy_row_without_a_kind_reads_the_kind_of_its_document(pool: PgPool) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let stored = partner(company.id(), "João", "52998224725");
+        repository
+            .register(&stored, &action(stored.id()))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE party.partners SET person_kind = NULL WHERE id = $1")
+            .bind(stored.id())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let loaded = repository
+            .find_by_id(company.id(), stored.id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(loaded.person_kind(), PersonKind::Individual);
+        assert_eq!(loaded.document(), stored.document());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn lists_the_incomplete_partners_and_never_finds_a_null_document_by_document(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let company = company(&pool).await;
+        let repository = PgPartnerRepository::new(pool.clone());
+        let complete = partner(company.id(), "Completo", "52998224725");
+        let mut no_document = partner(company.id(), "Sem Documento", "11144477735");
+        no_document.change_document(None, None).unwrap();
+        let mut also_no_document = partner(company.id(), "Sem Documento Dois", "39053344705");
+        also_no_document.change_document(None, None).unwrap();
+        let mut no_phone = partner(company.id(), "Sem Telefone", "12345678909");
+        no_phone.change_phones(PartnerPhones::empty());
+        no_phone.change_types(vec![PartnerType::Carrier]).unwrap();
+        for stored in [&complete, &no_document, &also_no_document, &no_phone] {
+            repository
+                .register(stored, &action(stored.id()))
+                .await
+                .unwrap();
+        }
+        let filter = |incomplete, partner_type, search: Option<&str>| PartnerFilter {
+            partner_type,
+            search: search.and_then(PartnerSearch::new),
+            incomplete,
+        };
+
+        assert_eq!(
+            names(&repository, company.id(), filter(Some(true), None, None)).await,
+            ["Sem Telefone", "Sem Documento Dois", "Sem Documento"]
+        );
+        assert_eq!(
+            names(&repository, company.id(), filter(Some(false), None, None)).await,
+            ["Completo"]
+        );
+        assert_eq!(
+            names(&repository, company.id(), filter(None, None, None))
+                .await
+                .len(),
+            4
+        );
+        assert_eq!(
+            names(
+                &repository,
+                company.id(),
+                filter(Some(true), Some(PartnerType::Carrier), None)
+            )
+            .await,
+            ["Sem Telefone"]
+        );
+        assert_eq!(
+            names(
+                &repository,
+                company.id(),
+                filter(Some(true), None, Some("dois"))
+            )
+            .await,
+            ["Sem Documento Dois"]
+        );
+        assert_eq!(
+            names(
+                &repository,
+                company.id(),
+                filter(None, None, Some("111.444"))
+            )
+            .await,
+            Vec::<String>::new()
+        );
+        let counted = repository
+            .list(company.id(), &filter(Some(true), None, None), &page())
+            .await
+            .unwrap()
+            .total;
+        assert_eq!(counted, 3);
+        assert!(
+            !repository
+                .document_taken(company.id(), &Document::new("11144477735").unwrap(), None)
+                .await
+                .unwrap()
+        );
     }
 }

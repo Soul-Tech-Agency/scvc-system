@@ -25,7 +25,25 @@ impl FakePartnerDirectory {
             (company_id, partner_id),
             DirectoryPartner {
                 name: name.to_string(),
-                document: document.to_string(),
+                document: Some(document.to_string()),
+                types: types.to_vec(),
+            },
+        );
+        self
+    }
+
+    pub fn without_document(
+        mut self,
+        company_id: Uuid,
+        partner_id: Uuid,
+        name: &str,
+        types: &[PartnerType],
+    ) -> Self {
+        self.partners.insert(
+            (company_id, partner_id),
+            DirectoryPartner {
+                name: name.to_string(),
+                document: None,
                 types: types.to_vec(),
             },
         );

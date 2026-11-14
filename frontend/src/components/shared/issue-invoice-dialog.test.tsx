@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { companyKeys } from "@/lib/account/keys";
 import type { components } from "@/lib/api/schema";
 import { notify } from "@/lib/notify";
-import { anInvoice, anIssue, errorBody } from "@/test/factories";
+import { aTicketFreight, anInvoice, anIssue, errorBody, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { renderInCompany, restrictedTo } from "@/test/render";
@@ -20,6 +20,7 @@ const sale: IssueInvoiceSale = {
   id: "s1",
   buyerId: "b1",
   buyerName: "Empresa B",
+  ticketId: null,
   productName: "Milho",
   quantityText: "450,00 sc",
   fromTicket: false,
@@ -235,6 +236,28 @@ describe("IssueInvoiceDialog", () => {
     expect(alert).toHaveTextContent(message);
     expect(within(alert).getByRole("link", { name: fix.name })).toHaveAttribute("href", fix.href);
     expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeEnabled();
+  });
+
+  it("links a carrier refusal to the carrier of the sale's ticket, never to the buyer", async () => {
+    const freight = aTicketFreight();
+    const message = "Não é possível emitir NF-e: o transportador Transp. Alfa está sem CPF/CNPJ.";
+    environment("production");
+    answerIssue(422, errorBody("carrier_incomplete", message));
+    server.use(
+      http.get("/freights", ({ response }) => response(200).json(pageOf([freight], 1))),
+    );
+    renderInCompany(<Host value={{ ...sale, fromTicket: true, ticketId: freight.ticket_id }} />);
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(await within(alert).findByRole("link", { name: "Completar o cadastro de Transp. Alfa" })).toHaveAttribute(
+      "href",
+      `/parceiros/${freight.carrier_id}`,
+    );
+    expect(within(alert).queryByRole("link", { name: /Empresa B/ })).not.toBeInTheDocument();
   });
 
   it("tells a member without the permission whom to ask", async () => {

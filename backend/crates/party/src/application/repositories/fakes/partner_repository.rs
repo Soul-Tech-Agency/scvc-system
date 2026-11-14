@@ -16,6 +16,7 @@ fn shares_a_document(stored: &Partner, other: &Partner) -> bool {
     stored.company_id() == other.company_id()
         && stored.deleted_at().is_none()
         && other.deleted_at().is_none()
+        && stored.document().is_some()
         && stored.document() == other.document()
 }
 
@@ -102,7 +103,9 @@ impl PartnerRepository for FakePartnerRepository {
                         .as_str()
                         .contains(search.name.as_str())
                         || search.document.as_deref().is_some_and(|document| {
-                            partner.document().as_str().starts_with(document)
+                            partner
+                                .document()
+                                .is_some_and(|stored| stored.as_str().starts_with(document))
                         })
                         || search.phone.as_deref().is_some_and(|digits| {
                             partner.phones().as_slice().iter().any(|phone| {
@@ -112,6 +115,11 @@ impl PartnerRepository for FakePartnerRepository {
                             })
                         })
                 })
+            })
+            .filter(|partner| {
+                filter
+                    .incomplete
+                    .is_none_or(|incomplete| partner.incomplete() == incomplete)
             })
             .collect();
         partners.sort_by_key(|partner| std::cmp::Reverse((partner.created_at(), partner.id())));
@@ -127,7 +135,7 @@ impl PartnerRepository for FakePartnerRepository {
         Ok(self.all().iter().any(|partner| {
             partner.company_id() == company_id
                 && partner.deleted_at().is_none()
-                && partner.document() == document
+                && partner.document() == Some(document)
                 && Some(partner.id()) != except
         }))
     }
@@ -236,7 +244,9 @@ mod tests {
         let first = partner(company_id, "João", "52998224725");
         let mut second = partner(company_id, "Maria", "11144477735");
         let repository = FakePartnerRepository::with(vec![first.clone(), second.clone()]);
-        second.change_document(first.document().clone());
+        second
+            .change_document(first.document().cloned(), None)
+            .unwrap();
 
         assert!(matches!(
             repository.save(&second, &action(&second)).await,

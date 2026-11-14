@@ -54,6 +54,7 @@ const RETRY_VALUE = "__tentar-de-novo__";
 export type ComboboxOption = {
   value: string;
   label: string;
+  adornment?: ReactNode;
   description?: ReactNode;
   keywords?: string;
   disabled?: boolean;
@@ -63,6 +64,7 @@ export type AsyncComboboxProps = {
   id?: string;
   value: string | null;
   selectedLabel: string | null;
+  selectedAdornment?: ReactNode;
   selectedLoading?: boolean;
   onChange: (option: ComboboxOption | null) => void;
   options: readonly ComboboxOption[];
@@ -105,6 +107,7 @@ export function AsyncCombobox({
   id,
   value,
   selectedLabel,
+  selectedAdornment,
   selectedLoading = false,
   onChange,
   options,
@@ -258,8 +261,11 @@ export function AsyncCombobox({
           />
         </span>
       ) : (
-        <span className={cn("min-w-0 truncate", !label && "text-muted-foreground")}>
-          {label ?? placeholder}
+        <span className="flex min-w-0 flex-1 items-center gap-1">
+          <span className={cn("min-w-0 truncate", !label && "text-muted-foreground")}>
+            {label ?? placeholder}
+          </span>
+          {label ? selectedAdornment : null}
         </span>
       )}
       <ChevronsUpDown aria-hidden="true" className="text-muted-foreground" />
@@ -277,7 +283,10 @@ export function AsyncCombobox({
       className="items-start"
     >
       <span className="flex min-w-0 flex-col">
-        <span className="truncate">{option.label}</span>
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="truncate">{option.label}</span>
+          {option.adornment}
+        </span>
         {option.description ? (
           <span className="text-muted-foreground">{option.description}</span>
         ) : null}

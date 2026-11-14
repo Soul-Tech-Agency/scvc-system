@@ -1,5 +1,7 @@
 "use client";
 
+import { TriangleAlert } from "lucide-react";
+
 import {
   PICKER_PAGE_SIZE,
   RecordCombobox,
@@ -23,6 +25,11 @@ export const PARTNER_CREATE_LABEL = "Cadastrar parceiro";
 export const PARTNER_CREATE_HREF = "/parceiros/novo";
 export const PARTNERS_NO_PERMISSION = "Você não tem permissão para ver os parceiros.";
 export const COMPANY_STOCK_LABEL = "Estoque da companhia";
+
+export const PARTNER_INCOMPLETE_TEXTS = {
+  incomplete: "Cadastro incompleto",
+  noDocument: "sem CPF/CNPJ",
+} as const;
 
 export const SEARCH_ALL_PARTNERS = "Digite para buscar em todos os parceiros.";
 
@@ -76,6 +83,19 @@ export function partnerCountText(count: number): string {
   return count === 1 ? "1 parceiro" : `${formatCount(count)} parceiros`;
 }
 
+export function IncompletePartnerMark() {
+  return (
+    <span className="inline-flex shrink-0 items-center">
+      <TriangleAlert aria-hidden="true" className="size-4 text-warning" />
+      <span className="sr-only">{`, ${PARTNER_INCOMPLETE_TEXTS.incomplete}`}</span>
+    </span>
+  );
+}
+
+export function partnerDocumentText(document: string | null): string {
+  return document ? maskDocument(document) : PARTNER_INCOMPLETE_TEXTS.noDocument;
+}
+
 export function PartnerCombobox({
   type,
   typeFirst,
@@ -121,7 +141,8 @@ export function PartnerCombobox({
     toOption: (partner) => ({
       value: partner.id,
       label: partner.name,
-      description: maskDocument(partner.document),
+      adornment: partner.incomplete ? <IncompletePartnerMark /> : undefined,
+      description: partnerDocumentText(partner.document),
     }),
   };
   const allOptionLabel =

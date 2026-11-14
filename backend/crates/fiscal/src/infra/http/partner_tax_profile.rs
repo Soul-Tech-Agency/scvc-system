@@ -48,7 +48,8 @@ impl From<&PartnerProfile> for PartnerTaxProfileData {
             partner_document: row
                 .partner
                 .as_ref()
-                .map(|partner| partner.document.as_str().to_string()),
+                .and_then(|partner| partner.document.as_ref())
+                .map(|document| document.as_str().to_string()),
             state_registration: row
                 .partner
                 .as_ref()

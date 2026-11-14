@@ -4,6 +4,8 @@
 
 Rules: `backend/crates/party/docs/partners.md` (Partner entity, Partner usecases, Value objects), `backend/crates/shared_kernel/docs/value-objects.md` (PartnerType, Document). Patterns: `design-system.md` 6.1, 6.2, 6.5, 6.6, 8.
 
+**Delta #79:** `partner-incomplete.md` adds the badge "Cadastro incompleto", the filter "Só incompletos" and "—" for a missing document.
+
 ## Purpose
 
 Find a partner fast, and open, remove, or register one. Partners are the people and companies the company does business with: customers, producers, carriers, grain merchants, drivers, brokers (the ones who earn a commission on a contract), suppliers (the stores and companies the company buys from), and employees (whose work data is in `screens/staff/`). The list is the home of the area; the clerk searches many times a day, so search is the first control and it works with a name, without accents, or a document with or without punctuation.

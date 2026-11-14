@@ -86,6 +86,22 @@ fn recipient_incomplete(missing: &str) -> UseCaseError {
     )
 }
 
+/// The NF-e guardrail of ADR 0026 (D5): a note needs the CPF/CNPJ of its
+/// recipient and of its carrier. Every issuer reuses these two refusals.
+pub fn recipient_without_document(name: &str) -> UseCaseError {
+    rule(
+        "recipient_incomplete",
+        &format!("Não é possível emitir NF-e: o destinatário {name} está sem CPF/CNPJ."),
+    )
+}
+
+pub fn carrier_without_document(name: &str) -> UseCaseError {
+    rule(
+        "carrier_incomplete",
+        &format!("Não é possível emitir NF-e: o transportador {name} está sem CPF/CNPJ."),
+    )
+}
+
 pub fn sale_conflict(error: RepositoryError) -> UseCaseError {
     match error {
         RepositoryError::Conflict(name) if name == ACTIVE_SALE_CONFLICT => {
@@ -195,10 +211,31 @@ pub async fn prepare(
     let buyer_id = sale
         .buyer_id
         .ok_or_else(|| recipient_incomplete("a venda não tem comprador"))?;
-    let buyer = partners(deps.partners.as_ref(), company_id, vec![buyer_id])
-        .await?
-        .remove(&buyer_id)
+    let carrier_id = sale.freight.as_ref().map(|freight| freight.carrier_id);
+    let mut found = partners(
+        deps.partners.as_ref(),
+        company_id,
+        std::iter::once(buyer_id).chain(carrier_id).collect(),
+    )
+    .await?;
+    let buyer = found
+        .get(&buyer_id)
+        .cloned()
         .ok_or_else(|| recipient_incomplete("o comprador não foi encontrado"))?;
+    let buyer_document = buyer
+        .document
+        .clone()
+        .ok_or_else(|| recipient_without_document(&buyer.name))?;
+    let carrier = match carrier_id.and_then(|id| found.remove(&id)) {
+        Some(carrier) => {
+            let document = carrier
+                .document
+                .clone()
+                .ok_or_else(|| carrier_without_document(&carrier.name))?;
+            Some((carrier, document))
+        }
+        None => None,
+    };
     let buyer_address = buyer
         .address
         .clone()
@@ -283,19 +320,14 @@ pub async fn prepare(
             plates: Vec::new(),
         },
         Some(freight) => {
-            let carrier = partners(deps.partners.as_ref(), company_id, vec![freight.carrier_id])
-                .await?
-                .remove(&freight.carrier_id)
-                .map(|carrier| NfeCarrier {
-                    document: carrier.document,
-                    name: carrier.name,
-                    state_registration: StateRegistration::read(
-                        carrier.state_registration.as_deref(),
-                    )
+            let carrier = carrier.map(|(carrier, document)| NfeCarrier {
+                document,
+                name: carrier.name,
+                state_registration: StateRegistration::read(carrier.state_registration.as_deref())
                     .ok()
                     .flatten(),
-                    address: carrier.address,
-                });
+                address: carrier.address,
+            });
             let plates = match sale.ticket_id {
                 Some(ticket_id) => deps
                     .tickets
@@ -345,7 +377,7 @@ pub async fn prepare(
         recipient: NfeRecipient {
             registration_indicator: StateRegistration::recipient_indicator(registration.as_ref()),
             party: NfeParty {
-                document: buyer.document.clone(),
+                document: buyer_document.clone(),
                 name: recipient_name,
                 state_registration: registration,
                 address: buyer_address,
@@ -384,7 +416,7 @@ pub async fn prepare(
     Ok(Prepared {
         profile,
         issuer_document,
-        recipient_document: buyer.document,
+        recipient_document: buyer_document,
         buyer_name: buyer.name,
         rule: chosen,
         document,

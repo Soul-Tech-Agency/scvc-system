@@ -38,6 +38,8 @@ A record that was reversed carries the extra badge `Estornado` (`secondary`, `Un
 | Aguardando o estoque | `info` | `Hourglass` | `requested` | sent to the stock, waiting for its answer (transitional) |
 | No estoque | `success` | `CheckCircle2` | `posted` | the stock recorded the entry or exit |
 | Recusado pelo estoque | `destructive` | `XCircle` | `rejected` | the stock refused it; needs a person |
+
+**Partners** (#79, `screens/party/partner-incomplete.md`): **Cadastro incompleto** (`warning`, `TriangleAlert`) on a partner whose `incomplete` is `true` (no CPF/CNPJ or no phone), in the list's "Nome" cell. In `PartnerCombobox` it is an icon with the hidden text "Cadastro incompleto", not a badge.
 | Desfazendo no estoque | `info` | `Hourglass` | `reversal_requested` | the reversal was asked, waiting for the stock (transitional) |
 | Lançamento desfeito | `secondary` | `Undo2` | `reverted` | the stock reversed it; the ticket no longer counts |
 

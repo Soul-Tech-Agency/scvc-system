@@ -43,7 +43,9 @@ impl CompanyLink {
         created_by: Uuid,
     ) -> Result<Self, DomainError> {
         Self::check_kinds(farm, grain_merchant)?;
-        if partner.company_id() != grain_merchant.id() || partner.document() != farm.document() {
+        if partner.company_id() != grain_merchant.id()
+            || partner.document() != Some(farm.document())
+        {
             return Err(DomainError::Rule {
                 code: "link_partner_not_company",
                 message: "O cadastro escolhido na cerealista não tem o documento da fazenda."
@@ -147,6 +149,18 @@ mod tests {
     fn refuses_a_partner_whose_document_is_not_the_farms() {
         let (farm, merchant) = (farm(), grain_merchant());
         let record = partner(merchant.id(), "Outro", "11144477735");
+
+        assert_eq!(
+            code_of(CompanyLink::new(&farm, &merchant, &record, Uuid::now_v7())),
+            "link_partner_not_company"
+        );
+    }
+
+    #[test]
+    fn refuses_a_partner_without_a_document() {
+        let (farm, merchant) = (farm(), grain_merchant());
+        let mut record = partner(merchant.id(), "Fazenda", "52998224725");
+        record.change_document(None, None).unwrap();
 
         assert_eq!(
             code_of(CompanyLink::new(&farm, &merchant, &record, Uuid::now_v7())),

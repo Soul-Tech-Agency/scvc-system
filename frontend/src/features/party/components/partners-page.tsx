@@ -1,9 +1,9 @@
 "use client";
 
-import { Handshake, MoreHorizontal, Plus, SearchX } from "lucide-react";
+import { CircleCheck, Handshake, MoreHorizontal, Plus, SearchX } from "lucide-react";
 import Link from "next/link";
 import { parseAsStringLiteral } from "nuqs";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
@@ -17,6 +17,8 @@ import { PageHeader } from "@/components/shared/page-header";
 import { SearchInput } from "@/components/shared/search-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,8 +39,11 @@ import {
 } from "@/lib/records/partners";
 
 import { usePartners, useRemovePartner } from "../api/partners";
+import { IncompleteBadge } from "./partner-incomplete";
 import {
+  INCOMPLETE_FILTER_VALUE,
   NEW_PARTNER_PATH,
+  PARTNER_INCOMPLETE_TEXTS,
   partnerCountText,
   partnerPath,
   partnerPaymentAccountsPath,
@@ -52,6 +57,7 @@ export const PARTNERS_TITLE = "Parceiros";
 const partnerFilters = {
   busca: searchParser,
   tipo: parseAsStringLiteral(PARTNER_TYPES),
+  incompletos: parseAsStringLiteral([INCOMPLETE_FILTER_VALUE] as const),
 };
 
 const TYPE_OPTIONS = PARTNER_TYPES.map((type) => ({
@@ -79,9 +85,30 @@ function PartnerPhone({ partner, className }: { partner: Partner; className?: st
 
 function PartnerName({ partner }: { partner: Partner }) {
   return (
-    <Link href={partnerPath(partner.id)} className={NAME_LINK}>
-      {partner.name}
-    </Link>
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <Link href={partnerPath(partner.id)} className={NAME_LINK}>
+        {partner.name}
+      </Link>
+      {partner.incomplete ? <IncompleteBadge /> : null}
+    </span>
+  );
+}
+
+function IncompleteOnlySwitch({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex min-h-11 items-center gap-2 md:min-h-10">
+      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+      <Label htmlFor={id} className="font-normal">
+        {PARTNER_INCOMPLETE_TEXTS.onlyIncomplete}
+      </Label>
+    </div>
   );
 }
 
@@ -169,6 +196,7 @@ function PartnersList() {
     ...pagination.apiParams,
     ...(filters.busca ? { search: filters.busca } : {}),
     ...(filters.tipo ? { type: filters.tipo } : {}),
+    ...(filters.incompletos ? { incomplete: true } : {}),
   };
   const partners = usePartners(params);
   const remove = useRemovePartner();
@@ -200,7 +228,9 @@ function PartnersList() {
     helper.display({
       id: "document",
       header: "Documento",
-      cell: (info) => <Document value={info.row.original.document} />,
+      cell: (info) => (
+        <Document value={info.row.original.document} emptyText={PARTNER_INCOMPLETE_TEXTS.noDocumentHidden} />
+      ),
     }),
     helper.display({
       id: "phone",
@@ -237,7 +267,20 @@ function PartnersList() {
     </Button>
   );
 
-  const empty = isFiltered ? (
+  const onlyIncomplete = filters.incompletos !== null && !filters.busca && !filters.tipo;
+
+  const empty = onlyIncomplete ? (
+    <EmptyState
+      icon={CircleCheck}
+      title={PARTNER_INCOMPLETE_TEXTS.emptyTitle}
+      description={PARTNER_INCOMPLETE_TEXTS.emptyText}
+      action={
+        <Button type="button" variant="outline" onClick={clearFilters}>
+          {CLEAR_FILTERS_LABEL}
+        </Button>
+      }
+    />
+  ) : isFiltered ? (
     <EmptyState
       icon={SearchX}
       title="Nada encontrado"
@@ -262,6 +305,7 @@ function PartnersList() {
       <PageHeader
         title={PARTNERS_TITLE}
         count={total === undefined ? undefined : partnerCountText(total)}
+        description={filters.incompletos ? PARTNER_INCOMPLETE_TEXTS.onlyIncompleteHelper : undefined}
         primaryAction={canCreate ? newPartner("Novo parceiro") : undefined}
       />
       <p aria-live="polite" className="sr-only">
@@ -277,22 +321,30 @@ function PartnersList() {
               placeholder="Buscar por nome, documento ou telefone"
             />
           }
-          values={{ tipo: filters.tipo }}
-          onChange={(next) => setFilters({ tipo: next.tipo })}
+          values={{ tipo: filters.tipo, incompletos: filters.incompletos }}
+          onChange={(next) => setFilters({ tipo: next.tipo, incompletos: next.incompletos })}
           renderFilters={(values, change) => (
-            <FilterField kind="select">
-              <FilterSelect
-                label="Tipo"
-                value={values.tipo}
-                onChange={(value) =>
-                  change({ tipo: TYPE_OPTIONS.find((option) => option.value === value)?.value ?? null })
-                }
-                options={TYPE_OPTIONS}
-                allOptionLabel="Todos os tipos"
-              />
-            </FilterField>
+            <>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Tipo"
+                  value={values.tipo}
+                  onChange={(value) =>
+                    change({ tipo: TYPE_OPTIONS.find((option) => option.value === value)?.value ?? null })
+                  }
+                  options={TYPE_OPTIONS}
+                  allOptionLabel="Todos os tipos"
+                />
+              </FilterField>
+              <FilterField kind="switch">
+                <IncompleteOnlySwitch
+                  checked={values.incompletos !== null}
+                  onChange={(on) => change({ incompletos: on ? INCOMPLETE_FILTER_VALUE : null })}
+                />
+              </FilterField>
+            </>
           )}
-          filterCount={1}
+          filterCount={2}
           activeCount={activeKeys.length}
           isFiltered={isFiltered}
           onClear={clearFilters}
@@ -313,7 +365,9 @@ function PartnersList() {
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-1">
               <PartnerName partner={partner} />
-              <Document value={partner.document} className="text-sm text-muted-foreground" />
+              {partner.document ? (
+                <Document value={partner.document} className="text-sm text-muted-foreground" />
+              ) : null}
               {partner.phone ? <PartnerPhone partner={partner} className="text-sm text-muted-foreground" /> : null}
               <PartnerTypes partner={partner} />
             </div>

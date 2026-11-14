@@ -340,10 +340,14 @@ impl Catalog {
     }
 }
 
+const MAX_REF_DEPTH: usize = 8;
+
+/// Inlines `$ref`s up to `MAX_REF_DEPTH` hops; a reference repeated on its own path becomes `{}`.
 pub fn inline(doc: &Value, schema: &Value, depth: usize) -> Value {
-    if depth > 8 {
-        return json!({});
-    }
+    expand(doc, schema, depth, &mut Vec::new())
+}
+
+fn expand<'a>(doc: &'a Value, schema: &'a Value, depth: usize, path: &mut Vec<&'a str>) -> Value {
     match schema {
         Value::Object(fields) => {
             if let Some(name) = fields
@@ -351,20 +355,26 @@ pub fn inline(doc: &Value, schema: &Value, depth: usize) -> Value {
                 .and_then(Value::as_str)
                 .and_then(|r| r.strip_prefix("#/components/schemas/"))
             {
-                return inline(doc, &doc["components"]["schemas"][name], depth + 1);
+                if depth >= MAX_REF_DEPTH || path.contains(&name) {
+                    return json!({});
+                }
+                path.push(name);
+                let expanded = expand(doc, &doc["components"]["schemas"][name], depth + 1, path);
+                path.pop();
+                return expanded;
             }
             Value::Object(
                 fields
                     .iter()
                     .filter(|(key, _)| key.as_str() != "example")
-                    .map(|(key, value)| (key.clone(), inline(doc, value, depth + 1)))
+                    .map(|(key, value)| (key.clone(), expand(doc, value, depth, path)))
                     .collect(),
             )
         }
         Value::Array(items) => Value::Array(
             items
                 .iter()
-                .map(|item| inline(doc, item, depth + 1))
+                .map(|item| expand(doc, item, depth, path))
                 .collect(),
         ),
         other => other.clone(),
@@ -623,5 +633,262 @@ mod tests {
             let operation = catalog.get(id).unwrap();
             assert!(operation.params.iter().any(|p| p.name == param), "{id}");
         }
+    }
+
+    fn components(schemas: Value) -> Value {
+        json!({ "components": { "schemas": schemas } })
+    }
+
+    fn body(doc: &Value) -> Value {
+        inline(doc, &json!({ "$ref": "#/components/schemas/Body" }), 0)
+    }
+
+    #[test]
+    fn an_array_of_objects_keeps_the_enum_of_its_items_at_any_depth() {
+        let doc = components(json!({
+            "Body": { "type": "object", "properties": {
+                "rows": { "type": "array", "items": { "$ref": "#/components/schemas/Row" } } } },
+            "Row": { "type": "object", "properties": { "who": { "$ref": "#/components/schemas/Ref" } } },
+            "Ref": { "type": "object", "properties": { "kind": { "$ref": "#/components/schemas/Kind" } } },
+            "Kind": { "type": "string", "enum": ["member", "employee"] },
+        }));
+
+        let kind =
+            &body(&doc)["properties"]["rows"]["items"]["properties"]["who"]["properties"]["kind"];
+
+        assert_eq!(
+            kind,
+            &json!({ "type": "string", "enum": ["member", "employee"] })
+        );
+    }
+
+    #[test]
+    fn a_nested_object_keeps_its_innermost_field() {
+        let doc = components(json!({
+            "Body": { "type": "object", "properties": { "b": { "$ref": "#/components/schemas/B" } } },
+            "B": { "type": "object", "properties": { "c": { "$ref": "#/components/schemas/C" } } },
+            "C": { "type": "object", "properties": { "d": { "$ref": "#/components/schemas/D" } } },
+            "D": { "type": "string", "format": "date" },
+        }));
+
+        let d = &body(&doc)["properties"]["b"]["properties"]["c"]["properties"]["d"];
+
+        assert_eq!(d, &json!({ "type": "string", "format": "date" }));
+    }
+
+    #[test]
+    fn a_nested_array_keeps_the_limits_of_its_cells() {
+        let doc = components(json!({
+            "Body": { "type": "object", "properties": { "grid": { "type": "array",
+                "items": { "type": "array", "items": { "$ref": "#/components/schemas/Cell" } } } } },
+            "Cell": { "type": "object", "properties": { "v": { "$ref": "#/components/schemas/V" } } },
+            "V": { "type": "integer", "minimum": 0 },
+        }));
+
+        let cell = &body(&doc)["properties"]["grid"]["items"]["items"];
+
+        assert_eq!(
+            cell["properties"]["v"],
+            json!({ "type": "integer", "minimum": 0 })
+        );
+    }
+
+    #[test]
+    fn a_recursive_schema_is_cut_where_it_repeats_and_stays_small() {
+        let doc = components(json!({
+            "Body": { "$ref": "#/components/schemas/Node" },
+            "Node": { "type": "object", "properties": {
+                "children": { "type": "array", "items": { "$ref": "#/components/schemas/Node" } },
+                "parent": { "$ref": "#/components/schemas/Node" },
+                "other": { "$ref": "#/components/schemas/Other" },
+                "name": { "type": "string" } } },
+            "Other": { "type": "object", "properties": { "back": { "$ref": "#/components/schemas/Node" } } },
+        }));
+
+        let node = body(&doc);
+
+        assert_eq!(node["properties"]["name"], json!({ "type": "string" }));
+        assert_eq!(node["properties"]["children"]["items"], json!({}));
+        assert_eq!(node["properties"]["parent"], json!({}));
+        assert_eq!(node["properties"]["other"]["properties"]["back"], json!({}));
+        assert!(node.to_string().len() < 400, "{node}");
+    }
+
+    #[test]
+    fn a_chain_of_references_stops_after_the_maximum_depth() {
+        let mut schemas = Map::new();
+        for level in 0..20 {
+            schemas.insert(
+                format!("R{level}"),
+                json!({ "type": "object", "properties": {
+                    "next": { "$ref": format!("#/components/schemas/R{}", level + 1) } } }),
+            );
+        }
+        let doc = components(Value::Object(schemas));
+
+        let mut node = inline(&doc, &json!({ "$ref": "#/components/schemas/R0" }), 0);
+        let mut followed = 0;
+        while node["properties"]["next"].is_object() && node["properties"]["next"] != json!({}) {
+            node = node["properties"]["next"].take();
+            followed += 1;
+        }
+
+        assert_eq!(followed + 1, MAX_REF_DEPTH);
+    }
+
+    fn empty_nodes(value: &Value, at: &str, found: &mut Vec<String>) {
+        match value {
+            Value::Object(fields) => {
+                for (key, child) in fields {
+                    let here = format!("{at}.{key}");
+                    if matches!(
+                        key.as_str(),
+                        "type" | "enum" | "items" | "properties" | "format"
+                    ) && child.as_object().is_some_and(Map::is_empty)
+                    {
+                        found.push(here.clone());
+                    }
+                    empty_nodes(child, &here, found);
+                }
+            }
+            Value::Array(items) => items
+                .iter()
+                .enumerate()
+                .for_each(|(index, item)| empty_nodes(item, &format!("{at}[{index}]"), found)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn no_write_body_of_the_catalog_has_an_empty_type_or_enum_node() {
+        let catalog = catalog();
+        let mut found = Vec::new();
+        let mut bodies = 0;
+        for operation in catalog.operations() {
+            if let Some(body) = &operation.body {
+                bodies += 1;
+                empty_nodes(body, &operation.id, &mut found);
+            }
+        }
+        for tool in crate::writes::WRITE_TOOLS {
+            empty_nodes(&tool.input_schema(), tool.name, &mut found);
+        }
+
+        assert!(bodies > 100, "{bodies}");
+        assert!(found.is_empty(), "{found:#?}");
+        let responsibles = &catalog
+            .get("tasks_task_register")
+            .unwrap()
+            .body
+            .as_ref()
+            .unwrap()["properties"]["responsibles"]["items"]["properties"]["kind"];
+        assert_eq!(responsibles["enum"], json!(["member", "employee"]));
+    }
+
+    fn property_names(value: &Value, found: &mut Vec<String>) {
+        match value {
+            Value::Object(fields) => {
+                if let Some(properties) = fields.get("properties").and_then(Value::as_object) {
+                    found.extend(properties.keys().cloned());
+                }
+                fields
+                    .values()
+                    .for_each(|child| property_names(child, found));
+            }
+            Value::Array(items) => items.iter().for_each(|item| property_names(item, found)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn a_field_out_of_a_connections_reach_stays_hidden_at_every_depth() {
+        let doc = json!({
+            "paths": {
+                "/widgets": { "post": { "operationId": "widgets_register", "tags": ["widgets"],
+                    "requestBody": { "content": { "application/json": {
+                        "schema": { "$ref": "#/components/schemas/Body" } } } },
+                    "responses": { "200": { "description": "ok" } } } },
+                "/widgets/{id}/account": { "patch": { "operationId": "widgets_account_update",
+                    "tags": ["widgets"],
+                    "requestBody": { "content": { "application/json": {
+                        "schema": { "$ref": "#/components/schemas/Secret" } } } },
+                    "responses": { "200": { "description": "ok" } } } },
+            },
+            "components": { "schemas": {
+                "Body": { "type": "object", "properties": { "a": { "$ref": "#/components/schemas/A" } } },
+                "A": { "type": "object", "properties": { "b": { "$ref": "#/components/schemas/B" } } },
+                "B": { "type": "object", "properties": { "c": { "$ref": "#/components/schemas/C" } } },
+                "C": { "type": "object", "properties": { "label": { "type": "string" } } },
+                "Secret": { "type": "object", "properties": { "a": { "$ref": "#/components/schemas/A" },
+                    "x": { "$ref": "#/components/schemas/X" } } },
+                "X": { "type": "object", "properties": { "y": { "$ref": "#/components/schemas/Y" } } },
+                "Y": { "type": "object", "properties": { "payment_account_secret": { "type": "string" } } },
+            } },
+        });
+        let classes = Operations::parse(
+            "widgets_register write - Cadastrar\nwidgets_account_update closed - Conta\n",
+        )
+        .unwrap();
+        let synthetic = Catalog::from_openapi(&doc, classes);
+
+        assert!(synthetic.get("widgets_account_update").is_none());
+        let register = synthetic.get("widgets_register").unwrap().describe_full();
+        assert_eq!(
+            register["body"]["properties"]["a"]["properties"]["b"]["properties"]["c"]["properties"]
+                ["label"],
+            json!({ "type": "string" })
+        );
+        assert!(
+            !register.to_string().contains("payment_account"),
+            "{register}"
+        );
+        assert!(ids(&synthetic, "read").is_empty());
+
+        let embedded = catalog();
+        for scope in ["read", "full"] {
+            for operation in embedded.reachable(scope) {
+                let mut names = Vec::new();
+                property_names(&operation.describe_full(), &mut names);
+                let leaked: Vec<&String> = names
+                    .iter()
+                    .filter(|name| {
+                        ["payment_account", "password", "secret", "totp", "pix"]
+                            .iter()
+                            .any(|word| name.contains(word))
+                    })
+                    .collect();
+                assert!(leaked.is_empty(), "{scope} {}: {leaked:?}", operation.id);
+            }
+        }
+        assert!(
+            embedded
+                .reachable("read")
+                .all(|operation| !operation.is_write())
+        );
+    }
+
+    const CATALOG_CEILING: usize = 300_000;
+    const BODY_CEILING: usize = 8_192;
+
+    #[test]
+    fn the_whole_catalog_stays_under_its_size_ceiling() {
+        let catalog = catalog();
+        let mut total = 0;
+        for operation in catalog.operations() {
+            total += operation.describe_full().to_string().len();
+            let body = operation
+                .body
+                .as_ref()
+                .map_or(0, |body| body.to_string().len());
+            assert!(body <= BODY_CEILING, "{}: {body} bytes", operation.id);
+        }
+        for tool in crate::writes::WRITE_TOOLS {
+            total += tool.input_schema().to_string().len();
+        }
+
+        assert!(
+            total <= CATALOG_CEILING,
+            "the catalog the model receives grew to {total} bytes; find the schema that exploded, or raise the ceiling on purpose"
+        );
     }
 }
