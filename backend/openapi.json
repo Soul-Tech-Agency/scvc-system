@@ -66504,7 +66504,8 @@
       "RegisteredEmployeePaymentBody": {
         "type": "object",
         "required": [
-          "data"
+          "data",
+          "salary_duplicate"
         ],
         "properties": {
           "data": {
@@ -67361,7 +67362,7 @@
               "type": "string",
               "format": "uuid"
             },
-            "description": "The automatic payments canceled by this registration; empty for `warning`."
+            "description": "The automatic payments canceled by this registration; empty for `warning`, and empty for a\ncaller without `employee_payment:read`."
           },
           "outcome": {
             "$ref": "#/components/schemas/SalaryDuplicateOutcomeData",
