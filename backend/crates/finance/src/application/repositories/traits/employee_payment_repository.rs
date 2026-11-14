@@ -73,4 +73,12 @@ pub trait EmployeePaymentRepository: Send + Sync {
         from_month: NaiveDate,
         to_month: NaiveDate,
     ) -> Result<Vec<EmployeePayment>, RepositoryError>;
+
+    /// The registered Salário payments, of any origin, of one employee and reference month.
+    async fn registered_salaries(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        reference_month: NaiveDate,
+    ) -> Result<Vec<EmployeePayment>, RepositoryError>;
 }
