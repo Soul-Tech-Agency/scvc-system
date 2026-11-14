@@ -49,7 +49,7 @@ Line 2, applied:   [Produto: Soja x] [Parceiro: Cooperativa Agrop… x]  Limpar 
 | 768–1023 px | up to 2 control lines (88 px) | up to 128 px (one chip line) | 168 px with up to 4 chips (two chip lines); a 5th+ chip may add a line |
 | < 768 px (phone) | **44 px** (1 line) or 96 px when the screen has "phone inline" controls | + 1 line of chips (52 px) | **148 px** |
 
-`frontend-qa` checks these with `boundingBox()` of `role="group"` "Filtros da lista" on contracts, tickets, tasks, purchases, and audit at 1920 × 1080, 1440 × 900, 1280 × 720, 768 × 1024, and 360 × 800 (light and dark: the layout is the same, so dark is a visual check only).
+`frontend-qa` checks these with `boundingBox()` of `role="group"` "Filtros da lista" on contracts, tickets, tasks, purchases, and audit at 1920 × 1080, 1440 × 900, 1280 × 720, 768 × 1024, and 360 × 800 (light and dark: the layout is the same, so dark is a visual check only). On a screen with a scope note (contracts, "Parceiro"), the filtered case also checks the note: it is outside the group, and the distance from the top of the group to the top of the next content is within the table of "The scope note of an applied filter".
 
 ### Widths (from 768 px), set only by `FilterField`
 
@@ -94,6 +94,23 @@ Every control in line 1 looks the same, so the row reads as one bar:
 - "Mais filtros" stays a `Button outline` with its icon (it is a command, not a value).
 - An active value is not shown by color. A visible filter whose value differs from the screen's default may add `font-medium` to the value part only ("Situação: **Encerrados**"), never color alone.
 
+### The scope note of an applied filter (ruling D1, 2026-11-14)
+
+Some filters need one sentence to say what they match (the contracts' "Parceiro": "Mostra os contratos em que {nome} é o comprador ou um dos outros compradores.", `screens/finance/contract-buyers.md`). That sentence is a **scope note**. It is page content, not part of the filter area, and it has its own place and its own allowance:
+
+- **Where:** directly **under** the filter area, as its next sibling, **outside** `role="group"` "Filtros da lista" (`mt-2`, `text-sm text-muted-foreground`, one `p`). Never above the bar (the bar would move down when the filter is chosen, under the hand that chose it), never only in a chip's `title` (a description that is not visible is not a description), never inside the group.
+- **When:** only while that filter is on. In the default state there is no note and no reserved space.
+- **One note per screen.** If two filters with a note are on together, their sentences share the one `p`.
+- **Allowance, on top of the filter budget above** (the note is not counted in the group's height; the two are checked together):
+
+| Width | Note | Top of line 1 to the top of the next content (totals, table) |
+|---|---|---|
+| ≥ 768 px | one line: **28 px** (8 + 20); a second line (48 px) only with two sentences or a name longer than the line | filter budget of the width + 8 px gap + the note: **80 + 28 = 108 px** at ≥ 1280 px with up to 4 chips |
+| < 768 px | wraps, at most 3 lines: **68 px** (8 + 60) | **148 + 68 = 216 px** |
+
+- The record's name inside the note follows `chipNameOf` (never a raw id; "…" while loading); it is not truncated, the sentence wraps.
+- A screen may have such a note only when its spec names it. It is not a place for alerts, totals, or help text that does not depend on a filter (those stay under "What does not belong in the filter area").
+
 ### "Mais filtros" panel position
 
 - `PopoverContent` gets `collisionPadding={16}` so the panel never touches the window edge (today, at 1280 and 1440 px, the 576 px panel ends exactly at the right edge of the window).
@@ -113,7 +130,7 @@ Every control in line 1 looks the same, so the row reads as one bar:
 
 ### What does not belong in the filter area
 
-The bar is directly above the data it filters. Alerts ("Tickets que precisam de você"), totals, and descriptions are page content: they go above the bar (alerts) or are the screen's own decision (totals, see the contracts question in the report). The page header description is not part of the filter budget.
+The bar is directly above the data it filters; the only thing allowed between them besides the screen's own totals is the scope note of an applied filter (above). Alerts ("Tickets que precisam de você"), totals, and descriptions are page content: they go above the bar (alerts) or are the screen's own decision (totals, see the contracts question in the report). The page header description is not part of the filter budget.
 
 ## "Mais filtros" on desktop
 
