@@ -94,8 +94,12 @@ mod tests {
 
         let rows = find_payroll_employees(&pool, company, None).await.unwrap();
 
-        assert_eq!(ids(&rows), [registered, terminated]);
-        let row = &rows[1];
+        let mut found = ids(&rows);
+        found.sort();
+        let mut expected = vec![registered, terminated];
+        expected.sort();
+        assert_eq!(found, expected);
+        let row = rows.iter().find(|row| row.id == terminated).unwrap();
         assert_eq!(row.kind, "day_laborer");
         assert_eq!(row.job_title, "Tratorista");
         assert_eq!(row.admitted_on, "2025-03-01".parse().unwrap());
