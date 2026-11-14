@@ -341,6 +341,11 @@ mod tests {
         "party_partner_payment_account_update",
     ];
 
+    const CONDITION_TO_LEAVE_THE_WAITING_LIST: [(&str, &str); 1] = [(
+        "finance_employee_payment_register",
+        "register may cancel an automatic salary (ADR 0015 C1-S1b): its enricher must state AC-35's consequence (ADR 0015 Delta A.6 preview contract, assistant-texts.md 15.4) before it leaves WAITING_FOR_AN_ENRICHER",
+    )];
+
     const READ_BY_POST: [&str; 2] = [
         "fiscal_invoice_issue_preview",
         "fiscal_invoice_retry_preview",
@@ -612,8 +617,15 @@ mod tests {
         let lines = lines();
 
         for id in WAITING_FOR_AN_ENRICHER {
-            assert_eq!(lines[id].class, Class::Closed, "{id}");
+            let condition = CONDITION_TO_LEAVE_THE_WAITING_LIST
+                .iter()
+                .find(|(waiting, _)| *waiting == id)
+                .map_or("", |(_, condition)| condition);
+            assert_eq!(lines[id].class, Class::Closed, "{id} {condition}");
             assert_ne!(lines[id].label, "-", "{id} keeps its label for the slice");
+        }
+        for (id, condition) in CONDITION_TO_LEAVE_THE_WAITING_LIST {
+            assert!(WAITING_FOR_AN_ENRICHER.contains(&id), "{id}: {condition}");
         }
     }
 
