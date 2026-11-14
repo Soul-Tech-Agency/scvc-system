@@ -87,6 +87,7 @@ export const RUN_FORM_TEXTS = {
   removeTitle: (name: string | null) => (name ? `Tirar ${name} da folha?` : "Tirar o funcionário removido da folha?"),
   removeBody: "As linhas digitadas dele serão descartadas.",
   removeConfirm: "Tirar da folha",
+  jobTitleMissing: "Informe o cargo dos funcionários incluídos nesta correção.",
   invalidCount: (count: number) => (count === 1 ? "Há 1 campo para corrigir." : `Há ${count} campos para corrigir.`),
 };
 
@@ -229,7 +230,12 @@ export function RunForm({
   const correct = useCorrectRun();
   const correcting = correction !== null;
   const form = useForm<RunFormInput, unknown, RunFormValues>({
-    resolver: zodResolver(runSchema({ correcting })),
+    resolver: zodResolver(
+      runSchema({
+        correcting,
+        baseEmployeeIds: correcting ? defaults.employees.map((employee) => employee.employee_id ?? "") : [],
+      }),
+    ),
     mode: "onTouched",
     defaultValues: defaults,
   });
@@ -238,7 +244,7 @@ export function RunForm({
   const runType = useWatch({ control: form.control, name: "run_type" }) as RunType;
   const employeeInputs = useWatch({ control: form.control, name: "employees" });
   const reportedInput = useWatch({ control: form.control, name: "reported" });
-  const draft = useDraftDefaults(correcting ? null : competenceDate(competence), runType);
+  const draft = useDraftDefaults(competenceDate(competence), runType);
   const [runExists, setRunExists] = useState<{ message: string; runId: string | null } | null>(null);
   const [changed, setChanged] = useState<string | null>(null);
   const [askReload, setAskReload] = useState(false);
@@ -290,6 +296,8 @@ export function RunForm({
           message: RUN_FORM_TEXTS.runExists(RUN_TYPE_LABELS[values.run_type], formatCompetence(competenceDate(values.competence))),
           runId,
         });
+      } else if (isApiError(error) && error.status === 422 && error.field === "job_title") {
+        form.setError(FORM_ALERT_ERROR, { type: error.code, message: RUN_FORM_TEXTS.jobTitleMissing });
       } else if (isApiError(error) && error.status === 422) {
         if (error.field) form.setError(apiPath(error.field) as never, { type: error.code, message: error.message });
         else form.setError(FORM_ALERT_ERROR, { type: error.code, message: error.message });

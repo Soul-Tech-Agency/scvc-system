@@ -248,7 +248,7 @@ describe("RunEntryPage, correction", () => {
     expect(screen.getByText("Você está corrigindo a versão 2. Salvar cria a versão 3.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Competência" })).not.toBeInTheDocument();
     expect(screen.getByText("Mensal")).toBeInTheDocument();
-    expect(served.drafts).toEqual([]);
+    await waitFor(() => expect(served.drafts[0]?.get("competence")).toBe("2026-10-01"));
 
     const removedBlock = screen.getByRole("region", { name: "Funcionário removido" });
     expect(
@@ -310,6 +310,19 @@ describe("RunEntryPage, correction", () => {
     await userEvent.click(screen.getByRole("button", { name: "Registrar correção" }));
     await waitFor(() => expect(served.corrected).toHaveLength(2));
     expect(served.corrected.map((each) => each.body.base_number)).toEqual([2, 3]);
+  });
+
+  it("shows the 422 on job_title as one form-level message", async () => {
+    serveRubrics(RUBRICS);
+    serveRunEntry({
+      run,
+      correctFailure: { status: 422, body: anError("invalid", "Informe o cargo, com até 120 caracteres.", "job_title") },
+    });
+    renderPayrollPage(<RunEntryPage />, { searchParams: `?corrigir=${run.id}` });
+
+    await userEvent.type(await screen.findByRole("textbox", { name: "Motivo da correção" }), "Inclusão de funcionário");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar correção" }));
+    expect(await screen.findByText("Informe o cargo dos funcionários incluídos nesta correção.")).toBeInTheDocument();
   });
 
   it("refuses to correct a reversed run", async () => {

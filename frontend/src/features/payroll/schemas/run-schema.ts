@@ -136,7 +136,8 @@ const employeeSchema = z.custom<EmployeeInput>().transform((employee, context) =
   };
 });
 
-export function runSchema({ correcting }: { correcting: boolean }) {
+export function runSchema({ correcting, baseEmployeeIds = [] }: { correcting: boolean; baseEmployeeIds?: readonly string[] }) {
+  const base = new Set(baseEmployeeIds);
   return z
     .object({
       competence: z.string().refine(isYearMonth, { error: RUN_MESSAGES.month }),
@@ -157,6 +158,9 @@ export function runSchema({ correcting }: { correcting: boolean }) {
         .superRefine((employees, context) => {
           const seen = new Set<string>();
           employees.forEach((employee, index) => {
+            if (employee.job_title === null && !base.has(employee.employee_id)) {
+              context.addIssue({ code: "custom", path: [index, "job_title"], message: RUN_MESSAGES.jobTitle });
+            }
             if (seen.has(employee.employee_id)) {
               context.addIssue({ code: "custom", path: [index, "employee_id"], message: RUN_MESSAGES.employeeRepeated });
             }
