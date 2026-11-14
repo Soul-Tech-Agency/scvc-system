@@ -381,7 +381,9 @@ function ChargeProfileContent() {
         }}
         onConfirm={async () => {
           if (!confirming) return;
-          await confirm.mutateAsync(confirming.id);
+          const target =
+            profiles.data?.find((profile) => !profile.superseded && profile.valid_from === confirming.valid_from) ?? confirming;
+          await confirm.mutateAsync(target.id);
           notify.success(CHARGE_PROFILE_TEXTS.confirmed);
         }}
       />

@@ -7,7 +7,10 @@ import type {
   RubricData,
   CommitImportBody,
   CorrectRunBody,
+  DiffBody,
   DraftEmployeeData,
+  RunDocumentData,
+  VersionSummaryData,
   RecordRunBody,
   RunData,
   ProblemData,
@@ -33,6 +36,7 @@ export function anError(code: string, message: string, field: string | null = nu
 export type Failure = { status: 400 | 403 | 404 | 409 | 422 | 500; body: ErrorBody };
 
 export type ChargeProfileServer = {
+  reads: number;
   created: CreateChargeProfileBody[];
   superseded: { id: string; body: ChargeRatesBody }[];
   confirmed: string[];
@@ -44,17 +48,20 @@ export function serveChargeProfiles(
     listFailure,
     writeFailure,
     supersededByOther = false,
-  }: { listFailure?: Failure; writeFailure?: Failure; supersededByOther?: boolean } = {},
+    supersededBeforeConfirm = false,
+  }: { listFailure?: Failure; writeFailure?: Failure; supersededByOther?: boolean; supersededBeforeConfirm?: boolean } = {},
 ): ChargeProfileServer {
   let rows = [...initial];
   let pendingConflict = supersededByOther;
-  const record: ChargeProfileServer = { created: [], superseded: [], confirmed: [] };
+  let pendingSupersede = supersededBeforeConfirm;
+  const record: ChargeProfileServer = { reads: 0, created: [], superseded: [], confirmed: [] };
   server.use(
-    payrollHttp.get("/payroll/charge-profiles", ({ response }) =>
-      listFailure
+    payrollHttp.get("/payroll/charge-profiles", ({ response }) => {
+      record.reads += 1;
+      return listFailure
         ? response("default").json(listFailure.body, { status: listFailure.status })
-        : response(200).json({ data: rows }),
-    ),
+        : response(200).json({ data: rows });
+    }),
     payrollHttp.post("/payroll/charge-profiles", async ({ request, response }) => {
       const body = await request.json();
       record.created.push(body);
@@ -103,6 +110,23 @@ export function serveChargeProfiles(
     payrollHttp.post("/payroll/charge-profiles/{id}/confirm", ({ params, response }) => {
       record.confirmed.push(params.id);
       if (writeFailure) return response("default").json(writeFailure.body, { status: writeFailure.status });
+      if (pendingSupersede) {
+        pendingSupersede = false;
+        const current = rows.find((each) => each.id === params.id);
+        if (current) {
+          rows = [
+            ...rows.map((each) => (each.id === current.id ? { ...each, superseded: true } : each)),
+            { ...current, id: `${current.id}-other`, fpas: "605" },
+          ];
+        }
+        return response("default").json(
+          anError("profile_superseded", "Esta vigência foi alterada por outra pessoa. Atualize para ver a versão mais recente."),
+          { status: 422 },
+        );
+      }
+      if (rows.find((each) => each.id === params.id)?.superseded) {
+        return response("default").json(anError("profile_superseded", "Esta vigência foi substituída."), { status: 422 });
+      }
       const row = rows.find((each) => each.id === params.id);
       if (!row) return response("default").json(anError("not_found", "Registro não encontrado."), { status: 404 });
       const confirmed = { ...row, confirmed: true, confirmed_at: "2026-11-14T12:00:00Z" };
@@ -312,7 +336,12 @@ export function serveImport(
   {
     commitFailure,
     validateFailure,
-  }: { commitFailure?: { status: 409 | 410 | 422; body: unknown }; validateFailure?: { status: 422; body: unknown } } = {},
+    existingRuns = [],
+  }: {
+    commitFailure?: { status: 409 | 410 | 422; body: unknown };
+    validateFailure?: { status: 422; body: unknown };
+    existingRuns?: RunSummaryData[];
+  } = {},
 ): ImportServer {
   const record: ImportServer = { validations: [], commits: [], templates: 0 };
   server.use(
@@ -341,6 +370,16 @@ export function serveImport(
           totals: validated.totals,
           reported: body.reported,
         }),
+      });
+    }),
+    payrollHttp.get("/payroll/runs", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      const data = existingRuns.filter(
+        (run) => run.competence === query.get("from") && run.run_type === query.get("run_type"),
+      );
+      return response(200).json({
+        data,
+        meta: { page: 1, per_page: 100, total: data.length, missing_competences: [], counts: { total: data.length, void: 0, differs: 0 } },
       });
     }),
     rawHttp.get(`${API_URL}/payroll/import-template`, () => {
@@ -413,6 +452,52 @@ export function serveRunEntry({
       }
       current = { ...current, number: current.number + 1, current_number: current.current_number + 1, reason: body.reason };
       return response(201).json({ data: current });
+    }),
+  );
+  return record;
+}
+
+export type RunDetailServer = { reads: URLSearchParams[]; diffs: { number: number; against: string | null }[]; reversed: ReverseRunBody[] };
+
+export function serveRunDetail({
+  versions,
+  documents = [],
+  diff,
+  failure,
+}: {
+  versions: RunData[];
+  documents?: RunDocumentData[];
+  diff?: DiffBody;
+  failure?: Failure;
+}): RunDetailServer {
+  const record: RunDetailServer = { reads: [], diffs: [], reversed: [] };
+  let all = [...versions];
+  const latest = () => all.reduce((top, each) => (each.number > top.number ? each : top));
+  const summaries = (): VersionSummaryData[] =>
+    all.map((each) => ({ number: each.number, void: each.void, created_by: each.created_by, created_at: each.created_at }));
+  server.use(
+    payrollHttp.get("/payroll/runs/{id}", ({ params, request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.reads.push(query);
+      if (failure) return response("default").json(failure.body, { status: failure.status });
+      if (params.id !== latest().id) return response("default").json(anError("not_found", "Registro não encontrado."), { status: 404 });
+      const wanted = query.get("version");
+      const current = latest().number;
+      const found = wanted ? all.find((each) => each.number === Number(wanted)) : latest();
+      if (!found) return response("default").json(anError("not_found", "Registro não encontrado."), { status: 404 });
+      return response(200).json({ data: { ...found, current_number: current }, versions: summaries(), documents });
+    }),
+    payrollHttp.get("/payroll/runs/{id}/versions/{number}/diff", ({ params, request, response }) => {
+      record.diffs.push({ number: Number(params.number), against: new URL(request.url).searchParams.get("against") });
+      return response(200).json(diff ?? { number: Number(params.number), against: 1, data: [] });
+    }),
+    payrollHttp.post("/payroll/runs/{id}/reverse", async ({ request, response }) => {
+      const body = await request.json();
+      record.reversed.push(body);
+      const top = latest();
+      const reversal = aRunData({ ...top, number: top.number + 1, current_number: top.number + 1, kind: "reversal", void: true, reason: body.reason, employees: [], reported: null, totals_status: "void", created_at: "2026-11-14T12:00:00Z" });
+      all = [...all, reversal];
+      return response(201).json({ data: reversal });
     }),
   );
   return record;

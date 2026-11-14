@@ -6,6 +6,7 @@ import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { XhrOverFetch } from "@/test/finance-documents/xhr-over-fetch";
 import { router } from "@/test/navigation";
+import { aRunSummary } from "@/test/payroll/factories";
 import { aValidatedImport, anError, serveImport } from "@/test/payroll/handlers";
 import { renderPayrollPage } from "@/test/payroll/render";
 import { restrictedTo } from "@/test/render";
@@ -236,6 +237,75 @@ describe("RunImportPage", () => {
     await waitFor(() => expect(served.commits).toHaveLength(1));
     expect(served.validations[0].fields.run_type).toBe("vacation");
     expect(served.commits[0].body.label).toBe("Ana Souza");
+  });
+
+  it("imports over an existing run as a new version with the reason", async () => {
+    const served = serveImport(aValidatedImport(), {
+      existingRuns: [aRunSummary({ id: "run-oct", competence: "2026-10-01", current_number: 2 })],
+    });
+    renderPayrollPage(<RunImportPage />);
+
+    await chooseFile(csvFile(CSV.replace("Mês;Tipo;CPF do funcionário", "competencia;tipo_folha;cpf")));
+    await screen.findByText("Etapa 2 de 3");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(
+      await screen.findByText(
+        "Já existe uma folha Mensal de 10/2026. Esta importação será a versão 3; a versão 2 continua no histórico.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Proventos" }), "1");
+    await userEvent.type(screen.getByRole("textbox", { name: "Descontos" }), "0");
+    await userEvent.type(screen.getByRole("textbox", { name: "Líquido" }), "1");
+    await userEvent.click(screen.getByRole("button", { name: "Importar folha" }));
+    expect(await screen.findByText("Informe o motivo da correção.")).toBeInTheDocument();
+    expect(served.commits).toEqual([]);
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Motivo da correção" }), "Contador mandou a planilha corrigida");
+    await userEvent.click(screen.getByRole("button", { name: "Importar folha" }));
+    await waitFor(() => expect(served.commits).toHaveLength(1));
+    expect(served.commits[0].body).toEqual({
+      reported: { earnings: 1, deductions: 0, net: 1 },
+      base_number: 2,
+      reason: "Contador mandou a planilha corrigida",
+    });
+  });
+
+  it.each([
+    ["UTF-8 with BOM", (text: string) => new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode(text)])],
+    [
+      "Windows-1252",
+      (text: string) => Uint8Array.from([...text].map((character) => character.charCodeAt(0))),
+    ],
+  ])("reads accented headers of a %s file the way the server does", async (_encoding, encode) => {
+    const served = serveImport(aValidatedImport());
+    const header =
+      "Competência;Tipo da folha;CPF;Cargo;Salário base;Horas mês;Código rubrica;Referência;Valor;Base INSS;Base FGTS;Valor FGTS;Base IRRF";
+    const row = "10/2026;mensal;12345678909;Tratorista;3.100,00;220;8781;30;3.100,00;0;0;0;0";
+    renderPayrollPage(<RunImportPage />);
+
+    await chooseFile(new File([encode(`${header}\r\n${row}\r\n`)], "folha.csv", { type: "text/csv" }));
+    const mapping = await screen.findByRole("table", { name: "Colunas do arquivo" });
+    expect(within(mapping).getByRole("combobox", { name: "Coluna do arquivo para Salário base" })).toHaveTextContent("Salário base");
+    expect(within(mapping).getByRole("combobox", { name: "Coluna do arquivo para Competência" })).toHaveTextContent("Competência");
+    expect(within(mapping).getByRole("combobox", { name: "Coluna do arquivo para Referência" })).toHaveTextContent("Referência");
+    for (const [field, column] of [
+      ["Tipo da folha", "Tipo da folha"],
+      ["Horas/mês", "Horas mês"],
+      ["Código da rubrica", "Código rubrica"],
+    ] as const) {
+      await userEvent.click(within(mapping).getByRole("combobox", { name: `Coluna do arquivo para ${field}` }));
+      await userEvent.click(await screen.findByRole("option", { name: column }));
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    await waitFor(() => expect(served.validations).toHaveLength(1));
+    expect(JSON.parse(served.validations[0].fields.columns)).toMatchObject({
+      competencia: "Competência",
+      salario_base: "Salário base",
+      horas_mes: "Horas mês",
+      codigo_rubrica: "Código rubrica",
+      referencia: "Referência",
+    });
   });
 
   it("refuses a file with only the header row", async () => {

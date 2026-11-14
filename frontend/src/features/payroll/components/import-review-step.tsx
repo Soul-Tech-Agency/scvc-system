@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CircleAlert, TriangleAlert } from "lucide-react";
+import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { useFileDownload } from "@/components/shared/download-button";
@@ -14,11 +14,17 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 import type { ProblemData, TotalsData, ValidatedImportBody } from "../api/types";
 import { problemsCsv } from "../lib/import-columns";
-import { reportedTotalsSchema, type ReportedTotalsInput, type ReportedTotalsValues } from "../schemas/import-schema";
+import {
+  IMPORT_REASON_MAX,
+  reportedTotalsSchema,
+  type ReportedTotalsInput,
+  type ReportedTotalsValues,
+} from "../schemas/import-schema";
 import { TotalsBadge } from "./payroll-badges";
 
 export const IMPORT_REVIEW_TEXTS = {
@@ -39,6 +45,10 @@ export const IMPORT_REVIEW_TEXTS = {
   blocked: (count: number) =>
     count === 1 ? "Corrija o problema do arquivo para importar." : `Corrija os ${count} problemas do arquivo para importar.`,
   importing: "Importando…",
+  correcting: (type: string, month: string, current: number) =>
+    `Já existe uma folha ${type} de ${month}. Esta importação será a versão ${current + 1}; a versão ${current} continua no histórico.`,
+  reason: "Motivo da correção",
+  reasonHelp: "O que mudou em relação à versão anterior. Aparece no histórico de versões.",
   submit: "Importar folha",
   back: "Voltar",
   replace: "Trocar o arquivo",
@@ -131,6 +141,7 @@ export function ImportReviewStep({
   result,
   problems,
   commitAlert,
+  existing,
   onRevalidate,
   onBack,
   onReplace,
@@ -139,15 +150,16 @@ export function ImportReviewStep({
   result: ValidatedImportBody;
   problems: readonly ProblemData[];
   commitAlert: { message: string; actionLabel: string } | null;
+  existing: { currentNumber: number; description: { type: string; month: string } } | null;
   onRevalidate: () => void;
   onBack: () => void;
   onReplace: () => void;
-  onCommit: (reported: TotalsData) => Promise<void>;
+  onCommit: (reported: TotalsData, reason: string) => Promise<void>;
 }) {
   const form = useForm<ReportedTotalsInput, unknown, ReportedTotalsValues>({
-    resolver: zodResolver(reportedTotalsSchema),
+    resolver: zodResolver(reportedTotalsSchema({ correcting: existing !== null })),
     mode: "onTouched",
-    defaultValues: { earnings: null, deductions: null, net: null },
+    defaultValues: { earnings: null, deductions: null, net: null, reason: "" },
   });
   const typed = useWatch({ control: form.control });
   const errors = problems.filter((problem) => problem.severity === "error");
@@ -205,7 +217,31 @@ export function ImportReviewStep({
           </AlertDescription>
         </Alert>
       ) : null}
-      <Form form={form} onSubmit={(values) => onCommit(values)} warnOnLeave={false} className="gap-4">
+      <Form
+        form={form}
+        onSubmit={(values) =>
+          onCommit({ earnings: values.earnings, deductions: values.deductions, net: values.net }, values.reason)
+        }
+        warnOnLeave={false}
+        className="gap-4"
+      >
+        {existing && !blocked ? (
+          <>
+            <Alert variant="info">
+              <Info aria-hidden="true" />
+              <AlertDescription>
+                {IMPORT_REVIEW_TEXTS.correcting(existing.description.type, existing.description.month, existing.currentNumber)}
+              </AlertDescription>
+            </Alert>
+            <FormField
+              control={form.control}
+              name="reason"
+              label={IMPORT_REVIEW_TEXTS.reason}
+              description={IMPORT_REVIEW_TEXTS.reasonHelp}
+              render={({ field, controlProps }) => <Textarea {...controlProps} {...field} rows={2} maxLength={IMPORT_REASON_MAX} />}
+            />
+          </>
+        ) : null}
         {blocked ? null : (
           <FieldSet className="gap-3">
             <FieldLegend>{IMPORT_REVIEW_TEXTS.reportedLegend}</FieldLegend>

@@ -21,6 +21,8 @@ export const IMPORT_MESSAGES = {
   noRows: "O arquivo não tem linhas de dados.",
   unreadable: "Não foi possível ler o arquivo. Confira se ele abre no Excel.",
   totals: "Informe os três totais do contador.",
+  reason: "Informe o motivo da correção.",
+  reasonLong: "Use no máximo 500 caracteres.",
 };
 
 export const importFileSchema = z
@@ -53,11 +55,20 @@ export const importFileSchema = z
 export type ImportFileInput = z.input<typeof importFileSchema>;
 export type ImportFileValues = z.output<typeof importFileSchema>;
 
-export const reportedTotalsSchema = z.object({
-  earnings: moneySchema({ positive: false, requiredMessage: IMPORT_MESSAGES.totals }),
-  deductions: moneySchema({ positive: false, requiredMessage: IMPORT_MESSAGES.totals }),
-  net: moneySchema({ positive: false, requiredMessage: IMPORT_MESSAGES.totals }),
-});
+export const IMPORT_REASON_MAX = 500;
 
-export type ReportedTotalsInput = z.input<typeof reportedTotalsSchema>;
-export type ReportedTotalsValues = z.output<typeof reportedTotalsSchema>;
+export function reportedTotalsSchema({ correcting }: { correcting: boolean }) {
+  return z.object({
+    earnings: moneySchema({ positive: false, requiredMessage: IMPORT_MESSAGES.totals }),
+    deductions: moneySchema({ positive: false, requiredMessage: IMPORT_MESSAGES.totals }),
+    net: moneySchema({ positive: false, requiredMessage: IMPORT_MESSAGES.totals }),
+    reason: z
+      .string()
+      .trim()
+      .max(IMPORT_REASON_MAX, { error: IMPORT_MESSAGES.reasonLong })
+      .refine((value) => !correcting || value !== "", { error: IMPORT_MESSAGES.reason }),
+  });
+}
+
+export type ReportedTotalsInput = z.input<ReturnType<typeof reportedTotalsSchema>>;
+export type ReportedTotalsValues = z.output<ReturnType<typeof reportedTotalsSchema>>;

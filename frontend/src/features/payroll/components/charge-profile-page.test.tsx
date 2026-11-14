@@ -255,6 +255,21 @@ describe("ChargeProfilePage", () => {
     expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
   });
 
+  it("confirms the live version after it was superseded meanwhile", async () => {
+    const served = serveChargeProfiles([seed], { supersededBeforeConfirm: true });
+    renderPayrollPage(<ChargeProfilePage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Marcar como confirmado" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Marcar como confirmado" }));
+    expect(await within(dialog).findByText(/foi alterada por outra pessoa/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
+    expect(await screen.findByText("605")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Marcar como confirmado" }));
+
+    await waitFor(() => expect(served.confirmed).toEqual([seed.id, `${seed.id}-other`]));
+  });
+
   it("shows the empty state and the error state", async () => {
     serveChargeProfiles([]);
     const { unmount } = renderPayrollPage(<ChargeProfilePage />);

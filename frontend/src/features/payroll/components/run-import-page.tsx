@@ -14,9 +14,11 @@ import { addMonths, currentMonthInBrasilia, isYearMonth } from "@/lib/month";
 import { notify } from "@/lib/notify";
 
 import { useCommitImport, useValidateImport } from "../api/imports";
+import { fetchRuns, type RunSummary } from "../api/runs";
 import type { ProblemData, TotalsData, ValidatedImportBody } from "../api/types";
 import { competenceDate, formatCompetence } from "../lib/competence";
 import { columnsOf, readFileHead, suggestMapping, type FileHead } from "../lib/import-columns";
+import { RUN_TYPE_LABELS } from "../lib/labels";
 import { PAYROLL_PATH, runPath } from "../lib/paths";
 import { PAYROLL_CREATE, PAYROLL_READ } from "../lib/permissions";
 import { IMPORT_MESSAGES, LABELLED_RUN_TYPES, type ImportFileInput, type ImportFileValues } from "../schemas/import-schema";
@@ -48,6 +50,13 @@ function problemsOf(error: unknown): ProblemData[] | null {
   return Array.isArray(problems) ? problems.filter(isProblem) : null;
 }
 
+async function findExistingRun(values: ImportFileValues): Promise<RunSummary | null> {
+  const competence = competenceDate(values.competence);
+  const label = LABELLED_RUN_TYPES.includes(values.run_type) ? values.label.trim() : null;
+  const runs = await fetchRuns({ from: competence, to: competence, run_type: values.run_type, per_page: 100 });
+  return runs.data.find((run) => run.competence === competence && (run.label ?? null) === label) ?? null;
+}
+
 function isCsv(file: File): boolean {
   return file.name.toLowerCase().endsWith(".csv");
 }
@@ -61,6 +70,7 @@ function RunImport() {
   const [mapping, setMapping] = useState<Record<string, string | null>>({});
   const [result, setResult] = useState<ValidatedImportBody | null>(null);
   const [problems, setProblems] = useState<ProblemData[]>([]);
+  const [existing, setExisting] = useState<{ currentNumber: number } | null>(null);
   const [commitAlert, setCommitAlert] = useState<{ message: string; actionLabel: string } | null>(null);
   const validate = useValidateImport();
   const commit = useCommitImport();
@@ -83,6 +93,8 @@ function RunImport() {
         runType: values.run_type,
         columns,
       });
+      const found = await findExistingRun(values);
+      setExisting(found ? { currentNumber: found.current_number } : null);
       setResult(body);
       setProblems(body.data.problems);
       setStep(3);
@@ -116,7 +128,7 @@ function RunImport() {
     return null;
   };
 
-  const commitRun = async (reported: TotalsData) => {
+  const commitRun = async (reported: TotalsData, reason: string) => {
     if (!result || !choices) return;
     setCommitAlert(null);
     try {
@@ -125,6 +137,7 @@ function RunImport() {
         body: {
           reported,
           ...(LABELLED_RUN_TYPES.includes(choices.run_type) ? { label: choices.label } : {}),
+          ...(existing ? { base_number: existing.currentNumber, reason } : {}),
         },
       });
       notify.success(RUN_IMPORT_TEXTS.imported(formatCompetence(run.competence)));
@@ -183,6 +196,14 @@ function RunImport() {
           result={result}
           problems={problems}
           commitAlert={commitAlert}
+          existing={
+            existing && choices
+              ? {
+                  currentNumber: existing.currentNumber,
+                  description: { type: RUN_TYPE_LABELS[choices.run_type], month: formatCompetence(competenceDate(choices.competence)) },
+                }
+              : null
+          }
           onRevalidate={() => {
             setCommitAlert(null);
             setStep(1);

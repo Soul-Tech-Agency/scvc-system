@@ -64,8 +64,17 @@ export function readHead(text: string): FileHead {
   };
 }
 
+export function decodeLikeTheServer(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
 export async function readFileHead(file: File): Promise<FileHead> {
-  return readHead(await file.slice(0, HEAD_BYTES).text());
+  const bytes = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer());
+  return readHead(decodeLikeTheServer(bytes));
 }
 
 export function suggestMapping(header: readonly string[]): Record<string, string | null> {
@@ -101,7 +110,7 @@ export function columnsOf(mapping: Record<string, string | null>): Record<string
 }
 
 function neutralCell(value: string): string {
-  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
