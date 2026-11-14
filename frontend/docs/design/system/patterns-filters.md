@@ -101,13 +101,16 @@ Some filters need one sentence to say what they match (the contracts' "Parceiro"
 - **Where:** directly **under** the filter area, as its next sibling, **outside** `role="group"` "Filtros da lista" (`mt-2`, `text-sm text-muted-foreground`, one `p`). Never above the bar (the bar would move down when the filter is chosen, under the hand that chose it), never only in a chip's `title` (a description that is not visible is not a description), never inside the group.
 - **When:** only while that filter is on. In the default state there is no note and no reserved space.
 - **One note per screen.** If two filters with a note are on together, their sentences share the one `p`.
-- **Allowance, on top of the filter budget above** (the note is not counted in the group's height; the two are checked together):
+- **Allowance, on top of the filter budget above** (the note is not counted in the group's height; the two are checked together). The measure is from the top of line 1 (the group's top) to the **top of the next content** (totals, table), so it holds three parts: the filter budget of the width, the note with its 8 px gap, and the **16 px page gap** (`mb-4` under the filter area, "Spacing" above), which sits under the note when there is one. The 16 px is counted once and is the same gap every list has without a note (D1 addendum, 2026-11-14):
 
-| Width | Note | Top of line 1 to the top of the next content (totals, table) |
+| Width | Note (8 px gap + lines of 20 px) | Top of line 1 to the top of the next content = filter budget + note + 16 |
 |---|---|---|
-| ≥ 768 px | one line: **28 px** (8 + 20); a second line (48 px) only with two sentences or a name longer than the line | filter budget of the width + the note, whose 28 px already include the 8 px gap (the gap is never added twice): **80 + 28 = 108 px** at ≥ 1280 px with up to 4 chips; **128 + 28 = 156 px** at 768–1279 px with one chip line (168 + 28 = 196 px at that width's ceiling of two chip lines) |
-| < 768 px | wraps, at most 3 lines: **68 px** (8 + 60) | **148 + 68 = 216 px** |
+| ≥ 1280 px | one line: **28 px** | 80 + 28 + 16 = **124 px** (up to 4 chips) |
+| 768–1279 px | one line: **28 px**; **two lines: 48 px** when the sentence does not fit the line (a long name, or two sentences). Never three | one chip line: 128 + 28 + 16 = **172 px** with a one-line note, 128 + 48 + 16 = **192 px** with a two-line note. Ceiling (two chip lines and a two-line note): 168 + 48 + 16 = **232 px** |
+| < 768 px | wraps, at most 3 lines: **68 px** | 148 + 68 + 16 = **232 px** |
 
+- The 8 px gap is inside the note's figure and the 16 px page gap is its own term; neither is added twice. A test asserts the note's line count for its fixture (20 px at ≥ 1280; 20 or 40 px at 768–1279; up to 60 px below 768) and the total of the row that matches it.
+- At ≥ 1280 px the note is one line for any name up to 60 characters; a longer name may wrap there too, and then the 48 px figure applies (124 becomes 144).
 - The record's name inside the note follows `chipNameOf` (never a raw id; "…" while loading); it is not truncated, the sentence wraps.
 - A screen may have such a note only when its spec names it. It is not a place for alerts, totals, or help text that does not depend on a filter (those stay under "What does not belong in the filter area").
 
