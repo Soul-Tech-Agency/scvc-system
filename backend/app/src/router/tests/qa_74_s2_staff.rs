@@ -800,6 +800,72 @@ async fn qa_s2_one_companys_read_error_does_not_abort_the_run(pool: PgPool) {
     assert_eq!(live_due_months(&api, &broken).await, due_months(&[0, 1, 2]));
 }
 
+// ---- Joined tree only (staff 120dfb5d + finance c969ff41): finance publishes the event ----
+
+/// ADR test 14, end to end with no hand-delivered event: the clerk settles the payable of C
+/// in full → finance's unit of work enqueues `ScheduledSalarySettled` → the staff subscriber
+/// launches C + 2 → finance registers its payable. A partial settlement before it launched
+/// nothing; removing the settlement and settling again launches nothing more (AC-41).
+#[sqlx::test]
+async fn qa_s2_e2e_settling_c_in_full_brings_the_payable_of_c_plus_2(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let hired = hire(&api, "registered", json!({})).await;
+    let c = launch(&api, &hired, month(0)).await;
+
+    let partial = pay(&api, &hired, c.title_id, c.amount / 2).await;
+    deliver_pending(&api).await;
+    assert_eq!(
+        live_due_months(&api, &hired).await,
+        due_months(&[0, 1]),
+        "partial"
+    );
+
+    pay(&api, &hired, c.title_id, c.amount - c.amount / 2).await;
+    deliver_pending(&api).await;
+
+    assert_eq!(title_status(&api, &hired, c.title_id).await, "settled");
+    assert_eq!(
+        ledger(&api, &hired).await,
+        [
+            (ym(month(0)), "launched".to_string()),
+            (ym(month(1)), "launched".to_string()),
+            (ym(month(2)), "launched".to_string())
+        ]
+    );
+    assert_eq!(
+        scheduled(&api, &hired).await.last().unwrap(),
+        &(ym(month(1)), "registered".to_string()),
+        "the payable of C + 2 (reference C + 1) is in finance"
+    );
+
+    let (status, _, body) = api
+        .call(
+            "DELETE",
+            &format!("/settlements/{partial}"),
+            Some(&hired.token),
+            Some(&hired.company),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    pay(&api, &hired, c.title_id, c.amount / 2).await;
+    deliver_pending(&api).await;
+    let counts = job(&api).await;
+
+    assert_eq!(live_due_months(&api, &hired).await, due_months(&[0, 1, 2]));
+    assert_eq!(scheduled(&api, &hired).await.len(), 3);
+    assert_eq!(counts.launched, 0, "{counts:?}");
+    assert_eq!(
+        audited(
+            &api,
+            "staff.employee.salary_launch_settled",
+            Some(hired.company_id())
+        )
+        .await,
+        1
+    );
+}
+
 /// ADR 0015 Delta A.5 end to end: finance refuses the C + 2 row S2 launched (its category is
 /// gone), the clerk pays its reference month (C + 1) by hand, then fixes the category: the
 /// terms change asks nothing for C + 2, so no second Salário of C + 1 exists. The manual
@@ -875,5 +941,169 @@ async fn qa_s2_a_rejected_c_plus_2_paid_by_hand_is_not_asked_again_on_a_category
     assert_eq!(
         scheduled(&api, &hired).await.last().unwrap(),
         &(ym(month(1)), "registered".to_string())
+    );
+}
+
+// ---- S1b joined tree (staff c0794527 + finance 65aa4d86): AC-35 end to end ----
+
+/// (due month, status, cancel_reason) from `GET /employees/{id}/salary-launches`.
+async fn launches_read(api: &Running, hired: &Hired) -> Vec<(String, String, Value)> {
+    let (status, _, body) = api
+        .call(
+            "GET",
+            &format!("/employees/{}/salary-launches", hired.employee_id),
+            Some(&hired.token),
+            Some(&hired.company),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut items: Vec<(String, String, Value)> = body["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["due_month"].as_str().unwrap().to_string(),
+                item["status"].as_str().unwrap().to_string(),
+                item["cancel_reason"].clone(),
+            )
+        })
+        .collect();
+    items.sort_by_key(|a| (a.0.clone(), a.1.clone()));
+    items
+}
+
+/// AC-35, ADR 0015 C1-S1b: the clerk registers a manual Salário for the reference month of
+/// an unsettled automatic launch → finance cancels the launch in the same operation
+/// (`salary_duplicate.outcome = canceled`) → staff's row becomes `withdrawn`, read with
+/// `cancel_reason = replaced_by_manual` → the daily job does not relaunch it. The manual
+/// payment canceled, the next run launches the month once (AC-34).
+#[sqlx::test]
+async fn qa_s1b_e2e_a_manual_salario_replaces_the_automatic_launch(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let hired = hire(&api, "registered", json!({})).await;
+    let c = launch(&api, &hired, month(0)).await;
+
+    let manual = post(
+        &api,
+        (&hired.token, &hired.company),
+        "/employee-payments",
+        json!({
+            "employee_id": hired.partner_id,
+            "kind": "salary",
+            "reference_month": ym(month(-1)),
+            "amount": 300_000,
+            "due_on": today().to_string(),
+            "category_id": hired.category_id
+        }),
+    )
+    .await;
+    assert_eq!(
+        manual["salary_duplicate"]["outcome"], "canceled",
+        "{manual}"
+    );
+    assert_eq!(
+        manual["salary_duplicate"]["canceled_payment_ids"],
+        json!([c.employee_payment_id])
+    );
+    let manual_id = manual["data"]["id"].as_str().unwrap().to_string();
+    deliver_pending(&api).await;
+
+    assert_eq!(
+        launches_read(&api, &hired).await,
+        [
+            (
+                ym(month(0)),
+                "canceled".to_string(),
+                json!("replaced_by_manual")
+            ),
+            (ym(month(1)), "launched".to_string(), Value::Null),
+        ]
+    );
+    assert_eq!(
+        scheduled(&api, &hired).await,
+        [
+            (ym(month(-1)), "canceled".to_string()),
+            (ym(month(0)), "registered".to_string())
+        ]
+    );
+    assert_eq!(
+        audited(
+            &api,
+            "staff.employee.salary_launch_cancel",
+            Some(hired.company_id())
+        )
+        .await,
+        1
+    );
+
+    let first = job(&api).await;
+    let second = job(&api).await;
+    assert_eq!((first.launched, first.retried), (0, 0), "{first:?}");
+    assert_eq!(second.launched, 0, "{second:?}");
+    assert_eq!(launches_read(&api, &hired).await.len(), 2, "not relaunched");
+
+    let (status, _, body) = api
+        .call(
+            "POST",
+            &format!("/employee-payments/{manual_id}/cancel"),
+            Some(&hired.token),
+            Some(&hired.company),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let freed = job(&api).await;
+    let again = job(&api).await;
+
+    assert_eq!(
+        (freed.launched, again.launched),
+        (1, 0),
+        "{freed:?} {again:?}"
+    );
+    assert_eq!(
+        launches_read(&api, &hired).await,
+        [
+            (
+                ym(month(0)),
+                "canceled".to_string(),
+                json!("replaced_by_manual")
+            ),
+            (ym(month(0)), "launched".to_string(), Value::Null),
+            (ym(month(1)), "launched".to_string(), Value::Null),
+        ]
+    );
+}
+
+/// AC-35 control: when the automatic launch already has a settlement, the manual Salário
+/// cancels nothing (`warning`) and staff's row stays `launched`.
+#[sqlx::test]
+async fn qa_s1b_e2e_a_settled_launch_is_not_replaced(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let hired = hire(&api, "registered", json!({})).await;
+    let c = launch(&api, &hired, month(0)).await;
+    pay(&api, &hired, c.title_id, 1_000).await;
+
+    let manual = post(
+        &api,
+        (&hired.token, &hired.company),
+        "/employee-payments",
+        json!({
+            "employee_id": hired.partner_id,
+            "kind": "salary",
+            "reference_month": ym(month(-1)),
+            "amount": 300_000,
+            "due_on": today().to_string(),
+            "category_id": hired.category_id
+        }),
+    )
+    .await;
+    deliver_pending(&api).await;
+
+    assert_eq!(manual["salary_duplicate"]["outcome"], "warning", "{manual}");
+    assert_eq!(
+        launches_read(&api, &hired).await[0],
+        (ym(month(0)), "launched".to_string(), Value::Null)
     );
 }
