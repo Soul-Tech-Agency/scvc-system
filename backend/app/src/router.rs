@@ -460,9 +460,9 @@ mod tests {
     mod documents_app_integration;
     mod e2e_nfe_approval;
     mod fix_invoice_detail_matching;
+    mod qa_74_s3_join;
     mod qa_documents_app;
     mod qa_fix_invoice_detail;
-    mod qa_74_s3_join;
     mod qa_s2_small_upload;
 
     use axum::body::{Body, to_bytes};
