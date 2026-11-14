@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { aCompany } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
 
 import { lastQuery, renderPage } from "../test/helpers";
 import { openTotals, aFigure, aSide, aTotalsGroup, aTotalsProduct, serveContractsTotals } from "../test/contracts-totals";
@@ -285,6 +286,13 @@ describe("ContractsTotalsPanel: collapsed by default", () => {
     const trigger = await screen.findByRole("button", { name: "Ver totais dos contratos" });
     const summary = await screen.findByTitle(/^Soja: Venda /);
     expect(trigger).toHaveAttribute("aria-describedby", summary.id);
+  });
+
+  it("puts the product and the situation first on a phone so a clamped line keeps them", async () => {
+    setViewportWidth(360);
+    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup()] }));
+    renderPage(<ContractsTotalsPanel params={{}} />);
+    expect(await screen.findByTitle(/^Soja: Mais venda do que compra · Venda /)).toBeInTheDocument();
   });
 
   it("never adds two products: says how many products in how many safras", async () => {
