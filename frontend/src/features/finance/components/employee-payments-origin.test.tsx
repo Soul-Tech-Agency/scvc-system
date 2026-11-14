@@ -42,7 +42,9 @@ describe("employee payments, scheduled salary origin", () => {
     renderPage(<EmployeePaymentFormPage />);
     await userEvent.click(await screen.findByRole("combobox", { name: "Funcionário" }));
     await userEvent.click(await screen.findByRole("option", { name: /^José da Silva/ }));
-    expect(await screen.findByText(/^Já existe um salário lançado para \d{2}\/\d{4}\.$/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^Já existe um salário lançado automaticamente para \d{2}\/\d{4}\. Ao registrar este pagamento, ele será cancelado\.$/),
+    ).toBeInTheDocument();
     expect(lastQuery(payments).get("kind")).toBe("salary");
   });
 });

@@ -26,6 +26,8 @@ export type EmployeePayment = components["schemas"]["EmployeePaymentData"];
 export type EmployeePaymentPage = components["schemas"]["EmployeePaymentListBody"];
 export type EmployeeMonth = components["schemas"]["EmployeeMonthData"];
 export type RegisterEmployeePaymentBody = components["schemas"]["RegisterEmployeePaymentBody"];
+export type RegisteredEmployeePayment = components["schemas"]["RegisteredEmployeePaymentBody"];
+export type SalaryDuplicate = components["schemas"]["SalaryDuplicateData"];
 export type EmploymentKind = components["schemas"]["EmploymentKindData"];
 
 export async function fetchEmployeePayments(
@@ -46,8 +48,8 @@ export async function fetchEmployeePaymentSummary(
   return dataOf(await api.GET("/employee-payments/summary", { params: { query: params }, signal })).data;
 }
 
-export async function registerEmployeePayment(body: RegisterEmployeePaymentBody): Promise<EmployeePayment> {
-  return dataOf(await api.POST("/employee-payments", { body })).data;
+export async function registerEmployeePayment(body: RegisterEmployeePaymentBody): Promise<RegisteredEmployeePayment> {
+  return dataOf(await api.POST("/employee-payments", { body }));
 }
 
 export async function cancelEmployeePayment(id: string): Promise<EmployeePayment> {
@@ -98,7 +100,14 @@ export function useEmploymentKind(partnerId: string | null, { enabled }: { enabl
   });
 }
 
-export function useScheduledSalaryLaunched(employeeId: string | null, month: string | null) {
+export type ScheduledSalaryOutcome = "canceled" | "warning" | null;
+
+export function scheduledSalaryOutcome(items: readonly Pick<EmployeePayment, "amount" | "open_amount">[]): ScheduledSalaryOutcome {
+  if (items.length === 0) return null;
+  return items.some((item) => item.open_amount === null || item.open_amount >= item.amount) ? "canceled" : "warning";
+}
+
+export function useScheduledSalaryLaunched(employeeId: string | null, month: string | null, { enabled = true }: { enabled?: boolean } = {}) {
   const params: EmployeePaymentListParams | null =
     employeeId && month && /^\d{4}-\d{2}$/.test(month)
       ? {
@@ -108,15 +117,15 @@ export function useScheduledSalaryLaunched(employeeId: string | null, month: str
           from_month: month,
           to_month: month,
           origin: "scheduled_salary",
-          per_page: 1,
+          per_page: 50,
         }
       : null;
   return useQuery({
     queryKey: [...employeePaymentKeys.all, "scheduled-salary", employeeId, month] as const,
     queryFn: ({ signal }) => fetchEmployeePayments(params as EmployeePaymentListParams, signal),
-    enabled: params !== null,
+    enabled: enabled && params !== null,
     retry: false,
-    select: (page) => page.data.length > 0,
+    select: (page) => scheduledSalaryOutcome(page.data),
   });
 }
 
@@ -135,7 +144,7 @@ export function useRegisterEmployeePayment() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: registerEmployeePayment,
-    onSuccess: (payment) => {
+    onSuccess: ({ data: payment }) => {
       queryClient.setQueryData(employeePaymentKeys.detail(payment.id), payment);
       return refreshAfterChange(queryClient);
     },

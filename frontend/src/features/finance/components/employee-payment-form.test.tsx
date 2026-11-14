@@ -2,7 +2,7 @@ import { configure, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { currentMonthInBrasilia } from "@/lib/month";
+import { addMonths, currentMonthInBrasilia } from "@/lib/month";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { seriousAxeViolations } from "@/test/axe";
@@ -19,6 +19,7 @@ import {
   EMPLOYEE_PAYMENT_ID,
   aDailyWage,
   anEmployeePayment,
+  serveEmployeePayments,
   serveEmploymentKind,
 } from "../test/employee-payments";
 import { renderPage, serveAccounts, serveCategories, servePartners } from "../test/helpers";
@@ -37,6 +38,7 @@ function setup(reply: () => Response | Promise<Response> | null = () => null) {
   servePartners([jose, antonio]);
   serveCategories([aCategory({ name: "Salários" })]);
   serveAccounts([anAccount()]);
+  serveEmployeePayments(() => []);
   serveEmploymentKind((id) => (id === DAY_LABORER_ID ? "day_laborer" : "registered"));
   const bodies: unknown[] = [];
   server.use(
@@ -45,7 +47,7 @@ function setup(reply: () => Response | Promise<Response> | null = () => null) {
       bodies.push(body);
       const custom = await reply();
       if (custom) return custom;
-      return response(201).json({ data: body.kind === "daily_wage" ? aDailyWage() : anEmployeePayment() });
+      return response(201).json({ data: body.kind === "daily_wage" ? aDailyWage() : anEmployeePayment(), salary_duplicate: null });
     }),
   );
   return bodies;
@@ -83,7 +85,7 @@ describe("EmployeePaymentFormPage", () => {
 
     await screen.findByRole("radio", { name: "A pagar" });
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Categoria" })).toHaveTextContent("Salários"));
-    const month = currentMonthInBrasilia();
+    const month = addMonths(currentMonthInBrasilia(), -1);
     const [year, monthNumber] = month.split("-");
     expect(plain(screen.getByText(/^A conta a pagar será descrita/, { ignore: "[role=status]" }))).toMatch(
       new RegExp(`^A conta a pagar será descrita como «Salário ${monthNumber}/${year}» e vence em \\d{2}/\\d{2}/\\d{4}\\. Quem vê Contas a pagar vê este pagamento\\.$`),
