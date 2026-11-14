@@ -9875,7 +9875,7 @@ export interface components {
         };
         RegisteredEmployeePaymentBody: {
             data: components["schemas"]["EmployeePaymentData"];
-            salary_duplicate?: components["schemas"]["SalaryDuplicateData"] | null;
+            salary_duplicate: components["schemas"]["SalaryDuplicateData"] | null;
         };
         RegisteredMovementBody: {
             data: components["schemas"]["MovementData"];
@@ -10148,7 +10148,10 @@ export interface components {
          *     payment is a Salário and an automatic launch of that employee and month was registered.
          */
         SalaryDuplicateData: {
-            /** @description The automatic payments canceled by this registration; empty for `warning`. */
+            /**
+             * @description The automatic payments canceled by this registration; empty for `warning`, and empty for a
+             *     caller without `employee_payment:read`.
+             */
             canceled_payment_ids: string[];
             /**
              * @description `canceled`: the automatic launches with no settlement were canceled (it wins when both
