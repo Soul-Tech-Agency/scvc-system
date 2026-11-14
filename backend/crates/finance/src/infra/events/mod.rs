@@ -4,6 +4,7 @@ mod harvest_surplus_recorded;
 mod harvest_surplus_rejected;
 mod movement_registered;
 mod purchase_rejected;
+mod scheduled_salary_amount_changed;
 mod scheduled_salary_launch_requested;
 mod scheduled_salary_launch_withdrawn;
 
@@ -24,7 +25,8 @@ use crate::application::usecases::Ports;
 use crate::application::usecases::company::purge::PurgeCompanyFinanceUseCase;
 use crate::application::usecases::document::fiscal_note::ProjectFiscalNoteUseCase;
 use crate::application::usecases::employee_payment::scheduled_salary::{
-    CancelScheduledSalaryUseCase, RegisterScheduledSalaryUseCase,
+    CancelScheduledSalaryUseCase, ChangeScheduledSalaryAmountUseCase,
+    RegisterScheduledSalaryUseCase,
 };
 use crate::application::usecases::harvest_closing::apply_surplus_result::ApplyHarvestSurplusResultUseCase;
 use crate::application::usecases::movement::apply::ApplyMovementUseCase;
@@ -37,6 +39,7 @@ use harvest_surplus_recorded::HarvestSurplusRecordedSubscriber;
 use harvest_surplus_rejected::HarvestSurplusRejectedSubscriber;
 use movement_registered::MovementRegisteredSubscriber;
 use purchase_rejected::PurchaseRejectedSubscriber;
+use scheduled_salary_amount_changed::EmployeeSalaryLaunchAmountChangedSubscriber;
 use scheduled_salary_launch_requested::EmployeeSalaryLaunchRequestedSubscriber;
 use scheduled_salary_launch_withdrawn::EmployeeSalaryLaunchWithdrawnSubscriber;
 
@@ -81,6 +84,9 @@ pub fn subscribers(
         )),
         Arc::new(EmployeeSalaryLaunchWithdrawnSubscriber::new(
             CancelScheduledSalaryUseCase::new(repositories.clone()),
+        )),
+        Arc::new(EmployeeSalaryLaunchAmountChangedSubscriber::new(
+            ChangeScheduledSalaryAmountUseCase::new(repositories.clone()),
         )),
         Arc::new(CompanyPurgedSubscriber::new(
             PurgeCompanyFinanceUseCase::new(
@@ -147,6 +153,10 @@ mod tests {
                 (
                     "finance.EmployeeSalaryLaunchWithdrawn",
                     "EmployeeSalaryLaunchWithdrawn"
+                ),
+                (
+                    "finance.EmployeeSalaryLaunchAmountChanged",
+                    "EmployeeSalaryLaunchAmountChanged"
                 ),
                 ("finance.CompanyPurged", "CompanyPurged"),
             ]

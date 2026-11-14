@@ -457,6 +457,27 @@ impl Title {
             })
     }
 
+    /// The only change past `title_total_fixed` (employee-pay AC-7, ADR 0015 C1-S3): the single
+    /// installment of an employee payment's payable with no settlement at all takes the new
+    /// amount of its scheduled salary.
+    pub fn change_scheduled_salary_amount(&mut self, amount: i64) -> Result<(), DomainError> {
+        if !matches!(self.origin, TitleOrigin::EmployeePayment(_))
+            || self.installments.len() != 1
+            || self.is_removed()
+        {
+            return Err(DomainError::Rule {
+                code: "title_total_fixed",
+                message: "O total de uma conta gerada por uma operação não pode mudar.".to_string(),
+            });
+        }
+        if self.has_settlements() {
+            return Err(title_has_settlements());
+        }
+        let due_on = self.installments[0].due_on;
+        self.installments = number(vec![InstallmentDraft { due_on, amount }])?;
+        Ok(())
+    }
+
     pub fn settle(&mut self, number: i16, amount: i64) -> Result<(), DomainError> {
         if self.is_removed() {
             return Err(DomainError::Rule {
@@ -681,6 +702,65 @@ mod tests {
         assert!(!partial.became_settled());
         partial.settle(1, 200).unwrap();
         assert!(partial.became_settled());
+    }
+
+    #[test]
+    fn only_an_unsettled_employee_payment_payable_changes_its_scheduled_salary_amount() {
+        let mut payable = title(
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            vec![installment("2026-11-07", 250_000)],
+        );
+        payable.change_scheduled_salary_amount(380_000).unwrap();
+        assert_eq!(payable.amount(), 380_000);
+        assert_eq!(payable.installments()[0].due_on(), date("2026-11-07"));
+        assert_eq!(payable.installments()[0].number(), 1);
+        assert!(matches!(
+            payable.change_scheduled_salary_amount(0),
+            Err(DomainError::Invalid { .. })
+        ));
+
+        payable.settle(1, 1).unwrap();
+        assert!(matches!(
+            payable.change_scheduled_salary_amount(400_000),
+            Err(DomainError::Rule {
+                code: "title_has_settlements",
+                ..
+            })
+        ));
+        assert_eq!(payable.amount(), 380_000);
+
+        for origin in [TitleOrigin::Manual, TitleOrigin::Purchase(Uuid::now_v7())] {
+            let mut other = title(origin, vec![installment("2026-11-07", 250_000)]);
+            assert!(matches!(
+                other.change_scheduled_salary_amount(380_000),
+                Err(DomainError::Rule {
+                    code: "title_total_fixed",
+                    ..
+                })
+            ));
+        }
+        let mut removed = title(
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            vec![installment("2026-11-07", 250_000)],
+        );
+        removed.remove();
+        assert!(removed.change_scheduled_salary_amount(380_000).is_err());
+    }
+
+    #[test]
+    fn an_employee_payment_payable_keeps_its_total_fixed_on_every_other_path() {
+        let mut payable = title(
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            vec![installment("2026-11-07", 250_000)],
+        );
+        assert!(matches!(
+            payable.replace_installments(vec![installment("2026-11-07", 380_000)]),
+            Err(DomainError::Rule {
+                code: "title_total_fixed",
+                ..
+            })
+        ));
+        assert_eq!(payable.amount(), 250_000);
     }
 
     #[test]
