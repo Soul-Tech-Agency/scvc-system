@@ -299,3 +299,200 @@ async fn qa_an_existing_duplicate_stays_as_it_is(pool: PgPool) {
         "the manual duplicates stay for the clerk (employee-pay AC-16)"
     );
 }
+
+// ---- Calibre, on a506cf70: CR M1 / ADR 0015 Delta A.3 end to end ----
+
+async fn new_category(api: &Running, hired: &Hired, name: &str) -> String {
+    let (status, _, category) = api
+        .call(
+            "POST",
+            "/categories",
+            Some(&hired.token),
+            Some(&hired.company),
+            Some(json!({ "name": name, "kind": "expense" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{category}");
+    category["data"]["id"].as_str().unwrap().to_string()
+}
+
+/// Both launch requests of a new hire are refused by finance for real: the salary category is
+/// removed before they are delivered (`not_found`). Returns a live category for what follows.
+async fn hire_with_both_months_rejected(api: &Running) -> (Hired, String) {
+    let hired = hire(api).await;
+    let (status, _, body) = api
+        .call(
+            "DELETE",
+            &format!("/categories/{}", hired.category_id),
+            Some(&hired.token),
+            Some(&hired.company),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    settle(api).await;
+    assert_eq!(
+        ledger(api).await,
+        [
+            (
+                year_month(this_month() - Months::new(1)),
+                "rejected".to_string(),
+                1
+            ),
+            (year_month(this_month()), "rejected".to_string(), 1)
+        ]
+    );
+    let live = new_category(api, &hired, "Salários CLT 2").await;
+    (hired, live)
+}
+
+async fn pay_salary_by_hand(
+    api: &Running,
+    hired: &Hired,
+    category: &str,
+    reference: NaiveDate,
+) -> String {
+    let (status, _, paid) = api
+        .call(
+            "POST",
+            "/employee-payments",
+            Some(&hired.token),
+            Some(&hired.company),
+            Some(json!({
+                "employee_id": hired.partner_id,
+                "kind": "salary",
+                "reference_month": year_month(reference),
+                "amount": 300_000,
+                "due_on": this_month().to_string(),
+                "category_id": category
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{paid}");
+    paid["data"]["id"].as_str().unwrap().to_string()
+}
+
+/// (reference month, status, attempts) of the staff ledger rows, by reference month.
+async fn ledger(api: &Running) -> Vec<(String, String, i32)> {
+    sqlx::query_as::<_, (NaiveDate, String, i32)>(
+        "SELECT reference_month, status, attempts FROM staff.salary_launches ORDER BY reference_month",
+    )
+    .fetch_all(&api.pool)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|(month, status, attempts)| (year_month(month), status, attempts))
+    .collect()
+}
+
+/// The 12 h retry delay of a rejected row, passed.
+async fn age_rejections(api: &Running) {
+    sqlx::query(
+        "UPDATE staff.salary_launches SET last_requested_at = last_requested_at - interval '13 hours' \
+         WHERE status = 'rejected'",
+    )
+    .execute(&api.pool)
+    .await
+    .unwrap();
+}
+
+async fn patch(api: &Running, hired: &Hired, body: serde_json::Value) {
+    let (status, _, answer) = api
+        .call(
+            "PATCH",
+            &format!("/employees/{}", hired.employee_id),
+            Some(&hired.token),
+            Some(&hired.company),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    settle(api).await;
+}
+
+/// Delta A.3 tests 1, 3 and 4 with the real adapter: the daily job does not ask a rejected
+/// month again while its reference month has a registered manual Salário; the unpaid one is
+/// asked; once the manual payment is canceled, the month is asked again.
+#[sqlx::test]
+async fn qa_m1_the_job_does_not_ask_a_rejected_month_paid_by_hand_until_it_is_canceled(
+    pool: PgPool,
+) {
+    let api = Running::start(pool).await;
+    let (hired, live) = hire_with_both_months_rejected(&api).await;
+    let previous = this_month() - Months::new(1);
+    let manual = pay_salary_by_hand(&api, &hired, &live, previous).await;
+    age_rejections(&api).await;
+
+    let paid = job(&api).await;
+
+    assert_eq!(
+        (paid.retried, paid.skipped_paid, paid.launched, paid.failed),
+        (1, 1, 0, 0),
+        "{paid:?}"
+    );
+    assert_eq!(
+        ledger(&api).await,
+        [
+            (year_month(previous), "rejected".to_string(), 1),
+            (year_month(this_month()), "rejected".to_string(), 2)
+        ],
+        "the paid month is not written; the unpaid one was asked (and refused again)"
+    );
+    assert!(payments(&api, &hired, "scheduled_salary").await.is_empty());
+
+    cancel(&api, &hired, &manual).await;
+    age_rejections(&api).await;
+    let freed = job(&api).await;
+
+    assert_eq!((freed.retried, freed.skipped_paid), (2, 0), "{freed:?}");
+    assert_eq!(
+        ledger(&api).await,
+        [
+            (year_month(previous), "rejected".to_string(), 2),
+            (year_month(this_month()), "rejected".to_string(), 3)
+        ]
+    );
+}
+
+/// Delta A.3 test 2 with the real adapter, the reviewer's trigger: the clerk fixes the category
+/// after paying the rejected month by hand. The terms change asks only the unpaid month, so no
+/// second registered Salário exists for the paid one; the manual payment canceled, the next
+/// terms change launches it.
+#[sqlx::test]
+async fn qa_m1_a_category_fix_does_not_launch_a_rejected_month_paid_by_hand(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let (hired, live) = hire_with_both_months_rejected(&api).await;
+    let previous = this_month() - Months::new(1);
+    let manual = pay_salary_by_hand(&api, &hired, &live, previous).await;
+
+    patch(&api, &hired, json!({ "salary_category_id": live })).await;
+
+    assert_eq!(
+        payments(&api, &hired, "scheduled_salary").await,
+        [(year_month(this_month()), "registered".to_string())],
+        "AC-33: the month paid by hand is not launched again"
+    );
+    assert_eq!(
+        payments(&api, &hired, "manual").await,
+        [(year_month(previous), "registered".to_string())]
+    );
+    assert_eq!(
+        ledger(&api).await,
+        [
+            (year_month(previous), "rejected".to_string(), 1),
+            (year_month(this_month()), "launched".to_string(), 2)
+        ]
+    );
+
+    cancel(&api, &hired, &manual).await;
+    patch(&api, &hired, json!({ "salary": 310_000 })).await;
+
+    assert_eq!(
+        payments(&api, &hired, "scheduled_salary").await,
+        [
+            (year_month(previous), "registered".to_string()),
+            (year_month(this_month()), "registered".to_string())
+        ],
+        "AC-34: canceled, the month is owed again and launched once"
+    );
+}
