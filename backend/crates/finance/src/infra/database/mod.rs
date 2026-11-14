@@ -21,6 +21,7 @@ pub mod intercompany_repository;
 pub mod monthly_withholding_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
+pub mod payroll_queries;
 pub mod purchase_repository;
 pub mod purchase_withholding_repository;
 pub mod quality_standard_repository;
