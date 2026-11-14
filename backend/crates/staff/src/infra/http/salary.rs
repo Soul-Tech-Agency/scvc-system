@@ -13,6 +13,7 @@ use crate::application::ports::finance_directory::DirectorySalaryPayment;
 use crate::application::usecases::salary::launches::{ListSalaryLaunchesRequest, failure_message};
 use crate::application::usecases::salary::preview::SalaryPreviewRequest;
 use crate::enterprise::entities::salary_launch::{SalaryLaunch, SalaryLaunchStatus};
+use crate::enterprise::services::salary_raise::PaidAtOldAmount;
 use crate::enterprise::value_objects::salary::SalaryDueRule;
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
@@ -83,6 +84,50 @@ impl LaunchedMonthData {
     }
 }
 
+/// A reference month already paid for less than the new amount (AC-47).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PaidMonthData {
+    /// `yyyy-mm`.
+    #[schema(example = "2026-10")]
+    reference_month: String,
+    /// Cents; `null` when several salaries exist for the month.
+    #[schema(required = true, example = 100_000)]
+    paid_amount: Option<i64>,
+    /// Cents, above zero; `null` when several salaries exist for the month.
+    #[schema(required = true, example = 20_000)]
+    missing_amount: Option<i64>,
+    /// An automatic and a manual salary exist for the month: ask the clerk to check.
+    several_salaries: bool,
+}
+
+/// The months already paid at the old amount after a raise (AC-47), shown once.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PaidAtOldAmountData {
+    /// Oldest first.
+    months: Vec<PaidMonthData>,
+    /// Cents: the sum of the non-null `missing_amount`.
+    #[schema(example = 40_000)]
+    total_missing: i64,
+}
+
+impl From<&PaidAtOldAmount> for PaidAtOldAmountData {
+    fn from(list: &PaidAtOldAmount) -> Self {
+        Self {
+            months: list
+                .months
+                .iter()
+                .map(|month| PaidMonthData {
+                    reference_month: month.reference_month.label(),
+                    paid_amount: month.paid_amount,
+                    missing_amount: month.missing_amount,
+                    several_salaries: month.several_salaries,
+                })
+                .collect(),
+            total_missing: list.total_missing,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SalaryLaunchData {
     id: Uuid,
@@ -104,6 +149,10 @@ pub struct SalaryLaunchData {
     /// finance canceled the launch because a manual Salário of that month was registered.
     #[schema(required = true, example = "terminated")]
     cancel_reason: Option<String>,
+    /// Cents: the amount an asked raise will give the payable, until finance answers (`null`
+    /// when no change is pending).
+    #[schema(required = true, example = 270_000)]
+    pending_amount: Option<i64>,
     #[schema(required = true)]
     employee_payment_id: Option<Uuid>,
     /// `registered` or `canceled` (a clerk may cancel it in finance).
@@ -143,6 +192,7 @@ impl SalaryLaunchData {
             failure_code: failure_code.map(str::to_string),
             failure_message: failure_code.map(|code| failure_message(code).to_string()),
             cancel_reason,
+            pending_amount: launch.pending_amount(),
             employee_payment_id: launch.employee_payment_id(),
             payment_status: payment.map(|payment| payment.payment_status.clone()),
             title_id: launch.title_id(),

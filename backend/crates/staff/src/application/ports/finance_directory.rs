@@ -31,6 +31,18 @@ pub struct DirectorySalaryPayment {
     pub title_overdue: Option<bool>,
 }
 
+/// One registered `Salário` payment of an employee: manual, or the scheduled salary's own
+/// launch (#74 S3, `finance::find_salary_payments_since`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectoryPaidSalary {
+    pub reference_month: NaiveDate,
+    /// `scheduled_salary`, or another origin for a payment a clerk registered.
+    pub origin: String,
+    pub amount: i64,
+    /// Whether the payable has any settlement, partial included.
+    pub has_settlement: bool,
+}
+
 /// Reads from `finance`; `app` implements it (S4).
 #[async_trait]
 pub trait FinanceDirectory: Send + Sync {
@@ -50,6 +62,16 @@ pub trait FinanceDirectory: Send + Sync {
         partner_ids: &[Uuid],
         months: &[NaiveDate],
     ) -> Result<HashSet<(Uuid, NaiveDate)>, UseCaseError>;
+
+    /// The registered `Salário` payments of the partner from the reference month
+    /// `from_reference_month` on (first day), of any origin, oldest first; canceled payments and
+    /// other kinds are left out (#74 S3, AC-47).
+    async fn salary_payments_since(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+        from_reference_month: NaiveDate,
+    ) -> Result<Vec<DirectoryPaidSalary>, UseCaseError>;
 
     /// The scheduled-salary payments of the company among `launch_ids`, by launch id.
     async fn salary_payments(

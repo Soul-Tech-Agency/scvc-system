@@ -106,6 +106,7 @@ impl TerminateEmployeeUseCase {
                     today,
                     retry_rejected: false,
                     paid,
+                    raise: None,
                 },
                 actor,
                 now,

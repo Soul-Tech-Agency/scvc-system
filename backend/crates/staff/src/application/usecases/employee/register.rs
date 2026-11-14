@@ -175,6 +175,7 @@ impl RegisterEmployeeUseCase {
                     today,
                     retry_rejected: false,
                     paid,
+                    raise: None,
                 },
                 actor,
                 now,

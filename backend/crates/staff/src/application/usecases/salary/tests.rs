@@ -607,11 +607,19 @@ async fn a_rejected_month_is_asked_again_daily_and_on_a_terms_change() {
         code: "not_found".to_string(),
     })
     .await;
+    // December is launched by now: a month still being launched refuses a raise (409).
+    kit.answer(LedgerCommand::Registered {
+        launch_id: kit.launch("2026-12").id(),
+        employee_payment_id: Uuid::now_v7(),
+        title_id: Uuid::now_v7(),
+    })
+    .await;
     let version = kit.world.store.employee(carlos.id()).unwrap().version();
     kit.update(
         "2026-11-05",
         UpdateEmployeeRequest {
             salary: Some(Some(270_000)),
+            salary_starts_reference_month: Some(date("2026-10-01")),
             version: Some(version),
             ..UpdateEmployeeRequest::new(carlos.id())
         },
@@ -797,6 +805,7 @@ async fn the_salary_is_never_cleared_and_not_set_on_a_terminated_employee() {
 async fn a_salary_change_needs_employee_payment_read_and_create_and_an_expense_category() {
     let kit = Kit::new();
     let carlos = kit.carlos("2026-11-04").await;
+    kit.register_all().await;
     let usecase = kit.update_usecase("2026-11-05");
     let change = || UpdateEmployeeRequest {
         salary: Some(Some(300_000)),
@@ -1739,6 +1748,7 @@ mod first_salary {
             )
             .await
             .unwrap();
+        kit.register_all().await;
         usecase
             .handle(
                 &kit.actor(),
@@ -1830,11 +1840,13 @@ fn decide_refuses_an_admission_past_a_held_month_on_the_locked_rows() {
         today: date("2026-11-05"),
         retry_rejected: false,
         paid: Default::default(),
+        raise: None,
     };
 
     let refused = decide(
         &employee,
         std::slice::from_ref(&held),
+        &Default::default(),
         &command,
         &owner(world.company_id),
         moment("2026-11-05"),
@@ -1843,6 +1855,7 @@ fn decide_refuses_an_admission_past_a_held_month_on_the_locked_rows() {
     let allowed = decide(
         &employee,
         &[held],
+        &Default::default(),
         &command,
         &owner(world.company_id),
         moment("2026-11-05"),
@@ -1962,6 +1975,12 @@ mod duplicate_guard {
             code: "not_found".to_string(),
         })
         .await;
+        kit.answer(LedgerCommand::Registered {
+            launch_id: kit.launch("2026-12").id(),
+            employee_payment_id: Uuid::now_v7(),
+            title_id: Uuid::now_v7(),
+        })
+        .await;
         let requests = kit.count("EmployeeSalaryLaunchRequested");
         let version = kit.world.store.employee(carlos.id()).unwrap().version();
 
@@ -1989,7 +2008,11 @@ mod duplicate_guard {
 
         assert_eq!(kit.launch("2026-11").status(), Rejected);
         assert_eq!(kit.launch("2026-11").amount(), 250_000);
-        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), requests);
+        assert_eq!(
+            kit.count("EmployeeSalaryLaunchRequested"),
+            requests,
+            "the amount change of December is another event"
+        );
     }
 
     /// AC-34 on a rejected row: the manual payment canceled → the next run asks again.
@@ -2084,6 +2107,7 @@ mod duplicate_guard {
         let effects = decide(
             &employee,
             &[],
+            &Default::default(),
             &command,
             &owner(world.company_id),
             moment("2026-11-04"),
@@ -3255,5 +3279,584 @@ mod replaced {
         let row = kit.launch("2026-12");
         assert_eq!(row.withdrawal_requested_at(), None);
         assert_eq!(row.cancel_reason(), Some("replaced_by_manual"));
+    }
+}
+
+/// #74 S3, a raise from a start reference month (ADR 0015 Change 1, AC-46, AC-47).
+mod raise {
+    use shared_kernel::UseCaseError;
+
+    use super::*;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::ports::finance_directory::DirectoryPaidSalary;
+    use crate::application::usecases::employee::SalaryPorts;
+    use crate::application::usecases::employee::update::UpdateEmployeeResponse;
+
+    impl Kit {
+        async fn raise_with(
+            &self,
+            day: &str,
+            finance: FakeFinanceDirectory,
+            amount: i64,
+            start: Option<&str>,
+        ) -> Result<UpdateEmployeeResponse, UseCaseError> {
+            let carlos = self.world.store.employees().into_iter().last().unwrap();
+            UpdateEmployeeUseCase::new(
+                self.world.store.clone(),
+                self.world.store.clone(),
+                Arc::new(self.world.partners()),
+                Arc::new(self.world.memberships()),
+                SalaryPorts {
+                    ledger: self.world.store.clone(),
+                    finance: Arc::new(finance),
+                    clock: clock(day),
+                },
+            )
+            .handle(
+                &self.actor(),
+                UpdateEmployeeRequest {
+                    salary: Some(Some(amount)),
+                    salary_starts_reference_month: start.map(date),
+                    version: Some(carlos.version()),
+                    ..UpdateEmployeeRequest::new(carlos.id())
+                },
+            )
+            .await
+        }
+
+        async fn raise(
+            &self,
+            day: &str,
+            amount: i64,
+            start: Option<&str>,
+        ) -> Result<UpdateEmployeeResponse, UseCaseError> {
+            self.raise_with(day, self.world.finance(), amount, start)
+                .await
+        }
+    }
+
+    fn pending(kit: &Kit, due_month: &str) -> Option<i64> {
+        kit.launch(due_month).pending_amount()
+    }
+
+    async fn carlos_launched(kit: &Kit) -> Employee {
+        let carlos = kit.carlos("2026-11-04").await;
+        kit.register_all().await;
+        carlos
+    }
+
+    /// The selection: launched rows with a reference month from the start on. A retroactive
+    /// start takes the overdue month of October too.
+    #[tokio::test]
+    async fn a_retroactive_start_changes_every_launched_month_from_it() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+
+        let response = kit
+            .raise("2026-11-08", 270_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response
+                .amount_changed_months
+                .unwrap()
+                .iter()
+                .map(|month| month.label())
+                .collect::<Vec<_>>(),
+            ["2026-10", "2026-11"]
+        );
+        assert_eq!(pending(&kit, "2026-11"), Some(270_000));
+        assert_eq!(pending(&kit, "2026-12"), Some(270_000));
+        assert_eq!(
+            kit.launch("2026-11").amount(),
+            250_000,
+            "until finance answers"
+        );
+        assert_eq!(kit.count("EmployeeSalaryLaunchAmountChanged"), 2);
+        assert_eq!(
+            kit.world.store.history_of(response.data.id()).rows().len(),
+            1,
+            "the old amount is kept before the start"
+        );
+    }
+
+    /// Absent start: the current reference month.
+    #[tokio::test]
+    async fn without_a_start_the_raise_applies_from_the_current_month() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+
+        kit.raise("2026-11-08", 270_000, None).await.unwrap();
+
+        assert_eq!(
+            pending(&kit, "2026-11"),
+            None,
+            "reference October is before it"
+        );
+        assert_eq!(pending(&kit, "2026-12"), Some(270_000));
+    }
+
+    /// AC-46: any past month, at most the next one.
+    #[tokio::test]
+    async fn the_start_is_at_most_the_next_month_and_a_first_day() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+
+        let late = kit.raise("2026-11-08", 270_000, Some("2027-01-01")).await;
+        let middle_of_month = kit.raise("2026-11-08", 270_000, Some("2026-11-15")).await;
+        let next = kit.raise("2026-11-08", 270_000, Some("2026-12-01")).await;
+
+        assert_eq!(invalid_field(late), "salary_starts_reference_month");
+        assert_eq!(
+            invalid_field(middle_of_month),
+            "salary_starts_reference_month"
+        );
+        assert!(next.is_ok(), "the next month is accepted");
+    }
+
+    /// A month still being launched in range refuses with a 409.
+    #[tokio::test]
+    async fn a_month_still_being_launched_refuses_the_raise() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+
+        let result = kit.raise("2026-11-08", 270_000, Some("2026-10-01")).await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Conflict {
+                code: "salary_launch_pending",
+                ..
+            })
+        ));
+        assert_eq!(
+            kit.world
+                .store
+                .employees()
+                .last()
+                .unwrap()
+                .salary()
+                .unwrap()
+                .amount(),
+            250_000
+        );
+    }
+
+    /// The answers: matching `change_id` applies, a stale one is ignored, a second raise
+    /// replaces the first, a refusal keeps the amount.
+    #[tokio::test]
+    async fn the_answers_apply_the_matching_change_only() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        kit.raise("2026-11-08", 270_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+        let first = kit.launch("2026-11").amount_change_id().unwrap();
+        kit.raise("2026-11-09", 280_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+        let second = kit.launch("2026-11").amount_change_id().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(
+            pending(&kit, "2026-11"),
+            Some(280_000),
+            "the second replaces the first"
+        );
+
+        let stale = kit
+            .answer(LedgerCommand::AmountChanged {
+                launch_id: kit.launch("2026-11").id(),
+                change_id: first,
+                amount: 280_000,
+            })
+            .await;
+        let applied = kit
+            .answer(LedgerCommand::AmountChanged {
+                launch_id: kit.launch("2026-11").id(),
+                change_id: second,
+                amount: 280_000,
+            })
+            .await;
+        let refused_id = kit.launch("2026-12").amount_change_id().unwrap();
+        let refused = kit
+            .answer(LedgerCommand::AmountChangeRefused {
+                launch_id: kit.launch("2026-12").id(),
+                change_id: refused_id,
+                code: "title_has_settlements".to_string(),
+            })
+            .await;
+
+        assert_eq!((stale, applied, refused), (false, true, true));
+        let november = kit.launch("2026-11");
+        assert_eq!(
+            (november.amount(), november.pending_amount()),
+            (280_000, None)
+        );
+        let december = kit.launch("2026-12");
+        assert_eq!(
+            (december.amount(), december.pending_amount()),
+            (250_000, None)
+        );
+        let audits: Vec<_> = kit
+            .world
+            .store
+            .actions()
+            .into_iter()
+            .filter(|action| action.action == "staff.employee.salary_launch_amount")
+            .collect();
+        assert_eq!(audits.len(), 2);
+        assert_eq!(
+            audits[1].after.as_ref().unwrap()["code"],
+            "title_has_settlements"
+        );
+    }
+
+    fn changed(kit: &Kit, due_month: &str, change_id: Uuid, amount: i64) -> LedgerCommand {
+        LedgerCommand::AmountChanged {
+            launch_id: kit.launch(due_month).id(),
+            change_id,
+            amount,
+        }
+    }
+
+    fn resent(kit: &Kit) -> Vec<shared_kernel::events::EmployeeSalaryLaunchAmountChanged> {
+        kit.world
+            .store
+            .events_of("EmployeeSalaryLaunchAmountChanged")
+            .iter()
+            .map(|event| event.decode().unwrap())
+            .collect()
+    }
+
+    /// Delta A.10 test 1: raise A, raise B, B answered, then A's older answer arrives.
+    #[tokio::test]
+    async fn a_stale_answer_after_the_clear_resends_the_amount_in_force() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        kit.raise("2026-11-08", 380_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+        let a = kit.launch("2026-11").amount_change_id().unwrap();
+        kit.raise("2026-11-09", 400_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+        let b = kit.launch("2026-11").amount_change_id().unwrap();
+        kit.answer(changed(&kit, "2026-11", b, 400_000)).await;
+        assert_eq!(kit.launch("2026-11").amount(), 400_000);
+        let before = kit.count("EmployeeSalaryLaunchAmountChanged");
+
+        let healed = kit.answer(changed(&kit, "2026-11", a, 380_000)).await;
+
+        assert!(healed);
+        let events = resent(&kit);
+        assert_eq!(events.len(), before + 1);
+        let last = events.last().unwrap();
+        assert_eq!(last.amount, 400_000);
+        assert_ne!(last.change_id, a);
+        assert_ne!(last.change_id, b);
+        assert_eq!(pending(&kit, "2026-11"), Some(400_000));
+        assert_eq!(
+            kit.launch("2026-11").amount(),
+            400_000,
+            "the amount is untouched"
+        );
+        kit.answer(changed(&kit, "2026-11", last.change_id, 400_000))
+            .await;
+        let row = kit.launch("2026-11");
+        assert_eq!((row.amount(), row.pending_amount()), (400_000, None));
+    }
+
+    /// Delta A.10 test 2: the stale answer arrives while B is pending.
+    #[tokio::test]
+    async fn a_stale_answer_while_pending_resends_the_pending_amount() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        kit.raise("2026-11-08", 380_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+        let a = kit.launch("2026-11").amount_change_id().unwrap();
+        kit.raise("2026-11-09", 400_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+        let b = kit.launch("2026-11").amount_change_id().unwrap();
+
+        kit.answer(changed(&kit, "2026-11", a, 380_000)).await;
+
+        let c = kit.launch("2026-11").amount_change_id().unwrap();
+        assert_ne!(c, b);
+        assert_eq!(resent(&kit).last().unwrap().amount, 400_000);
+        assert_eq!(resent(&kit).last().unwrap().change_id, c);
+        assert_eq!(pending(&kit, "2026-11"), Some(400_000));
+        let count = kit.count("EmployeeSalaryLaunchAmountChanged");
+        let ignored = kit.answer(changed(&kit, "2026-11", b, 400_000)).await;
+        assert!(!ignored, "B's answer equals the target");
+        assert_eq!(kit.count("EmployeeSalaryLaunchAmountChanged"), count);
+        kit.answer(changed(&kit, "2026-11", c, 400_000)).await;
+        let row = kit.launch("2026-11");
+        assert_eq!((row.amount(), row.pending_amount()), (400_000, None));
+    }
+
+    /// Delta A.10 tests 3 and 6: a stale answer with the target amount does nothing; the
+    /// resend is audited as `System` with the personal fields.
+    #[tokio::test]
+    async fn a_stale_answer_with_the_target_amount_is_ignored_and_a_resend_is_audited() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        kit.raise("2026-11-08", 270_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+        let first = kit.launch("2026-11").amount_change_id().unwrap();
+        let count = kit.count("EmployeeSalaryLaunchAmountChanged");
+        let actions = kit.world.store.actions().len();
+
+        let same = kit
+            .answer(changed(&kit, "2026-11", Uuid::now_v7(), 270_000))
+            .await;
+
+        assert!(!same);
+        assert_eq!(kit.count("EmployeeSalaryLaunchAmountChanged"), count);
+        assert_eq!(kit.world.store.actions().len(), actions);
+        assert_eq!(kit.launch("2026-11").amount_change_id(), Some(first));
+
+        kit.answer(changed(&kit, "2026-11", Uuid::now_v7(), 250_000))
+            .await;
+        let audit = kit
+            .world
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == "staff.employee.salary_launch_amount_resent")
+            .expect("the resend is audited");
+        assert_eq!(audit.before.as_ref().unwrap()["finance_amount"], 250_000);
+        assert_eq!(audit.after.as_ref().unwrap()["amount"], 270_000);
+        assert_eq!(
+            audit.personal_fields,
+            vec!["/finance_amount".to_string(), "/amount".to_string()]
+        );
+        assert_eq!(audit.actor, shared_kernel::CallerKind::System);
+    }
+
+    /// QA Security L-1: the audit applies each personal path inside each image, so a path
+    /// that names `/before/...` matches nothing and the amount survives an erasure. Every
+    /// path of every salary action must resolve inside the `before` or the `after` image.
+    #[tokio::test]
+    async fn every_personal_path_of_a_salary_audit_resolves_inside_an_image() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        kit.raise("2026-11-08", 380_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+        let first = kit.launch("2026-11").amount_change_id().unwrap();
+        kit.answer(changed(&kit, "2026-11", first, 380_000)).await;
+        kit.answer(changed(&kit, "2026-11", Uuid::now_v7(), 250_000))
+            .await;
+        let december = kit.launch("2026-12").amount_change_id().unwrap();
+        kit.answer(LedgerCommand::AmountChangeRefused {
+            launch_id: kit.launch("2026-12").id(),
+            change_id: december,
+            code: "title_has_settlements".to_string(),
+        })
+        .await;
+
+        let actions = kit.world.store.actions();
+        let seen: Vec<&str> = actions.iter().map(|a| a.action.as_str()).collect();
+        for needed in [
+            "staff.employee.salary_raise",
+            "staff.employee.salary_launch_amount",
+            "staff.employee.salary_launch_amount_resent",
+        ] {
+            assert!(
+                seen.contains(&needed),
+                "{needed} was not produced: {seen:?}"
+            );
+        }
+        for action in actions.iter().filter(|a| !a.personal_fields.is_empty()) {
+            for path in &action.personal_fields {
+                let found = action
+                    .before
+                    .as_ref()
+                    .is_some_and(|v| v.pointer(path).is_some())
+                    || action
+                        .after
+                        .as_ref()
+                        .is_some_and(|v| v.pointer(path).is_some());
+                assert!(
+                    found,
+                    "{}: {path} matches nothing in either image",
+                    action.action
+                );
+            }
+        }
+    }
+
+    /// Delta A.10 test 4: a stale refusal is ignored.
+    #[tokio::test]
+    async fn a_stale_refusal_is_ignored() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        kit.raise("2026-11-08", 270_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+        let count = kit.count("EmployeeSalaryLaunchAmountChanged");
+
+        let applied = kit
+            .answer(LedgerCommand::AmountChangeRefused {
+                launch_id: kit.launch("2026-11").id(),
+                change_id: Uuid::now_v7(),
+                code: "title_has_settlements".to_string(),
+            })
+            .await;
+
+        assert!(!applied);
+        assert_eq!(pending(&kit, "2026-11"), Some(270_000));
+        assert_eq!(kit.count("EmployeeSalaryLaunchAmountChanged"), count);
+    }
+
+    /// Delta A.10 test 5: the same stale answer delivered twice resends once (inbox).
+    #[tokio::test]
+    async fn the_same_stale_answer_delivered_twice_resends_once() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        kit.raise("2026-11-08", 270_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+        let count = kit.count("EmployeeSalaryLaunchAmountChanged");
+        let stale = changed(&kit, "2026-11", Uuid::now_v7(), 250_000);
+        let entry = inbox("staff.test");
+        for _ in 0..2 {
+            RecordSalaryAnswerUseCase::new(kit.world.store.clone())
+                .handle(
+                    &system(kit.world.company_id),
+                    RecordSalaryAnswerRequest {
+                        command: stale.clone(),
+                        inbox: entry,
+                        answered_at: moment("2030-01-01"),
+                    },
+                )
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(kit.count("EmployeeSalaryLaunchAmountChanged"), count + 1);
+    }
+
+    /// Months not launched yet use the new terms; a rejected month is asked again at the
+    /// amount in force for its reference month.
+    #[tokio::test]
+    async fn rejected_months_are_asked_again_at_the_amount_of_their_reference_month() {
+        let kit = Kit::new();
+        kit.carlos("2026-11-04").await;
+        for month in ["2026-11", "2026-12"] {
+            kit.answer(LedgerCommand::Rejected {
+                launch_id: kit.launch(month).id(),
+                code: "not_found".to_string(),
+            })
+            .await;
+        }
+
+        kit.raise("2026-11-08", 270_000, Some("2026-11-01"))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            kit.launch("2026-11").amount(),
+            250_000,
+            "reference October: the old amount"
+        );
+        assert_eq!(
+            kit.launch("2026-12").amount(),
+            270_000,
+            "reference November: the new one"
+        );
+        kit.job("2026-12-01").await;
+        assert_eq!(kit.launch("2027-01").amount(), 270_000);
+    }
+
+    /// AC-47: what was already paid for less than the new amount, listed once.
+    #[tokio::test]
+    async fn the_months_paid_at_the_old_amount_are_listed() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        let paid = |month: &str, origin: &str, settled: bool| DirectoryPaidSalary {
+            reference_month: date(month),
+            origin: origin.to_string(),
+            amount: 250_000,
+            has_settlement: settled,
+        };
+        let finance = kit
+            .world
+            .finance()
+            .salary_payment(
+                kit.world.company_id,
+                kit.world.carlos_partner,
+                paid("2026-09-01", "manual", false),
+            )
+            .salary_payment(
+                kit.world.company_id,
+                kit.world.carlos_partner,
+                paid("2026-10-01", "manual", false),
+            )
+            .salary_payment(
+                kit.world.company_id,
+                kit.world.carlos_partner,
+                paid("2026-11-01", "scheduled_salary", false),
+            );
+
+        let response = kit
+            .raise_with("2026-11-08", finance, 270_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+
+        let list = response.paid_at_old_amount.unwrap();
+        assert_eq!(
+            list.months.len(),
+            1,
+            "September is before the start, November is being changed"
+        );
+        assert_eq!(list.months[0].reference_month.label(), "2026-10");
+        assert_eq!(list.months[0].missing_amount, Some(20_000));
+        assert_eq!(list.total_missing, 20_000);
+    }
+
+    /// The same amount, or only another field, is not a raise.
+    #[tokio::test]
+    async fn the_same_amount_changes_nothing() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+
+        let response = kit
+            .raise("2026-11-08", 250_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+
+        assert_eq!(response.amount_changed_months, None);
+        assert_eq!(kit.count("EmployeeSalaryLaunchAmountChanged"), 0);
+        assert!(
+            kit.world
+                .store
+                .history_of(response.data.id())
+                .rows()
+                .is_empty()
+        );
+    }
+
+    /// A manual payment replacing the month clears its pending change.
+    #[tokio::test]
+    async fn a_replaced_month_loses_its_pending_change() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        kit.raise("2026-11-08", 270_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+
+        kit.answer(LedgerCommand::ReplacedByManual {
+            launch_id: kit.launch("2026-11").id(),
+        })
+        .await;
+
+        let row = kit.launch("2026-11");
+        assert_eq!(row.pending_amount(), None);
+        assert_eq!(row.amount_change_id(), None);
     }
 }

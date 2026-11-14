@@ -11,6 +11,7 @@ const PUNCHES: &str = "funcionarios/marcacoes_de_ponto.csv";
 const ADJUSTMENTS: &str = "funcionarios/ajustes_de_ponto.csv";
 const CLOSINGS: &str = "funcionarios/meses_fechados.csv";
 const SALARY_LAUNCHES: &str = "funcionarios/salarios_lancados.csv";
+const SALARY_HISTORY: &str = "funcionarios/salarios_historico.csv";
 
 pub async fn export_company(
     pool: &PgPool,
@@ -30,6 +31,7 @@ pub async fn export_company(
         adjustments(&mut tx, company_id).await?,
         closings(&mut tx, company_id).await?,
         salary_launches(&mut tx, company_id).await?,
+        salary_history(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -385,6 +387,35 @@ async fn salary_launches(
     csv.finish(SALARY_LAUNCHES).map_err(corrupt)
 }
 
+/// The amounts that applied before each raise (#74 S3): valid for the reference months
+/// before the one in the second column.
+async fn salary_history(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<(Uuid, NaiveDate, i64)> = sqlx::query_as(
+        "SELECT employee_id, until_reference_month, amount FROM staff.employee_salary_history
+         WHERE company_id = $1
+         ORDER BY employee_id, until_reference_month",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut csv = CsvWriter::new([
+        "Id do funcionário",
+        "Válido até o mês de referência (exclusive)",
+        "Valor",
+    ]);
+    for (employee_id, until, amount) in rows {
+        csv.row([
+            CsvField::uuid(employee_id),
+            CsvField::text(month_label(until)),
+            CsvField::money(amount),
+        ]);
+    }
+    csv.finish(SALARY_HISTORY).map_err(corrupt)
+}
+
 #[cfg(test)]
 mod tests {
     use sqlx::PgPool;
@@ -470,7 +501,14 @@ mod tests {
 
         assert_eq!(
             files.iter().map(ExportEntry::path).collect::<Vec<_>>(),
-            [EMPLOYEES, PUNCHES, ADJUSTMENTS, CLOSINGS, SALARY_LAUNCHES]
+            [
+                EMPLOYEES,
+                PUNCHES,
+                ADJUSTMENTS,
+                CLOSINGS,
+                SALARY_LAUNCHES,
+                SALARY_HISTORY
+            ]
         );
         let employees_csv = text(&files[0]);
         assert!(employees_csv.starts_with(
