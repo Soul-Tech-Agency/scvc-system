@@ -185,7 +185,10 @@ async fn job(api: &Running) -> staff::LaunchRunCounts {
     let finance = std::sync::Arc::new(crate::adapters::FinanceSalaryDirectory::new(
         api.pool.clone(),
     ));
-    let counts = staff::launch_salaries(api.pool.clone(), finance, None)
+    let companies = std::sync::Arc::new(crate::adapters::PartyCompanyDirectory::new(
+        api.pool.clone(),
+    ));
+    let counts = staff::launch_salaries(api.pool.clone(), finance, companies, None)
         .await
         .unwrap();
     settle(api).await;
