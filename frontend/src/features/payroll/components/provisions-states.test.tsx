@@ -86,8 +86,7 @@ describe("ProvisionsPage states and filters", () => {
     await userEvent.click(screen.getByRole("combobox", { name: "Mostrar" }));
     await userEvent.click(await screen.findByRole("option", { name: "Com saldo" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Buscar funcionário" }), "ana");
-    expect(await screen.findByRole("button", { name: "Ver extrato de Ana Souza" })).toBeInTheDocument();
-    expect(names()).toEqual(["Ana Souza"]);
+    await waitFor(() => expect(names()).toEqual(["Ana Souza"]));
   });
 
   it("keeps an employee whose parts cancel out but one is negative under 'Com saldo'", async () => {

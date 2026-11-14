@@ -384,6 +384,7 @@ function ProvisionsView() {
   const latest = useLatestMonthlyCompetence(explicit === null);
   const competence = explicit ?? (latest.settled ? (latest.month ?? addMonths(currentMonthInBrasilia(), -1)) : null);
   const provisions = useProvisions(competence ? competenceDate(competence) : null);
+  const missingMonthlyRun = useMissingMonthlyRun(competence);
   const profiles = useChargeProfiles();
   const trigger = useRef<HTMLElement | null>(null);
   const show: Show = params.mostrar ?? "com_saldo";
@@ -397,7 +398,6 @@ function ProvisionsView() {
   const profile = competence ? profileFor(profiles.data, competence) : null;
   const opened = params.funcionario;
   const stale = provisions.isPlaceholderData;
-  const missingMonthlyRun = useMissingMonthlyRun(competence);
   const openedRow = all.find((row) => row.employee_id === opened);
 
   const open = (row: ProvisionBalance, element: HTMLElement) => {

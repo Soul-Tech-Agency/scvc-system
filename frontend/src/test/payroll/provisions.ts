@@ -1,3 +1,4 @@
+import { HttpResponse } from "msw";
 import { createOpenApiHttp } from "openapi-msw";
 
 import type { ProvisionBalance, StatementRow } from "@/features/payroll/api/provisions";
@@ -62,7 +63,7 @@ export function serveProvisions(
     provisionsHttp.get("/payroll/provisions", async ({ request, response }) => {
       record.queries.push(new URL(request.url).searchParams);
       if (gate) await gate;
-      if (failure) return response("default").json(failure.body, { status: failure.status });
+      if (failure) return response.untyped(HttpResponse.json(failure.body, { status: failure.status }));
       return response(200).json({ data: rows });
     }),
   );
@@ -80,7 +81,7 @@ export function serveStatement(
       const from = query.get("from");
       const to = query.get("to");
       record.requests.push({ employeeId: params.employee_id, from, to });
-      if (failure) return response("default").json(failure.body, { status: failure.status });
+      if (failure) return response.untyped(HttpResponse.json(failure.body, { status: failure.status }));
       const rows = (rowsByEmployee[params.employee_id] ?? []).filter(
         (row) => (from === null || row.competence >= from) && (to === null || row.competence <= to),
       );
