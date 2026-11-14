@@ -3,6 +3,7 @@ pub mod answer;
 pub mod launches;
 pub mod preview;
 pub mod run;
+pub mod settled;
 #[cfg(test)]
 mod tests;
 

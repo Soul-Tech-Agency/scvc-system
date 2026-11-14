@@ -176,6 +176,17 @@ impl SalaryLedgerRepository for FakeStore {
             .is_empty())
     }
 
+    async fn find_launch(
+        &self,
+        company_id: Uuid,
+        launch_id: Uuid,
+    ) -> Result<Option<SalaryLaunch>, RepositoryError> {
+        Ok(self
+            .launches()
+            .into_iter()
+            .find(|launch| launch.id() == launch_id && launch.company_id() == company_id))
+    }
+
     async fn launches(
         &self,
         company_id: Uuid,

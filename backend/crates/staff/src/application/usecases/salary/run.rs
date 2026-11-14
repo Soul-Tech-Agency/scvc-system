@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::paid_reference_months;
 use crate::application::ports::clock::Clock;
+use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
@@ -35,11 +36,14 @@ pub struct LaunchSalariesResponse {
 /// launches the missing months of the window, asks again the rejected ones (daily) and
 /// the requests stuck for a day (E1-L4). A month whose reference month already has a
 /// registered `Salário` in finance is not launched (AC-33); the port is read per employee
-/// before his transaction. One employee's failure doesn't stop the run.
+/// before his transaction. One employee's failure doesn't stop the run. A removed company
+/// gets no scheduled work: the run skips it, the resend of stuck requests and the retry of
+/// rejected ones included (ADR 0015 Change 1); its rows go with `CompanyPurged`.
 pub struct LaunchSalariesUseCase {
     ledger: Arc<dyn SalaryLedgerRepository>,
     employees: Arc<dyn EmployeeRepository>,
     finance: Arc<dyn FinanceDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
     clock: Arc<dyn Clock>,
 }
 
@@ -48,12 +52,14 @@ impl LaunchSalariesUseCase {
         ledger: Arc<dyn SalaryLedgerRepository>,
         employees: Arc<dyn EmployeeRepository>,
         finance: Arc<dyn FinanceDirectory>,
+        companies: Arc<dyn CompanyDirectory>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
             ledger,
             employees,
             finance,
+            companies,
             clock,
         }
     }
@@ -70,6 +76,9 @@ impl LaunchSalariesUseCase {
         let today = date_of(now);
         let mut counts = LaunchRunCounts::default();
         for company_id in self.ledger.companies().await? {
+            if self.companies.find(company_id).await?.is_none() {
+                continue;
+            }
             let actor = Actor::system(caller.request_id(), company_id);
             let employees = self
                 .ledger

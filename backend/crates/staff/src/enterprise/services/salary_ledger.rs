@@ -22,9 +22,9 @@ use crate::enterprise::entities::salary_launch::{
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::SALARY_READ_PERMISSION as PAYMENT_READ;
 use crate::enterprise::value_objects::salary::{
-    REJECTED_RETRY_AFTER_HOURS, STUCK_REQUEST_AFTER_HOURS, SalaryTerms,
+    PlannedMonth, REJECTED_RETRY_AFTER_HOURS, STUCK_REQUEST_AFTER_HOURS, SalaryTerms,
     admission_past_launch_message, first_due_month, last_due_month, older_than, planned_months,
-    salary_window,
+    reference_month_for, salary_window,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +41,14 @@ pub enum LedgerCommand {
     Remove,
     /// The daily job: missing months, rejected ones (daily), stuck requests (E1-L4).
     Job {
+        today: NaiveDate,
+        paid: BTreeSet<Month>,
+    },
+    /// Finance settled the launch's payable in full (ADR 0015 Change 1, S2): ensure the two
+    /// due months after the launch's, within the cap of the current month + 2. `paid` holds
+    /// the reference months of those candidates that finance already pays by hand.
+    Settled {
+        launch_id: Uuid,
         today: NaiveDate,
         paid: BTreeSet<Month>,
     },
@@ -65,7 +73,8 @@ pub enum LedgerCommand {
 impl LedgerCommand {
     pub fn launch_id(&self) -> Option<Uuid> {
         match self {
-            Self::Registered { launch_id, .. }
+            Self::Settled { launch_id, .. }
+            | Self::Registered { launch_id, .. }
             | Self::Rejected { launch_id, .. }
             | Self::Canceled { launch_id }
             | Self::CancelRefused { launch_id, .. } => Some(*launch_id),
@@ -132,6 +141,11 @@ pub fn decide(
         } => working.reconcile(*today, *retry_rejected, paid)?,
         LedgerCommand::Remove => working.withdraw_after(None, WithdrawalReason::Removed),
         LedgerCommand::Job { today, paid } => working.job(*today, paid)?,
+        LedgerCommand::Settled {
+            launch_id,
+            today,
+            paid,
+        } => working.settled(*launch_id, *today, paid)?,
         LedgerCommand::Registered {
             launch_id,
             employee_payment_id,
@@ -363,17 +377,87 @@ impl Working<'_> {
                 self.effects.skipped_paid += 1;
                 continue;
             }
-            let launch = SalaryLaunch::new(
-                self.employee.company_id(),
-                self.employee.id(),
-                terms,
-                planned,
-                self.now,
-            );
-            self.request(&launch);
-            self.effects.inserted.push(launch);
+            self.insert(terms, planned);
         }
         Ok(())
+    }
+
+    fn insert(&mut self, terms: &SalaryTerms, planned: PlannedMonth) {
+        let launch = SalaryLaunch::new(
+            self.employee.company_id(),
+            self.employee.id(),
+            terms,
+            planned,
+            self.now,
+        );
+        self.request(&launch);
+        self.effects.inserted.push(launch);
+    }
+
+    /// S2: the launch of due month S is settled in full; ensure S + 1 and S + 2. A month
+    /// is launched only within the cap (the current month + 2), the termination bound and
+    /// the first due month, when the ledger holds no live row for it and finance holds no
+    /// manual `Salário` for its reference month. A repeated event inserts nothing. The
+    /// month turn stays the floor: nothing here is needed for the job to launch C and C + 1.
+    fn settled(
+        &mut self,
+        launch_id: Uuid,
+        today: NaiveDate,
+        paid: &BTreeSet<Month>,
+    ) -> Result<(), DomainError> {
+        let Some(index) = self.find(launch_id) else {
+            return Ok(());
+        };
+        let Some(terms) = self.terms() else {
+            return Ok(());
+        };
+        let settled = self.rows[index].0.due_month();
+        let cap = Month::of(today).next().next();
+        let first = first_due_month(terms.starts_month(), self.employee.admitted_on());
+        let held: BTreeSet<Month> = self
+            .rows
+            .iter()
+            .filter(|(row, _)| row.holds_the_month())
+            .map(|(row, _)| row.due_month())
+            .collect();
+        let mut launched = Vec::new();
+        for month in [settled.next(), settled.next().next()] {
+            if month > cap || month < first || !self.within(month) || held.contains(&month) {
+                continue;
+            }
+            let reference_month = reference_month_for(month);
+            if paid.contains(&reference_month) {
+                self.effects.skipped_paid += 1;
+                continue;
+            }
+            let planned = PlannedMonth {
+                due_month: month,
+                reference_month,
+                due_on: terms.due_rule().due_on(month)?,
+            };
+            self.insert(&terms, planned);
+            launched.push(month);
+        }
+        if !launched.is_empty() {
+            let action = self.settled_action(settled, &launched);
+            self.effects.actions.push(action);
+        }
+        Ok(())
+    }
+
+    fn settled_action(&self, settled: Month, launched: &[Month]) -> ActionPerformed {
+        ActionPerformed::new(
+            self.origin,
+            "staff.employee.salary_launch_settled",
+            "employee",
+            self.employee.id(),
+        )
+        .after(json!({
+            "settled_due_month": settled.label(),
+            "launched_due_months": launched.iter().map(|month| month.label()).collect::<Vec<_>>(),
+        }))
+        .read_permission(PAYMENT_READ)
+        .subject_ids(self.employee.subject_ids())
     }
 
     fn find(&self, launch_id: Uuid) -> Option<usize> {

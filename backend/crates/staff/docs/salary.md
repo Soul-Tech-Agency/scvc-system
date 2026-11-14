@@ -38,6 +38,17 @@ All of it in `enterprise/value_objects/salary.rs`, one place, so the PO can stil
 - Examples: salary set in November for an employee admitted in 2024 → due November (October's) on 07/11 and December (November's) on 05/12; a hire admitted in November → due December and January; terminated on 31/10 → November kept, December withdrawn.
 - Due date: the 5th business day of the due month, Monday to Saturday, without national holidays (`shared_kernel::calendar`, Q4, Q-E5), or the PJ's day.
 
+## Launch on settlement (#74 S2, AC-37 to AC-42)
+
+`ScheduledSalarySettled { company_id, launch_id, employee_payment_id, title_id, settled_on }` (finance publishes it when a commit leaves a scheduled salary payable fully settled). `staff.ScheduledSalarySettled` (`LaunchOnSettlementUseCase`, `System`):
+
+1. A removed company (`CompanyDirectory::find` is `None`) gets no scheduled work: acknowledged, no write, no inbox entry. A launch unknown in the company (purged) is acknowledged too.
+2. The port `salary_payment_months` is read before the transaction for the reference months of the two candidates (S + 1, S + 2) within the cap (E5-4).
+3. `LedgerCommand::Settled { launch_id, today, paid }` runs `decide` under the usual lock order (employee row, then the ledger rows `FOR UPDATE`). For S, the settled launch's due month, each month N in S + 1, S + 2 is launched, as `requested` with `EmployeeSalaryLaunchRequested`, only when: `N <= C + 2` (C is Brasília's current month, the P2 cap); `N <= last_due_month(terminated_on)` when terminated; `N >= first_due_month`; the employee is not removed and has terms; no live row holds N; and `reference_month_for(N)` is not paid by hand (the S1 guard, a skipped month leaves no row and counts as present).
+4. Audit `staff.employee.salary_launch_settled` (`settled_due_month`, `launched_due_months`), only when a month was launched.
+
+The effect is an ensure: a redelivery (the inbox), a re-settlement after an estorno, or a settlement of a later month inserts nothing twice, and a reversal withdraws nothing (AC-41). Partial settlements, cancellations and manual payments publish no event, so they launch nothing early (AC-38). The daily job stays the floor (AC-40): it launches C and C + 1 whether anything is paid, and skips a removed company, the resend of stuck requests and the retry of rejected ones included. AC-42 (a deploy applying AC-37 to months already settled): no event exists for them, so nothing happens until each is settled again or the month turns; see the S2 report.
+
 ## The ledger (`staff.salary_launches`)
 
 One row per launched month, `id` = the `launch_id` finance keeps as its `origin_id`. Unique among rows not `withdrawn`: `(company_id, employee_id, due_month)`, so a month is launched once (AC-22) and comes back only after the system withdrew it.

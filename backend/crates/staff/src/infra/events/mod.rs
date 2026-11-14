@@ -7,17 +7,27 @@ use std::sync::Arc;
 use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
+use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::usecases::company_data::purge::PurgeCompanyDataUseCase;
 use crate::application::usecases::employee::clear_purged_partner::ClearPurgedPartnerUseCase;
 use crate::application::usecases::salary::answer::RecordSalaryAnswerUseCase;
+use crate::application::usecases::salary::settled::LaunchOnSettlementUseCase;
+use crate::infra::clock::SystemClock;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+use crate::infra::database::employee_repository::PgEmployeeRepository;
 use crate::infra::database::salary_ledger_repository::PgSalaryLedgerRepository;
 use company_purged::CompanyPurgedSubscriber;
 use partner_purged::PartnerPurgedSubscriber;
-use scheduled_salary::{Answer, ScheduledSalarySubscriber};
+use scheduled_salary::{Answer, ScheduledSalarySettledSubscriber, ScheduledSalarySubscriber};
 
-pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
+pub fn subscribers(
+    pool: PgPool,
+    finance: Arc<dyn FinanceDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
+) -> Vec<Arc<dyn EventSubscriber>> {
     let company_data = Arc::new(PgCompanyDataRepository::new(pool.clone()));
+    let employees = Arc::new(PgEmployeeRepository::new(pool.clone()));
     let ledger = Arc::new(PgSalaryLedgerRepository::new(pool));
 
     let mut subscribers: Vec<Arc<dyn EventSubscriber>> = vec![
@@ -34,15 +44,30 @@ pub fn subscribers(pool: PgPool) -> Vec<Arc<dyn EventSubscriber>> {
             RecordSalaryAnswerUseCase::new(ledger.clone()),
         )));
     }
+    subscribers.push(Arc::new(ScheduledSalarySettledSubscriber::new(
+        LaunchOnSettlementUseCase::new(
+            ledger,
+            employees,
+            finance,
+            companies,
+            Arc::new(SystemClock),
+        ),
+    )));
     subscribers
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
 
     fn registered() -> Vec<Arc<dyn EventSubscriber>> {
-        subscribers(PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap())
+        subscribers(
+            PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap(),
+            Arc::new(FakeFinanceDirectory::default()),
+            Arc::new(FakeCompanyDirectory::default()),
+        )
     }
 
     #[tokio::test]
@@ -67,6 +92,7 @@ mod tests {
                     "staff.ScheduledSalaryCancelRefused",
                     "ScheduledSalaryCancelRefused"
                 ),
+                ("staff.ScheduledSalarySettled", "ScheduledSalarySettled"),
             ]
         );
     }
@@ -133,7 +159,11 @@ mod tests {
 
         async fn deliver<E: Event>(pool: &PgPool, event: &E) {
             let envelope = EventEnvelope::new(&Caller::system(None), event);
-            let subscribers = subscribers(pool.clone());
+            let subscribers = subscribers(
+                pool.clone(),
+                Arc::new(FakeFinanceDirectory::default()),
+                Arc::new(FakeCompanyDirectory::default()),
+            );
             for _ in 0..2 {
                 subscribers
                     .iter()

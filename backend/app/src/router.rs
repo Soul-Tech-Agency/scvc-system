@@ -8230,11 +8230,12 @@ mod tests {
             settle(&api).await;
 
             let directory = || std::sync::Arc::new(FinanceSalaryDirectory::new(pool.clone()));
-            let first = staff::launch_salaries(pool.clone(), directory(), None)
+            let companies = || std::sync::Arc::new(PartyCompanyDirectory::new(pool.clone()));
+            let first = staff::launch_salaries(pool.clone(), directory(), companies(), None)
                 .await
                 .unwrap();
             settle(&api).await;
-            let second = staff::launch_salaries(pool.clone(), directory(), None)
+            let second = staff::launch_salaries(pool.clone(), directory(), companies(), None)
                 .await
                 .unwrap();
             settle(&api).await;

@@ -71,6 +71,14 @@ pub trait SalaryLedgerRepository: Send + Sync {
         inbox: &InboxEntry,
     ) -> Result<bool, RepositoryError>;
 
+    /// One launch of the company by id, whatever its status; `None` when it doesn't exist
+    /// (a purge deleted it) or belongs to another company.
+    async fn find_launch(
+        &self,
+        company_id: Uuid,
+        launch_id: Uuid,
+    ) -> Result<Option<SalaryLaunch>, RepositoryError>;
+
     /// Newest due month first.
     async fn launches(
         &self,

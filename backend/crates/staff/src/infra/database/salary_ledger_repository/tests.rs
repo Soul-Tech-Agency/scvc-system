@@ -4,13 +4,14 @@ use std::time::Duration;
 use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, CompanyPurged, Event, EventEnvelope, EventSubscriber, PartnerPurged,
-    ScheduledSalaryCanceled, ScheduledSalaryRegistered,
+    ScheduledSalaryCanceled, ScheduledSalaryRegistered, ScheduledSalarySettled,
 };
 use shared_kernel::{Caller, UseCaseError};
 use sqlx::PgPool;
 
 use super::*;
 use crate::application::ports::fakes::clock::FixedClock;
+use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::usecases::employee::SalaryPorts;
@@ -26,6 +27,9 @@ use crate::application::usecases::employee::terminate::{
 };
 use crate::application::usecases::fixtures::{World, at, date, owner};
 use crate::application::usecases::salary::run::{LaunchSalariesRequest, LaunchSalariesUseCase};
+use crate::application::usecases::salary::settled::{
+    LaunchOnSettlementRequest, LaunchOnSettlementUseCase,
+};
 use crate::enterprise::entities::salary_launch::SalaryLaunchStatus;
 use crate::infra::database::employee_repository::PgEmployeeRepository;
 use crate::infra::database::testing::{action, actions, events, migrate};
@@ -150,10 +154,14 @@ impl Pg {
     }
 
     fn subscriber(&self, event_type: &str) -> Arc<dyn EventSubscriber> {
-        subscribers(self.pool.clone())
-            .into_iter()
-            .find(|subscriber| subscriber.event_type() == event_type)
-            .unwrap()
+        subscribers(
+            self.pool.clone(),
+            Arc::new(self.world.finance()),
+            Arc::new(self.world.companies()),
+        )
+        .into_iter()
+        .find(|subscriber| subscriber.event_type() == event_type)
+        .unwrap()
     }
 
     async fn deliver<E: Event>(&self, event: &E) {
@@ -498,6 +506,7 @@ async fn the_job_launches_the_new_month_once_and_records_its_run(pool: PgPool) {
             Arc::new(pg.ledger()),
             pg.employees(),
             Arc::new(FakeFinanceDirectory::default()),
+            Arc::new(pg.world.companies()),
             Arc::new(FixedClock(moment(day))),
         )
     };
@@ -534,6 +543,7 @@ async fn the_job_asks_again_a_request_stuck_for_a_day(pool: PgPool) {
         Arc::new(pg.ledger()),
         pg.employees(),
         Arc::new(FakeFinanceDirectory::default()),
+        Arc::new(pg.world.companies()),
         Arc::new(FixedClock(
             moment("2026-11-05") + chrono::Duration::hours(1),
         )),
@@ -623,6 +633,7 @@ mod qa {
             Arc::new(pg.ledger()),
             pg.employees(),
             Arc::new(FakeFinanceDirectory::default()),
+            Arc::new(pg.world.companies()),
             Arc::new(FixedClock(now)),
         )
     }
@@ -1190,11 +1201,13 @@ mod qa {
         .unwrap();
         let ledger = Arc::new(pg.ledger());
         let employees = pg.employees();
+        let companies = pg.world.companies();
         let b = tokio::spawn(async move {
             LaunchSalariesUseCase::new(
                 ledger,
                 employees,
                 Arc::new(FakeFinanceDirectory::default()),
+                Arc::new(companies),
                 Arc::new(FixedClock(at(date("2026-12-01"), "00:05"))),
             )
             .handle(&Caller::system(None), LaunchSalariesRequest)
@@ -1338,6 +1351,7 @@ mod qa_delta1 {
             Arc::new(pg.ledger()),
             pg.employees(),
             Arc::new(FakeFinanceDirectory::default()),
+            Arc::new(pg.world.companies()),
             Arc::new(FixedClock(now)),
         )
         .handle(&Caller::system(None), LaunchSalariesRequest)
@@ -1535,4 +1549,136 @@ mod qa_delta1 {
             0
         );
     }
+}
+
+impl Pg {
+    fn settlement(&self, day: &str, companies: FakeCompanyDirectory) -> LaunchOnSettlementUseCase {
+        LaunchOnSettlementUseCase::new(
+            Arc::new(self.ledger()),
+            self.employees(),
+            Arc::new(self.world.finance()),
+            Arc::new(companies),
+            Arc::new(FixedClock(moment(day))),
+        )
+    }
+
+    async fn settled(
+        &self,
+        usecase: &LaunchOnSettlementUseCase,
+        launch: &SalaryLaunch,
+        entry: shared_kernel::events::InboxEntry,
+    ) -> bool {
+        usecase
+            .handle(
+                &shared_kernel::Actor::system(None, self.world.company_id),
+                LaunchOnSettlementRequest {
+                    launch_id: launch.id(),
+                    inbox: entry,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
+}
+
+fn entry() -> shared_kernel::events::InboxEntry {
+    shared_kernel::events::InboxEntry {
+        event_id: Uuid::now_v7(),
+        subscriber: "staff.ScheduledSalarySettled",
+    }
+}
+
+/// #74 S2, AC-37: November settled on 07/11 launches January's due month, once, whatever
+/// the redeliveries and re-settlements; the request goes out through the outbox.
+#[sqlx::test(migrations = false)]
+async fn a_settlement_launches_the_month_within_the_cap_once(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let november = pg.launch(&carlos, "2026-11").await;
+    let usecase = pg.settlement("2026-11-07", pg.world.companies());
+    let first_entry = entry();
+
+    let first = pg.settled(&usecase, &november, first_entry).await;
+    let redelivered = pg.settled(&usecase, &november, first_entry).await;
+    let re_settled = pg.settled(&usecase, &november, entry()).await;
+
+    assert_eq!((first, redelivered, re_settled), (true, false, false));
+    assert_eq!(
+        pg.statuses(&carlos).await,
+        [
+            ("2026-11".to_string(), SalaryLaunchStatus::Requested),
+            ("2026-12".to_string(), SalaryLaunchStatus::Requested),
+            ("2027-01".to_string(), SalaryLaunchStatus::Requested),
+        ]
+    );
+    let january = pg.launch(&carlos, "2027-01").await;
+    assert_eq!(january.due_on(), date("2027-01-07"));
+    assert_eq!(january.version(), 1);
+    let requests = events(&pool, "EmployeeSalaryLaunchRequested").await;
+    assert_eq!(requests.len(), 3);
+    let audits = actions(&pool, "staff.employee.salary_launch_settled").await;
+    assert_eq!(audits.len(), 1);
+    assert_eq!(audits[0]["after"]["settled_due_month"], "2026-11");
+    assert_eq!(audits[0]["actor"]["kind"], "system");
+}
+
+/// The cap: December settled in November launches January only.
+#[sqlx::test(migrations = false)]
+async fn a_settlement_never_goes_past_the_current_month_plus_two(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let december = pg.launch(&carlos, "2026-12").await;
+
+    pg.settled(
+        &pg.settlement("2026-11-10", pg.world.companies()),
+        &december,
+        entry(),
+    )
+    .await;
+
+    assert_eq!(pg.statuses(&carlos).await.len(), 3);
+    assert_eq!(pg.count("salary_launches").await, 3);
+}
+
+/// A removed company gets no scheduled work: no row, no event, and no inbox entry.
+#[sqlx::test(migrations = false)]
+async fn a_settlement_of_a_removed_company_writes_nothing(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let november = pg.launch(&carlos, "2026-11").await;
+    let requests = events(&pool, "EmployeeSalaryLaunchRequested").await.len();
+
+    let applied = pg
+        .settled(
+            &pg.settlement("2026-11-07", FakeCompanyDirectory::default()),
+            &november,
+            entry(),
+        )
+        .await;
+
+    assert!(!applied);
+    assert_eq!(pg.count("salary_launches").await, 2);
+    assert_eq!(
+        events(&pool, "EmployeeSalaryLaunchRequested").await.len(),
+        requests
+    );
+}
+
+/// The subscriber decodes the event and acknowledges one of an unknown launch.
+#[sqlx::test(migrations = false)]
+async fn the_settled_event_of_an_unknown_launch_is_acknowledged(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    pg.carlos().await;
+
+    pg.deliver(&ScheduledSalarySettled {
+        company_id: pg.world.company_id,
+        launch_id: Uuid::now_v7(),
+        employee_payment_id: Uuid::now_v7(),
+        title_id: Uuid::now_v7(),
+        settled_on: date("2026-11-07"),
+    })
+    .await;
+
+    assert_eq!(pg.count("salary_launches").await, 2);
 }

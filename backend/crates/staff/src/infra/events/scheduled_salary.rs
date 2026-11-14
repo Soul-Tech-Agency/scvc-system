@@ -3,11 +3,15 @@ use shared_kernel::Actor;
 use shared_kernel::events::{
     Event, EventEnvelope, EventSubscriber, InboxEntry, ScheduledSalaryCancelRefused,
     ScheduledSalaryCanceled, ScheduledSalaryRegistered, ScheduledSalaryRejected,
+    ScheduledSalarySettled,
 };
 use uuid::Uuid;
 
 use crate::application::usecases::salary::answer::{
     RecordSalaryAnswerRequest, RecordSalaryAnswerUseCase,
+};
+use crate::application::usecases::salary::settled::{
+    LaunchOnSettlementRequest, LaunchOnSettlementUseCase,
 };
 use crate::enterprise::services::salary_ledger::LedgerCommand;
 
@@ -142,6 +146,60 @@ impl EventSubscriber for ScheduledSalarySubscriber {
             applied = response.data,
             "{} handled",
             self.answer.event_type()
+        );
+        Ok(())
+    }
+}
+
+/// `ScheduledSalarySettled` (ADR 0015 Change 1, S2): launches the next months on settlement.
+pub struct ScheduledSalarySettledSubscriber {
+    usecase: LaunchOnSettlementUseCase,
+}
+
+impl ScheduledSalarySettledSubscriber {
+    pub fn new(usecase: LaunchOnSettlementUseCase) -> Self {
+        Self { usecase }
+    }
+}
+
+#[async_trait]
+impl EventSubscriber for ScheduledSalarySettledSubscriber {
+    fn name(&self) -> &'static str {
+        "staff.ScheduledSalarySettled"
+    }
+
+    fn event_type(&self) -> &'static str {
+        ScheduledSalarySettled::TYPE
+    }
+
+    async fn handle(
+        &self,
+        event: &EventEnvelope,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let payload: ScheduledSalarySettled = event.decode().map_err(|_| {
+            format!(
+                "could not decode the {} payload",
+                ScheduledSalarySettled::TYPE
+            )
+        })?;
+        let response = self
+            .usecase
+            .handle(
+                &Actor::system(event.request_id, payload.company_id),
+                LaunchOnSettlementRequest {
+                    launch_id: payload.launch_id,
+                    inbox: InboxEntry {
+                        event_id: event.id,
+                        subscriber: self.name(),
+                    },
+                },
+            )
+            .await?;
+        tracing::debug!(
+            event_id = %event.id,
+            applied = response.data,
+            "{} handled",
+            ScheduledSalarySettled::TYPE
         );
         Ok(())
     }
