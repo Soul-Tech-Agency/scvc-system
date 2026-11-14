@@ -105,7 +105,7 @@ Some filters need one sentence to say what they match (the contracts' "Parceiro"
 
 | Width | Note | Top of line 1 to the top of the next content (totals, table) |
 |---|---|---|
-| ≥ 768 px | one line: **28 px** (8 + 20); a second line (48 px) only with two sentences or a name longer than the line | filter budget of the width + 8 px gap + the note: **80 + 28 = 108 px** at ≥ 1280 px with up to 4 chips |
+| ≥ 768 px | one line: **28 px** (8 + 20); a second line (48 px) only with two sentences or a name longer than the line | filter budget of the width + the note, whose 28 px already include the 8 px gap (the gap is never added twice): **80 + 28 = 108 px** at ≥ 1280 px with up to 4 chips; **128 + 28 = 156 px** at 768–1279 px with one chip line (168 + 28 = 196 px at that width's ceiling of two chip lines) |
 | < 768 px | wraps, at most 3 lines: **68 px** (8 + 60) | **148 + 68 = 216 px** |
 
 - The record's name inside the note follows `chipNameOf` (never a raw id; "…" while loading); it is not truncated, the sentence wraps.
