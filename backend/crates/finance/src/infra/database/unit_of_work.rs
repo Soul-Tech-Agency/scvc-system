@@ -15,7 +15,8 @@ use super::quality_standard_repository::{write_contract_quality, write_standard}
 use super::title_repository::{TitleRow, assemble};
 use super::{INBOX, conflict, write_error};
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, MonthlyWithholdingChange, SettingsChange, Stored, UnitOfWork,
+    Changes, MonthlyWithholdingChange, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange,
+    Stored, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -1893,6 +1894,9 @@ impl PgUnitOfWork {
         {
             return Ok(false);
         }
+        if let Some(guard) = &changes.salary_month {
+            lock_salary_month(&mut tx, guard, &changes).await?;
+        }
         for contract in &changes.touched_contracts {
             touch_contract(&mut tx, contract).await?;
         }
@@ -2040,6 +2044,105 @@ impl PgUnitOfWork {
     }
 }
 
+/// The advisory lock key of one employee's reference month (ADR 0015 Delta A.1, K1).
+pub(crate) fn salary_month_key(company_id: Uuid, employee_id: Uuid, month: NaiveDate) -> String {
+    format!(
+        "finance.salary_month:{company_id}:{employee_id}:{}",
+        month.format("%Y-%m")
+    )
+}
+
+/// ADR 0015 Delta A.1: first statement after the inbox. Takes the month's lock, re-reads what the
+/// use case decided on and locks the scheduled payments, then their payables (O1). A payment this
+/// commit cancels must still have no settlement at all (O2).
+async fn lock_salary_month(
+    conn: &mut PgConnection,
+    guard: &SalaryMonthGuard,
+    changes: &Changes,
+) -> Result<(), RepositoryError> {
+    sqlx::query("SET LOCAL lock_timeout = '10s'")
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(salary_month_key(
+            guard.company_id,
+            guard.employee_id,
+            guard.reference_month,
+        ))
+        .execute(&mut *conn)
+        .await?;
+    let scheduled: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT id, version FROM finance.employee_payments
+         WHERE company_id = $1 AND employee_id = $2 AND reference_month = $3
+           AND kind = 'salary' AND origin = 'scheduled_salary' AND status = 'registered'
+         ORDER BY id
+         FOR UPDATE",
+    )
+    .bind(guard.company_id)
+    .bind(guard.employee_id)
+    .bind(guard.reference_month)
+    .fetch_all(&mut *conn)
+    .await?;
+    let manual_registered: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM finance.employee_payments
+            WHERE company_id = $1 AND employee_id = $2 AND reference_month = $3
+              AND kind = 'salary' AND origin = 'manual' AND status = 'registered'
+         )",
+    )
+    .bind(guard.company_id)
+    .bind(guard.employee_id)
+    .bind(guard.reference_month)
+    .fetch_one(&mut *conn)
+    .await?;
+    if scheduled != guard.scheduled || manual_registered != guard.manual_registered {
+        return Err(RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string()));
+    }
+    let ids: Vec<Uuid> = scheduled.iter().map(|(id, _)| *id).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "SELECT id FROM finance.titles
+         WHERE company_id = $1 AND origin = 'employee_payment' AND origin_id = ANY($2)
+         ORDER BY id
+         FOR UPDATE",
+    )
+    .bind(guard.company_id)
+    .bind(&ids)
+    .execute(&mut *conn)
+    .await?;
+    let canceled: Vec<Uuid> = changes
+        .employee_payments
+        .iter()
+        .filter_map(|change| match change {
+            Stored::Changed(payment) if payment.is_canceled() && ids.contains(&payment.id()) => {
+                Some(payment.id())
+            }
+            _ => None,
+        })
+        .collect();
+    if canceled.is_empty() {
+        return Ok(());
+    }
+    let settled: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM finance.settlements s
+            JOIN finance.titles t ON t.id = s.title_id
+            WHERE t.company_id = $1 AND t.origin = 'employee_payment' AND t.origin_id = ANY($2)
+              AND s.deleted_at IS NULL
+         )",
+    )
+    .bind(guard.company_id)
+    .bind(&canceled)
+    .fetch_one(&mut *conn)
+    .await?;
+    if settled {
+        return Err(RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string()));
+    }
+    Ok(())
+}
+
 async fn settled_salaries(
     conn: &mut PgConnection,
     changes: &Changes,
@@ -2089,6 +2192,17 @@ mod tests {
     use crate::enterprise::value_objects::title_kind::TitleKind;
     use crate::enterprise::value_objects::title_origin::TitleOrigin;
     use crate::infra::database::testing::migrate;
+
+    #[test]
+    fn the_salary_month_key_is_pinned() {
+        let company_id: Uuid = "0190a6f2-3c4d-7e8f-9a0b-1c2d3e4f5a6b".parse().unwrap();
+        let employee_id: Uuid = "0190A6F2-0000-7000-8000-00000000000A".parse().unwrap();
+
+        assert_eq!(
+            salary_month_key(company_id, employee_id, "2026-03-01".parse().unwrap()),
+            "finance.salary_month:0190a6f2-3c4d-7e8f-9a0b-1c2d3e4f5a6b:0190a6f2-0000-7000-8000-00000000000a:2026-03"
+        );
+    }
 
     fn action(entity_id: Uuid) -> ActionPerformed {
         ActionPerformed::new(&Caller::system(None), "finance.test", "test", entity_id)

@@ -7785,3 +7785,67 @@ async fn a_transaction_and_a_transfer_are_corrected_in_place_through_patch(pool:
     assert_eq!(balance("Sicredi PJ"), 100_000 - 45_000);
     assert_eq!(balance("Caixa"), -58_000 + 45_000);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_manual_salary_answers_what_it_did_to_the_automatic_launch_of_its_month(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = Uuid::now_v7();
+    api.partners.set(api.company_id, jose, "José");
+    api.partners.set_types(
+        api.company_id,
+        jose,
+        &[shared_kernel::value_objects::PartnerType::Employee],
+    );
+    let salaries = api.category("Salários").await;
+    let launch_id = Uuid::now_v7();
+    api.deliver(&shared_kernel::events::EmployeeSalaryLaunchRequested {
+        company_id: api.company_id,
+        launch_id,
+        partner_id: jose,
+        reference_month: "2026-10-01".parse().unwrap(),
+        amount: 250_000,
+        due_on: "2026-10-07".parse().unwrap(),
+        category_id: salaries.parse().unwrap(),
+    })
+    .await;
+    let launched: Uuid = sqlx::query_scalar(
+        "SELECT id FROM finance.employee_payments WHERE company_id = $1 AND origin_id = $2",
+    )
+    .bind(api.company_id)
+    .bind(launch_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let request = |month: &str, kind: &str| {
+        json!({
+            "employee_id": jose, "kind": kind, "reference_month": month, "amount": 250_000,
+            "category_id": salaries, "due_on": "2026-10-05"
+        })
+    };
+
+    let (status, replaced) = api
+        .owner(
+            Method::POST,
+            "/employee-payments",
+            Some(request("2026-10", "salary")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{replaced}");
+    assert_eq!(
+        replaced["salary_duplicate"],
+        json!({
+            "reference_month": "2026-10",
+            "outcome": "canceled",
+            "canceled_payment_ids": [launched],
+        })
+    );
+
+    for body in [request("2026-10", "salary"), request("2026-10", "advance")] {
+        let (status, answer) = api
+            .owner(Method::POST, "/employee-payments", Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        assert!(answer.as_object().unwrap().contains_key("salary_duplicate"));
+        assert_eq!(answer["salary_duplicate"], Value::Null);
+    }
+}

@@ -4,9 +4,12 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::EventEnvelope;
 
 use super::contract_repository::highest_sequence;
+use super::employee_payment_repository::registered_salaries;
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
 use super::{FakeFinance, State};
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+use crate::application::repositories::traits::unit_of_work::{
+    Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, UnitOfWork,
+};
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
 };
@@ -426,6 +429,49 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     Ok(())
 }
 
+fn check_salary_month(
+    state: &mut State,
+    guard: &SalaryMonthGuard,
+    changes: &Changes,
+) -> Result<(), RepositoryError> {
+    let changed = || RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string());
+    if state.salary_month_conflicts > 0 {
+        state.salary_month_conflicts -= 1;
+        return Err(changed());
+    }
+    let registered = registered_salaries(
+        &state.employee_payments,
+        guard.company_id,
+        guard.employee_id,
+        guard.reference_month,
+    );
+    let seen = SalaryMonthGuard::new(
+        guard.company_id,
+        guard.employee_id,
+        guard.reference_month,
+        &registered,
+    );
+    if seen != *guard {
+        return Err(changed());
+    }
+    let settled = changes.employee_payments.iter().any(|change| match change {
+        Stored::Changed(payment) if payment.is_canceled() => {
+            let origin = TitleOrigin::EmployeePayment(payment.id());
+            state.titles.iter().any(|title| {
+                title.origin() == origin
+                    && state.settlements.iter().any(|settlement| {
+                        settlement.title_id() == title.id() && !settlement.is_removed()
+                    })
+            })
+        }
+        _ => false,
+    });
+    if settled {
+        return Err(changed());
+    }
+    Ok(())
+}
+
 fn settled_salary_events(
     state: &State,
     changes: &Changes,
@@ -470,6 +516,9 @@ impl UnitOfWork for FakeFinance {
                 .contains(&(inbox.event_id, inbox.subscriber.to_string()))
         {
             return Ok(false);
+        }
+        if let Some(guard) = &changes.salary_month {
+            check_salary_month(&mut state, guard, &changes)?;
         }
         check(&state, &changes)?;
         let (new_months, month_titles) = plan_months(&state, &changes)?;
@@ -562,6 +611,7 @@ impl UnitOfWork for FakeFinance {
             actions,
             events,
             inbox,
+            salary_month: _,
         } = changes;
 
         for change in &withholding_taxes {

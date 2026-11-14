@@ -98,6 +98,8 @@ pub struct State {
     pub inbox: HashSet<(Uuid, String)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
+    /// Commits with a salary-month guard to refuse before checking it, as if the month changed.
+    pub salary_month_conflicts: usize,
     pub commits: usize,
 }
 

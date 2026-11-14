@@ -26,7 +26,8 @@ use crate::application::usecases::employee_payment::list::{
     ListEmployeePaymentsRequest, ListEmployeePaymentsUseCase,
 };
 use crate::application::usecases::employee_payment::register::{
-    RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase,
+    RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase, SalaryDuplicate,
+    SalaryDuplicateOutcome,
 };
 use crate::application::usecases::employee_payment::summary::{
     EmployeeMonth, EmployeePaymentSummaryRequest, EmployeePaymentSummaryUseCase,
@@ -114,6 +115,46 @@ impl EmployeePaymentData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct EmployeePaymentBody {
     data: EmployeePaymentData,
+}
+
+/// What a manual Salário did to the automatic launches of its month (AC-35): `null` unless the
+/// payment is a Salário and an automatic launch of that employee and month was registered.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SalaryDuplicateData {
+    #[schema(example = "2026-10")]
+    reference_month: String,
+    /// `canceled`: the automatic launches with no settlement were canceled (it wins when both
+    /// kinds exist); `warning`: every automatic launch of the month has a settlement, nothing
+    /// changed.
+    outcome: SalaryDuplicateOutcomeData,
+    /// The automatic payments canceled by this registration; empty for `warning`.
+    canceled_payment_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SalaryDuplicateOutcomeData {
+    Canceled,
+    Warning,
+}
+
+impl SalaryDuplicateData {
+    fn new(duplicate: &SalaryDuplicate) -> Self {
+        Self {
+            reference_month: duplicate.reference_month.format("%Y-%m").to_string(),
+            outcome: match duplicate.outcome {
+                SalaryDuplicateOutcome::Canceled => SalaryDuplicateOutcomeData::Canceled,
+                SalaryDuplicateOutcome::Warning => SalaryDuplicateOutcomeData::Warning,
+            },
+            canceled_payment_ids: duplicate.canceled_payment_ids.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RegisteredEmployeePaymentBody {
+    data: EmployeePaymentData,
+    salary_duplicate: Option<SalaryDuplicateData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -211,12 +252,12 @@ pub struct EmployeePaymentSummaryBody {
         description = "A payment to an employee (a partner of type `employee`): its `kind` (`salary`, `daily_wage`, `advance`, `overtime`, `vacation`, `thirteenth_salary`, `termination`, `bonus`, or `other`), the `reference_month` it pays (`yyyy-mm`), the `amount` paid, the `days` it pays (only and always for `daily_wage`, in halves: `4.5`), an expense `category_id`, and either the payable's `due_on` or `paid_from`, for one already paid (the payable is then settled on that date from that account)"
     ),
     responses(
-        (status = 201, description = "The payment and its payable to the employee, described `{tipo} {mm/aaaa}` (`Salário 09/2026`, `Diárias 09/2026 (4,5 dias)`)", body = EmployeePaymentBody),
+        (status = 201, description = "The payment and its payable to the employee, described `{tipo} {mm/aaaa}` (`Salário 09/2026`, `Diárias 09/2026 (4,5 dias)`). For a `salary`, the automatic launches of that employee and month with no settlement at all are canceled in the same operation (the clerk as actor) and listed in `salary_duplicate` (`outcome: canceled`); when every one has a settlement nothing changes (`outcome: warning`); `salary_duplicate` is `null` when there is no automatic launch of that month, and for every other kind", body = RegisteredEmployeePaymentBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee_payment:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The employee, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The category or the account was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)", body = ErrorBody),
         (status = 422, description = "A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -225,7 +266,7 @@ pub async fn register(
     State(finance): FinanceState,
     actor: Actor,
     ApiJson(body): ApiJson<RegisterEmployeePaymentBody>,
-) -> Result<(StatusCode, Json<EmployeePaymentBody>), UseCaseError> {
+) -> Result<(StatusCode, Json<RegisteredEmployeePaymentBody>), UseCaseError> {
     let response =
         RegisterEmployeePaymentUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(
@@ -248,8 +289,12 @@ pub async fn register(
             .await?;
     Ok((
         StatusCode::CREATED,
-        Json(EmployeePaymentBody {
+        Json(RegisteredEmployeePaymentBody {
             data: EmployeePaymentData::new(&response.data, &response.labels),
+            salary_duplicate: response
+                .salary_duplicate
+                .as_ref()
+                .map(SalaryDuplicateData::new),
         }),
     ))
 }

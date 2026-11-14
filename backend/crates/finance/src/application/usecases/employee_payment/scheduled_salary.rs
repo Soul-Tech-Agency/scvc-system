@@ -14,7 +14,8 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::employee_payment_json;
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use super::salary_month::{ROUNDS, contention, month_changed};
+use crate::application::repositories::traits::unit_of_work::{Changes, SalaryMonthGuard, Stored};
 use crate::application::usecases::commercial::{GeneratedTitle, generated};
 use crate::application::usecases::{Ports, Repositories, require_system, rule};
 use crate::enterprise::entities::employee_payment::{
@@ -26,8 +27,9 @@ use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 /// The code of a business refusal, from the set ADR 0015 gives `staff`: `partner_not_employee`,
-/// `not_found` (the partner or the category, in the event's company), `category_kind_mismatch`
-/// and `invalid` (any field). Anything else (the database, a port that failed) is transient and
+/// `not_found` (the partner or the category, in the event's company), `category_kind_mismatch`,
+/// `invalid` (any field), and `paid_by_hand` (decided in `attempt`, ADR 0015 C1-S1b). Anything
+/// else (the database, a port that failed) is transient and
 /// returned so the outbox redelivers.
 fn refusal_code(error: &UseCaseError) -> Option<String> {
     match error {
@@ -81,6 +83,22 @@ impl RegisterScheduledSalaryUseCase {
         request: RegisterScheduledSalaryRequest,
     ) -> Result<RegisterScheduledSalaryOutcome, UseCaseError> {
         require_system(actor)?;
+        for _ in 0..ROUNDS {
+            match self.attempt(actor, &request).await {
+                Err(error) if month_changed(&error) => {}
+                outcome => return outcome,
+            }
+        }
+        Err(contention())
+    }
+
+    /// One decision and its commit. A month that changed before the unit of work locked it
+    /// (a manual Salário committed meanwhile) returns the salary-month conflict.
+    async fn attempt(
+        &self,
+        actor: &Actor,
+        request: &RegisterScheduledSalaryRequest,
+    ) -> Result<RegisterScheduledSalaryOutcome, UseCaseError> {
         let company_id = actor.company_id();
         let launch_id = request.launch_id;
 
@@ -93,7 +111,7 @@ impl RegisterScheduledSalaryUseCase {
             .next();
         let prepared = match existing {
             Some(payment) => self.existing(company_id, payment).await?,
-            None => match self.prepare(actor, &request).await {
+            None => match self.prepare(actor, request).await {
                 Ok(prepared) => prepared,
                 Err(error) => match refusal_code(&error) {
                     Some(code) => Prepared::Rejected { code },
@@ -103,6 +121,35 @@ impl RegisterScheduledSalaryUseCase {
         };
 
         let mut changes = Changes::received(request.inbox);
+        let prepared = match prepared {
+            Prepared::New { payment, title } => {
+                let registered = self
+                    .repositories
+                    .employee_payments
+                    .registered_salaries(
+                        company_id,
+                        payment.employee_id(),
+                        payment.reference_month(),
+                    )
+                    .await?;
+                let guard = SalaryMonthGuard::new(
+                    company_id,
+                    payment.employee_id(),
+                    payment.reference_month(),
+                    &registered,
+                );
+                let paid_by_hand = guard.manual_registered;
+                changes.salary_month = Some(guard);
+                if paid_by_hand {
+                    Prepared::Rejected {
+                        code: "paid_by_hand".to_string(),
+                    }
+                } else {
+                    Prepared::New { payment, title }
+                }
+            }
+            other => other,
+        };
         let outcome = match prepared {
             Prepared::Rejected { code } => {
                 changes.actions.push(
