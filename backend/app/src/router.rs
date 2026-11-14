@@ -226,6 +226,7 @@ pub(crate) fn permission_catalog() -> Arc<[&'static str]> {
         .chain(procurement::PERMISSIONS)
         .chain(drying::PERMISSIONS)
         .chain(farming::PERMISSIONS)
+        .chain(payroll::PERMISSIONS)
         .chain(data_export::PERMISSIONS)
         .copied()
         .collect()
@@ -1056,6 +1057,7 @@ mod tests {
                 + procurement::PERMISSIONS.len()
                 + drying::PERMISSIONS.len()
                 + farming::PERMISSIONS.len()
+                + payroll::PERMISSIONS.len()
                 + data_export::PERMISSIONS.len()
         );
         assert!(catalog.contains(&"member:create"));
@@ -1066,6 +1068,8 @@ mod tests {
         assert!(catalog.contains(&"ticket:create"));
         assert!(catalog.contains(&"sale:update"));
         assert!(catalog.contains(&"invoice:create"));
+        assert!(catalog.contains(&"payroll:read"));
+        assert!(catalog.contains(&"payroll_summary:read"));
         assert!(catalog.contains(&"invoice_import:create"));
         assert!(catalog.contains(&"partner_payment_account:read"));
         assert!(catalog.contains(&"withholding_tax:create"));
@@ -9743,7 +9747,7 @@ mod tests {
     const MARCH_EXPENSES: &str = "/finance/reports/expenses?from=2026-03-01&to=2026-03-31";
 
     #[sqlx::test]
-    async fn an_owner_over_a_read_scope_without_payroll_summary_gets_no_personnel(pool: PgPool) {
+    async fn an_owner_over_a_read_scope_with_payroll_summary_gets_personnel(pool: PgPool) {
         let Connected {
             api,
             session,
@@ -9752,20 +9756,19 @@ mod tests {
         } = connect_assistant_with(pool, "read").await;
         payroll_expense_in_march(&api, &session, &company).await;
         assert!(
-            !auth::assistant_scope_permissions()
+            auth::assistant_scope_permissions()
                 .iter()
                 .any(|(scope, permissions)| *scope == "read"
                     && permissions.contains(&shared_kernel::value_objects::PAYROLL_SUMMARY_READ)),
-            "ADR 0017 P1 adds it; then this test moves to ADR 0020 D1-2 case 2"
+            "ADR 0017 Decision 12 puts payroll_summary:read in the read scope (ADR 0020 D1-2 case 2)"
         );
 
         let (status, report) =
             mcp_get(&api.router, MARCH_EXPENSES, &access, Some(MCP_SECRET)).await;
 
         assert_eq!(status, StatusCode::OK, "{report}");
-        assert_eq!(report["data"]["personnel"], Value::Null);
-        assert_eq!(report["data"]["total"]["paid"], 0);
-        assert_eq!(report["data"]["categories"], json!([]));
+        assert_eq!(report["data"]["personnel"]["paid"], 5_000);
+        assert_eq!(report["data"]["total"]["paid"], 5_000);
 
         let (status, _, on_screen) = api
             .call("GET", MARCH_EXPENSES, Some(&session), Some(&company), None)

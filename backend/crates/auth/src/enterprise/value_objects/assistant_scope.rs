@@ -49,6 +49,7 @@ macro_rules! with_read_permissions {
             "field_application:read",
             "field_harvest:read",
             "field_cost:read",
+            "payroll_summary:read",
             $($extra),*
         ]
     };
@@ -72,6 +73,7 @@ pub const NEVER_GRANTED: &[&str] = &[
     "employee_payment:",
     "request_record:",
     "change_record:",
+    "payroll:",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
