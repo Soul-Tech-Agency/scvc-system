@@ -163,6 +163,20 @@ describe("RunsPage", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Folha de 09/2026 estornada."));
   });
 
+  it("sends the estorno again after run_changed even with the same reason", async () => {
+    const served = serveRuns([september], { changedByOther: true });
+    renderPayrollPage(<RunsPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da folha de 09/2026" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Estornar folha" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Estornar a folha de 09/2026?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Duplicada");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    await within(dialog).findByRole("alert");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    await waitFor(() => expect(served.reversed).toHaveLength(2));
+  });
+
   it("hides Estornar without payroll:create", async () => {
     serveRuns([september]);
     renderPayrollPage(<RunsPage />, { membership: restrictedTo("payroll:read") });

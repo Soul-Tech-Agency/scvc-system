@@ -238,6 +238,19 @@ describe("RubricsPage", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("sends a second save after a conflict even with the same values", async () => {
+    const served = serveRubrics([overtime], { conflictOnce: true });
+    renderPayrollPage(<RubricsPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da rubrica 150" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Editar" }));
+    const dialog = await screen.findByRole("dialog", { name: "Editar rubrica 150" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await within(dialog).findByRole("alert");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(served.updated).toHaveLength(2));
+  });
+
   it("refreshes the version after a conflict on inactivate", async () => {
     const served = serveRubrics([overtime], { conflictOnce: true });
     renderPayrollPage(<RubricsPage />);

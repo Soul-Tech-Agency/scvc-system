@@ -81,7 +81,7 @@ export const CHARGE_PROFILE_DIALOG_TEXTS = {
 };
 
 const API_ERRORS: ApiErrorOptions<ChargeProfileInput> = {
-  codes: { profile_confirmed: "alert" },
+  codes: { profile_confirmed: "alert", conflict: "none", profile_superseded: "none" },
 };
 
 function stopOuterSubmit(event: FormEvent) {
@@ -291,9 +291,8 @@ function ProfileForm({
         await create.mutateAsync({ ...body, valid_from: competenceDate(values.valid_from) });
       }
     } catch (error) {
-      if (!editing || !isStale(error)) throw error;
-      setConflict(errorMessage(error));
-      return;
+      if (editing && isStale(error)) setConflict(errorMessage(error));
+      throw error;
     }
     notify.success(CHARGE_PROFILE_DIALOG_TEXTS.saved);
     onSaved();

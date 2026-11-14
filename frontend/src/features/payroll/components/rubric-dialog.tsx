@@ -59,7 +59,7 @@ export const RUBRIC_DIALOG_TEXTS = {
 };
 
 const API_ERRORS: ApiErrorOptions<RubricInput> = {
-  codes: { rubric_code_exists: "code" },
+  codes: { rubric_code_exists: "code", conflict: "none" },
 };
 
 const BASES = [
@@ -134,8 +134,8 @@ function RubricForm({
       notify.success(RUBRIC_DIALOG_TEXTS.saved);
       onSaved(saved);
     } catch (error) {
-      if (!isConflict(error)) throw error;
-      setConflict(errorMessage(error));
+      if (isConflict(error)) setConflict(errorMessage(error));
+      throw error;
     }
   };
 

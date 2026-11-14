@@ -3,15 +3,15 @@
 import { Fragment, useState } from "react";
 
 import { DateTime, Money } from "@/components/shared/formatted-values";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { errorMessage } from "@/lib/api/api-error";
 
 import type { Rubric } from "../api/rubrics";
 import { useRunDiff } from "../api/runs";
-import type { RubricNature, RunEmployeeData, VersionSummaryData } from "../api/types";
+import type { EmployeeDiffData, RubricNature, RunEmployeeData, VersionSummaryData } from "../api/types";
 import { RUBRIC_NATURES } from "../lib/labels";
 
 export const RUN_TABS_TEXTS = {
@@ -28,8 +28,32 @@ export const RUN_TABS_TEXTS = {
   compareLabel: (number: number) => `Comparar a versão ${number} com a atual`,
   diffTitle: (from: number, to: number) => `Mudanças da versão ${from} para a ${to}`,
   removed: "Funcionário removido",
-  changes: { added: "Incluído", removed: "Retirado", changed: "Alterado", same: "Sem mudança" } as Record<string, string>,
-  noChanges: "Nenhuma mudança entre as versões.",
+  changes: { added: "Entrou na folha", removed: "Saiu da folha", changed: "Alterado" } as Record<string, string>,
+  fields: {
+    job_title: "Cargo",
+    base_salary: "Salário base",
+    monthly_hours: "Horas/mês",
+    bases: "Bases",
+    lines: "Rubricas",
+  } as Record<string, string>,
+  changed: (fields: string) => `Mudou: ${fields}`,
+  summary: (counts: { changed: number; added: number; removed: number; same: number }) =>
+    [
+      counts.changed ? `${counts.changed} ${counts.changed === 1 ? "alterado" : "alterados"}` : null,
+      counts.added ? `${counts.added} ${counts.added === 1 ? "entrou" : "entraram"}` : null,
+      counts.removed ? `${counts.removed} ${counts.removed === 1 ? "saiu" : "saíram"}` : null,
+      counts.same ? `${counts.same} sem mudança` : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  closing: "Para conferir as rubricas, abra o funcionário em cada versão.",
+  noChanges: (from: number, to: number) =>
+    `Nenhuma mudança nos funcionários entre a versão ${from} e a ${to}. Os totais do contador de cada versão estão na lista de versões.`,
+  diffError: "Não foi possível comparar as versões.",
+  openVersion: "Para ver os totais calculados de uma versão, abra a versão.",
+  unknownMember: "membro não identificado",
+  reason: (text: string) => `Motivo: ${text}`,
+  sources: { manual: "Manual", file_import: "Importada" } as Record<string, string>,
 };
 
 type RubricRow = { rubric_id: string; employees: number; amount: number };
@@ -110,6 +134,50 @@ export function RunRubricsTab({
   );
 }
 
+function DiffList({ entries, from, to }: { entries: readonly EmployeeDiffData[]; from: number; to: number }) {
+  const counts = { changed: 0, added: 0, removed: 0, same: 0 };
+  for (const entry of entries) {
+    if (entry.change in counts) counts[entry.change as keyof typeof counts] += 1;
+  }
+  const shown = entries.filter((entry) => entry.change !== "same");
+  if (shown.length === 0) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {RUN_TABS_TEXTS.noChanges(from, to)}
+      </p>
+    );
+  }
+  return (
+    <div role="status" className="flex flex-col gap-3">
+      <p className="text-sm">{RUN_TABS_TEXTS.summary(counts)}</p>
+      <ul className="flex flex-col gap-3">
+        {shown.map((entry) => (
+          <li key={entry.employee_id} className="flex flex-col gap-1 rounded-lg border p-3">
+            <span className="flex flex-wrap items-center gap-2 font-medium">
+              {entry.employee_purged ? RUN_TABS_TEXTS.removed : (entry.employee_name ?? RUN_TABS_TEXTS.removed)}
+              <Badge variant={entry.change === "changed" ? "warning" : "outline"}>
+                {RUN_TABS_TEXTS.changes[entry.change] ?? entry.change}
+              </Badge>
+            </span>
+            {entry.fields.length > 0 ? (
+              <span className="text-sm text-muted-foreground">
+                {RUN_TABS_TEXTS.changed(entry.fields.map((field) => RUN_TABS_TEXTS.fields[field] ?? field).join(", "))}
+              </span>
+            ) : null}
+            {(["earnings", "deductions", "net"] as const).map((key) => (
+              <span key={key} className="text-sm tabular-nums">
+                {key === "earnings" ? "Proventos" : key === "deductions" ? "Descontos" : "Líquido"}{" "}
+                {entry.before ? <Money value={entry.before[key]} /> : "—"} → {entry.after ? <Money value={entry.after[key]} /> : "—"}
+              </span>
+            ))}
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm text-muted-foreground">{RUN_TABS_TEXTS.closing}</p>
+    </div>
+  );
+}
+
 function DiffDialog({
   runId,
   current,
@@ -137,32 +205,23 @@ function DiffDialog({
           <Skeleton className="h-24 w-full" />
         ) : diff.isError ? (
           <p role="alert" className="text-sm text-destructive">
-            {errorMessage(diff.error)}
+            {RUN_TABS_TEXTS.diffError}
           </p>
         ) : (
-          <ul className="flex flex-col gap-3" role="status">
-            {diff.data.data.filter((change) => change.change !== "same").length === 0 ? (
-              <li className="text-sm text-muted-foreground">{RUN_TABS_TEXTS.noChanges}</li>
-            ) : null}
-            {diff.data.data
-              .filter((change) => change.change !== "same")
-              .map((change) => (
-                <li key={change.employee_id} className="flex flex-col gap-1 rounded-lg border p-3">
-                  <span className="font-medium">
-                    {change.employee_purged ? RUN_TABS_TEXTS.removed : change.employee_name} ·{" "}
-                    {RUN_TABS_TEXTS.changes[change.change] ?? change.change}
-                  </span>
-                  <span className="text-sm tabular-nums">
-                    Líquido{" "}
-                    {change.before ? <Money value={change.before.net} /> : "—"} →{" "}
-                    {change.after ? <Money value={change.after.net} /> : "—"}
-                  </span>
-                </li>
-              ))}
-          </ul>
+          <DiffList entries={diff.data.data} from={against ?? 0} to={current} />
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function MemberName({ name }: { name: string | null }) {
+  if (name) return <>{name}</>;
+  return (
+    <>
+      <span aria-hidden="true">—</span>
+      <span className="sr-only">{RUN_TABS_TEXTS.unknownMember}</span>
+    </>
   );
 }
 
@@ -170,11 +229,13 @@ export function RunVersionsTab({
   runId,
   versions,
   current,
+  memberName,
   onView,
 }: {
   runId: string;
   versions: readonly VersionSummaryData[];
   current: number;
+  memberName: (userId: string) => string | null;
   onView: (number: number) => void;
 }) {
   const [comparing, setComparing] = useState<number | null>(null);
@@ -188,6 +249,9 @@ export function RunVersionsTab({
             <TableRow>
               <TableHead scope="col">Versão</TableHead>
               <TableHead scope="col">Registrada em</TableHead>
+              <TableHead scope="col">Por</TableHead>
+              <TableHead scope="col">Origem</TableHead>
+              <TableHead scope="col">Totais do contador</TableHead>
               <TableHead scope="col">Situação</TableHead>
               <TableHead scope="col">
                 <span className="sr-only">Ações</span>
@@ -198,8 +262,25 @@ export function RunVersionsTab({
             {sorted.map((version) => (
               <TableRow key={version.number}>
                 <TableCell className="tabular-nums">v{version.number}</TableCell>
-                <TableCell>
+                <TableCell className="whitespace-normal">
                   <DateTime value={version.created_at} />
+                  {version.reason ? (
+                    <span className="block text-sm text-muted-foreground">{RUN_TABS_TEXTS.reason(version.reason)}</span>
+                  ) : null}
+                </TableCell>
+                <TableCell>
+                  <MemberName name={memberName(version.created_by)} />
+                </TableCell>
+                <TableCell>{RUN_TABS_TEXTS.sources[version.source] ?? "—"}</TableCell>
+                <TableCell className="whitespace-normal tabular-nums">
+                  {version.reported ? (
+                    <>
+                      Proventos <Money value={version.reported.earnings} /> · Descontos <Money value={version.reported.deductions} /> ·
+                      Líquido <Money value={version.reported.net} />
+                    </>
+                  ) : (
+                    "—"
+                  )}
                 </TableCell>
                 <TableCell>
                   {version.void
@@ -237,6 +318,7 @@ export function RunVersionsTab({
           </TableBody>
         </Table>
       </div>
+      <p className="mt-2 text-sm text-muted-foreground">{RUN_TABS_TEXTS.openVersion}</p>
       <DiffDialog runId={runId} current={current} against={comparing} onClose={() => setComparing(null)} />
     </>
   );

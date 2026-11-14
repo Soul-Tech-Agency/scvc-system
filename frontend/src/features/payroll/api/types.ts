@@ -260,7 +260,15 @@ export type RunData = {
   created_at: string;
 };
 
-export type VersionSummaryData = { number: number; void: boolean; created_by: string; created_at: string };
+export type VersionSummaryData = {
+  number: number;
+  void: boolean;
+  source: string;
+  reason: string | null;
+  reported: TotalsData | null;
+  created_by: string;
+  created_at: string;
+};
 
 export type RunDocumentData = {
   document_id: string;
@@ -297,6 +305,67 @@ export type EmployeeDiffData = {
 };
 
 export type DiffBody = { number: number; against: number; data: EmployeeDiffData[] };
+
+export type ChargeStatus = "ok" | "divergent" | "no_guide" | "no_breakdown";
+
+export type ChargeGroupData = {
+  estimated: number;
+  actual: number | null;
+  difference: number | null;
+  status: ChargeStatus;
+  cost_basis: "guide" | "estimate";
+};
+
+export type WithholdingData = { run: number; guide: number | null; divergent: boolean };
+
+export type SocialSecurityData = {
+  group: ChargeGroupData;
+  employer_inss: number;
+  rat: number;
+  third_parties: number;
+  employee_inss: WithholdingData;
+  irrf: WithholdingData;
+};
+
+export type GuideKind = "fgts_digital" | "dctfweb_darf" | "darf_irrf" | "other";
+
+export type GuideData = {
+  id: string;
+  competence: string;
+  guide_kind: GuideKind;
+  period: string;
+  version: number;
+  titles: { title_id: string; role: string }[];
+  lines: { revenue_code_id: string; amount: number }[];
+  created_at: string;
+};
+
+export type ChargeGuideData = {
+  guide: GuideData;
+  titles: { title_id: string; total: number | null; removed_in_finance: boolean; due_on: string | null }[];
+  consistency: { role: string; titles: number; lines: number; consistent: boolean }[];
+  no_breakdown: boolean;
+};
+
+export type EmployeeFgtsData = {
+  employee_id: string;
+  partner_id: string;
+  employee_name: string | null;
+  employee_purged: boolean;
+  reported: number;
+  estimated: number;
+};
+
+export type ChargesData = {
+  competence: string;
+  profile_missing: boolean;
+  profile_valid_from?: string | null;
+  fgts: ChargeGroupData;
+  social_security: SocialSecurityData;
+  social_security_thirteenth: SocialSecurityData | null;
+  guides: ChargeGuideData[];
+  fgts_by_employee: EmployeeFgtsData[] | null;
+};
 
 type Data<T> = { data: T };
 type Json<T> = { content: { "application/json": T } };
@@ -363,6 +432,9 @@ export type PayrollPaths = {
   };
   "/payroll/imports/{id}/commit": {
     post: Operation<IdPath, never, CommitImportBody, Data<RunData>>;
+  };
+  "/payroll/charges": {
+    get: Operation<never, { competence: string }, never, Data<ChargesData>>;
   };
   "/payroll/rubrics": {
     get: Operation<never, { include_inactive?: boolean }, never, Data<RubricData[]>>;

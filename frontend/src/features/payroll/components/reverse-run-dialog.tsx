@@ -19,6 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage, isApiError } from "@/lib/api/api-error";
+import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
@@ -40,6 +41,10 @@ export const REVERSE_RUN_TEXTS = {
 };
 
 export const REASON_MAX = 500;
+
+const API_ERRORS: ApiErrorOptions<ReverseInput> = {
+  codes: { conflict: "none", run_changed: "none", run_void: "none" },
+};
 
 const reverseSchema = z.object({
   reason: z.string().trim().min(1, { error: REVERSE_RUN_TEXTS.reasonRequired }).max(REASON_MAX),
@@ -76,10 +81,7 @@ function ReverseForm({
     try {
       await reverse.mutateAsync({ id: target.id, body: { base_number: target.baseNumber, reason: values.reason } });
     } catch (error) {
-      if (isConflict(error) || (isApiError(error) && error.code === "run_void")) {
-        setConflict(errorMessage(error));
-        return;
-      }
+      if (isConflict(error) || (isApiError(error) && error.code === "run_void")) setConflict(errorMessage(error));
       throw error;
     }
     notify.success(REVERSE_RUN_TEXTS.done(month));
@@ -94,7 +96,7 @@ function ReverseForm({
   };
 
   return (
-    <Form form={form} onSubmit={onSubmit} warnOnLeave={false} className="gap-4">
+    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
       {conflict ? <ConflictAlert
           message={conflict}
           onRefresh={() => void refresh()}

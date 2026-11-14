@@ -1,16 +1,20 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { setViewportWidth } from "@/test/match-media";
 import { aRubric, aRunData, aRunEmployee } from "@/test/payroll/factories";
-import { anError, serveRubrics, serveRunDetail } from "@/test/payroll/handlers";
+import { anError, serveMemberNames, serveRubrics, serveRunDetail } from "@/test/payroll/handlers";
 import { renderPayrollPage } from "@/test/payroll/render";
 import { restrictedTo } from "@/test/render";
 
 import { RunPage } from "./run-page";
+
+beforeEach(() => {
+  serveMemberNames([{ user_id: "01960000-0000-7000-8000-0000000000a1", name: "Ana Clara" }]);
+});
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
@@ -41,6 +45,7 @@ const removed = aRunEmployee({
 const v1 = aRunData({ number: 1, current_number: 1, created_at: "2026-11-03T12:00:00Z" });
 const v2 = aRunData({
   number: 2,
+  reason: "Contador corrigiu o IRRF",
   current_number: 2,
   source: "file_import",
   employees: [aRunEmployee(), removed],
@@ -74,6 +79,8 @@ describe("RunPage", () => {
     expect(screen.getByText("Mensal")).toBeInTheDocument();
     expect(screen.getByText("Importada")).toBeInTheDocument();
     expect(screen.getByText("Versão 2 · Atual")).toBeInTheDocument();
+    expect(await screen.findByText(/por Ana Clara/)).toBeInTheDocument();
+    expect(screen.getByText("Motivo: Contador corrigiu o IRRF")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Corrigir (nova versão)" })).toHaveAttribute("href", `/folha/nova?corrigir=${v2.id}`);
     expect(screen.getByRole("button", { name: "Baixar PDF" })).toBeInTheDocument();
 
@@ -148,9 +155,18 @@ describe("RunPage", () => {
     expect(within(rubrics).getByText("Subtotal de descontos")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("tab", { name: "Versões" }));
+    const versions = screen.getByRole("table", { name: "Versões da folha" });
+    const v2Row = within(versions).getAllByRole("row")[1];
+    expect(within(v2Row).getByText("Importada")).toBeInTheDocument();
+    expect(within(v2Row).getByText("Motivo: Contador corrigiu o IRRF")).toBeInTheDocument();
+    expect(within(v2Row).getByText("Ana Clara")).toBeInTheDocument();
+    expect(v2Row).toHaveTextContent("Líquido R$ 3.916,75");
+    expect(screen.getByText("Para ver os totais calculados de uma versão, abra a versão.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Comparar a versão 1 com a atual" }));
     const dialog = await screen.findByRole("dialog", { name: "Mudanças da versão 1 para a 2" });
-    expect(await within(dialog).findByText("Funcionário removido · Incluído")).toBeInTheDocument();
+    expect(await within(dialog).findByText("1 entrou")).toBeInTheDocument();
+    expect(within(dialog).getByText("Entrou na folha")).toBeInTheDocument();
+    expect(within(dialog).getByText("Para conferir as rubricas, abra o funcionário em cada versão.")).toBeInTheDocument();
     expect(served.diffs).toEqual([{ number: 2, against: "1" }]);
     await userEvent.keyboard("{Escape}");
 

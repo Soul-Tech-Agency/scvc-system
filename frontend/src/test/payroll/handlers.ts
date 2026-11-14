@@ -425,7 +425,17 @@ export function serveRunEntry({
       }
       return response(200).json({
         data: current,
-        versions: [{ number: current.current_number, void: current.void, created_by: current.created_by, created_at: current.created_at }],
+        versions: [
+          {
+            number: current.current_number,
+            void: current.void,
+            source: current.source,
+            reason: current.reason,
+            reported: current.reported,
+            created_by: current.created_by,
+            created_at: current.created_at,
+          },
+        ],
         documents: [],
       });
     }),
@@ -474,7 +484,15 @@ export function serveRunDetail({
   let all = [...versions];
   const latest = () => all.reduce((top, each) => (each.number > top.number ? each : top));
   const summaries = (): VersionSummaryData[] =>
-    all.map((each) => ({ number: each.number, void: each.void, created_by: each.created_by, created_at: each.created_at }));
+    all.map((each) => ({
+      number: each.number,
+      void: each.void,
+      source: each.source,
+      reason: each.reason,
+      reported: each.reported,
+      created_by: each.created_by,
+      created_at: each.created_at,
+    }));
   server.use(
     payrollHttp.get("/payroll/runs/{id}", ({ params, request, response }) => {
       const query = new URL(request.url).searchParams;
@@ -501,4 +519,12 @@ export function serveRunDetail({
     }),
   );
   return record;
+}
+
+export function serveMemberNames(members: { user_id: string; name: string }[]) {
+  server.use(
+    rawHttp.get(`${API_URL}/member-names`, () =>
+      HttpResponse.json({ data: members, meta: { page: 1, per_page: 100, total: members.length } }),
+    ),
+  );
 }

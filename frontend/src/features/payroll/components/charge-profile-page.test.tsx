@@ -217,6 +217,18 @@ describe("ChargeProfilePage", () => {
     expect(served.superseded.map((each) => each.id)).toEqual([seed.id, `${seed.id}-other`]);
   });
 
+  it("sends a second save after a conflict even with the same values", async () => {
+    const served = serveChargeProfiles([seed], { supersededByOther: true });
+    renderPayrollPage(<ChargeProfilePage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    const dialog = await screen.findByRole("dialog", { name: "Editar a vigência de 01/2026" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await within(dialog).findByRole("alert");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(served.superseded).toHaveLength(2));
+  });
+
   it("shows the API's message in the dialog when the version was confirmed meanwhile", async () => {
     serveChargeProfiles([seed], {
       writeFailure: {

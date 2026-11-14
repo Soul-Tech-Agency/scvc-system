@@ -19,8 +19,9 @@ import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, Tabl
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
-import { formatMoney, MINUS_SIGN } from "@/lib/formatters";
+import { formatDate, formatMoney, MINUS_SIGN } from "@/lib/formatters";
 
+import { useMemberNameMap } from "../api/member-names";
 import { useRubrics } from "../api/rubrics";
 import { fetchRunDocument, useRun } from "../api/runs";
 import type { RunData, TotalsData } from "../api/types";
@@ -30,12 +31,14 @@ import { PAYROLL_CREATE, PAYROLL_READ } from "../lib/permissions";
 import { RunTypeBadge, ReversedBadge, SourceBadge, TotalsBadge, VersionBadge } from "./payroll-badges";
 import { ReverseRunDialog, type ReverseTarget } from "./reverse-run-dialog";
 import { RunEmployeesTab } from "./run-employees-tab";
-import { RunRubricsTab, RunVersionsTab } from "./run-tabs-extra";
+import { MemberName, RunRubricsTab, RunVersionsTab } from "./run-tabs-extra";
 
 export const RUN_TEXTS = {
   back: "Folhas",
   title: (month: string) => `Folha de ${month}`,
   recordedAt: "Registrada em",
+  by: "por",
+  reason: (text: string) => `Motivo: ${text}`,
   correct: "Corrigir (nova versão)",
   menu: (month: string) => `Ações da folha de ${month}`,
   reverse: "Estornar folha",
@@ -175,6 +178,7 @@ function RunDetail({ id }: { id: string }) {
   });
   const run = useRun(id, params.versao);
   const rubrics = useRubrics();
+  const memberName = useMemberNameMap();
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
 
   if (isApiError(run.error) && run.error.status === 403) return <ForbiddenState />;
@@ -242,9 +246,12 @@ function RunDetail({ id }: { id: string }) {
             </>
           }
           description={
-            <>
-              {RUN_TEXTS.recordedAt} <DateTime value={detail.created_at} />
-            </>
+            <span className="flex flex-col gap-1">
+              <span>
+                {RUN_TEXTS.recordedAt} <DateTime value={detail.created_at} /> {RUN_TEXTS.by} <MemberName name={memberName(detail.created_by)} />
+              </span>
+              {detail.reason ? <span>{RUN_TEXTS.reason(detail.reason)}</span> : null}
+            </span>
           }
           primaryAction={
             editable ? (
@@ -261,7 +268,7 @@ function RunDetail({ id }: { id: string }) {
         <Alert variant="info">
           <Info aria-hidden="true" />
           <AlertDescription>
-            {RUN_TEXTS.reversed(new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" }).format(new Date(detail.created_at)))}
+            {RUN_TEXTS.reversed(formatDate(detail.created_at))}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -319,6 +326,7 @@ function RunDetail({ id }: { id: string }) {
             runId={detail.id}
             versions={versions}
             current={detail.current_number}
+            memberName={memberName}
             onView={(number) => void setParams({ versao: number === detail.current_number ? null : number, aba: "funcionarios" })}
           />
         </TabsContent>
