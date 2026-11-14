@@ -231,16 +231,23 @@ describe("RunsPage", () => {
     expect(scroller).toContainElement(table);
     expect(within(table).getByRole("columnheader", { name: "Funcionários" })).toHaveClass("hidden", "lg:table-cell");
     expect(within(table).getByText("5 funcionários")).toHaveClass("lg:hidden");
+    // D5: inside the scroll region the header must not stick over the first row.
+    expect(scroller).toHaveClass("[&_th]:static");
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 
-  it("keeps the table outside a scroll region on a wide screen", async () => {
+  it("keeps the table outside any scroll container on a wide screen, with the header sticky to the page", async () => {
     setViewportWidth(1280);
     serveRuns([august]);
     renderPayrollPage(<RunsPage />);
 
-    expect(await screen.findByRole("table", { name: "Lista de folhas de pagamento" })).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Lista de folhas de pagamento" });
     expect(screen.queryByRole("region", { name: "Lista de folhas de pagamento" })).not.toBeInTheDocument();
+    // D5: no scroll container around the table, so the sticky header sticks to the page, not over the first row.
+    for (let node = table.parentElement; node && node !== document.body; node = node.parentElement) {
+      expect(node.className).not.toMatch(/overflow-(x-)?(auto|scroll|hidden)/);
+    }
+    expect(within(table).getAllByRole("columnheader")[0]).toHaveClass("sticky", "top-14");
   });
 
   it("lists runs as items at 360 px", async () => {
