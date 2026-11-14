@@ -12723,11 +12723,11 @@
         },
         "responses": {
           "201": {
-            "description": "The payment and its payable to the employee, described `{tipo} {mm/aaaa}` (`Salário 09/2026`, `Diárias 09/2026 (4,5 dias)`)",
+            "description": "The payment and its payable to the employee, described `{tipo} {mm/aaaa}` (`Salário 09/2026`, `Diárias 09/2026 (4,5 dias)`). For a `salary`, the automatic launches of that employee and month with no settlement at all are canceled in the same operation (the clerk as actor) and listed in `salary_duplicate` (`outcome: canceled`); when every one has a settlement nothing changes (`outcome: warning`); `salary_duplicate` is `null` when there is no automatic launch of that month, and for every other kind",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EmployeePaymentBody"
+                  "$ref": "#/components/schemas/RegisteredEmployeePaymentBody"
                 }
               }
             }
@@ -12773,7 +12773,7 @@
             }
           },
           "409": {
-            "description": "The category or the account was removed at the same time (`conflict`)",
+            "description": "The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -66501,6 +66501,27 @@
           }
         }
       },
+      "RegisteredEmployeePaymentBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EmployeePaymentData"
+          },
+          "salary_duplicate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SalaryDuplicateData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "RegisteredMovementBody": {
         "type": "object",
         "required": [
@@ -67323,6 +67344,40 @@
         "enum": [
           "fifth_business_day",
           "fixed_day"
+        ]
+      },
+      "SalaryDuplicateData": {
+        "type": "object",
+        "description": "What a manual Salário did to the automatic launches of its month (AC-35): `null` unless the\npayment is a Salário and an automatic launch of that employee and month was registered.",
+        "required": [
+          "reference_month",
+          "outcome",
+          "canceled_payment_ids"
+        ],
+        "properties": {
+          "canceled_payment_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The automatic payments canceled by this registration; empty for `warning`."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/SalaryDuplicateOutcomeData",
+            "description": "`canceled`: the automatic launches with no settlement were canceled (it wins when both\nkinds exist); `warning`: every automatic launch of the month has a settlement, nothing\nchanged."
+          },
+          "reference_month": {
+            "type": "string",
+            "example": "2026-10"
+          }
+        }
+      },
+      "SalaryDuplicateOutcomeData": {
+        "type": "string",
+        "enum": [
+          "canceled",
+          "warning"
         ]
       },
       "SalaryLaunchData": {
