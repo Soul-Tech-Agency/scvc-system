@@ -54,8 +54,26 @@ struct Launched {
 
 impl Pg {
     async fn new(pool: &PgPool) -> Self {
+        Self::in_company(pool, None).await
+    }
+
+    /// A new company on the same database; with `employee`, that partner id is also this
+    /// company's employee, so two companies share the employee's shape.
+    async fn in_company(pool: &PgPool, employee: Option<Uuid>) -> Self {
         migrate(pool).await;
         let kit = Kit::new();
+        let employee = match employee {
+            Some(id) => {
+                kit.partners.set(kit.company_id, id, "José");
+                kit.partners.set_types(
+                    kit.company_id,
+                    id,
+                    &[shared_kernel::value_objects::PartnerType::Employee],
+                );
+                id
+            }
+            None => kit.employee("José"),
+        };
         let repositories = pg_repositories(pool);
         let defaults = Category::defaults(kit.company_id).unwrap();
         let system = Caller::system(None);
@@ -93,7 +111,7 @@ impl Pg {
         Self {
             pool: pool.clone(),
             company_id: kit.company_id,
-            employee: kit.employee("José"),
+            employee,
             repositories,
             ports: kit.ports.clone(),
             system: kit.system(),
@@ -401,5 +419,68 @@ async fn the_salary_payments_since_a_month_are_the_registered_salaries_of_the_em
             .await
             .unwrap()
             .is_empty()
+    );
+}
+
+/// CR L1: company B with the same employee and its own launch of the same month. B's event
+/// naming A's launch finds nothing, A's payment and payable keep their amount, and the query
+/// from B never returns A's months.
+#[sqlx::test(migrations = false)]
+async fn another_company_never_changes_or_reads_this_company_s_launch(pool: PgPool) {
+    let a = Pg::new(&pool).await;
+    let b = Pg::in_company(&pool, Some(a.employee)).await;
+    let a_launch = a.launched("2026-11-01").await;
+    let b_launch = b.launched("2026-11-01").await;
+    a.settle(a.launched("2026-10-01").await.title_id, None, 1_000)
+        .await
+        .unwrap();
+
+    let outcome = b.change(a_launch.launch_id, 380_000).await.unwrap();
+
+    assert_eq!(
+        outcome,
+        ChangeScheduledSalaryAmountOutcome::Refused {
+            code: "not_found".to_string()
+        }
+    );
+    assert_eq!(a.amounts(a_launch.launch_id).await, (250_000, 250_000));
+    assert_eq!(b.amounts(b_launch.launch_id).await, (250_000, 250_000));
+    let changed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox.events WHERE event_type = 'ScheduledSalaryAmountChanged'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(changed, 0);
+
+    let from_b = find_salary_payments_since(&pool, b.company_id, a.employee, date("2026-01-01"))
+        .await
+        .unwrap();
+    assert_eq!(
+        from_b,
+        vec![SalaryPayment {
+            reference_month: date("2026-11-01"),
+            origin: "scheduled_salary".to_string(),
+            amount: 250_000,
+            has_settlement: false,
+        }]
+    );
+    sqlx::query("UPDATE finance.employee_payments SET status = 'canceled' WHERE company_id = $1")
+        .bind(b.company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        find_salary_payments_since(&pool, b.company_id, a.employee, date("2026-01-01"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        find_salary_payments_since(&pool, a.company_id, a.employee, date("2026-01-01"))
+            .await
+            .unwrap()
+            .len(),
+        2
     );
 }
