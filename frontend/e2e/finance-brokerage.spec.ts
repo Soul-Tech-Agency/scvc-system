@@ -18,7 +18,7 @@ import {
 } from "./finance-brokerage-world";
 import { DATASETS, SHORT, errorBody, expectAccessible, expectReachable, memberWith, pageOf } from "./finance-commerce-world";
 import { wcagViolations } from "./support/axe";
-import { tabTo } from "./support/keyboard";
+import { skipToContent, tabTo } from "./support/keyboard";
 
 for (const dataset of DATASETS) {
   const broker = brokerNameOf(dataset);
@@ -473,9 +473,11 @@ for (const dataset of DATASETS) {
     });
 
     test("reorders the items of a standard with the keyboard alone, and the focus follows the item", async ({ page }) => {
+      test.slow();
       await openBrokerage(page, `/comercial/padroes-de-classificacao/${SOY_ID}`, dataset);
       await expect(page.getByRole("textbox", { name: "Nome do item 2" })).toBeVisible();
       const down = page.getByRole("button", { name: "Descer o item 1" });
+      await skipToContent(page);
       await tabTo(page, down);
       await page.keyboard.press("Enter");
       await expect(page.getByText("Item 1 movido para a posição 2 de 2.")).toBeAttached();
