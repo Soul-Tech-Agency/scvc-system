@@ -182,6 +182,7 @@ async fn migrate(pool: &PgPool) -> Result<(), BoxError> {
     procurement::migrate(pool).await?;
     drying::migrate(pool).await?;
     farming::migrate(pool).await?;
+    payroll::migrate(pool).await?;
     data_export::migrate(pool).await?;
     Ok(())
 }

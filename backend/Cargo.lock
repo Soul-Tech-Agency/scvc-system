@@ -142,6 +142,7 @@ dependencies = [
  "inventory",
  "notification",
  "party",
+ "payroll",
  "procurement",
  "reqwest",
  "rusty-s3",

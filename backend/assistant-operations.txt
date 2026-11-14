@@ -342,6 +342,51 @@ party_user_register                        closed     -        -
 party_user_remove                          closed     soft     -
 party_user_request_contact_change          closed     -        -
 party_user_update                          write      -        Atualizar meu nome
+payroll_allocation_bulk                    closed     -        Definir rateio de vários funcionários
+payroll_allocation_clear_month             closed     soft     Voltar o rateio do mês ao padrão
+payroll_allocation_list                    full_read  -        Listar rateios da folha
+payroll_allocation_set                     closed     -        Definir rateio do funcionário
+payroll_charge_profile_confirm             closed     -        Confirmar perfil de encargos
+payroll_charge_profile_create              closed     -        Cadastrar perfil de encargos
+payroll_charge_profile_list                read       -        Listar perfis de encargos
+payroll_charge_profile_supersede           closed     -        Substituir perfil de encargos
+payroll_charges_get                        read       -        Consultar encargos da folha
+payroll_cost_center_list                   read       -        Listar centros de custo
+payroll_cost_center_register               closed     -        Cadastrar centro de custo
+payroll_cost_center_remove                 closed     soft     Remover centro de custo
+payroll_cost_center_update                 closed     -        Atualizar centro de custo
+payroll_document_file                      closed     -        Baixar documento da folha
+payroll_guide_link                         closed     -        Vincular guia de encargos
+payroll_guide_unlink                       closed     soft     Desvincular guia de encargos
+payroll_guide_update                       closed     -        Atualizar guia de encargos
+payroll_import_commit                      closed     -        Gravar importação da folha
+payroll_import_problems                    closed     -        Listar problemas da importação da folha
+payroll_import_template                    closed     -        Baixar modelo de importação da folha
+payroll_import_validate                    closed     -        Validar importação da folha
+payroll_provision_list                     full_read  -        Listar provisões de férias e 13º
+payroll_provision_opening_list             full_read  -        Listar saldos iniciais de provisões
+payroll_provision_opening_set              closed     -        Cadastrar saldo inicial de provisão
+payroll_provision_opening_update           closed     -        Atualizar saldo inicial de provisão
+payroll_provision_statement                full_read  -        Consultar extrato de provisões do funcionário
+payroll_reconciliation_get                 full_read  -        Consultar conferência da folha com os pagamentos
+payroll_revenue_code_list                  full_read  -        Listar códigos de receita
+payroll_revenue_code_register              closed     -        Cadastrar código de receita
+payroll_revenue_code_update                closed     -        Atualizar código de receita
+payroll_rubric_deactivate                  closed     -        Desativar rubrica
+payroll_rubric_list                        full_read  -        Listar rubricas
+payroll_rubric_reactivate                  closed     -        Reativar rubrica
+payroll_rubric_register                    closed     -        Cadastrar rubrica
+payroll_rubric_update                      closed     -        Atualizar rubrica
+payroll_run_correct                        closed     -        Corrigir folha
+payroll_run_diff                           full_read  -        Comparar versões da folha
+payroll_run_document_attach                closed     -        Anexar documento à folha
+payroll_run_document_detach                closed     soft     Desanexar documento da folha
+payroll_run_draft_defaults                 closed     -        Consultar sugestões para lançar folha
+payroll_run_get                            full_read  -        Consultar folha
+payroll_run_list                           full_read  -        Listar folhas
+payroll_run_record                         closed     -        Lançar folha
+payroll_run_reverse                        closed     soft     Estornar folha
+payroll_run_versions                       full_read  -        Listar versões da folha
 procurement_purchase_request_approve       write      -        Aprovar pedido de compra
 procurement_purchase_request_buy           write      -        Marcar pedido de compra como comprado
 procurement_purchase_request_cancel        write      soft     Cancelar pedido de compra
