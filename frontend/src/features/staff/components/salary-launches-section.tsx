@@ -16,10 +16,12 @@ import { useCan } from "@/lib/account/active-company-context";
 import { formatCalendarDate } from "@/lib/formatters";
 import { todayInBrasilia } from "@/lib/period";
 
+import { pendingAmountOf } from "../api/salary-change";
 import { useSalaryLaunches } from "../api/salary";
 import type { Employee } from "../api/employees";
 import type { SalaryLaunch } from "../api/salary";
 import { editEmployeeHref, nameOf, paymentsHref } from "../lib/labels";
+import { pendingAmountSpoken, pendingAmountText, paymentsOfMonthHref } from "../lib/salary-change";
 import { dueRuleText, monthText, orderLaunches, overdueSummary, salaryIsSet, situationOf, type LaunchSituation } from "../lib/salary";
 
 const BADGES: Record<LaunchSituation["kind"], { label: string; variant: StatusBadgeVariant; icon: LucideIcon }> = {
@@ -38,9 +40,46 @@ function Situation({ launch, today }: { launch: SalaryLaunch; today: string }) {
   return (
     <span className="flex flex-col items-start gap-1">
       <StatusBadge variant={badge.variant} icon={badge.icon} label={badge.label} />
-      {situation.kind === "canceled" ? <span className="text-sm text-muted-foreground">{situation.reason}</span> : null}
+      {situation.kind === "canceled" && situation.reason ? (
+        <span className="text-sm text-muted-foreground">{situation.reason}</span>
+      ) : null}
       {situation.kind === "failed" ? <span className="text-sm text-muted-foreground">{situation.message}</span> : null}
     </span>
+  );
+}
+
+function AmountCell({ launch, align = "end" }: { launch: SalaryLaunch; align?: "start" | "end" }) {
+  const pending = pendingAmountOf(launch);
+  if (pending === null) return <Money value={launch.amount} />;
+  return (
+    <span className={align === "end" ? "flex flex-col items-end gap-0.5" : "flex flex-col items-start gap-0.5"}>
+      <span className="sr-only">{pendingAmountSpoken(launch.amount, pending)}</span>
+      <span aria-hidden="true">
+        <Money value={launch.amount} />
+      </span>
+      <span aria-hidden="true" className="text-sm text-muted-foreground">
+        {pendingAmountText(pending)}
+      </span>
+    </span>
+  );
+}
+
+function MonthPaymentsLink({ partnerId, launch, phone }: { partnerId: string; launch: SalaryLaunch; phone?: boolean }) {
+  const label = monthText(launch.reference_month);
+  const href = paymentsOfMonthHref(partnerId, launch.reference_month);
+  if (phone) {
+    return (
+      <Button asChild variant="outline" className="h-11 w-full">
+        <Link href={href} aria-label={`Ver pagamentos de ${label}`}>
+          Ver pagamentos do mês
+        </Link>
+      </Button>
+    );
+  }
+  return (
+    <TextLink href={href} aria-label={`Ver pagamentos de ${label}`}>
+      Ver pagamentos do mês
+    </TextLink>
   );
 }
 
@@ -63,6 +102,7 @@ function dueOf(launch: SalaryLaunch): string {
 export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employee; canEdit: boolean }) {
   const launches = useSalaryLaunches(employee.id, { enabled: true });
   const canSeeTitles = useCan("title:read");
+  const canSeePayments = useCan("employee_payment:read");
   const [today] = useState(() => todayInBrasilia());
   const rows = orderLaunches(launches.data?.data ?? []);
   const terminated = employee.terminated_on !== null;
@@ -149,13 +189,19 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
                       <DateTime value={dueOf(launch)} format="date" />
                     </TableCell>
                     <TableCell className="text-right">
-                      <Money value={launch.amount} />
+                      <AmountCell launch={launch} />
                     </TableCell>
                     <TableCell>
                       <Situation launch={launch} today={today} />
                     </TableCell>
                     <TableCell>
-                      <AccountLink launch={launch} allowed={canSeeTitles} />
+                      {launch.cancel_reason === "replaced_by_manual" ? (
+                        canSeePayments ? (
+                          <MonthPaymentsLink partnerId={employee.partner_id} launch={launch} />
+                        ) : null
+                      ) : (
+                        <AccountLink launch={launch} allowed={canSeeTitles} />
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -170,8 +216,12 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
                   <Situation launch={launch} today={today} />
                 </div>
                 <span className="text-sm text-muted-foreground">{`Vence em ${formatCalendarDate(dueOf(launch))}`}</span>
-                <Money value={launch.amount} />
-                {canSeeTitles && launch.title_id ? (
+                <AmountCell launch={launch} align="start" />
+                {launch.cancel_reason === "replaced_by_manual" ? (
+                  canSeePayments ? (
+                    <MonthPaymentsLink partnerId={employee.partner_id} launch={launch} phone />
+                  ) : null
+                ) : canSeeTitles && launch.title_id ? (
                   <Button asChild variant="outline" className="h-11 w-full">
                     <Link
                       href={`/financeiro/contas-a-pagar/${launch.title_id}`}

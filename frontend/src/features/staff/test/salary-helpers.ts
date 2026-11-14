@@ -16,6 +16,7 @@ export function aLaunch(overrides: Partial<SalaryLaunch> = {}): SalaryLaunch {
     attempts: 1,
     category_id: "01960000-0000-7000-8000-00000000ca01",
     amount: 250000,
+    pending_amount: null,
     due_on: "2026-10-07",
     status: "launched",
     failure_code: null,

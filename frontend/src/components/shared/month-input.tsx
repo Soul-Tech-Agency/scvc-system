@@ -48,19 +48,23 @@ export type MonthInputProps = Omit<
   value: string;
   onChange: (value: string) => void;
   sheetTitle?: string;
+  latestMonth?: string;
 };
 
 function MonthGrid({
   value,
   current,
+  latest,
   onChoose,
 }: {
   value: string;
   current: string;
+  latest?: string;
   onChoose: (month: string) => void;
 }) {
   const chosen = isYearMonth(value) ? value : null;
   const [year, setYear] = useState(() => yearMonthParts(chosen ?? current).year);
+  const latestYear = latest ? yearMonthParts(latest).year : null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -83,6 +87,7 @@ function MonthGrid({
           variant="ghost"
           size="icon"
           aria-label={NEXT_YEAR_LABEL}
+          disabled={latestYear !== null && year >= latestYear}
           className="max-md:size-11"
           onClick={() => setYear((each) => each + 1)}
         >
@@ -94,7 +99,8 @@ function MonthGrid({
           const month = toYearMonth(year, index + 1);
           const isChosen = month === chosen;
           const isCurrent = month === current;
-          const autoFocus = chosen ? isChosen : isCurrent;
+          const unavailable = latest !== undefined && month > latest;
+          const autoFocus = !unavailable && (chosen ? isChosen : isCurrent);
           return (
             <li key={short}>
               <Button
@@ -104,10 +110,14 @@ function MonthGrid({
                 aria-pressed={isChosen}
                 aria-current={isCurrent ? "date" : undefined}
                 autoFocus={autoFocus}
-                onClick={() => onChoose(month)}
+                aria-disabled={unavailable || undefined}
+                onClick={() => {
+                  if (!unavailable) onChoose(month);
+                }}
                 className={cn(
                   "h-9 w-full gap-1 max-md:h-11",
                   isCurrent && "font-semibold underline underline-offset-4",
+                  unavailable && "cursor-not-allowed opacity-50",
                 )}
               >
                 {isChosen ? <Check aria-hidden="true" className="size-4" /> : null}
@@ -127,6 +137,7 @@ export function MonthInput({
   className,
   disabled,
   sheetTitle,
+  latestMonth,
   ref,
   ...props
 }: MonthInputProps) {
@@ -166,7 +177,7 @@ export function MonthInput({
     </InputGroupButton>
   );
 
-  const grid = <MonthGrid value={value} current={current} onChoose={choose} />;
+  const grid = <MonthGrid value={value} current={current} latest={latestMonth} onChoose={choose} />;
 
   return (
     <InputGroup data-disabled={disabled || undefined} className={className}>

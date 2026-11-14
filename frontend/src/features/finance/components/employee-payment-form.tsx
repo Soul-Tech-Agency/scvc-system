@@ -2,9 +2,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { Info, Minus, Plus } from "lucide-react";
+import { Info, Minus, Plus, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ComponentProps, type Ref } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type Ref } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -18,7 +18,6 @@ import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { StepForm, type StepDefinition, type StepSubmitContext } from "@/components/shared/step-form";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { formatYearMonth } from "@/lib/month";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -27,20 +26,31 @@ import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
-import { currentMonthInBrasilia, isYearMonth } from "@/lib/month";
-import { notify } from "@/lib/notify";
+import { currentMonthInBrasilia, formatYearMonth, isYearMonth } from "@/lib/month";
+import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { partnerKeys } from "@/lib/records/partners";
 import { isCalendarDate } from "@/lib/validators";
 
 import { useAccounts } from "../api/accounts";
 import { CATEGORY_PAGE_SIZE, useCategories } from "../api/categories";
-import { useEmploymentKind, useRegisterEmployeePayment, useScheduledSalaryLaunched } from "../api/employee-payments";
+import {
+  useEmploymentKind,
+  useRegisterEmployeePayment,
+  useScheduledSalaryLaunched,
+  type SalaryDuplicate,
+  type ScheduledSalaryOutcome,
+} from "../api/employee-payments";
 import { categoryKeys, financeAccountKeys } from "../api/keys";
 import {
   EMPLOYEE_PAYMENT_KINDS,
   EMPLOYEE_PAYMENT_KIND_LABELS,
+  defaultReferenceMonth,
   halfDaysText,
+  referenceMonthEcho,
+  referenceMonthHelp,
+  referenceMonthLabel,
+  salaryMonthCheckText,
   paymentTitleDescription,
   perDayAmount,
 } from "../lib/employee-payments";
@@ -72,8 +82,7 @@ export const EMPLOYEE_PAYMENT_FORM_TEXTS = {
   cleared: "Pagamento registrado. Formulário limpo.",
   advanceHelp:
     "Cada vale é um pagamento. O salário que você registrar depois é o que foi pago naquele dia: o sistema não desconta nada.",
-  monthHelp: "O mês a que o pagamento se refere: o salário de setembro pago em 05/10 é de 09/2026.",
-  dailyMonthHelp: "O mês dos dias pagos. Dias de dois meses são dois pagamentos.",
+  correctMonth: "Corrigir o mês",
   daysHelp: "Dias inteiros ou meios dias.",
   payment: "Como foi pago",
   toPay: "A pagar",
@@ -82,6 +91,25 @@ export const EMPLOYEE_PAYMENT_FORM_TEXTS = {
   visibility: "Quem vê Contas a pagar vê este pagamento.",
   salaryCategory: "Salários",
 };
+
+export function salaryAutoCancelNotice(month: string): string {
+  return `Já existe um salário lançado automaticamente para ${formatYearMonth(month)}. Ao registrar este pagamento, ele será cancelado.`;
+}
+
+export function salarySettledNotice(month: string): string {
+  return `Já existe um salário lançado para ${formatYearMonth(month)}. Ele já tem baixa e não será cancelado. Confira se este pagamento não fica repetido.`;
+}
+
+export function salaryDuplicateDone(duplicate: SalaryDuplicate | null | undefined): string {
+  const month = duplicate ? formatYearMonth(duplicate.reference_month) : "";
+  if (duplicate?.outcome === "canceled") {
+    return `${EMPLOYEE_PAYMENT_FORM_TEXTS.done} O salário lançado automaticamente de ${month} foi cancelado.`;
+  }
+  if (duplicate?.outcome === "warning") {
+    return `${EMPLOYEE_PAYMENT_FORM_TEXTS.done} Já existe um salário lançado para ${month}. Ele já tem baixa e não foi cancelado. Confira se o pagamento não ficou repetido.`;
+  }
+  return EMPLOYEE_PAYMENT_FORM_TEXTS.done;
+}
 
 const FORM_ID = "pagamento-a-funcionario";
 const DRAFT_VERSION = 1;
@@ -141,15 +169,32 @@ type ConsequenceValues = {
   paidOn?: string;
 };
 
-export function consequenceText(values: ConsequenceValues, accountName: string | null): string | null {
+export type LaunchLookup = ScheduledSalaryOutcome | "unavailable";
+
+function salaryLaunchSentence(values: ConsequenceValues, outcome: LaunchLookup): string {
+  if (values.kind !== "salary" || outcome === null || !isYearMonth(values.month)) return "";
+  const month = formatYearMonth(values.month);
+  if (outcome === "unavailable") {
+    return `Ao registrar, se houver um salário lançado automaticamente de ${month} sem baixa, ele será cancelado. `;
+  }
+  return outcome === "canceled"
+    ? `O salário lançado automaticamente de ${month} será cancelado. `
+    : `Já existe um salário lançado para ${month}, que não será cancelado. `;
+}
+
+export function consequenceText(
+  values: ConsequenceValues,
+  accountName: string | null,
+  outcome: LaunchLookup = null,
+): string | null {
   const days = values.kind === "daily_wage" ? parseHalfDays(values.days ?? "") : null;
   if (values.payment === "paid") {
     if (typeof values.amount !== "number" || !accountName || !isCalendarDate(values.paidOn ?? "")) return null;
-    return `A conta a pagar nasce já paga: saem ${formatMoney(values.amount)} da conta ${accountName} em ${formatCalendarDate(values.paidOn)}. ${EMPLOYEE_PAYMENT_FORM_TEXTS.visibility}`;
+    return `A conta a pagar nasce já paga: saem ${formatMoney(values.amount)} da conta ${accountName} em ${formatCalendarDate(values.paidOn)}. ${salaryLaunchSentence(values, outcome)}${EMPLOYEE_PAYMENT_FORM_TEXTS.visibility}`;
   }
   if (!values.kind || !isYearMonth(values.month) || !isCalendarDate(values.dueOn ?? "")) return null;
   const description = paymentTitleDescription(values.kind, values.month, days === null ? null : days / 2);
-  return `A conta a pagar será descrita como «${description}» e vence em ${formatCalendarDate(values.dueOn)}. ${EMPLOYEE_PAYMENT_FORM_TEXTS.visibility}`;
+  return `A conta a pagar será descrita como «${description}» e vence em ${formatCalendarDate(values.dueOn)}. ${salaryLaunchSentence(values, outcome)}${EMPLOYEE_PAYMENT_FORM_TEXTS.visibility}`;
 }
 
 function halfDaysToText(halves: number): string {
@@ -214,11 +259,17 @@ function PaymentStep({
   suggestion,
   onEmployee,
   onKindTouched,
+  onKindChange,
+  onMonthTouched,
+  currentMonth,
 }: {
   form: PaymentForm;
   suggestion: string | null;
   onEmployee: (name: string | null) => void;
   onKindTouched: () => void;
+  onKindChange: (kind: string) => void;
+  onMonthTouched: () => void;
+  currentMonth: string;
 }) {
   const kind = useWatch({ control: form.control, name: "kind" });
   const days = useWatch({ control: form.control, name: "days" });
@@ -226,11 +277,15 @@ function PaymentStep({
   const daily = kind === "daily_wage";
   const employeeId = useWatch({ control: form.control, name: "employee" });
   const monthValue = useWatch({ control: form.control, name: "month" });
+  const canReadPayments = useCan("employee_payment:read");
   const launched = useScheduledSalaryLaunched(
     kind === "salary" ? (employeeId ?? null) : null,
     typeof monthValue === "string" ? monthValue : null,
+    { enabled: canReadPayments },
   );
   const halves = daily ? parseHalfDays(days) : null;
+  const echo = typeof monthValue === "string" ? referenceMonthEcho(kind, monthValue) : null;
+
   const perDay = halves !== null && typeof amount === "number" && amount > 0 ? perDayAmount(amount, halves) : null;
 
   return (
@@ -266,6 +321,7 @@ function PaymentStep({
             onValueChange={(next) => {
               onKindTouched();
               field.onChange(next);
+              onKindChange(next);
             }}
           >
             <SelectTrigger {...controlProps} ref={field.ref} onBlur={field.onBlur} className="h-11 w-full">
@@ -299,27 +355,40 @@ function PaymentStep({
           )}
         />
       ) : null}
-      <FormField
-        control={form.control}
-        name="month"
-        label="Mês de referência"
-        description={daily ? EMPLOYEE_PAYMENT_FORM_TEXTS.dailyMonthHelp : EMPLOYEE_PAYMENT_FORM_TEXTS.monthHelp}
-        render={({ field, controlProps }) => (
-          <MonthInput
-            {...controlProps}
-            ref={field.ref}
-            name={field.name}
-            value={field.value}
-            onChange={field.onChange}
-            onBlur={field.onBlur}
-          />
-        )}
-      />
-      {launched.data === true ? (
-        <Alert variant="warning" role="status">
-          <AlertDescription>{`Já existe um salário lançado para ${formatYearMonth(monthValue)}.`}</AlertDescription>
-        </Alert>
-      ) : null}
+      <div className="flex flex-col gap-2">
+        <FormField
+          control={form.control}
+          name="month"
+          label={referenceMonthLabel(kind)}
+          description={
+            <>
+              {echo ? <span className="block">{echo}</span> : null}{" "}
+              <span className="block">{referenceMonthHelp(kind, currentMonth)}</span>
+            </>
+          }
+          render={({ field, controlProps }) => (
+            <MonthInput
+              {...controlProps}
+              ref={field.ref}
+              name={field.name}
+              value={field.value}
+              onChange={(next) => {
+                onMonthTouched();
+                field.onChange(next);
+              }}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
+        {launched.data && typeof monthValue === "string" ? (
+          <Alert variant="warning" role="status">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>
+              {launched.data === "canceled" ? salaryAutoCancelNotice(monthValue) : salarySettledNotice(monthValue)}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
       <div className="flex flex-col gap-1">
         <FormField
           control={form.control}
@@ -346,7 +415,7 @@ function PaymentStep({
   );
 }
 
-function TitleStep({ form }: { form: PaymentForm }) {
+function TitleStep({ form, onFixMonth }: { form: PaymentForm; onFixMonth: () => void }) {
   const canReadAccounts = useCan("account:read");
   const values = useWatch({ control: form.control });
   const paid = values.payment === "paid";
@@ -354,7 +423,21 @@ function TitleStep({ form }: { form: PaymentForm }) {
   const list = accounts.data?.data ?? [];
   const onlyAccount = accounts.data?.meta.total === 1 ? (list[0]?.id ?? null) : null;
   const account = list.find((each) => each.id === values.paidAccount) ?? null;
-  const text = consequenceText(values, account?.name ?? null);
+  const canReadPayments = useCan("employee_payment:read");
+  const launched = useScheduledSalaryLaunched(
+    values.kind === "salary" ? (values.employee ?? null) : null,
+    typeof values.month === "string" ? values.month : null,
+    { enabled: canReadPayments },
+  );
+  const lookupMade = !launched.isPending && !launched.isError && canReadPayments;
+  const lookupUnavailable =
+    values.kind === "salary" && Boolean(values.employee) && isYearMonth(values.month) && (!canReadPayments || launched.isError);
+  const lookup: LaunchLookup = lookupUnavailable ? "unavailable" : lookupMade ? (launched.data ?? null) : null;
+  const text = consequenceText(values, account?.name ?? null, lookup);
+  const monthCheck =
+    values.kind === "salary" && typeof values.month === "string"
+      ? salaryMonthCheckText(values.month, (paid ? values.paidOn : values.dueOn) ?? "", paid)
+      : null;
   const polite = usePoliteText(text ?? "");
 
   useEffect(() => {
@@ -448,6 +531,17 @@ function TitleStep({ form }: { form: PaymentForm }) {
         description={`${values.notes?.length ?? 0}/${NOTES_MAX}`}
         render={({ field, controlProps }) => <Textarea {...controlProps} {...field} rows={2} />}
       />
+      {monthCheck ? (
+        <Alert variant="warning" role="status">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription className="flex flex-col items-start gap-2">
+            <span>{monthCheck}</span>
+            <Button type="button" variant="outline" size="sm" className="max-md:min-h-11 max-md:w-full" onClick={onFixMonth}>
+              {EMPLOYEE_PAYMENT_FORM_TEXTS.correctMonth}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {text ? (
         <Alert variant="info">
           <Info aria-hidden="true" />
@@ -469,7 +563,7 @@ function EmployeePaymentForm() {
   const form = useForm<EmployeePaymentInput, unknown, EmployeePaymentValues>({
     resolver: zodResolver(employeePaymentSchema()),
     mode: "onTouched",
-    defaultValues: defaultsOf(today, month),
+    defaultValues: defaultsOf(today, defaultReferenceMonth("salary", month)),
   });
   const register = useRegisterEmployeePayment();
   const canReadPartners = useCan("partner:read");
@@ -484,6 +578,15 @@ function EmployeePaymentForm() {
     { enabled: canReadCategories },
   );
   const kindTouched = useRef(false);
+  const monthTouched = useRef(false);
+  const announcement = useRef(EMPLOYEE_PAYMENT_FORM_TEXTS.cleared);
+  const monthDirty = Boolean(form.formState.dirtyFields.month);
+  const applyDefaultMonth = useEffectEvent((kind: string) => {
+    if (!monthTouched.current && !monthDirty) form.setValue("month", defaultReferenceMonth(kind, month));
+  });
+  const applyKindMonth = (kind: string) => {
+    if (!monthTouched.current) form.setValue("month", defaultReferenceMonth(kind, month));
+  };
   const categoryDefaulted = useRef(false);
   const [employeeName, setEmployeeName] = useState<string | null>(null);
   const [suggested, setSuggested] = useState(false);
@@ -493,7 +596,9 @@ function EmployeePaymentForm() {
   useEffect(() => {
     if (kindTouched.current || employee === null || employment.isPending) return;
     const daily = employment.data === "day_laborer";
-    form.setValue("kind", daily ? "daily_wage" : "salary");
+    const next = daily ? "daily_wage" : "salary";
+    form.setValue("kind", next);
+    applyDefaultMonth(next);
     setSuggested(daily);
   }, [employee, employment.isPending, employment.data, form]);
 
@@ -521,6 +626,7 @@ function EmployeePaymentForm() {
   const onSubmit = async (valid: EmployeePaymentValues, context: StepSubmitContext) => {
     if (blockers.length > 0) return;
     let id: string;
+    let duplicate: SalaryDuplicate | null = null;
     try {
       const created = await register.mutateAsync({
         employee_id: valid.employee_id,
@@ -534,21 +640,27 @@ function EmployeePaymentForm() {
           ? { due_on: valid.payment.dueOn }
           : { paid_from: { account_id: valid.payment.account, settled_on: valid.payment.paidOn } }),
       });
-      id = created.id;
+      id = created.data.id;
+      duplicate = created.salary_duplicate ?? null;
     } catch (error) {
       if (isApiError(error) && (error.status === 404 || error.status === 409 || error.code === "category_kind_mismatch")) {
         void refreshPickers();
       }
       throw error;
     }
-    notify.success(EMPLOYEE_PAYMENT_FORM_TEXTS.done);
+    const doneText = salaryDuplicateDone(duplicate);
+    if (duplicate?.outcome === "warning") notify.info(doneText, { duration: LONG_TOAST_DURATION });
+    else if (duplicate) notify.success(doneText, { duration: LONG_TOAST_DURATION });
+    else notify.success(doneText);
     if (!context.another) {
       router.push(employeePaymentPath(id));
       return;
     }
     const kept = form.getValues();
+    announcement.current = `${doneText} Formulário limpo.`;
     form.reset(defaultsOf(today, month, kept));
     kindTouched.current = true;
+    monthTouched.current = true;
     setSuggested(false);
     setEmployeeName(null);
   };
@@ -570,6 +682,11 @@ function EmployeePaymentForm() {
             kindTouched.current = true;
             setSuggested(false);
           }}
+          onKindChange={applyKindMonth}
+          onMonthTouched={() => {
+            monthTouched.current = true;
+          }}
+          currentMonth={month}
         />
       ),
     },
@@ -577,8 +694,8 @@ function EmployeePaymentForm() {
       id: "a-conta",
       title: EMPLOYEE_PAYMENT_FORM_TEXTS.stepTitle,
       fields: ["payment", "dueOn", "paidAccount", "paidOn", "category", "notes"],
-      render: () => (
-        <TitleStep form={form} />
+      render: ({ goToStep }) => (
+        <TitleStep form={form} onFixMonth={() => goToStep("o-pagamento", { focus: "month" })} />
       ),
     },
   ];
@@ -601,7 +718,7 @@ function EmployeePaymentForm() {
         another={{
           label: EMPLOYEE_PAYMENT_FORM_TEXTS.another,
           pendingLabel: EMPLOYEE_PAYMENT_FORM_TEXTS.pending,
-          announcement: EMPLOYEE_PAYMENT_FORM_TEXTS.cleared,
+          announcement: () => announcement.current,
         }}
       />
     </>

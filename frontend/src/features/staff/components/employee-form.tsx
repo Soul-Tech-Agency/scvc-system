@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   useForm,
   useWatch,
@@ -41,7 +41,7 @@ import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatDocument } from "@/lib/formatters";
 import { normalizeDocument } from "@/lib/masks";
-import { notify } from "@/lib/notify";
+import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
 import { PARTNER_TYPE_LABELS, type Partner } from "@/lib/records/partners";
 import { checkDocument } from "@/lib/validators";
 
@@ -69,11 +69,21 @@ import {
   previewDatesText,
   salaryIsSet,
 } from "../lib/salary";
+import {
+  LAUNCH_PENDING_CODE,
+  LAUNCH_PENDING_TEXT,
+  STARTS_FIELD,
+  changedMonthsToast,
+  startsDate,
+} from "../lib/salary-change";
+import { PaidMonthsDialog, type PaidMonthsResult } from "./paid-months-dialog";
 import { InfoAlert, SalaryFields } from "./salary-fields";
+import { SalaryStartField } from "./salary-start-field";
 import {
   EMPLOYEES_PATH,
   KIND_LABELS,
   employeeHref,
+  firstName,
   nameOf,
   startLabel,
 } from "../lib/labels";
@@ -553,6 +563,11 @@ function EmployeeCreate() {
   );
 }
 
+function showToast(text: string, long: boolean) {
+  if (long) notify.success(text, { duration: LONG_TOAST_DURATION });
+  else notify.success(text);
+}
+
 function editDefaults(employee: Employee): EmployeeEditInput {
   return {
     job_title: employee.job_title,
@@ -561,6 +576,7 @@ function editDefaults(employee: Employee): EmployeeEditInput {
     salary: employee.salary ?? null,
     pay_day: employee.pay_day ? String(employee.pay_day) : "",
     salary_category_id: employee.salary_category_id ?? "",
+    starts_month: todayIn().slice(0, 7),
   };
 }
 
@@ -569,16 +585,24 @@ function SalarySection({
   form,
   editable,
   canSet,
+  pending,
+  pendingRef,
+  today,
 }: {
   employee: Employee;
   form: UseFormReturn<EmployeeEditInput, unknown, EmployeeEditValues>;
   editable: boolean;
   canSet: boolean;
+  pending: Problem | null;
+  pendingRef: RefObject<HTMLDivElement | null>;
+  today: string;
 }) {
   const kind = kindOf(employee.kind);
   const terminated = employee.terminated_on !== null;
   const set = salaryIsSet(employee);
   const payDay = useWatch({ control: form.control, name: "pay_day" });
+  const typedSalary = useWatch({ control: form.control, name: "salary" });
+  const changing = set && typeof typedSalary === "number" && typedSalary !== employee.salary;
   const previewParams =
     editable && !set && (kind === "registered" || payDay !== "")
       ? {
@@ -597,12 +621,17 @@ function SalarySection({
       {!set && !terminated ? (
         <InfoAlert>{canSet ? NO_SALARY_TEXT : "Este funcionário ainda não tem salário."}</InfoAlert>
       ) : null}
+      {pending ? (
+        <div ref={pendingRef} tabIndex={-1} className="outline-none">
+          <ProblemAlert problem={pending} />
+        </div>
+      ) : null}
       {editable ? (
         <>
           <SalaryFields
             control={form.control}
             kind={kind}
-            salaryNote={set ? "Mudar o salário vale só para os meses ainda não lançados. Os já lançados ficam como estão." : undefined}
+            afterSalary={changing ? <SalaryStartField control={form.control} today={today} /> : null}
             dayNote={set && kind === "contractor" ? "Mudar o dia vale só para os meses ainda não lançados." : undefined}
           />
           {preview.data && preview.data.months.length > 0 ? (
@@ -633,24 +662,46 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
   const update = useUpdateEmployee(employee.id);
   const { canSee, canSet } = useSalaryAccess();
   const [problem, setProblem] = useState<Problem | null>(null);
+  const [pending, setPending] = useState<Problem | null>(null);
+  const [paid, setPaid] = useState<(PaidMonthsResult & { toast: string; long: boolean }) | null>(null);
+  const pendingRef = useRef<HTMLDivElement>(null);
+  const [today] = useState(() => todayIn());
   const kind = kindOf(employee.kind);
   const dayLaborer = kind === "day_laborer";
   const terminated = employee.terminated_on !== null;
   const showSalary = canSee && !dayLaborer;
   const salaryEditable = showSalary && canSet && !terminated;
   const form = useForm<EmployeeEditInput, unknown, EmployeeEditValues>({
-    resolver: zodResolver(employeeEditSchema({ kind, salaryEditable, salarySet: salaryIsSet(employee) })),
+    resolver: zodResolver(
+      employeeEditSchema({
+        kind,
+        salaryEditable,
+        salarySet: salaryIsSet(employee),
+        savedSalary: employee.salary ?? null,
+        today: today.slice(0, 7),
+      }),
+    ),
     mode: "onTouched",
     defaultValues: editDefaults(employee),
   });
 
+  useEffect(() => {
+    if (pending) pendingRef.current?.focus();
+  }, [pending]);
+
+  const leave = () => router.push(employeeHref(employee.id));
+
   const onSubmit = async (values: EmployeeEditValues) => {
     setProblem(null);
+    setPending(null);
+    const salaryChanged =
+      salaryEditable && salaryIsSet(employee) && values.salary !== null && values.salary !== employee.salary;
     const body: UpdateEmployeeBody = {
       ...(values.job_title !== employee.job_title ? { job_title: values.job_title } : {}),
       ...(values.admitted_on !== employee.admitted_on ? { admitted_on: values.admitted_on } : {}),
       ...(values.notes !== employee.notes ? { notes: values.notes } : {}),
       ...(salaryEditable && values.salary !== null && values.salary !== employee.salary ? { salary: values.salary } : {}),
+      ...(salaryChanged ? { salary_starts_reference_month: startsDate(values.starts_month) } : {}),
       ...(salaryEditable && values.pay_day !== null && values.pay_day !== employee.pay_day ? { pay_day: values.pay_day } : {}),
       ...(salaryEditable && values.salary_category_id && values.salary_category_id !== employee.salary_category_id
         ? { salary_category_id: values.salary_category_id }
@@ -662,15 +713,40 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
       saved = await update.mutateAsync(body);
     } catch (error) {
       if (isApiError(error) && error.code === "conflict") setProblem(problemOf(error));
+      if (isApiError(error) && error.code === LAUNCH_PENDING_CODE) {
+        setPending({ variant: "destructive", message: errorMessage(error) || LAUNCH_PENDING_TEXT });
+      }
       throw error;
     }
-    const launched = (saved.launched_months ?? []).map((month) => month.reference_month);
-    notify.success(
-      launched.length > 0
-        ? `Alterações salvas. Salário de ${monthsListText(launched)} lançado.`
-        : "Alterações salvas.",
-    );
-    router.push(employeeHref(employee.id));
+    const launched = (saved.employee.launched_months ?? []).map((month) => month.reference_month);
+    const toast =
+      salaryChanged && values.salary !== null && saved.change.changedMonths.length > 0
+        ? changedMonthsToast(saved.change.changedMonths, values.salary)
+        : launched.length > 0
+          ? `Alterações salvas. Salário de ${monthsListText(launched)} lançado.`
+          : "Alterações salvas.";
+    const long = salaryChanged && saved.change.changedMonths.length > 0;
+    if (salaryChanged && values.salary !== null && saved.change.paidAtOldAmount) {
+      setPaid({
+        firstName: firstName(nameOf(employee)),
+        amount: values.salary,
+        startMonth: values.starts_month,
+        paid: saved.change.paidAtOldAmount,
+        toast,
+        long,
+      });
+      return;
+    }
+    showToast(toast, long);
+    leave();
+  };
+
+  const finishPaid = () => {
+    const toast = paid?.toast ?? "Alterações salvas.";
+    const long = paid?.long ?? false;
+    setPaid(null);
+    showToast(toast, long);
+    leave();
   };
 
   const refresh = async () => {
@@ -680,8 +756,17 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
   };
 
   return (
-    <Form form={form} onSubmit={onSubmit} apiErrors={{ codes: { conflict: "none" } }} className="gap-8">
-      {problem ? <ProblemAlert problem={problem} onRefresh={() => void refresh()} /> : null}
+    <>
+      <Form
+        form={form}
+        onSubmit={onSubmit}
+        apiErrors={{
+          codes: { conflict: "none", [LAUNCH_PENDING_CODE]: "none" },
+          fields: { [STARTS_FIELD]: "starts_month" },
+        }}
+        className="gap-8"
+      >
+        {problem ? <ProblemAlert problem={problem} onRefresh={() => void refresh()} /> : null}
       <section aria-labelledby="pessoa" className="flex flex-col gap-4">
         <h2 id="pessoa" className="text-lg font-semibold">
           A pessoa
@@ -725,9 +810,19 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
         </div>
         <FormField control={form.control} name="notes" label="Observações" optional render={NotesControl} />
       </section>
-      {showSalary ? <SalarySection employee={employee} form={form} editable={salaryEditable} canSet={canSet} /> : null}
-      <FormActions submitLabel="Salvar" pendingLabel="Salvando…" onCancel={() => router.push(employeeHref(employee.id))} />
-    </Form>
+      {showSalary ? <SalarySection
+          employee={employee}
+          form={form}
+          editable={salaryEditable}
+          canSet={canSet}
+          pending={pending}
+          pendingRef={pendingRef}
+          today={today.slice(0, 7)}
+        /> : null}
+      <FormActions submitLabel="Salvar" pendingLabel="Salvando…" onCancel={leave} />
+      </Form>
+      <PaidMonthsDialog result={paid} onDone={finishPaid} />
+    </>
   );
 }
 

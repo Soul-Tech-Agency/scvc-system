@@ -43,22 +43,27 @@ export type LaunchSituation =
   | { kind: "overdue" }
   | { kind: "partial" }
   | { kind: "paid" }
-  | { kind: "canceled"; reason: string };
+  | { kind: "canceled"; reason: string | null; replacedByManual: boolean };
 
 export function isLaunchOverdue(launch: SalaryLaunch, today: string): boolean {
   if (launch.title_overdue !== null) return launch.title_overdue;
   return (launch.open_amount ?? launch.amount) > 0 && (launch.title_next_due_on ?? launch.due_on) < today;
 }
 
+export const REPLACED_BY_MANUAL_TEXT = "Cancelada: substituída por um pagamento registrado à mão.";
+
+function cancelReasonText(launch: SalaryLaunch): string | null {
+  const settled = launch.status === "canceled" || launch.status === "canceling";
+  if (launch.payment_status === "canceled" && !settled) return "Cancelada no pagamento";
+  if (launch.cancel_reason === "replaced_by_manual") return REPLACED_BY_MANUAL_TEXT;
+  if (launch.cancel_reason === "removed") return "Cancelada: funcionário removido";
+  if (launch.cancel_reason === "terminated") return "Cancelada: funcionário desligado";
+  return null;
+}
+
 export function situationOf(launch: SalaryLaunch, today: string): LaunchSituation {
   if (launch.status === "canceled" || launch.status === "canceling" || launch.payment_status === "canceled") {
-    const reason =
-      launch.payment_status === "canceled" && launch.status !== "canceled" && launch.status !== "canceling"
-        ? "Cancelada no pagamento"
-        : launch.cancel_reason === "removed"
-          ? "Cancelada: funcionário removido"
-          : "Cancelada: funcionário desligado";
-    return { kind: "canceled", reason };
+    return { kind: "canceled", reason: cancelReasonText(launch), replacedByManual: launch.cancel_reason === "replaced_by_manual" };
   }
   if (launch.status === "pending") return { kind: "pending" };
   if (launch.status === "failed") {
