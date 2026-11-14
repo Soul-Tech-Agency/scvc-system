@@ -17,6 +17,7 @@ import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { SearchInput } from "@/components/shared/search-input";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { searchParser, useListFilters, usePaginationParams } from "@/lib/list-params";
@@ -33,6 +34,7 @@ import {
   runCountText,
 } from "../lib/labels";
 import { PAYROLL_READ, PAYROLL_UPDATE, PAYROLL_CREATE } from "../lib/permissions";
+import { REFRESH_LABEL } from "../lib/conflict";
 import { NatureBadge, RubricStateBadge } from "./payroll-badges";
 import { RubricDialog } from "./rubric-dialog";
 import { SettingsNav } from "./settings-nav";
@@ -149,10 +151,11 @@ function RubricsList() {
   const hasAny = (rubrics.data ?? []).length > 0;
 
   const openCreate = () => setDialog({ open: true, rubric: null });
+  const freshest = (rubric: Rubric) => rubrics.data?.find((each) => each.id === rubric.id) ?? rubric;
 
   const reactivate = async (rubric: Rubric) => {
     try {
-      await setActive.mutateAsync({ rubric, active: true });
+      await setActive.mutateAsync({ rubric: freshest(rubric), active: true });
       notify.success(RUBRICS_TEXTS.reactivated);
     } catch (error) {
       if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
@@ -162,7 +165,7 @@ function RubricsList() {
   const entries = (rubric: Rubric): MenuEntry[] =>
     canUpdate
       ? [
-          { kind: "action", label: RUBRICS_TEXTS.edit, onSelect: () => setDialog({ open: true, rubric }) },
+          { kind: "action", label: RUBRICS_TEXTS.edit, onSelect: () => setDialog({ open: true, rubric: freshest(rubric) }) },
           rubric.active
             ? { kind: "action", label: RUBRICS_TEXTS.deactivate, onSelect: () => setDeactivating(rubric) }
             : { kind: "action", label: RUBRICS_TEXTS.reactivate, onSelect: () => void reactivate(rubric) },
@@ -336,9 +339,16 @@ function RubricsList() {
         confirmLabel={RUBRICS_TEXTS.deactivate}
         pendingLabel="Inativando…"
         codes={["conflict", "rubric_inactive"]}
+        codeHints={{
+          conflict: (
+            <Button type="button" variant="outline" className="mt-2 text-foreground" onClick={() => void rubrics.refetch()}>
+              {REFRESH_LABEL}
+            </Button>
+          ),
+        }}
         onConfirm={async () => {
           if (!deactivating) return;
-          await setActive.mutateAsync({ rubric: deactivating, active: false });
+          await setActive.mutateAsync({ rubric: freshest(deactivating), active: false });
           notify.success(RUBRICS_TEXTS.deactivated);
         }}
       />

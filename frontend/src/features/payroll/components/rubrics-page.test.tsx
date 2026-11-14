@@ -217,6 +217,44 @@ describe("RubricsPage", () => {
     });
   });
 
+  it("offers Atualizar on a conflict and saves again with the new version", async () => {
+    const served = serveRubrics([overtime], { conflictOnce: true });
+    renderPayrollPage(<RubricsPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da rubrica 150" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Editar" }));
+    const dialog = await screen.findByRole("dialog", { name: "Editar rubrica 150" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Este registro foi alterado por outra pessoa.");
+    expect(served.updated[0].body.version).toBe(1);
+    await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
+    expect(await within(dialog).findByDisplayValue("Horas extras 50% (alterada)")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(served.updated).toHaveLength(2));
+    expect(served.updated[1].body.version).toBe(2);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("refreshes the version after a conflict on inactivate", async () => {
+    const served = serveRubrics([overtime], { conflictOnce: true });
+    renderPayrollPage(<RubricsPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da rubrica 150" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Inativar" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Inativar a rubrica 150?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Inativar" }));
+    expect(await within(confirm).findByText("Este registro foi alterado por outra pessoa. Atualize para ver a versão mais recente.")).toBeInTheDocument();
+    await userEvent.click(within(confirm).getByRole("button", { name: "Atualizar" }));
+    expect(await screen.findByText("Horas extras 50% (alterada)")).toBeInTheDocument();
+    await userEvent.click(within(confirm).getByRole("button", { name: "Inativar" }));
+
+    await waitFor(() => expect(served.toggled).toHaveLength(2));
+    expect(served.toggled.map((each) => each.version)).toEqual([1, 2]);
+  });
+
   it("inactivates after a confirmation and reactivates at once", async () => {
     const success = vi.spyOn(notify, "success");
     const served = serveRubrics([overtime]);

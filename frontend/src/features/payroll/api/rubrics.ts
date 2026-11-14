@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { dataOf } from "@/lib/api/client";
 
+import { invalidateOnConflict } from "../lib/conflict";
 import { payrollApi } from "./client";
 import { rubricKeys } from "./keys";
 import type { RegisterRubricBody, RubricData, UpdateRubricBody } from "./types";
@@ -42,7 +43,10 @@ function useRubricMutation<TVariables>(mutationFn: (variables: TVariables) => Pr
   return useMutation({
     mutationFn,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: rubricKeys.all }),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      refreshPermissionsOnForbidden(queryClient, error);
+      invalidateOnConflict(queryClient, error, rubricKeys.all);
+    },
   });
 }
 

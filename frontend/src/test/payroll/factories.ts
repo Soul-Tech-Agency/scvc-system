@@ -1,4 +1,12 @@
-import type { ChargeProfileData, RubricData, RunListMeta, RunSummaryData } from "@/features/payroll/api/types";
+import type {
+  ChargeProfileData,
+  DraftEmployeeData,
+  RubricData,
+  RunData,
+  RunEmployeeData,
+  RunListMeta,
+  RunSummaryData,
+} from "@/features/payroll/api/types";
 
 export function aChargeProfile(overrides: Partial<ChargeProfileData> = {}): ChargeProfileData {
   return {
@@ -67,4 +75,65 @@ export function aRunSummary(overrides: Partial<RunSummaryData> = {}): RunSummary
 
 export function aRunMeta(overrides: Partial<RunListMeta> = {}): RunListMeta {
   return { page: 1, per_page: 20, total: 0, missing_competences: [], counts: { total: 0, void: 0, differs: 0 }, ...overrides };
+}
+
+export function aRunEmployee(overrides: Partial<RunEmployeeData> = {}): RunEmployeeData {
+  return {
+    id: "01960000-0000-7000-8000-0000000e0001",
+    employee_id: "01960000-0000-7000-8000-0000000e1001",
+    partner_id: "01960000-0000-7000-8000-0000000e2001",
+    employee_name: "Ana Souza",
+    employee_purged: false,
+    job_title: "Tratorista",
+    base_salary: 310_000,
+    monthly_hours: 22_000,
+    inss_base: 326_875,
+    fgts_base: 326_875,
+    fgts_amount: 26_150,
+    irrf_base: 292_875,
+    totals: { earnings: 326_875, deductions: 34_000, net: 292_875 },
+    lines: [
+      { rubric_id: "01960000-0000-7000-8000-00000000r878", nature: "earning", reference: 30_000, amount: 310_000, position: 0 },
+      { rubric_id: "01960000-0000-7000-8000-00000000r150", nature: "earning", reference: 12_500, amount: 16_875, position: 1 },
+      { rubric_id: "01960000-0000-7000-8000-00000000r998", nature: "deduction", reference: null, amount: 34_000, position: 2 },
+    ],
+    ...overrides,
+  };
+}
+
+export function aRunData(overrides: Partial<RunData> = {}): RunData {
+  return {
+    id: "01960000-0000-7000-8000-00000000f010",
+    competence: "2026-10-01",
+    run_type: "monthly",
+    label: null,
+    number: 1,
+    current_number: 1,
+    kind: "recorded",
+    void: false,
+    source: "manual",
+    import_id: null,
+    reason: null,
+    totals: { earnings: 326_875, deductions: 34_000, net: 292_875 },
+    reported: { earnings: 326_875, deductions: 34_000, net: 292_875 },
+    totals_status: "matches",
+    warnings: [],
+    employees: [aRunEmployee()],
+    created_by: "01960000-0000-7000-8000-0000000000a1",
+    created_at: "2026-11-04T12:00:00Z",
+    ...overrides,
+  };
+}
+
+export function aDraftEmployee(overrides: Partial<DraftEmployeeData> = {}): DraftEmployeeData {
+  return {
+    employee_id: "01960000-0000-7000-8000-0000000e1001",
+    partner_id: "01960000-0000-7000-8000-0000000e2001",
+    employee_name: "Ana Souza",
+    employee_purged: false,
+    job_title: "Tratorista",
+    base_salary: 310_000,
+    monthly_hours: 22_000,
+    ...overrides,
+  };
 }

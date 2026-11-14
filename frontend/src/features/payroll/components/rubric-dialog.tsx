@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Info } from "lucide-react";
-import { useEffect, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
@@ -24,10 +24,11 @@ import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { ApiErrorOptions } from "@/lib/form-errors";
+import { errorMessage } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { useRegisterRubric, useUpdateRubric, type Rubric } from "../api/rubrics";
+import { useRegisterRubric, useRubrics, useUpdateRubric, type Rubric } from "../api/rubrics";
 import type { ManagementCategory, RubricTermsBody } from "../api/types";
 import {
   MANAGEMENT_CATEGORIES,
@@ -43,6 +44,8 @@ import {
   type RubricInput,
   type RubricValues,
 } from "../schemas/rubric-schema";
+import { isConflict } from "../lib/conflict";
+import { ConflictAlert } from "./conflict-alert";
 
 export const RUBRIC_DIALOG_TEXTS = {
   createTitle: "Nova rubrica",
@@ -56,7 +59,7 @@ export const RUBRIC_DIALOG_TEXTS = {
 };
 
 const API_ERRORS: ApiErrorOptions<RubricInput> = {
-  codes: { rubric_code_exists: "code", conflict: "alert" },
+  codes: { rubric_code_exists: "code" },
 };
 
 const BASES = [
@@ -95,7 +98,7 @@ function termsOf(values: RubricValues, rubric: Rubric | null): RubricTermsBody {
 }
 
 function RubricForm({
-  rubric,
+  rubric: opened,
   onSaved,
   onCancel,
 }: {
@@ -105,6 +108,10 @@ function RubricForm({
 }) {
   const register = useRegisterRubric();
   const update = useUpdateRubric();
+  const rubrics = useRubrics({ enabled: opened !== null });
+  const [rubric, setRubric] = useState(opened);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const form = useForm<RubricInput, unknown, RubricValues>({
     resolver: zodResolver(rubricSchema),
     mode: "onTouched",
@@ -119,15 +126,34 @@ function RubricForm({
 
   const onSubmit = async (values: RubricValues) => {
     const terms = termsOf(values, rubric);
-    const saved = rubric
-      ? await update.mutateAsync({ id: rubric.id, body: { ...terms, version: rubric.version } })
-      : await register.mutateAsync({ ...terms, code: values.code });
-    notify.success(RUBRIC_DIALOG_TEXTS.saved);
-    onSaved(saved);
+    setConflict(null);
+    try {
+      const saved = rubric
+        ? await update.mutateAsync({ id: rubric.id, body: { ...terms, version: rubric.version } })
+        : await register.mutateAsync({ ...terms, code: values.code });
+      notify.success(RUBRIC_DIALOG_TEXTS.saved);
+      onSaved(saved);
+    } catch (error) {
+      if (!isConflict(error)) throw error;
+      setConflict(errorMessage(error));
+    }
+  };
+
+  const refresh = async () => {
+    if (!rubric) return;
+    setRefreshing(true);
+    const result = await rubrics.refetch();
+    setRefreshing(false);
+    const fresh = result.data?.find((each) => each.id === rubric.id);
+    if (!fresh) return;
+    setRubric(fresh);
+    setConflict(null);
+    form.reset(defaultsOf(fresh));
   };
 
   return (
     <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-5">
+      {conflict ? <ConflictAlert message={conflict} onRefresh={() => void refresh()} refreshing={refreshing} /> : null}
       <FormField
         control={form.control}
         name="code"

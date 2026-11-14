@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { dataOf } from "@/lib/api/client";
 
+import { invalidateOnConflict } from "../lib/conflict";
 import { payrollApi } from "./client";
 import { chargeProfileKeys } from "./keys";
 import type { ChargeProfileData, ChargeRatesBody, CreateChargeProfileBody } from "./types";
@@ -37,7 +38,10 @@ function useProfileMutation<TVariables>(mutationFn: (variables: TVariables) => P
   return useMutation({
     mutationFn,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: chargeProfileKeys.all }),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onError: (error) => {
+      refreshPermissionsOnForbidden(queryClient, error);
+      invalidateOnConflict(queryClient, error, chargeProfileKeys.all);
+    },
   });
 }
 

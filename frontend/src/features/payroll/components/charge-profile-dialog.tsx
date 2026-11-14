@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Info, Plus, Trash2 } from "lucide-react";
-import { useEffect, useId, useRef, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Controller, useFieldArray, useForm, useWatch, type Control } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
@@ -28,10 +28,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { addMonths, formatYearMonth } from "@/lib/month";
 import { rateHundredths } from "@/lib/percent";
+import { errorMessage, isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import {
+  useChargeProfiles,
   useCreateChargeProfile,
   useSupersedeChargeProfile,
   type ChargeProfile,
@@ -52,6 +54,8 @@ import {
   type ChargeProfileInput,
   type ChargeProfileValues,
 } from "../schemas/charge-profile-schema";
+import { isConflict } from "../lib/conflict";
+import { ConflictAlert } from "./conflict-alert";
 
 export const CHARGE_PROFILE_DIALOG_TEXTS = {
   createTitle: "Nova vigência",
@@ -77,7 +81,7 @@ export const CHARGE_PROFILE_DIALOG_TEXTS = {
 };
 
 const API_ERRORS: ApiErrorOptions<ChargeProfileInput> = {
-  codes: { profile_confirmed: "alert", profile_superseded: "alert", conflict: "alert" },
+  codes: { profile_confirmed: "alert" },
 };
 
 function stopOuterSubmit(event: FormEvent) {
@@ -241,8 +245,12 @@ function ThirdParties({ control }: { control: Control<ChargeProfileInput, unknow
   );
 }
 
+function isStale(error: unknown): boolean {
+  return isConflict(error) || (isApiError(error) && error.code === "profile_superseded");
+}
+
 function ProfileForm({
-  editing,
+  editing: opened,
   source,
   latestStart,
   onSaved,
@@ -256,6 +264,10 @@ function ProfileForm({
 }) {
   const create = useCreateChargeProfile();
   const supersede = useSupersedeChargeProfile();
+  const profiles = useChargeProfiles();
+  const [editing, setEditing] = useState(opened);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const validFrom = editing ? monthOf(editing.valid_from) : latestStart ? addMonths(latestStart, 1) : "";
   const form = useForm<ChargeProfileInput, unknown, ChargeProfileValues>({
     resolver: zodResolver(chargeProfileSchema({ latestStart: editing ? null : latestStart })),
@@ -271,17 +283,37 @@ function ProfileForm({
 
   const onSubmit = async (values: ChargeProfileValues) => {
     const body = ratesBody(values, editing ?? source);
-    if (editing) {
-      await supersede.mutateAsync({ id: editing.id, body });
-    } else {
-      await create.mutateAsync({ ...body, valid_from: competenceDate(values.valid_from) });
+    setConflict(null);
+    try {
+      if (editing) {
+        await supersede.mutateAsync({ id: editing.id, body });
+      } else {
+        await create.mutateAsync({ ...body, valid_from: competenceDate(values.valid_from) });
+      }
+    } catch (error) {
+      if (!editing || !isStale(error)) throw error;
+      setConflict(errorMessage(error));
+      return;
     }
     notify.success(CHARGE_PROFILE_DIALOG_TEXTS.saved);
     onSaved();
   };
 
+  const refresh = async () => {
+    if (!editing) return;
+    setRefreshing(true);
+    const result = await profiles.refetch();
+    setRefreshing(false);
+    const fresh = result.data?.find((each) => !each.superseded && each.valid_from === editing.valid_from);
+    if (!fresh) return;
+    setEditing(fresh);
+    setConflict(null);
+    form.reset(defaultsFrom(fresh, monthOf(fresh.valid_from)));
+  };
+
   return (
     <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-5">
+      {conflict ? <ConflictAlert message={conflict} onRefresh={() => void refresh()} refreshing={refreshing} /> : null}
       {editing ? (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />

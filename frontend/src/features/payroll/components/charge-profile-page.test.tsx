@@ -199,6 +199,24 @@ describe("ChargeProfilePage", () => {
     expect(await screen.findByText("1,08%", { selector: "span" })).toBeInTheDocument();
   });
 
+  it("reloads the live version after a conflict and supersedes that one", async () => {
+    const served = serveChargeProfiles([seed], { supersededByOther: true });
+    renderPayrollPage(<ChargeProfilePage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    const dialog = await screen.findByRole("dialog", { name: "Editar a vigência de 01/2026" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Este registro foi alterado por outra pessoa.");
+    await userEvent.click(within(alert).getByRole("button", { name: "Atualizar" }));
+    await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "RAT" })).toHaveValue("3,00"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(served.superseded).toHaveLength(2));
+    expect(served.superseded.map((each) => each.id)).toEqual([seed.id, `${seed.id}-other`]);
+  });
+
   it("shows the API's message in the dialog when the version was confirmed meanwhile", async () => {
     serveChargeProfiles([seed], {
       writeFailure: {

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
 import { setViewportWidth } from "@/test/match-media";
 import { aRunSummary } from "@/test/payroll/factories";
@@ -87,6 +88,7 @@ describe("RunsPage", () => {
       "Corrigir (nova versão)",
       "Ver conciliação",
       "Ver encargos",
+      "Estornar folha",
     ]);
     expect(within(menu).getByRole("menuitem", { name: "Corrigir (nova versão)" })).toHaveAttribute(
       "href",
@@ -123,6 +125,50 @@ describe("RunsPage", () => {
     expect(query.get("run_type")).toBe("vacation");
     expect(query.get("from")).toBe("2026-08-01");
     expect(query.get("to")).toBe("2026-08-01");
+    expect(screen.getAllByText(/08\/2026 a 08\/2026/).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Todo o período")).not.toBeInTheDocument();
+  });
+
+  it("reverses a run with a reason, and reloads the version after run_changed", async () => {
+    const success = vi.spyOn(notify, "success");
+    const served = serveRuns([september], { changedByOther: true });
+    renderPayrollPage(<RunsPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da folha de 09/2026" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Estornar folha" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Estornar a folha de 09/2026?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    expect(await within(dialog).findByText("Informe o motivo do estorno.")).toBeInTheDocument();
+    expect(served.reversed).toEqual([]);
+
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Contador refez a folha");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("A folha mudou desde que você abriu.");
+    await userEvent.click(within(alert).getByRole("button", { name: "Recarregar a folha" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(await screen.findByText("v2")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Ações da folha de 09/2026" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Estornar folha" }));
+    const again = await screen.findByRole("alertdialog", { name: "Estornar a folha de 09/2026?" });
+    await userEvent.type(within(again).getByRole("textbox", { name: "Motivo do estorno" }), "Contador refez a folha");
+    await userEvent.click(within(again).getByRole("button", { name: "Estornar" }));
+
+    await waitFor(() => expect(served.reversed).toHaveLength(2));
+    expect(served.reversed.map((each) => each.body)).toEqual([
+      { base_number: 1, reason: "Contador refez a folha" },
+      { base_number: 2, reason: "Contador refez a folha" },
+    ]);
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Folha de 09/2026 estornada."));
+  });
+
+  it("hides Estornar without payroll:create", async () => {
+    serveRuns([september]);
+    renderPayrollPage(<RunsPage />, { membership: restrictedTo("payroll:read") });
+    await userEvent.click(await screen.findByRole("button", { name: "Ações da folha de 09/2026" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: "Estornar folha" })).not.toBeInTheDocument();
   });
 
   it("shows the empty states, with the create links only for payroll:create", async () => {

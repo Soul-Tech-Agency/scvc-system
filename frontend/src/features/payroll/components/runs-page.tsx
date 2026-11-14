@@ -3,6 +3,7 @@
 import { FileSpreadsheet, TriangleAlert, Upload } from "lucide-react";
 import Link from "next/link";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useState } from "react";
 
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
@@ -40,6 +41,7 @@ import {
 } from "../lib/paths";
 import { PAYROLL_CREATE, PAYROLL_READ } from "../lib/permissions";
 import { ReversedBadge, RunTypeBadge, TotalsBadge } from "./payroll-badges";
+import { ReverseRunDialog, type ReverseTarget } from "./reverse-run-dialog";
 
 export const RUNS_TEXTS = {
   title: "Folhas",
@@ -62,6 +64,7 @@ export const RUNS_TEXTS = {
   correct: "Corrigir (nova versão)",
   reconciliation: "Ver conciliação",
   charges: "Ver encargos",
+  reverse: "Estornar folha",
   difference: (value: string) => `Dif. ${value}`,
   version: (number: number) => `v${number}`,
 };
@@ -106,7 +109,8 @@ function RunsList() {
   const months = useMonthPeriodParams({ defaultPreset: DEFAULT_PRESET, allowAll: true });
   const [filters, setFilters] = useQueryStates(runFilters);
   const fixed = isYearMonth(filters.competencia) ? filters.competencia : null;
-  const range = fixed ? { start: fixed, end: fixed } : monthRange(months.value, today);
+  const monthsValue: MonthPeriodValue = fixed ? { preset: "personalizado", from: fixed, to: fixed } : months.value;
+  const range = monthRange(monthsValue, today);
   const query: RunListQuery = {
     page: pagination.page,
     per_page: PAGE_SIZE,
@@ -115,7 +119,8 @@ function RunsList() {
     ...(filters.tipo ? { run_type: filters.tipo } : {}),
   };
   const runs = useRuns(query);
-  const isFiltered = fixed !== null || filters.tipo !== null || months.value.preset !== DEFAULT_PRESET;
+  const isFiltered = filters.tipo !== null || monthsValue.preset !== DEFAULT_PRESET;
+  const [reversing, setReversing] = useState<ReverseTarget | null>(null);
 
   if (isApiError(runs.error) && runs.error.status === 403) return <ForbiddenState />;
 
@@ -134,6 +139,15 @@ function RunsList() {
         ? [{ kind: "link" as const, label: RUNS_TEXTS.reconciliation, href: reconciliationPath(month) }]
         : []),
       { kind: "link", label: RUNS_TEXTS.charges, href: chargesPath(month) },
+      ...(canCreate && !run.void
+        ? [
+            {
+              kind: "destructive" as const,
+              label: RUNS_TEXTS.reverse,
+              onSelect: () => setReversing({ id: run.id, competence: run.competence, baseNumber: run.current_number }),
+            },
+          ]
+        : []),
     ];
   };
 
@@ -252,7 +266,7 @@ function RunsList() {
       ) : null}
       <div className="mb-4">
         <FilterBar<FilterValues>
-          values={{ months: months.value, tipo: filters.tipo }}
+          values={{ months: monthsValue, tipo: filters.tipo }}
           onChange={(values) => {
             months.setValue(values.months);
             void setFilters({ tipo: values.tipo, competencia: null });
@@ -279,11 +293,18 @@ function RunsList() {
             </>
           )}
           filterCount={2}
-          activeCount={(filters.tipo ? 1 : 0) + (months.value.preset !== DEFAULT_PRESET || fixed ? 1 : 0)}
+          activeCount={(filters.tipo ? 1 : 0) + (monthsValue.preset !== DEFAULT_PRESET ? 1 : 0)}
           isFiltered={isFiltered}
           onClear={clearFilters}
         />
       </div>
+      <ReverseRunDialog
+        target={reversing}
+        onOpenChange={(open) => {
+          if (!open) setReversing(null);
+        }}
+        onRefresh={() => runs.refetch()}
+      />
       {runs.isPending && !runs.data ? (
         <LoadingState rows={8} mobileRows={5} />
       ) : (

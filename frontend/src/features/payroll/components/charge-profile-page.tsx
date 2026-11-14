@@ -24,6 +24,7 @@ import { formatCompetence, monthOf } from "../lib/competence";
 import { EMPLOYER_TYPE_LABELS, TAX_REGIME_LABELS, THIRD_PARTY_LABELS } from "../lib/labels";
 import { PAYROLL_CREATE, PAYROLL_READ, PAYROLL_UPDATE } from "../lib/permissions";
 import { formatFap, formatRate } from "../lib/rates";
+import { REFRESH_LABEL } from "../lib/conflict";
 import { ChargeProfileDialog } from "./charge-profile-dialog";
 import { CompetenceSelect } from "./competence-select";
 import { ProfileBadge, ValidityBadge, type ValidityState } from "./payroll-badges";
@@ -365,7 +366,19 @@ function ChargeProfileContent() {
         cancelLabel={CHARGE_PROFILE_TEXTS.confirmBack}
         confirmLabel={CHARGE_PROFILE_TEXTS.confirm}
         pendingLabel="Salvando…"
-        codes={["profile_confirmed", "profile_superseded"]}
+        codes={["profile_confirmed", "profile_superseded", "conflict"]}
+        codeHints={{
+          profile_superseded: (
+            <Button type="button" variant="outline" className="mt-2 text-foreground" onClick={() => void profiles.refetch()}>
+              {REFRESH_LABEL}
+            </Button>
+          ),
+          conflict: (
+            <Button type="button" variant="outline" className="mt-2 text-foreground" onClick={() => void profiles.refetch()}>
+              {REFRESH_LABEL}
+            </Button>
+          ),
+        }}
         onConfirm={async () => {
           if (!confirming) return;
           await confirm.mutateAsync(confirming.id);

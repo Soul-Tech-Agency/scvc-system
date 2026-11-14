@@ -18,4 +18,7 @@ export const runKeys = {
   all: [...ROOT, "runs"] as const,
   lists: () => [...runKeys.all, "list"] as const,
   list: (query: unknown) => [...runKeys.lists(), query] as const,
+  details: () => [...runKeys.all, "detail"] as const,
+  detail: (id: string, version: number | null) => [...runKeys.details(), id, version] as const,
+  draft: (competence: string, runType: string) => [...runKeys.all, "draft", competence, runType] as const,
 };
