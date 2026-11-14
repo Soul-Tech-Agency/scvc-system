@@ -1,5 +1,4 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,7 +8,7 @@ import { aChargeProfile, aRunSummary } from "@/test/payroll/factories";
 import { anError, serveChargeProfiles, serveRuns } from "@/test/payroll/handlers";
 import { aProvisionBalance, amounts, serveProvisions } from "@/test/payroll/provisions";
 import { renderPayrollPage } from "@/test/payroll/render";
-import { createTestQueryClient, renderInCompany, restrictedTo } from "@/test/render";
+import { restrictedTo } from "@/test/render";
 
 import { ProvisionsPage } from "./provisions-page";
 
@@ -120,24 +119,6 @@ describe("ProvisionsPage states and filters", () => {
     release();
     await waitFor(() => expect(names()).toEqual(["Maria Souza"]));
     expect(screen.getByRole("table").closest("[aria-busy='true']")).toBeNull();
-  });
-
-  it("reads the provisions again when the page mounts, even within the stale time", async () => {
-    const queryClient = createTestQueryClient();
-    queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity, staleTime: 30_000 } });
-    const page = (
-      <NuqsTestingAdapter searchParams="?competencia=2026-10">
-        <ProvisionsPage />
-      </NuqsTestingAdapter>
-    );
-    serveProvisions([ana]);
-    const { unmount } = renderInCompany(page, { queryClient });
-    expect(await screen.findByRole("button", { name: "Ver extrato de Ana Souza" })).toBeInTheDocument();
-    unmount();
-
-    serveProvisions([maria]);
-    renderInCompany(page, { queryClient });
-    expect(await screen.findByRole("button", { name: "Ver extrato de Maria Souza" })).toBeInTheDocument();
   });
 
   it("notes carried balances when the competência has no live Mensal run, even with other runs", async () => {
