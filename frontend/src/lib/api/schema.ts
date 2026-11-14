@@ -10148,7 +10148,8 @@ export interface components {
             /** Format: int32 */
             attempts: number;
             /**
-             * @description `terminated` or `removed`, once a withdrawal was asked.
+             * @description `terminated` or `removed` once a withdrawal was asked; `replaced_by_manual` when
+             *     finance canceled the launch because a manual Salário of that month was registered.
              * @example terminated
              */
             cancel_reason: string | null;
