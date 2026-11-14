@@ -3531,9 +3531,13 @@ mod raise {
     async fn a_stale_answer_after_the_clear_resends_the_amount_in_force() {
         let kit = Kit::new();
         carlos_launched(&kit).await;
-        kit.raise("2026-11-08", 380_000, Some("2026-10-01")).await.unwrap();
+        kit.raise("2026-11-08", 380_000, Some("2026-10-01"))
+            .await
+            .unwrap();
         let a = kit.launch("2026-11").amount_change_id().unwrap();
-        kit.raise("2026-11-09", 400_000, Some("2026-10-01")).await.unwrap();
+        kit.raise("2026-11-09", 400_000, Some("2026-10-01"))
+            .await
+            .unwrap();
         let b = kit.launch("2026-11").amount_change_id().unwrap();
         kit.answer(changed(&kit, "2026-11", b, 400_000)).await;
         assert_eq!(kit.launch("2026-11").amount(), 400_000);
@@ -3549,8 +3553,13 @@ mod raise {
         assert_ne!(last.change_id, a);
         assert_ne!(last.change_id, b);
         assert_eq!(pending(&kit, "2026-11"), Some(400_000));
-        assert_eq!(kit.launch("2026-11").amount(), 400_000, "the amount is untouched");
-        kit.answer(changed(&kit, "2026-11", last.change_id, 400_000)).await;
+        assert_eq!(
+            kit.launch("2026-11").amount(),
+            400_000,
+            "the amount is untouched"
+        );
+        kit.answer(changed(&kit, "2026-11", last.change_id, 400_000))
+            .await;
         let row = kit.launch("2026-11");
         assert_eq!((row.amount(), row.pending_amount()), (400_000, None));
     }
@@ -3560,9 +3569,13 @@ mod raise {
     async fn a_stale_answer_while_pending_resends_the_pending_amount() {
         let kit = Kit::new();
         carlos_launched(&kit).await;
-        kit.raise("2026-11-08", 380_000, Some("2026-10-01")).await.unwrap();
+        kit.raise("2026-11-08", 380_000, Some("2026-10-01"))
+            .await
+            .unwrap();
         let a = kit.launch("2026-11").amount_change_id().unwrap();
-        kit.raise("2026-11-09", 400_000, Some("2026-10-01")).await.unwrap();
+        kit.raise("2026-11-09", 400_000, Some("2026-10-01"))
+            .await
+            .unwrap();
         let b = kit.launch("2026-11").amount_change_id().unwrap();
 
         kit.answer(changed(&kit, "2026-11", a, 380_000)).await;
@@ -3587,19 +3600,24 @@ mod raise {
     async fn a_stale_answer_with_the_target_amount_is_ignored_and_a_resend_is_audited() {
         let kit = Kit::new();
         carlos_launched(&kit).await;
-        kit.raise("2026-11-08", 270_000, Some("2026-10-01")).await.unwrap();
+        kit.raise("2026-11-08", 270_000, Some("2026-10-01"))
+            .await
+            .unwrap();
         let first = kit.launch("2026-11").amount_change_id().unwrap();
         let count = kit.count("EmployeeSalaryLaunchAmountChanged");
         let actions = kit.world.store.actions().len();
 
-        let same = kit.answer(changed(&kit, "2026-11", Uuid::now_v7(), 270_000)).await;
+        let same = kit
+            .answer(changed(&kit, "2026-11", Uuid::now_v7(), 270_000))
+            .await;
 
         assert!(!same);
         assert_eq!(kit.count("EmployeeSalaryLaunchAmountChanged"), count);
         assert_eq!(kit.world.store.actions().len(), actions);
         assert_eq!(kit.launch("2026-11").amount_change_id(), Some(first));
 
-        kit.answer(changed(&kit, "2026-11", Uuid::now_v7(), 250_000)).await;
+        kit.answer(changed(&kit, "2026-11", Uuid::now_v7(), 250_000))
+            .await;
         let audit = kit
             .world
             .store
@@ -3611,7 +3629,10 @@ mod raise {
         assert_eq!(audit.after.as_ref().unwrap()["amount"], 270_000);
         assert_eq!(
             audit.personal_fields,
-            vec!["/before/finance_amount".to_string(), "/after/amount".to_string()]
+            vec![
+                "/before/finance_amount".to_string(),
+                "/after/amount".to_string()
+            ]
         );
         assert_eq!(audit.actor, shared_kernel::CallerKind::System);
     }
@@ -3621,7 +3642,9 @@ mod raise {
     async fn a_stale_refusal_is_ignored() {
         let kit = Kit::new();
         carlos_launched(&kit).await;
-        kit.raise("2026-11-08", 270_000, Some("2026-10-01")).await.unwrap();
+        kit.raise("2026-11-08", 270_000, Some("2026-10-01"))
+            .await
+            .unwrap();
         let count = kit.count("EmployeeSalaryLaunchAmountChanged");
 
         let applied = kit
@@ -3642,7 +3665,9 @@ mod raise {
     async fn the_same_stale_answer_delivered_twice_resends_once() {
         let kit = Kit::new();
         carlos_launched(&kit).await;
-        kit.raise("2026-11-08", 270_000, Some("2026-10-01")).await.unwrap();
+        kit.raise("2026-11-08", 270_000, Some("2026-10-01"))
+            .await
+            .unwrap();
         let count = kit.count("EmployeeSalaryLaunchAmountChanged");
         let stale = changed(&kit, "2026-11", Uuid::now_v7(), 250_000);
         let entry = inbox("staff.test");
@@ -3652,7 +3677,7 @@ mod raise {
                     &system(kit.world.company_id),
                     RecordSalaryAnswerRequest {
                         command: stale.clone(),
-                        inbox: entry.clone(),
+                        inbox: entry,
                         answered_at: moment("2030-01-01"),
                     },
                 )

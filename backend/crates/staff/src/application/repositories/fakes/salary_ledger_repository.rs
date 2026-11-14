@@ -154,7 +154,10 @@ impl SalaryLedgerRepository for FakeStore {
         let outcome = self.run(&saved, actions, command, origin, now);
         if outcome.is_err() {
             let mut employees = self.employees.lock().unwrap();
-            if let Some(slot) = employees.iter_mut().find(|stored| stored.id() == previous.id()) {
+            if let Some(slot) = employees
+                .iter_mut()
+                .find(|stored| stored.id() == previous.id())
+            {
                 *slot = previous;
             }
         }
