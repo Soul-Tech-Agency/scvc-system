@@ -22672,7 +22672,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), another `version` (`conflict`), or a month in range still being launched when the amount changes (`salary_launch_pending`) */
+            /** @description Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), another `version` (`conflict`), or a month in range still being launched when the amount changes (`salary_launch_pending`, message "Os meses ainda estão sendo lançados. Tente de novo em instantes.") */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -22681,7 +22681,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `salary_starts_reference_month` (not the first day of a month, or later than next month), `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`) */
+            /** @description The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `salary_starts_reference_month` (not the first day of a month, or later than next month, message "A alteração do salário pode começar no mês atual, num mês passado ou no próximo mês."), `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`) */
             422: {
                 headers: {
                     [name: string]: unknown;

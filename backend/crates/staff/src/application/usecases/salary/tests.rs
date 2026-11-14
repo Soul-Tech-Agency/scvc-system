@@ -3412,6 +3412,41 @@ mod raise {
         assert!(next.is_ok(), "the next month is accepted");
     }
 
+    /// AC-46 (neutral: the amount may go down) and the 409 of C1-S3: the API's texts are the
+    /// ones the screens show (QA Frontend O1, O2).
+    #[tokio::test]
+    async fn the_refusal_texts_are_the_ones_of_the_acceptance_criteria() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        let late = kit.raise("2026-11-08", 270_000, Some("2027-01-01")).await;
+        match late {
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid { field, message })) => {
+                assert_eq!(field, "salary_starts_reference_month");
+                assert_eq!(
+                    message,
+                    "A alteração do salário pode começar no mês atual, num mês passado ou no próximo mês."
+                );
+            }
+            _ => panic!("expected the AC-46 refusal"),
+        }
+
+        let pending = Kit::new();
+        pending.carlos("2026-11-04").await;
+        match pending
+            .raise("2026-11-08", 270_000, Some("2026-10-01"))
+            .await
+        {
+            Err(UseCaseError::Conflict { code, message }) => {
+                assert_eq!(code, "salary_launch_pending");
+                assert_eq!(
+                    message,
+                    "Os meses ainda estão sendo lançados. Tente de novo em instantes."
+                );
+            }
+            _ => panic!("expected the 409"),
+        }
+    }
+
     /// A month still being launched in range refuses with a 409.
     #[tokio::test]
     async fn a_month_still_being_launched_refuses_the_raise() {

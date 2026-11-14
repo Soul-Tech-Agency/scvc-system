@@ -363,7 +363,7 @@ fn raise_from(
                 return Err(shared_kernel::DomainError::Invalid {
                     field: "salary_starts_reference_month",
                     message:
-                        "O aumento pode começar no mês atual, num mês passado ou no próximo mês."
+                        "A alteração do salário pode começar no mês atual, num mês passado ou no próximo mês."
                             .to_string(),
                 }
                 .into());
