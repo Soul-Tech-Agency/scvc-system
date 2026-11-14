@@ -103,10 +103,17 @@ describe("RunImportPage", () => {
     expect(screen.getByText("O arquivo tem 5 funcionários.")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Importar folha" }));
-    expect(await screen.findAllByText("Informe os três totais do contador.")).toHaveLength(3);
+    expect(await screen.findAllByText("Informe os três totais do contador.")).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "Proventos" })).toHaveFocus();
     expect(served.commits).toEqual([]);
 
     await userEvent.type(screen.getByRole("textbox", { name: "Proventos" }), "1358970");
+    await userEvent.click(screen.getByRole("button", { name: "Importar folha" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Descontos" })).toHaveFocus());
+    expect(screen.getAllByText("Informe os três totais do contador.")).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "Proventos" })).not.toHaveAttribute("aria-invalid");
+    expect(served.commits).toEqual([]);
+
     await userEvent.type(screen.getByRole("textbox", { name: "Descontos" }), "172449");
     await userEvent.type(screen.getByRole("textbox", { name: "Líquido" }), "1186521");
     expect(await screen.findByText("Confere")).toBeInTheDocument();

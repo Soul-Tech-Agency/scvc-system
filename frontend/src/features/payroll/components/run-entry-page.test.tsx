@@ -97,7 +97,11 @@ describe("RunEntryPage, new run", () => {
     expect(within(anaBlock).getByText(/Líquido/).closest("p")).toHaveTextContent("2.760,00");
 
     await userEvent.click(screen.getByRole("button", { name: "Registrar folha" }));
-    expect(await screen.findAllByText("Informe os três totais do contador.")).toHaveLength(3);
+    expect(await screen.findAllByText("Informe os três totais do contador.")).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "Proventos do contador" })).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Líquido do contador" })).toHaveAccessibleDescription(
+      "Informe os três totais do contador.",
+    );
     expect(served.recorded).toEqual([]);
 
     await typeMoney("Proventos do contador", "310000");

@@ -12,12 +12,10 @@ import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
-import { MoneyInput } from "@/components/shared/money-input";
 import { MonthInput } from "@/components/shared/month-input";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -42,6 +40,7 @@ import {
 } from "../schemas/run-schema";
 import { ConflictAlert } from "./conflict-alert";
 import { TotalsBadge } from "./payroll-badges";
+import { ReportedTotalsFields } from "./reported-totals-fields";
 import { RunEmployeeBlock, type RubricOption } from "./run-employee-block";
 
 export const RUN_FORM_TEXTS = {
@@ -408,29 +407,18 @@ export function RunForm({
             render={({ field, controlProps }) => <Input {...controlProps} {...field} autoComplete="off" maxLength={120} />}
           />
         ) : null}
-        <FieldSet className="gap-3">
-          <FieldLegend variant="label">{RUN_FORM_TEXTS.reportedLegend}</FieldLegend>
-          <FieldDescription>{RUN_FORM_TEXTS.reportedHelp}</FieldDescription>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {(
-              [
-                ["earnings", "Proventos do contador"],
-                ["deductions", "Descontos do contador"],
-                ["net", "Líquido do contador"],
-              ] as const
-            ).map(([name, label]) => (
-              <FormField
-                key={name}
-                control={form.control}
-                name={`reported.${name}`}
-                label={label}
-                render={({ field, controlProps }) => (
-                  <MoneyInput {...controlProps} ref={field.ref} value={field.value} onChange={field.onChange} onBlur={field.onBlur} />
-                )}
-              />
-            ))}
-          </div>
-        </FieldSet>
+        <ReportedTotalsFields
+          control={form.control}
+          fields={[
+            { name: "reported.earnings", label: "Proventos do contador" },
+            { name: "reported.deductions", label: "Descontos do contador" },
+            { name: "reported.net", label: "Líquido do contador" },
+          ]}
+          groupMessage={RUN_MESSAGES.totals}
+          legend={RUN_FORM_TEXTS.reportedLegend}
+          legendVariant="label"
+          description={RUN_FORM_TEXTS.reportedHelp}
+        />
         {correcting ? (
           <FormField
             control={form.control}

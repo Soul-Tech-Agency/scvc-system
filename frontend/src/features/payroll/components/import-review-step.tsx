@@ -8,24 +8,24 @@ import { useFileDownload } from "@/components/shared/download-button";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
-import { MoneyInput } from "@/components/shared/money-input";
 import { PendingButton } from "@/components/shared/pending-button";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 import type { ProblemData, TotalsData, ValidatedImportBody } from "../api/types";
 import { problemsCsv } from "../lib/import-columns";
 import {
+  IMPORT_MESSAGES,
   IMPORT_REASON_MAX,
   reportedTotalsSchema,
   type ReportedTotalsInput,
   type ReportedTotalsValues,
 } from "../schemas/import-schema";
 import { TotalsBadge } from "./payroll-badges";
+import { ReportedTotalsFields } from "./reported-totals-fields";
 
 export const IMPORT_REVIEW_TEXTS = {
   summary: (employees: number) =>
@@ -243,22 +243,17 @@ export function ImportReviewStep({
           </>
         ) : null}
         {blocked ? null : (
-          <FieldSet className="gap-3">
-            <FieldLegend>{IMPORT_REVIEW_TEXTS.reportedLegend}</FieldLegend>
-            <FieldDescription>{IMPORT_REVIEW_TEXTS.reportedHelp}</FieldDescription>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {(["earnings", "deductions", "net"] as const).map((name) => (
-                <FormField
-                  key={name}
-                  control={form.control}
-                  name={name}
-                  label={name === "earnings" ? "Proventos" : name === "deductions" ? "Descontos" : "Líquido"}
-                  render={({ field, controlProps }) => (
-                    <MoneyInput {...controlProps} ref={field.ref} value={field.value} onChange={field.onChange} onBlur={field.onBlur} />
-                  )}
-                />
-              ))}
-            </div>
+          <ReportedTotalsFields
+            control={form.control}
+            fields={[
+              { name: "earnings", label: "Proventos" },
+              { name: "deductions", label: "Descontos" },
+              { name: "net", label: "Líquido" },
+            ]}
+            groupMessage={IMPORT_MESSAGES.totals}
+            legend={IMPORT_REVIEW_TEXTS.reportedLegend}
+            description={IMPORT_REVIEW_TEXTS.reportedHelp}
+          >
             {matches === null ? null : (
               <div className="flex flex-col items-start gap-2">
                 <TotalsBadge status={matches ? "matches" : "differs"} />
@@ -270,7 +265,7 @@ export function ImportReviewStep({
                 )}
               </div>
             )}
-          </FieldSet>
+          </ReportedTotalsFields>
         )}
         <div className="flex flex-col gap-2">
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
