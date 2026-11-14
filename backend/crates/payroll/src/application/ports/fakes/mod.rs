@@ -48,6 +48,15 @@ impl FakeDirectories {
         self
     }
 
+    pub fn without_employee(mut self, company_id: Uuid, id: Uuid) -> Self {
+        self.employees.remove(&(company_id, id));
+        self
+    }
+
+    pub fn employee_of(&self, company_id: Uuid, id: Uuid) -> Option<DirectoryEmployee> {
+        self.employees.get(&(company_id, id)).cloned()
+    }
+
     pub fn without_partner(mut self, company_id: Uuid, id: Uuid) -> Self {
         if let Some(partners) = self.partners.get_mut(&company_id) {
             partners.retain(|partner| partner.id != id);

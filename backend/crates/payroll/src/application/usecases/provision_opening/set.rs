@@ -26,6 +26,7 @@ pub struct SetProvisionOpeningRequest {
 
 pub struct SetProvisionOpeningResponse {
     pub data: ProvisionOpening,
+    pub partner_id: Option<Uuid>,
 }
 
 pub struct SetProvisionOpeningUseCase {
@@ -93,7 +94,10 @@ impl SetProvisionOpeningUseCase {
             &action,
         )
         .await?;
-        Ok(SetProvisionOpeningResponse { data: opening })
+        Ok(SetProvisionOpeningResponse {
+            data: opening,
+            partner_id: Some(partner_id),
+        })
     }
 }
 
@@ -133,7 +137,7 @@ mod tests {
             .await
             .unwrap();
 
-        let live = ListProvisionOpeningsUseCase::new(world.store.clone())
+        let live = ListProvisionOpeningsUseCase::new(world.store.clone(), world.directories())
             .handle(
                 &member(world.company_id, &["payroll:read"]),
                 ListProvisionOpeningsRequest {
@@ -144,6 +148,7 @@ mod tests {
             .unwrap();
         assert_eq!(live.data.len(), 1);
         assert_eq!(live.data[0].amount(), 260_000);
+        assert_eq!(live.partners.get(&employee_id), Some(&partner_id));
         assert_eq!(world.store.openings.lock().unwrap().len(), 2);
         let action = world.store.actions().pop().unwrap();
         assert_eq!(action.before.as_ref().unwrap()["amount"], 250_000);

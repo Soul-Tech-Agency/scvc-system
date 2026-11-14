@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
+use uuid::Uuid;
 
 use crate::enterprise::entities::charge_profile::ChargeProfile;
 use crate::enterprise::value_objects::competence::Competence;
@@ -176,6 +177,7 @@ pub struct StatementRow {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RowSource {
+    pub run_id: Uuid,
     pub run_type: RunType,
     pub version: i32,
     pub recorded_at: DateTime<Utc>,
@@ -317,6 +319,7 @@ pub struct VersionConsumption {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunHistory {
+    pub run_id: Uuid,
     pub competence: Competence,
     pub run_type: RunType,
     pub versions: Vec<VersionConsumption>,
@@ -348,6 +351,7 @@ pub fn history_events(runs: &[RunHistory]) -> Vec<HistoryEvent> {
         let mut counted = (0, 0);
         for version in versions {
             let source = RowSource {
+                run_id: run.run_id,
                 run_type: run.run_type,
                 version: version.number,
                 recorded_at: version.recorded_at,

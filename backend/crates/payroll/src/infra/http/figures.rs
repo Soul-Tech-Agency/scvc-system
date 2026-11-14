@@ -268,6 +268,14 @@ impl From<Amounts> for AmountsData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ProvisionBalanceData {
     employee_id: Uuid,
+    /// The employee's name; null when the partner was purged (LGPD).
+    #[schema(required = true)]
+    employee_name: Option<String>,
+    /// True when the person's record is gone: show "Funcionário removido".
+    employee_purged: bool,
+    /// The termination date; "Desligado" when on or before the competência's last day.
+    #[schema(required = true)]
+    terminated_on: Option<NaiveDate>,
     month: AmountsData,
     balance: AmountsData,
 }
@@ -288,6 +296,9 @@ pub struct StatementRowData {
     variable_average: i64,
     months_counted: i64,
     balance: AmountsData,
+    /// The run behind a consumption row; null on accrual and opening rows.
+    #[schema(required = true)]
+    run_id: Option<Uuid>,
     #[schema(required = true)]
     run_type: Option<String>,
     #[schema(required = true)]
@@ -342,12 +353,24 @@ pub async fn provisions(
             },
         )
         .await?;
+    let names = usecases
+        .employee_names
+        .handle(
+            &actor,
+            response.data.iter().filter_map(|row| row.partner_id),
+        )
+        .await?;
     Ok(Json(ProvisionListBody {
         data: response
             .data
             .into_iter()
             .map(|row| ProvisionBalanceData {
                 employee_id: row.employee_id,
+                employee_name: row.partner_id.and_then(|partner_id| names.name(partner_id)),
+                employee_purged: row
+                    .partner_id
+                    .is_none_or(|partner_id| names.purged(partner_id)),
+                terminated_on: row.terminated_on,
                 month: row.month.into(),
                 balance: row.balance.into(),
             })
@@ -397,6 +420,7 @@ pub async fn statement(
                 variable_average: row.variable_average,
                 months_counted: row.months_counted,
                 balance: row.balance.into(),
+                run_id: row.source.map(|source| source.run_id),
                 run_type: row
                     .source
                     .map(|source| source.run_type.as_str().to_string()),

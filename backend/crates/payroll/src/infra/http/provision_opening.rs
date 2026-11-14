@@ -9,6 +9,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::PayrollState;
+use crate::application::usecases::employee_names::EmployeeNames;
 use crate::application::usecases::provision_opening::list::ListProvisionOpeningsRequest;
 use crate::application::usecases::provision_opening::set::SetProvisionOpeningRequest;
 use crate::application::usecases::provision_opening::update::UpdateProvisionOpeningRequest;
@@ -48,6 +49,11 @@ pub struct UpdateOpeningBody {
 pub struct OpeningData {
     id: Uuid,
     employee_id: Uuid,
+    /// The employee's name; null when the partner was purged (LGPD).
+    #[schema(required = true)]
+    employee_name: Option<String>,
+    /// True when the person's record is gone: show "Funcionário removido".
+    employee_purged: bool,
     kind: String,
     as_of: NaiveDate,
     amount: i64,
@@ -58,10 +64,12 @@ pub struct OpeningData {
 }
 
 impl OpeningData {
-    fn new(opening: &ProvisionOpening) -> Self {
+    fn new(opening: &ProvisionOpening, partner_id: Option<Uuid>, names: &EmployeeNames) -> Self {
         Self {
             id: opening.id(),
             employee_id: opening.employee_id(),
+            employee_name: partner_id.and_then(|partner_id| names.name(partner_id)),
+            employee_purged: partner_id.is_none_or(|partner_id| names.purged(partner_id)),
             kind: opening.kind().as_str().to_string(),
             as_of: opening.as_of().first_day(),
             amount: opening.amount(),
@@ -120,8 +128,19 @@ pub async fn list(
             },
         )
         .await?;
+    let names = usecases
+        .employee_names
+        .handle(&actor, response.partners.values().copied())
+        .await?;
     Ok(Json(OpeningListBody {
-        data: response.data.iter().map(OpeningData::new).collect(),
+        data: response
+            .data
+            .iter()
+            .map(|opening| {
+                let partner_id = response.partners.get(&opening.employee_id()).copied();
+                OpeningData::new(opening, partner_id, &names)
+            })
+            .collect(),
     }))
 }
 
@@ -158,10 +177,14 @@ pub async fn set(
             },
         )
         .await?;
+    let names = usecases
+        .employee_names
+        .handle(&actor, response.partner_id)
+        .await?;
     Ok((
         StatusCode::CREATED,
         Json(OpeningBody {
-            data: OpeningData::new(&response.data),
+            data: OpeningData::new(&response.data, response.partner_id, &names),
         }),
     ))
 }
@@ -200,7 +223,11 @@ pub async fn update(
             },
         )
         .await?;
+    let names = usecases
+        .employee_names
+        .handle(&actor, response.partner_id)
+        .await?;
     Ok(Json(OpeningBody {
-        data: OpeningData::new(&response.data),
+        data: OpeningData::new(&response.data, response.partner_id, &names),
     }))
 }

@@ -1,10 +1,11 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use chrono::NaiveDate;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::employee_directory::{DirectoryEmployee, EmployeeDirectory};
 use crate::application::repositories::traits::provision_opening_repository::ProvisionOpeningRepository;
 use crate::application::usecases::PAYROLL_READ;
 use crate::application::usecases::charges::ChargeSources;
@@ -21,6 +22,7 @@ pub const MAX_MONTHS: u32 = 120;
 pub struct ProvisionSources {
     pub charges: ChargeSources,
     pub openings: Arc<dyn ProvisionOpeningRepository>,
+    pub employees: Arc<dyn EmployeeDirectory>,
 }
 
 fn openings_from(
@@ -71,9 +73,13 @@ pub struct ListProvisionsRequest {
     pub competence: NaiveDate,
 }
 
+/// `partner_id` and `terminated_on` come from the employee directory; an
+/// employee it no longer knows (purged) has neither, and still counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProvisionBalance {
     pub employee_id: Uuid,
+    pub partner_id: Option<Uuid>,
+    pub terminated_on: Option<NaiveDate>,
     pub month: Amounts,
     pub balance: Amounts,
 }
@@ -122,6 +128,7 @@ impl ProvisionsUseCase {
             .await?
             .into_iter()
             .map(|(run, versions)| RunHistory {
+                run_id: run.id(),
                 competence: run.competence(),
                 run_type: run.run_type(),
                 rates: ledger.rates(run.competence()),
@@ -181,6 +188,15 @@ impl ProvisionsUseCase {
             .collect();
         let all = self.sources.openings.list(company_id, None).await?;
         employees.extend(all.iter().map(ProvisionOpening::employee_id));
+        let ids: Vec<Uuid> = employees.iter().copied().collect();
+        let known: HashMap<Uuid, DirectoryEmployee> = self
+            .sources
+            .employees
+            .find_many(company_id, &ids)
+            .await?
+            .into_iter()
+            .map(|employee| (employee.id, employee))
+            .collect();
         let first = first_month(&ledger, competence);
         let mut data = Vec::with_capacity(employees.len());
         for employee_id in employees {
@@ -208,8 +224,11 @@ impl ProvisionsUseCase {
                     },
                 },
             );
+            let employee = known.get(&employee_id);
             data.push(ProvisionBalance {
                 employee_id,
+                partner_id: employee.map(|employee| employee.partner_id),
+                terminated_on: employee.and_then(|employee| employee.terminated_on),
                 month,
                 balance: last.balance,
             });

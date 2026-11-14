@@ -262,7 +262,7 @@ pub(crate) fn usecases(pool: PgPool, ports: Ports, clock: Arc<dyn Clock>) -> Use
         })
         .with_allocations(snapshot_sources),
         import_problems: GetImportProblemsUseCase::new(imports),
-        list_openings: ListProvisionOpeningsUseCase::new(openings.clone()),
+        list_openings: ListProvisionOpeningsUseCase::new(openings.clone(), ports.employees.clone()),
         set_opening: SetProvisionOpeningUseCase::new(openings.clone(), ports.employees.clone()),
         update_opening: UpdateProvisionOpeningUseCase::new(
             openings.clone(),
@@ -290,6 +290,7 @@ pub(crate) fn usecases(pool: PgPool, ports: Ports, clock: Arc<dyn Clock>) -> Use
         provisions: ProvisionsUseCase::new(ProvisionSources {
             charges: charge_sources(),
             openings,
+            employees: ports.employees.clone(),
         }),
         reconciliation: ReconciliationUseCase::new(
             runs.clone(),

@@ -8900,6 +8900,10 @@ export interface components {
             document_id: string | null;
             /** Format: uuid */
             employee_id: string;
+            /** @description The employee's name; null when the partner was purged (LGPD). */
+            employee_name: string | null;
+            /** @description True when the person's record is gone: show "Funcionário removido". */
+            employee_purged: boolean;
             /** Format: uuid */
             id: string;
             kind: string;
@@ -9929,7 +9933,16 @@ export interface components {
             balance: components["schemas"]["AmountsData"];
             /** Format: uuid */
             employee_id: string;
+            /** @description The employee's name; null when the partner was purged (LGPD). */
+            employee_name: string | null;
+            /** @description True when the person's record is gone: show "Funcionário removido". */
+            employee_purged: boolean;
             month: components["schemas"]["AmountsData"];
+            /**
+             * Format: date
+             * @description The termination date; "Desligado" when on or before the competência's last day.
+             */
+            terminated_on: string | null;
         };
         ProvisionListBody: {
             data: components["schemas"]["ProvisionBalanceData"][];
@@ -12338,6 +12351,11 @@ export interface components {
             months_counted: number;
             /** Format: date-time */
             recorded_at: string | null;
+            /**
+             * Format: uuid
+             * @description The run behind a consumption row; null on accrual and opening rows.
+             */
+            run_id: string | null;
             run_type: string | null;
             /** Format: int64 */
             variable_average: number;

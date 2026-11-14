@@ -23,6 +23,7 @@ pub struct UpdateProvisionOpeningRequest {
 
 pub struct UpdateProvisionOpeningResponse {
     pub data: ProvisionOpening,
+    pub partner_id: Option<Uuid>,
 }
 
 pub struct UpdateProvisionOpeningUseCase {
@@ -98,7 +99,10 @@ impl UpdateProvisionOpeningUseCase {
             &action,
         )
         .await?;
-        Ok(UpdateProvisionOpeningResponse { data: opening })
+        Ok(UpdateProvisionOpeningResponse {
+            partner_id: subjects.first().copied(),
+            data: opening,
+        })
     }
 }
 

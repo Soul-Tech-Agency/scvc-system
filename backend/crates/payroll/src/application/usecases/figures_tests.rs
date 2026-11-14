@@ -2,6 +2,7 @@ use chrono::Utc;
 use shared_kernel::value_objects::CompanyKind;
 use uuid::Uuid;
 
+use crate::application::ports::fakes::FakeDirectories;
 use crate::application::ports::finance_directory::{FinancePayment, FinanceTitle, PaymentKind};
 use crate::application::usecases::charges::{
     ChargeSources, ChargeStatus, GetChargesRequest, GetChargesUseCase,
@@ -362,6 +363,7 @@ async fn october_vacation_consumes_the_provision_and_the_balance_goes_negative()
     let provisions = ProvisionsUseCase::new(ProvisionSources {
         charges: charge_sources(&farm.world),
         openings: farm.world.store.clone(),
+        employees: farm.world.directories(),
     });
     let on_vacation = farm.october.inputs[3].employee_id;
 
@@ -611,7 +613,8 @@ async fn a_member_without_folha_reads_no_reconciliation_or_provisions() {
         forbidden(
             ProvisionsUseCase::new(ProvisionSources {
                 charges: charge_sources(&farm.world),
-                openings: farm.world.store.clone()
+                openings: farm.world.store.clone(),
+                employees: farm.world.directories(),
             })
             .list(
                 &summary,
@@ -639,6 +642,7 @@ async fn the_statement_shows_consumption_history_and_always_sums_to_the_balance(
     let provisions = ProvisionsUseCase::new(ProvisionSources {
         charges: charge_sources(&farm.world),
         openings: farm.world.store.clone(),
+        employees: farm.world.directories(),
     });
     let check = || async {
         let rows = provisions
@@ -671,6 +675,10 @@ async fn the_statement_shows_consumption_history_and_always_sums_to_the_balance(
             rows.last().map(|row| row.balance).unwrap_or_default(),
             balance
         );
+        for row in &rows {
+            let expected = (row.kind != RowKind::Accrual).then_some(run_id);
+            assert_eq!(row.source.map(|source| source.run_id), expected);
+        }
         rows.iter().map(|row| row.kind).collect::<Vec<_>>()
     };
     let corrected = |base: i32, extra: i64| {
@@ -1031,4 +1039,68 @@ async fn december_splits_social_security_and_deducts_withholdings_once_per_group
     assert_eq!(thirteenth.group.actual, Some(7_830));
     assert_eq!(thirteenth.employee_inss.run, 25_000);
     assert_eq!(charges.fgts.estimated, FGTS_TOTAL + 290_000 * 8 / 100);
+}
+
+#[tokio::test]
+async fn the_provision_list_carries_partner_and_termination_and_a_purged_employee_still_counts() {
+    let farm = farm().await;
+    let company_id = farm.world.company_id;
+    let terminated = farm.october.inputs[0].employee_id;
+    let purged = farm.october.inputs[1].employee_id;
+    let list = |employees: FakeDirectories| {
+        let provisions = ProvisionsUseCase::new(ProvisionSources {
+            charges: charge_sources(&farm.world),
+            openings: farm.world.store.clone(),
+            employees: std::sync::Arc::new(employees),
+        });
+        async move {
+            provisions
+                .list(
+                    &folha(company_id),
+                    ListProvisionsRequest {
+                        competence: "2026-10-01".parse().unwrap(),
+                    },
+                )
+                .await
+                .unwrap()
+                .data
+        }
+    };
+    let before = list(farm.world.directories.clone()).await;
+    let mut record = farm
+        .world
+        .directories
+        .employee_of(company_id, terminated)
+        .unwrap();
+    record.terminated_on = Some("2026-10-20".parse().unwrap());
+    let after = list(
+        farm.world
+            .directories
+            .clone()
+            .employee_record(company_id, record.clone())
+            .without_employee(company_id, purged),
+    )
+    .await;
+
+    assert_eq!(before.len(), after.len());
+    for (old, new) in before.iter().zip(&after) {
+        assert_eq!(
+            (old.employee_id, old.month, old.balance),
+            (new.employee_id, new.month, new.balance)
+        );
+        if new.employee_id == purged {
+            assert_eq!((new.partner_id, new.terminated_on), (None, None));
+        } else if new.employee_id == terminated {
+            assert_eq!(new.partner_id, Some(record.partner_id));
+            assert_eq!(new.terminated_on, record.terminated_on);
+        } else {
+            assert!(new.partner_id.is_some());
+            assert_eq!(new.terminated_on, None);
+        }
+    }
+    assert!(
+        before
+            .iter()
+            .all(|row| row.partner_id.is_some() && row.terminated_on.is_none())
+    );
 }

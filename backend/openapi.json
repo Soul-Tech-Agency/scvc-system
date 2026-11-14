@@ -65898,6 +65898,8 @@
         "required": [
           "id",
           "employee_id",
+          "employee_name",
+          "employee_purged",
           "kind",
           "as_of",
           "amount",
@@ -65932,6 +65934,17 @@
           "employee_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "employee_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The employee's name; null when the partner was purged (LGPD)."
+          },
+          "employee_purged": {
+            "type": "boolean",
+            "description": "True when the person's record is gone: show \"Funcionário removido\"."
           },
           "id": {
             "type": "string",
@@ -69146,6 +69159,9 @@
         "type": "object",
         "required": [
           "employee_id",
+          "employee_name",
+          "employee_purged",
+          "terminated_on",
           "month",
           "balance"
         ],
@@ -69157,8 +69173,27 @@
             "type": "string",
             "format": "uuid"
           },
+          "employee_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The employee's name; null when the partner was purged (LGPD)."
+          },
+          "employee_purged": {
+            "type": "boolean",
+            "description": "True when the person's record is gone: show \"Funcionário removido\"."
+          },
           "month": {
             "$ref": "#/components/schemas/AmountsData"
+          },
+          "terminated_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "The termination date; \"Desligado\" when on or before the competência's last day."
           }
         }
       },
@@ -76295,6 +76330,7 @@
           "variable_average",
           "months_counted",
           "balance",
+          "run_id",
           "run_type",
           "version",
           "recorded_at"
@@ -76331,6 +76367,14 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The run behind a consumption row; null on accrual and opening rows."
           },
           "run_type": {
             "type": [
