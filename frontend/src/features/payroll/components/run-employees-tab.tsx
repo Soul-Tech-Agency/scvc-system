@@ -14,6 +14,8 @@ import type { RunEmployeeData } from "../api/types";
 import { RUBRIC_NATURE_LABELS } from "../lib/labels";
 import { hoursText, referenceText, sumTotals } from "../lib/run-form";
 
+import { ScrollTable } from "./scroll-table";
+
 export const RUN_EMPLOYEES_TEXTS = {
   caption: (month: string) => `Funcionários da folha de ${month}`,
   removed: "Funcionário removido",
@@ -167,78 +169,76 @@ export function RunEmployeesTab({
 
   return (
     <>
-      <div className="hidden overflow-x-auto md:block">
-        <Table>
-          <TableCaption className="sr-only">{RUN_EMPLOYEES_TEXTS.caption(month)}</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">Funcionário</TableHead>
-              <TableHead scope="col">Cargo</TableHead>
-              <TableHead scope="col" className="text-right">Salário base</TableHead>
-              <TableHead scope="col" className="text-right">Horas/mês</TableHead>
-              <TableHead scope="col" className="text-right">Proventos</TableHead>
-              <TableHead scope="col" className="text-right">Descontos</TableHead>
-              <TableHead scope="col" className="text-right">Líquido</TableHead>
-              <TableHead scope="col" className="text-right">FGTS</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {sorted.map((employee) => (
-              <TableRow key={employee.id}>
-                <TableCell>
-                  <Button
-                    type="button"
-                    variant="link"
-                    className="h-auto p-0"
-                    aria-label={RUN_EMPLOYEES_TEXTS.open(nameOf(employee))}
-                    onClick={() => onOpen(employee.id)}
-                  >
-                    <Name employee={employee} />
-                  </Button>
-                </TableCell>
-                <TableCell>
-                  <JobTitle value={employee.job_title} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Money value={employee.base_salary} />
-                </TableCell>
-                <TableCell className="text-right tabular-nums">{hoursText(employee.monthly_hours)} h</TableCell>
-                <TableCell className="text-right">
-                  <Money value={employee.totals.earnings} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Money value={employee.totals.deductions} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Money value={employee.totals.net} />
-                </TableCell>
-                <TableCell className="text-right">
-                  <Money value={employee.fgts_amount} />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-          <TableFooter>
-            <TableRow>
-              <TableHead scope="row" colSpan={4}>
-                {RUN_EMPLOYEES_TEXTS.total(employees.length)}
-              </TableHead>
-              <TableCell className="text-right">
-                <Money value={total.earnings} />
+      <ScrollTable label={RUN_EMPLOYEES_TEXTS.caption(month)} className="hidden md:block">
+        <TableCaption className="sr-only">{RUN_EMPLOYEES_TEXTS.caption(month)}</TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">Funcionário</TableHead>
+            <TableHead scope="col">Cargo</TableHead>
+            <TableHead scope="col" className="text-right">Salário base</TableHead>
+            <TableHead scope="col" className="text-right">Horas/mês</TableHead>
+            <TableHead scope="col" className="text-right">Proventos</TableHead>
+            <TableHead scope="col" className="text-right">Descontos</TableHead>
+            <TableHead scope="col" className="text-right">Líquido</TableHead>
+            <TableHead scope="col" className="text-right">FGTS</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {sorted.map((employee) => (
+            <TableRow key={employee.id}>
+              <TableCell>
+                <Button
+                  type="button"
+                  variant="link"
+                  className="h-auto p-0"
+                  aria-label={RUN_EMPLOYEES_TEXTS.open(nameOf(employee))}
+                  onClick={() => onOpen(employee.id)}
+                >
+                  <Name employee={employee} />
+                </Button>
+              </TableCell>
+              <TableCell>
+                <JobTitle value={employee.job_title} />
               </TableCell>
               <TableCell className="text-right">
-                <Money value={total.deductions} />
+                <Money value={employee.base_salary} />
+              </TableCell>
+              <TableCell className="text-right tabular-nums">{hoursText(employee.monthly_hours)} h</TableCell>
+              <TableCell className="text-right">
+                <Money value={employee.totals.earnings} />
               </TableCell>
               <TableCell className="text-right">
-                <Money value={total.net} />
+                <Money value={employee.totals.deductions} />
               </TableCell>
               <TableCell className="text-right">
-                <Money value={fgts} />
+                <Money value={employee.totals.net} />
+              </TableCell>
+              <TableCell className="text-right">
+                <Money value={employee.fgts_amount} />
               </TableCell>
             </TableRow>
-          </TableFooter>
-        </Table>
-      </div>
+          ))}
+        </TableBody>
+        <TableFooter>
+          <TableRow>
+            <TableHead scope="row" colSpan={4}>
+              {RUN_EMPLOYEES_TEXTS.total(employees.length)}
+            </TableHead>
+            <TableCell className="text-right">
+              <Money value={total.earnings} />
+            </TableCell>
+            <TableCell className="text-right">
+              <Money value={total.deductions} />
+            </TableCell>
+            <TableCell className="text-right">
+              <Money value={total.net} />
+            </TableCell>
+            <TableCell className="text-right">
+              <Money value={fgts} />
+            </TableCell>
+          </TableRow>
+        </TableFooter>
+      </ScrollTable>
       <ul aria-label={RUN_EMPLOYEES_TEXTS.caption(month)} className="flex flex-col gap-3 md:hidden">
         {sorted.map((employee) => (
           <li key={employee.id} className="flex flex-col gap-1 rounded-lg border p-3">

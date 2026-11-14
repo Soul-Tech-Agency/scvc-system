@@ -15,7 +15,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
@@ -33,6 +33,7 @@ import { ReverseRunDialog, type ReverseTarget } from "./reverse-run-dialog";
 import { RunPdfUpload } from "./run-pdf-upload";
 import { RunEmployeesTab } from "./run-employees-tab";
 import { MemberName, RunRubricsTab, RunVersionsTab } from "./run-tabs-extra";
+import { ScrollTable } from "./scroll-table";
 
 export const RUN_TEXTS = {
   back: "Folhas",
@@ -91,40 +92,38 @@ function Totals({ run }: { run: RunData }) {
           <AlertDescription>{RUN_TEXTS.differs(differing.join("; "))}</AlertDescription>
         </Alert>
       ) : null}
-      <div className="overflow-x-auto">
-        <Table>
-          <TableCaption className="sr-only">{RUN_TEXTS.totalsCaption}</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">
-                <span className="sr-only">Total</span>
-              </TableHead>
-              <TableHead scope="col" className="text-right">Calculado</TableHead>
-              <TableHead scope="col" className="text-right">Contador</TableHead>
-              <TableHead scope="col" className="text-right">Diferença</TableHead>
-              <TableHead scope="col">Situação</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {ROWS.map(([label, key]) => {
-              const difference = reported ? run.totals[key] - reported[key] : null;
-              return (
-                <TableRow key={key}>
-                  <TableHead scope="row">{label}</TableHead>
-                  <TableCell className="text-right">
-                    <Money value={run.totals[key]} />
-                  </TableCell>
-                  <TableCell className="text-right">{reported ? <Money value={reported[key]} /> : "—"}</TableCell>
-                  <TableCell className={difference !== null && difference < 0 ? "text-right text-destructive tabular-nums" : "text-right tabular-nums"}>
-                    {difference === null ? "—" : signedMoney(difference)}
-                  </TableCell>
-                  <TableCell>{reported ? <TotalsBadge status={difference === 0 ? "matches" : "differs"} /> : null}</TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
+      <ScrollTable label={RUN_TEXTS.totalsCaption}>
+        <TableCaption className="sr-only">{RUN_TEXTS.totalsCaption}</TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">
+              <span className="sr-only">Total</span>
+            </TableHead>
+            <TableHead scope="col" className="text-right">Calculado</TableHead>
+            <TableHead scope="col" className="text-right">Contador</TableHead>
+            <TableHead scope="col" className="text-right">Diferença</TableHead>
+            <TableHead scope="col">Situação</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {ROWS.map(([label, key]) => {
+            const difference = reported ? run.totals[key] - reported[key] : null;
+            return (
+              <TableRow key={key}>
+                <TableHead scope="row">{label}</TableHead>
+                <TableCell className="text-right">
+                  <Money value={run.totals[key]} />
+                </TableCell>
+                <TableCell className="text-right">{reported ? <Money value={reported[key]} /> : "—"}</TableCell>
+                <TableCell className={difference !== null && difference < 0 ? "text-right text-destructive tabular-nums" : "text-right tabular-nums"}>
+                  {difference === null ? "—" : signedMoney(difference)}
+                </TableCell>
+                <TableCell>{reported ? <TotalsBadge status={difference === 0 ? "matches" : "differs"} /> : null}</TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </ScrollTable>
     </section>
   );
 }

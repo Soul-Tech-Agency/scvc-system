@@ -28,6 +28,7 @@ import { PAYROLL_SETTINGS_PATH, newRunPath, payableTitlePath, runPath } from "..
 import { PAYROLL_CREATE, PAYROLL_READ, PAYROLL_SUMMARY_READ } from "../lib/permissions";
 import { CompetenceSelect } from "./competence-select";
 import { DivergenceBadge } from "./payroll-badges";
+import { ScrollTable } from "./scroll-table";
 
 export const CHARGES_TEXTS = {
   title: "Encargos",
@@ -255,85 +256,83 @@ function GroupsTable({
     });
   return (
     <div className="flex flex-col gap-2">
-      <div className="overflow-x-auto">
-        <Table>
-          <TableCaption className="sr-only">{CHARGES_TEXTS.caption(month)}</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">Encargo</TableHead>
-              <TableHead scope="col" className="text-right">Estimado</TableHead>
-              <TableHead scope="col" className="text-right">Guia</TableHead>
-              <TableHead scope="col" className="text-right">Diferença</TableHead>
-              <TableHead scope="col">Situação</TableHead>
-              <TableHead scope="col">Custo usado</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {groups.map((row) => {
-              const expandable = row.key === "fgts" ? fgtsByEmployee !== null : Boolean(row.components);
-              const isOpen = open.has(row.key);
-              const difference = row.group.difference;
-              return (
-                <Fragment key={row.key}>
+      <ScrollTable label={CHARGES_TEXTS.caption(month)}>
+        <TableCaption className="sr-only">{CHARGES_TEXTS.caption(month)}</TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">Encargo</TableHead>
+            <TableHead scope="col" className="text-right">Estimado</TableHead>
+            <TableHead scope="col" className="text-right">Guia</TableHead>
+            <TableHead scope="col" className="text-right">Diferença</TableHead>
+            <TableHead scope="col">Situação</TableHead>
+            <TableHead scope="col">Custo usado</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {groups.map((row) => {
+            const expandable = row.key === "fgts" ? fgtsByEmployee !== null : Boolean(row.components);
+            const isOpen = open.has(row.key);
+            const difference = row.group.difference;
+            return (
+              <Fragment key={row.key}>
+                <TableRow>
+                  <TableHead scope="row">
+                    {expandable ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="-ml-2 h-auto px-2 py-1 font-medium max-md:min-h-11"
+                        aria-expanded={isOpen}
+                        aria-label={CHARGES_TEXTS.expand(row.label)}
+                        onClick={() => toggle(row.key)}
+                      >
+                        <ChevronDown aria-hidden="true" className={isOpen ? "rotate-180" : undefined} />
+                        {row.label}
+                      </Button>
+                    ) : (
+                      row.label
+                    )}
+                    {row.hidden ? <span className="sr-only"> ({row.hidden})</span> : null}
+                  </TableHead>
+                  <TableCell className="text-right">
+                    <Money value={row.group.estimated} />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {row.group.actual === null ? <NoGuide /> : <Money value={row.group.actual} />}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {difference === null ? <NoGuide /> : <Difference cents={difference} />}
+                  </TableCell>
+                  <TableCell>
+                    <DivergenceBadge status={row.group.status} />
+                  </TableCell>
+                  <TableCell>{row.group.cost_basis === "guide" ? "Guia" : "Estimativa"}</TableCell>
+                </TableRow>
+                {isOpen && row.components
+                  ? row.components.map(([label, value]) => (
+                      <TableRow key={`${row.key}-${label}`}>
+                        <TableHead scope="row" className="pl-8 font-normal text-muted-foreground">
+                          {label}
+                        </TableHead>
+                        <TableCell className="text-right">
+                          <Money value={value} />
+                        </TableCell>
+                        <TableCell colSpan={4} />
+                      </TableRow>
+                    ))
+                  : null}
+                {isOpen && row.key === "fgts" && fgtsByEmployee ? (
                   <TableRow>
-                    <TableHead scope="row">
-                      {expandable ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="-ml-2 h-auto px-2 py-1 font-medium max-md:min-h-11"
-                          aria-expanded={isOpen}
-                          aria-label={CHARGES_TEXTS.expand(row.label)}
-                          onClick={() => toggle(row.key)}
-                        >
-                          <ChevronDown aria-hidden="true" className={isOpen ? "rotate-180" : undefined} />
-                          {row.label}
-                        </Button>
-                      ) : (
-                        row.label
-                      )}
-                      {row.hidden ? <span className="sr-only"> ({row.hidden})</span> : null}
-                    </TableHead>
-                    <TableCell className="text-right">
-                      <Money value={row.group.estimated} />
+                    <TableCell colSpan={6} className="bg-muted/30">
+                      <FgtsTable rows={fgtsByEmployee} />
                     </TableCell>
-                    <TableCell className="text-right">
-                      {row.group.actual === null ? <NoGuide /> : <Money value={row.group.actual} />}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {difference === null ? <NoGuide /> : <Difference cents={difference} />}
-                    </TableCell>
-                    <TableCell>
-                      <DivergenceBadge status={row.group.status} />
-                    </TableCell>
-                    <TableCell>{row.group.cost_basis === "guide" ? "Guia" : "Estimativa"}</TableCell>
                   </TableRow>
-                  {isOpen && row.components
-                    ? row.components.map(([label, value]) => (
-                        <TableRow key={`${row.key}-${label}`}>
-                          <TableHead scope="row" className="pl-8 font-normal text-muted-foreground">
-                            {label}
-                          </TableHead>
-                          <TableCell className="text-right">
-                            <Money value={value} />
-                          </TableCell>
-                          <TableCell colSpan={4} />
-                        </TableRow>
-                      ))
-                    : null}
-                  {isOpen && row.key === "fgts" && fgtsByEmployee ? (
-                    <TableRow>
-                      <TableCell colSpan={6} className="bg-muted/30">
-                        <FgtsTable rows={fgtsByEmployee} />
-                      </TableCell>
-                    </TableRow>
-                  ) : null}
-                </Fragment>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
+                ) : null}
+              </Fragment>
+            );
+          })}
+        </TableBody>
+      </ScrollTable>
       <p className="text-sm text-muted-foreground">{CHARGES_TEXTS.costNote}</p>
     </div>
   );

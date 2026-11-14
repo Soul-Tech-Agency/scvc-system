@@ -330,6 +330,11 @@ describe("RunPage", () => {
     const { container } = renderPayrollPage(<RunPage id={v2.id} />);
     const list = await screen.findByRole("list", { name: "Funcionários da folha de 10/2026" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    const totals = screen.getByRole("table", { name: "Totais calculados e do contador" });
+    const scroller = screen.getByRole("region", { name: "Totais calculados e do contador" });
+    expect(scroller).toHaveAttribute("tabindex", "0");
+    expect(scroller).toContainElement(totals);
+    expect(totals.parentElement).toBe(scroller);
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 });

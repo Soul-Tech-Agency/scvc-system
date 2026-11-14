@@ -7,12 +7,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 import type { Rubric } from "../api/rubrics";
 import { useRunDiff } from "../api/runs";
 import type { EmployeeDiffData, RubricNature, RunEmployeeData, VersionSummaryData } from "../api/types";
 import { RUBRIC_NATURES } from "../lib/labels";
+
+import { ScrollTable } from "./scroll-table";
 
 export const RUN_TABS_TEXTS = {
   rubricsCaption: "Rubricas da folha",
@@ -84,55 +86,53 @@ export function RunRubricsTab({
   rubrics: ReadonlyMap<string, Rubric>;
 }) {
   return (
-    <div className="overflow-x-auto">
-      <Table>
-        <TableCaption className="sr-only">{RUN_TABS_TEXTS.rubricsCaption}</TableCaption>
-        <TableHeader>
-          <TableRow>
-            <TableHead scope="col">Código</TableHead>
-            <TableHead scope="col">Descrição</TableHead>
-            <TableHead scope="col" className="text-right">Funcionários</TableHead>
-            <TableHead scope="col" className="text-right">Valor total</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {RUBRIC_NATURES.map((nature) => {
-            const rows = rubricRows(employees, nature).sort((a, b) =>
-              (rubrics.get(a.rubric_id)?.code ?? "").localeCompare(rubrics.get(b.rubric_id)?.code ?? "", "pt-BR", { numeric: true }),
-            );
-            if (rows.length === 0) return null;
-            const group = RUN_TABS_TEXTS.groups[nature];
-            return (
-              <Fragment key={nature}>
-                <TableRow>
-                  <TableHead scope="rowgroup" colSpan={4} className="bg-muted/50">
-                    {group}
-                  </TableHead>
-                </TableRow>
-                {rows.map((row) => (
-                  <TableRow key={row.rubric_id}>
-                    <TableCell className="font-mono tabular-nums">{rubrics.get(row.rubric_id)?.code ?? "—"}</TableCell>
-                    <TableCell className="whitespace-normal">{rubrics.get(row.rubric_id)?.description ?? "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{row.employees}</TableCell>
-                    <TableCell className="text-right">
-                      <Money value={row.amount} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-                <TableRow>
-                  <TableHead scope="row" colSpan={3}>
-                    {RUN_TABS_TEXTS.subtotal(group)}
-                  </TableHead>
-                  <TableCell className="text-right font-medium">
-                    <Money value={rows.reduce((sum, row) => sum + row.amount, 0)} />
+    <ScrollTable label={RUN_TABS_TEXTS.rubricsCaption}>
+      <TableCaption className="sr-only">{RUN_TABS_TEXTS.rubricsCaption}</TableCaption>
+      <TableHeader>
+        <TableRow>
+          <TableHead scope="col">Código</TableHead>
+          <TableHead scope="col">Descrição</TableHead>
+          <TableHead scope="col" className="text-right">Funcionários</TableHead>
+          <TableHead scope="col" className="text-right">Valor total</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {RUBRIC_NATURES.map((nature) => {
+          const rows = rubricRows(employees, nature).sort((a, b) =>
+            (rubrics.get(a.rubric_id)?.code ?? "").localeCompare(rubrics.get(b.rubric_id)?.code ?? "", "pt-BR", { numeric: true }),
+          );
+          if (rows.length === 0) return null;
+          const group = RUN_TABS_TEXTS.groups[nature];
+          return (
+            <Fragment key={nature}>
+              <TableRow>
+                <TableHead scope="rowgroup" colSpan={4} className="bg-muted/50">
+                  {group}
+                </TableHead>
+              </TableRow>
+              {rows.map((row) => (
+                <TableRow key={row.rubric_id}>
+                  <TableCell className="font-mono tabular-nums">{rubrics.get(row.rubric_id)?.code ?? "—"}</TableCell>
+                  <TableCell className="whitespace-normal">{rubrics.get(row.rubric_id)?.description ?? "—"}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.employees}</TableCell>
+                  <TableCell className="text-right">
+                    <Money value={row.amount} />
                   </TableCell>
                 </TableRow>
-              </Fragment>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
+              ))}
+              <TableRow>
+                <TableHead scope="row" colSpan={3}>
+                  {RUN_TABS_TEXTS.subtotal(group)}
+                </TableHead>
+                <TableCell className="text-right font-medium">
+                  <Money value={rows.reduce((sum, row) => sum + row.amount, 0)} />
+                </TableCell>
+              </TableRow>
+            </Fragment>
+          );
+        })}
+      </TableBody>
+    </ScrollTable>
   );
 }
 
@@ -288,82 +288,80 @@ export function RunVersionsTab({
   const sorted = [...versions].sort((a, b) => b.number - a.number);
   return (
     <>
-      <div className="overflow-x-auto">
-        <Table>
-          <TableCaption className="sr-only">{RUN_TABS_TEXTS.versionsCaption}</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead scope="col">Versão</TableHead>
-              <TableHead scope="col">Registrada em</TableHead>
-              <TableHead scope="col">Por</TableHead>
-              <TableHead scope="col">Origem</TableHead>
-              <TableHead scope="col">Totais do contador</TableHead>
-              <TableHead scope="col">Situação</TableHead>
-              <TableHead scope="col">
-                <span className="sr-only">Ações</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {sorted.map((version) => (
-              <TableRow key={version.number}>
-                <TableCell className="tabular-nums">v{version.number}</TableCell>
-                <TableCell className="whitespace-normal">
-                  <DateTime value={version.created_at} />
-                  {version.reason ? (
-                    <span className="block text-sm text-muted-foreground">{RUN_TABS_TEXTS.reason(version.reason)}</span>
-                  ) : null}
-                </TableCell>
-                <TableCell>
-                  <MemberName name={memberName(version.created_by)} />
-                </TableCell>
-                <TableCell>{RUN_TABS_TEXTS.sources[version.source] ?? "—"}</TableCell>
-                <TableCell className="whitespace-normal tabular-nums">
-                  {version.reported ? (
-                    <>
-                      Proventos <Money value={version.reported.earnings} /> · Descontos <Money value={version.reported.deductions} /> ·
-                      Líquido <Money value={version.reported.net} />
-                    </>
-                  ) : (
-                    "—"
-                  )}
-                </TableCell>
-                <TableCell>
-                  {version.void
-                    ? RUN_TABS_TEXTS.reversal
-                    : version.number === current
-                      ? RUN_TABS_TEXTS.current
-                      : RUN_TABS_TEXTS.superseded}
-                </TableCell>
-                <TableCell className="flex flex-wrap gap-2">
+      <ScrollTable label={RUN_TABS_TEXTS.versionsCaption}>
+        <TableCaption className="sr-only">{RUN_TABS_TEXTS.versionsCaption}</TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">Versão</TableHead>
+            <TableHead scope="col">Registrada em</TableHead>
+            <TableHead scope="col">Por</TableHead>
+            <TableHead scope="col">Origem</TableHead>
+            <TableHead scope="col">Totais do contador</TableHead>
+            <TableHead scope="col">Situação</TableHead>
+            <TableHead scope="col">
+              <span className="sr-only">Ações</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {sorted.map((version) => (
+            <TableRow key={version.number}>
+              <TableCell className="tabular-nums">v{version.number}</TableCell>
+              <TableCell className="whitespace-normal">
+                <DateTime value={version.created_at} />
+                {version.reason ? (
+                  <span className="block text-sm text-muted-foreground">{RUN_TABS_TEXTS.reason(version.reason)}</span>
+                ) : null}
+              </TableCell>
+              <TableCell>
+                <MemberName name={memberName(version.created_by)} />
+              </TableCell>
+              <TableCell>{RUN_TABS_TEXTS.sources[version.source] ?? "—"}</TableCell>
+              <TableCell className="whitespace-normal tabular-nums">
+                {version.reported ? (
+                  <>
+                    Proventos <Money value={version.reported.earnings} /> · Descontos <Money value={version.reported.deductions} /> ·
+                    Líquido <Money value={version.reported.net} />
+                  </>
+                ) : (
+                  "—"
+                )}
+              </TableCell>
+              <TableCell>
+                {version.void
+                  ? RUN_TABS_TEXTS.reversal
+                  : version.number === current
+                    ? RUN_TABS_TEXTS.current
+                    : RUN_TABS_TEXTS.superseded}
+              </TableCell>
+              <TableCell className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="max-md:h-11"
+                  aria-label={RUN_TABS_TEXTS.viewLabel(version.number)}
+                  onClick={() => onView(version.number)}
+                >
+                  {RUN_TABS_TEXTS.view}
+                </Button>
+                {version.number < current && !version.void ? (
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     className="max-md:h-11"
-                    aria-label={RUN_TABS_TEXTS.viewLabel(version.number)}
-                    onClick={() => onView(version.number)}
+                    aria-label={RUN_TABS_TEXTS.compareLabel(version.number)}
+                    onClick={() => setComparing(version.number)}
                   >
-                    {RUN_TABS_TEXTS.view}
+                    {RUN_TABS_TEXTS.compare}
                   </Button>
-                  {version.number < current && !version.void ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="max-md:h-11"
-                      aria-label={RUN_TABS_TEXTS.compareLabel(version.number)}
-                      onClick={() => setComparing(version.number)}
-                    >
-                      {RUN_TABS_TEXTS.compare}
-                    </Button>
-                  ) : null}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+                ) : null}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </ScrollTable>
       <p className="mt-2 text-sm text-muted-foreground">{RUN_TABS_TEXTS.openVersion}</p>
       <DiffDialog runId={runId} current={current} against={comparing} onClose={() => setComparing(null)} />
     </>
