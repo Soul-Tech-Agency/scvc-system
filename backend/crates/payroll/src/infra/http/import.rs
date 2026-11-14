@@ -325,6 +325,7 @@ pub async fn commit(
                         message: "O arquivo tem erros agora (o cadastro mudou desde a validação)."
                             .to_string(),
                         field: None,
+                        reason: None,
                     },
                     problems: problems.iter().map(ProblemData::from).collect(),
                 }),
