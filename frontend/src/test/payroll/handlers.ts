@@ -469,7 +469,12 @@ export function serveRunEntry({
   return record;
 }
 
-export type RunDetailServer = { reads: URLSearchParams[]; diffs: { number: number; against: string | null }[]; reversed: ReverseRunBody[] };
+export type RunDetailServer = {
+  reads: URLSearchParams[];
+  diffs: { number: number; against: string | null }[];
+  reversed: ReverseRunBody[];
+  uploads: { fileName: string | null }[];
+};
 
 export function serveRunDetail({
   versions,
@@ -477,15 +482,19 @@ export function serveRunDetail({
   diff,
   failure,
   diffFailsOnce = false,
+  uploadFailures = [],
 }: {
   versions: RunData[];
   documents?: RunDocumentData[];
   diff?: DiffBody;
   failure?: Failure;
   diffFailsOnce?: boolean;
+  uploadFailures?: { status: number; body: unknown }[];
 }): RunDetailServer {
   let diffFailure = diffFailsOnce;
-  const record: RunDetailServer = { reads: [], diffs: [], reversed: [] };
+  let attached = [...documents];
+  const pendingUploadFailures = [...uploadFailures];
+  const record: RunDetailServer = { reads: [], diffs: [], reversed: [], uploads: [] };
   let all = [...versions];
   const latest = () => all.reduce((top, each) => (each.number > top.number ? each : top));
   const summaries = (): VersionSummaryData[] =>
@@ -508,7 +517,7 @@ export function serveRunDetail({
       const current = latest().number;
       const found = wanted ? all.find((each) => each.number === Number(wanted)) : latest();
       if (!found) return response.untyped(HttpResponse.json(anError("not_found", "Registro não encontrado."), { status: 404 }));
-      return response(200).json({ data: { ...found, current_number: current }, versions: summaries(), documents });
+      return response(200).json({ data: { ...found, current_number: current }, versions: summaries(), documents: attached });
     }),
     payrollHttp.get("/payroll/runs/{id}/versions/{number}/diff", ({ params, request, response }) => {
       record.diffs.push({ number: Number(params.number), against: new URL(request.url).searchParams.get("against") });
@@ -517,6 +526,24 @@ export function serveRunDetail({
         return response.untyped(HttpResponse.json(anError("internal", "Erro interno."), { status: 500 }));
       }
       return response(200).json(diff ?? { number: Number(params.number), against: 1, data: [] });
+    }),
+    rawHttp.post(`${API_URL}/payroll/runs/:id/documents`, async ({ request }) => {
+      const form = parseMultipart(await request.text(), request.headers.get("Content-Type") ?? "");
+      record.uploads.push({ fileName: form.file()?.name ?? null });
+      const failed = pendingUploadFailures.shift();
+      if (failed) return HttpResponse.json(failed.body as object, { status: failed.status });
+      const document: RunDocumentData = {
+        document_id: `doc-${record.uploads.length}`,
+        media_type: "application/pdf",
+        size_bytes: 1_024,
+        document_date: null,
+        retain_until: "2031-11-14",
+        purged: false,
+        attached_by: "01960000-0000-7000-8000-0000000000a1",
+        attached_at: "2026-11-14T12:00:00Z",
+      };
+      attached = [...attached, document];
+      return HttpResponse.json({ data: document }, { status: 201 });
     }),
     payrollHttp.post("/payroll/runs/{id}/reverse", async ({ request, response }) => {
       const body = await request.json();

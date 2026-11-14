@@ -30,6 +30,7 @@ import { PAYROLL_PATH, chargesPath, correctRunPath, reconciliationPath } from ".
 import { PAYROLL_CREATE, PAYROLL_READ } from "../lib/permissions";
 import { RunTypeBadge, ReversedBadge, SourceBadge, TotalsBadge, VersionBadge } from "./payroll-badges";
 import { ReverseRunDialog, type ReverseTarget } from "./reverse-run-dialog";
+import { RunPdfUpload } from "./run-pdf-upload";
 import { RunEmployeesTab } from "./run-employees-tab";
 import { MemberName, RunRubricsTab, RunVersionsTab } from "./run-tabs-extra";
 
@@ -302,7 +303,10 @@ function RunDetail({ id }: { id: string }) {
             </DownloadButton>
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">{RUN_TEXTS.noPdf}</p>
+          <>
+            <p className="text-sm text-muted-foreground">{RUN_TEXTS.noPdf}</p>
+            {canCreate && isCurrent ? <RunPdfUpload runId={detail.id} onAttached={() => run.refetch()} /> : null}
+          </>
         )}
       </section>
       <Totals run={detail} />

@@ -1,9 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { seriousAxeViolations } from "@/test/axe";
+import { XhrOverFetch } from "@/test/finance-documents/xhr-over-fetch";
 import { setViewportWidth } from "@/test/match-media";
 import { aRubric, aRunData, aRunEmployee } from "@/test/payroll/factories";
 import { anError, serveMemberNames, serveRubrics, serveRunDetail } from "@/test/payroll/handlers";
@@ -12,7 +13,12 @@ import { restrictedTo } from "@/test/render";
 
 import { RunPage } from "./run-page";
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 beforeEach(() => {
+  vi.stubGlobal("XMLHttpRequest", XhrOverFetch);
   serveMemberNames([{ user_id: "01960000-0000-7000-8000-0000000000a1", name: "Ana Clara" }]);
 });
 
@@ -212,6 +218,50 @@ describe("RunPage", () => {
       ),
     ).toBeInTheDocument();
     expect(served.diffs).toHaveLength(2);
+  });
+
+  it("attaches the accountant's PDF, retrying after a busy server", async () => {
+    const success = vi.spyOn(notify, "success");
+    serveRubrics(RUBRICS);
+    const served = serveRunDetail({
+      versions: [v1],
+      uploadFailures: [{ status: 503, body: anError("busy", "O servidor está ocupado. Tente de novo em instantes.") }],
+    });
+    renderPayrollPage(<RunPage id={v1.id} />);
+
+    expect(await screen.findByText("Nenhum PDF do contador anexado.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Anexar PDF" }));
+    expect(await screen.findByText("Escolha o arquivo PDF.")).toBeInTheDocument();
+    expect(served.uploads).toEqual([]);
+
+    await userEvent.upload(screen.getByLabelText("PDF do contador", { selector: "input" }), new File(["%PDF-1.7"], "folha-outubro.pdf", { type: "application/pdf" }));
+    await userEvent.click(screen.getByRole("button", { name: "Anexar PDF" }));
+    expect(
+      await screen.findByText("O servidor está ocupado. Tente de novo em instantes. Nada foi guardado deste arquivo."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+
+    await waitFor(() => expect(served.uploads).toEqual([{ fileName: "folha-outubro.pdf" }, { fileName: "folha-outubro.pdf" }]));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("PDF do contador anexado."));
+    expect(await screen.findByRole("button", { name: "Baixar PDF" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Anexar PDF" })).not.toBeInTheDocument();
+  });
+
+  it("puts the API's file refusal under the field, and hides the upload without payroll:create", async () => {
+    serveRubrics(RUBRICS);
+    serveRunDetail({
+      versions: [v1],
+      uploadFailures: [{ status: 422, body: anError("invalid", "O arquivo não é um PDF válido.", "file") }],
+    });
+    const { unmount } = renderPayrollPage(<RunPage id={v1.id} />);
+    await userEvent.upload(await screen.findByLabelText("PDF do contador", { selector: "input" }), new File(["x"], "folha.pdf", { type: "application/pdf" }));
+    await userEvent.click(screen.getByRole("button", { name: "Anexar PDF" }));
+    expect(await screen.findByText("O arquivo não é um PDF válido.")).toBeInTheDocument();
+    unmount();
+
+    renderPayrollPage(<RunPage id={v1.id} />, { membership: restrictedTo("payroll:read") });
+    expect(await screen.findByText("Nenhum PDF do contador anexado.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Anexar PDF" })).not.toBeInTheDocument();
   });
 
   it("reverses the run from the menu and shows the reversed notice", async () => {
