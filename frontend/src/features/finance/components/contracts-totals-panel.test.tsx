@@ -339,6 +339,12 @@ describe("ContractsTotalsPanel: collapsed by default", () => {
     expect(await screen.findByTitle(line)).toBeInTheDocument();
   });
 
+  it("writes a farm's empty purchase filter without a dangling separator", async () => {
+    serveContractsTotals(() => ({ company_kind: "farm", groups: [] }));
+    renderPage(<ContractsTotalsPanel params={{ kind: "purchase" }} />, { company: aCompany({ kind: "farm" }) });
+    expect(await screen.findByTitle("Nenhum contrato")).toHaveTextContent(/^Nenhum contrato$/);
+  });
+
   it("never adds two products: says how many products in how many safras", async () => {
     serveContractsTotals(() => ({
       company_kind: "grain_merchant",

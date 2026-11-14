@@ -94,7 +94,7 @@ function EmptyTotals({ params, farm }: { params: ContractsTotalsParams; farm: bo
   return (
     <div className="flex flex-col gap-1 text-sm">
       <p className="text-muted-foreground">{heading}</p>
-      <p className="tabular-nums">{figures}</p>
+      {figures ? <p className="tabular-nums">{figures}</p> : null}
     </div>
   );
 }
@@ -216,7 +216,7 @@ export function ContractsTotalsPanel({ params }: { params: ContractsTotalsParams
 function summaryOf(params: ContractsTotalsParams, groups: TotalsGroup[], farm: boolean, situationFirst: boolean): string {
   if (groups.length === 0) {
     const { heading, figures } = emptyTotalsLines(params, farm);
-    return `${heading} · ${figures}`;
+    return figures ? `${heading} · ${figures}` : heading;
   }
   return totalsSummary(groups, !params.product_id, situationFirst, params.status === "open");
 }

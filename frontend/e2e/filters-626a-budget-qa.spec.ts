@@ -45,8 +45,8 @@ async function expectPartnerNote(page: Page, width: number) {
   const note = page.getByText(PARTNER_NOTE);
   await expect(note).toBeVisible();
   await expect(group.getByText(PARTNER_NOTE)).toHaveCount(0);
-  const totals = page.getByRole("region", { name: "Totais dos contratos" });
-  const next = (await totals.count()) > 0 ? totals : page.getByRole("table").first();
+  const next = page.getByRole("region", { name: "Totais dos contratos" });
+  await next.waitFor();
   const groupBox = (await group.boundingBox())!;
   const nextBox = (await next.boundingBox())!;
   const noteBox = (await note.boundingBox())!;
@@ -56,7 +56,7 @@ async function expectPartnerNote(page: Page, width: number) {
     expect(together).toBeLessThanOrEqual(108.5);
     expect(noteBox.height).toBeLessThanOrEqual(20.5);
   } else if (width >= 768) {
-    expect(together).toBeLessThanOrEqual(164.5);
+    expect(together).toBeLessThanOrEqual(156.5);
   } else {
     expect(together).toBeLessThanOrEqual(216.5);
     expect(noteBox.height).toBeLessThanOrEqual(60.5);
