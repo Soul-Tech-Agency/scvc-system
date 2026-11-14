@@ -1,15 +1,25 @@
 use async_trait::async_trait;
+use chrono::Utc;
 use shared_kernel::RepositoryError;
+use shared_kernel::events::EventEnvelope;
 
 use super::contract_repository::highest_sequence;
+use super::employee_payment_repository::registered_salaries;
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
 use super::{FakeFinance, State};
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
+use crate::application::repositories::traits::unit_of_work::{
+    Changes, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored, UnitOfWork,
+};
+use crate::application::usecases::employee_payment::salary_settled::{
+    SettledPayable, settled_event, settled_payables,
+};
+use crate::enterprise::entities::employee_payment::EmployeePaymentOrigin;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
+use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -49,7 +59,7 @@ fn plan_months(state: &State, changes: &Changes) -> Result<MonthPlan, Repository
                 .iter()
                 .find(|title| title.origin() == origin && !title.is_removed())
                 .cloned()
-                .map(Stored::Changed),
+                .map(|title| Stored::Changed(title.reloaded())),
         };
         match current {
             Some(Stored::Changed(mut title)) => {
@@ -419,6 +429,83 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     Ok(())
 }
 
+fn check_salary_month(
+    state: &mut State,
+    guard: &SalaryMonthGuard,
+    changes: &Changes,
+) -> Result<(), RepositoryError> {
+    let changed = || RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string());
+    if state.salary_month_conflicts > 0 {
+        state.salary_month_conflicts -= 1;
+        return Err(changed());
+    }
+    let registered = registered_salaries(
+        &state.employee_payments,
+        guard.company_id,
+        guard.employee_id,
+        guard.reference_month,
+    );
+    let seen = SalaryMonthGuard::new(
+        guard.company_id,
+        guard.employee_id,
+        guard.reference_month,
+        &registered,
+    );
+    if seen != *guard {
+        return Err(changed());
+    }
+    let settled = changes.employee_payments.iter().any(|change| match change {
+        Stored::Changed(payment) if payment.is_canceled() => {
+            let origin = TitleOrigin::EmployeePayment(payment.id());
+            state.titles.iter().any(|title| {
+                title.origin() == origin
+                    && state.settlements.iter().any(|settlement| {
+                        settlement.title_id() == title.id() && !settlement.is_removed()
+                    })
+            })
+        }
+        _ => false,
+    });
+    if settled {
+        return Err(changed());
+    }
+    Ok(())
+}
+
+fn settled_salary_events(
+    state: &State,
+    changes: &Changes,
+    settled: &[SettledPayable],
+) -> Vec<EventEnvelope> {
+    settled
+        .iter()
+        .filter_map(|payable| {
+            let payment = state.employee_payments.iter().find(|payment| {
+                payment.company_id() == payable.company_id
+                    && payment.id() == payable.employee_payment_id
+                    && payment.status() == EmployeePaymentStatus::Registered
+            })?;
+            let EmployeePaymentOrigin::ScheduledSalary(launch_id) = payment.origin() else {
+                return None;
+            };
+            let settled_on = payable
+                .settled_on
+                .or_else(|| {
+                    state
+                        .settlements
+                        .iter()
+                        .filter(|settlement| {
+                            settlement.title_id() == payable.title_id && !settlement.is_removed()
+                        })
+                        .map(|settlement| settlement.settled_on())
+                        .max()
+                })
+                .unwrap_or_else(|| Utc::now().date_naive());
+            Some(settled_event(changes, payable, launch_id, settled_on))
+        })
+        .collect()
+}
+
 #[async_trait]
 impl UnitOfWork for FakeFinance {
     async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
@@ -429,6 +516,9 @@ impl UnitOfWork for FakeFinance {
                 .contains(&(inbox.event_id, inbox.subscriber.to_string()))
         {
             return Ok(false);
+        }
+        if let Some(guard) = &changes.salary_month {
+            check_salary_month(&mut state, guard, &changes)?;
         }
         check(&state, &changes)?;
         let (new_months, month_titles) = plan_months(&state, &changes)?;
@@ -474,6 +564,9 @@ impl UnitOfWork for FakeFinance {
             "a commit that writes data must carry its ActionPerformed"
         );
 
+        let settled = settled_payables(&changes);
+        let derived = (!settled.is_empty()).then(|| changes.clone());
+
         let Changes {
             accounts,
             purged_accounts,
@@ -518,6 +611,7 @@ impl UnitOfWork for FakeFinance {
             actions,
             events,
             inbox,
+            salary_month: _,
         } = changes;
 
         for change in &withholding_taxes {
@@ -688,8 +782,13 @@ impl UnitOfWork for FakeFinance {
                 *stored = removed;
             }
         }
+        let settled_events = match &derived {
+            Some(derived) => settled_salary_events(&state, derived, &settled),
+            None => Vec::new(),
+        };
         state.actions.extend(actions);
         state.events.extend(events);
+        state.events.extend(settled_events);
         if let Some(inbox) = inbox {
             state
                 .inbox

@@ -2,6 +2,12 @@ pub mod cancel;
 pub mod get;
 pub mod list;
 pub mod register;
+#[cfg(test)]
+mod salary_amount_tests;
+pub mod salary_month;
+#[cfg(test)]
+mod salary_month_tests;
+pub mod salary_settled;
 pub mod scheduled_salary;
 pub mod summary;
 

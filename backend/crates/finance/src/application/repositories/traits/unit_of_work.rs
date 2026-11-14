@@ -11,7 +11,7 @@ use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
-use crate::enterprise::entities::employee_payment::EmployeePayment;
+use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentOrigin};
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
@@ -54,6 +54,50 @@ impl<T> Stored<T> {
     pub fn entity(&self) -> &T {
         match self {
             Stored::New(entity) | Stored::Changed(entity) => entity,
+        }
+    }
+}
+
+/// The conflict a commit returns when the salary month it was decided on changed before the
+/// unit of work took the month's lock (ADR 0015 Delta A.1). Not an HTTP code: the use case reads
+/// and decides again.
+pub const SALARY_MONTH_CHANGED: &str = "finance.salary_month_changed";
+
+/// What a use case that creates a Salário payment saw of that employee's reference month. The
+/// unit of work takes the month's advisory lock first, re-reads these facts and refuses the commit
+/// with `SALARY_MONTH_CHANGED` if they differ.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SalaryMonthGuard {
+    pub company_id: Uuid,
+    pub employee_id: Uuid,
+    pub reference_month: chrono::NaiveDate,
+    /// `(id, version)` of the registered `scheduled_salary` Salário payments, ordered by id.
+    pub scheduled: Vec<(Uuid, i64)>,
+    pub manual_registered: bool,
+}
+
+impl SalaryMonthGuard {
+    /// From the registered Salário payments of the month.
+    pub fn new(
+        company_id: Uuid,
+        employee_id: Uuid,
+        reference_month: chrono::NaiveDate,
+        registered: &[EmployeePayment],
+    ) -> Self {
+        let mut scheduled: Vec<(Uuid, i64)> = registered
+            .iter()
+            .filter(|payment| matches!(payment.origin(), EmployeePaymentOrigin::ScheduledSalary(_)))
+            .map(|payment| (payment.id(), payment.version()))
+            .collect();
+        scheduled.sort();
+        Self {
+            company_id,
+            employee_id,
+            reference_month,
+            scheduled,
+            manual_registered: registered
+                .iter()
+                .any(|payment| matches!(payment.origin(), EmployeePaymentOrigin::Manual)),
         }
     }
 }
@@ -111,6 +155,7 @@ pub struct Changes {
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
     pub inbox: Option<InboxEntry>,
+    pub salary_month: Option<SalaryMonthGuard>,
 }
 
 impl Changes {

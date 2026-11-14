@@ -97,6 +97,7 @@ pub struct Title {
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    settled_when_loaded: bool,
 }
 
 pub struct TitleDraft<'a> {
@@ -209,6 +210,7 @@ impl Title {
             version: 0,
             created_at: Utc::now(),
             deleted_at: None,
+            settled_when_loaded: false,
         })
     }
 
@@ -219,6 +221,8 @@ impl Title {
         if record.partner_id.is_none() && !payee_optional(record.kind, record.origin) {
             return Err(partner_required());
         }
+        let amount: i64 = record.installments.iter().map(Installment::amount).sum();
+        let settled: i64 = record.installments.iter().map(Installment::settled).sum();
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
@@ -233,6 +237,7 @@ impl Title {
             version: record.version,
             created_at: record.created_at,
             deleted_at: record.deleted_at,
+            settled_when_loaded: status_of(amount, settled) == InstallmentStatus::Settled,
         })
     }
 
@@ -301,6 +306,12 @@ impl Title {
     #[cfg(test)]
     pub fn next_version(mut self) -> Self {
         self.version += 1;
+        self.reloaded()
+    }
+
+    #[cfg(test)]
+    pub fn reloaded(mut self) -> Self {
+        self.settled_when_loaded = self.status() == InstallmentStatus::Settled;
         self
     }
 
@@ -330,6 +341,13 @@ impl Title {
 
     pub fn status(&self) -> InstallmentStatus {
         status_of(self.amount(), self.settled())
+    }
+
+    /// Fully settled now and not when it was loaded (ADR 0015 C1-S2).
+    pub fn became_settled(&self) -> bool {
+        !self.settled_when_loaded
+            && !self.is_removed()
+            && self.status() == InstallmentStatus::Settled
     }
 
     pub fn has_settlements(&self) -> bool {
@@ -437,6 +455,27 @@ impl Title {
                 field: "installment_number",
                 message: "Parcela não encontrada nesta conta.".to_string(),
             })
+    }
+
+    /// The only change past `title_total_fixed` (employee-pay AC-7, ADR 0015 C1-S3): the single
+    /// installment of an employee payment's payable with no settlement at all takes the new
+    /// amount of its scheduled salary.
+    pub fn change_scheduled_salary_amount(&mut self, amount: i64) -> Result<(), DomainError> {
+        if !matches!(self.origin, TitleOrigin::EmployeePayment(_))
+            || self.installments.len() != 1
+            || self.is_removed()
+        {
+            return Err(DomainError::Rule {
+                code: "title_total_fixed",
+                message: "O total de uma conta gerada por uma operação não pode mudar.".to_string(),
+            });
+        }
+        if self.has_settlements() {
+            return Err(title_has_settlements());
+        }
+        let due_on = self.installments[0].due_on;
+        self.installments = number(vec![InstallmentDraft { due_on, amount }])?;
+        Ok(())
     }
 
     pub fn settle(&mut self, number: i16, amount: i64) -> Result<(), DomainError> {
@@ -599,6 +638,129 @@ mod tests {
             })
         ));
         assert_eq!(generated.fiscal_invoice_id(), None);
+    }
+
+    #[test]
+    fn a_title_became_settled_only_when_a_change_completes_it() {
+        let mut title = title(
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            vec![
+                installment("2026-11-07", 300),
+                installment("2026-12-07", 200),
+            ],
+        );
+        assert!(!title.became_settled());
+        title.settle(1, 300).unwrap();
+        assert!(!title.became_settled());
+        title.settle(2, 199).unwrap();
+        assert!(!title.became_settled());
+        title.settle(2, 1).unwrap();
+        assert!(title.became_settled());
+    }
+
+    #[test]
+    fn a_title_settled_when_loaded_did_not_become_settled_until_reversed_and_settled_again() {
+        let mut title = title(
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            vec![installment("2026-11-07", 300)],
+        );
+        title.settle(1, 300).unwrap();
+        let mut loaded = title.reloaded();
+        assert!(!loaded.became_settled());
+        loaded.describe("Salário de novembro").unwrap();
+        assert!(!loaded.became_settled());
+
+        loaded.unsettle(1, 300).unwrap();
+        assert!(!loaded.became_settled());
+        let mut reloaded = loaded.reloaded();
+        reloaded.settle(1, 300).unwrap();
+        assert!(reloaded.became_settled());
+    }
+
+    #[test]
+    fn a_restored_title_knows_whether_it_was_settled() {
+        let record = |settled: i64| TitleRecord {
+            id: Uuid::now_v7(),
+            company_id: Uuid::now_v7(),
+            kind: TitleKind::Payable,
+            partner_id: Some(Uuid::now_v7()),
+            description: "Salário de novembro".to_string(),
+            category_id: Uuid::now_v7(),
+            origin: TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            planting_id: None,
+            fiscal_invoice_id: None,
+            installments: vec![Installment::restore(1, date("2026-11-07"), 300, settled).unwrap()],
+            version: 3,
+            created_at: Utc::now(),
+            deleted_at: None,
+        };
+
+        let settled = Title::restore(record(300)).unwrap();
+        assert!(!settled.became_settled());
+
+        let mut partial = Title::restore(record(100)).unwrap();
+        assert!(!partial.became_settled());
+        partial.settle(1, 200).unwrap();
+        assert!(partial.became_settled());
+    }
+
+    #[test]
+    fn only_an_unsettled_employee_payment_payable_changes_its_scheduled_salary_amount() {
+        let mut payable = title(
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            vec![installment("2026-11-07", 250_000)],
+        );
+        payable.change_scheduled_salary_amount(380_000).unwrap();
+        assert_eq!(payable.amount(), 380_000);
+        assert_eq!(payable.installments()[0].due_on(), date("2026-11-07"));
+        assert_eq!(payable.installments()[0].number(), 1);
+        assert!(matches!(
+            payable.change_scheduled_salary_amount(0),
+            Err(DomainError::Invalid { .. })
+        ));
+
+        payable.settle(1, 1).unwrap();
+        assert!(matches!(
+            payable.change_scheduled_salary_amount(400_000),
+            Err(DomainError::Rule {
+                code: "title_has_settlements",
+                ..
+            })
+        ));
+        assert_eq!(payable.amount(), 380_000);
+
+        for origin in [TitleOrigin::Manual, TitleOrigin::Purchase(Uuid::now_v7())] {
+            let mut other = title(origin, vec![installment("2026-11-07", 250_000)]);
+            assert!(matches!(
+                other.change_scheduled_salary_amount(380_000),
+                Err(DomainError::Rule {
+                    code: "title_total_fixed",
+                    ..
+                })
+            ));
+        }
+        let mut removed = title(
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            vec![installment("2026-11-07", 250_000)],
+        );
+        removed.remove();
+        assert!(removed.change_scheduled_salary_amount(380_000).is_err());
+    }
+
+    #[test]
+    fn an_employee_payment_payable_keeps_its_total_fixed_on_every_other_path() {
+        let mut payable = title(
+            TitleOrigin::EmployeePayment(Uuid::now_v7()),
+            vec![installment("2026-11-07", 250_000)],
+        );
+        assert!(matches!(
+            payable.replace_installments(vec![installment("2026-11-07", 380_000)]),
+            Err(DomainError::Rule {
+                code: "title_total_fixed",
+                ..
+            })
+        ));
+        assert_eq!(payable.amount(), 250_000);
     }
 
     #[test]

@@ -8,6 +8,8 @@ use crate::application::repositories::traits::employee_payment_repository::{
     EmployeePaymentFilter, EmployeePaymentPage, EmployeePaymentRepository,
 };
 use crate::enterprise::entities::employee_payment::EmployeePayment;
+use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 
 #[async_trait]
 impl EmployeePaymentRepository for FakeFinance {
@@ -95,4 +97,39 @@ impl EmployeePaymentRepository for FakeFinance {
             .cloned()
             .collect())
     }
+
+    async fn registered_salaries(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        reference_month: NaiveDate,
+    ) -> Result<Vec<EmployeePayment>, RepositoryError> {
+        Ok(registered_salaries(
+            &self.state().employee_payments,
+            company_id,
+            employee_id,
+            reference_month,
+        ))
+    }
+}
+
+pub(crate) fn registered_salaries(
+    payments: &[EmployeePayment],
+    company_id: Uuid,
+    employee_id: Uuid,
+    reference_month: NaiveDate,
+) -> Vec<EmployeePayment> {
+    let mut found: Vec<EmployeePayment> = payments
+        .iter()
+        .filter(|payment| {
+            payment.company_id() == company_id
+                && payment.employee_id() == employee_id
+                && payment.reference_month() == reference_month
+                && payment.kind() == EmployeePaymentKind::Salary
+                && payment.status() == EmployeePaymentStatus::Registered
+        })
+        .cloned()
+        .collect();
+    found.sort_by_key(EmployeePayment::id);
+    found
 }

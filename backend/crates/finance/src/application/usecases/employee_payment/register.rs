@@ -1,14 +1,15 @@
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde_json::json;
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, EventEnvelope, ScheduledSalaryReplacedByManual};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::salary_month::{ROUNDS, contention, month_changed};
 use super::{employee_payment_json, label_ids};
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::repositories::traits::unit_of_work::{Changes, SalaryMonthGuard, Stored};
 use crate::application::usecases::commercial::{
     GeneratedTitle, PaidFromInput, generated, settle_paid,
 };
@@ -16,7 +17,7 @@ use crate::application::usecases::{Labels, Ports, Repositories, invalid, load_la
 use crate::enterprise::entities::employee_payment::{
     EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
 };
-use crate::enterprise::entities::title::InstallmentDraft;
+use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::calendar::parse_month;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::paid_days::PaidDays;
@@ -38,6 +39,36 @@ pub struct RegisterEmployeePaymentRequest {
 pub struct RegisterEmployeePaymentResponse {
     pub data: EmployeePayment,
     pub labels: Labels,
+    pub salary_duplicate: Option<SalaryDuplicate>,
+}
+
+/// What a manual Salário did to the automatic launches of its month (ADR 0015 C1-S1b, AC-35).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SalaryDuplicateOutcome {
+    /// At least one launch with no settlement at all was canceled.
+    Canceled,
+    /// Every launch of the month has a settlement: nothing changed.
+    Warning,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SalaryDuplicate {
+    pub reference_month: NaiveDate,
+    pub outcome: SalaryDuplicateOutcome,
+    pub canceled_payment_ids: Vec<Uuid>,
+}
+
+/// ADR 0015 Delta A.6: the canceled payments' ids only for a caller who may read employee
+/// payments; the outcome and the month for whoever registers.
+fn visible_to(actor: &Actor, duplicate: SalaryDuplicate) -> SalaryDuplicate {
+    if actor.has("employee_payment:read") {
+        duplicate
+    } else {
+        SalaryDuplicate {
+            canceled_payment_ids: Vec::new(),
+            ..duplicate
+        }
+    }
 }
 
 pub struct RegisterEmployeePaymentUseCase {
@@ -151,7 +182,14 @@ impl RegisterEmployeePaymentUseCase {
         );
         changes.employee_payments.push(Stored::New(payment.clone()));
         changes.titles.push(Stored::New(title));
-        self.repositories.unit_of_work.commit(changes).await?;
+        let salary_duplicate = if payment.kind() == EmployeePaymentKind::Salary {
+            self.commit_replacing(actor, &payment, changes)
+                .await?
+                .map(|duplicate| visible_to(actor, duplicate))
+        } else {
+            self.repositories.unit_of_work.commit(changes).await?;
+            None
+        };
 
         let labels = load_labels(
             &self.repositories,
@@ -163,7 +201,113 @@ impl RegisterEmployeePaymentUseCase {
         Ok(RegisterEmployeePaymentResponse {
             data: payment,
             labels,
+            salary_duplicate,
         })
+    }
+
+    /// Commits a manual Salário under its month's guard, deciding again (at most `ROUNDS` times)
+    /// when the month changed before the unit of work locked it.
+    async fn commit_replacing(
+        &self,
+        actor: &Actor,
+        manual: &EmployeePayment,
+        base: Changes,
+    ) -> Result<Option<SalaryDuplicate>, UseCaseError> {
+        for _ in 0..ROUNDS {
+            let mut changes = base.clone();
+            let duplicate = self.replace(actor, manual, &mut changes).await?;
+            match self.repositories.unit_of_work.commit(changes).await {
+                Ok(_) => return Ok(duplicate),
+                Err(error) => {
+                    let error = UseCaseError::from(error);
+                    if !month_changed(&error) {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+        Err(contention())
+    }
+
+    /// AC-35: every registered automatic launch of the month with no settlement at all is
+    /// canceled in the manual payment's own commit, with the clerk as actor; one with any
+    /// settlement is only reported.
+    async fn replace(
+        &self,
+        actor: &Actor,
+        manual: &EmployeePayment,
+        changes: &mut Changes,
+    ) -> Result<Option<SalaryDuplicate>, UseCaseError> {
+        let company_id = actor.company_id();
+        let registered = self
+            .repositories
+            .employee_payments
+            .registered_salaries(company_id, manual.employee_id(), manual.reference_month())
+            .await?;
+        changes.salary_month = Some(SalaryMonthGuard::new(
+            company_id,
+            manual.employee_id(),
+            manual.reference_month(),
+            &registered,
+        ));
+        let mut found = false;
+        let mut canceled = Vec::new();
+        for stored in registered {
+            let EmployeePaymentOrigin::ScheduledSalary(launch_id) = stored.origin() else {
+                continue;
+            };
+            found = true;
+            let titles = self
+                .repositories
+                .titles
+                .by_origins(company_id, &[TitleOrigin::EmployeePayment(stored.id())])
+                .await?;
+            if titles.iter().any(Title::has_settlements) {
+                continue;
+            }
+            let mut payment = stored.clone();
+            payment.cancel()?;
+            let mut after = employee_payment_json(&payment);
+            after["reason"] = json!("replaced_by_manual");
+            after["manual_payment_id"] = json!(manual.id());
+            changes.actions.push(
+                ActionPerformed::new(
+                    actor,
+                    "finance.employee_payment.cancel",
+                    "employee_payment",
+                    payment.id(),
+                )
+                .before(employee_payment_json(&stored))
+                .after(after)
+                .personal_fields(["/notes", "/amount"])
+                .read_permission("employee_payment:read")
+                .subject_ids([payment.employee_id()]),
+            );
+            for mut title in titles {
+                title.remove();
+                changes.titles.push(Stored::Changed(title));
+            }
+            changes.events.push(EventEnvelope::new(
+                actor,
+                &ScheduledSalaryReplacedByManual {
+                    company_id,
+                    launch_id,
+                    employee_payment_id: payment.id(),
+                    manual_payment_id: manual.id(),
+                },
+            ));
+            canceled.push(payment.id());
+            changes.employee_payments.push(Stored::Changed(payment));
+        }
+        Ok(found.then(|| SalaryDuplicate {
+            reference_month: manual.reference_month(),
+            outcome: if canceled.is_empty() {
+                SalaryDuplicateOutcome::Warning
+            } else {
+                SalaryDuplicateOutcome::Canceled
+            },
+            canceled_payment_ids: canceled,
+        }))
     }
 }
 
