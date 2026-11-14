@@ -2262,3 +2262,5 @@ mod duplicate_guard {
         assert_eq!(due_months_of(&kit, &carlos), ["2026-11", "2026-12"]);
     }
 }
+
+mod qa_s1_guard;
