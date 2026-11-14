@@ -55,9 +55,11 @@ pub use party::{
 };
 pub use procurement::{PurchaseApprovalDecided, PurchaseApprovalRequested};
 pub use staff::{
-    EmployeeSalaryLaunchRequested, EmployeeSalaryLaunchWithdrawn, ScheduledSalaryCancelRefused,
-    ScheduledSalaryCanceled, ScheduledSalaryRegistered, ScheduledSalaryRejected,
-    ScheduledSalaryReplacedByManual, ScheduledSalarySettled,
+    EmployeeSalaryLaunchAmountChanged, EmployeeSalaryLaunchRequested,
+    EmployeeSalaryLaunchWithdrawn, ScheduledSalaryAmountChangeRefused,
+    ScheduledSalaryAmountChanged, ScheduledSalaryCancelRefused, ScheduledSalaryCanceled,
+    ScheduledSalaryRegistered, ScheduledSalaryRejected, ScheduledSalaryReplacedByManual,
+    ScheduledSalarySettled,
 };
 pub use weighing::{
     AwaitingSummaryReason, MissingProducer, MissingProduct, TicketAwaitingLinkDetected,

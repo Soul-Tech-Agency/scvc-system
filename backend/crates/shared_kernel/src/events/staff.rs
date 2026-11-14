@@ -76,6 +76,34 @@ pub struct ScheduledSalaryReplacedByManual {
     pub manual_payment_id: Uuid,
 }
 
+/// `staff` asks `finance` to set a launched month's payment and payable to `amount` (cents), after a
+/// raise from a start reference month. `change_id` identifies this request in the answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmployeeSalaryLaunchAmountChanged {
+    pub company_id: Uuid,
+    pub launch_id: Uuid,
+    pub change_id: Uuid,
+    pub amount: i64,
+}
+
+/// `finance` set the launch's payment and payable to `amount` (or it already had it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledSalaryAmountChanged {
+    pub company_id: Uuid,
+    pub launch_id: Uuid,
+    pub change_id: Uuid,
+    pub amount: i64,
+}
+
+/// `code`: `title_has_settlements`, `payment_canceled` or `not_found`; nothing changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledSalaryAmountChangeRefused {
+    pub company_id: Uuid,
+    pub launch_id: Uuid,
+    pub change_id: Uuid,
+    pub code: String,
+}
+
 impl_event!(
     EmployeeSalaryLaunchRequested,
     EmployeeSalaryLaunchWithdrawn,
@@ -84,7 +112,10 @@ impl_event!(
     ScheduledSalaryCanceled,
     ScheduledSalaryCancelRefused,
     ScheduledSalarySettled,
-    ScheduledSalaryReplacedByManual
+    ScheduledSalaryReplacedByManual,
+    EmployeeSalaryLaunchAmountChanged,
+    ScheduledSalaryAmountChanged,
+    ScheduledSalaryAmountChangeRefused
 );
 
 #[cfg(test)]
@@ -138,6 +169,53 @@ mod tests {
             title_id: Uuid::now_v7(),
             settled_on: "2026-11-07".parse().unwrap(),
         });
+    }
+
+    #[test]
+    fn the_amount_change_events_round_trip_with_the_fields_of_the_catalog() {
+        let (company_id, launch_id, change_id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let asked = EmployeeSalaryLaunchAmountChanged {
+            company_id,
+            launch_id,
+            change_id,
+            amount: 380_000,
+        };
+        let changed = ScheduledSalaryAmountChanged {
+            company_id,
+            launch_id,
+            change_id,
+            amount: 380_000,
+        };
+        let refused = ScheduledSalaryAmountChangeRefused {
+            company_id,
+            launch_id,
+            change_id,
+            code: "title_has_settlements".to_string(),
+        };
+        assert_round_trip(asked.clone());
+        assert_round_trip(changed.clone());
+        assert_round_trip(refused.clone());
+
+        let caller = Caller::system(None);
+        for (envelope, kind) in [
+            (
+                EventEnvelope::new(&caller, &asked),
+                "EmployeeSalaryLaunchAmountChanged",
+            ),
+            (
+                EventEnvelope::new(&caller, &changed),
+                "ScheduledSalaryAmountChanged",
+            ),
+            (
+                EventEnvelope::new(&caller, &refused),
+                "ScheduledSalaryAmountChangeRefused",
+            ),
+        ] {
+            assert_eq!(envelope.event_type, kind);
+            assert!(!envelope.sensitive);
+            assert_eq!(envelope.payload.as_object().unwrap().len(), 4);
+        }
+        assert!(EventEnvelope::new(&caller, &asked).payload["amount"].is_i64());
     }
 
     #[test]
