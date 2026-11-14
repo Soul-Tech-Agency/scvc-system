@@ -61,18 +61,16 @@ describe("texts", () => {
 describe("salaryChangeOf", () => {
   const paid = { months: [{ reference_month: "2026-10", paid_amount: 1, missing_amount: 2, several_salaries: false }], total_missing: 2 };
 
-  it("reads the answer from the employee or from the body, one place", () => {
-    expect(salaryChangeOf({ data: { amount_changed_months: ["10/2026"], paid_at_old_amount: paid } })).toEqual({
-      changedMonths: ["10/2026"],
+  it("reads both fields of the employee in the answer", () => {
+    expect(salaryChangeOf({ amount_changed_months: ["2026-10"], paid_at_old_amount: paid })).toEqual({
+      changedMonths: ["2026-10"],
       paidAtOldAmount: paid,
     });
-    expect(salaryChangeOf({ data: {}, amount_changed_months: ["11/2026"], paid_at_old_amount: paid }).changedMonths).toEqual(["11/2026"]);
   });
 
   it("treats null, an empty list and a missing field as no change", () => {
-    expect(salaryChangeOf({ data: { paid_at_old_amount: null, amount_changed_months: null } })).toEqual(NO_SALARY_CHANGE);
-    expect(salaryChangeOf({ data: { paid_at_old_amount: { months: [], total_missing: 0 } } }).paidAtOldAmount).toBeNull();
-    expect(salaryChangeOf({ data: {} })).toEqual(NO_SALARY_CHANGE);
-    expect(salaryChangeOf(null)).toEqual(NO_SALARY_CHANGE);
+    expect(salaryChangeOf({ paid_at_old_amount: null, amount_changed_months: null })).toEqual(NO_SALARY_CHANGE);
+    expect(salaryChangeOf({ paid_at_old_amount: { months: [], total_missing: 0 } }).paidAtOldAmount).toBeNull();
+    expect(salaryChangeOf({})).toEqual(NO_SALARY_CHANGE);
   });
 });

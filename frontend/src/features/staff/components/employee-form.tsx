@@ -54,10 +54,10 @@ import {
   useSavePartner,
   useUpdateEmployee,
   type Employee,
+  type UpdateEmployeeBody,
 } from "../api/employees";
 import { staffKeys } from "../api/keys";
 import { useSalaryPreview } from "../api/salary";
-import type { UpdateEmployeeWithStart } from "../api/salary-change";
 import { useSalaryAccess } from "../lib/salary-access";
 import {
   DIARISTA_ONLY_TEXT,
@@ -696,7 +696,7 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
     setPending(null);
     const salaryChanged =
       salaryEditable && salaryIsSet(employee) && values.salary !== null && values.salary !== employee.salary;
-    const body: UpdateEmployeeWithStart = {
+    const body: UpdateEmployeeBody = {
       ...(values.job_title !== employee.job_title ? { job_title: values.job_title } : {}),
       ...(values.admitted_on !== employee.admitted_on ? { admitted_on: values.admitted_on } : {}),
       ...(values.notes !== employee.notes ? { notes: values.notes } : {}),

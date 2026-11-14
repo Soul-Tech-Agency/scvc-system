@@ -44,7 +44,7 @@ function servePatch(answer: Answer, bodies: Record<string, unknown>[] = []) {
   server.use(
     http.patch("/employees/{id}", async ({ request, response }) => {
       bodies.push(await jsonOf(request));
-      return response(200).json({ data: employee(), ...answer } as never);
+      return response(200).json({ data: { ...employee(), ...answer } } as never);
     }),
   );
   return bodies;
@@ -123,7 +123,7 @@ describe("salary change: the start month field (AC-43, AC-46)", () => {
   });
 
   it("sends the first day of the month, says what changed and goes back, with no dialog when nothing was paid", async () => {
-    const bodies = servePatch({ amount_changed_months: ["10/2026", "11/2026"], paid_at_old_amount: null });
+    const bodies = servePatch({ amount_changed_months: ["2026-10", "2026-11"], paid_at_old_amount: null });
     vi.spyOn(notify, "success");
     const { user, salary } = await openEdit();
     await typeSalary(user, salary, "270000");
@@ -141,7 +141,7 @@ describe("salary change: the start month field (AC-43, AC-46)", () => {
   });
 
   it("names one month, and says how many when there are more than three", async () => {
-    servePatch({ amount_changed_months: ["10/2026"], paid_at_old_amount: null });
+    servePatch({ amount_changed_months: ["2026-10"], paid_at_old_amount: null });
     vi.spyOn(notify, "success");
     const { user, salary } = await openEdit();
     await typeSalary(user, salary, "270000");
@@ -234,7 +234,7 @@ describe("salary change: the API refusals", () => {
 
 describe("salary change: the months already paid (AC-47)", () => {
   it("opens the result over the edit page, before leaving it, and leaves with the toast on Concluir", async () => {
-    servePatch({ amount_changed_months: ["10/2026"], paid_at_old_amount: PAID });
+    servePatch({ amount_changed_months: ["2026-10"], paid_at_old_amount: PAID });
     vi.spyOn(notify, "success");
     const { user, salary } = await openEdit();
     await typeSalary(user, salary, "270000");
@@ -267,7 +267,7 @@ describe("salary change: the months already paid (AC-47)", () => {
   });
 
   it("closes like Concluir on Escape", async () => {
-    servePatch({ amount_changed_months: ["10/2026"], paid_at_old_amount: PAID });
+    servePatch({ amount_changed_months: ["2026-10"], paid_at_old_amount: PAID });
     const { user, salary } = await openEdit();
     await typeSalary(user, salary, "270000");
     await user.click(screen.getByRole("button", { name: "Salvar" }));
@@ -279,7 +279,7 @@ describe("salary change: the months already paid (AC-47)", () => {
   });
 
   it("copies the list as plain text, says so, and keeps the dialog open", async () => {
-    servePatch({ amount_changed_months: ["10/2026"], paid_at_old_amount: PAID });
+    servePatch({ amount_changed_months: ["2026-10"], paid_at_old_amount: PAID });
     const { user, salary } = await openEdit();
     await typeSalary(user, salary, "270000");
     await user.click(screen.getByRole("button", { name: "Salvar" }));
@@ -314,7 +314,7 @@ describe("salary change: the months already paid (AC-47)", () => {
   });
 
   it("lists nothing and opens no dialog for a lower amount", async () => {
-    const bodies = servePatch({ amount_changed_months: ["10/2026"], paid_at_old_amount: null });
+    const bodies = servePatch({ amount_changed_months: ["2026-10"], paid_at_old_amount: null });
     vi.spyOn(notify, "success");
     const { user, salary } = await openEdit();
     await typeSalary(user, salary, "230000");
@@ -327,7 +327,7 @@ describe("salary change: the months already paid (AC-47)", () => {
 
   it("has no serious accessibility violations and fits 360 px with full-width buttons", async () => {
     setViewportWidth(360);
-    servePatch({ amount_changed_months: ["10/2026"], paid_at_old_amount: PAID });
+    servePatch({ amount_changed_months: ["2026-10"], paid_at_old_amount: PAID });
     const { user, salary } = await openEdit();
     await typeSalary(user, salary, "270000");
     await user.click(screen.getByRole("button", { name: "Salvar" }));
@@ -343,7 +343,7 @@ describe("salary change: the months already paid (AC-47)", () => {
 describe("salary launched section: S3 and S1b additions", () => {
   it("shows the amount on its way under the current one, and reads both", async () => {
     serveEmployee(employee());
-    serveSalaryLaunches([aLaunch({ id: "l1", pending_amount: 270000 } as never), aLaunch({ id: "l2", reference_month: "2026-10", due_month: "2026-11", title_id: "t2" })]);
+    serveSalaryLaunches([aLaunch({ id: "l1", pending_amount: 270000 }), aLaunch({ id: "l2", reference_month: "2026-10", due_month: "2026-11", title_id: "t2" })]);
     renderPage(<EmployeePage id={anEmployee().id} />);
     const table = await screen.findByRole("table", { name: "Salário lançado de José da Silva" });
     expect(within(table).getByText("Alterando para R$ 2.700,00")).toBeInTheDocument();
