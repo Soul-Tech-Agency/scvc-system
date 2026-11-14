@@ -1,0 +1,262 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { notify } from "@/lib/notify";
+import { seriousAxeViolations } from "@/test/axe";
+import { XhrOverFetch } from "@/test/finance-documents/xhr-over-fetch";
+import { router } from "@/test/navigation";
+import { aValidatedImport, anError, serveImport } from "@/test/payroll/handlers";
+import { renderPayrollPage } from "@/test/payroll/render";
+import { restrictedTo } from "@/test/render";
+
+import { RunImportPage } from "./run-import-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 90_000 });
+
+const CSV = [
+  "Mês;Tipo;CPF do funcionário;cargo;salario_base;horas_mes;codigo_rubrica;referencia;valor;base_inss;base_fgts;valor_fgts;base_irrf",
+  "10/2026;mensal;123.456.789-09;Tratorista;3.100,00;220,00;8781;30;3.100,00;3.268,75;3.268,75;261,50;2.928,75",
+].join("\n");
+
+function csvFile(text = CSV, name = "folha-outubro.csv") {
+  return new File([text], name, { type: "text/csv" });
+}
+
+async function chooseFile(file: File) {
+  await userEvent.upload(screen.getByLabelText(/Arquivo \(CSV ou Excel\)/), file);
+  await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+}
+
+function spyDownloads() {
+  const blobs: Blob[] = [];
+  const names: string[] = [];
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    blobs.push(blob as Blob);
+    return "blob:download";
+  });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    names.push(this.download);
+  });
+  return { blobs, names };
+}
+
+beforeEach(() => {
+  vi.stubGlobal("XMLHttpRequest", XhrOverFetch);
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-14T13:00:00Z") });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  router.push.mockReset();
+});
+
+describe("RunImportPage", () => {
+  it("maps the columns, validates, takes the accountant's totals and imports", async () => {
+    const success = vi.spyOn(notify, "success");
+    const served = serveImport(aValidatedImport());
+    const { container } = renderPayrollPage(<RunImportPage />);
+
+    expect(await screen.findByText("Etapa 1 de 3")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Competência" })).toHaveValue("10/2026");
+    await chooseFile(csvFile());
+
+    expect(await screen.findByText("Etapa 2 de 3")).toBeInTheDocument();
+    const mapping = screen.getByRole("table", { name: "Colunas do arquivo" });
+    expect(within(mapping).getByRole("combobox", { name: "Coluna do arquivo para Cargo" })).toHaveTextContent("cargo");
+    expect(within(mapping).getByRole("combobox", { name: "Coluna do arquivo para CPF" })).toHaveTextContent("Escolha a coluna");
+    expect(within(mapping).getByRole("combobox", { name: "Coluna do arquivo para Nome" })).toHaveTextContent("Não usar");
+    expect(await seriousAxeViolations(container)).toEqual([]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await within(mapping).findAllByText("Escolha a coluna.")).toHaveLength(3);
+    expect(served.validations).toEqual([]);
+
+    for (const [field, column] of [
+      ["Competência", "Mês"],
+      ["Tipo da folha", "Tipo"],
+      ["CPF", "CPF do funcionário"],
+    ] as const) {
+      await userEvent.click(within(mapping).getByRole("combobox", { name: `Coluna do arquivo para ${field}` }));
+      await userEvent.click(await screen.findByRole("option", { name: column }));
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    expect(await screen.findByText("Etapa 3 de 3")).toBeInTheDocument();
+    expect(served.validations).toHaveLength(1);
+    const sent = served.validations[0];
+    expect(sent.fileName).toBe("folha-outubro.csv");
+    expect(sent.fields.competence).toBe("2026-10-01");
+    expect(sent.fields.run_type).toBe("monthly");
+    expect(JSON.parse(sent.fields.columns)).toMatchObject({
+      competencia: "Mês",
+      tipo_folha: "Tipo",
+      cpf: "CPF do funcionário",
+      cargo: "cargo",
+    });
+    expect(screen.getByText("O arquivo tem 5 funcionários.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Importar folha" }));
+    expect(await screen.findAllByText("Informe os três totais do contador.")).toHaveLength(3);
+    expect(served.commits).toEqual([]);
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Proventos" }), "1358970");
+    await userEvent.type(screen.getByRole("textbox", { name: "Descontos" }), "172449");
+    await userEvent.type(screen.getByRole("textbox", { name: "Líquido" }), "1186521");
+    expect(await screen.findByText("Confere")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Importar folha" }));
+
+    await waitFor(() => expect(served.commits).toHaveLength(1));
+    expect(served.commits[0].body).toEqual({ reported: { earnings: 1_358_970, deductions: 172_449, net: 1_186_521 } });
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Folha de 10/2026 importada."));
+    expect(router.push).toHaveBeenCalledWith("/folha/run-imported");
+  });
+
+  it("lists the problems by line, blocks the import and downloads them with formulas neutralized", async () => {
+    const downloads = spyDownloads();
+    serveImport(
+      aValidatedImport({}, [
+        { row: 14, column: "codigo_rubrica", code: "rubric_not_found", severity: "error", message: "Rubrica 9999 não cadastrada." },
+        { row: 22, column: "cpf", code: "employee_not_found", severity: "error", message: "=CPF 987.***.***-00 sem funcionário." },
+        { row: 3, column: "nome", code: "name_mismatch", severity: "warning", message: "O nome não confere com o cadastro." },
+      ]),
+    );
+    renderPayrollPage(<RunImportPage />);
+
+    await chooseFile(csvFile(CSV.replace("Mês;Tipo;CPF do funcionário", "competencia;tipo_folha;cpf")));
+    await screen.findByText("Etapa 2 de 3");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+    expect(
+      await screen.findByText("2 problemas no arquivo. Nada foi importado. Corrija o arquivo e escolha-o de novo."),
+    ).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: "Problemas do arquivo" });
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    expect(within(rows[1]).getAllByRole("cell").map((cell) => cell.textContent)).toEqual([
+      "14",
+      "codigo_rubrica",
+      "Rubrica 9999 não cadastrada.",
+    ]);
+    expect(screen.getByText("Linha 3: O nome não confere com o cadastro.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Importar folha" })).toBeDisabled();
+    expect(screen.getByText("Corrija os 2 problemas do arquivo para importar.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Proventos" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Baixar lista de problemas (CSV)" }));
+    await waitFor(() => expect(downloads.names).toEqual(["problemas-da-importacao.csv"]));
+    const text = await downloads.blobs[0].text();
+    expect(text).toContain('"\'=CPF 987.***.***-00 sem funcionário."');
+    expect(text).toContain('"14";"codigo_rubrica";"Erro";"Rubrica 9999 não cadastrada."');
+
+    await userEvent.click(screen.getByRole("button", { name: "Trocar o arquivo" }));
+    expect(await screen.findByText("Etapa 1 de 3")).toBeInTheDocument();
+  });
+
+  it("shows the problems found again at commit", async () => {
+    serveImport(aValidatedImport(), {
+      commitFailure: {
+        status: 422,
+        body: {
+          error: { code: "import_problems", message: "O arquivo tem problemas.", field: null },
+          problems: [{ row: 5, column: "codigo_rubrica", code: "rubric_inactive", severity: "error", message: "Rubrica 937 inativa." }],
+        },
+      },
+    });
+    renderPayrollPage(<RunImportPage />);
+
+    await chooseFile(csvFile(CSV.replace("Mês;Tipo;CPF do funcionário", "competencia;tipo_folha;cpf")));
+    await screen.findByText("Etapa 2 de 3");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await userEvent.type(await screen.findByRole("textbox", { name: "Proventos" }), "1358970");
+    await userEvent.type(screen.getByRole("textbox", { name: "Descontos" }), "172449");
+    await userEvent.type(screen.getByRole("textbox", { name: "Líquido" }), "1186520");
+    expect(
+      await screen.findByText(
+        "Os totais que você digitou não batem com os do arquivo. Você pode importar assim; a diferença fica marcada na folha.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Importar folha" }));
+
+    expect(await screen.findByText("Rubrica 937 inativa.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Importar folha" })).toBeDisabled();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("shows an expired import with 'Validar o arquivo de novo', back to step 1", async () => {
+    serveImport(aValidatedImport(), {
+      commitFailure: { status: 410, body: anError("import_expired", "A importação expirou. Envie o arquivo de novo.") },
+    });
+    renderPayrollPage(<RunImportPage />);
+
+    await chooseFile(csvFile(CSV.replace("Mês;Tipo;CPF do funcionário", "competencia;tipo_folha;cpf")));
+    await screen.findByText("Etapa 2 de 3");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await userEvent.type(await screen.findByRole("textbox", { name: "Proventos" }), "1");
+    await userEvent.type(screen.getByRole("textbox", { name: "Descontos" }), "0");
+    await userEvent.type(screen.getByRole("textbox", { name: "Líquido" }), "1");
+    await userEvent.click(screen.getByRole("button", { name: "Importar folha" }));
+    expect(await screen.findByText("A importação expirou. Envie o arquivo de novo.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Validar o arquivo de novo" }));
+    expect(await screen.findByText("Etapa 1 de 3")).toBeInTheDocument();
+  });
+
+  it("shows the API's message under the file when Excel is not read yet", async () => {
+    serveImport(aValidatedImport(), {
+      validateFailure: { status: 422, body: anError("xlsx_unavailable", "Planilhas Excel ainda não são lidas. Salve como .csv.", "file") },
+    });
+    renderPayrollPage(<RunImportPage />);
+    await chooseFile(new File(["x"], "folha.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    expect(await screen.findByText("Planilhas Excel ainda não são lidas. Salve como .csv.")).toBeInTheDocument();
+    expect(screen.getByText("Etapa 1 de 3")).toBeInTheDocument();
+  });
+
+  it("asks for the label of a vacation run and sends it at commit", async () => {
+    const served = serveImport(aValidatedImport());
+    renderPayrollPage(<RunImportPage />);
+
+    await userEvent.click(await screen.findByRole("combobox", { name: "Tipo da folha" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Férias" }));
+    await chooseFile(csvFile(CSV.replace("Mês;Tipo;CPF do funcionário", "competencia;tipo_folha;cpf")));
+    expect(await screen.findByText("Informe a identificação da folha.")).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Identificação da folha" }), "Ana Souza");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await screen.findByText("Etapa 2 de 3");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await userEvent.type(await screen.findByRole("textbox", { name: "Proventos" }), "1");
+    await userEvent.type(screen.getByRole("textbox", { name: "Descontos" }), "0");
+    await userEvent.type(screen.getByRole("textbox", { name: "Líquido" }), "1");
+    await userEvent.click(screen.getByRole("button", { name: "Importar folha" }));
+
+    await waitFor(() => expect(served.commits).toHaveLength(1));
+    expect(served.validations[0].fields.run_type).toBe("vacation");
+    expect(served.commits[0].body.label).toBe("Ana Souza");
+  });
+
+  it("refuses a file with only the header row", async () => {
+    const served = serveImport(aValidatedImport());
+    renderPayrollPage(<RunImportPage />);
+    await chooseFile(csvFile("cpf;cargo\n"));
+    expect(await screen.findByText("O arquivo não tem linhas de dados.")).toBeInTheDocument();
+    expect(served.validations).toEqual([]);
+  });
+
+  it("downloads the template", async () => {
+    const downloads = spyDownloads();
+    const served = serveImport(aValidatedImport());
+    renderPayrollPage(<RunImportPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Baixar modelo (CSV)" }));
+    await waitFor(() => expect(downloads.names).toEqual(["modelo-folha.csv"]));
+    expect(served.templates).toBe(1);
+  });
+
+  it("is forbidden without payroll:create", async () => {
+    renderPayrollPage(<RunImportPage />, { membership: restrictedTo("payroll:read") });
+    expect(await screen.findByText("Sem permissão para ver esta página")).toBeInTheDocument();
+  });
+});
