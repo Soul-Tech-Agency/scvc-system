@@ -25,6 +25,7 @@ import { formatMoney } from "@/lib/formatters";
 import { currentMonthInBrasilia, isYearMonth } from "@/lib/month";
 import { monthRange, useMonthPeriodParams, type MonthPeriodValue } from "@/lib/month-period";
 import { usePaginationParams } from "@/lib/list-params";
+import { useMediaQuery } from "@/lib/use-media-query";
 
 import { useRuns, type RunSummary } from "../api/runs";
 import type { RunListQuery, RunType } from "../api/types";
@@ -42,6 +43,8 @@ import {
 import { PAYROLL_CREATE, PAYROLL_READ } from "../lib/permissions";
 import { ReversedBadge, RunTypeBadge, TotalsBadge } from "./payroll-badges";
 import { ReverseRunDialog, type ReverseTarget } from "./reverse-run-dialog";
+
+const TABLET_QUERY = "(min-width: 768px) and (max-width: 1023px)";
 
 export const RUNS_TEXTS = {
   title: "Folhas",
@@ -67,6 +70,7 @@ export const RUNS_TEXTS = {
   reverse: "Estornar folha",
   difference: (value: string) => `Dif. ${value}`,
   version: (number: number) => `v${number}`,
+  employeeCount: (count: number) => (count === 1 ? "1 funcionário" : `${count} funcionários`),
 };
 
 const PAGE_SIZE = 20;
@@ -121,6 +125,7 @@ function RunsList() {
   const runs = useRuns(query);
   const isFiltered = filters.tipo !== null || monthsValue.preset !== DEFAULT_PRESET;
   const [reversing, setReversing] = useState<ReverseTarget | null>(null);
+  const isTablet = useMediaQuery(TABLET_QUERY);
 
   if (isApiError(runs.error) && runs.error.status === 403) return <ForbiddenState />;
 
@@ -167,6 +172,7 @@ function RunsList() {
               {RUNS_TEXTS.version(run.current_number)}
               {run.void ? <ReversedBadge /> : null}
             </span>
+            <span className="text-sm text-muted-foreground tabular-nums lg:hidden">{RUNS_TEXTS.employeeCount(run.employees)}</span>
           </span>
         );
       },
@@ -175,7 +181,7 @@ function RunsList() {
     helper.display({
       id: "employees",
       header: "Funcionários",
-      meta: { align: "right" },
+      meta: { align: "right", className: "hidden lg:table-cell" },
       cell: (info) => <span className="tabular-nums">{info.row.original.employees}</span>,
     }),
     helper.display({
@@ -308,42 +314,49 @@ function RunsList() {
       {runs.isPending && !runs.data ? (
         <LoadingState rows={8} mobileRows={5} />
       ) : (
-        <DataTable<RunSummary>
-          caption={RUNS_TEXTS.caption}
-          columns={columns}
-          data={runs.data?.data}
-          total={meta?.total}
-          getRowId={(run) => run.id}
-          isPending={runs.isPending}
-          isFetching={runs.isFetching}
-          error={runs.error}
-          onRetry={() => void runs.refetch()}
-          empty={empty}
-          pagination={{
-            page: pagination.page,
-            perPage: PAGE_SIZE,
-            onPageChange: pagination.setPage,
-            onPerPageChange: () => undefined,
-            pageSizes: PAGE_SIZES,
-          }}
-          mobileRow={(run) => (
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 flex-col gap-1">
-                <Link href={runPath(run.id)} className="font-medium tabular-nums underline-offset-4 hover:underline">
-                  {competenceText(run)}
-                </Link>
-                <span className="text-sm text-muted-foreground">
-                  {RUN_TYPE_LABELS[run.run_type]} · {RUNS_TEXTS.version(run.current_number)}
-                </span>
-                <span className="text-sm">
-                  Líquido <Money value={run.totals.net} />
-                </span>
-                <Situation run={run} />
+        <div
+          role={isTablet ? "region" : undefined}
+          aria-label={isTablet ? RUNS_TEXTS.caption : undefined}
+          tabIndex={isTablet ? 0 : undefined}
+          className="min-w-0 overflow-x-auto rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <DataTable<RunSummary>
+            caption={RUNS_TEXTS.caption}
+            columns={columns}
+            data={runs.data?.data}
+            total={meta?.total}
+            getRowId={(run) => run.id}
+            isPending={runs.isPending}
+            isFetching={runs.isFetching}
+            error={runs.error}
+            onRetry={() => void runs.refetch()}
+            empty={empty}
+            pagination={{
+              page: pagination.page,
+              perPage: PAGE_SIZE,
+              onPageChange: pagination.setPage,
+              onPerPageChange: () => undefined,
+              pageSizes: PAGE_SIZES,
+            }}
+            mobileRow={(run) => (
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <Link href={runPath(run.id)} className="font-medium tabular-nums underline-offset-4 hover:underline">
+                    {competenceText(run)}
+                  </Link>
+                  <span className="text-sm text-muted-foreground">
+                    {RUN_TYPE_LABELS[run.run_type]} · {RUNS_TEXTS.version(run.current_number)}
+                  </span>
+                  <span className="text-sm">
+                    Líquido <Money value={run.totals.net} />
+                  </span>
+                  <Situation run={run} />
+                </div>
+                <ActionsMenu label={RUNS_TEXTS.menu(formatCompetence(run.competence))} entries={entries(run)} />
               </div>
-              <ActionsMenu label={RUNS_TEXTS.menu(formatCompetence(run.competence))} entries={entries(run)} />
-            </div>
-          )}
-        />
+            )}
+          />
+        </div>
       )}
     </div>
   );

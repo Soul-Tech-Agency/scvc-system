@@ -220,6 +220,29 @@ describe("RunsPage", () => {
     expect(await screen.findByText("Sem permissão para ver esta página")).toBeInTheDocument();
   });
 
+  it("moves Funcionários under the competência and scrolls the table in its own focusable region at 768 px", async () => {
+    setViewportWidth(768);
+    serveRuns([august]);
+    const { container } = renderPayrollPage(<RunsPage />);
+
+    const table = await screen.findByRole("table", { name: "Lista de folhas de pagamento" });
+    const scroller = screen.getByRole("region", { name: "Lista de folhas de pagamento" });
+    expect(scroller).toHaveAttribute("tabindex", "0");
+    expect(scroller).toContainElement(table);
+    expect(within(table).getByRole("columnheader", { name: "Funcionários" })).toHaveClass("hidden", "lg:table-cell");
+    expect(within(table).getByText("5 funcionários")).toHaveClass("lg:hidden");
+    expect(await seriousAxeViolations(container)).toEqual([]);
+  });
+
+  it("keeps the table outside a scroll region on a wide screen", async () => {
+    setViewportWidth(1280);
+    serveRuns([august]);
+    renderPayrollPage(<RunsPage />);
+
+    expect(await screen.findByRole("table", { name: "Lista de folhas de pagamento" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Lista de folhas de pagamento" })).not.toBeInTheDocument();
+  });
+
   it("lists runs as items at 360 px", async () => {
     setViewportWidth(360);
     serveRuns([august]);
