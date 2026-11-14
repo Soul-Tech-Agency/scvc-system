@@ -70,7 +70,15 @@ pub async fn draft(
     let (inputs, mut problems) = build_draft(table, &context).await?;
     let mut employees = Vec::new();
     if !problems.iter().any(Problem::is_error) {
-        match build_employees(company_id, &inputs, sources.employees, sources.rubrics).await {
+        match build_employees(
+            company_id,
+            &inputs,
+            None,
+            sources.employees,
+            sources.rubrics,
+        )
+        .await
+        {
             Ok(built) => employees = built,
             Err(UseCaseError::Domain(error)) => {
                 problems.push(Problem::error(None, None, "invalid", error.to_string()))

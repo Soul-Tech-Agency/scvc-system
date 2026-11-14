@@ -142,6 +142,28 @@ async fn a_darf_links_the_personnel_and_the_funrural_payables_by_role() {
 }
 
 #[tokio::test]
+async fn linking_titles_needs_title_read_so_ids_reveal_nothing() {
+    let setup = setup();
+    let without = member(
+        setup.world.company_id,
+        &["payroll:read", "payroll:create", "payroll:update"],
+    );
+
+    for title in [setup.personnel, Uuid::now_v7()] {
+        assert_eq!(
+            forbidden(
+                record(&setup)
+                    .handle(&without, darf(&setup, vec![(title, "personnel")]))
+                    .await
+                    .map(|response| response.data)
+            ),
+            "title:read"
+        );
+    }
+    assert!(setup.world.store.action_names().is_empty());
+}
+
+#[tokio::test]
 async fn categories_must_match_the_roles_and_titles_must_exist() {
     let setup = setup();
     let actor = folha(setup.world.company_id);

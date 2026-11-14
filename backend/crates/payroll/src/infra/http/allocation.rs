@@ -53,6 +53,9 @@ pub struct BulkAllocationBody {
 pub struct AllocationRowData {
     employee_id: Uuid,
     partner_id: Uuid,
+    #[schema(required = true)]
+    employee_name: Option<String>,
+    employee_purged: bool,
     #[schema(example = "fallback")]
     source: String,
     pending: bool,
@@ -167,6 +170,10 @@ pub async fn list(
             },
         )
         .await?;
+    let names = usecases
+        .employee_names
+        .handle(&actor, response.data.iter().map(|row| row.partner_id))
+        .await?;
     Ok(Json(AllocationListBody {
         data: response
             .data
@@ -174,6 +181,8 @@ pub async fn list(
             .map(|row| AllocationRowData {
                 employee_id: row.employee_id,
                 partner_id: row.partner_id,
+                employee_name: names.name(row.partner_id),
+                employee_purged: names.purged(row.partner_id),
                 source: row.effective.source.as_str().to_string(),
                 pending: row.effective.pending,
                 lines: shares(&row.effective.split),

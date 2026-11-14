@@ -3,14 +3,15 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, PageRequest, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::PayrollState;
+use super::{PayrollState, UseCases};
 use crate::application::repositories::traits::run_repository::{RunCounts, RunSummary};
+use crate::application::usecases::employee_names::EmployeeNames;
 use crate::application::usecases::run::correct::CorrectRunRequest;
 use crate::application::usecases::run::diff::DiffRunVersionsRequest;
 use crate::application::usecases::run::draft_defaults::GetDraftDefaultsRequest;
@@ -67,8 +68,9 @@ pub struct RubricLineBody {
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RunEmployeeBody {
     employee_id: Uuid,
-    #[schema(example = "Tratorista")]
-    job_title: String,
+    #[serde(deserialize_with = "nullable")]
+    #[schema(required = true, example = "Tratorista")]
+    job_title: Option<String>,
     base_salary: i64,
     #[schema(example = 22000)]
     monthly_hours: i32,
@@ -77,6 +79,10 @@ pub struct RunEmployeeBody {
     fgts_amount: i64,
     irrf_base: i64,
     lines: Vec<RubricLineBody>,
+}
+
+fn nullable<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Option::deserialize(deserializer)
 }
 
 impl RunEmployeeBody {
@@ -195,7 +201,11 @@ pub struct RunEmployeeData {
     id: Uuid,
     employee_id: Uuid,
     partner_id: Uuid,
-    job_title: String,
+    #[schema(required = true)]
+    employee_name: Option<String>,
+    employee_purged: bool,
+    #[schema(required = true)]
+    job_title: Option<String>,
     base_salary: i64,
     monthly_hours: i32,
     inss_base: i64,
@@ -234,7 +244,7 @@ pub struct RunData {
 }
 
 impl RunData {
-    pub fn new(detail: &RunDetail) -> Self {
+    pub fn new(detail: &RunDetail, names: &EmployeeNames) -> Self {
         let version = &detail.version;
         let reported = version.reported();
         Self {
@@ -260,7 +270,10 @@ impl RunData {
                     id: employee.id(),
                     employee_id: employee.employee_id(),
                     partner_id: employee.partner_id(),
-                    job_title: employee.job_title().to_string(),
+                    employee_name: names.name(employee.partner_id()),
+                    employee_purged: names.purged(employee.partner_id()),
+                    job_title: (!names.purged(employee.partner_id()))
+                        .then(|| employee.job_title().to_string()),
                     base_salary: employee.base_salary(),
                     monthly_hours: employee.monthly_hours(),
                     inss_base: employee.bases().inss_base,
@@ -301,16 +314,45 @@ pub struct RunBody {
     data: RunData,
 }
 
-pub fn run_body(detail: &RunDetail) -> Json<RunBody> {
-    Json(RunBody {
-        data: RunData::new(detail),
-    })
+pub(crate) async fn names_of(
+    usecases: &UseCases,
+    actor: &Actor,
+    detail: &RunDetail,
+) -> Result<EmployeeNames, UseCaseError> {
+    usecases
+        .employee_names
+        .handle(
+            actor,
+            detail
+                .version
+                .employees()
+                .iter()
+                .map(|employee| employee.partner_id()),
+        )
+        .await
+}
+
+pub(crate) async fn run_body(
+    usecases: &UseCases,
+    actor: &Actor,
+    detail: &RunDetail,
+) -> Result<Json<RunBody>, UseCaseError> {
+    let names = names_of(usecases, actor, detail).await?;
+    Ok(Json(RunBody {
+        data: RunData::new(detail, &names),
+    }))
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct VersionSummaryData {
     number: i32,
     void: bool,
+    #[schema(example = "manual")]
+    source: String,
+    #[schema(required = true)]
+    reason: Option<String>,
+    #[schema(required = true)]
+    reported: Option<TotalsData>,
     created_by: Uuid,
     created_at: DateTime<Utc>,
 }
@@ -357,6 +399,9 @@ fn versions_of(response: &GetRunResponse) -> Vec<VersionSummaryData> {
         .map(|version| VersionSummaryData {
             number: version.number,
             void: version.void,
+            source: version.source.clone(),
+            reason: version.reason.clone(),
+            reported: version.reported.map(TotalsData::from),
             created_by: version.created_by,
             created_at: version.created_at,
         })
@@ -443,6 +488,9 @@ pub struct VersionListBody {
 pub struct DraftEmployeeData {
     employee_id: Uuid,
     partner_id: Uuid,
+    #[schema(required = true)]
+    employee_name: Option<String>,
+    employee_purged: bool,
     job_title: String,
     #[schema(required = true)]
     base_salary: Option<i64>,
@@ -459,6 +507,9 @@ pub struct DraftDefaultsBody {
 pub struct EmployeeDiffData {
     employee_id: Uuid,
     partner_id: Uuid,
+    #[schema(required = true)]
+    employee_name: Option<String>,
+    employee_purged: bool,
     #[schema(example = "changed")]
     change: String,
     fields: Vec<String>,
@@ -612,6 +663,13 @@ pub async fn draft_defaults(
             },
         )
         .await?;
+    let names = usecases
+        .employee_names
+        .handle(
+            &actor,
+            response.data.iter().map(|employee| employee.partner_id),
+        )
+        .await?;
     Ok(Json(DraftDefaultsBody {
         data: response
             .data
@@ -619,6 +677,8 @@ pub async fn draft_defaults(
             .map(|employee| DraftEmployeeData {
                 employee_id: employee.employee_id,
                 partner_id: employee.partner_id,
+                employee_name: names.name(employee.partner_id),
+                employee_purged: names.purged(employee.partner_id),
                 job_title: employee.job_title,
                 base_salary: employee.base_salary,
                 monthly_hours: employee.monthly_hours,
@@ -659,7 +719,11 @@ pub async fn record(
     };
     let existing = usecases.record_run.existing_run(&actor, &request).await;
     match usecases.record_run.handle(&actor, request).await {
-        Ok(response) => Ok((StatusCode::CREATED, run_body(&response.data)).into_response()),
+        Ok(response) => Ok((
+            StatusCode::CREATED,
+            run_body(&usecases, &actor, &response.data).await?,
+        )
+            .into_response()),
         Err(UseCaseError::Conflict {
             code: "run_exists",
             message,
@@ -713,8 +777,9 @@ pub async fn get(
             },
         )
         .await?;
+    let names = names_of(&usecases, &actor, &response.data).await?;
     Ok(Json(RunDetailBody {
-        data: RunData::new(&response.data),
+        data: RunData::new(&response.data, &names),
         versions: versions_of(&response),
         documents: response
             .documents
@@ -787,6 +852,10 @@ pub async fn diff(
             },
         )
         .await?;
+    let names = usecases
+        .employee_names
+        .handle(&actor, response.data.iter().map(|change| change.partner_id))
+        .await?;
     Ok(Json(DiffBody {
         number: response.number,
         against: response.against,
@@ -796,6 +865,8 @@ pub async fn diff(
             .map(|change| EmployeeDiffData {
                 employee_id: change.employee_id,
                 partner_id: change.partner_id,
+                employee_name: names.name(change.partner_id),
+                employee_purged: names.purged(change.partner_id),
                 change: change.change.as_str().to_string(),
                 fields: change
                     .fields
@@ -848,7 +919,10 @@ pub async fn correct(
             },
         )
         .await?;
-    Ok((StatusCode::CREATED, run_body(&response.data)))
+    Ok((
+        StatusCode::CREATED,
+        run_body(&usecases, &actor, &response.data).await?,
+    ))
 }
 
 #[utoipa::path(
@@ -884,5 +958,8 @@ pub async fn reverse(
             },
         )
         .await?;
-    Ok((StatusCode::CREATED, run_body(&response.data)))
+    Ok((
+        StatusCode::CREATED,
+        run_body(&usecases, &actor, &response.data).await?,
+    ))
 }

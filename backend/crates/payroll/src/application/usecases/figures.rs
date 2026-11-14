@@ -272,7 +272,14 @@ impl Ledger {
 pub struct GuideView {
     pub guide: Guide,
     pub facts: GuideFacts,
-    pub titles: Vec<(Uuid, Option<i64>)>,
+    pub titles: Vec<GuideTitleTotal>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GuideTitleTotal {
+    pub title_id: Uuid,
+    pub total: Option<i64>,
+    pub due_on: Option<chrono::NaiveDate>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -454,13 +461,12 @@ pub async fn guide_views(
                 .titles()
                 .iter()
                 .map(|link| {
-                    (
-                        link.title_id,
-                        titles
-                            .get(&link.title_id)
-                            .filter(|title| !title.removed)
-                            .map(|title| title.total),
-                    )
+                    let title = titles.get(&link.title_id).filter(|title| !title.removed);
+                    GuideTitleTotal {
+                        title_id: link.title_id,
+                        total: title.map(|title| title.total),
+                        due_on: title.map(|title| title.due_on),
+                    }
                 })
                 .collect();
             GuideView {

@@ -114,6 +114,7 @@ impl SocialSecurityCharges {
 pub struct GetChargesResponse {
     pub competence: Competence,
     pub profile_missing: bool,
+    pub profile_valid_from: Option<NaiveDate>,
     pub fgts: ChargeGroup,
     pub social_security: SocialSecurityCharges,
     pub social_security_thirteenth: Option<SocialSecurityCharges>,
@@ -200,6 +201,9 @@ impl GetChargesUseCase {
         Ok(GetChargesResponse {
             competence,
             profile_missing: !month.profile_found,
+            profile_valid_from: ledger
+                .profile(competence)
+                .map(|profile| profile.valid_from().first_day()),
             fgts: ChargeGroup::new(month.fgts_estimated, month.fgts_actual, false),
             social_security: SocialSecurityCharges::of(&month.monthly),
             social_security_thirteenth: month.thirteenth.as_ref().map(SocialSecurityCharges::of),

@@ -48,6 +48,13 @@ impl FakeDirectories {
         self
     }
 
+    pub fn without_partner(mut self, company_id: Uuid, id: Uuid) -> Self {
+        if let Some(partners) = self.partners.get_mut(&company_id) {
+            partners.retain(|partner| partner.id != id);
+        }
+        self
+    }
+
     pub fn partner(mut self, company_id: Uuid, id: Uuid, document: &str, name: &str) -> Self {
         self.partners
             .entry(company_id)

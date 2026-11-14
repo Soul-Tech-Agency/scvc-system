@@ -8,13 +8,13 @@ mod tests;
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
-use shared_kernel::{DomainError, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::repositories::traits::guide_repository::TITLE_LINKED;
 use crate::application::repositories::traits::revenue_code_repository::RevenueCodeRepository;
-use crate::application::usecases::{conflict, map_conflict};
+use crate::application::usecases::{TITLE_READ, conflict, map_conflict, require_any};
 use crate::enterprise::entities::guide::{Guide, LineInput, TitleInput};
 use crate::enterprise::value_objects::kinds::TitleRole;
 use shared_kernel::RepositoryError;
@@ -54,10 +54,15 @@ pub fn parse_lines(lines: &[LineRequest]) -> Vec<LineInput> {
 }
 
 pub async fn check_titles(
-    company_id: Uuid,
+    actor: &Actor,
     titles: &[TitleInput],
     finance: &dyn FinanceDirectory,
 ) -> Result<(), UseCaseError> {
+    if titles.is_empty() {
+        return Ok(());
+    }
+    require_any(actor, &[TITLE_READ])?;
+    let company_id = actor.company_id();
     let ids: Vec<Uuid> = titles.iter().map(|title| title.title_id).collect();
     let found: HashMap<Uuid, bool> = finance
         .titles_by_ids(company_id, &ids)

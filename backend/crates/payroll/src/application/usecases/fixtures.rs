@@ -30,7 +30,12 @@ pub fn member(company_id: Uuid, granted: &[&str]) -> Actor {
 pub fn folha(company_id: Uuid) -> Actor {
     member(
         company_id,
-        &["payroll:read", "payroll:create", "payroll:update"],
+        &[
+            "payroll:read",
+            "payroll:create",
+            "payroll:update",
+            "title:read",
+        ],
     )
 }
 
@@ -118,7 +123,7 @@ pub mod october {
                 partners.push(Uuid::now_v7());
                 RunEmployeeInput {
                     employee_id: Uuid::now_v7(),
-                    job_title: employee.job_title.to_string(),
+                    job_title: Some(employee.job_title.to_string()),
                     base_salary: employee.base_salary,
                     monthly_hours: employee.monthly_hours,
                     inss_base: employee.inss_base,

@@ -63,7 +63,7 @@ impl UpdateGuideUseCase {
         let titles = request.titles.as_deref().map(parse_titles).transpose()?;
         let lines = request.lines.as_deref().map(parse_lines);
         if let Some(titles) = &titles {
-            check_titles(company_id, titles, self.finance_directory.as_ref()).await?;
+            check_titles(actor, titles, self.finance_directory.as_ref()).await?;
         }
         if let Some(lines) = &lines {
             check_codes(company_id, lines, self.revenue_code_repository.as_ref()).await?;

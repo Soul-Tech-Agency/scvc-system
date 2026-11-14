@@ -134,7 +134,7 @@ fn lines(body: Vec<GuideLineBody>) -> Vec<LineRequest> {
     request_body = RecordGuideBody,
     responses(
         (status = 201, description = "The guide linked to its finance payables, with its breakdown by revenue code", body = GuideBody),
-        (status = 403, description = "Missing `payroll:create` or `payroll:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `payroll:create` or `payroll:read`, or `title:read` when it links titles (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A title or revenue code of another company or missing (`not_found`)", body = ErrorBody),
         (status = 409, description = "A title already linked to another guide (`title_linked`)", body = ErrorBody),
         (status = 422, description = "A personnel title outside a payroll category (`guide_category_not_payroll`), a Funrural/other title in one (`guide_category_payroll`), or invalid data (`invalid`)", body = ErrorBody),
@@ -176,7 +176,7 @@ pub async fn record(
     request_body = UpdateGuideBody,
     responses(
         (status = 200, description = "The guide with its new titles and/or breakdown (the old ones stay as history)", body = GuideBody),
-        (status = 403, description = "Missing `payroll:update` or `payroll:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `payroll:update` or `payroll:read`, or `title:read` when it links titles (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such guide, title or code (`not_found`)", body = ErrorBody),
         (status = 409, description = "Stale `version` (`conflict`) or a title linked elsewhere (`title_linked`)", body = ErrorBody),
         (status = 422, description = "Category rules or invalid data, or the guide was removed (`guide_removed`)", body = ErrorBody),

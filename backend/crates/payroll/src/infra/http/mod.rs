@@ -12,6 +12,8 @@ mod rubric;
 mod run;
 
 #[cfg(test)]
+mod names_tests;
+#[cfg(test)]
 mod qa_http_tests;
 #[cfg(test)]
 mod qa_p4_tests;
@@ -30,7 +32,8 @@ use axum::routing::{delete, get, patch, post, put};
 use shared_kernel::Actor;
 use shared_kernel::storage::FileStorage;
 use sqlx::PgPool;
-use utoipa::OpenApi;
+use utoipa::openapi::{Content, Ref, RefOr, ResponseBuilder};
+use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::clock::{Clock, SystemClock};
 use crate::application::ports::company_directory::CompanyDirectory;
@@ -66,6 +69,7 @@ use crate::application::usecases::defaults::ensure::{
 use crate::application::usecases::document::attach::AttachRunDocumentUseCase;
 use crate::application::usecases::document::detach::DetachRunDocumentUseCase;
 use crate::application::usecases::document::get_file::GetDocumentFileUseCase;
+use crate::application::usecases::employee_names::ResolveEmployeeNamesUseCase;
 use crate::application::usecases::guide::record::RecordGuideUseCase;
 use crate::application::usecases::guide::remove::RemoveGuideUseCase;
 use crate::application::usecases::guide::update::UpdateGuideUseCase;
@@ -158,6 +162,7 @@ pub(crate) struct UseCases {
     pub charges: GetChargesUseCase,
     pub provisions: ProvisionsUseCase,
     pub reconciliation: ReconciliationUseCase,
+    pub employee_names: ResolveEmployeeNamesUseCase,
 }
 
 pub(crate) type PayrollState = State<Arc<UseCases>>;
@@ -292,6 +297,7 @@ pub(crate) fn usecases(pool: PgPool, ports: Ports, clock: Arc<dyn Clock>) -> Use
             ports.partners.clone(),
             ports.finance.clone(),
         ),
+        employee_names: ResolveEmployeeNamesUseCase::new(ports.partners.clone()),
     }
 }
 
@@ -443,7 +449,7 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         rubric::RubricTermsBody,
         rubric::RegisterRubricBody,
         rubric::UpdateRubricBody,
-        rubric::VersionBody,
+        rubric::RubricVersionBody,
         rubric::RubricData,
         rubric::RubricBody,
         rubric::RubricListBody,
@@ -483,7 +489,7 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         import::ProblemData,
         import::DetectedData,
         import::ImportData,
-        import::ImportBody,
+        import::PayrollImportBody,
         import::ValidatedImportBody,
         import::CommitImportBody,
         import::ImportProblemsBody,
@@ -529,6 +535,82 @@ pub(crate) fn routes(state: Arc<UseCases>) -> Router {
         allocation::AllocationListBody,
         allocation::AllocationSetData,
         allocation::AllocationSetBody,
-    ))
+    )),
+    modifiers(&ActiveCompanyHeader, &StandardResponses),
+    tags((name = "payroll", description = "Folha de pagamento: charge profiles, rubrics, cost centers, runs and their versions, imports, guides, charges, provisions, allocations and the reconciliation with finance"))
 )]
 pub struct ApiDoc;
+
+const COMPANY_HEADER: &str = "#/components/parameters/XCompanyId";
+
+const STANDARD_RESPONSES: [(&str, &str); 3] = [
+    (
+        "400",
+        "Malformed request (`bad_request`) or no active company (`company_required`)",
+    ),
+    ("401", "Not logged in (`unauthenticated`)"),
+    ("500", "Unexpected error (`internal`)"),
+];
+
+struct StandardResponses;
+
+impl Modify for StandardResponses {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for item in openapi.paths.paths.values_mut() {
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                let paged = operation
+                    .parameters
+                    .iter()
+                    .flatten()
+                    .any(|parameter| matches!(parameter, RefOr::T(parameter) if parameter.name == "per_page"));
+                let page = paged.then_some(("422", "Invalid page or filter (`invalid`)"));
+                for (status, description) in STANDARD_RESPONSES.into_iter().chain(page) {
+                    operation
+                        .responses
+                        .responses
+                        .entry(status.to_string())
+                        .or_insert_with(|| {
+                            RefOr::T(
+                                ResponseBuilder::new()
+                                    .description(description)
+                                    .content(
+                                        "application/json",
+                                        Content::new(Some(Ref::from_schema_name("ErrorBody"))),
+                                    )
+                                    .build(),
+                            )
+                        });
+                }
+            }
+        }
+    }
+}
+
+struct ActiveCompanyHeader;
+
+impl Modify for ActiveCompanyHeader {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        for item in openapi.paths.paths.values_mut() {
+            let operations = [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+            ];
+            for operation in operations.into_iter().flatten() {
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .insert(0, RefOr::Ref(Ref::new(COMPANY_HEADER)));
+            }
+        }
+    }
+}

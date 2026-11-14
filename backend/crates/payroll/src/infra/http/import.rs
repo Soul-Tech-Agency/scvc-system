@@ -104,7 +104,7 @@ impl ImportData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct ImportBody {
+pub struct PayrollImportBody {
     data: ImportData,
 }
 
@@ -316,7 +316,9 @@ pub async fn commit(
         .await;
     match result {
         Ok(response) => match response.data {
-            CommitOutcome::Recorded(detail) => Ok(run_body(&detail).into_response()),
+            CommitOutcome::Recorded(detail) => {
+                Ok(run_body(&usecases, &actor, &detail).await?.into_response())
+            }
             CommitOutcome::Problems(problems) => Ok((
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Json(ImportProblemsBody {
@@ -352,7 +354,7 @@ pub async fn commit(
     security(("session" = [])),
     params(IdPath),
     responses(
-        (status = 200, description = "The import with its stored problems", body = ImportBody),
+        (status = 200, description = "The import with its stored problems", body = PayrollImportBody),
         (status = 403, description = "Missing `payroll:create` or `payroll:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such import (`not_found`)", body = ErrorBody),
     )
@@ -361,12 +363,12 @@ pub async fn problems(
     State(usecases): PayrollState,
     actor: Actor,
     ApiPath(path): ApiPath<IdPath>,
-) -> Result<Json<ImportBody>, UseCaseError> {
+) -> Result<Json<PayrollImportBody>, UseCaseError> {
     let response = usecases
         .import_problems
         .handle(&actor, GetImportProblemsRequest { id: path.id })
         .await?;
-    Ok(Json(ImportBody {
+    Ok(Json(PayrollImportBody {
         data: ImportData::new(&response.data),
     }))
 }

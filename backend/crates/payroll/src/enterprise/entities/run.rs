@@ -13,6 +13,8 @@ const MAX_JOB_TITLE: usize = 120;
 const MAX_REASON: usize = 500;
 const MAX_MONTHLY_HOURS: i32 = 100_000;
 
+pub const JOB_TITLE_MESSAGE: &str = "Informe o cargo, com até 120 caracteres.";
+
 fn invalid(field: &'static str, message: &str) -> DomainError {
     DomainError::Invalid {
         field,
@@ -240,7 +242,7 @@ impl RunEmployee {
     pub fn new(input: EmployeeInput) -> Result<Self, DomainError> {
         let job_title = trimmed(Some(&input.job_title))
             .filter(|title| title.chars().count() <= MAX_JOB_TITLE)
-            .ok_or_else(|| invalid("job_title", "Informe o cargo, com até 120 caracteres."))?;
+            .ok_or_else(|| invalid("job_title", JOB_TITLE_MESSAGE))?;
         if !(1..=MAX_MONTHLY_HOURS).contains(&input.monthly_hours) {
             return Err(invalid(
                 "monthly_hours",

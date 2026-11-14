@@ -12,6 +12,7 @@ use shared_kernel::storage::InMemoryFileStorage;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::PgPool;
 use tower::ServiceExt;
+use utoipa::OpenApi;
 use uuid::Uuid;
 
 use super::{Ports, routes, usecases};
@@ -609,4 +610,44 @@ async fn p4_individual_routes_answer_403_without_folha_and_charges_take_the_summ
     .await;
     assert_eq!(status, StatusCode::OK, "{provisions}");
     assert_eq!(provisions["data"].as_array().unwrap().len(), 5);
+}
+
+#[test]
+fn every_operation_is_tagged_payroll_and_takes_the_company_header() {
+    let spec = serde_json::to_value(super::ApiDoc::openapi()).unwrap();
+    let tags: Vec<&str> = spec["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tag| tag["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(tags, ["payroll"]);
+    let mut operations = 0;
+    for (path, item) in spec["paths"].as_object().unwrap() {
+        for (method, operation) in item.as_object().unwrap() {
+            operations += 1;
+            assert_eq!(operation["tags"][0], "payroll", "{method} {path}");
+            assert_eq!(
+                operation["parameters"][0]["$ref"], "#/components/parameters/XCompanyId",
+                "{method} {path}"
+            );
+        }
+    }
+    assert_eq!(operations, 45);
+}
+
+#[test]
+fn every_operation_documents_400_401_and_500_with_the_error_body() {
+    let spec = serde_json::to_value(super::ApiDoc::openapi()).unwrap();
+    for (path, item) in spec["paths"].as_object().unwrap() {
+        for (method, operation) in item.as_object().unwrap() {
+            for status in ["400", "401", "500"] {
+                assert_eq!(
+                    operation["responses"][status]["content"]["application/json"]["schema"]["$ref"],
+                    "#/components/schemas/ErrorBody",
+                    "{method} {path} {status}"
+                );
+            }
+        }
+    }
 }

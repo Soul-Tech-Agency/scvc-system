@@ -182,6 +182,11 @@ async fn without_guides_the_october_charges_are_estimates_with_terceiros_366_92(
     assert!(charges.social_security_thirteenth.is_none());
     assert!(charges.fgts_by_employee.is_none());
     assert!(!charges.profile_missing);
+    assert!(
+        charges
+            .profile_valid_from
+            .is_some_and(|valid_from| valid_from <= "2026-10-01".parse().unwrap())
+    );
 }
 
 #[tokio::test]
@@ -227,6 +232,11 @@ async fn a_broken_down_darf_of_366_91_is_within_tolerance_and_an_fgts_guide_of_1
             .iter()
             .all(|(_, consistency)| consistency.iter().all(|role| role.consistent))
     );
+    assert!(charges.guides.iter().all(|(view, _)| {
+        view.titles
+            .iter()
+            .all(|title| title.due_on == Some("2026-11-20".parse().unwrap()))
+    }));
 
     let costs = EmployerCostsUseCase::new(CostSources {
         charges: charge_sources(&farm.world),

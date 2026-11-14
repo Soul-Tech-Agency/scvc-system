@@ -117,7 +117,7 @@ pub(super) fn owner(company: Uuid) -> Actor {
 }
 
 pub(super) fn full(company: Uuid) -> Actor {
-    user(company, &[PR, PC, PU])
+    user(company, &[PR, PC, PU, "title:read"])
 }
 
 pub(super) struct Reply {

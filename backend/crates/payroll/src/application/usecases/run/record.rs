@@ -118,6 +118,7 @@ impl RecordRunUseCase {
         let employees = build_employees(
             company_id,
             &request.employees,
+            None,
             self.employee_directory.as_ref(),
             self.rubric_repository.as_ref(),
         )
@@ -225,6 +226,24 @@ mod tests {
             action
                 .personal_fields
                 .contains(&"/employees/0/base_salary".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_null_job_title_is_invalid_without_a_base_version() {
+        let mut world = World::farm();
+        let october = seed(&mut world);
+        let mut request = october_request(&october, REPORTED_NET);
+        request.employees[1].job_title = None;
+
+        assert_eq!(
+            invalid_field(
+                usecase(&world)
+                    .handle(&folha(world.company_id), request)
+                    .await
+                    .map(|response| response.data)
+            ),
+            "job_title"
         );
     }
 

@@ -104,6 +104,8 @@ pub struct GuideTitleTotalData {
     title_id: Uuid,
     #[schema(required = true)]
     total: Option<i64>,
+    #[schema(required = true)]
+    due_on: Option<NaiveDate>,
     removed_in_finance: bool,
 }
 
@@ -119,6 +121,9 @@ pub struct ChargeGuideData {
 pub struct EmployeeFgtsData {
     employee_id: Uuid,
     partner_id: Uuid,
+    #[schema(required = true)]
+    employee_name: Option<String>,
+    employee_purged: bool,
     reported: i64,
     estimated: i64,
 }
@@ -127,6 +132,8 @@ pub struct EmployeeFgtsData {
 pub struct ChargesData {
     competence: NaiveDate,
     profile_missing: bool,
+    #[schema(required = true)]
+    profile_valid_from: Option<NaiveDate>,
     fgts: ChargeGroupData,
     social_security: SocialSecurityData,
     #[schema(required = true)]
@@ -175,10 +182,22 @@ pub async fn charges(
             },
         )
         .await?;
+    let names = usecases
+        .employee_names
+        .handle(
+            &actor,
+            response
+                .fgts_by_employee
+                .iter()
+                .flatten()
+                .map(|row| row.partner_id),
+        )
+        .await?;
     Ok(Json(ChargesBody {
         data: ChargesData {
             competence: response.competence.first_day(),
             profile_missing: response.profile_missing,
+            profile_valid_from: response.profile_valid_from,
             fgts: response.fgts.into(),
             social_security: response.social_security.into(),
             social_security_thirteenth: response.social_security_thirteenth.map(Into::into),
@@ -190,10 +209,11 @@ pub async fn charges(
                     titles: view
                         .titles
                         .iter()
-                        .map(|(title_id, total)| GuideTitleTotalData {
-                            title_id: *title_id,
-                            total: *total,
-                            removed_in_finance: total.is_none(),
+                        .map(|title| GuideTitleTotalData {
+                            title_id: title.title_id,
+                            total: title.total,
+                            due_on: title.due_on,
+                            removed_in_finance: title.total.is_none(),
                         })
                         .collect(),
                     consistency: consistency
@@ -213,6 +233,8 @@ pub async fn charges(
                     .map(|row| EmployeeFgtsData {
                         employee_id: row.employee_id,
                         partner_id: row.partner_id,
+                        employee_name: names.name(row.partner_id),
+                        employee_purged: names.purged(row.partner_id),
                         reported: row.reported,
                         estimated: row.estimated,
                     })

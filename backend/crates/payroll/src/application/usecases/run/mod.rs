@@ -16,7 +16,8 @@ use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::repositories::traits::rubric_repository::RubricRepository;
 use crate::application::usecases::conflict;
 use crate::enterprise::entities::run::{
-    Bases, EmployeeInput, LineInput, Run, RunEmployee, RunVersion, RunWarning, Totals,
+    Bases, EmployeeInput, JOB_TITLE_MESSAGE, LineInput, Run, RunEmployee, RunVersion, RunWarning,
+    Totals,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +30,7 @@ pub struct RubricLineInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunEmployeeInput {
     pub employee_id: Uuid,
-    pub job_title: String,
+    pub job_title: Option<String>,
     pub base_salary: i64,
     pub monthly_hours: i32,
     pub inss_base: i64,
@@ -81,9 +82,33 @@ fn invalid(message: String) -> UseCaseError {
     .into()
 }
 
+fn job_title_of(
+    input: &RunEmployeeInput,
+    base: Option<&RunVersion>,
+) -> Result<String, UseCaseError> {
+    if let Some(job_title) = &input.job_title {
+        return Ok(job_title.clone());
+    }
+    base.and_then(|version| {
+        version
+            .employees()
+            .iter()
+            .find(|employee| employee.employee_id() == input.employee_id)
+            .map(|employee| employee.job_title().to_string())
+    })
+    .ok_or_else(|| {
+        DomainError::Invalid {
+            field: "job_title",
+            message: JOB_TITLE_MESSAGE.to_string(),
+        }
+        .into()
+    })
+}
+
 pub async fn build_employees(
     company_id: Uuid,
     inputs: &[RunEmployeeInput],
+    base: Option<&RunVersion>,
     employee_directory: &dyn EmployeeDirectory,
     rubric_repository: &dyn RubricRepository,
 ) -> Result<Vec<RunEmployee>, UseCaseError> {
@@ -140,7 +165,7 @@ pub async fn build_employees(
         employees.push(RunEmployee::new(EmployeeInput {
             employee_id: input.employee_id,
             partner_id,
-            job_title: input.job_title.clone(),
+            job_title: job_title_of(input, base)?,
             base_salary: input.base_salary,
             monthly_hours: input.monthly_hours,
             bases: Bases {

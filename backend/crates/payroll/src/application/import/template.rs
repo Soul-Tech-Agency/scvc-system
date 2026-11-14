@@ -446,7 +446,7 @@ pub async fn build_draft(
         }
         employees.push(RunEmployeeInput {
             employee_id: record.id,
-            job_title: group.fields.cargo,
+            job_title: Some(group.fields.cargo),
             base_salary: group.fields.salario_base,
             monthly_hours: group.fields.horas_mes,
             inss_base: group.fields.base_inss,

@@ -6,6 +6,7 @@ pub mod cost_center;
 pub mod costs;
 pub mod defaults;
 pub mod document;
+pub mod employee_names;
 pub mod figures;
 #[cfg(test)]
 mod figures_tests;
@@ -30,6 +31,7 @@ pub use shared_kernel::value_objects::{PAYROLL_READ, PAYROLL_SUMMARY_READ};
 pub const PAYROLL_CREATE: &str = "payroll:create";
 pub const PAYROLL_UPDATE: &str = "payroll:update";
 pub const EMPLOYEE_READ: &str = "employee:read";
+pub const TITLE_READ: &str = "title:read";
 
 pub const AUDIT_READ_PERMISSION: &str = PAYROLL_READ;
 

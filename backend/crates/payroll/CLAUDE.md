@@ -40,7 +40,7 @@ The design is ADR 0017 (`docs/adr/0017-payroll-and-employer-charges.md`) with Am
 payroll:create  payroll:read  payroll:update  payroll_summary:read
 ```
 
-`payroll:read` ("Folha") and `payroll_summary:read` are ADR 0016's kernel constants `PAYROLL_READ` and `PAYROLL_SUMMARY_READ`. Every write needs `payroll:read` as well. The salary due date (`enterprise/services/calendar.rs`) is the 5th business day from `shared_kernel::calendar`, Monday to Saturday without national holidays, as #74.
+`payroll:read` ("Folha") and `payroll_summary:read` are ADR 0016's kernel constants `PAYROLL_READ` and `PAYROLL_SUMMARY_READ`. Every write needs `payroll:read` as well. Linking finance titles to a guide also needs `title:read` (no title oracle). The salary due date (`enterprise/services/calendar.rs`) is the 5th business day from `shared_kernel::calendar`, Monday to Saturday without national holidays, as #74.
 
 ## Ports
 

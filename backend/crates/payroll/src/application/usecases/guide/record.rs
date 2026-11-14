@@ -65,7 +65,7 @@ impl RecordGuideUseCase {
             actor_id(actor),
             now(),
         )?;
-        check_titles(company_id, &titles, self.finance_directory.as_ref()).await?;
+        check_titles(actor, &titles, self.finance_directory.as_ref()).await?;
         check_codes(company_id, &lines, self.revenue_code_repository.as_ref()).await?;
         let action = ActionPerformed::new(actor, "payroll.guide.link", "payroll_guide", guide.id())
             .after(guide_json(&guide));

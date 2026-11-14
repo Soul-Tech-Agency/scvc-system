@@ -61,7 +61,7 @@ pub struct UpdateRubricBody {
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
-pub struct VersionBody {
+pub struct RubricVersionBody {
     version: i64,
 }
 
@@ -262,7 +262,7 @@ async fn set_active(
     tag = "payroll",
     security(("session" = [])),
     params(IdPath),
-    request_body = VersionBody,
+    request_body = RubricVersionBody,
     responses(
         (status = 200, description = "The rubric, inactive: not offered and refused by the import", body = RubricBody),
         (status = 403, description = "Missing `payroll:update` or `payroll:read` (`forbidden`)", body = ErrorBody),
@@ -275,7 +275,7 @@ pub async fn deactivate(
     state: PayrollState,
     actor: Actor,
     ApiPath(path): ApiPath<IdPath>,
-    ApiJson(body): ApiJson<VersionBody>,
+    ApiJson(body): ApiJson<RubricVersionBody>,
 ) -> Result<Json<RubricBody>, UseCaseError> {
     set_active(state, actor, path.id, body.version, false).await
 }
@@ -287,7 +287,7 @@ pub async fn deactivate(
     tag = "payroll",
     security(("session" = [])),
     params(IdPath),
-    request_body = VersionBody,
+    request_body = RubricVersionBody,
     responses(
         (status = 200, description = "The rubric, active again", body = RubricBody),
         (status = 403, description = "Missing `payroll:update` or `payroll:read` (`forbidden`)", body = ErrorBody),
@@ -300,7 +300,7 @@ pub async fn reactivate(
     state: PayrollState,
     actor: Actor,
     ApiPath(path): ApiPath<IdPath>,
-    ApiJson(body): ApiJson<VersionBody>,
+    ApiJson(body): ApiJson<RubricVersionBody>,
 ) -> Result<Json<RubricBody>, UseCaseError> {
     set_active(state, actor, path.id, body.version, true).await
 }

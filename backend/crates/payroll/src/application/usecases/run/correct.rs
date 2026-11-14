@@ -77,6 +77,7 @@ impl CorrectRunUseCase {
         let employees = build_employees(
             company_id,
             &request.employees,
+            Some(previous),
             self.employee_directory.as_ref(),
             self.rubric_repository.as_ref(),
         )
@@ -228,6 +229,76 @@ mod tests {
                     .map(|response| response.data)
             ),
             "run_changed"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_null_job_title_keeps_the_base_version_s_and_the_totals() {
+        let mut world = World::farm();
+        let (run_id, mut employees) = recorded(&mut world).await;
+        let stored = employees[0].job_title.clone();
+        employees[0].job_title = None;
+        let mut request = correction(run_id, 1, employees);
+        request.reported = ReportedTotalsInput {
+            earnings: REPORTED_EARNINGS,
+            deductions: REPORTED_DEDUCTIONS,
+            net: REPORTED_NET,
+        };
+
+        let response = usecase(&world)
+            .handle(&folha(world.company_id), request)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            Some(response.data.version.employees()[0].job_title().to_string()),
+            stored
+        );
+        assert_eq!(response.data.totals.earnings, REPORTED_EARNINGS);
+        assert_eq!(response.data.totals.net, REPORTED_NET);
+        assert_eq!(response.data.warnings, []);
+    }
+
+    #[tokio::test]
+    async fn a_null_job_title_of_an_employee_not_in_the_base_version_is_invalid() {
+        let mut world = World::farm();
+        let (run_id, mut employees) = recorded(&mut world).await;
+        let base_employee = employees[0].employee_id;
+        let newcomer = Uuid::now_v7();
+        world.directories =
+            world
+                .directories
+                .clone()
+                .employee(world.company_id, newcomer, Uuid::now_v7());
+        employees[0].employee_id = newcomer;
+        employees[0].job_title = None;
+
+        assert_ne!(base_employee, newcomer);
+        assert_eq!(
+            invalid_field(
+                usecase(&world)
+                    .handle(&folha(world.company_id), correction(run_id, 1, employees))
+                    .await
+                    .map(|response| response.data)
+            ),
+            "job_title"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_empty_job_title_is_invalid_never_kept() {
+        let mut world = World::farm();
+        let (run_id, mut employees) = recorded(&mut world).await;
+        employees[0].job_title = Some("  ".to_string());
+
+        assert_eq!(
+            invalid_field(
+                usecase(&world)
+                    .handle(&folha(world.company_id), correction(run_id, 1, employees))
+                    .await
+                    .map(|response| response.data)
+            ),
+            "job_title"
         );
     }
 

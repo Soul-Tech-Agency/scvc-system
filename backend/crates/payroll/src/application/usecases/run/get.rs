@@ -8,7 +8,7 @@ use crate::application::repositories::traits::document_repository::DocumentRepos
 use crate::application::repositories::traits::run_repository::RunRepository;
 use crate::application::usecases::PAYROLL_READ;
 use crate::enterprise::entities::document::Document;
-use crate::enterprise::entities::run::{RunVersion, current};
+use crate::enterprise::entities::run::{RunVersion, Totals, current};
 use crate::enterprise::entities::run_document::RunDocument;
 
 pub struct GetRunRequest {
@@ -20,6 +20,9 @@ pub struct GetRunRequest {
 pub struct VersionSummary {
     pub number: i32,
     pub void: bool,
+    pub source: String,
+    pub reason: Option<String>,
+    pub reported: Option<Totals>,
     pub created_by: Uuid,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
@@ -76,6 +79,9 @@ impl GetRunUseCase {
             .map(|version: &RunVersion| VersionSummary {
                 number: version.number(),
                 void: version.is_void(),
+                source: version.source().as_str().to_string(),
+                reason: version.reason().map(str::to_string),
+                reported: version.reported(),
                 created_by: version.created_by(),
                 created_at: version.created_at(),
             })
@@ -156,6 +162,14 @@ mod tests {
         assert_eq!(first.data.version.number(), 1);
         assert_eq!(first.data.totals.net, REPORTED_NET);
         assert_eq!(current.versions.len(), 2);
+        assert_eq!(current.versions[0].source, "manual");
+        assert_eq!(current.versions[0].reason, None);
+        assert_eq!(
+            current.versions[0].reported.map(|totals| totals.net),
+            Some(REPORTED_NET)
+        );
+        assert!(current.versions[1].reason.is_some());
+        assert_eq!(current.versions[1].reported, None);
         assert!(matches!(
             usecase
                 .handle(
