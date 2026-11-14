@@ -1,20 +1,13 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import { API_BASE_URL, createApiClient, dataOf } from "@/lib/api/client";
+import { dataOf } from "@/lib/api/client";
 
+import { payrollApi } from "./client";
 import { payrollKeys } from "./keys";
-import type {
-  PendingBalanceFields,
-  PendingStatementFields,
-  ProvisionBalanceData,
-  ProvisionPaths,
-  StatementRowData,
-} from "./provisions-types";
+import type { ProvisionBalanceData, StatementRowData } from "./provisions-types";
 
-const provisionsApi = createApiClient<ProvisionPaths>(API_BASE_URL);
-
-export type ProvisionBalance = ProvisionBalanceData & PendingBalanceFields;
-export type StatementRow = StatementRowData & PendingStatementFields;
+export type ProvisionBalance = ProvisionBalanceData;
+export type StatementRow = StatementRowData;
 
 export const provisionKeys = {
   all: [...payrollKeys.all, "provisions"] as const,
@@ -24,7 +17,7 @@ export const provisionKeys = {
 };
 
 export async function fetchProvisions(competence: string, signal?: AbortSignal): Promise<ProvisionBalance[]> {
-  return dataOf(await provisionsApi.GET("/payroll/provisions", { params: { query: { competence } }, signal })).data;
+  return dataOf(await payrollApi.GET("/payroll/provisions", { params: { query: { competence } }, signal })).data;
 }
 
 export async function fetchProvisionStatement(
@@ -33,7 +26,7 @@ export async function fetchProvisionStatement(
   signal?: AbortSignal,
 ): Promise<StatementRow[]> {
   return dataOf(
-    await provisionsApi.GET("/payroll/provisions/{employee_id}", {
+    await payrollApi.GET("/payroll/provisions/{employee_id}", {
       params: { path: { employee_id: employeeId }, query: range },
       signal,
     }),

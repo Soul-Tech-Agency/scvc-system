@@ -1,14 +1,11 @@
 import { HttpResponse } from "msw";
-import { createOpenApiHttp } from "openapi-msw";
 
 import type { ProvisionBalance, StatementRow } from "@/features/payroll/api/provisions";
-import type { AmountsData, ProvisionPaths } from "@/features/payroll/api/provisions-types";
+import type { AmountsData } from "@/features/payroll/api/provisions-types";
 
-import { API_URL } from "../msw/http";
 import { server } from "../msw/server";
 import type { Failure } from "./handlers";
-
-const provisionsHttp = createOpenApiHttp<ProvisionPaths>({ baseUrl: API_URL });
+import { payrollHttp } from "./http";
 
 export function amounts(
   vacation: number,
@@ -60,7 +57,7 @@ export function serveProvisions(
 ): { queries: URLSearchParams[] } {
   const record = { queries: [] as URLSearchParams[] };
   server.use(
-    provisionsHttp.get("/payroll/provisions", async ({ request, response }) => {
+    payrollHttp.get("/payroll/provisions", async ({ request, response }) => {
       record.queries.push(new URL(request.url).searchParams);
       if (gate) await gate;
       if (failure) return response.untyped(HttpResponse.json(failure.body, { status: failure.status }));
@@ -76,7 +73,7 @@ export function serveStatement(
 ): { requests: { employeeId: string; from: string | null; to: string | null }[] } {
   const record = { requests: [] as { employeeId: string; from: string | null; to: string | null }[] };
   server.use(
-    provisionsHttp.get("/payroll/provisions/{employee_id}", ({ request, params, response }) => {
+    payrollHttp.get("/payroll/provisions/{employee_id}", ({ request, params, response }) => {
       const query = new URL(request.url).searchParams;
       const from = query.get("from");
       const to = query.get("to");
