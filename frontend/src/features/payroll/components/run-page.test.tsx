@@ -108,7 +108,7 @@ describe("RunPage", () => {
   it("opens the employee sheet with the lines named from the catalog, and the removed employee's notice", async () => {
     serveRubrics(RUBRICS);
     serveRunDetail({ versions: [v2] });
-    renderPayrollPage(<RunPage id={v2.id} />);
+    const { container } = renderPayrollPage(<RunPage id={v2.id} />);
 
     await userEvent.click((await screen.findAllByRole("button", { name: "Abrir as rubricas de Ana Souza" }))[0]);
     const sheet = await screen.findByRole("dialog", { name: "Ana Souza" });
@@ -120,6 +120,7 @@ describe("RunPage", () => {
       "INSS",
     ]);
     expect(within(lines).getByText("12,5")).toBeInTheDocument();
+    expect(lines.parentElement).toBe(within(sheet).getByRole("region", { name: "Rubricas de Ana Souza" }));
     await userEvent.click(within(sheet).getByRole("button", { name: "Fechar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
@@ -130,6 +131,12 @@ describe("RunPage", () => {
         "Este funcionário foi removido do cadastro. O nome e o cargo não estão mais disponíveis; os valores continuam na folha.",
       ),
     ).toBeInTheDocument();
+    // D2b (axe scrollable-region-focusable at 360 px): the lines scroll in their own named, focusable region.
+    const removedLines = within(other).getByRole("table", { name: "Rubricas de Funcionário removido" });
+    const scroller = within(other).getByRole("region", { name: "Rubricas de Funcionário removido" });
+    expect(scroller).toHaveAttribute("tabindex", "0");
+    expect(removedLines.parentElement).toBe(scroller);
+    expect(await seriousAxeViolations(container, { modalOpen: true })).toEqual([]);
   });
 
   it("sums by rubric and lists the versions, opens an older one and compares it with the current", async () => {

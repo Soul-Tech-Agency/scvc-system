@@ -6,7 +6,7 @@ import { Money } from "@/components/shared/formatted-values";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import type { Rubric } from "../api/rubrics";
@@ -102,7 +102,7 @@ function EmployeeSheet({
               {employee.lines.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{RUN_EMPLOYEES_TEXTS.noLines}</p>
               ) : (
-                <Table>
+                <ScrollTable label={RUN_EMPLOYEES_TEXTS.linesCaption(name)}>
                   <TableCaption className="sr-only">{RUN_EMPLOYEES_TEXTS.linesCaption(name)}</TableCaption>
                   <TableHeader>
                     <TableRow>
@@ -131,7 +131,7 @@ function EmployeeSheet({
                         );
                       })}
                   </TableBody>
-                </Table>
+                </ScrollTable>
               )}
               <p className="text-sm tabular-nums">
                 Proventos <Money value={employee.totals.earnings} /> · Descontos <Money value={employee.totals.deductions} /> ·
