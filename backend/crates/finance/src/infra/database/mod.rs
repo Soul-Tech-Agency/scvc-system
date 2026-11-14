@@ -158,6 +158,10 @@ mod intercompany_migration_tests;
 #[cfg(test)]
 mod partner_contract_tests;
 #[cfg(test)]
+mod qa_74_s2_settled_tests;
+#[cfg(test)]
+mod scheduled_salary_settled_tests;
+#[cfg(test)]
 mod sharing_tests;
 #[cfg(test)]
 mod tests;

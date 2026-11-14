@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use shared_kernel::events::ActionPerformed;
+use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::{RepositoryError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -22,6 +22,9 @@ use super::title_repository::{TitleRow, assemble};
 use super::{INBOX, conflict, write_error};
 use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthlyWithholdingChange, SettingsChange, Stored, UnitOfWork,
+};
+use crate::application::usecases::employee_payment::salary_settled::{
+    settled_event, settled_payables,
 };
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
@@ -2055,10 +2058,53 @@ impl PgUnitOfWork {
         for entry in &changes.deleted_board_prices {
             delete_board_price(&mut tx, entry).await?;
         }
-        enqueue(&mut tx, &changes.actions, &changes.events).await?;
+        let settled = settled_salaries(&mut tx, &changes).await?;
+        if settled.is_empty() {
+            enqueue(&mut tx, &changes.actions, &changes.events).await?;
+        } else {
+            let events: Vec<EventEnvelope> =
+                changes.events.iter().cloned().chain(settled).collect();
+            enqueue(&mut tx, &changes.actions, &events).await?;
+        }
         tx.commit().await?;
         Ok(true)
     }
+}
+
+async fn settled_salaries(
+    conn: &mut PgConnection,
+    changes: &Changes,
+) -> Result<Vec<EventEnvelope>, RepositoryError> {
+    let mut events = Vec::new();
+    for payable in settled_payables(changes) {
+        let launch_id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT origin_id FROM finance.employee_payments
+             WHERE company_id = $1 AND id = $2
+               AND origin = 'scheduled_salary' AND status = 'registered'",
+        )
+        .bind(payable.company_id)
+        .bind(payable.employee_payment_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .flatten();
+        let Some(launch_id) = launch_id else {
+            continue;
+        };
+        let settled_on = match payable.settled_on {
+            Some(settled_on) => settled_on,
+            None => sqlx::query_scalar(
+                "SELECT COALESCE(max(settled_on), (now() AT TIME ZONE 'America/Sao_Paulo')::date)
+                     FROM finance.settlements
+                     WHERE company_id = $1 AND title_id = $2 AND deleted_at IS NULL",
+            )
+            .bind(payable.company_id)
+            .bind(payable.title_id)
+            .fetch_one(&mut *conn)
+            .await?,
+        };
+        events.push(settled_event(changes, &payable, launch_id, settled_on));
+    }
+    Ok(events)
 }
 
 #[cfg(test)]

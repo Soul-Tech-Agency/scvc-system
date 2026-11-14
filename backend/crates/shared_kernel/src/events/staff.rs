@@ -54,13 +54,25 @@ pub struct ScheduledSalaryCancelRefused {
     pub code: String,
 }
 
+/// `finance` tells `staff` that the payable of a scheduled salary launch became fully settled.
+/// `settled_on`: the date of the settlement that completed it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledSalarySettled {
+    pub company_id: Uuid,
+    pub launch_id: Uuid,
+    pub employee_payment_id: Uuid,
+    pub title_id: Uuid,
+    pub settled_on: NaiveDate,
+}
+
 impl_event!(
     EmployeeSalaryLaunchRequested,
     EmployeeSalaryLaunchWithdrawn,
     ScheduledSalaryRegistered,
     ScheduledSalaryRejected,
     ScheduledSalaryCanceled,
-    ScheduledSalaryCancelRefused
+    ScheduledSalaryCancelRefused,
+    ScheduledSalarySettled
 );
 
 #[cfg(test)]
@@ -107,6 +119,32 @@ mod tests {
             launch_id,
             code: "title_has_settlements".to_string(),
         });
+        assert_round_trip(ScheduledSalarySettled {
+            company_id,
+            launch_id,
+            employee_payment_id: Uuid::now_v7(),
+            title_id: Uuid::now_v7(),
+            settled_on: "2026-11-07".parse().unwrap(),
+        });
+    }
+
+    #[test]
+    fn the_settled_event_has_the_json_types_of_the_catalog() {
+        let envelope = EventEnvelope::new(
+            &Caller::system(None),
+            &ScheduledSalarySettled {
+                company_id: Uuid::now_v7(),
+                launch_id: Uuid::now_v7(),
+                employee_payment_id: Uuid::now_v7(),
+                title_id: Uuid::now_v7(),
+                settled_on: "2026-11-07".parse().unwrap(),
+            },
+        );
+
+        assert_eq!(envelope.event_type, "ScheduledSalarySettled");
+        assert!(!envelope.sensitive);
+        assert_eq!(envelope.payload["settled_on"], "2026-11-07");
+        assert_eq!(envelope.payload.as_object().unwrap().len(), 5);
     }
 
     #[test]
