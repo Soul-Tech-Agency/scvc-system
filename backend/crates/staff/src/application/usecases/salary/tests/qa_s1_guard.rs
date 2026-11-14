@@ -12,7 +12,7 @@ use shared_kernel::RepositoryError;
 use super::*;
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
 use crate::application::ports::finance_directory::{
-    DirectoryCategory, DirectorySalaryPayment, FinanceDirectory,
+    DirectoryCategory, DirectoryPaidSalary, DirectorySalaryPayment, FinanceDirectory,
 };
 use crate::application::usecases::employee::SalaryPorts;
 use crate::application::usecases::salary::preview::{SalaryPreviewRequest, SalaryPreviewUseCase};
@@ -327,6 +327,17 @@ impl FinanceDirectory for FailingFor {
         launch_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, DirectorySalaryPayment>, UseCaseError> {
         self.inner.salary_payments(company_id, launch_ids).await
+    }
+
+    async fn salary_payments_since(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+        from_reference_month: NaiveDate,
+    ) -> Result<Vec<DirectoryPaidSalary>, UseCaseError> {
+        self.inner
+            .salary_payments_since(company_id, partner_id, from_reference_month)
+            .await
     }
 }
 
