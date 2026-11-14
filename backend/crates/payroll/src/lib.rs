@@ -78,12 +78,14 @@ pub use infra::database::allocation_repository::PgAllocationRepository;
 pub use infra::database::charge_profile_repository::PgChargeProfileRepository;
 pub use infra::database::cost_center_repository::PgCostCenterRepository;
 pub use infra::database::defaults_repository::PgDefaultsRepository;
+pub use infra::database::export::export_company;
 pub use infra::database::guide_repository::PgGuideRepository;
 pub use infra::database::provision_opening_repository::PgProvisionOpeningRepository;
 pub use infra::database::purge_repository::PgPurgeRepository;
 pub use infra::database::revenue_code_repository::PgRevenueCodeRepository;
 pub use infra::database::rubric_repository::PgRubricRepository;
 pub use infra::database::run_repository::PgRunRepository;
+pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, Ports, router};
 pub use shared_kernel::value_objects::PAYROLL_READ;
 

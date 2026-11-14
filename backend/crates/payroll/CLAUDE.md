@@ -66,6 +66,7 @@ payroll:create  payroll:read  payroll:update  payroll_summary:read
 | File | What it covers | Read it when |
 |---|---|---|
 | `docs/import-template.md` | the CSV template, detection, limits, mapping and problems | changing the import |
+| `docs/data-export.md` | the `folha/` files of the company export | changing a table or the export |
 
 ## Pending (do not implement until defined)
 

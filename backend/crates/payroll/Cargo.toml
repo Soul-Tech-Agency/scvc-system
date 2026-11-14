@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-shared_kernel = { workspace = true, features = ["http", "postgres", "storage"] }
+shared_kernel = { workspace = true, features = ["export", "http", "postgres", "storage"] }
 
 async-trait.workspace = true
 axum = { workspace = true, features = ["multipart"] }

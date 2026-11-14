@@ -3,6 +3,7 @@ pub mod charge_profile_repository;
 pub mod cost_center_repository;
 pub mod defaults_repository;
 pub mod document_repository;
+pub mod export;
 pub mod guide_repository;
 pub mod import_repository;
 pub mod provision_opening_repository;
