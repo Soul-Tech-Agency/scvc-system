@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronsUpDown, X } from "lucide-react";
+import { ChevronDown, ChevronsUpDown, X } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -247,7 +247,9 @@ export function AsyncCombobox({
       title={label ?? undefined}
       {...aria}
       className={cn(
-        "w-full min-w-0 justify-between font-normal aria-invalid:border-destructive aria-expanded:bg-background aria-expanded:text-foreground dark:hover:border-muted-foreground dark:hover:bg-input/30 dark:aria-expanded:bg-input/30",
+        "w-full min-w-0 justify-between font-normal",
+        fit && "border-input bg-transparent shadow-xs dark:bg-input/30",
+        "aria-invalid:border-destructive aria-expanded:bg-background aria-expanded:text-foreground dark:hover:border-muted-foreground dark:hover:bg-input/30 dark:aria-expanded:bg-input/30",
         clearLabel && label && "pr-12",
       )}
     >
@@ -268,7 +270,11 @@ export function AsyncCombobox({
           {label ? selectedAdornment : null}
         </span>
       )}
-      <ChevronsUpDown aria-hidden="true" className="text-muted-foreground" />
+      {fit ? (
+        <ChevronDown aria-hidden="true" className="text-muted-foreground" />
+      ) : (
+        <ChevronsUpDown aria-hidden="true" className="text-muted-foreground" />
+      )}
     </Button>
   );
 

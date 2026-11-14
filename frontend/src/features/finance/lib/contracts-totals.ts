@@ -3,7 +3,7 @@ import { CircleCheck, Info, TriangleAlert, type LucideIcon } from "lucide-react"
 import type { StatusBadgeVariant } from "@/components/shared/status-badge";
 import { formatQuantity } from "@/lib/units";
 
-import type { TotalsBasis, TotalsFigure, TotalsProduct } from "../api/contracts-totals";
+import type { TotalsBasis, TotalsFigure, TotalsGroup, TotalsProduct } from "../api/contracts-totals";
 
 export const TOTALS_TEXTS = {
   title: "Totais dos contratos",
@@ -15,6 +15,11 @@ export const TOTALS_TEXTS = {
   noneClosed: "Nenhum contrato encerrado",
   noOpen: "Nenhum contrato aberto.",
   error: "Não foi possível carregar os totais.",
+  show: "Ver totais",
+  hide: "Ocultar totais",
+  showLabel: "Ver totais dos contratos",
+  hideLabel: "Ocultar totais dos contratos",
+  retry: "Tentar de novo",
   loading: "Carregando os totais dos contratos",
   contracted: "Contratado",
   toMove: "A entregar / a receber",
@@ -123,8 +128,10 @@ export function productAnyPartial(product: TotalsProduct): boolean {
   return figures.some((figure) => figure !== null && isPartial(figure));
 }
 
-export function productSummary(product: TotalsProduct): string {
+export function productSummary(product: TotalsProduct, situationFirst = false): string {
   const parts: string[] = [];
+  const situation = product.situation ? contractedSituation(product.situation.contracted).label : null;
+  if (situationFirst && situation) parts.push(situation);
   const sale = product.open.sale ?? product.closed.sale;
   const purchase = product.open.purchase ?? product.closed.purchase;
   const quantityOf = (side: typeof sale | typeof purchase) =>
@@ -133,6 +140,35 @@ export function productSummary(product: TotalsProduct): string {
   const purchaseQuantity = quantityOf(purchase);
   if (saleQuantity !== null) parts.push(`Venda ${formatQuantity(saleQuantity, "sc")}`);
   if (purchaseQuantity !== null) parts.push(`Compra ${formatQuantity(purchaseQuantity, "sc")}`);
-  if (product.situation) parts.push(contractedSituation(product.situation.contracted).label);
+  if (!situationFirst && situation) parts.push(situation);
   return parts.join(" · ");
+}
+
+const NO_OPEN_LINE = TOTALS_TEXTS.noOpen.replace(/\.$/, "");
+
+function noOpenContracts(product: TotalsProduct, statusOpen: boolean): boolean {
+  return statusOpen && hasOpenSection(product) && !hasOpenContracts(product);
+}
+
+export function productLine(product: TotalsProduct, statusOpen: boolean): string {
+  return noOpenContracts(product, statusOpen) ? NO_OPEN_LINE : productSummary(product);
+}
+
+export function totalsSummary(
+  groups: readonly TotalsGroup[],
+  withProductName: boolean,
+  situationFirst = false,
+  statusOpen = false,
+): string {
+  const products = groups.flatMap((group) => group.products);
+  if (products.length === 0) return "";
+  if (products.length === 1 && groups.length === 1) {
+    const [product] = products;
+    if (noOpenContracts(product, statusOpen)) return NO_OPEN_LINE;
+    const line = productSummary(product, situationFirst);
+    return withProductName ? `${productLabel(product.product_name)}: ${line}` : line;
+  }
+  const productWord = products.length === 1 ? "produto" : "produtos";
+  const harvestWord = groups.length === 1 ? "safra" : "safras";
+  return `${products.length} ${productWord} em ${groups.length} ${harvestWord}`;
 }

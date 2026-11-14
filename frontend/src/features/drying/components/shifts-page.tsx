@@ -8,6 +8,7 @@ import { useState } from "react";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
+import { FilterField } from "@/components/shared/filter-field";
 import { FilterSelect } from "@/components/shared/filter-select";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { LoadingState } from "@/components/shared/loading-state";
@@ -305,11 +306,13 @@ function ShiftsList() {
       {hasStrip ? <InProgressStrip shifts={strip.running} /> : null}
       <div className="mb-4">
         <FilterBar<FilterValues>
-          search={<PeriodFilter value={period.value} allowAll onChange={(next: PeriodValue) => period.setValue(next)} />}
           values={values}
           onChange={(next) => setFilters(next)}
           renderFilters={(draft, change) => (
             <>
+              <FilterField kind="period" phone="inline">
+                <PeriodFilter value={period.value} allowAll onChange={(next: PeriodValue) => period.setValue(next)} />
+              </FilterField>
               {showDryer ? (
                 <FilterSelect
                   label="Secador"
@@ -345,7 +348,7 @@ function ShiftsList() {
               />
             </>
           )}
-          filterCount={showDryer ? 4 : 3}
+          filterCount={showDryer ? 5 : 4}
           activeCount={sheetActive}
           isFiltered={isFiltered}
           onClear={clearAll}

@@ -62,3 +62,10 @@ export function serveContractsTotals(
   );
   return record;
 }
+
+export async function openTotals() {
+  const { screen } = await import("@testing-library/react");
+  const userEvent = (await import("@testing-library/user-event")).default;
+  const trigger = await screen.findByRole("button", { name: "Ver totais dos contratos" });
+  await userEvent.click(trigger);
+}

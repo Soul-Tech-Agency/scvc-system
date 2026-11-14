@@ -7,6 +7,7 @@ import { aHarvest, aProduct, pageOf } from "@/test/factories";
 import { waitForAnimations, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+import { openTotals } from "./support/totals";
 
 const product = aProduct({ name: "Soja" });
 const harvest = aHarvest({ id: HARVEST_ID, name: "Soja 2025/26" });
@@ -36,6 +37,7 @@ async function open(page: Page, path: string, groups = [aTotalsGroup(), milho]) 
     },
   });
   await page.goto(path);
+  await openTotals(page);
   await waitForHydration(page);
 }
 

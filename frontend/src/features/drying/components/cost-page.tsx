@@ -502,7 +502,7 @@ function CostReportView() {
         }
       />
       <div className="mb-6 flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
-        <PeriodFilter value={period.value} onChange={period.setValue} className="max-md:w-full" />
+        <PeriodFilter value={period.value} onChange={period.setValue} />
         <HarvestSelect
           variant="filter"
           label={COST_TEXTS.harvestLabel}

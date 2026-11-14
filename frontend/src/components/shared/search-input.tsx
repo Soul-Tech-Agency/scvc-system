@@ -65,7 +65,7 @@ export function SearchInput({
   };
 
   return (
-    <div role="search" aria-label={label} className={cn("w-full md:w-72 lg:w-80", className)}>
+    <div role="search" aria-label={label} className={cn("w-full md:w-60 xl:w-72", className)}>
       <InputGroup>
         <InputGroupAddon>
           <Search aria-hidden="true" />

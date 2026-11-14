@@ -1,10 +1,12 @@
 import { configure, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { aCompany } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
 
 import { lastQuery, renderPage } from "../test/helpers";
-import { aFigure, aSide, aTotalsGroup, aTotalsProduct, serveContractsTotals } from "../test/contracts-totals";
+import { openTotals, aFigure, aSide, aTotalsGroup, aTotalsProduct, serveContractsTotals } from "../test/contracts-totals";
 import { ContractsTotalsPanel } from "./contracts-totals-panel";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -20,6 +22,7 @@ describe("ContractsTotalsPanel", () => {
   it("draws the spec example: sacks, R$ side by side, partial marks and the two situations", async () => {
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup()] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     const grid = within(await table());
     expect(grid.getByRole("columnheader", { name: "Contratado" })).toBeInTheDocument();
@@ -47,6 +50,7 @@ describe("ContractsTotalsPanel", () => {
   it("shows the closed lines, with a zero written out", async () => {
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup()] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     await table();
     expect(screen.getByText("Encerrados")).toBeInTheDocument();
@@ -66,6 +70,7 @@ describe("ContractsTotalsPanel", () => {
     });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup({ products: [product] })] }));
     renderPage(<ContractsTotalsPanel params={{ kind: "sale" }} />);
+    await openTotals();
 
     const grid = within(await table());
     expect(grid.queryByRole("rowheader", { name: "Situação" })).not.toBeInTheDocument();
@@ -82,6 +87,7 @@ describe("ContractsTotalsPanel", () => {
     });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup({ products: [product] })] }));
     renderPage(<ContractsTotalsPanel params={{ status: "closed" }} />);
+    await openTotals();
 
     expect(await screen.findByText("Situação indisponível: o filtro mostra só contratos encerrados.")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -97,6 +103,7 @@ describe("ContractsTotalsPanel", () => {
     });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup({ products: [product] })] }));
     renderPage(<ContractsTotalsPanel params={{ status: "open" }} />);
+    await openTotals();
 
     expect(await screen.findByText("Nenhum contrato aberto.")).toBeInTheDocument();
     expect(
@@ -104,10 +111,31 @@ describe("ContractsTotalsPanel", () => {
     ).toBeInTheDocument();
   });
 
+  it("names a closed safra's product with only closed contracts as 'Nenhum contrato aberto' on Abertos", async () => {
+    const milho = aTotalsProduct({
+      product_id: "00000000-0000-4000-8000-0000000000c2",
+      product_name: "Milho",
+      open: { sale: aSide(aFigure(0, 0)), purchase: aSide(aFigure(0, 0)) },
+      closed: { sale: null, purchase: null },
+      situation: { contracted: { direction: "balanced", difference: 0 }, to_move: { direction: "balanced", difference: 0 } },
+      has_closed: true,
+    });
+    serveContractsTotals(() => ({
+      company_kind: "grain_merchant",
+      groups: [aTotalsGroup(), aTotalsGroup({ harvest_id: "00000000-0000-4000-8000-0000000000b2", harvest_name: "Milho 2024/25", products: [milho] })],
+    }));
+    renderPage(<ContractsTotalsPanel params={{ status: "open" }} />);
+    await openTotals();
+
+    const line = await screen.findByText(/^Milho: /);
+    expect(line).toHaveTextContent(/^Milho: Nenhum contrato aberto$/);
+  });
+
   it("does not mention closed contracts with Abertos when has_closed is false", async () => {
     const product = aTotalsProduct({ closed: { sale: null, purchase: null }, has_closed: false });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup({ products: [product] })] }));
     renderPage(<ContractsTotalsPanel params={{ status: "open" }} />);
+    await openTotals();
 
     await table();
     expect(screen.queryByText(/Os contratos encerrados aparecem/)).not.toBeInTheDocument();
@@ -122,6 +150,7 @@ describe("ContractsTotalsPanel", () => {
     });
     serveContractsTotals(() => ({ company_kind: "farm", groups: [aTotalsGroup({ products: [product] })] }));
     renderPage(<ContractsTotalsPanel params={{ kind: "sale" }} />, { company: aCompany({ kind: "farm" }) });
+    await openTotals();
 
     const grid = within(await table());
     expect(grid.getByRole("rowheader", { name: "Contratos de venda" })).toBeInTheDocument();
@@ -139,6 +168,7 @@ describe("ContractsTotalsPanel", () => {
     });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup({ products: [product] })] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     await table();
     expect(screen.getAllByText("Valor muito grande").length).toBeGreaterThan(0);
@@ -161,6 +191,7 @@ describe("ContractsTotalsPanel", () => {
     });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup(), older] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     await table();
     expect(screen.getByRole("heading", { level: 3, name: /^Soja 2025\/26/ })).toBeInTheDocument();
@@ -175,6 +206,7 @@ describe("ContractsTotalsPanel", () => {
   it("says there is no contract, never an error, for an empty answer", async () => {
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     expect(await screen.findByText("Nenhum contrato")).toBeInTheDocument();
     expect(screen.getByText("Venda 0,00 sc · Compra 0,00 sc")).toBeInTheDocument();
@@ -183,6 +215,7 @@ describe("ContractsTotalsPanel", () => {
   it("writes the empty answer for a farm, for closed-only, and for one kind", async () => {
     serveContractsTotals(() => ({ company_kind: "farm", groups: [] }));
     renderPage(<ContractsTotalsPanel params={{ status: "closed", kind: "sale" }} />, { company: aCompany({ kind: "farm" }) });
+    await openTotals();
 
     expect(await screen.findByText("Nenhum contrato encerrado")).toBeInTheDocument();
     expect(screen.getByText("Venda 0,00 sc")).toBeInTheDocument();
@@ -195,6 +228,7 @@ describe("ContractsTotalsPanel", () => {
     });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup({ products: [product] })] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     await table();
     expect(screen.queryByText("Nenhum contrato aberto.")).not.toBeInTheDocument();
@@ -203,6 +237,7 @@ describe("ContractsTotalsPanel", () => {
   it("answers a 403 with the forbidden state", async () => {
     serveContractsTotals(() => ({ status: 403 }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     expect(await screen.findByText(/permiss/i)).toBeInTheDocument();
     expect(screen.queryByText("Não foi possível carregar os totais.")).not.toBeInTheDocument();
@@ -211,6 +246,7 @@ describe("ContractsTotalsPanel", () => {
   it("sends the filters it was given and offers a retry on error", async () => {
     const served = serveContractsTotals(() => ({ status: 500 }));
     renderPage(<ContractsTotalsPanel params={{ harvest_id: "h1", status: "open" }} />);
+    await openTotals();
 
     expect(await screen.findByText("Não foi possível carregar os totais.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
@@ -224,6 +260,7 @@ describe("ContractsTotalsPanel", () => {
       groups: [aTotalsGroup({ harvest_name: "", products: [aTotalsProduct({ product_name: "" })] })],
     }));
     renderPage(<ContractsTotalsPanel params={{}} />, { company: aCompany({ kind: "farm" }) });
+    await openTotals();
 
     expect(await screen.findByRole("heading", { level: 3, name: /Safra removida/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 4, name: "Produto removido" })).toBeInTheDocument();
@@ -240,6 +277,7 @@ describe("ContractsTotalsPanel", () => {
       groups: [aTotalsGroup({ products: [aTotalsProduct({ product_name: "  " })] })],
     }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     expect(await screen.findByRole("heading", { level: 4, name: "Produto removido" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 3, name: /Soja 2025\/26/ })).toBeInTheDocument();
@@ -247,3 +285,72 @@ describe("ContractsTotalsPanel", () => {
 });
 
 const SACK = 60_000;
+
+describe("ContractsTotalsPanel: collapsed by default", () => {
+  it("shows one summary line and opens with Ver totais, keeping the state", async () => {
+    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup()] }));
+    renderPage(<ContractsTotalsPanel params={{}} />);
+    const trigger = await screen.findByRole("button", { name: "Ver totais dos contratos" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(await screen.findByTitle(/^Soja: Venda /)).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+    await userEvent.click(trigger);
+    expect(screen.getByRole("button", { name: "Ocultar totais dos contratos" })).toHaveFocus();
+    expect(await screen.findByRole("table", { name: /Totais de Soja/ })).toBeInTheDocument();
+  });
+
+  it("describes the Ver totais button with the summary line", async () => {
+    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup()] }));
+    renderPage(<ContractsTotalsPanel params={{}} />);
+    const trigger = await screen.findByRole("button", { name: "Ver totais dos contratos" });
+    const summary = await screen.findByTitle(/^Soja: Venda /);
+    expect(trigger).toHaveAttribute("aria-describedby", summary.id);
+  });
+
+  it("puts the product and the situation first on a phone so a clamped line keeps them", async () => {
+    setViewportWidth(360);
+    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup()] }));
+    renderPage(<ContractsTotalsPanel params={{}} />);
+    expect(await screen.findByTitle(/^Soja: Mais venda do que compra · Venda /)).toBeInTheDocument();
+  });
+
+  it("says Nenhum contrato aberto on Abertos when the only product has just closed contracts", async () => {
+    const product = aTotalsProduct({
+      open: { sale: aSide(aFigure(0, 0)), purchase: aSide(aFigure(0, 0)) },
+      closed: { sale: null, purchase: null },
+      situation: { contracted: { direction: "balanced", difference: 0 }, to_move: { direction: "balanced", difference: 0 } },
+      has_closed: true,
+    });
+    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup({ products: [product] })] }));
+    renderPage(<ContractsTotalsPanel params={{ status: "open" }} />);
+    const summary = await screen.findByTitle("Nenhum contrato aberto");
+    expect(summary).toHaveTextContent(/^Nenhum contrato aberto$/);
+    expect(screen.getByRole("button", { name: "Ver totais dos contratos" })).toHaveAttribute("aria-describedby", summary.id);
+  });
+
+  it.each([
+    [{ status: "open" as const }, "Nenhum contrato · Venda 0,00 sc · Compra 0,00 sc"],
+    [{ status: "closed" as const }, "Nenhum contrato encerrado · Venda 0,00 sc · Compra 0,00 sc"],
+    [{ kind: "purchase" as const }, "Nenhum contrato · Compra 0,00 sc"],
+  ])("writes the empty answer on the closed line as the open block does (%o)", async (params, line) => {
+    serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [] }));
+    renderPage(<ContractsTotalsPanel params={params} />);
+    expect(await screen.findByTitle(line)).toBeInTheDocument();
+  });
+
+  it("writes a farm's empty purchase filter without a dangling separator", async () => {
+    serveContractsTotals(() => ({ company_kind: "farm", groups: [] }));
+    renderPage(<ContractsTotalsPanel params={{ kind: "purchase" }} />, { company: aCompany({ kind: "farm" }) });
+    expect(await screen.findByTitle("Nenhum contrato")).toHaveTextContent(/^Nenhum contrato$/);
+  });
+
+  it("never adds two products: says how many products in how many safras", async () => {
+    serveContractsTotals(() => ({
+      company_kind: "grain_merchant",
+      groups: [aTotalsGroup(), aTotalsGroup({ harvest_id: "00000000-0000-4000-8000-0000000000b2", harvest_name: "Milho 2024/25", products: [aTotalsProduct({ product_name: "Milho" })] })],
+    }));
+    renderPage(<ContractsTotalsPanel params={{}} />);
+    expect(await screen.findByText("2 produtos em 2 safras")).toBeInTheDocument();
+  });
+});
