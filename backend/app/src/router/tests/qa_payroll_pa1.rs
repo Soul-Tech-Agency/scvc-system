@@ -1,0 +1,1948 @@
+//! QA [Backend] (Esteio) of payroll PA-1 (ADR 0017, brief 1114bt): the module mounted in the app,
+//! end to end over HTTP with real sessions, integration keys and the real staff / farming /
+//! finance / party data behind payroll's ports.
+#![allow(clippy::unwrap_used)]
+
+use std::collections::BTreeSet;
+
+use shared_kernel::events::Event as _;
+
+use super::*;
+
+const PR: &str = "payroll:read";
+const PC: &str = "payroll:create";
+const PU: &str = "payroll:update";
+const PS: &str = "payroll_summary:read";
+const EM: &str = "employee:read";
+const TR: &str = "title:read";
+const BOUNDARY: &str = "qa-payroll-pa1";
+const PDF: &[u8] = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n";
+
+async fn second_company(api: &Running, token: &str) -> String {
+    let (status, _, second) = api
+        .call(
+            "POST",
+            "/companies",
+            Some(token),
+            None,
+            Some(json!({
+                "name": "Fazenda Santa Rita",
+                "document": "11.444.777/0001-61",
+                "kind": "farm"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    second["data"]["id"].as_str().unwrap().to_string()
+}
+
+async fn multipart(
+    api: &Running,
+    path: &str,
+    credential: &str,
+    company: &str,
+    fields: &[(&str, &str)],
+    file: (&str, &str, &[u8]),
+) -> (StatusCode, Value) {
+    let mut body = Vec::new();
+    for (name, value) in fields {
+        body.extend_from_slice(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+            .as_bytes(),
+        );
+    }
+    let (name, content_type, bytes) = file;
+    body.extend_from_slice(
+        format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: {content_type}\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    let mut builder = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header("origin", "https://app.example.com")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={BOUNDARY}"),
+        )
+        .header("x-company-id", company);
+    builder = if credential.starts_with("Bearer ") {
+        builder.header("authorization", credential)
+    } else {
+        builder.header("cookie", format!("session={credential}"))
+    };
+    let response = api
+        .router
+        .clone()
+        .oneshot(builder.body(Body::from(body)).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+// ---------------------------------------------------------------- the permission matrix
+
+#[derive(Clone, Copy, Debug)]
+enum Rule {
+    Read,
+    SummaryOrRead,
+    CostCenterList,
+    Create,
+    Update,
+    CreateWithTitles,
+    UpdateWithTitles,
+}
+
+fn allows(rule: Rule, held: &[&str]) -> bool {
+    let has = |permission: &str| held.contains(&permission);
+    match rule {
+        Rule::Read => has(PR),
+        Rule::SummaryOrRead => has(PS) || has(PR),
+        Rule::CostCenterList => has(PS) || has(PR) || has(EM),
+        Rule::Create => has(PR) && has(PC),
+        Rule::Update => has(PR) && has(PU),
+        Rule::CreateWithTitles => has(PR) && has(PC) && has(TR),
+        // The guide is loaded first: an unknown guide is 404 before the titles are looked at.
+        Rule::UpdateWithTitles => has(PR) && has(PU),
+    }
+}
+
+enum Call {
+    Json(&'static str, String, Option<Value>),
+    Form(
+        String,
+        Vec<(&'static str, &'static str)>,
+        (&'static str, &'static str, &'static [u8]),
+    ),
+}
+
+/// One line per OpenAPI operation of `/payroll`: operation id, the use case's permission rule, and a
+/// well-formed request (the body is extracted before the use case checks the permission).
+fn operations(n: u32) -> Vec<(&'static str, Rule, Call)> {
+    let id = Uuid::now_v7();
+    let other = Uuid::now_v7();
+    let rates = json!({
+        "employer_type": "rural_individual", "tax_regime": "rural_individual", "fpas": "604",
+        "employer_inss_rate": 0, "rat_rate": 0, "fap_factor": 10000, "fgts_rate": 800,
+        "fgts_rounding": "truncate", "inss_substitution": "funrural",
+        "third_parties": [{ "entity": "salario_educacao", "rate": 250 }], "notes": null
+    });
+    let mut profile = rates.clone();
+    profile["valid_from"] = json!(format!("{}-01-01", 2030 + n));
+    let zero = json!({ "earnings": 0, "deductions": 0, "net": 0 });
+    let rubric = json!({
+        "code": format!("Q{n}"), "description": "Rubrica QA", "nature": "earning", "in_inss_base": true,
+        "in_fgts_base": true, "in_irrf_base": true, "management_category": "other", "in_provision_average": false
+    });
+    let titled = json!([{ "title_id": other, "role": "personnel" }]);
+    let get = |path: String| Call::Json("GET", path, None);
+    let post = |path: String, body: Value| Call::Json("POST", path, Some(body));
+    let patch = |path: String, body: Value| Call::Json("PATCH", path, Some(body));
+    let delete = |path: String| Call::Json("DELETE", path, None);
+    vec![
+        (
+            "payroll_allocation_list",
+            Rule::Read,
+            get("/payroll/allocations?competence=2026-10-01".into()),
+        ),
+        (
+            "payroll_allocation_bulk",
+            Rule::Create,
+            post(
+                "/payroll/allocations/bulk".into(),
+                json!({ "employee_ids": [id], "scope": "month", "valid_from": "2026-10-01", "lines": [] }),
+            ),
+        ),
+        (
+            "payroll_allocation_set",
+            Rule::Create,
+            Call::Json(
+                "PUT",
+                format!("/payroll/allocations/{id}"),
+                Some(json!({ "scope": "month", "valid_from": "2026-10-01", "lines": [] })),
+            ),
+        ),
+        (
+            "payroll_allocation_clear_month",
+            Rule::Create,
+            delete(format!("/payroll/allocations/{id}/months/2026-10-01")),
+        ),
+        (
+            "payroll_charge_profile_list",
+            Rule::SummaryOrRead,
+            get("/payroll/charge-profiles".into()),
+        ),
+        (
+            "payroll_charge_profile_create",
+            Rule::Create,
+            post("/payroll/charge-profiles".into(), profile),
+        ),
+        (
+            "payroll_charge_profile_supersede",
+            Rule::Update,
+            patch(format!("/payroll/charge-profiles/{id}"), rates),
+        ),
+        (
+            "payroll_charge_profile_confirm",
+            Rule::Update,
+            Call::Json(
+                "POST",
+                format!("/payroll/charge-profiles/{id}/confirm"),
+                None,
+            ),
+        ),
+        (
+            "payroll_charges_get",
+            Rule::SummaryOrRead,
+            get("/payroll/charges?competence=2026-10-01".into()),
+        ),
+        (
+            "payroll_cost_center_list",
+            Rule::CostCenterList,
+            get("/payroll/cost-centers".into()),
+        ),
+        (
+            "payroll_cost_center_register",
+            Rule::Create,
+            post(
+                "/payroll/cost-centers".into(),
+                json!({ "kind": "silo", "name": format!("Silo QA {n}") }),
+            ),
+        ),
+        (
+            "payroll_cost_center_remove",
+            Rule::Update,
+            delete(format!("/payroll/cost-centers/{id}")),
+        ),
+        (
+            "payroll_cost_center_update",
+            Rule::Update,
+            patch(
+                format!("/payroll/cost-centers/{id}"),
+                json!({ "version": 1, "name": "Novo" }),
+            ),
+        ),
+        (
+            "payroll_document_file",
+            Rule::Read,
+            get(format!("/payroll/documents/{id}/file")),
+        ),
+        (
+            "payroll_guide_link",
+            Rule::CreateWithTitles,
+            post(
+                "/payroll/guides".into(),
+                json!({ "competence": "2026-10-01", "guide_kind": "other", "titles": titled.clone() }),
+            ),
+        ),
+        (
+            "payroll_guide_unlink",
+            Rule::Update,
+            delete(format!("/payroll/guides/{id}?version=1")),
+        ),
+        (
+            "payroll_guide_update",
+            Rule::UpdateWithTitles,
+            patch(
+                format!("/payroll/guides/{id}"),
+                json!({ "version": 1, "titles": titled }),
+            ),
+        ),
+        (
+            "payroll_import_template",
+            Rule::Create,
+            get("/payroll/import-template?format=csv".into()),
+        ),
+        (
+            "payroll_import_validate",
+            Rule::Create,
+            Call::Form(
+                "/payroll/imports".into(),
+                vec![("competence", "2026-10-01"), ("run_type", "monthly")],
+                ("f.csv", "text/csv", b"cpf\n1\n"),
+            ),
+        ),
+        (
+            "payroll_import_commit",
+            Rule::Create,
+            post(
+                format!("/payroll/imports/{id}/commit"),
+                json!({ "reported": zero.clone() }),
+            ),
+        ),
+        (
+            "payroll_import_problems",
+            Rule::Create,
+            get(format!("/payroll/imports/{id}/problems")),
+        ),
+        (
+            "payroll_provision_opening_list",
+            Rule::Read,
+            get("/payroll/provision-openings".into()),
+        ),
+        (
+            "payroll_provision_opening_set",
+            Rule::Create,
+            post(
+                "/payroll/provision-openings".into(),
+                json!({ "employee_id": id, "kind": "vacation_due", "as_of": "2026-10-01", "amount": 1 }),
+            ),
+        ),
+        (
+            "payroll_provision_opening_update",
+            Rule::Update,
+            patch(
+                format!("/payroll/provision-openings/{id}"),
+                json!({ "amount": 2 }),
+            ),
+        ),
+        (
+            "payroll_provision_list",
+            Rule::Read,
+            get("/payroll/provisions?competence=2026-10-01".into()),
+        ),
+        (
+            "payroll_provision_statement",
+            Rule::Read,
+            get(format!(
+                "/payroll/provisions/{id}?from=2026-01-01&to=2026-10-01"
+            )),
+        ),
+        (
+            "payroll_reconciliation_get",
+            Rule::Read,
+            get("/payroll/reconciliation?competence=2026-10-01&run_type=monthly".into()),
+        ),
+        (
+            "payroll_revenue_code_list",
+            Rule::Read,
+            get("/payroll/revenue-codes".into()),
+        ),
+        (
+            "payroll_revenue_code_register",
+            Rule::Create,
+            post(
+                "/payroll/revenue-codes".into(),
+                json!({ "code": format!("{}", 5000 + n), "description": "QA", "component": "fgts" }),
+            ),
+        ),
+        (
+            "payroll_revenue_code_update",
+            Rule::Update,
+            patch(
+                format!("/payroll/revenue-codes/{id}"),
+                json!({ "version": 1, "description": "QA", "component": "fgts" }),
+            ),
+        ),
+        (
+            "payroll_rubric_list",
+            Rule::Read,
+            get("/payroll/rubrics".into()),
+        ),
+        (
+            "payroll_rubric_register",
+            Rule::Create,
+            post("/payroll/rubrics".into(), rubric),
+        ),
+        (
+            "payroll_rubric_update",
+            Rule::Update,
+            patch(
+                format!("/payroll/rubrics/{id}"),
+                json!({
+            "version": 1, "description": "x", "nature": "earning", "in_inss_base": true,
+            "in_fgts_base": true, "in_irrf_base": true, "management_category": "other", "in_provision_average": false }),
+            ),
+        ),
+        (
+            "payroll_rubric_deactivate",
+            Rule::Update,
+            post(
+                format!("/payroll/rubrics/{id}/deactivate"),
+                json!({ "version": 1 }),
+            ),
+        ),
+        (
+            "payroll_rubric_reactivate",
+            Rule::Update,
+            post(
+                format!("/payroll/rubrics/{id}/reactivate"),
+                json!({ "version": 1 }),
+            ),
+        ),
+        ("payroll_run_list", Rule::Read, get("/payroll/runs".into())),
+        (
+            "payroll_run_record",
+            Rule::Create,
+            post(
+                "/payroll/runs".into(),
+                json!({
+            "competence": format!("20{:02}-{:02}-01", 10 + n / 12, (n % 12) + 1), "run_type": "monthly",
+            "reported": zero.clone(), "employees": [] }),
+            ),
+        ),
+        (
+            "payroll_run_draft_defaults",
+            Rule::Create,
+            get("/payroll/runs/draft-defaults?competence=2026-10-01&run_type=monthly".into()),
+        ),
+        (
+            "payroll_run_get",
+            Rule::Read,
+            get(format!("/payroll/runs/{id}")),
+        ),
+        (
+            "payroll_run_document_attach",
+            Rule::Create,
+            Call::Form(
+                format!("/payroll/runs/{id}/documents"),
+                vec![],
+                ("a.pdf", "application/pdf", PDF),
+            ),
+        ),
+        (
+            "payroll_run_document_detach",
+            Rule::Update,
+            delete(format!("/payroll/runs/{id}/documents/{other}")),
+        ),
+        (
+            "payroll_run_reverse",
+            Rule::Create,
+            post(
+                format!("/payroll/runs/{id}/reverse"),
+                json!({ "base_number": 1, "reason": "x" }),
+            ),
+        ),
+        (
+            "payroll_run_versions",
+            Rule::Read,
+            get(format!("/payroll/runs/{id}/versions")),
+        ),
+        (
+            "payroll_run_correct",
+            Rule::Create,
+            post(
+                format!("/payroll/runs/{id}/versions"),
+                json!({
+            "base_number": 1, "reason": "x", "reported": zero, "employees": [] }),
+            ),
+        ),
+        (
+            "payroll_run_diff",
+            Rule::Read,
+            get(format!("/payroll/runs/{id}/versions/2/diff")),
+        ),
+    ]
+}
+
+async fn send(
+    api: &Running,
+    credential: Option<&str>,
+    company: &str,
+    request: &Call,
+) -> (StatusCode, Value) {
+    match (request, credential) {
+        (Call::Json(method, path, body), _) => {
+            let (status, _, body) = api
+                .call(method, path, credential, Some(company), body.clone())
+                .await;
+            (status, body)
+        }
+        (Call::Form(path, fields, file), Some(credential)) => {
+            multipart(api, path, credential, company, fields, *file).await
+        }
+        (Call::Form(path, _, _), None) => {
+            let (status, _, body) = api.call("POST", path, None, Some(company), None).await;
+            (status, body)
+        }
+    }
+}
+
+fn payroll_operation_ids() -> BTreeSet<String> {
+    let document: Value = serde_json::from_str(include_str!("../../../../openapi.json")).unwrap();
+    document["paths"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(path, _)| path.starts_with("/payroll"))
+        .flat_map(|(_, operations)| {
+            operations
+                .as_object()
+                .unwrap()
+                .values()
+                .filter_map(|operation| operation["operationId"].as_str().map(str::to_string))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// D12 through the real app: integration keys with each permission set, the company from the
+/// header. Allowed ⇔ not 403; never 401 or 5xx for a key; anonymous is always 401. The table
+/// must cover exactly the 45 operations of `openapi.json`.
+#[sqlx::test]
+async fn qa_pa1_the_permission_matrix_of_the_45_operations_through_the_app(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let token = api.sign_up_and_log_in().await;
+    let company = api.company_of(&token).await;
+    let table = operations(0);
+    let covered: BTreeSet<String> = table.iter().map(|(id, _, _)| id.to_string()).collect();
+    assert_eq!(covered.len(), 45);
+    assert_eq!(covered, payroll_operation_ids());
+
+    let sets: Vec<Vec<&str>> = vec![
+        vec![],
+        vec![PS],
+        vec![EM],
+        vec![TR],
+        vec![PR],
+        vec![PC, PU, TR],
+        vec![PS, PC, PU, TR],
+        vec![PR, PC],
+        vec![PR, PU],
+        vec![PR, PC, PU],
+        vec![PR, PC, TR],
+        vec![PR, PU, TR],
+        vec![PR, PC, PU, PS, EM, TR],
+    ];
+    let mut keys = Vec::new();
+    for held in &sets {
+        let key = if held.is_empty() {
+            integration_key(&api, &token, &company, &["partner:read"]).await
+        } else {
+            integration_key(&api, &token, &company, held).await
+        };
+        keys.push((held.clone(), key));
+    }
+
+    let mut mismatches = Vec::new();
+    let mut n = 0;
+    for (index, (name, _, request)) in table.iter().enumerate() {
+        let (status, _) = send(&api, None, &company, request).await;
+        if status != StatusCode::UNAUTHORIZED {
+            mismatches.push(format!("{name}: anonymous got {status}"));
+        }
+        for (held, key) in &keys {
+            n += 1;
+            let (name, rule, request) = operations(n).remove(index);
+            let (status, body) = send(&api, Some(key), &company, &request).await;
+            let allowed = allows(rule, held);
+            let forbidden = status == StatusCode::FORBIDDEN;
+            if forbidden == allowed
+                || status.is_server_error()
+                || status == StatusCode::UNAUTHORIZED
+            {
+                mismatches.push(format!("{name} with {held:?}: {status} ({rule:?}) {body}"));
+            }
+            if forbidden && body["error"]["code"] != "forbidden" {
+                mismatches.push(format!("{name} with {held:?}: 403 body {body}"));
+            }
+        }
+        n += 1;
+        let (name, _, request) = operations(n).remove(index);
+        let (status, body) = send(&api, Some(&token), &company, &request).await;
+        if status == StatusCode::FORBIDDEN || status.is_server_error() {
+            mismatches.push(format!("{name}: owner got {status} {body}"));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "{} mismatches:\n{}",
+        mismatches.len(),
+        mismatches.join("\n")
+    );
+}
+
+// ---------------------------------------------------------------- the adapters over real data
+
+struct Person {
+    partner: String,
+    employee: String,
+}
+
+async fn employee(
+    api: &Running,
+    token: &str,
+    company: &str,
+    name: &str,
+    cpf: &str,
+    title: &str,
+) -> Person {
+    let (status, _, partner) = api
+        .call(
+            "POST",
+            "/partners",
+            Some(token),
+            Some(company),
+            Some(json!({ "name": name, "phone": "(14) 98888-6666", "document": cpf, "types": ["employee"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{partner}");
+    let partner = partner["data"]["id"].as_str().unwrap().to_string();
+    let category = expense_category(api, token, company, &format!("Salários {cpf}"), false).await;
+    let (status, _, record) = api
+        .call(
+            "POST",
+            "/employees",
+            Some(token),
+            Some(company),
+            Some(json!({ "partner_id": partner, "kind": "registered", "job_title": title, "admitted_on": "2020-01-06",
+                "salary": 300_000, "salary_category_id": category })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{record}");
+    Person {
+        partner,
+        employee: record["data"]["id"].as_str().unwrap().to_string(),
+    }
+}
+
+async fn ok(
+    api: &Running,
+    token: &str,
+    company: &str,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> Value {
+    let (status, _, answer) = api
+        .call(method, path, Some(token), Some(company), body)
+        .await;
+    assert!(status.is_success(), "{method} {path}: {status} {answer}");
+    answer
+}
+
+async fn earning_rubric(api: &Running, token: &str, company: &str) -> String {
+    let rubrics = ok(api, token, company, "GET", "/payroll/rubrics", None).await;
+    rubrics["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|rubric| rubric["nature"] == "earning")
+        .expect("seeded rubrics")["id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+fn line(employee: &str, title: Value, rubric: &str, amount: i64) -> Value {
+    json!({
+        "employee_id": employee, "job_title": title, "base_salary": amount, "monthly_hours": 22000,
+        "inss_base": amount, "fgts_base": amount, "fgts_amount": amount * 8 / 100, "irrf_base": amount,
+        "lines": [{ "rubric_id": rubric, "reference": null, "amount": amount }]
+    })
+}
+
+fn row<'a>(run: &'a Value, employee: &str) -> &'a Value {
+    run["data"]["employees"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["employee_id"] == employee)
+        .unwrap_or_else(|| panic!("{employee} not in {run}"))
+}
+
+/// EmployeeDirectory over staff and PartnerDirectory over party, with a removed and a purged
+/// employee (A4-1, Amendment 7); Amendment 8 (job_title null keeps the stored one); Amendment 10 (b)
+/// (source, reason, reported per version); another company's employee is refused.
+#[sqlx::test]
+async fn qa_pa1_names_removed_and_purged_employees_and_amendments_8_and_10(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let token = api.sign_up_and_log_in().await;
+    let company = second_company(&api, &token).await;
+    let elsewhere = api.company_of(&token).await;
+    let ana = employee(
+        &api,
+        &token,
+        &company,
+        "Ana Lima",
+        "123.456.789-09",
+        "Tratorista",
+    )
+    .await;
+    let bruno = employee(
+        &api,
+        &token,
+        &company,
+        "Bruno Reis",
+        "987.654.321-00",
+        "Operador",
+    )
+    .await;
+    let carla = employee(
+        &api,
+        &token,
+        &company,
+        "Carla Dias",
+        "246.813.579-28",
+        "Cozinheira",
+    )
+    .await;
+    let stranger = employee(
+        &api,
+        &token,
+        &elsewhere,
+        "Davi Souza",
+        "135.792.468-28",
+        "Vaqueiro",
+    )
+    .await;
+    let rubric = earning_rubric(&api, &token, &company).await;
+
+    let draft = ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        "/payroll/runs/draft-defaults?competence=2026-10-01&run_type=monthly",
+        None,
+    )
+    .await;
+    let drafted: BTreeSet<(String, String)> = draft["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["employee_id"].as_str().unwrap().to_string(),
+                row["employee_name"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        drafted,
+        BTreeSet::from([
+            (ana.employee.clone(), "Ana Lima".to_string()),
+            (bruno.employee.clone(), "Bruno Reis".to_string()),
+            (carla.employee.clone(), "Carla Dias".to_string()),
+        ]),
+        "{draft}"
+    );
+
+    // Another company's employee is not this company's: refused, nothing recorded.
+    let (status, _, refused) = api
+        .call(
+            "POST",
+            "/payroll/runs",
+            Some(&token),
+            Some(&company),
+            Some(json!({
+            "competence": "2026-09-01", "run_type": "monthly",
+            "reported": { "earnings": 100, "deductions": 0, "net": 100 },
+            "employees": [line(&stranger.employee, json!("Vaqueiro"), &rubric, 100)] })),
+        )
+        .await;
+    assert!(
+        status.is_client_error() && status != StatusCode::FORBIDDEN,
+        "{status} {refused}"
+    );
+
+    let recorded = ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        "/payroll/runs",
+        Some(json!({
+        "competence": "2026-10-01", "run_type": "monthly",
+        "reported": { "earnings": 600_000, "deductions": 0, "net": 600_000 },
+        "employees": [
+            line(&ana.employee, json!("Tratorista"), &rubric, 300_000),
+            line(&bruno.employee, json!("Operador"), &rubric, 200_000),
+            line(&carla.employee, json!("Cozinheira"), &rubric, 100_000),
+        ] })),
+    )
+    .await;
+    let run = recorded["data"]["id"].as_str().unwrap().to_string();
+    let totals_before = recorded["data"]["totals"].clone();
+    assert_eq!(totals_before["earnings"], 600_000, "{recorded}");
+
+    // Bruno: employee record and partner removed (not purged). Carla: removed, then purged.
+    ok(
+        &api,
+        &token,
+        &company,
+        "DELETE",
+        &format!("/employees/{}", bruno.employee),
+        None,
+    )
+    .await;
+    ok(
+        &api,
+        &token,
+        &company,
+        "DELETE",
+        &format!("/partners/{}", bruno.partner),
+        None,
+    )
+    .await;
+    ok(
+        &api,
+        &token,
+        &company,
+        "DELETE",
+        &format!("/employees/{}", carla.employee),
+        None,
+    )
+    .await;
+    ok(
+        &api,
+        &token,
+        &company,
+        "DELETE",
+        &format!("/partners/{}", carla.partner),
+        None,
+    )
+    .await;
+    ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        &format!("/partners/{}/purge", carla.partner),
+        None,
+    )
+    .await;
+    api.dispatcher.deliver_pending().await;
+
+    let detail = ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        &format!("/payroll/runs/{run}"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        detail["data"]["totals"], totals_before,
+        "the purged line still counts"
+    );
+    let a = row(&detail, &ana.employee);
+    assert_eq!(
+        (
+            a["employee_name"].clone(),
+            a["employee_purged"].clone(),
+            a["job_title"].clone()
+        ),
+        (json!("Ana Lima"), json!(false), json!("Tratorista"))
+    );
+    let b = row(&detail, &bruno.employee);
+    assert_eq!(
+        (
+            b["employee_name"].clone(),
+            b["employee_purged"].clone(),
+            b["job_title"].clone()
+        ),
+        (json!("Bruno Reis"), json!(false), json!("Operador")),
+        "a removed partner keeps its name"
+    );
+    let c = row(&detail, &carla.employee);
+    assert_eq!(
+        (
+            c["employee_name"].clone(),
+            c["employee_purged"].clone(),
+            c["job_title"].clone()
+        ),
+        (Value::Null, json!(true), Value::Null),
+        "{c}"
+    );
+    assert_eq!(c["totals"]["earnings"], 100_000);
+    assert!(!detail.to_string().contains("Carla"), "{detail}");
+    assert!(!detail.to_string().contains("Cozinheira"), "{detail}");
+
+    let draft = ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        "/payroll/runs/draft-defaults?competence=2026-11-01&run_type=monthly",
+        None,
+    )
+    .await;
+    let current: Vec<&str> = draft["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["employee_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        current,
+        vec![ana.employee.as_str()],
+        "removed employees are not current"
+    );
+
+    // Amendment 8: the purged employee re-sent with job_title null keeps the stored title.
+    let (status, _, bad) = api.call("POST", &format!("/payroll/runs/{run}/versions"), Some(&token), Some(&company), Some(json!({
+        "base_number": 1, "reason": "Ajuste", "reported": { "earnings": 600_000, "deductions": 0, "net": 600_000 },
+        "employees": [
+            line(&ana.employee, json!(""), &rubric, 300_000),
+            line(&bruno.employee, json!("Operador"), &rubric, 200_000),
+            line(&carla.employee, Value::Null, &rubric, 100_000),
+        ] }))).await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "an empty title is never keep: {bad}"
+    );
+    assert_eq!(bad["error"]["field"], "job_title", "{bad}");
+    let (status, _, bad) = api.call("POST", "/payroll/runs", Some(&token), Some(&company), Some(json!({
+        "competence": "2026-08-01", "run_type": "monthly", "reported": { "earnings": 100, "deductions": 0, "net": 100 },
+        "employees": [line(&ana.employee, Value::Null, &rubric, 100)] }))).await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "null without a base: {bad}"
+    );
+    let corrected = ok(&api, &token, &company, "POST", &format!("/payroll/runs/{run}/versions"), Some(json!({
+        "base_number": 1, "reason": "Ajuste", "reported": { "earnings": 650_000, "deductions": 0, "net": 650_000 },
+        "employees": [
+            line(&ana.employee, json!("Tratorista"), &rubric, 350_000),
+            line(&bruno.employee, json!("Operador"), &rubric, 200_000),
+            line(&carla.employee, Value::Null, &rubric, 100_000),
+        ] }))).await;
+    assert_eq!(corrected["data"]["number"], 2, "{corrected}");
+    assert_eq!(row(&corrected, &carla.employee)["job_title"], Value::Null);
+    let stored: Vec<String> = sqlx::query_scalar(
+        "SELECT job_title FROM payroll.run_employees WHERE employee_id = $1::uuid ORDER BY job_title",
+    )
+    .bind(&carla.employee)
+    .fetch_all(&api.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        stored,
+        vec!["Cozinheira", "Cozinheira"],
+        "both versions keep the stored title"
+    );
+    // A new line with null (not in the base) is 422.
+    let (status, _, bad) = api
+        .call(
+            "POST",
+            &format!("/payroll/runs/{run}/versions"),
+            Some(&token),
+            Some(&company),
+            Some(json!({
+        "base_number": 2, "reason": "x", "reported": { "earnings": 1, "deductions": 0, "net": 1 },
+        "employees": [line(&stranger.employee, Value::Null, &rubric, 1)] })),
+        )
+        .await;
+    assert!(status.is_client_error(), "{status} {bad}");
+
+    // Amendment 10 (b): per-version source, reason, reported; a reversal has a reason and no totals.
+    ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        &format!("/payroll/runs/{run}/reverse"),
+        Some(json!({ "base_number": 2, "reason": "Lançada em duplicidade" })),
+    )
+    .await;
+    let detail = ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        &format!("/payroll/runs/{run}?version=1"),
+        None,
+    )
+    .await;
+    let versions = detail["versions"].as_array().unwrap();
+    assert_eq!(versions.len(), 3, "{detail}");
+    assert_eq!(
+        (
+            versions[0]["number"].clone(),
+            versions[0]["source"].clone(),
+            versions[0]["reason"].clone()
+        ),
+        (json!(1), json!("manual"), Value::Null)
+    );
+    assert_eq!(versions[0]["reported"]["net"], 600_000);
+    assert_eq!(
+        (
+            versions[1]["reason"].clone(),
+            versions[1]["reported"]["net"].clone()
+        ),
+        (json!("Ajuste"), json!(650_000))
+    );
+    assert_eq!(
+        (
+            versions[2]["reason"].clone(),
+            versions[2]["reported"].clone(),
+            versions[2]["void"].clone()
+        ),
+        (json!("Lançada em duplicidade"), Value::Null, json!(true))
+    );
+    assert_eq!(
+        row(&detail, &carla.employee)["employee_purged"],
+        true,
+        "an older version hides it too"
+    );
+    let diff = ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        &format!("/payroll/runs/{run}/versions/2/diff?against=1"),
+        None,
+    )
+    .await;
+    assert!(!diff.to_string().contains("Carla"), "{diff}");
+    assert!(diff.to_string().contains("Ana Lima"), "{diff}");
+}
+
+fn find<'a>(value: &'a Value, key: &str, expected: &str) -> Option<&'a Value> {
+    match value {
+        Value::Object(map) => {
+            if map.get(key).and_then(Value::as_str) == Some(expected)
+                && (key != "title_id" || map.contains_key("total"))
+            {
+                return Some(value);
+            }
+            map.values().find_map(|inner| find(inner, key, expected))
+        }
+        Value::Array(items) => items.iter().find_map(|inner| find(inner, key, expected)),
+        _ => None,
+    }
+}
+
+async fn payable(
+    api: &Running,
+    token: &str,
+    company: &str,
+    category: &str,
+    partner: Option<&str>,
+    installments: Value,
+) -> String {
+    let created = ok(
+        api,
+        token,
+        company,
+        "POST",
+        "/titles",
+        Some(json!({
+        "kind": "payable", "description": "Guia FGTS 10/2026", "category_id": category,
+        "partner_id": partner, "installments": installments })),
+    )
+    .await;
+    created["data"]["id"].as_str().unwrap().to_string()
+}
+
+async fn expense_category(
+    api: &Running,
+    token: &str,
+    company: &str,
+    name: &str,
+    payroll: bool,
+) -> String {
+    let created = ok(
+        api,
+        token,
+        company,
+        "POST",
+        "/categories",
+        Some(json!({ "name": name, "kind": "expense" })),
+    )
+    .await;
+    let id = created["data"]["id"].as_str().unwrap().to_string();
+    if payroll {
+        ok(
+            api,
+            token,
+            company,
+            "PATCH",
+            &format!("/categories/{id}"),
+            Some(json!({ "is_payroll": true })),
+        )
+        .await;
+    }
+    id
+}
+
+/// FarmingDirectory (a field cost center; a removed or unknown field refused) and FinanceDirectory:
+/// a guide links real finance payables (total = Σ installments, due_on = earliest; Amendment 11's
+/// `due_on` and `profile_valid_from`; removed in finance → null), `title:read` before any lookup
+/// (no oracle), another company's title absent, and the reconciliation reads real employee
+/// payments (canceled ones left out).
+#[sqlx::test]
+async fn qa_pa1_fields_finance_titles_charges_and_reconciliation_over_real_data(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let token = api.sign_up_and_log_in().await;
+    let company = second_company(&api, &token).await;
+    let elsewhere = api.company_of(&token).await;
+
+    // FarmingDirectory.
+    let field = ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        "/fields",
+        Some(json!({ "name": "Talhão do Rio", "area_m2": 100_000 })),
+    )
+    .await;
+    let field = field["data"]["id"].as_str().unwrap().to_string();
+    let center = ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        "/payroll/cost-centers",
+        Some(json!({ "kind": "field", "field_id": field })),
+    )
+    .await;
+    assert_eq!(center["data"]["name"], "Talhão do Rio", "{center}");
+    let gone = ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        "/fields",
+        Some(json!({ "name": "Talhão Velho", "area_m2": 50_000 })),
+    )
+    .await;
+    let gone = gone["data"]["id"].as_str().unwrap().to_string();
+    ok(
+        &api,
+        &token,
+        &company,
+        "DELETE",
+        &format!("/fields/{gone}"),
+        None,
+    )
+    .await;
+    for field_id in [gone.clone(), Uuid::now_v7().to_string()] {
+        let (status, _, refused) = api
+            .call(
+                "POST",
+                "/payroll/cost-centers",
+                Some(&token),
+                Some(&company),
+                Some(json!({ "kind": "field", "field_id": field_id })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
+    }
+
+    // FinanceDirectory: titles.
+    let ana = employee(
+        &api,
+        &token,
+        &company,
+        "Ana Lima",
+        "123.456.789-09",
+        "Tratorista",
+    )
+    .await;
+    let payroll_category = expense_category(&api, &token, &company, "Folha QA", true).await;
+    let other_category = expense_category(&api, &token, &company, "Diesel QA", false).await;
+    let guide_title = payable(&api, &token, &company, &payroll_category, None, json!([
+        { "amount": 50_000, "due_on": "2026-11-20" }, { "amount": 30_000, "due_on": "2026-11-07" }])).await;
+    let not_payroll = payable(
+        &api,
+        &token,
+        &company,
+        &other_category,
+        None,
+        json!([{ "amount": 1_000, "due_on": "2026-11-07" }]),
+    )
+    .await;
+    let foreign_category = expense_category(&api, &token, &elsewhere, "Folha fora", true).await;
+    let foreign = payable(
+        &api,
+        &token,
+        &elsewhere,
+        &foreign_category,
+        None,
+        json!([{ "amount": 9_000, "due_on": "2026-11-07" }]),
+    )
+    .await;
+    let profiles = ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        "/payroll/charge-profiles",
+        None,
+    )
+    .await;
+    let seeded_from = profiles["data"][0]["valid_from"]
+        .as_str()
+        .expect("a seeded profile")
+        .to_string();
+    let guide = |title: &str| {
+        json!({ "competence": "2026-10-01", "guide_kind": "other",
+        "titles": [{ "title_id": title, "role": "personnel" }] })
+    };
+
+    // No oracle: without title:read the same 403 for an existing and an unknown id.
+    let blind = integration_key(&api, &token, &company, &[PR, PC, PU]).await;
+    for title in [guide_title.clone(), Uuid::now_v7().to_string()] {
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/payroll/guides",
+                Some(&blind),
+                Some(&company),
+                Some(guide(&title)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    }
+    let seeing = integration_key(&api, &token, &company, &[PR, PC, PU, TR]).await;
+    for title in [foreign.clone(), Uuid::now_v7().to_string()] {
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/payroll/guides",
+                Some(&seeing),
+                Some(&company),
+                Some(guide(&title)),
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "another company's or unknown title: {body}"
+        );
+    }
+    let (status, _, body) = api
+        .call(
+            "POST",
+            "/payroll/guides",
+            Some(&seeing),
+            Some(&company),
+            Some(guide(&not_payroll)),
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "a personnel title needs a payroll category: {body}"
+    );
+    let (status, _, linked) = api
+        .call(
+            "POST",
+            "/payroll/guides",
+            Some(&seeing),
+            Some(&company),
+            Some(guide(&guide_title)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{linked}");
+
+    let guide_id = linked["data"]["id"].as_str().unwrap().to_string();
+    let version = linked["data"]["version"].clone();
+    for title in [guide_title.clone(), Uuid::now_v7().to_string()] {
+        let (status, _, body) = api.call("PATCH", &format!("/payroll/guides/{guide_id}"), Some(&blind), Some(&company),
+            Some(json!({ "version": version, "titles": [{ "title_id": title, "role": "personnel" }] }))).await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "updating titles needs title:read: {body}"
+        );
+    }
+    let charges = ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        "/payroll/charges?competence=2026-10-01",
+        None,
+    )
+    .await;
+    let expected = if seeded_from.as_str() <= "2026-10-01" {
+        json!(seeded_from)
+    } else {
+        Value::Null
+    };
+    assert_eq!(charges["data"]["profile_valid_from"], expected, "{charges}");
+    assert_eq!(charges["data"]["profile_missing"], expected.is_null());
+    let total = find(&charges, "title_id", &guide_title).unwrap_or_else(|| panic!("{charges}"));
+    assert_eq!(
+        (
+            total["total"].clone(),
+            total["due_on"].clone(),
+            total["removed_in_finance"].clone()
+        ),
+        (json!(80_000), json!("2026-11-07"), json!(false)),
+        "{total}"
+    );
+    let covered = ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        &format!("/payroll/charges?competence={seeded_from}"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        covered["data"]["profile_valid_from"],
+        json!(seeded_from),
+        "{covered}"
+    );
+    assert_eq!(covered["data"]["profile_missing"], false);
+
+    ok(
+        &api,
+        &token,
+        &company,
+        "DELETE",
+        &format!("/titles/{guide_title}"),
+        None,
+    )
+    .await;
+    let charges = ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        "/payroll/charges?competence=2026-10-01",
+        None,
+    )
+    .await;
+    let total = find(&charges, "title_id", &guide_title).unwrap();
+    assert_eq!(
+        (
+            total["total"].clone(),
+            total["due_on"].clone(),
+            total["removed_in_finance"].clone()
+        ),
+        (Value::Null, Value::Null, json!(true)),
+        "{total}"
+    );
+
+    // FinanceDirectory: employee payments in the reconciliation.
+    let rubric = earning_rubric(&api, &token, &company).await;
+    ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        "/payroll/runs",
+        Some(json!({
+        "competence": "2026-10-01", "run_type": "monthly",
+        "reported": { "earnings": 300_000, "deductions": 0, "net": 300_000 },
+        "employees": [line(&ana.employee, json!("Tratorista"), &rubric, 300_000)] })),
+    )
+    .await;
+    let salaries = expense_category(&api, &token, &company, "Salários QA", false).await;
+    let account = ok(&api, &token, &company, "POST", "/accounts", Some(json!({
+        "name": "Caixa", "kind": "cash", "opening_balance": 1_000_000, "opening_on": "2026-01-01" }))).await;
+    let paid = ok(&api, &token, &company, "POST", "/employee-payments", Some(json!({
+        "employee_id": ana.partner, "kind": "salary", "reference_month": "2026-10", "amount": 250_000,
+        "category_id": salaries, "paid_from": { "account_id": account["data"]["id"], "settled_on": "2026-11-05" } }))).await;
+    let canceled = ok(&api, &token, &company, "POST", "/employee-payments", Some(json!({
+        "employee_id": ana.partner, "kind": "advance", "reference_month": "2026-10", "amount": 40_000,
+        "category_id": salaries, "due_on": "2026-10-20" }))).await;
+    let canceled = canceled["data"]["id"].as_str().unwrap().to_string();
+    ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        &format!("/employee-payments/{canceled}/cancel"),
+        None,
+    )
+    .await;
+
+    let reconciliation = ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        "/payroll/reconciliation?competence=2026-10-01&run_type=monthly",
+        None,
+    )
+    .await;
+    let ana_row = find(&reconciliation, "employee_id", &ana.employee)
+        .unwrap_or_else(|| panic!("{reconciliation}"));
+    assert_eq!(ana_row["employee_name"], "Ana Lima");
+    let text = ana_row.to_string();
+    assert!(
+        find(ana_row, "id", paid["data"]["id"].as_str().unwrap()).is_some(),
+        "{text}"
+    );
+    assert!(
+        find(ana_row, "id", &canceled).is_none(),
+        "a canceled payment is left out: {text}"
+    );
+    let payment = find(ana_row, "id", paid["data"]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        (payment["amount"].clone(), payment["paid"].clone()),
+        (json!(250_000), json!(250_000)),
+        "{payment}"
+    );
+}
+
+// ---------------------------------------------------------------- purge and export
+
+async fn payroll_counts(pool: &PgPool, company: &str) -> Vec<(String, i64)> {
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT table_name::text FROM information_schema.columns
+         WHERE table_schema = 'payroll' AND column_name = 'company_id' ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let mut counts = Vec::new();
+    for table in tables {
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT count(*) FROM payroll.{table} WHERE company_id = $1::uuid"
+        )))
+        .bind(company)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        counts.push((table, count));
+    }
+    counts
+}
+
+/// A company with every kind of payroll row and stored files: `folha/` in the export holds the
+/// ADR's files and the stored PDF, and none of another company's data; `CompanyPurged` leaves no
+/// payroll row or file of that company, leaves the other company untouched, audits once and is
+/// idempotent (same event, and a second event).
+#[sqlx::test]
+async fn qa_pa1_folha_export_and_company_purge_leave_nothing_and_are_idempotent(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let token = api.sign_up_and_log_in().await;
+    let company = second_company(&api, &token).await;
+    let elsewhere = api.company_of(&token).await;
+    let ana = employee(
+        &api,
+        &token,
+        &company,
+        "Ana Lima",
+        "123.456.789-09",
+        "Tratorista",
+    )
+    .await;
+    let rubric = earning_rubric(&api, &token, &company).await;
+    ok(
+        &api,
+        &token,
+        &company,
+        "GET",
+        "/payroll/charge-profiles",
+        None,
+    )
+    .await;
+    let run = ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        "/payroll/runs",
+        Some(json!({
+        "competence": "2026-10-01", "run_type": "monthly",
+        "reported": { "earnings": 300_000, "deductions": 0, "net": 300_000 },
+        "employees": [line(&ana.employee, json!("Tratorista"), &rubric, 300_000)] })),
+    )
+    .await;
+    let run = run["data"]["id"].as_str().unwrap().to_string();
+    let (status, attached) = multipart(
+        &api,
+        &format!("/payroll/runs/{run}/documents"),
+        &token,
+        &company,
+        &[("document_date", "2026-11-05")],
+        ("folha-10.pdf", "application/pdf", PDF),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{attached}");
+    let silo = ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        "/payroll/cost-centers",
+        Some(json!({ "kind": "silo", "name": "Silo QA" })),
+    )
+    .await;
+    ok(&api, &token, &company, "PUT", &format!("/payroll/allocations/{}", ana.employee), Some(json!({
+        "scope": "default", "valid_from": "2026-11-01", "lines": [{ "cost_center_id": silo["data"]["id"], "share": 10000 }] }))).await;
+    let code = ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        "/payroll/revenue-codes",
+        Some(json!({ "code": "1138", "description": "QA", "component": "fgts" })),
+    )
+    .await;
+    let category = expense_category(&api, &token, &company, "Folha QA", true).await;
+    let title = payable(
+        &api,
+        &token,
+        &company,
+        &category,
+        None,
+        json!([{ "amount": 24_000, "due_on": "2026-11-07" }]),
+    )
+    .await;
+    ok(
+        &api,
+        &token,
+        &company,
+        "POST",
+        "/payroll/guides",
+        Some(
+            json!({ "competence": "2026-10-01", "guide_kind": "fgts_digital",
+        "titles": [{ "title_id": title, "role": "personnel" }],
+        "lines": [{ "revenue_code_id": code["data"]["id"], "amount": 24_000 }] }),
+        ),
+    )
+    .await;
+    ok(&api, &token, &company, "POST", "/payroll/provision-openings", Some(json!({
+        "employee_id": ana.employee, "kind": "vacation_due", "as_of": "2026-10-01", "amount": 150_000 }))).await;
+    let (status, validated) = multipart(
+        &api,
+        "/payroll/imports",
+        &token,
+        &company,
+        &[("competence", "2026-09-01"), ("run_type", "monthly")],
+        (
+            "folha-09.csv",
+            "text/csv",
+            b"cpf;nome\n123.456.789-09;Ana\n",
+        ),
+    )
+    .await;
+    assert!(
+        status.is_success() || status == StatusCode::UNPROCESSABLE_ENTITY,
+        "{status} {validated}"
+    );
+    ok(
+        &api,
+        &token,
+        &elsewhere,
+        "GET",
+        "/payroll/cost-centers",
+        None,
+    )
+    .await;
+    ok(
+        &api,
+        &token,
+        &elsewhere,
+        "POST",
+        "/payroll/cost-centers",
+        Some(json!({ "kind": "silo", "name": "Silo Alheio" })),
+    )
+    .await;
+
+    let before = payroll_counts(&api.pool, &company).await;
+    for table in [
+        "runs",
+        "run_versions",
+        "run_employees",
+        "run_rubric_lines",
+        "run_documents",
+        "documents",
+        "charge_profiles",
+        "rubrics",
+        "cost_centers",
+        "allocations",
+        "allocation_shares",
+        "revenue_codes",
+        "guides",
+        "guide_titles",
+        "guide_lines",
+        "provision_openings",
+    ] {
+        assert!(
+            before
+                .iter()
+                .any(|(name, count)| name == table && *count > 0),
+            "{table} seeded: {before:?}"
+        );
+    }
+    let elsewhere_before = payroll_counts(&api.pool, &elsewhere).await;
+    let keys: Vec<String> =
+        sqlx::query_scalar("SELECT storage_key FROM payroll.documents WHERE company_id = $1::uuid")
+            .bind(&company)
+            .fetch_all(&api.pool)
+            .await
+            .unwrap();
+    assert!(!keys.is_empty());
+    for key in &keys {
+        assert!(
+            api.file_storage.get(key).await.unwrap().is_some(),
+            "{key} stored"
+        );
+    }
+
+    // folha/ in the export.
+    let source = crate::adapters::PayrollCompanyData::new(api.pool.clone());
+    let batch = data_export::CompanyDataSource::files(
+        &source,
+        company.parse().unwrap(),
+        data_export::FIRST_PAGE,
+    )
+    .await
+    .unwrap();
+    assert_eq!(data_export::CompanyDataSource::folder(&source), "folha");
+    let paths: Vec<String> = batch
+        .entries
+        .iter()
+        .map(|entry| entry.path().trim_start_matches("folha/").to_string())
+        .collect();
+    for file in [
+        "perfis_encargos.csv",
+        "perfis_encargos_terceiros.csv",
+        "rubricas.csv",
+        "centros_custo.csv",
+        "folhas.csv",
+        "folha_versoes.csv",
+        "folha_funcionarios.csv",
+        "folha_rubricas.csv",
+        "guias_folha.csv",
+        "rateios.csv",
+        "rateios_percentuais.csv",
+        "importacoes_folha.csv",
+    ] {
+        assert!(paths.iter().any(|path| path == file), "{file} in {paths:?}");
+    }
+    assert!(
+        paths.iter().any(|path| path.starts_with("arquivos/")),
+        "the stored PDF: {paths:?}"
+    );
+    let all: String = batch
+        .entries
+        .iter()
+        .map(|entry| String::from_utf8_lossy(entry.bytes()).into_owned())
+        .collect();
+    assert!(
+        all.contains("Silo QA") && all.contains("Tratorista"),
+        "this company's rows"
+    );
+    assert!(!all.contains("Silo Alheio"), "never another company's rows");
+
+    // CompanyPurged, twice with the same event and once more with a new one.
+    let subscriber = payroll::subscribers(api.pool.clone(), api.file_storage.clone())
+        .into_iter()
+        .find(|subscriber| subscriber.event_type() == shared_kernel::events::CompanyPurged::TYPE)
+        .expect("payroll subscribes to CompanyPurged");
+    let event = shared_kernel::events::CompanyPurged {
+        company_id: company.parse().unwrap(),
+    };
+    let envelope =
+        shared_kernel::events::EventEnvelope::new(&shared_kernel::Caller::system(None), &event);
+    let audited = |pool: PgPool, company: String| async move {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM outbox.events
+             WHERE payload->'payload'->>'action' = 'payroll.company_purged'
+               AND payload->'payload'->>'entity_id' = $1",
+        )
+        .bind(company)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    subscriber.handle(&envelope).await.unwrap();
+    subscriber.handle(&envelope).await.unwrap();
+    assert_eq!(
+        audited(api.pool.clone(), company.clone()).await,
+        1,
+        "the same event purges once"
+    );
+    subscriber
+        .handle(&shared_kernel::events::EventEnvelope::new(
+            &shared_kernel::Caller::system(None),
+            &event,
+        ))
+        .await
+        .unwrap();
+
+    let after = payroll_counts(&api.pool, &company).await;
+    assert!(
+        after.iter().all(|(_, count)| *count == 0),
+        "nothing left: {after:?}"
+    );
+    assert_eq!(
+        payroll_counts(&api.pool, &elsewhere).await,
+        elsewhere_before
+    );
+    for key in &keys {
+        assert!(
+            api.file_storage.get(key).await.unwrap().is_none(),
+            "{key} deleted"
+        );
+    }
+    assert!(
+        audited(api.pool.clone(), company.clone()).await <= 2,
+        "a second event finds nothing more"
+    );
+    let empty = data_export::CompanyDataSource::files(
+        &source,
+        company.parse().unwrap(),
+        data_export::FIRST_PAGE,
+    )
+    .await
+    .unwrap();
+    assert!(
+        empty.entries.is_empty(),
+        "the export of a purged company is empty"
+    );
+}
+
+// ---------------------------------------------------------------- the assistant
+
+const PAYROLL_MESSAGE: &str =
+    "Folha de pagamento não pode ser lançada nem alterada pelo assistente. Use a tela Folha.";
+
+fn assistant_classes() -> std::collections::BTreeMap<String, String> {
+    include_str!("../../../../assistant-operations.txt")
+        .lines()
+        .filter(|line| line.starts_with("payroll_"))
+        .map(|line| {
+            let mut columns = line.split_whitespace();
+            (
+                columns.next().unwrap().to_string(),
+                columns.next().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+async fn through_assistant(api: &Running, access: &str, request: &Call) -> (StatusCode, Value) {
+    let (method, path, body) = match request {
+        Call::Json(method, path, body) => {
+            (*method, path.as_str(), body.clone().unwrap_or(Value::Null))
+        }
+        Call::Form(path, _, _) => ("POST", path.as_str(), json!({})),
+    };
+    if method == "GET" {
+        mcp_get(&api.router, path, access, Some(MCP_SECRET)).await
+    } else {
+        mcp_send(&api.router, method, path, access, None, &body).await
+    }
+}
+
+/// D12 / AC-23 over the full scope: every `closed` payroll operation (the writes, and the three
+/// closed reads) is refused before any preview with the Folha message, directly and when asked
+/// for a confirmation; nothing is stored. Every read and full_read operation passes the gate.
+#[sqlx::test]
+async fn qa_pa1_the_full_assistant_never_writes_payroll_and_gets_the_folha_message(pool: PgPool) {
+    let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
+    let classes = assistant_classes();
+    assert_eq!(classes.len(), 45);
+    let ids: BTreeSet<String> = classes.keys().cloned().collect();
+    assert_eq!(ids, payroll_operation_ids());
+    let mut mismatches = Vec::new();
+    for (name, _, request) in operations(1) {
+        let class = classes[name].as_str();
+        let (status, answer) = through_assistant(&api, &access, &request).await;
+        match class {
+            "closed" => {
+                if status != StatusCode::FORBIDDEN || answer["error"]["message"] != PAYROLL_MESSAGE
+                {
+                    mismatches.push(format!("{name} direct: {status} {answer}"));
+                }
+                if let Call::Json(method, path, body) = &request
+                    && *method != "GET"
+                {
+                    let item = json!({ "method": method, "path": path, "body": body.clone().unwrap_or(Value::Null) });
+                    let (status, answer) = register_items(&api, &access, json!([item])).await;
+                    if status != StatusCode::FORBIDDEN
+                        || answer["error"]["message"] != PAYROLL_MESSAGE
+                    {
+                        mismatches.push(format!("{name} preview: {status} {answer}"));
+                    }
+                }
+            }
+            "read" | "full_read" => {
+                if status == StatusCode::FORBIDDEN || status.is_server_error() {
+                    mismatches.push(format!("{name} ({class}): {status} {answer}"));
+                }
+            }
+            other => mismatches.push(format!("{name}: unexpected class {other}")),
+        }
+    }
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM auth.assistant_confirmations")
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM payroll.runs")
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+/// The read scope reaches the aggregates (`read`) and nothing individual (`full_read`).
+#[sqlx::test]
+async fn qa_pa1_the_read_assistant_reaches_only_the_aggregates(pool: PgPool) {
+    let Connected { api, access, .. } = connect_assistant_with(pool, "read").await;
+    let classes = assistant_classes();
+    let mut mismatches = Vec::new();
+    for (name, _, request) in operations(2) {
+        let class = classes[name].as_str();
+        let (status, answer) = through_assistant(&api, &access, &request).await;
+        let passed = status != StatusCode::FORBIDDEN && !status.is_server_error();
+        match class {
+            "read" if !passed => mismatches.push(format!("{name} (read): {status} {answer}")),
+            "full_read" | "closed" if status != StatusCode::FORBIDDEN => {
+                mismatches.push(format!("{name} ({class}): {status} {answer}"))
+            }
+            _ => {}
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+// ---------------------------------------------------------------- upgrade of a rel-2 database (DBA W1)
+
+/// rel-2's migrators in `main.rs` order: every module but payroll (no other module's migrations
+/// change between rel-2 51574eb4 and this branch).
+async fn migrate_rel2(pool: &PgPool) {
+    sqlx::migrate!().run(pool).await.unwrap();
+    party::migrate(pool).await.unwrap();
+    auth::migrate(pool).await.unwrap();
+    notification::migrate(pool).await.unwrap();
+    audit::migrate(pool).await.unwrap();
+    inventory::migrate(pool).await.unwrap();
+    weighing::migrate(pool).await.unwrap();
+    finance::migrate(pool).await.unwrap();
+    fiscal::migrate(pool).await.unwrap();
+    tasks::migrate(pool).await.unwrap();
+    staff::migrate(pool).await.unwrap();
+    procurement::migrate(pool).await.unwrap();
+    drying::migrate(pool).await.unwrap();
+    farming::migrate(pool).await.unwrap();
+    data_export::migrate(pool).await.unwrap();
+}
+
+async fn schema_outside_payroll(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT kind || ' ' || name FROM (
+            SELECT 'column' AS kind, table_schema || '.' || table_name || '.' || column_name || ' ' || data_type
+                   || ' ' || is_nullable || ' ' || coalesce(column_default, '') AS name
+            FROM information_schema.columns WHERE table_schema NOT IN ('payroll', 'pg_catalog', 'information_schema')
+            UNION ALL
+            SELECT 'constraint', n.nspname || '.' || c.conname || ' ' || pg_get_constraintdef(c.oid)
+            FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
+            WHERE n.nspname NOT IN ('payroll', 'pg_catalog', 'information_schema')
+            UNION ALL
+            SELECT 'index', schemaname || '.' || indexname || ' ' || indexdef FROM pg_indexes
+            WHERE schemaname NOT IN ('payroll', 'pg_catalog', 'information_schema')
+            UNION ALL
+            SELECT 'trigger', event_object_schema || '.' || trigger_name || ' ' || action_statement
+            FROM information_schema.triggers WHERE event_object_schema <> 'payroll'
+         ) objects ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn applied(pool: &PgPool) -> Vec<String> {
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT table_schema || '.' || table_name FROM information_schema.tables
+         WHERE table_name = '_sqlx_migrations' ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let mut rows = Vec::new();
+    for table in tables {
+        let versions: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT version::text || ' ' || success::text FROM {table} ORDER BY version"
+        )))
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        rows.extend(
+            versions
+                .into_iter()
+                .map(|version| format!("{table} {version}")),
+        );
+    }
+    rows
+}
+
+/// A database at rel-2 (data included) is upgraded by the app's migrate with `payroll::migrate`
+/// after farming and before data_export: only the payroll schema appears, nothing outside it
+/// changes, the existing rows stay, a second run is a no-op, and the app serves payroll on it.
+#[sqlx::test(migrations = false)]
+async fn qa_pa1_a_rel2_database_is_upgraded_by_payroll_migrate(pool: PgPool) {
+    migrate_rel2(&pool).await;
+    let has_payroll: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'payroll')")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(!has_payroll, "rel-2 has no payroll schema");
+    // rel-2 data: a category written by the rel-2 schema.
+    let company = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+                 VALUES ($1, $2, 'Salários antigos', 'expense', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(company)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let schema_before = schema_outside_payroll(&pool).await;
+    let applied_before = applied(&pool).await;
+
+    payroll::migrate(&pool).await.unwrap();
+    data_export::migrate(&pool).await.unwrap();
+
+    assert_eq!(
+        schema_outside_payroll(&pool).await,
+        schema_before,
+        "nothing outside payroll changes"
+    );
+    let applied_after = applied(&pool).await;
+    let added: Vec<&String> = applied_after
+        .iter()
+        .filter(|row| !applied_before.contains(row))
+        .collect();
+    assert!(
+        !added.is_empty()
+            && added
+                .iter()
+                .all(|row| row.starts_with("payroll._sqlx_migrations ") && row.ends_with(" true")),
+        "only payroll's migrations are added: {added:?}"
+    );
+    assert_eq!(added.len(), 5, "{added:?}");
+    let tables: i64 = sqlx::query_scalar("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'payroll' AND table_name <> '_sqlx_migrations'")
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!(tables, 25, "the payroll tables of the five migrations");
+    let kept: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM finance.categories WHERE company_id = $1")
+            .bind(company)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, 1);
+
+    // The whole migrate again (as every deploy runs it): a no-op.
+    migrate_rel2(&pool).await;
+    payroll::migrate(&pool).await.unwrap();
+    assert_eq!(applied(&pool).await, applied_after);
+
+    // The app starts on the upgraded database and serves payroll.
+    let api = Running::start(pool).await;
+    let token = api.sign_up_and_log_in().await;
+    let company = api.company_of(&token).await;
+    let centers = ok(&api, &token, &company, "GET", "/payroll/cost-centers", None).await;
+    assert!(!centers["data"].as_array().unwrap().is_empty(), "{centers}");
+    assert_eq!(applied(&api.pool).await, applied_after);
+}

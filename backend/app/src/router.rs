@@ -498,6 +498,7 @@ mod tests {
     use crate::config::ClientIpHeader;
     use crate::openapi;
 
+    mod qa_payroll_pa1;
     mod qa_s5;
 
     fn config(environment: Environment) -> Config {
