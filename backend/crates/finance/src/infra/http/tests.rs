@@ -7849,3 +7849,6 @@ async fn a_manual_salary_answers_what_it_did_to_the_automatic_launch_of_its_mont
         assert_eq!(answer["salary_duplicate"], Value::Null);
     }
 }
+
+#[path = "qa_s1b_tests.rs"]
+mod qa_s1b;
