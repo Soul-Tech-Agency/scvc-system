@@ -361,6 +361,7 @@ async fn qa_the_job_goes_on_when_one_employees_finance_read_fails() {
             partner: kit.world.carlos_partner,
             inner: kit.world.finance(),
         }),
+        Arc::new(kit.world.companies()),
         clock("2026-12-01"),
     )
     .handle(&Caller::system(None), LaunchSalariesRequest)
