@@ -438,6 +438,41 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_payment_in_installments_partly_settled_sums_what_was_settled(pool: PgPool) {
+        migrate(&pool).await;
+        let (company, ana) = (Uuid::now_v7(), Uuid::now_v7());
+        let id = payment(
+            &pool,
+            company,
+            ana,
+            "salary",
+            "2026-10-01",
+            false,
+            &[
+                ("2026-11-07", 200_000, 50_000),
+                ("2026-11-20", 100_000, 30_000),
+            ],
+        )
+        .await;
+
+        let found = find_payroll_employee_payments(
+            &pool,
+            company,
+            &[ana],
+            date("2026-10-01"),
+            date("2026-10-01"),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, id);
+        assert_eq!(found[0].amount, 300_000);
+        assert_eq!(found[0].paid, 80_000);
+        assert_eq!(found[0].due_on, Some(date("2026-11-07")));
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn unlinked_titles_are_manual_payroll_payables_of_the_partners_due_in_the_window(
         pool: PgPool,
     ) {
