@@ -7,7 +7,7 @@ import { chargeKeys } from "./keys";
 import type { ChargesData } from "./types";
 
 export async function fetchCharges(competence: string, signal?: AbortSignal): Promise<ChargesData> {
-  return dataOf(await payrollApi.GET("/payroll/charges", { params: { query: { competence } }, signal })).data;
+  return dataOf(await payrollApi.GET("/payroll/charges", { params: { query: { competence } }, signal })).data as ChargesData;
 }
 
 export function useCharges(competence: string) {

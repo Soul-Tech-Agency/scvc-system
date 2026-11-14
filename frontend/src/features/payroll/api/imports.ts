@@ -40,7 +40,7 @@ export async function validateImport({ file, competence, runType, columns }: Val
 }
 
 export async function commitImport(id: string, body: CommitImportBody): Promise<RunData> {
-  return dataOf(await payrollApi.POST("/payroll/imports/{id}/commit", { params: { path: { id } }, body })).data;
+  return dataOf(await payrollApi.POST("/payroll/imports/{id}/commit", { params: { path: { id } }, body })).data as RunData;
 }
 
 export function useValidateImport() {

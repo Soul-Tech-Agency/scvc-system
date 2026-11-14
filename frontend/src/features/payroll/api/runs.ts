@@ -26,7 +26,7 @@ import type {
 export type RunSummary = RunSummaryData;
 
 export async function fetchRuns(query: RunListQuery, signal?: AbortSignal): Promise<RunListBody> {
-  return dataOf(await payrollApi.GET("/payroll/runs", { params: { query }, signal }));
+  return dataOf(await payrollApi.GET("/payroll/runs", { params: { query }, signal })) as RunListBody;
 }
 
 export function useRuns(query: RunListQuery, { enabled = true }: { enabled?: boolean } = {}) {
@@ -39,7 +39,7 @@ export function useRuns(query: RunListQuery, { enabled = true }: { enabled?: boo
 }
 
 export async function reverseRun(id: string, body: ReverseRunBody): Promise<RunData> {
-  return dataOf(await payrollApi.POST("/payroll/runs/{id}/reverse", { params: { path: { id } }, body })).data;
+  return dataOf(await payrollApi.POST("/payroll/runs/{id}/reverse", { params: { path: { id } }, body })).data as RunData;
 }
 
 export function useReverseRun() {
@@ -60,7 +60,7 @@ export async function fetchRun(id: string, version: number | null, signal?: Abor
       params: { path: { id }, query: version === null ? {} : { version } },
       signal,
     }),
-  );
+  ) as RunDetailBody;
 }
 
 export function useRun(id: string | null, version: number | null = null) {
@@ -91,11 +91,11 @@ export function useDraftDefaults(competence: string | null, runType: RunType) {
 }
 
 export async function recordRun(body: RecordRunBody): Promise<RunData> {
-  return dataOf(await payrollApi.POST("/payroll/runs", { body })).data;
+  return dataOf(await payrollApi.POST("/payroll/runs", { body })).data as RunData;
 }
 
 export async function correctRun(id: string, body: CorrectRunBody): Promise<RunData> {
-  return dataOf(await payrollApi.POST("/payroll/runs/{id}/versions", { params: { path: { id } }, body })).data;
+  return dataOf(await payrollApi.POST("/payroll/runs/{id}/versions", { params: { path: { id } }, body })).data as RunData;
 }
 
 function useRunWrite<TVariables>(mutationFn: (variables: TVariables) => Promise<RunData>) {

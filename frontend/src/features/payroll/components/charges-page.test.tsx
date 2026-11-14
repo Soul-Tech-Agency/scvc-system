@@ -78,7 +78,11 @@ describe("ChargesPage", () => {
       aCharges({
         social_security: {
           ...aCharges().social_security,
-          group: { estimated: 36_691, actual: 40_000, difference: 3_309, status: "divergent", cost_basis: "guide" },
+          estimated: 36_691,
+          actual: 40_000,
+          difference: 3_309,
+          status: "divergent",
+          cost_basis: "guide",
         },
         guides: [
           {

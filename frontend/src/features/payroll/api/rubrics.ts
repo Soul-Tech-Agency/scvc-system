@@ -11,15 +11,15 @@ import type { RegisterRubricBody, RubricData, UpdateRubricBody } from "./types";
 export type Rubric = RubricData;
 
 export async function fetchRubrics(signal?: AbortSignal): Promise<Rubric[]> {
-  return dataOf(await payrollApi.GET("/payroll/rubrics", { params: { query: { include_inactive: true } }, signal })).data;
+  return dataOf(await payrollApi.GET("/payroll/rubrics", { params: { query: { include_inactive: true } }, signal })).data as Rubric[];
 }
 
 export async function registerRubric(body: RegisterRubricBody): Promise<Rubric> {
-  return dataOf(await payrollApi.POST("/payroll/rubrics", { body })).data;
+  return dataOf(await payrollApi.POST("/payroll/rubrics", { body })).data as Rubric;
 }
 
 export async function updateRubric(id: string, body: UpdateRubricBody): Promise<Rubric> {
-  return dataOf(await payrollApi.PATCH("/payroll/rubrics/{id}", { params: { path: { id } }, body })).data;
+  return dataOf(await payrollApi.PATCH("/payroll/rubrics/{id}", { params: { path: { id } }, body })).data as Rubric;
 }
 
 export async function setRubricActive(rubric: Pick<Rubric, "id" | "version">, active: boolean): Promise<Rubric> {
@@ -27,7 +27,7 @@ export async function setRubricActive(rubric: Pick<Rubric, "id" | "version">, ac
   const result = active
     ? await payrollApi.POST("/payroll/rubrics/{id}/reactivate", options)
     : await payrollApi.POST("/payroll/rubrics/{id}/deactivate", options);
-  return dataOf(result).data;
+  return dataOf(result).data as Rubric;
 }
 
 export function useRubrics({ enabled = true }: { enabled?: boolean } = {}) {

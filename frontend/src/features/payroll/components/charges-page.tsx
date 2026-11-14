@@ -82,7 +82,13 @@ function guideName(guide: ChargeGuideData["guide"]): string {
   return guide.period === "thirteenth" ? `${base} · 13º` : base;
 }
 
-type GroupRow = { key: string; label: string; hidden?: string; group: ChargeGroupData; components?: [string, number][] };
+type GroupRow = {
+  key: string;
+  label: string;
+  hidden?: string;
+  group: ChargeGroupData | SocialSecurityData;
+  components?: [string, number][];
+};
 
 function groupsOf(data: { fgts: ChargeGroupData; social_security: SocialSecurityData; social_security_thirteenth: SocialSecurityData | null }): GroupRow[] {
   const components = (security: SocialSecurityData): [string, number][] => [
@@ -96,7 +102,7 @@ function groupsOf(data: { fgts: ChargeGroupData; social_security: SocialSecurity
       key: "social",
       label: "Previdência",
       hidden: "INSS patronal, RAT e terceiros",
-      group: data.social_security.group,
+      group: data.social_security,
       components: components(data.social_security),
     },
     ...(data.social_security_thirteenth
@@ -104,7 +110,7 @@ function groupsOf(data: { fgts: ChargeGroupData; social_security: SocialSecurity
           {
             key: "thirteenth",
             label: "Previdência do 13º",
-            group: data.social_security_thirteenth.group,
+            group: data.social_security_thirteenth,
             components: components(data.social_security_thirteenth),
           },
         ]

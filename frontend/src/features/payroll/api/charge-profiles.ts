@@ -11,19 +11,19 @@ import type { ChargeProfileData, ChargeRatesBody, CreateChargeProfileBody } from
 export type ChargeProfile = ChargeProfileData;
 
 export async function fetchChargeProfiles(signal?: AbortSignal): Promise<ChargeProfile[]> {
-  return dataOf(await payrollApi.GET("/payroll/charge-profiles", { signal })).data;
+  return dataOf(await payrollApi.GET("/payroll/charge-profiles", { signal })).data as ChargeProfile[];
 }
 
 export async function createChargeProfile(body: CreateChargeProfileBody): Promise<ChargeProfile> {
-  return dataOf(await payrollApi.POST("/payroll/charge-profiles", { body })).data;
+  return dataOf(await payrollApi.POST("/payroll/charge-profiles", { body })).data as ChargeProfile;
 }
 
 export async function supersedeChargeProfile(id: string, body: ChargeRatesBody): Promise<ChargeProfile> {
-  return dataOf(await payrollApi.PATCH("/payroll/charge-profiles/{id}", { params: { path: { id } }, body })).data;
+  return dataOf(await payrollApi.PATCH("/payroll/charge-profiles/{id}", { params: { path: { id } }, body })).data as ChargeProfile;
 }
 
 export async function confirmChargeProfile(id: string): Promise<ChargeProfile> {
-  return dataOf(await payrollApi.POST("/payroll/charge-profiles/{id}/confirm", { params: { path: { id } } })).data;
+  return dataOf(await payrollApi.POST("/payroll/charge-profiles/{id}/confirm", { params: { path: { id } } })).data as ChargeProfile;
 }
 
 export function useChargeProfiles() {
