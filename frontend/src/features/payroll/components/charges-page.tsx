@@ -17,6 +17,7 @@ import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { formatMoney, MINUS_SIGN } from "@/lib/formatters";
 import { addMonths, currentMonthInBrasilia, isYearMonth } from "@/lib/month";
+import { useMediaQuery } from "@/lib/use-media-query";
 
 import { useCharges } from "../api/charges";
 import { useRuns } from "../api/runs";
@@ -38,7 +39,8 @@ export const CHARGES_TEXTS = {
   recordRun: "Registrar folha",
   caption: (month: string) => `Encargos estimados e guias de ${month}`,
   withholdingsTitle: (thirteenth: boolean) => (thirteenth ? "Retenções dos funcionários do 13º" : "Retenções dos funcionários"),
-  withholdingsCaption: (month: string) => `Retenções dos funcionários em ${month}`,
+  withholdingsCaption: (month: string, thirteenth: boolean) =>
+    thirteenth ? `Retenções dos funcionários do 13º em ${month}` : `Retenções dos funcionários em ${month}`,
   withholdingsNote: "Valores descontados dos funcionários na folha. Não são custo do empregador.",
   costNote: "Os relatórios usam o valor da guia quando há guia; senão, a estimativa.",
   divergent: (group: string, value: string, above: boolean) =>
@@ -49,6 +51,10 @@ export const CHARGES_TEXTS = {
   seeTitle: "Ver conta",
   seeTitleLabel: (guide: string) => `Ver conta da guia ${guide}`,
   noGuide: "sem guia",
+  more: "a mais",
+  less: "a menos",
+  components: "Componentes",
+  phoneCaption: (month: string) => `Encargos de ${month}`,
   loadError: "Não foi possível carregar os encargos.",
   fgtsCaption: "FGTS por funcionário",
   removedEmployee: "Funcionário removido",
@@ -66,6 +72,15 @@ function signed(cents: number): string {
   if (cents > 0) return `+${formatMoney(cents)}`;
   if (cents < 0) return `${MINUS_SIGN}${formatMoney(-cents)}`;
   return formatMoney(0);
+}
+
+function Difference({ cents }: { cents: number }) {
+  return (
+    <>
+      {signed(cents)}
+      {cents === 0 ? null : <span className="sr-only"> {cents > 0 ? CHARGES_TEXTS.more : CHARGES_TEXTS.less}</span>}
+    </>
+  );
 }
 
 function NoGuide() {
@@ -133,7 +148,7 @@ function FgtsTable({ rows }: { rows: readonly EmployeeFgtsData[] }) {
         {rows.map((row) => (
           <TableRow key={row.employee_id}>
             <TableCell className={row.employee_purged ? "text-muted-foreground" : undefined}>
-              {row.employee_purged || !row.employee_name ? CHARGES_TEXTS.removedEmployee : row.employee_name}
+              {employeeName(row)}
             </TableCell>
             <TableCell className="text-right">
               <Money value={row.reported} />
@@ -145,6 +160,76 @@ function FgtsTable({ rows }: { rows: readonly EmployeeFgtsData[] }) {
         ))}
       </TableBody>
     </Table>
+  );
+}
+
+function employeeName(row: EmployeeFgtsData): string {
+  return row.employee_purged || !row.employee_name ? CHARGES_TEXTS.removedEmployee : row.employee_name;
+}
+
+function GroupBlocks({ month, groups, fgtsByEmployee }: { month: string; groups: GroupRow[]; fgtsByEmployee: EmployeeFgtsData[] | null }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <ul aria-label={CHARGES_TEXTS.phoneCaption(month)} className="flex flex-col gap-3">
+        {groups.map((row) => (
+          <li key={row.key} className="flex flex-col gap-2 rounded-lg border p-3">
+            <h3 className="font-medium">
+              {row.label}
+              {row.hidden ? <span className="sr-only"> ({row.hidden})</span> : null}
+            </h3>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+              <dt className="text-muted-foreground">Estimado</dt>
+              <dd className="text-right">
+                <Money value={row.group.estimated} />
+              </dd>
+              <dt className="text-muted-foreground">Guia</dt>
+              <dd className="text-right">{row.group.actual === null ? <NoGuide /> : <Money value={row.group.actual} />}</dd>
+              <dt className="text-muted-foreground">Diferença</dt>
+              <dd className="text-right tabular-nums">
+                {row.group.difference === null ? <NoGuide /> : <Difference cents={row.group.difference} />}
+              </dd>
+              <dt className="text-muted-foreground">Situação</dt>
+              <dd className="flex justify-end">
+                <DivergenceBadge status={row.group.status} />
+              </dd>
+              <dt className="text-muted-foreground">Custo usado</dt>
+              <dd className="text-right">{row.group.cost_basis === "guide" ? "Guia" : "Estimativa"}</dd>
+            </dl>
+            {row.components ? (
+              <details className="text-sm">
+                <summary className="min-h-11 cursor-pointer py-2">{CHARGES_TEXTS.components}</summary>
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+                  {row.components.map(([label, value]) => (
+                    <Fragment key={label}>
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="text-right">
+                        <Money value={value} />
+                      </dd>
+                    </Fragment>
+                  ))}
+                </dl>
+              </details>
+            ) : null}
+            {row.key === "fgts" && fgtsByEmployee ? (
+              <details className="text-sm">
+                <summary className="min-h-11 cursor-pointer py-2">{CHARGES_TEXTS.fgtsCaption}</summary>
+                <ul className="flex flex-col gap-2">
+                  {fgtsByEmployee.map((employee) => (
+                    <li key={employee.employee_id} className="flex flex-col">
+                      <span className={employee.employee_purged ? "text-muted-foreground" : undefined}>{employeeName(employee)}</span>
+                      <span className="text-muted-foreground">
+                        FGTS do contador <Money value={employee.reported} /> · FGTS estimado <Money value={employee.estimated} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm text-muted-foreground">{CHARGES_TEXTS.costNote}</p>
+    </div>
   );
 }
 
@@ -213,13 +298,7 @@ function GroupsTable({
                       {row.group.actual === null ? <NoGuide /> : <Money value={row.group.actual} />}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {difference === null ? (
-                        <NoGuide />
-                      ) : (
-                        <span aria-label={`Diferença: ${formatMoney(Math.abs(difference))} ${difference >= 0 ? "a mais" : "a menos"}`}>
-                          {signed(difference)}
-                        </span>
-                      )}
+                      {difference === null ? <NoGuide /> : <Difference cents={difference} />}
                     </TableCell>
                     <TableCell>
                       <DivergenceBadge status={row.group.status} />
@@ -257,16 +336,58 @@ function GroupsTable({
   );
 }
 
-function Withholdings({ month, security, thirteenth }: { month: string; security: SocialSecurityData; thirteenth: boolean }) {
+function Withholdings({
+  month,
+  security,
+  thirteenth,
+  wide,
+}: {
+  month: string;
+  security: SocialSecurityData;
+  thirteenth: boolean;
+  wide: boolean;
+}) {
   const title = CHARGES_TEXTS.withholdingsTitle(thirteenth);
   const headingId = thirteenth ? "withholdings-13" : "withholdings";
+  const rows = [
+    ["INSS descontado", security.employee_inss],
+    ["IRRF retido", security.irrf],
+  ] as const;
+  if (!wide) {
+    return (
+      <section aria-labelledby={headingId} className="flex flex-col gap-2">
+        <h2 id={headingId} className="text-lg font-semibold">
+          {title}
+        </h2>
+        <ul className="flex flex-col gap-3">
+          {rows.map(([label, value]) => (
+            <li key={label} className="flex flex-col gap-1 rounded-lg border p-3">
+              <h3 className="flex items-center justify-between gap-2 font-medium">
+                {label}
+                {value.divergent ? <DivergenceBadge status="divergent" /> : null}
+              </h3>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+                <dt className="text-muted-foreground">Na folha</dt>
+                <dd className="text-right">
+                  <Money value={value.run} />
+                </dd>
+                <dt className="text-muted-foreground">Na guia</dt>
+                <dd className="text-right">{value.guide === null ? <NoGuide /> : <Money value={value.guide} />}</dd>
+              </dl>
+            </li>
+          ))}
+        </ul>
+        <p className="text-sm text-muted-foreground">{CHARGES_TEXTS.withholdingsNote}</p>
+      </section>
+    );
+  }
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <h2 id={headingId} className="text-lg font-semibold">
         {title}
       </h2>
       <Table>
-        <TableCaption className="sr-only">{CHARGES_TEXTS.withholdingsCaption(month)}</TableCaption>
+        <TableCaption className="sr-only">{CHARGES_TEXTS.withholdingsCaption(month, thirteenth)}</TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead scope="col">
@@ -280,12 +401,7 @@ function Withholdings({ month, security, thirteenth }: { month: string; security
           </TableRow>
         </TableHeader>
         <TableBody>
-          {(
-            [
-              ["INSS descontado", security.employee_inss],
-              ["IRRF retido", security.irrf],
-            ] as const
-          ).map(([label, value]) => (
+          {rows.map(([label, value]) => (
             <TableRow key={label}>
               <TableHead scope="row">{label}</TableHead>
               <TableCell className="text-right">
@@ -363,14 +479,24 @@ function HeaderLine({
 }) {
   const runs = useRuns({ from: competence, to: competence, per_page: 100 }, { enabled: canReadRuns });
   const live = (runs.data?.data ?? []).filter((run) => !run.void);
+  const profileText = `perfil do empregador${profileValidFrom ? ` de ${formatCompetence(profileValidFrom)}` : ""}`;
+  const profileName = canReadRuns ? (
+    <Link href={PAYROLL_SETTINGS_PATH} className="underline underline-offset-4">
+      {profileText}
+    </Link>
+  ) : (
+    profileText
+  );
   const profile = profileMissing ? null : (
     <>
       {" e pelo "}
-      <Link href={PAYROLL_SETTINGS_PATH} className="underline underline-offset-4">
-        perfil do empregador{profileValidFrom ? ` de ${formatCompetence(profileValidFrom)}` : ""}
-      </Link>
+      {profileName}
     </>
   );
+  if (canReadRuns && runs.data && live.length === 0) {
+    if (profileMissing) return null;
+    return <p className="text-sm text-muted-foreground">Estimativa pelo {profileName}.</p>;
+  }
   if (!canReadRuns || live.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
@@ -421,6 +547,7 @@ function ChargesContent() {
   const charges = useCharges(competence);
   const runs = useRuns({ from: competence, to: competence, per_page: 100 }, { enabled: canRead });
   const label = formatCompetence(competence);
+  const wide = useMediaQuery("(min-width: 768px)", true);
 
   if (isApiError(charges.error) && charges.error.status === 403) return <ForbiddenState />;
 
@@ -478,9 +605,11 @@ function ChargesContent() {
           <TriangleAlert aria-hidden="true" />
           <AlertDescription className="flex flex-col items-start gap-2">
             <p>{CHARGES_TEXTS.profileMissing(label)}</p>
-            <Link href={PAYROLL_SETTINGS_PATH} className="underline underline-offset-4">
-              {CHARGES_TEXTS.openProfile}
-            </Link>
+            {canRead ? (
+              <Link href={PAYROLL_SETTINGS_PATH} className="underline underline-offset-4">
+                {CHARGES_TEXTS.openProfile}
+              </Link>
+            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -513,10 +642,14 @@ function ChargesContent() {
           </AlertDescription>
         </Alert>
       ) : null}
-      <GroupsTable month={label} groups={groups} fgtsByEmployee={data.fgts_by_employee} />
-      <Withholdings month={label} security={data.social_security} thirteenth={false} />
+      {wide ? (
+        <GroupsTable month={label} groups={groups} fgtsByEmployee={data.fgts_by_employee} />
+      ) : (
+        <GroupBlocks month={label} groups={groups} fgtsByEmployee={data.fgts_by_employee} />
+      )}
+      <Withholdings month={label} security={data.social_security} thirteenth={false} wide={wide} />
       {data.social_security_thirteenth ? (
-        <Withholdings month={label} security={data.social_security_thirteenth} thirteenth />
+        <Withholdings month={label} security={data.social_security_thirteenth} thirteenth wide={wide} />
       ) : null}
       {data.guides.length > 0 ? <Guides guides={data.guides} canSeeTitles={canSeeTitles} /> : null}
     </div>

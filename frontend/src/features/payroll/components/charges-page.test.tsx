@@ -104,7 +104,7 @@ describe("ChargesPage", () => {
       }),
       { runs: [october] },
     );
-    renderPayrollPage(<ChargesPage />, { membership: restrictedTo("payroll:read", "title:read") });
+    const { container } = renderPayrollPage(<ChargesPage />, { membership: restrictedTo("payroll:read", "title:read") });
 
     expect(
       await screen.findByText("A guia de Previdência está R$ 33,09 acima do estimado. Os relatórios usam o valor da guia."),
@@ -113,7 +113,7 @@ describe("ChargesPage", () => {
     const social = within(table).getByRole("row", { name: /Previdência/ });
     expect(within(social).getByText("Diverge")).toBeInTheDocument();
     expect(within(social).getByText("Guia")).toBeInTheDocument();
-    expect(within(social).getByLabelText("Diferença: R$ 33,09 a mais")).toHaveTextContent("+R$ 33,09");
+    expect(social).toHaveTextContent("+R$ 33,09 a mais");
 
     expect(screen.getByRole("heading", { name: "Guias do mês" })).toBeInTheDocument();
     expect(screen.getByText("DARF DCTFWeb 10/2026")).toBeInTheDocument();
@@ -124,6 +124,7 @@ describe("ChargesPage", () => {
     );
     expect(screen.getByText("Guia sem discriminação por código de receita.")).toBeInTheDocument();
     expect(screen.getByText(FIXED)).toBeInTheDocument();
+    expect(await seriousAxeViolations(container)).toEqual([]);
   });
 
   it("works without the profile date, warns without a profile and without a run", async () => {
@@ -138,6 +139,14 @@ describe("ChargesPage", () => {
       await screen.findByText("Não há folha registrada em 10/2026. Registre a folha para estimar os encargos."),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Registrar folha" })).toHaveAttribute("href", "/folha/nova?competencia=2026-10");
+    expect(screen.queryByText(/Estimativa pela/)).not.toBeInTheDocument();
+  });
+
+  it("names only the profile in the header line when the month has no run", async () => {
+    serveCharges(aCharges(), { runs: [] });
+    renderPayrollPage(<ChargesPage />);
+    expect(await screen.findByText("Não há folha registrada em 10/2026. Registre a folha para estimar os encargos.")).toBeInTheDocument();
+    expect(screen.getByText(/^Estimativa pelo/).textContent).toBe("Estimativa pelo perfil do empregador de 01/2026.");
   });
 
   it("opens for payroll_summary:read without the runs read or the FGTS per employee", async () => {
@@ -148,6 +157,8 @@ describe("ChargesPage", () => {
     expect(served.competences[0]).toBe("2026-09-01");
     expect(within(table).queryByRole("button", { name: "Mostrar detalhes de FGTS" })).not.toBeInTheDocument();
     expect(screen.getByText(/Estimativa pelas folhas de 09\/2026/)).toBeInTheDocument();
+    expect(screen.getByText(/perfil do empregador de 01\/2026/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /perfil do empregador/ })).not.toBeInTheDocument();
   });
 
   it("shows the Previdência do 13º with its own withholdings", async () => {
@@ -156,6 +167,8 @@ describe("ChargesPage", () => {
     renderPayrollPage(<ChargesPage />);
     expect(await screen.findByRole("rowheader", { name: /Previdência do 13º/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Retenções dos funcionários do 13º" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Retenções dos funcionários em 10/2026" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Retenções dos funcionários do 13º em 10/2026" })).toBeInTheDocument();
   });
 
   it("shows the error and the forbidden state", async () => {
@@ -168,11 +181,22 @@ describe("ChargesPage", () => {
     expect(await screen.findByText("Sem permissão para ver esta página")).toBeInTheDocument();
   });
 
-  it("works at 360 px", async () => {
+  it("draws blocks at 360 px, with nothing in a wide table", async () => {
     setViewportWidth(360);
     serveCharges(aCharges(), { runs: [october] });
     const { container } = renderPayrollPage(<ChargesPage />);
-    await screen.findByRole("table", { name: "Encargos estimados e guias de 10/2026" });
+
+    const blocks = await screen.findByRole("list", { name: "Encargos de 10/2026" });
+    expect(screen.queryByRole("table", { name: "Encargos estimados e guias de 10/2026" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Retenções dos funcionários em 10/2026" })).not.toBeInTheDocument();
+    const social = within(blocks).getByRole("heading", { name: /Previdência/ }).closest("li") as HTMLElement;
+    expect(within(social).getByText("Custo usado")).toBeInTheDocument();
+    expect(within(social).getByText("Estimativa")).toBeInTheDocument();
+    expect(within(social).getByText("Sem guia")).toBeInTheDocument();
+    expect(within(social).getByText("Componentes")).toBeInTheDocument();
+    const fgts = within(blocks).getByRole("heading", { name: "FGTS" }).closest("li") as HTMLElement;
+    expect(within(fgts).getByText("Funcionário removido")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "INSS descontado" })).toBeInTheDocument();
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 });
