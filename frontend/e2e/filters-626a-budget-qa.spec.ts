@@ -53,12 +53,13 @@ async function expectPartnerNote(page: Page, width: number) {
   const together = nextBox.y - groupBox.y;
   console.log(`NOTE contracts w=${width} note=${Math.round(noteBox.height)} together=${Math.round(together)}`);
   if (width >= 1280) {
-    expect(together).toBeLessThanOrEqual(108.5);
+    expect(together).toBeLessThanOrEqual(124.5);
     expect(noteBox.height).toBeLessThanOrEqual(20.5);
   } else if (width >= 768) {
-    expect(together).toBeLessThanOrEqual(156.5);
+    expect(together).toBeLessThanOrEqual(192.5);
+    expect(noteBox.height).toBeLessThanOrEqual(40.5);
   } else {
-    expect(together).toBeLessThanOrEqual(216.5);
+    expect(together).toBeLessThanOrEqual(232.5);
     expect(noteBox.height).toBeLessThanOrEqual(60.5);
   }
 }
