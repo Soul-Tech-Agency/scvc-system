@@ -679,7 +679,7 @@ impl Working<'_> {
             "amount": row.amount(),
             "outcome": "changed",
         }))
-        .personal_fields(["/before/amount", "/after/amount"])
+        .personal_fields(["/amount"])
         .read_permission(PAYMENT_READ)
         .subject_ids(self.employee.subject_ids());
         self.effects.actions.push(action);
@@ -721,7 +721,7 @@ impl Working<'_> {
             "stale_change_id": stale_change_id,
             "change_id": new_change_id,
         }))
-        .personal_fields(["/before/finance_amount", "/after/amount"])
+        .personal_fields(["/finance_amount", "/amount"])
         .read_permission(PAYMENT_READ)
         .subject_ids(self.employee.subject_ids());
         self.effects.actions.push(action);

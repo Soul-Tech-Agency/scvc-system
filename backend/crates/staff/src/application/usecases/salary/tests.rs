@@ -3629,12 +3629,62 @@ mod raise {
         assert_eq!(audit.after.as_ref().unwrap()["amount"], 270_000);
         assert_eq!(
             audit.personal_fields,
-            vec![
-                "/before/finance_amount".to_string(),
-                "/after/amount".to_string()
-            ]
+            vec!["/finance_amount".to_string(), "/amount".to_string()]
         );
         assert_eq!(audit.actor, shared_kernel::CallerKind::System);
+    }
+
+    /// QA Security L-1: the audit applies each personal path inside each image, so a path
+    /// that names `/before/...` matches nothing and the amount survives an erasure. Every
+    /// path of every salary action must resolve inside the `before` or the `after` image.
+    #[tokio::test]
+    async fn every_personal_path_of_a_salary_audit_resolves_inside_an_image() {
+        let kit = Kit::new();
+        carlos_launched(&kit).await;
+        kit.raise("2026-11-08", 380_000, Some("2026-10-01"))
+            .await
+            .unwrap();
+        let first = kit.launch("2026-11").amount_change_id().unwrap();
+        kit.answer(changed(&kit, "2026-11", first, 380_000)).await;
+        kit.answer(changed(&kit, "2026-11", Uuid::now_v7(), 250_000))
+            .await;
+        let december = kit.launch("2026-12").amount_change_id().unwrap();
+        kit.answer(LedgerCommand::AmountChangeRefused {
+            launch_id: kit.launch("2026-12").id(),
+            change_id: december,
+            code: "title_has_settlements".to_string(),
+        })
+        .await;
+
+        let actions = kit.world.store.actions();
+        let seen: Vec<&str> = actions.iter().map(|a| a.action.as_str()).collect();
+        for needed in [
+            "staff.employee.salary_raise",
+            "staff.employee.salary_launch_amount",
+            "staff.employee.salary_launch_amount_resent",
+        ] {
+            assert!(
+                seen.contains(&needed),
+                "{needed} was not produced: {seen:?}"
+            );
+        }
+        for action in actions.iter().filter(|a| !a.personal_fields.is_empty()) {
+            for path in &action.personal_fields {
+                let found = action
+                    .before
+                    .as_ref()
+                    .is_some_and(|v| v.pointer(path).is_some())
+                    || action
+                        .after
+                        .as_ref()
+                        .is_some_and(|v| v.pointer(path).is_some());
+                assert!(
+                    found,
+                    "{}: {path} matches nothing in either image",
+                    action.action
+                );
+            }
+        }
     }
 
     /// Delta A.10 test 4: a stale refusal is ignored.
