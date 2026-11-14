@@ -1,4 +1,3 @@
-mod adr0016_stub;
 mod application;
 mod enterprise;
 mod infra;
@@ -10,7 +9,6 @@ mod farm_2026_10;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
-pub use adr0016_stub::PAYROLL_READ;
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::employee_directory::{DirectoryEmployee, EmployeeDirectory};
 pub use application::ports::farming_directory::{DirectoryField, FarmingDirectory};
@@ -87,6 +85,7 @@ pub use infra::database::revenue_code_repository::PgRevenueCodeRepository;
 pub use infra::database::rubric_repository::PgRubricRepository;
 pub use infra::database::run_repository::PgRunRepository;
 pub use infra::http::{ApiDoc, Ports, router};
+pub use shared_kernel::value_objects::PAYROLL_READ;
 
 pub const PERMISSIONS: &[&str] = &[
     "payroll:create",

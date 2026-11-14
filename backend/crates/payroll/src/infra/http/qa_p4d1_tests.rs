@@ -670,7 +670,7 @@ async fn qa_p4d1_net_pay_by_purpose_requires_payroll_read(pool: PgPool) {
         "net minus the 13th part"
     );
     assert_eq!(salary.origin_id, m0);
-    assert_eq!(salary.default_due_on, NaiveDate::from_ymd_opt(2026, 11, 6));
+    assert_eq!(salary.default_due_on, NaiveDate::from_ymd_opt(2026, 11, 7));
     assert_eq!(
         salary.reference_month,
         NaiveDate::from_ymd_opt(2026, 10, 1).unwrap()

@@ -40,7 +40,7 @@ The design is ADR 0017 (`docs/adr/0017-payroll-and-employer-charges.md`) with Am
 payroll:create  payroll:read  payroll:update  payroll_summary:read
 ```
 
-`payroll:read` ("Folha") is ADR 0016's kernel constant `PAYROLL_READ`. Until ADR 0016 S0a merges, `src/adr0016_stub.rs` defines it; at the merge, delete the stub and import the kernel constant. Every write needs `payroll:read` as well. Until #74 merges, `enterprise/services/calendar.rs` stands in for `shared_kernel::calendar` (weekdays only).
+`payroll:read` ("Folha") and `payroll_summary:read` are ADR 0016's kernel constants `PAYROLL_READ` and `PAYROLL_SUMMARY_READ`. Every write needs `payroll:read` as well. The salary due date (`enterprise/services/calendar.rs`) is the 5th business day from `shared_kernel::calendar`, Monday to Saturday without national holidays, as #74.
 
 ## Ports
 

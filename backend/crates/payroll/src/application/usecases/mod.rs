@@ -25,11 +25,10 @@ pub(crate) mod fixtures;
 use shared_kernel::{Actor, CallerKind, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-pub use crate::adr0016_stub::PAYROLL_READ;
+pub use shared_kernel::value_objects::{PAYROLL_READ, PAYROLL_SUMMARY_READ};
 
 pub const PAYROLL_CREATE: &str = "payroll:create";
 pub const PAYROLL_UPDATE: &str = "payroll:update";
-pub const PAYROLL_SUMMARY_READ: &str = "payroll_summary:read";
 pub const EMPLOYEE_READ: &str = "employee:read";
 
 pub const AUDIT_READ_PERMISSION: &str = PAYROLL_READ;
