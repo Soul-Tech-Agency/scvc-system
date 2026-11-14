@@ -1931,9 +1931,12 @@ async fn a_payment_racing_the_removal_of_a_s_account_never_deadlocks(pool: PgPoo
             expected,
             "round {round}: {pay_status} {pay_body}: a refused payment wrote nothing, an accepted one wrote it all"
         );
+        if paid {
+            assert_eq!(pay_body["data"]["net"], 1_030, "round {round}: {pay_body}");
+        }
         assert_eq!(
             api.balance(account).await,
-            if paid { -1_000 } else { 0 },
+            if paid { -1_030 } else { 0 },
             "round {round}"
         );
     }
