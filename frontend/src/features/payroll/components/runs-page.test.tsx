@@ -233,6 +233,11 @@ describe("RunsPage", () => {
     expect(within(table).getByText("5 funcionários")).toHaveClass("lg:hidden");
     // D5: inside the scroll region the header must not stick over the first row.
     expect(scroller).toHaveClass("[&_th]:static");
+    // D3b: the region is the containing block of the header's sr-only labels, so they cannot widen the page.
+    expect(scroller).toHaveClass("relative");
+    const hiddenLabels = Array.from(table.querySelectorAll("th .sr-only"));
+    expect(hiddenLabels.length).toBeGreaterThan(0);
+    for (const label of hiddenLabels) expect(scroller).toContainElement(label as HTMLElement);
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 

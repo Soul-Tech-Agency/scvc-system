@@ -316,14 +316,15 @@ function RunsList() {
       ) : (
         // Only at 768-1023 px does the table scroll in its own region. A scroll container makes the DataTable's
         // sticky header stick inside it, over the first row (QA D5), so the header is static there and
-        // no other width gets an overflow container at all.
+        // no other width gets an overflow container at all. It is relative so the static header's sr-only
+        // labels (position: absolute) stay inside its scroll instead of widening the page (QA D3b).
         <div
           role={isTablet ? "region" : undefined}
           aria-label={isTablet ? RUNS_TEXTS.caption : undefined}
           tabIndex={isTablet ? 0 : undefined}
           className={
             isTablet
-              ? "min-w-0 overflow-x-auto rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_th]:static"
+              ? "relative min-w-0 overflow-x-auto rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_th]:static"
               : undefined
           }
         >
