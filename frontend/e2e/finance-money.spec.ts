@@ -165,7 +165,7 @@ function isPhone(page: Page): boolean {
   return (page.viewportSize()?.width ?? 1280) < 768;
 }
 
-test.describe("Contas a pagar: the list", () => {
+test.describe("Contas a pagar and a receber: the lists", () => {
   test("lists the row actions in the spec's order and says why a generated conta is not removed", async ({ page }) => {
     await open(page, "/financeiro/contas-a-pagar");
 
@@ -250,6 +250,31 @@ test.describe("Contas a pagar: the list", () => {
       await page.getByRole("dialog", { name: "Mais filtros" }).getByRole("combobox", { name: "Origem: Todas" }).click();
     }
     await expect(page.getByRole("option")).toHaveText(["Todas", "Manual", "Venda", "Fixação", "Retirada", "Acerto entre companhias"]);
+    await page.keyboard.press("Escape");
+  });
+
+  test("offers the origins of a pagar, the employee payment included", async ({ page }) => {
+    await open(page, "/financeiro/contas-a-pagar");
+
+    await expect(page.getByRole("heading", { level: 1, name: "Contas a pagar" })).toBeVisible();
+    if (isPhone(page)) {
+      await page.getByRole("button", { name: /^Filtros/ }).click();
+      await page.getByRole("dialog", { name: "Filtros" }).getByRole("combobox", { name: "Origem: Todas" }).click();
+    } else {
+      await page.getByRole("button", { name: /^Mais filtros/ }).click();
+      await page.getByRole("dialog", { name: "Mais filtros" }).getByRole("combobox", { name: "Origem: Todas" }).click();
+    }
+    await expect(page.getByRole("option")).toHaveText([
+      "Todas",
+      "Manual",
+      "Compra de grão",
+      "Frete",
+      "Compra de insumos",
+      "Comissão de corretagem",
+      "Imposto retido",
+      "Pagamento a funcionário",
+      "Acerto entre companhias",
+    ]);
     await page.keyboard.press("Escape");
   });
 
