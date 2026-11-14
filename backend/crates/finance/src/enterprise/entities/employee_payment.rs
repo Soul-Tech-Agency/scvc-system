@@ -240,6 +240,20 @@ impl EmployeePayment {
         self.status = EmployeePaymentStatus::Canceled;
         Ok(())
     }
+
+    /// The amount of a registered scheduled-salary payment after a raise (ADR 0015 C1-S3). A
+    /// manual payment never changes amount.
+    pub fn change_scheduled_salary_amount(&mut self, amount: i64) -> Result<(), DomainError> {
+        if self.origin.id().is_none() || self.is_canceled() {
+            return Err(DomainError::Invalid {
+                field: "amount",
+                message: "Só o valor de um salário lançado automaticamente pode mudar.".to_string(),
+            });
+        }
+        check(self.kind, self.days, amount)?;
+        self.amount = amount;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -331,5 +345,36 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn only_a_registered_scheduled_salary_changes_amount() {
+        let draft = |origin| EmployeePaymentDraft {
+            company_id: Uuid::now_v7(),
+            employee_id: Uuid::now_v7(),
+            kind: EmployeePaymentKind::Salary,
+            reference_month: date("2026-11-01"),
+            amount: 250_000,
+            days: None,
+            due_on: date("2026-11-07"),
+            category_id: Uuid::now_v7(),
+            notes: None,
+            origin,
+        };
+        let mut scheduled = EmployeePayment::new(draft(EmployeePaymentOrigin::ScheduledSalary(
+            Uuid::now_v7(),
+        )))
+        .unwrap();
+        scheduled.change_scheduled_salary_amount(380_000).unwrap();
+        assert_eq!(scheduled.amount(), 380_000);
+        assert!(scheduled.change_scheduled_salary_amount(0).is_err());
+        assert_eq!(scheduled.amount(), 380_000);
+
+        let mut manual = EmployeePayment::new(draft(EmployeePaymentOrigin::Manual)).unwrap();
+        assert!(manual.change_scheduled_salary_amount(380_000).is_err());
+        assert_eq!(manual.amount(), 250_000);
+
+        scheduled.cancel().unwrap();
+        assert!(scheduled.change_scheduled_salary_amount(400_000).is_err());
     }
 }

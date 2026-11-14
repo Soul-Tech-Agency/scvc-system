@@ -32,7 +32,7 @@ pub use application::queries::planting::PlantingExpense;
 pub use application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
 };
-pub use application::queries::scheduled_salary::ScheduledSalaryPayment;
+pub use application::queries::scheduled_salary::{SalaryPayment, ScheduledSalaryPayment};
 pub use application::queries::settings::SettingsSummary;
 pub use application::usecases::document::purge::PurgeReport as DocumentsPurgeReport;
 pub use enterprise::value_objects::ticket_direction::TicketDirection;
@@ -46,7 +46,7 @@ pub use infra::database::installment_backfill::{
 pub use infra::database::queries::{
     DocumentNoteRef, find_categories, find_category_expenses, find_document_by_access_key,
     find_employee_payment_partner_ids, find_operation_ids, find_payroll_title_ids,
-    find_planting_expenses, find_salary_payment_months, find_sales,
+    find_planting_expenses, find_salary_payment_months, find_salary_payments_since, find_sales,
     find_scheduled_salary_payment_states, find_settings, find_title_partner_id,
 };
 pub use infra::events::{fiscal_note_subscriber, subscribers};

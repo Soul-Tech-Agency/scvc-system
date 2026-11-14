@@ -6,8 +6,9 @@
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::{
-    ActionPerformed, EventEnvelope, InboxEntry, ScheduledSalaryCancelRefused,
-    ScheduledSalaryCanceled, ScheduledSalaryRegistered, ScheduledSalaryRejected,
+    ActionPerformed, EventEnvelope, InboxEntry, ScheduledSalaryAmountChangeRefused,
+    ScheduledSalaryAmountChanged, ScheduledSalaryCancelRefused, ScheduledSalaryCanceled,
+    ScheduledSalaryRegistered, ScheduledSalaryRejected,
 };
 use shared_kernel::value_objects::{PartnerType, capped_money};
 use shared_kernel::{Actor, DomainError, UseCaseError};
@@ -515,6 +516,194 @@ impl CancelScheduledSalaryUseCase {
             Ok(outcome)
         } else {
             Ok(CancelScheduledSalaryOutcome::Duplicate)
+        }
+    }
+}
+
+pub struct ChangeScheduledSalaryAmountRequest {
+    pub launch_id: Uuid,
+    pub change_id: Uuid,
+    pub amount: i64,
+    pub inbox: InboxEntry,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChangeScheduledSalaryAmountOutcome {
+    /// The payment and its payable have `amount` now (or already had it).
+    Changed,
+    /// `title_has_settlements`, `payment_canceled` or `not_found`: nothing changed.
+    Refused { code: String },
+    /// The inbox already had the event.
+    Duplicate,
+}
+
+/// ADR 0015 C1-S3: a raise from a start reference month reaches a launched month. Only the
+/// payment of the launch (`origin = scheduled_salary`) is ever matched, so a manual payment never
+/// changes; a payable with any settlement keeps its amount. Payment and payable are saved with
+/// their versions: a settlement committed meanwhile turns into a conflict, the outbox redelivers,
+/// and the redelivery sees the settlement.
+pub struct ChangeScheduledSalaryAmountUseCase {
+    repositories: Repositories,
+}
+
+impl ChangeScheduledSalaryAmountUseCase {
+    pub fn new(repositories: Repositories) -> Self {
+        Self { repositories }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: ChangeScheduledSalaryAmountRequest,
+    ) -> Result<ChangeScheduledSalaryAmountOutcome, UseCaseError> {
+        require_system(actor)?;
+        capped_money("amount", request.amount)?;
+        let company_id = actor.company_id();
+        let mut changes = Changes::received(request.inbox);
+        let Some(stored) = self
+            .repositories
+            .employee_payments
+            .find_scheduled_salary_payments(company_id, &[request.launch_id])
+            .await?
+            .into_iter()
+            .next()
+        else {
+            return self
+                .refused(actor, changes, &request, None, "not_found")
+                .await;
+        };
+        let title = self
+            .repositories
+            .titles
+            .find_employee_payment_title_any(company_id, stored.id())
+            .await?;
+        let title = match title {
+            Some(title) if !stored.is_canceled() && !title.is_removed() => title,
+            _ => {
+                return self
+                    .refused(
+                        actor,
+                        changes,
+                        &request,
+                        Some(stored.id()),
+                        "payment_canceled",
+                    )
+                    .await;
+            }
+        };
+        if title.has_settlements() {
+            return self
+                .refused(
+                    actor,
+                    changes,
+                    &request,
+                    Some(stored.id()),
+                    "title_has_settlements",
+                )
+                .await;
+        }
+
+        if stored.amount() == request.amount && title.amount() == request.amount {
+            changes.actions.push(
+                ActionPerformed::new(
+                    actor,
+                    "finance.employee_payment.scheduled_salary_amount_answer",
+                    "employee_payment",
+                    stored.id(),
+                )
+                .after(json!({ "launch_id": request.launch_id, "change_id": request.change_id })),
+            );
+        } else {
+            let mut payment = stored.clone();
+            payment.change_scheduled_salary_amount(request.amount)?;
+            let mut changed = title.clone();
+            changed.change_scheduled_salary_amount(request.amount)?;
+            changes.actions.push(
+                ActionPerformed::new(
+                    actor,
+                    "finance.employee_payment.salary_amount_change",
+                    "employee_payment",
+                    payment.id(),
+                )
+                .before(json!({ "amount": stored.amount() }))
+                .after(json!({
+                    "amount": payment.amount(),
+                    "launch_id": request.launch_id,
+                    "change_id": request.change_id,
+                    "title_id": changed.id(),
+                }))
+                .personal_fields(["/amount"])
+                .read_permission("employee_payment:read")
+                .subject_ids([payment.employee_id()]),
+            );
+            changes.employee_payments.push(Stored::Changed(payment));
+            changes.titles.push(Stored::Changed(changed));
+        }
+        changes.events.push(EventEnvelope::new(
+            actor,
+            &ScheduledSalaryAmountChanged {
+                company_id,
+                launch_id: request.launch_id,
+                change_id: request.change_id,
+                amount: request.amount,
+            },
+        ));
+        self.commit(changes, ChangeScheduledSalaryAmountOutcome::Changed)
+            .await
+    }
+
+    async fn refused(
+        &self,
+        actor: &Actor,
+        mut changes: Changes,
+        request: &ChangeScheduledSalaryAmountRequest,
+        payment_id: Option<Uuid>,
+        code: &str,
+    ) -> Result<ChangeScheduledSalaryAmountOutcome, UseCaseError> {
+        changes.actions.push(
+            ActionPerformed::new(
+                actor,
+                "finance.employee_payment.salary_amount_change_refuse",
+                if payment_id.is_some() {
+                    "employee_payment"
+                } else {
+                    "scheduled_salary_launch"
+                },
+                payment_id.unwrap_or(request.launch_id),
+            )
+            .after(json!({
+                "launch_id": request.launch_id,
+                "change_id": request.change_id,
+                "code": code,
+            })),
+        );
+        changes.events.push(EventEnvelope::new(
+            actor,
+            &ScheduledSalaryAmountChangeRefused {
+                company_id: actor.company_id(),
+                launch_id: request.launch_id,
+                change_id: request.change_id,
+                code: code.to_string(),
+            },
+        ));
+        self.commit(
+            changes,
+            ChangeScheduledSalaryAmountOutcome::Refused {
+                code: code.to_string(),
+            },
+        )
+        .await
+    }
+
+    async fn commit(
+        &self,
+        changes: Changes,
+        outcome: ChangeScheduledSalaryAmountOutcome,
+    ) -> Result<ChangeScheduledSalaryAmountOutcome, UseCaseError> {
+        if self.repositories.unit_of_work.commit(changes).await? {
+            Ok(outcome)
+        } else {
+            Ok(ChangeScheduledSalaryAmountOutcome::Duplicate)
         }
     }
 }

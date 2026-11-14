@@ -1575,13 +1575,14 @@ async fn write_employee_payment(
         }
         Stored::Changed(payment) => {
             let updated = sqlx::query(
-                "UPDATE finance.employee_payments SET status = $4, version = version + 1
+                "UPDATE finance.employee_payments SET status = $4, amount = $5, version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(payment.id())
             .bind(payment.company_id())
             .bind(payment.version())
             .bind(payment.status().as_str())
+            .bind(payment.amount())
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "employee_payments")?;
