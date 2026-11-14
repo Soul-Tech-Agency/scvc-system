@@ -1,7 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { PiggyBank } from "lucide-react";
+import Link from "next/link";
+import { Info, PiggyBank } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useId, useRef } from "react";
 
@@ -12,6 +13,7 @@ import { CreateLink, FilteredEmpty } from "@/components/shared/list-parts";
 import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { SearchInput } from "@/components/shared/search-input";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -19,12 +21,13 @@ import { useCan } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { addMonths, currentMonthInBrasilia, isYearMonth } from "@/lib/month";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { cn } from "@/lib/utils";
 
 import { useChargeProfiles, type ChargeProfile } from "../api/charge-profiles";
 import { runKeys } from "../api/keys";
 import { useProvisions, type ProvisionBalance } from "../api/provisions";
 import { fetchRuns } from "../api/runs";
-import type { RunListQuery } from "../api/types";
+import type { RunListQuery, RunSummaryData } from "../api/types";
 import { competenceDate, formatCompetence, monthOf } from "../lib/competence";
 import { newRunPath } from "../lib/paths";
 import { PAYROLL_CREATE, PAYROLL_READ } from "../lib/permissions";
@@ -56,11 +59,14 @@ export const PROVISIONS_TEXTS = {
     status: "Situação",
   },
   removed: "Funcionário removido",
-  nameUnavailable: "Nome indisponível",
+  removedHint: "Este funcionário foi removido do cadastro.",
+  terminated: "Desligado",
+  noMonthlyRun: (month: string) =>
+    `Ainda não há folha mensal de ${month}. Os saldos são os do fim do último mês com folha; nada foi provisionado em ${month}.`,
   open: (name: string) => `Ver extrato de ${name}`,
   viewStatement: "Ver extrato",
-  emptyTitle: (month: string) => `Nenhuma provisão em ${month}`,
-  emptyDescription: "As provisões nascem da folha mensal do mês. Registre a folha para ver os saldos.",
+  emptyTitle: (month: string) => `Nenhuma provisão até ${month}`,
+  emptyDescription: "As provisões nascem da folha mensal. Registre a folha para ver os saldos.",
   record: "Registrar folha",
   filteredDescription: "Nenhum funcionário corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
 };
@@ -77,22 +83,46 @@ const provisionParams = {
 
 const LATEST_MONTHLY: RunListQuery = { page: 1, per_page: 1, run_type: "monthly" };
 
+export function accruesProvisions(runs: readonly RunSummaryData[]): boolean {
+  return runs.some((run) => run.run_type === "monthly" && !run.void);
+}
+
+function monthRunsQuery(competence: string): RunListQuery {
+  const date = competenceDate(competence);
+  return { from: date, to: date, page: 1, per_page: 100 };
+}
+
+function useMissingMonthlyRun(competence: string | null): boolean {
+  const query = monthRunsQuery(competence ?? "");
+  const runs = useQuery({
+    queryKey: runKeys.list(query),
+    queryFn: ({ signal }) => fetchRuns(query, signal),
+    enabled: competence !== null,
+  });
+  return runs.isSuccess && !accruesProvisions(runs.data.data);
+}
+
 export function isNegative(row: ProvisionBalance): boolean {
   return vacationOf(row.balance) < 0 || thirteenthOf(row.balance) < 0;
 }
 
-export function provisionNameOf(row: ProvisionBalance | undefined): string | null {
-  if (!row) return null;
-  if (row.employee_purged) return PROVISIONS_TEXTS.removed;
-  return row.employee_name ?? PROVISIONS_TEXTS.nameUnavailable;
+function isRemoved(row: ProvisionBalance): boolean {
+  return row.employee_purged || row.employee_name === null;
+}
+
+export function provisionNameOf(row: ProvisionBalance): string {
+  return row.employee_purged || row.employee_name === null ? PROVISIONS_TEXTS.removed : row.employee_name;
+}
+
+export function isTerminatedBy(row: ProvisionBalance, competence: string): boolean {
+  return row.terminated_on !== null && monthOf(row.terminated_on) <= competence;
 }
 
 function sortRows(rows: readonly ProvisionBalance[]): ProvisionBalance[] {
-  const named = (row: ProvisionBalance) => !row.employee_purged && typeof row.employee_name === "string";
   const present = rows
-    .filter(named)
+    .filter((row) => !isRemoved(row))
     .sort((a, b) => (a.employee_name ?? "").localeCompare(b.employee_name ?? "", "pt-BR"));
-  return [...present, ...rows.filter((row) => !named(row))];
+  return [...present, ...rows.filter(isRemoved)];
 }
 
 function normalized(text: string): string {
@@ -100,10 +130,10 @@ function normalized(text: string): string {
 }
 
 function matches(row: ProvisionBalance, show: Show, search: string): boolean {
-  if (show === "com_saldo" && row.balance.total === 0) return false;
+  if (show === "com_saldo" && vacationOf(row.balance) === 0 && thirteenthOf(row.balance) === 0) return false;
   if (show === "negativo" && !isNegative(row)) return false;
   if (search === "") return true;
-  return normalized(provisionNameOf(row) ?? "").includes(normalized(search));
+  return normalized(provisionNameOf(row)).includes(normalized(search));
 }
 
 function sum(rows: readonly ProvisionBalance[], pick: (row: ProvisionBalance) => number): number {
@@ -157,18 +187,37 @@ function Figures({ rows, month }: { rows: readonly ProvisionBalance[]; month: st
   );
 }
 
-function Name({ row }: { row: ProvisionBalance }) {
-  const name = provisionNameOf(row) ?? PROVISIONS_TEXTS.removed;
-  return row.employee_purged || typeof row.employee_name !== "string" ? <span className="text-muted-foreground">{name}</span> : <>{name}</>;
+function Name({ row, competence }: { row: ProvisionBalance; competence: string }) {
+  if (isRemoved(row)) {
+    return (
+      <span className="text-muted-foreground" title={PROVISIONS_TEXTS.removedHint}>
+        {PROVISIONS_TEXTS.removed}
+        <span className="sr-only"> {PROVISIONS_TEXTS.removedHint}</span>
+      </span>
+    );
+  }
+  return (
+    <>
+      {row.employee_name}
+      {isTerminatedBy(row, competence) ? (
+        <span className="font-normal text-muted-foreground max-md:block md:ms-2">
+          <span className="sr-only">, </span>
+          {PROVISIONS_TEXTS.terminated}
+        </span>
+      ) : null}
+    </>
+  );
 }
 
 function ProvisionsTable({
   rows,
   month,
+  competence,
   onOpen,
 }: {
   rows: readonly ProvisionBalance[];
   month: string;
+  competence: string;
   onOpen: (row: ProvisionBalance, trigger: HTMLElement) => void;
 }) {
   return (
@@ -203,13 +252,13 @@ function ProvisionsTable({
               <button
                 type="button"
                 className="text-left font-medium underline-offset-4 hover:underline focus-visible:underline"
-                aria-label={PROVISIONS_TEXTS.open(provisionNameOf(row) ?? PROVISIONS_TEXTS.removed)}
+                aria-label={PROVISIONS_TEXTS.open(provisionNameOf(row))}
                 onClick={(event) => {
                   event.stopPropagation();
                   onOpen(row, event.currentTarget);
                 }}
               >
-                <Name row={row} />
+                <Name row={row} competence={competence} />
               </button>
             </TableCell>
             <TableCell className="text-right">
@@ -253,10 +302,12 @@ function ProvisionsTable({
 function ProvisionBlocks({
   rows,
   month,
+  competence,
   onOpen,
 }: {
   rows: readonly ProvisionBalance[];
   month: string;
+  competence: string;
   onOpen: (row: ProvisionBalance, trigger: HTMLElement) => void;
 }) {
   return (
@@ -264,7 +315,7 @@ function ProvisionBlocks({
       {rows.map((row) => (
         <li key={row.employee_id} className="relative flex flex-col gap-2 rounded-lg border p-4">
           <span className="flex flex-wrap items-center justify-between gap-2 font-medium">
-            <Name row={row} />
+            <Name row={row} competence={competence} />
             {isNegative(row) ? <NegativeBadge /> : null}
           </span>
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
@@ -288,7 +339,7 @@ function ProvisionBlocks({
           <button
             type="button"
             className="self-start text-sm text-primary underline-offset-4 after:absolute after:inset-0 hover:underline focus-visible:underline"
-            aria-label={PROVISIONS_TEXTS.open(provisionNameOf(row) ?? PROVISIONS_TEXTS.removed)}
+            aria-label={PROVISIONS_TEXTS.open(provisionNameOf(row))}
             onClick={(event) => onOpen(row, event.currentTarget)}
           >
             {PROVISIONS_TEXTS.viewStatement}
@@ -345,6 +396,9 @@ function ProvisionsView() {
   const shown = all.filter((row) => matches(row, show, search));
   const profile = competence ? profileFor(profiles.data, competence) : null;
   const opened = params.funcionario;
+  const stale = provisions.isPlaceholderData;
+  const missingMonthlyRun = useMissingMonthlyRun(competence);
+  const openedRow = all.find((row) => row.employee_id === opened);
 
   const open = (row: ProvisionBalance, element: HTMLElement) => {
     trigger.current = element;
@@ -388,49 +442,65 @@ function ProvisionsView() {
   return (
     <div className="flex flex-col">
       {header}
-      <p className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        <span>
-          {[
-            PROVISIONS_TEXTS.balanceAt(month),
-            profile ? PROVISIONS_TEXTS.profileOf(formatCompetence(profile.valid_from)) : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-        {profile && !profile.confirmed ? <ProfileBadge confirmed={false} /> : null}
-      </p>
-      {all.length === 0 ? (
-        <EmptyState
-          icon={PiggyBank}
-          title={PROVISIONS_TEXTS.emptyTitle(month)}
-          description={PROVISIONS_TEXTS.emptyDescription}
-          action={canCreate ? <CreateLink href={newRunPath(competence)}>{PROVISIONS_TEXTS.record}</CreateLink> : null}
-        />
-      ) : (
-        <>
-          <Figures rows={all} month={month} />
-          <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center">
-            <SearchInput
-              value={search}
-              onSearch={(next) => void setParams({ busca: next === "" ? null : next })}
-              label={PROVISIONS_TEXTS.search}
-              placeholder={PROVISIONS_TEXTS.searchPlaceholder}
-              className="md:w-72"
-            />
-            <ShowSelect value={show} onChange={(next) => void setParams({ mostrar: next === "com_saldo" ? null : next })} />
-          </div>
-          {shown.length === 0 ? (
-            <FilteredEmpty description={PROVISIONS_TEXTS.filteredDescription} onClear={clearFilters} />
-          ) : wide ? (
-            <ProvisionsTable rows={shown} month={month} onOpen={open} />
-          ) : (
-            <ProvisionBlocks rows={shown} month={month} onOpen={open} />
-          )}
-        </>
-      )}
+      <div className={cn("flex flex-col", stale && "opacity-60")} aria-busy={stale || undefined}>
+        <p className="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <span>
+            {[
+              PROVISIONS_TEXTS.balanceAt(month),
+              profile ? PROVISIONS_TEXTS.profileOf(formatCompetence(profile.valid_from)) : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+          {profile && !profile.confirmed ? <ProfileBadge confirmed={false} /> : null}
+        </p>
+        {all.length === 0 ? (
+          <EmptyState
+            icon={PiggyBank}
+            title={PROVISIONS_TEXTS.emptyTitle(month)}
+            description={PROVISIONS_TEXTS.emptyDescription}
+            action={canCreate ? <CreateLink href={newRunPath(competence)}>{PROVISIONS_TEXTS.record}</CreateLink> : null}
+          />
+        ) : (
+          <>
+            {missingMonthlyRun ? (
+              <Alert variant="info" role="status" className="mb-4">
+                <Info aria-hidden="true" />
+                <AlertDescription className="flex flex-col items-start gap-2">
+                  <p>{PROVISIONS_TEXTS.noMonthlyRun(month)}</p>
+                  {canCreate ? (
+                    <Link href={newRunPath(competence)} className="font-medium text-foreground underline underline-offset-4">
+                      {PROVISIONS_TEXTS.record}
+                    </Link>
+                  ) : null}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            <Figures rows={all} month={month} />
+            <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center">
+              <SearchInput
+                value={search}
+                onSearch={(next) => void setParams({ busca: next === "" ? null : next })}
+                label={PROVISIONS_TEXTS.search}
+                placeholder={PROVISIONS_TEXTS.searchPlaceholder}
+                className="md:w-72"
+              />
+              <ShowSelect value={show} onChange={(next) => void setParams({ mostrar: next === "com_saldo" ? null : next })} />
+            </div>
+            {shown.length === 0 ? (
+              <FilteredEmpty description={PROVISIONS_TEXTS.filteredDescription} onClear={clearFilters} />
+            ) : wide ? (
+              <ProvisionsTable rows={shown} month={month} competence={competence} onOpen={open} />
+            ) : (
+              <ProvisionBlocks rows={shown} month={month} competence={competence} onOpen={open} />
+            )}
+          </>
+        )}
+      </div>
       <ProvisionStatementSheet
         employeeId={opened}
-        name={provisionNameOf(all.find((row) => row.employee_id === opened))}
+        name={openedRow && !isRemoved(openedRow) ? openedRow.employee_name : null}
+        removed={openedRow ? isRemoved(openedRow) : false}
         competence={competence}
         onClose={() => void setParams({ funcionario: null })}
         returnFocus={trigger}

@@ -1,10 +1,12 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Info } from "lucide-react";
+import Link from "next/link";
 import { useState, type RefObject } from "react";
 
 import { ErrorState } from "@/components/shared/error-state";
 import { LoadingState } from "@/components/shared/loading-state";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -16,20 +18,27 @@ import { useProvisionStatement, type StatementRow } from "../api/provisions";
 import { competenceDate, formatCompetence, monthOf } from "../lib/competence";
 import type { RunType } from "../api/types";
 import { RUN_TYPE_LABELS } from "../lib/labels";
+import { runPath } from "../lib/paths";
 import { BalanceMoney, SignedMoney } from "./provision-parts";
 
 const PAGE_MONTHS = 12;
+const MAX_MONTHS = 121;
 
 export const STATEMENT_TEXTS = {
   title: (name: string) => `Provisões de ${name}`,
   unnamed: "Provisões do funcionário",
+  removedTitle: "Provisões de funcionário removido",
+  removedAlert:
+    "Este funcionário foi removido do cadastro. O nome e o cargo não estão mais disponíveis; os valores continuam na folha.",
   description: "Extrato das provisões de férias e de 13º salário, mês a mês.",
   vacation: "Férias",
   thirteenth: "13º salário",
   vacationCaption: "Extrato da provisão de férias",
   thirteenthCaption: "Extrato da provisão de 13º salário",
   balance: "Saldo",
-  columns: { month: "Mês", movement: "Movimento", principal: "Principal", charges: "Encargos", balance: "Saldo" },
+  columns: { month: "Mês", movement: "Movimento", principal: "Principal", charges: "Encargos", balance: "Saldo", run: "Folha" },
+  viewRun: "Ver a folha",
+  viewRunOf: (runType: string, month: string, version: number) => `Ver a folha ${runType} de ${month}, versão ${version}`,
   opening: "Saldo inicial",
   vacationAccrual: "Provisão do mês (1/12 + 1/3)",
   thirteenthAccrual: "Provisão do mês (1/12)",
@@ -92,6 +101,19 @@ export function movementText(row: StatementRow, part: Part): string {
   }
 }
 
+function RunLink({ row }: { row: StatementRow }) {
+  if (row.run_id === null || row.version === null) return null;
+  return (
+    <Link
+      href={`${runPath(row.run_id)}?versao=${row.version}`}
+      className="text-primary underline-offset-4 hover:underline focus-visible:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
+      aria-label={STATEMENT_TEXTS.viewRunOf(runTypeLabel(row.run_type), formatCompetence(row.competence), row.version)}
+    >
+      {STATEMENT_TEXTS.viewRun}
+    </Link>
+  );
+}
+
 export function newestFirst(rows: readonly StatementRow[]): StatementRow[] {
   return rows
     .map((row, index) => ({ row, index }))
@@ -131,6 +153,9 @@ function StatementTable({ rows, part }: { rows: readonly StatementRow[]; part: P
               <TableHead scope="col" className="text-right">
                 {STATEMENT_TEXTS.columns.balance}
               </TableHead>
+              <TableHead scope="col">
+                <span className="sr-only">{STATEMENT_TEXTS.columns.run}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -146,6 +171,9 @@ function StatementTable({ rows, part }: { rows: readonly StatementRow[]; part: P
                 </TableCell>
                 <TableCell className="text-right">
                   <BalanceMoney value={balanceOf(row, part)} />
+                </TableCell>
+                <TableCell>
+                  <RunLink row={row} />
                 </TableCell>
               </TableRow>
             ))}
@@ -168,7 +196,7 @@ function Statement({ employeeId, competence }: { employeeId: string; competence:
   const rows = newestFirst(statement.data ?? []);
   const oldest = rows[rows.length - 1];
   const hasOpening = rows.some((row) => row.kind === "opening");
-  const mayHaveEarlier = !hasOpening && oldest !== undefined && monthOf(oldest.competence) === monthOf(range.from);
+  const mayHaveEarlier = months + PAGE_MONTHS <= MAX_MONTHS && !hasOpening && oldest !== undefined && monthOf(oldest.competence) === monthOf(range.from);
 
   return (
     <div className="flex flex-col gap-6">
@@ -203,12 +231,14 @@ function Statement({ employeeId, competence }: { employeeId: string; competence:
 export function ProvisionStatementSheet({
   employeeId,
   name,
+  removed,
   competence,
   onClose,
   returnFocus,
 }: {
   employeeId: string | null;
   name: string | null;
+  removed: boolean;
   competence: string;
   onClose: () => void;
   returnFocus: RefObject<HTMLElement | null>;
@@ -234,10 +264,18 @@ export function ProvisionStatementSheet({
         {employeeId ? (
           <>
             <SheetHeader>
-              <SheetTitle>{name ? STATEMENT_TEXTS.title(name) : STATEMENT_TEXTS.unnamed}</SheetTitle>
+              <SheetTitle>
+                {removed ? STATEMENT_TEXTS.removedTitle : name ? STATEMENT_TEXTS.title(name) : STATEMENT_TEXTS.unnamed}
+              </SheetTitle>
               <SheetDescription className="sr-only">{STATEMENT_TEXTS.description}</SheetDescription>
             </SheetHeader>
-            <div className="px-4 pb-4">
+            <div className="flex flex-col gap-4 px-4 pb-4">
+              {removed ? (
+                <Alert variant="info">
+                  <Info aria-hidden="true" />
+                  <AlertDescription>{STATEMENT_TEXTS.removedAlert}</AlertDescription>
+                </Alert>
+              ) : null}
               <Statement key={employeeId} employeeId={employeeId} competence={competence} />
             </div>
           </>

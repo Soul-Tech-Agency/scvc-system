@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
 import { setViewportWidth } from "@/test/match-media";
-import { aChargeProfile } from "@/test/payroll/factories";
-import { anError, serveChargeProfiles } from "@/test/payroll/handlers";
+import { aChargeProfile, aRunSummary } from "@/test/payroll/factories";
+import { anError, serveChargeProfiles, serveRuns } from "@/test/payroll/handlers";
 import { aProvisionBalance, aStatementRow, amounts, serveProvisions, serveStatement } from "@/test/payroll/provisions";
 import { renderPayrollPage } from "@/test/payroll/render";
 
@@ -44,6 +44,7 @@ const anaStatement = [
     balance: amounts(75_833, 20_677, 21_667, 2_333),
     run_type: "vacation",
     version: 1,
+    run_id: "01960000-0000-7000-8000-0000000f0001",
     recorded_at: "2026-09-20T13:00:00Z",
   }),
   aStatementRow({
@@ -54,6 +55,7 @@ const anaStatement = [
     balance: amounts(125_833, 34_177, 21_667, 2_333),
     run_type: "vacation",
     version: 2,
+    run_id: "01960000-0000-7000-8000-0000000f0001",
     recorded_at: "2026-10-02T13:00:00Z",
   }),
   aStatementRow({
@@ -86,6 +88,7 @@ beforeEach(() => {
   setViewportWidth(1280);
   serveChargeProfiles([aChargeProfile({ confirmed: true })]);
   serveProvisions([ana, maria]);
+  serveRuns([aRunSummary({ competence: "2026-10-01" })]);
 });
 
 afterEach(() => {
@@ -105,16 +108,24 @@ describe("ProvisionStatementSheet", () => {
 
     const vacation = await within(sheet).findByRole("table", { name: "Extrato da provisão de férias" });
     expect(rowTexts(vacation)).toEqual([
-      ["10/2026", "Provisão do mês (1/12 + 1/3)", "+R$ 258,33", "+R$ 71,77", "R$ 1.930,20"],
-      ["09/2026", "Estorno do consumo (versão 2)", "+R$ 500,00", "+R$ 135,00", "R$ 1.600,10"],
-      ["09/2026", "Consumo: folha Férias de 09/2026 (versão 1)", "−R$ 500,00", "−R$ 135,00", "R$ 965,10"],
-      ["09/2026", "Provisão do mês (1/12 + 1/3)", "+R$ 258,33", "+R$ 71,77", "R$ 1.600,10"],
-      ["08/2026", "Saldo inicial", "+R$ 1.000,00", "+R$ 270,00", "R$ 1.270,00"],
+      ["10/2026", "Provisão do mês (1/12 + 1/3)", "+R$ 258,33", "+R$ 71,77", "R$ 1.930,20", ""],
+      ["09/2026", "Estorno do consumo (versão 2)", "+R$ 500,00", "+R$ 135,00", "R$ 1.600,10", "Ver a folha"],
+      ["09/2026", "Consumo: folha Férias de 09/2026 (versão 1)", "−R$ 500,00", "−R$ 135,00", "R$ 965,10", "Ver a folha"],
+      ["09/2026", "Provisão do mês (1/12 + 1/3)", "+R$ 258,33", "+R$ 71,77", "R$ 1.600,10", ""],
+      ["08/2026", "Saldo inicial", "+R$ 1.000,00", "+R$ 270,00", "R$ 1.270,00", ""],
     ]);
+    expect(within(vacation).getByRole("link", { name: "Ver a folha Férias de 09/2026, versão 1" })).toHaveAttribute(
+      "href",
+      "/folha/01960000-0000-7000-8000-0000000f0001?versao=1",
+    );
+    expect(within(vacation).getByRole("link", { name: "Ver a folha Férias de 09/2026, versão 2" })).toHaveAttribute(
+      "href",
+      "/folha/01960000-0000-7000-8000-0000000f0001?versao=2",
+    );
     const thirteenth = within(sheet).getByRole("table", { name: "Extrato da provisão de 13º salário" });
     expect(rowTexts(thirteenth)).toEqual([
-      ["10/2026", "Provisão do mês (1/12)", "+R$ 216,67", "+R$ 23,33", "R$ 480,00"],
-      ["09/2026", "Provisão do mês (1/12)", "+R$ 216,67", "+R$ 23,33", "R$ 240,00"],
+      ["10/2026", "Provisão do mês (1/12)", "+R$ 216,67", "+R$ 23,33", "R$ 480,00", ""],
+      ["09/2026", "Provisão do mês (1/12)", "+R$ 216,67", "+R$ 23,33", "R$ 240,00", ""],
     ]);
     expect(within(sheet).queryByRole("button", { name: "Ver anteriores" })).not.toBeInTheDocument();
 
@@ -140,6 +151,25 @@ describe("ProvisionStatementSheet", () => {
 
     await userEvent.click(within(sheet).getByRole("button", { name: "Ver anteriores" }));
     await waitFor(() => expect(served.requests.at(-1)).toMatchObject({ from: "2024-11-01", to: "2026-10-01" }));
+  });
+
+  it("titles a removed employee's statement and says why the name is missing", async () => {
+    const removed = aProvisionBalance({
+      employee_id: "01960000-0000-7000-8000-0000000e0009",
+      employee_name: null,
+      employee_purged: true,
+    });
+    serveProvisions([ana, removed]);
+    serveStatement({ [removed.employee_id]: anaStatement });
+    renderPayrollPage(<ProvisionsPage />, { searchParams: "?competencia=2026-10" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ver extrato de Funcionário removido" }));
+    const sheet = await screen.findByRole("dialog", { name: "Provisões de funcionário removido" });
+    expect(
+      within(sheet).getByText(
+        "Este funcionário foi removido do cadastro. O nome e o cargo não estão mais disponíveis; os valores continuam na folha.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows the statement's error with a retry", async () => {

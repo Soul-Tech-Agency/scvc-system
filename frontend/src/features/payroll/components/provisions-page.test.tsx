@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
 import { setViewportWidth } from "@/test/match-media";
-import { aChargeProfile } from "@/test/payroll/factories";
-import { serveChargeProfiles } from "@/test/payroll/handlers";
+import { aChargeProfile, aRunSummary } from "@/test/payroll/factories";
+import { serveChargeProfiles, serveRuns } from "@/test/payroll/handlers";
 import { aProvisionBalance, amounts, serveProvisions } from "@/test/payroll/provisions";
 import { renderPayrollPage } from "@/test/payroll/render";
 
@@ -60,6 +60,7 @@ function firstCellTexts(table: HTMLElement): string[] {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-14T13:00:00Z") });
   setViewportWidth(1280);
+  serveRuns([aRunSummary({ competence: "2026-10-01" })]);
 });
 
 afterEach(() => {
@@ -81,7 +82,13 @@ describe("ProvisionsPage", () => {
       "No mês",
       "Situação",
     ]);
-    expect(firstCellTexts(table)).toEqual(["Ana Souza", "José Lima", "Maria Souza", "Funcionário removido"]);
+    expect(firstCellTexts(table)).toEqual([
+      "Ana Souza",
+      "José Lima",
+      "Maria Souza",
+      "Funcionário removido Este funcionário foi removido do cadastro.",
+    ]);
+    expect(within(table).getByTitle("Este funcionário foi removido do cadastro.")).toHaveClass("text-muted-foreground");
 
     const [anaRow, , mariaRow] = bodyRows(table);
     const anaCells = within(anaRow).getAllByRole("cell");

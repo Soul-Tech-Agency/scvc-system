@@ -4,7 +4,8 @@ import { API_BASE_URL, createApiClient, dataOf } from "@/lib/api/client";
 
 import { payrollKeys } from "./keys";
 import type {
-  PendingEmployeeNameFields,
+  PendingBalanceFields,
+  PendingStatementFields,
   ProvisionBalanceData,
   ProvisionPaths,
   StatementRowData,
@@ -12,8 +13,8 @@ import type {
 
 const provisionsApi = createApiClient<ProvisionPaths>(API_BASE_URL);
 
-export type ProvisionBalance = ProvisionBalanceData & PendingEmployeeNameFields;
-export type StatementRow = StatementRowData;
+export type ProvisionBalance = ProvisionBalanceData & PendingBalanceFields;
+export type StatementRow = StatementRowData & PendingStatementFields;
 
 export const provisionKeys = {
   all: [...payrollKeys.all, "provisions"] as const,
@@ -45,6 +46,7 @@ export function useProvisions(competence: string | null) {
     queryFn: ({ signal }) => fetchProvisions(competence ?? "", signal),
     enabled: competence !== null,
     placeholderData: keepPreviousData,
+    refetchOnMount: "always",
   });
 }
 
@@ -53,6 +55,7 @@ export function useProvisionStatement(employeeId: string | null, range: { from: 
     queryKey: provisionKeys.statement(employeeId ?? "", range.from, range.to),
     queryFn: ({ signal }) => fetchProvisionStatement(employeeId ?? "", range, signal),
     enabled: employeeId !== null,
+    refetchOnMount: "always",
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[3] === employeeId ? previous : undefined,
   });

@@ -1,7 +1,7 @@
 import { createOpenApiHttp } from "openapi-msw";
 
-import type { ProvisionBalance } from "@/features/payroll/api/provisions";
-import type { AmountsData, ProvisionPaths, StatementRowData } from "@/features/payroll/api/provisions-types";
+import type { ProvisionBalance, StatementRow } from "@/features/payroll/api/provisions";
+import type { AmountsData, ProvisionPaths } from "@/features/payroll/api/provisions-types";
 
 import { API_URL } from "../msw/http";
 import { server } from "../msw/server";
@@ -29,13 +29,14 @@ export function aProvisionBalance(overrides: Partial<ProvisionBalance> = {}): Pr
     employee_id: "01960000-0000-7000-8000-0000000e0001",
     employee_name: "Ana Souza",
     employee_purged: false,
+    terminated_on: null,
     month: amounts(25_833, 7_177, 21_667, 2_333),
     balance: amounts(165_000, 47_010, 90_000, 8_000),
     ...overrides,
   };
 }
 
-export function aStatementRow(overrides: Partial<StatementRowData> = {}): StatementRowData {
+export function aStatementRow(overrides: Partial<StatementRow> = {}): StatementRow {
   return {
     competence: "2026-10-01",
     kind: "accrual",
@@ -47,18 +48,20 @@ export function aStatementRow(overrides: Partial<StatementRowData> = {}): Statem
     run_type: null,
     version: null,
     recorded_at: null,
+    run_id: null,
     ...overrides,
   };
 }
 
 export function serveProvisions(
   rows: ProvisionBalance[],
-  { failure }: { failure?: Failure } = {},
+  { failure, gate }: { failure?: Failure; gate?: Promise<void> } = {},
 ): { queries: URLSearchParams[] } {
   const record = { queries: [] as URLSearchParams[] };
   server.use(
-    provisionsHttp.get("/payroll/provisions", ({ request, response }) => {
+    provisionsHttp.get("/payroll/provisions", async ({ request, response }) => {
       record.queries.push(new URL(request.url).searchParams);
+      if (gate) await gate;
       if (failure) return response("default").json(failure.body, { status: failure.status });
       return response(200).json({ data: rows });
     }),
@@ -67,7 +70,7 @@ export function serveProvisions(
 }
 
 export function serveStatement(
-  rowsByEmployee: Record<string, StatementRowData[]>,
+  rowsByEmployee: Record<string, StatementRow[]>,
   { failure }: { failure?: Failure } = {},
 ): { requests: { employeeId: string; from: string | null; to: string | null }[] } {
   const record = { requests: [] as { employeeId: string; from: string | null; to: string | null }[] };

@@ -31,9 +31,14 @@ export type StatementRowData = {
 
 export type ProvisionStatementBody = { data: StatementRowData[] };
 
-export type PendingEmployeeNameFields = {
-  employee_name?: string | null;
-  employee_purged?: boolean;
+export type PendingBalanceFields = {
+  employee_name: string | null;
+  employee_purged: boolean;
+  terminated_on: string | null;
+};
+
+export type PendingStatementFields = {
+  run_id: string | null;
 };
 
 type Headers = { [name: string]: unknown };
@@ -52,9 +57,9 @@ type Read<TPath, TQuery, TResponse> = {
 
 export type ProvisionPaths = {
   "/payroll/provisions": {
-    get: Read<never, { competence: string }, { data: (ProvisionBalanceData & PendingEmployeeNameFields)[] }>;
+    get: Read<never, { competence: string }, { data: (ProvisionBalanceData & PendingBalanceFields)[] }>;
   };
   "/payroll/provisions/{employee_id}": {
-    get: Read<{ employee_id: string }, { from: string; to: string }, ProvisionStatementBody>;
+    get: Read<{ employee_id: string }, { from: string; to: string }, { data: (StatementRowData & PendingStatementFields)[] }>;
   };
 };
