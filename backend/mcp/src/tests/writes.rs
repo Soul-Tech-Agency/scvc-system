@@ -17,6 +17,8 @@ const PARTNER: &str = "0190a8a8-7b1c-7c3e-8f00-000000000010";
 const GENERATED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000011";
 const MANUAL: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 const EMPLOYEE_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000013";
+pub(super) const SALARY_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c1";
+pub(super) const SALE_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000c2";
 
 #[derive(Default)]
 pub(super) struct Ledger {
@@ -175,7 +177,12 @@ pub(super) fn write_api(resource: String, ledger: Shared) -> Router {
         .route(
             "/titles/{id}",
             get(|Path(id): Path<String>| async move {
-                let origin = if id == GENERATED { "purchase" } else { "manual" };
+                let origin = match id.as_str() {
+                    GENERATED => "purchase",
+                    SALARY_TITLE => "employee_payment",
+                    SALE_TITLE => "sale",
+                    _ => "manual",
+                };
                 let partner = if id == EMPLOYEE_TITLE { json!(EMPLOYEE) } else if id == QA_NOPAYEE { Value::Null } else { json!(PARTNER) };
                 Json(json!({ "data": {
                     "id": id, "origin": origin, "version": 3, "description": "Energia",
