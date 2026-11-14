@@ -248,6 +248,32 @@ mod tests {
     }
 
     #[test]
+    fn payroll_s_two_uploads_count_with_the_held_bodies_and_its_other_routes_do_not() {
+        let uploads = UploadLimit::new();
+        let media = UploadLimit::media();
+        let id = "0192f1c2-7a3b-7c4d-8e5f-60718293a4b5";
+
+        assert_eq!((uploads.per_caller, uploads.per_company), (2, 4));
+        for path in [
+            "/payroll/imports".to_string(),
+            format!("/payroll/runs/{id}/documents"),
+        ] {
+            assert!((uploads.applies)(&Method::POST, &path), "{path}");
+            assert!(!(media.applies)(&Method::POST, &path), "{path}");
+        }
+        for (method, path) in [
+            (Method::GET, format!("/payroll/runs/{id}/documents")),
+            (Method::DELETE, format!("/payroll/runs/{id}/documents/{id}")),
+            (Method::POST, format!("/payroll/runs/{id}/documents/{id}")),
+            (Method::POST, "/payroll/runs//documents".to_string()),
+            (Method::POST, format!("/payroll/imports/{id}/commit")),
+            (Method::GET, format!("/payroll/documents/{id}/file")),
+        ] {
+            assert!(!(uploads.applies)(&method, &path), "{method} {path}");
+        }
+    }
+
+    #[test]
     fn photos_and_videos_count_on_their_own_with_16_at_once_2_per_caller_and_6_per_company() {
         let media = UploadLimit::media();
 

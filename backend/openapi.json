@@ -34125,7 +34125,7 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "$ref": "#/components/responses/TimeoutOrBusy"
           }
         },
         "security": [
@@ -36366,7 +36366,7 @@
             }
           },
           "503": {
-            "$ref": "#/components/responses/Timeout"
+            "$ref": "#/components/responses/TimeoutOrBusy"
           }
         },
         "security": [

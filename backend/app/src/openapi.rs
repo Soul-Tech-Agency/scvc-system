@@ -368,7 +368,12 @@ mod tests {
             busy["content"]["application/json"]["schema"]["$ref"],
             "#/components/schemas/ErrorBody"
         );
-        for path in ["/invoices", "/fiscal-profile/certificate"] {
+        for path in [
+            "/invoices",
+            "/fiscal-profile/certificate",
+            "/payroll/imports",
+            "/payroll/runs/{id}/documents",
+        ] {
             assert_eq!(
                 spec["paths"][path]["post"]["responses"]["503"]["$ref"],
                 "#/components/responses/TimeoutOrBusy",

@@ -19,6 +19,7 @@ use super::run::RunDocumentData;
 use crate::application::usecases::document::attach::AttachRunDocumentRequest;
 use crate::application::usecases::document::detach::DetachRunDocumentRequest;
 use crate::application::usecases::document::get_file::GetDocumentFileRequest;
+use crate::application::usecases::{PAYROLL_CREATE, require_write};
 
 #[derive(ToSchema)]
 #[allow(dead_code)]
@@ -70,6 +71,9 @@ pub async fn attach(
     ApiPath(path): ApiPath<IdPath>,
     multipart: Multipart,
 ) -> Result<Response, Response> {
+    // Checked before the body is read, so no PDF is buffered for a caller who gets 403
+    // (QA Security PA-1, L-2); the use case checks again.
+    require_write(&actor, PAYROLL_CREATE).map_err(IntoResponse::into_response)?;
     let form = read_form(multipart, &["document_date"]).await?;
     let document_date = form
         .fields

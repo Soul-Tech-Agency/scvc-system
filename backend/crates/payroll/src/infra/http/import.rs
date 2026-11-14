@@ -23,6 +23,7 @@ use crate::application::usecases::import::template::{
     GetImportTemplateRequest, GetImportTemplateUseCase,
 };
 use crate::application::usecases::import::validate::ValidateImportRequest;
+use crate::application::usecases::{PAYROLL_CREATE, require_write};
 use crate::enterprise::entities::import::{Import, Problem};
 
 #[derive(ToSchema)]
@@ -208,6 +209,9 @@ pub async fn validate(
     actor: Actor,
     multipart: Multipart,
 ) -> Result<Response, Response> {
+    // Checked before the body is read, so no file is buffered for a caller who gets 403
+    // (QA Security PA-1, L-2); the use case checks again.
+    require_write(&actor, PAYROLL_CREATE).map_err(IntoResponse::into_response)?;
     let form = read_form(
         multipart,
         &["competence", "run_type", "mapping_id", "columns"],

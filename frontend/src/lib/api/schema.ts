@@ -39147,7 +39147,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            503: components["responses"]["TimeoutOrBusy"];
         };
     };
     payroll_import_commit: {
@@ -40839,7 +40839,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            503: components["responses"]["Timeout"];
+            503: components["responses"]["TimeoutOrBusy"];
         };
     };
     payroll_run_document_detach: {

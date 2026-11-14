@@ -316,3 +316,39 @@ async fn an_opening_only_employee_is_named_in_openings_and_provisions(pool: PgPo
     assert_eq!(openings[0]["employee_purged"], true);
     assert_eq!(openings[0]["amount"], 400_000);
 }
+
+#[sqlx::test(migrations = false)]
+async fn an_upload_without_payroll_create_is_refused_before_its_body_is_read(pool: PgPool) {
+    let env = Env::new(pool).await;
+    let router = env.router_at(T0);
+    let run = record_october(&env, &router, env.a).await;
+    let garbled = |uri: &str| {
+        axum::http::Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header("content-type", "multipart/form-data; boundary=x")
+            .body(axum::body::Body::from("not a multipart body"))
+            .unwrap()
+    };
+    let reader = super::qa_http_tests::user(env.a, &["payroll:read"]);
+
+    for uri in [
+        "/payroll/imports".to_string(),
+        format!("/payroll/runs/{run}/documents"),
+    ] {
+        let refused = send(&router, Some(reader.clone()), garbled(&uri)).await;
+        assert_eq!(
+            refused.status,
+            StatusCode::FORBIDDEN,
+            "{uri}: {}",
+            refused.text()
+        );
+        let read = send(&router, Some(full(env.a)), garbled(&uri)).await;
+        assert!(
+            read.status.is_client_error() && read.status != StatusCode::FORBIDDEN,
+            "{uri}: {} {}",
+            read.status,
+            read.text()
+        );
+    }
+}
