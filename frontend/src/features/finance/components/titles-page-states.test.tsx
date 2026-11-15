@@ -151,8 +151,20 @@ describe("TitlesPage: the filters", () => {
       "Compra de insumos",
       "Comissão de corretagem",
       "Imposto retido",
+      "Pagamento a funcionário",
       "Acerto entre companhias",
     ]);
+  });
+
+  it("filters the pagar by the employee payment origin", async () => {
+    const titles = setup();
+    renderPage(<TitlesPage kind="payable" />);
+    await screen.findByRole("table");
+
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Origem: Todas" }));
+    await userEvent.click(screen.getByRole("option", { name: "Pagamento a funcionário" }));
+    await waitFor(() => expect(lastQuery(titles).get("origin")).toBe("employee_payment"));
   });
 
   it("shows the conta of one origin even when it is already settled", async () => {

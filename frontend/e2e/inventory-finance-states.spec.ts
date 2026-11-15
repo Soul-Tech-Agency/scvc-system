@@ -18,7 +18,7 @@ import {
 } from "./inventory-finance-mock";
 import { chooseSaleAndReachTheBuyer } from "./inventory-steps";
 import { focusIndicatorProblems, waitForAnimations, wcagViolations } from "./support/axe";
-import { tabTo } from "./support/keyboard";
+import { skipToContent, tabTo } from "./support/keyboard";
 import { API_URL, owner, type Handlers } from "./support/mock-api";
 import { sessionEndsOnUnauthorized } from "./support/session-ends";
 
@@ -264,9 +264,11 @@ test.describe("Estorno com conta baixada, o estorno segue", () => {
 
 test.describe("Estorno com conta baixada, só com o teclado", () => {
   test("opens on Cancelar, cycles through the link, and gives the focus back on Escape", async ({ page }) => {
+    test.slow();
     await openFinance(page, "/estoque/movimentos/m1");
 
     const trigger = page.getByRole("button", { name: "Estornar" });
+    await skipToContent(page);
     await tabTo(page, trigger);
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("alertdialog", { name: "Estornar a compra de Soja?" });

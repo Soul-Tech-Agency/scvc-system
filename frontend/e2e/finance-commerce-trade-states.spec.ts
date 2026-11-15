@@ -144,6 +144,8 @@ for (const dataset of DATASETS) {
 
   test.describe(`Registrar compra with ${dataset.name}`, () => {
     test("keeps the form readable in each way of pricing", async ({ page }) => {
+      // Five full checks (overflow + axe) in one test: 15-30 s on a quiet host, past 30 s at load ~20.
+      test.slow();
       await open(page, "/comercial/compras/nova", dataset);
       await expect(page.getByRole("heading", { level: 1, name: "Registrar compra" })).toBeVisible();
       await expectAccessible(page);

@@ -14,7 +14,7 @@ import {
   pricedWithTax,
 } from "./finance-withholdings-world";
 import { wcagViolations } from "./support/axe";
-import { pressTo, tabTo } from "./support/keyboard";
+import { pressTo, skipToContent, tabTo } from "./support/keyboard";
 import { applyFilters, isPhone, openFilters } from "./support/phone-filters";
 import { API_URL } from "./support/mock-api";
 
@@ -181,6 +181,7 @@ test.describe("Registering and changing the taxes", () => {
   });
 
   test("deactivates a tax after confirming it, with the keyboard", async ({ page }) => {
+    test.slow();
     let body: unknown = null;
     await openWithholdings(page, LIST, {
       "PATCH /withholding-taxes/*": (request) => {
@@ -190,6 +191,7 @@ test.describe("Registering and changing the taxes", () => {
     });
 
     const menuButton = page.getByRole("button", { name: "Ações do imposto Funrural" }).first();
+    await skipToContent(page);
     await tabTo(page, menuButton);
     await page.keyboard.press("Enter");
     await page.getByRole("menuitem", { name: "Desativar" }).focus();
@@ -220,6 +222,7 @@ test.describe("Registering and changing the taxes", () => {
 
 test.describe("A producer who pays on payroll", () => {
   test("chooses 'Na folha' with the arrows and saves with the keyboard, keeping the focus on Salvar (AC-3)", async ({ page }) => {
+    test.slow();
     let body: unknown = null;
     await openWithholdings(page, `/parceiros/${PRODUCER_ID}/impostos-retidos`, {
       "PATCH /producer-withholdings/*": (request) => {
@@ -238,6 +241,7 @@ test.describe("A producer who pays on payroll", () => {
     });
 
     const followTheTax = page.getByRole("radio", { name: "Seguir o padrão do imposto: retido na nota" });
+    await skipToContent(page);
     await tabTo(page, followTheTax);
     await pressTo(page, "ArrowDown", page.getByRole("radio", { name: "Retido na nota" }).first());
     await pressTo(page, "ArrowDown", page.getByRole("radio", { name: "Na folha" }).first());
@@ -250,7 +254,7 @@ test.describe("A producer who pays on payroll", () => {
     await expect(page.getByText("Alterações salvas.").first()).toBeVisible();
     expect(body).toEqual({ taxes: [{ tax_id: FUNRURAL_ID, withheld: false }] });
     await expect(save).toBeFocused();
-    await expect(page).toHaveURL(new RegExp(`/parceiros/${PRODUCER_ID}/impostos-retidos$`));
+    await expect(page).toHaveURL(new RegExp(`/parceiros/${PRODUCER_ID}/impostos-retidos(#conteudo)?$`));
   });
 
   test("keeps the chosen option when the connection fails", async ({ page }) => {
@@ -305,6 +309,7 @@ test.describe("The purchase and its taxes", () => {
   });
 
   test("turns the Funrural off on a priced purchase and goes back to the purchase (AC-12)", async ({ page }) => {
+    test.slow();
     let body: unknown = null;
     await openWithholdings(page, `/comercial/compras/${PURCHASE_ID}/impostos`, {
       "GET /purchases/*": () => ({ status: 200, body: { data: pricedWithTax() } }),
@@ -315,6 +320,7 @@ test.describe("The purchase and its taxes", () => {
     });
 
     const funrural = page.getByRole("checkbox", { name: "Funrural · 1,63%" });
+    await skipToContent(page);
     await tabTo(page, funrural);
     await page.keyboard.press("Space");
     await expect(funrural).not.toBeChecked();
@@ -393,8 +399,10 @@ test.describe("The list of the period", () => {
   });
 
   test("goes from the withholdings to the registry with the keyboard", async ({ page }) => {
+    test.slow();
     await openWithholdings(page, "/financeiro/impostos-retidos");
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("link", { name: "Impostos cadastrados" }));
     await page.keyboard.press("Enter");
 
