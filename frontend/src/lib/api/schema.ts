@@ -33697,14 +33697,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit` that would leave a partner's grain balance below zero needs `confirm_negative_balance: true` (the balance then goes negative) */
+        /** @description One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit` that would leave a partner's balance (any product) below zero needs `confirm_negative_balance: true` (the balance then goes negative) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterMovementBody"];
             };
         };
         responses: {
-            /** @description The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's grain), empty when none; each `quantity` is the balance in grams after the movement for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero) */
+            /** @description The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's balance), empty when none; each `quantity` is the balance in grams after the movement for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -33758,7 +33758,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, a product outside grain, or a loss, an adjustment, or a transfer origin), an exit of a partner's grain beyond the balance without `confirm_negative_balance: true` (`negative_balance_unconfirmed`), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`) */
+            /** @description A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, or a loss, an adjustment, or a transfer origin), an exit of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -48798,7 +48798,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero (a partner's grain, after a ticket exit, a withdrawal, or a purchase beyond the balance; never the company's own stock). `quantity` is in the product's smallest unit and is below zero only for a partner's grain; `negative` is `quantity < 0`; `value` is in cents (0 for grain); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty or negative balance */
+            /** @description The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero (a partner's balance of any product, after a ticket exit, a withdrawal, or a purchase beyond the balance; never the company's own stock). `quantity` is in the product's smallest unit and is below zero only for a partner's balance; `negative` is `quantity < 0`; `value` is in cents (0 for grain and for a negative balance); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty or negative balance */
             200: {
                 headers: {
                     [name: string]: unknown;
