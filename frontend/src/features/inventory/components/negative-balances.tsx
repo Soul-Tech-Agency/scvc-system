@@ -38,7 +38,7 @@ export function NegativeBalancesNotice({
             type="button"
             variant="outline"
             size="sm"
-            className="mt-2 max-md:h-11 max-md:w-full"
+            className="mt-2 text-foreground max-md:h-11 max-md:w-full"
             onClick={onShow}
           >
             {NEGATIVE_BALANCE_TEXTS.noticeAction}
