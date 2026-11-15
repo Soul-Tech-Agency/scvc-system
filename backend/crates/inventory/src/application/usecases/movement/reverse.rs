@@ -233,6 +233,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reversing_a_purchase_that_crossed_zero_gives_back_the_whole_cost() {
+        let company_id = Uuid::now_v7();
+        let product = diesel(company_id);
+        let joao = Uuid::now_v7();
+        let purchase = Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::Purchase(Uuid::now_v7()),
+            transfer_purpose: Some(TransferPurpose::Purchase),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![
+                MovementLine::new(
+                    company_id,
+                    product.id(),
+                    Some(joao),
+                    None,
+                    -10_000,
+                    LineCost::Known(-4_000),
+                ),
+                MovementLine::new(
+                    company_id,
+                    product.id(),
+                    None,
+                    None,
+                    10_000,
+                    LineCost::Known(4_000),
+                ),
+            ],
+        })
+        .unwrap();
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(purchase.clone())
+                .with_balance((company_id, product.id(), Some(joao), None), -6_000, 0)
+                .with_balance((company_id, product.id(), None, None), 10_000, 4_000),
+        );
+
+        usecase(movements.clone(), vec![product.clone()])
+            .handle(
+                &member(company_id, &["movement:create"]),
+                ReverseMovementRequest { id: purchase.id() },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            movements.balance((company_id, product.id(), Some(joao), None)),
+            (4_000, 4_000)
+        );
+        assert_eq!(
+            movements.balance((company_id, product.id(), None, None)),
+            (0, 0)
+        );
+    }
+
+    #[tokio::test]
     async fn reverses_a_sale_and_marks_it_reversed() {
         let company_id = Uuid::now_v7();
         let product = soybean(company_id);
