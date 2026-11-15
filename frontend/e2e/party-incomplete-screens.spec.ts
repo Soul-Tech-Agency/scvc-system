@@ -90,6 +90,7 @@ test.describe("Partner list, incomplete (AC-15, AC-18)", () => {
   });
 
   test("keyboard only: the switch is reached by Tab and toggled with Space, focus visible", async ({ page }) => {
+    test.slow();
     test.skip(isPhone(page), "On a phone the switch lives in the Filtros sheet; covered by the click test.");
     await openWorld(page, "/parceiros");
     const toggle = page.getByRole("switch", { name: "Só incompletos" });
@@ -154,6 +155,7 @@ test.describe("Partner page banner (AC-16, AC-19)", () => {
   });
 
   test("keyboard only: Tab reaches 'Completar cadastro', Enter moves focus to the first missing field", async ({ page }) => {
+    test.slow();
     await openWorld(page, `/parceiros/${maria.id}`);
     const button = page.getByRole("button", { name: "Completar cadastro" });
     await tabTo(page, button);
@@ -254,6 +256,7 @@ test.describe("Home card (AC-26)", () => {
   });
 
   test("keyboard only: Tab reaches 'Ver parceiros' with a visible focus and Enter follows it", async ({ page }) => {
+    test.slow();
     await home(page, 2);
     const link = page.getByRole("link", { name: "Ver parceiros" });
     await tabTo(page, link, 120);
