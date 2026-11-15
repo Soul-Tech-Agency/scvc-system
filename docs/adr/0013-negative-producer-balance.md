@@ -218,3 +218,121 @@ Source: Database Architect review `inbox/reports/dba-review-be-negstock-inventor
 1. **Index removed.** D3 first added `stock_balances_negative_idx ON (company_id) WHERE quantity < 0`. PostgreSQL counts predicate columns as indexed columns, so every `UPDATE … SET quantity` on `stock_balances` stopped being HOT. That applies to every row, negative or not, on the most-updated table, with extra WAL, index growth and vacuum work (measured: 1,568 HOT updates without the index, 0 with it). The benefit was unreliable: the list and count share one prepared statement for `negative=false|true`. Once sqlx's cached statement switches to the generic plan, the planner cannot prove the index predicate from `(NOT $10 OR quantity < 0)` and ignores the index. The up and down files no longer create or drop it, and the migration test asserts that no index is added. Dev/QA databases that ran the earlier file must be recreated (sqlx checksum).
 2. **How `?negative=true` is served.** `filter_balances!` keeps `AND (NOT $10::boolean OR b.quantity < 0)` and scans the company's prefix of `stock_balances_key (company_id, product_id, owner_id, harvest_id)`. The home card (`per_page=1`, `meta.total`) uses the same path. At the expected scale (low thousands of rows per company) this costs a few ms. Revisit if a company passes about 50k balance rows: add a dedicated count statement with a literal `quantity < 0` predicate, which a partial index can serve under any plan, and accept the HOT cost then.
 3. **Roll forward only once negatives exist.** The down migration refuses while any `quantity < 0` row exists. A code-only rollback is not safe either: the previous build's `StockBalance::restore` rejects a negative row and answers a corrupt-row error (500) on reads that restore one (for example `GET /stock-balances?include_zero=true`). Once a negative exists, roll forward. Resolve negatives with a `Correction` or a `Sale` in the application, never by SQL on production. This goes in the release rollback note.
+
+## Amendment 1 (2026-11-15): any product of a partner may go negative
+
+**Status:** proposed (2026-11-15, Software Architect), not built · **Base:** `build/first-round` `a3b35297` · **User decision (2026-11-15, from production):** "a questão é que pode sim ficar negativo, apenas precisa ter um aviso no estoque, mas a entidade pode sim ficar negativo" · **Spec delta:** Bússola, `build/po-negative-any-product` (`inbox/reports/bussola-negative-any-product.md`) · **Evidence:** `inbox/reports/farol-ticket-stock-refusal.md` (R7), `inbox/reports/esteio-negstock-deep.md` (latent CHECK path).
+
+This amends D1 row "Non-grain products of any owner", D2's last sentence, D5's last bullet and the non-grain sentence of D6. Everything else in this ADR stands.
+
+### A1. The rule
+
+`stock_policy::balance_may_go_negative(owner_id, _)` becomes `owner_id.is_some()`: a **partner's** balance (producer or sócio) of **any product** may go below zero, from the same flows as D1.3 (ticket `Exit`, manual `Exit`, `Purchase` transfer origin). Unchanged and still refusing with `insufficient_stock`: the **company's own stock** (`owner_id` NULL, the sobra técnica), losses, adjustment decreases, `Correction`/`Sale` origins and every reversal (revert of an inbound ticket included). Those are open questions to the user (Bússola q1, q3); the defaults here are "partners only" and "the D1.3 flows only".
+
+Where it is decided today (a3b35297):
+
+| What | Where |
+|---|---|
+| The rule | `backend/crates/inventory/src/enterprise/stock_policy.rs:21-23` (`owner_id.is_some() && product_is_grain`) |
+| Applied per line, the refusal itself | `backend/crates/inventory/src/infra/database/movement_repository.rs:488-497` (`may_go_negative` → `decrease_below_zero`; otherwise `decrease` → `None` → `Registration::InsufficientStock` at l.510) → `post_ticket_stock.rs:192` → `TicketStockRejected{insufficient_stock}` |
+| Harvest pick (grain only; a non-grain ticket returns `Harvest::Chosen(None)` at `post_ticket_stock.rs:209` and never reaches l.257) | `post_ticket_stock.rs:257` |
+| Manual exit confirmation (`negative_balance_unconfirmed`) | `register.rs:410` |
+| Fake repository | `application/repositories/fakes/movement_repository.rs:147,155` |
+
+### A2. Average cost across zero (the reason D1 excluded non-grain)
+
+A non-grain balance carries `value` (weighted average cost). The table's CHECK, unchanged since `20261104100000`, is `quantity >= 0 OR (owner_id IS NOT NULL AND value = 0)` and `StockBalance::restore` (`stock_balance.rs:26-32`) mirrors it. So a negative row must have `value = 0`. Today `decrease_below_zero` (`movement_repository.rs:187-207`) never touches `value`, which is harmless for grain (always 0) but for a non-grain balance with `value > 0` would violate the CHECK: the event fails, the ticket hangs in "Aguardando o estoque" and a manual movement answers 500. The same happens on the way back up: `increase` (l.209-226) and `add_value` (l.228-240) add the entry's cost to a row that may still be negative.
+
+Decision (one statement per line, same key order, concurrency unchanged):
+
+1. **Exit that may go negative** (replaces `decrease_below_zero`): lock the row, take the average cost while the balance covers the exit, and **the whole remaining value when it crosses zero**; `value` becomes 0 at or below zero. The line's cost is what was taken (not 0). Grain is unaffected (value 0 → cost 0). Sketch:
+   ```sql
+   WITH cur AS (SELECT quantity, value FROM inventory.stock_balances
+                WHERE <key> FOR UPDATE)
+   INSERT INTO inventory.stock_balances AS b (<key cols>, quantity, value)
+   VALUES (<key>, -$5, 0)
+   ON CONFLICT (<key cols>) DO UPDATE
+   SET quantity = b.quantity - $5,
+       value = CASE WHEN b.quantity > $5
+                    THEN b.value - round(b.value::numeric * $5 / b.quantity)::bigint
+                    ELSE 0 END
+   WHERE b.quantity::numeric - $5 >= -9223372036854775808
+   RETURNING b.quantity, COALESCE((SELECT value FROM cur), 0) - b.value AS taken
+   ```
+   `apply_lines` records `costs = -taken`. This also closes Esteio's latent path for grain rows with `value <> 0`.
+2. **Increase into a negative balance** (`increase`, and the `FromOrigin` destination in `add_value`): the part of the entry that only covers the negative carries no value; `value = 0` while the result is `<= 0`; when it crosses zero, `value = round(entry_value * new_quantity / entry_quantity)`; otherwise unchanged (`b.value + entry_value`). `add_value` needs the line quantity to prorate the same way.
+3. **Accounting consequence (accepted, to record in the spec):** units that left beyond the balance leave at cost 0, and the covering entry's cost for those units does not stay in the balance. The average cost of what remains is correct; the cost of those exits is understated. No consumer reads it today: `finance` ignores non-grain movements (`finance/src/application/usecases/movement/apply.rs:100`), `fiscal` reads no balances, and harvest costs (`inventory/.../harvest/costs.rs`) read field applications of the **company's** stock, which still refuses.
+
+### A2 delta 1 (2026-11-15): the reversal of an exit that crossed zero restores the cost it took
+
+**Status:** proposed (Software Architect), rules Code Review M1 (`inbox/reports/lente-cr-negative-be.md` §M1) over S1 `c5b3f6d1`; replaces "accepted" in DBA condition 2 (`inbox/reports/alicerce-dba-negative.md`).
+
+**Problem.** A2.2 prorates an entry's cost over its whole quantity. That is right for a purchase (uniform unit cost) and wrong for a `Reversal` line: its cost is exactly what the reversed exit took, and A2.1 took all of it from the units the balance covered; the units beyond zero left at cost 0. Prorating it destroys value that no line records. Example: (4000, value 4000) exits 10000 → (-6000, 0), line cost -4000; the reversal (+10000, `Known(4000)`) comes back as (4000, 1600) instead of (4000, 4000). The 2400 can never be repaired later: the units an exit covered are not persisted.
+
+**Decision.** In `increase`, a positive line whose movement origin is `Reversal` and which crosses zero keeps its **whole** cost in the part above zero. Every other entry keeps A2.2.
+
+| Before the line | After the line | `value` |
+|---|---|---|
+| any | `quantity <= 0` | 0 (CHECK; unchanged) |
+| `quantity >= 0` | any | `b.value + entry_value` (unchanged) |
+| `quantity < 0`, crosses zero, origin `Reversal` | `> 0` | **`entry_value`** (the row's value was 0) |
+| `quantity < 0`, crosses zero, any other origin | `> 0` | `round(entry_value * new_quantity / entry_quantity)` (A2.2, unchanged) |
+
+Statement (one statement per line, key order and concurrency unchanged; `$7` = the line belongs to a `Reversal` movement, decided in `apply_lines` from `movement.origin()`):
+
+```sql
+value = CASE
+          WHEN b.quantity + EXCLUDED.quantity <= 0 THEN 0
+          WHEN b.quantity >= 0 OR $7 THEN b.value + EXCLUDED.value
+          ELSE round(EXCLUDED.value::numeric * (b.quantity + EXCLUDED.quantity)
+                     / EXCLUDED.quantity)::bigint
+        END
+```
+
+The overflow guards stay as they are. `add_value` is not affected (a reversal line is `Known`, never `FromOrigin`). The fake repository mirrors the same table. The recorded line cost stays `entry_value` (already so).
+
+**Why no cap on the average.** Lente suggested capping the average at the reversed exit's average. That needs the quantity the exit covered, which is not stored (it would need a column, i.e. a migration, not a hotfix). Without it, the rule above keeps the ledger invariant instead: the balance's value equals the sum of the recorded line costs, so nothing disappears. Exact result when nothing touched the balance between the exit and its reversal (the common case: a ticket corrected and reposted). Known residuals, accepted:
+- other exits beyond zero between the exit and its reversal: the restored value sits on fewer units, so the average is higher than before the exit (those exits left at cost 0 under A2.3, the reversal does not re-price them);
+- entries into the negative between them: their cost stays lost per A2.3; the reversal restores its own cost only.
+- a reversal that does not cross zero still ends with `value = 0` (CHECK).
+
+**Tests (Torno, `-p inventory`).** Repository (real Postgres) and fake, replacing the assertion of the loss in `the_reversal_of_an_exit_that_went_negative_restores_the_balance_without_breaking_the_check`:
+1. (4000, 4000), exit 10000 → (-6000, 0), exit line cost -4000; reversal → **(4000, 4000)**, reversal line cost +4000.
+2. Same exit, then another exit 2000 → (-8000, 0); reversal of the first → (2000, 4000) (residual above, asserted so it is deliberate).
+3. A purchase of `Known` cost crossing zero still prorates: (-6000, 0) + 10000 at 10000 → (4000, 4000) (A2.2 unchanged).
+4. A reversal that does not cross zero → `quantity <= 0`, value 0.
+
+**Ships in this hotfix** (before Trilho's full chain): every occurrence writes a value that cannot be recovered afterwards, the change is one CASE branch plus a flag, no migration, no API or contract change, and the chain has not run yet. If the Maestro needs to release before it is ready, release without it under the DBA's caveat and land it as the first follow-up; no data written meanwhile is repairable.
+
+### A3. Database (Database Architect)
+
+**No migration for the default (partners only).** The CHECK `stock_balances_quantity_check` already allows any product: it tests `owner_id` and `value`, never the category. Nothing is dropped or narrowed; no trigger or view in `inventory` depends on the category; `stock_balances_value_check (value >= 0)` stays and A2 keeps it true.
+
+Only if the user answers q1 "the company's own stock too": one migration that **only widens** the CHECK to `quantity >= 0 OR value = 0` (drop the `owner_id IS NOT NULL` term), transactional, `lock_timeout 5s`, no data rewritten, no rows dropped or narrowed; its down refuses while a company row is negative (same pattern as `20261104100000.down`). That case also changes the sobra técnica (`find_refused_own_stock_exits`), field applications and the closing, and is not a hotfix.
+
+**Rollback:** code-only rollback to `a3b35297` is safe: its `restore` accepts any partner row with `value = 0`, so negative non-grain rows read fine; it just refuses further exits again.
+
+### A4. Other consumers checked (a3b35297)
+
+| Consumer | Assumes non-grain `>= 0`? | Change |
+|---|---|---|
+| `GET /stock-balances` (`<> 0`, `negative` field and filter, D4) | no | none (already returns negatives of any product) |
+| `StockBalance::average_cost` (`quantity <= 0` → `None`); `stock-balances-page.tsx:91-96` | no | none |
+| finance: harvest position, closing, receiving capacity, withdrawals | grain only (`apply.rs:100`, `harvest_position.rs:343`) | none |
+| fiscal | reads no balances | none |
+| product removal (`<> 0`) | no | none (a negative blocks removal, correctly) |
+| weighing `ticket_stock.negative_balance_*`, `TicketStockPosted.negative_balance` | category-agnostic | none (a non-grain negative now fills it; `harvest_id` null) |
+| Texts that say "só grão" | yes | `ticket-view.ts:55-59`; `stock_balance.rs:31` (internal); `register.rs:423` "nesta safra"; utoipa/OpenAPI descriptions "a partner's grain"; `crates/inventory/CLAUDE.md:66`; `docs/stock-balances.md:20` |
+
+### A5. Tickets already refused
+
+Non-grain partner tickets `Rejected` with `insufficient_stock` stay rejected until reposted. **Manual "Relançar no estoque" works after the fix** (`Ticket::ensure_repostable` accepts `Rejected`, `ticket.rs:748`). Default recommendation: a **weighing data migration** that sets `repost_due = true` with exactly the WHERE of `20261104120000` (outbound, not removed, not third party, producer alias not `own_stock`, `rejected` + `insufficient_stock`), so the existing `RepostDueTicketsUseCase` re-sends them once ≥ 5 min after startup. It only sets a flag (no schema change, nothing removed); down is a no-op. Bússola confirms with the user.
+
+### A6. Slices (for the Maestro)
+
+| # | Owner | What | Depends |
+|---|---|---|---|
+| **S1 — hotfix** | Backend (inventory) | A1 rule; A2 repository statements; texts `stock_balance.rs:31`, `register.rs:423`; OpenAPI descriptions + `frontend/src/lib/api/schema.ts` regen; module docs. Tests: `stock_policy` unit tests flip for non-grain partners, company still refuses; repository tests: non-grain partner with value > 0, exit beyond → `quantity < 0`, `value = 0`, line cost = −old value; entry into a negative with cost; reversal of that exit. QA updates `qa_negstock.rs` non-grain refusal cases. **No migration.** | — |
+| **S1b — same release** | Backend (weighing) | A5 flag migration | S1 deployed with it |
+| **S2 — same release, parallel** | Frontend (weighing) | `ticket-view.ts`: replace `NON_GRAIN_REFUSAL` (text no longer says "só grão"; `fix: "correct"` so the block offers "Relançar no estoque"). Designer text proposal: "O estoque recusou este ticket pela regra antiga, quando só grão podia ficar negativo. Relance o ticket: agora o saldo do produtor pode ficar negativo." No API change. | — |
+| S3 — next | Frontend (inventory) + Designer | Estoque warning: "Saldo negativo" badge from `balance.negative`, filter `negative=true`, Resumo card (`meta.total`) — D4 contract, already served by the backend, not built in the frontend at a3b35297. Also the movement form does not send `confirm_negative_balance` (pre-existing gap, now reachable for any product). | Bússola's warning AC |
