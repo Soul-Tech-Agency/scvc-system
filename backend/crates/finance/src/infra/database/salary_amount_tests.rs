@@ -484,3 +484,53 @@ async fn another_company_never_changes_or_reads_this_company_s_launch(pool: PgPo
         2
     );
 }
+
+/// QA Security I-1: the launch lookup names its origin. Payroll reads a `payroll_adjustment`
+/// origin that also carries an origin id; finance does not store one yet, so this test drops the
+/// origin CHECK in its own database and turns a launched payment into that origin. Without the
+/// `origin = 'scheduled_salary'` filter the lookup returns the row and fails to restore it.
+#[sqlx::test(migrations = false)]
+async fn another_origin_with_the_launch_id_is_never_found_or_changed(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let launch = pg.launched("2026-11-01").await;
+    sqlx::query(
+        "ALTER TABLE finance.employee_payments
+         DROP CONSTRAINT employee_payments_origin_kind_check",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE finance.employee_payments SET origin = 'payroll_adjustment'
+         WHERE company_id = $1 AND origin_id = $2",
+    )
+    .bind(pg.company_id)
+    .bind(launch.launch_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let found = pg
+        .repositories
+        .employee_payments
+        .find_scheduled_salary_payments(pg.company_id, &[launch.launch_id])
+        .await
+        .unwrap();
+    let outcome = pg.change(launch.launch_id, 380_000).await.unwrap();
+
+    assert!(found.is_empty());
+    assert_eq!(
+        outcome,
+        ChangeScheduledSalaryAmountOutcome::Refused {
+            code: "not_found".to_string()
+        }
+    );
+    assert_eq!(pg.amounts(launch.launch_id).await, (250_000, 250_000));
+    let changed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox.events WHERE event_type = 'ScheduledSalaryAmountChanged'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(changed, 0);
+}

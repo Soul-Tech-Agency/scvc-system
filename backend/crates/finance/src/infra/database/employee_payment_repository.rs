@@ -152,7 +152,7 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
     ) -> Result<Vec<EmployeePayment>, RepositoryError> {
         sqlx::query_as::<_, EmployeePaymentRow>(concat!(
             select_employee_payments!(),
-            " WHERE p.company_id = $1 AND p.origin_id = ANY($2)
+            " WHERE p.company_id = $1 AND p.origin = 'scheduled_salary' AND p.origin_id = ANY($2)
               ORDER BY p.id"
         ))
         .bind(company_id)

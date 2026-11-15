@@ -7,7 +7,7 @@ use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::employee_payment_repository::{
     EmployeePaymentFilter, EmployeePaymentPage, EmployeePaymentRepository,
 };
-use crate::enterprise::entities::employee_payment::EmployeePayment;
+use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentOrigin};
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 
@@ -70,10 +70,10 @@ impl EmployeePaymentRepository for FakeFinance {
             .iter()
             .filter(|payment| {
                 payment.company_id() == company_id
-                    && payment
-                        .origin()
-                        .id()
-                        .is_some_and(|id| launch_ids.contains(&id))
+                    && matches!(
+                        payment.origin(),
+                        EmployeePaymentOrigin::ScheduledSalary(id) if launch_ids.contains(&id)
+                    )
             })
             .cloned()
             .collect())

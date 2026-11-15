@@ -60,7 +60,8 @@ pub trait EmployeePaymentRepository: Send + Sync {
     ) -> Result<EmployeePaymentPage, RepositoryError>;
 
     /// The company's payments created by the system for these scheduled-salary launches
-    /// (`origin_id`), canceled ones included.
+    /// (`origin = scheduled_salary` and `origin_id`), canceled ones included. Another origin
+    /// carrying the same id is never returned (QA Security I-1).
     async fn find_scheduled_salary_payments(
         &self,
         company_id: Uuid,

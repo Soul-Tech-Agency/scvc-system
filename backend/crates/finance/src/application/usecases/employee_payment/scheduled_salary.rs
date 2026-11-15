@@ -566,8 +566,10 @@ impl ChangeScheduledSalaryAmountUseCase {
             .find_scheduled_salary_payments(company_id, &[request.launch_id])
             .await?
             .into_iter()
-            .next()
+            .find(|payment| matches!(payment.origin(), EmployeePaymentOrigin::ScheduledSalary(_)))
         else {
+            // Only the launch's own payment is ever changed, whatever other origin carries the
+            // same id (QA Security I-1, as `SalaryMonthGuard` does).
             return self
                 .refused(actor, changes, &request, None, "not_found")
                 .await;
