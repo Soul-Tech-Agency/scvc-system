@@ -265,7 +265,7 @@ Decision (one statement per line, same key order, concurrency unchanged):
 
 ### A2 delta 1 (2026-11-15): the reversal of an exit that crossed zero restores the cost it took
 
-**Status:** proposed (Software Architect), rules Code Review M1 (`inbox/reports/lente-cr-negative-be.md` §M1) over S1 `c5b3f6d1`; replaces "accepted" in DBA condition 2 (`inbox/reports/alicerce-dba-negative.md`).
+**Status:** built (2026-11-16): `7430b511` on `build/be-negative-any-product` (over `8e885545`, `c5b3f6d1`), Architect conformance confirmed; proposed 2026-11-15 (Software Architect), rules Code Review M1 (`inbox/reports/lente-cr-negative-be.md` §M1) over S1 `c5b3f6d1`; replaces "accepted" in DBA condition 2 (`inbox/reports/alicerce-dba-negative.md`).
 
 **Problem.** A2.2 prorates an entry's cost over its whole quantity. That is right for a purchase (uniform unit cost) and wrong for a `Reversal` line: its cost is exactly what the reversed exit took, and A2.1 took all of it from the units the balance covered; the units beyond zero left at cost 0. Prorating it destroys value that no line records. Example: (4000, value 4000) exits 10000 → (-6000, 0), line cost -4000; the reversal (+10000, `Known(4000)`) comes back as (4000, 1600) instead of (4000, 4000). The 2400 can never be repaired later: the units an exit covered are not persisted.
 
