@@ -254,7 +254,7 @@ test.describe("A producer who pays on payroll", () => {
     await expect(page.getByText("Alterações salvas.").first()).toBeVisible();
     expect(body).toEqual({ taxes: [{ tax_id: FUNRURAL_ID, withheld: false }] });
     await expect(save).toBeFocused();
-    await expect(page).toHaveURL(new RegExp(`/parceiros/${PRODUCER_ID}/impostos-retidos$`));
+    await expect(page).toHaveURL(new RegExp(`/parceiros/${PRODUCER_ID}/impostos-retidos(#conteudo)?$`));
   });
 
   test("keeps the chosen option when the connection fails", async ({ page }) => {
