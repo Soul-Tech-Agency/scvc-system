@@ -93,7 +93,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 | Code | Status | Message | When |
 |---|---|---|---|
 | `insufficient_stock` | 422 | Saldo insuficiente. ("Saldo insuficiente no estoque da companhia." when the origin is the company's own stock) | a movement that would make a balance negative where that is not allowed (see Negative balances in `docs/stock-balances.md`) |
-| `negative_balance_unconfirmed` | 422 | O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo. | a manual `Exit` of a partner's `Grain` that would leave the balance below zero, without `confirm_negative_balance: true` (checked from the current balance before registering; advisory, a ticket may land in between) |
+| `negative_balance_unconfirmed` | 422 | O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo. (for a product outside `Grain`: "O produtor não tem essa quantidade deste produto no estoque. Se lançar assim, o saldo dele fica negativo.") | a manual `Exit` of a partner's balance (any product) that would leave the balance below zero, without `confirm_negative_balance: true` (checked from the current balance before registering; advisory, a ticket may land in between) |
 
 The other codes are in Errors in `docs/products-and-harvests.md` and `docs/transfers-and-reversals.md`.
 

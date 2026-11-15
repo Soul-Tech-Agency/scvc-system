@@ -38,6 +38,12 @@ fn average_cost(value: i64, moved: i64, quantity: i64) -> i64 {
     i64::try_from((2 * numerator + denominator) / (2 * denominator)).unwrap()
 }
 
+fn prorated(value: i64, kept: i64, entered: i64) -> i64 {
+    let numerator = i128::from(value) * i128::from(kept);
+    let denominator = i128::from(entered);
+    i64::try_from((2 * numerator + denominator) / (2 * denominator)).unwrap()
+}
+
 impl FakeMovementRepository {
     pub fn with_balance(self, key: BalanceKey, quantity: i64, value: i64) -> Self {
         self.balances.lock().unwrap().insert(key, (quantity, value));
@@ -128,7 +134,6 @@ impl FakeMovementRepository {
 
     fn apply(
         balances: &mut HashMap<BalanceKey, (i64, i64)>,
-        products: &HashMap<Uuid, Product>,
         movement: &Movement,
         negatives: &mut Vec<NegativeBalance>,
     ) -> Result<Vec<i64>, Registration> {
@@ -136,25 +141,22 @@ impl FakeMovementRepository {
         let mut origin_cost = 0;
         for (number, line) in movement.lines().iter().enumerate() {
             let balance = balances.entry(line.balance_key()).or_insert((0, 0));
-            // Like Pg's `lock_products`, a product counts only in its own
-            // company. When the answer decides the line (a decrease that may
-            // go negative if the product is grain), a product the fake does
-            // not know is a missing `with_products(...)` in the test: fail
-            // loudly instead of silently taking the strict path.
-            let product = products
-                .get(&line.product_id())
-                .filter(|product| product.company_id() == line.company_id());
-            if product.is_none() && stock_policy::may_go_negative(movement, line, true) {
-                panic!(
-                    "the fake movement repository does not know product {} of company {}: add it with `with_products`",
-                    line.product_id(),
-                    line.company_id()
-                );
-            }
-            let grain = product.is_some_and(Product::is_grain);
-            if stock_policy::may_go_negative(movement, line, grain) {
+            if stock_policy::may_go_negative(movement, line) {
                 let Some(left) = balance.0.checked_add(line.quantity()) else {
                     return Err(Registration::Overflow(number));
+                };
+                // Like Pg: the average cost while covered, the whole remaining
+                // value when the exit crosses zero, and no value at or below 0.
+                let moved = -line.quantity();
+                let taken = if balance.0 > moved {
+                    average_cost(balance.1, moved, balance.0)
+                } else {
+                    balance.1
+                };
+                balance.1 = if balance.0 > moved {
+                    balance.1 - taken
+                } else {
+                    0
                 };
                 balance.0 = left;
                 if left < 0 {
@@ -168,8 +170,8 @@ impl FakeMovementRepository {
                         quantity: left,
                     });
                 }
-                origin_cost = 0;
-                costs.push(0);
+                origin_cost = taken;
+                costs.push(-taken);
             } else if line.quantity() < 0 {
                 let moved = -line.quantity();
                 if balance.0 < moved {
@@ -201,7 +203,15 @@ impl FakeMovementRepository {
                 ) else {
                     return Err(Registration::Overflow(number));
                 };
-                *balance = (quantity, value);
+                // Like Pg: only the part of the entry above zero keeps its cost.
+                let kept = if quantity <= 0 {
+                    0
+                } else if balance.0 >= 0 {
+                    value
+                } else {
+                    prorated(added, quantity, line.quantity())
+                };
+                *balance = (quantity, kept);
                 costs.push(added);
             }
         }
@@ -377,7 +387,7 @@ impl MovementRepository for FakeMovementRepository {
         let mut settled = Vec::new();
         let mut negatives = Vec::new();
         for movement in movements {
-            let costs = match Self::apply(&mut balances, &products, movement, &mut negatives) {
+            let costs = match Self::apply(&mut balances, movement, &mut negatives) {
                 Ok(costs) => costs,
                 Err(refused) => return Ok(refused),
             };

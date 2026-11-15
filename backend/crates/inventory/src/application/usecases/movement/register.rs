@@ -407,7 +407,7 @@ impl RegisterMovementUseCase {
         product: &Product,
     ) -> Result<(), UseCaseError> {
         let line = movement.first_line();
-        if !stock_policy::may_go_negative(movement, line, product.is_grain()) {
+        if !stock_policy::may_go_negative(movement, line) {
             return Ok(());
         }
         let balance = self
@@ -420,7 +420,11 @@ impl RegisterMovementUseCase {
         if i128::from(balance) + i128::from(line.quantity()) < 0 {
             return Err(rule(
                 NEGATIVE_BALANCE_UNCONFIRMED,
-                "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.",
+                if product.is_grain() {
+                    "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo."
+                } else {
+                    "O produtor não tem essa quantidade deste produto no estoque. Se lançar assim, o saldo dele fica negativo."
+                },
             ));
         }
         Ok(())
@@ -1190,7 +1194,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_loss_a_correction_or_a_product_outside_grain_never_go_negative_even_confirmed() {
+    async fn a_loss_or_a_correction_never_go_negative_even_confirmed() {
         let world = world();
         stock_joao(&world, 1_000).await;
         let loss = RegisterMovementRequest {
@@ -1213,8 +1217,27 @@ mod tests {
                 1_500,
             )
         };
-        let diesel = RegisterMovementRequest {
-            confirm_negative_balance: true,
+        for refused in [
+            RegisterMovementRequest {
+                confirm_negative_balance: true,
+                ..loss
+            },
+            correction,
+        ] {
+            assert_eq!(
+                rule_of(register(&world, refused).await),
+                ("insufficient_stock", "Saldo insuficiente.".to_string())
+            );
+        }
+        assert_eq!(world.movements.balance(joao_soybean(&world)), (1_000, 0));
+    }
+
+    #[tokio::test]
+    async fn a_withdrawal_of_a_product_outside_grain_beyond_the_balance_asks_for_confirmation_then_goes_negative()
+     {
+        let world = world();
+        let diesel_exit = |confirm| RegisterMovementRequest {
+            confirm_negative_balance: confirm,
             ..request(
                 MovementKind::Exit,
                 vec![MovementLineInput {
@@ -1224,20 +1247,15 @@ mod tests {
             )
         };
 
-        for refused in [
-            RegisterMovementRequest {
-                confirm_negative_balance: true,
-                ..loss
-            },
-            correction,
-            diesel,
-        ] {
-            assert_eq!(
-                rule_of(register(&world, refused).await),
-                ("insufficient_stock", "Saldo insuficiente.".to_string())
-            );
-        }
-        assert_eq!(world.movements.balance(joao_soybean(&world)), (1_000, 0));
+        let (code, message) = rule_of(register(&world, diesel_exit(false)).await);
+        assert_eq!(code, "negative_balance_unconfirmed");
+        assert_eq!(
+            message,
+            "O produtor não tem essa quantidade deste produto no estoque. Se lançar assim, o saldo dele fica negativo."
+        );
+
+        let movement = register(&world, diesel_exit(true)).await.unwrap();
+        assert_eq!(movement.lines()[0].quantity(), -10);
     }
 
     #[tokio::test]
