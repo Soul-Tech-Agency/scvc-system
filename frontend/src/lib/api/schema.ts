@@ -8787,7 +8787,7 @@ export interface components {
             product_id: string;
             /**
              * Format: int64
-             * @description The balance after the movement, in grams (below zero); `null` unless
+             * @description The balance after the movement, in the product's smallest unit (below zero); `null` unless
              *     the caller is the owner or has `stock_balance:read`.
              * @example -1500000
              */
@@ -33704,7 +33704,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's balance), empty when none; each `quantity` is the balance in grams after the movement for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero) */
+            /** @description The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's balance), empty when none; each `quantity` is the balance after the movement, in the product's smallest unit (grams, milliliters, or units), for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero) */
             201: {
                 headers: {
                     [name: string]: unknown;
