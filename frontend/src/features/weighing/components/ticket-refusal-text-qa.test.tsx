@@ -16,12 +16,10 @@ vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
 const OWN = "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra.";
-const NON_GRAIN =
-  "O produtor não tem essa quantidade deste produto no estoque, e só grão pode ficar com saldo negativo. Registre a entrada do produto para ele, ou a venda se ele comprou da empresa, e depois relance o ticket.";
-const OLD = "O produtor não tem essa quantidade no estoque. Se ele vai comprar a diferença, registre a venda para ele e relance o ticket.";
-const OLD_SHORT = "o produtor não tem essa quantidade no estoque.";
+const STALE =
+  "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque.";
+const STALE_SHORT = "recusado pela regra antiga de saldo; relance o ticket.";
 const OWN_SHORT = "o estoque da companhia não tem essa quantidade.";
-const NON_GRAIN_SHORT = "o produtor não tem essa quantidade deste produto no estoque.";
 
 const own = aTicketParticipant({ partner_id: null, partner_name: null, own_stock: true });
 const partner = aTicketParticipant({ own_stock: false });
@@ -39,9 +37,9 @@ interface Case {
 const cases: Case[] = [
   { name: "own stock + grain", overrides: { product: grain, participants: [own] }, text: OWN, short: OWN_SHORT, sale: false },
   { name: "own stock + seed", overrides: { product: seed, participants: [own] }, text: OWN, short: OWN_SHORT, sale: false },
-  { name: "partner + seed", overrides: { product: seed, participants: [partner] }, text: NON_GRAIN, short: NON_GRAIN_SHORT, sale: false },
-  { name: "partner + grain", overrides: { product: grain, participants: [partner] }, text: OLD, short: OLD_SHORT, sale: true },
-  { name: "unknown product", overrides: { product: null, participants: [partner] }, text: OLD, short: OLD_SHORT, sale: false },
+  { name: "partner + seed", overrides: { product: seed, participants: [partner] }, text: STALE, short: STALE_SHORT, sale: false },
+  { name: "partner + grain", overrides: { product: grain, participants: [partner] }, text: STALE, short: STALE_SHORT, sale: false },
+  { name: "unknown product", overrides: { product: null, participants: [partner] }, text: STALE, short: STALE_SHORT, sale: false },
 ];
 
 const refused = (overrides: Parameters<typeof aTicket>[0]) =>
@@ -60,8 +58,9 @@ describe.each(cases)("insufficient_stock refusal: $name", ({ overrides, text, sh
     const heading = await screen.findByRole("heading", { level: 2, name: "Situação no estoque: Recusado pelo estoque" });
     const block = heading.closest("[data-slot='alert']") as HTMLElement;
     expect(block).toHaveTextContent(text);
-    if (text !== OLD) expect(block).not.toHaveTextContent("O produtor não tem essa quantidade no estoque.");
-    if (text !== OLD) expect(block).not.toHaveTextContent("comprar a diferença");
+    expect(block).not.toHaveTextContent("O produtor não tem essa quantidade");
+    expect(block).not.toHaveTextContent("só grão pode ficar");
+    expect(block).not.toHaveTextContent("comprar a diferença");
     const link = within(block).queryByRole("link", { name: "Registrar a venda" });
     if (sale) expect(link).toBeInTheDocument();
     else expect(link).not.toBeInTheDocument();
@@ -79,7 +78,7 @@ describe.each(cases)("insufficient_stock refusal: $name", ({ overrides, text, sh
     await screen.findByRole("heading", { level: 1, name: "Corrigir ticket 48213" });
     const region = screen.getByText("O estoque recusou este ticket. Corrija o que estiver errado e relance o ticket.").closest("[role='status']");
     expect(region).toHaveTextContent(text);
-    if (text !== OLD) expect(region).not.toHaveTextContent("comprar a diferença");
+    expect(region).not.toHaveTextContent("comprar a diferença");
   });
 });
 

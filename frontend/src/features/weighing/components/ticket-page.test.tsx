@@ -249,16 +249,13 @@ describe("TicketPage", () => {
     expect(within(block).queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("explains a refusal and offers the relaunch and the sale", async () => {
+  it("explains a refusal and offers the relaunch", async () => {
     serveTicket(aTicket({ stock_status: "rejected", stock_rejection: "insufficient_stock", direction: "outbound" }));
     renderPage(<TicketPage id={TICKET_ID} />);
 
     const block = await findStatus("Recusado pelo estoque");
-    expect(block).toHaveTextContent("O produtor não tem essa quantidade no estoque.");
-    expect(within(block).getByRole("link", { name: "Registrar a venda" })).toHaveAttribute(
-      "href",
-      "/estoque/movimentos/novo?tipo=transfer&produto=01960000-0000-7000-8000-0000000000d1",
-    );
+    expect(block).toHaveTextContent("O estoque recusou este ticket pela regra antiga");
+    expect(within(block).queryByRole("link", { name: "Registrar a venda" })).not.toBeInTheDocument();
     expect(within(block).getByRole("button", { name: "Relançar no estoque" })).toBeInTheDocument();
   });
 
@@ -413,7 +410,7 @@ describe("TicketPage", () => {
 
     await userEvent.click(within(await findStatus("Recusado pelo estoque")).getByRole("button", { name: "Relançar no estoque" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("O estoque recusou este ticket antes: o produtor não tem essa quantidade deste produto no estoque.");
+    expect(dialog).toHaveTextContent("O estoque recusou este ticket antes: recusado pela regra antiga de saldo; relance o ticket.");
     expect(within(dialog).queryByText("Safra")).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Relançar no estoque" }));
 
