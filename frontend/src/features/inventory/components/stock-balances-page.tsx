@@ -183,10 +183,12 @@ function BalancesList() {
   const { filters, setFilters, clearFilters, activeKeys: rawKeys } =
     useListFilters(balanceFilters);
   const harvest = useHarvestFilter(filters.safra);
-  const activeKeys = harvest.activeKeys(rawKeys);
+  const onlyNegative = filters.negativo !== null;
+  const activeKeys = harvest
+    .activeKeys(rawKeys)
+    .filter((key) => !(onlyNegative && key === "zerados"));
   const isFiltered = activeKeys.length > 0;
   const harvestName = useHarvestName(harvest.harvestId);
-  const onlyNegative = filters.negativo !== null;
   const clearAll = () => clearWithHarvest(harvest, clearFilters, setFilters);
   const params: StockBalanceListParams = {
     ...pagination.apiParams,
@@ -311,7 +313,9 @@ function BalancesList() {
       />
       <NegativeBalancesNotice
         showAction={!onlyNegative}
-        onShow={() => setFilters({ negativo: NEGATIVE_FILTER_VALUE, zerados: null })}
+        onShow={() =>
+          setFilters({ negativo: NEGATIVE_FILTER_VALUE, zerados: null, safra: harvest.toParam(null) })
+        }
       />
       <div className="mb-4">
         <FilterBar<FilterValues>
@@ -343,7 +347,11 @@ function BalancesList() {
                 <NegativeBalancesSwitch
                   checked={values.negativo !== null}
                   onChange={(on) =>
-                    change(on ? { negativo: NEGATIVE_FILTER_VALUE, zerados: false } : { negativo: null })
+                    change(
+                      on
+                        ? { negativo: NEGATIVE_FILTER_VALUE, zerados: false, safra: harvest.toParam(null) }
+                        : { negativo: null },
+                    )
                   }
                 />
               </FilterField>

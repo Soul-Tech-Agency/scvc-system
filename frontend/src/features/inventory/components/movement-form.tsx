@@ -69,6 +69,11 @@ import { estimatedCost } from "../lib/stock-math";
 import { COMPANY_OWNER, WITHOUT_HARVEST, harvestIdOf } from "../lib/stock-params";
 import { useFocusAfterSubmit } from "../lib/use-focus-after-submit";
 import {
+  NEGATIVE_BALANCE_UNCONFIRMED,
+  isNegativeBalanceUnconfirmed,
+  useNegativeBalanceConfirm,
+} from "./negative-balance-confirm";
+import {
   DIRECTIONS,
   MANUAL_KINDS,
   movementBody,
@@ -226,6 +231,7 @@ function apiErrors(transferType: TransferType | null): ApiErrorOptions<MovementF
     },
     codes: {
       insufficient_stock: "quantity",
+      [NEGATIVE_BALANCE_UNCONFIRMED]: "none",
       companies_not_same_owner: "destinationCompany",
       not_found: "none",
       forbidden: "alert",
@@ -453,6 +459,9 @@ function MovementForm() {
     shouldUnregister: false,
   });
   const focusLater = useFocusAfterSubmit(form.control);
+  const negativeBalance = useNegativeBalanceConfirm({
+    onBack: () => focusLater(() => form.setFocus("quantity")),
+  });
   const blockingId = useId();
   const missingRef = useRef<HTMLDivElement>(null);
   const suggestedHarvest = useRef<string | null>(null);
@@ -666,8 +675,14 @@ function MovementForm() {
   const onSubmit = async (valid: MovementFormValues, context: StepSubmitContext) => {
     if (blockers.length > 0) return;
     setMissing(null);
+    const body = movementBody(valid);
     try {
-      await register.mutateAsync(movementBody(valid));
+      await register.mutateAsync(body).catch((refusal: unknown) => {
+        if (!isNegativeBalanceUnconfirmed(refusal)) throw refusal;
+        return negativeBalance.ask(refusal, () =>
+          register.mutateAsync({ ...body, confirm_negative_balance: true }),
+        );
+      });
     } catch (error) {
       if (isApiError(error) && error.status === 404 && error.code === "not_found" && !error.field) {
         setMissing(error.message);
@@ -1241,6 +1256,7 @@ function MovementForm() {
         submitDisabled={blockers.length > 0}
         submitDescribedBy={blockers.length > 0 ? blockingId : undefined}
       />
+      {negativeBalance.dialog}
     </div>
   );
 }
