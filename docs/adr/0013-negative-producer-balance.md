@@ -263,6 +263,47 @@ Decision (one statement per line, same key order, concurrency unchanged):
 2. **Increase into a negative balance** (`increase`, and the `FromOrigin` destination in `add_value`): the part of the entry that only covers the negative carries no value; `value = 0` while the result is `<= 0`; when it crosses zero, `value = round(entry_value * new_quantity / entry_quantity)`; otherwise unchanged (`b.value + entry_value`). `add_value` needs the line quantity to prorate the same way.
 3. **Accounting consequence (accepted, to record in the spec):** units that left beyond the balance leave at cost 0, and the covering entry's cost for those units does not stay in the balance. The average cost of what remains is correct; the cost of those exits is understated. No consumer reads it today: `finance` ignores non-grain movements (`finance/src/application/usecases/movement/apply.rs:100`), `fiscal` reads no balances, and harvest costs (`inventory/.../harvest/costs.rs`) read field applications of the **company's** stock, which still refuses.
 
+### A2 delta 1 (2026-11-15): the reversal of an exit that crossed zero restores the cost it took
+
+**Status:** proposed (Software Architect), rules Code Review M1 (`inbox/reports/lente-cr-negative-be.md` §M1) over S1 `c5b3f6d1`; replaces "accepted" in DBA condition 2 (`inbox/reports/alicerce-dba-negative.md`).
+
+**Problem.** A2.2 prorates an entry's cost over its whole quantity. That is right for a purchase (uniform unit cost) and wrong for a `Reversal` line: its cost is exactly what the reversed exit took, and A2.1 took all of it from the units the balance covered; the units beyond zero left at cost 0. Prorating it destroys value that no line records. Example: (4000, value 4000) exits 10000 → (-6000, 0), line cost -4000; the reversal (+10000, `Known(4000)`) comes back as (4000, 1600) instead of (4000, 4000). The 2400 can never be repaired later: the units an exit covered are not persisted.
+
+**Decision.** In `increase`, a positive line whose movement origin is `Reversal` and which crosses zero keeps its **whole** cost in the part above zero. Every other entry keeps A2.2.
+
+| Before the line | After the line | `value` |
+|---|---|---|
+| any | `quantity <= 0` | 0 (CHECK; unchanged) |
+| `quantity >= 0` | any | `b.value + entry_value` (unchanged) |
+| `quantity < 0`, crosses zero, origin `Reversal` | `> 0` | **`entry_value`** (the row's value was 0) |
+| `quantity < 0`, crosses zero, any other origin | `> 0` | `round(entry_value * new_quantity / entry_quantity)` (A2.2, unchanged) |
+
+Statement (one statement per line, key order and concurrency unchanged; `$7` = the line belongs to a `Reversal` movement, decided in `apply_lines` from `movement.origin()`):
+
+```sql
+value = CASE
+          WHEN b.quantity + EXCLUDED.quantity <= 0 THEN 0
+          WHEN b.quantity >= 0 OR $7 THEN b.value + EXCLUDED.value
+          ELSE round(EXCLUDED.value::numeric * (b.quantity + EXCLUDED.quantity)
+                     / EXCLUDED.quantity)::bigint
+        END
+```
+
+The overflow guards stay as they are. `add_value` is not affected (a reversal line is `Known`, never `FromOrigin`). The fake repository mirrors the same table. The recorded line cost stays `entry_value` (already so).
+
+**Why no cap on the average.** Lente suggested capping the average at the reversed exit's average. That needs the quantity the exit covered, which is not stored (it would need a column, i.e. a migration, not a hotfix). Without it, the rule above keeps the ledger invariant instead: the balance's value equals the sum of the recorded line costs, so nothing disappears. Exact result when nothing touched the balance between the exit and its reversal (the common case: a ticket corrected and reposted). Known residuals, accepted:
+- other exits beyond zero between the exit and its reversal: the restored value sits on fewer units, so the average is higher than before the exit (those exits left at cost 0 under A2.3, the reversal does not re-price them);
+- entries into the negative between them: their cost stays lost per A2.3; the reversal restores its own cost only.
+- a reversal that does not cross zero still ends with `value = 0` (CHECK).
+
+**Tests (Torno, `-p inventory`).** Repository (real Postgres) and fake, replacing the assertion of the loss in `the_reversal_of_an_exit_that_went_negative_restores_the_balance_without_breaking_the_check`:
+1. (4000, 4000), exit 10000 → (-6000, 0), exit line cost -4000; reversal → **(4000, 4000)**, reversal line cost +4000.
+2. Same exit, then another exit 2000 → (-8000, 0); reversal of the first → (2000, 4000) (residual above, asserted so it is deliberate).
+3. A purchase of `Known` cost crossing zero still prorates: (-6000, 0) + 10000 at 10000 → (4000, 4000) (A2.2 unchanged).
+4. A reversal that does not cross zero → `quantity <= 0`, value 0.
+
+**Ships in this hotfix** (before Trilho's full chain): every occurrence writes a value that cannot be recovered afterwards, the change is one CASE branch plus a flag, no migration, no API or contract change, and the chain has not run yet. If the Maestro needs to release before it is ready, release without it under the DBA's caveat and land it as the first follow-up; no data written meanwhile is repairable.
+
 ### A3. Database (Database Architect)
 
 **No migration for the default (partners only).** The CHECK `stock_balances_quantity_check` already allows any product: it tests `owner_id` and `value`, never the category. Nothing is dropped or narrowed; no trigger or view in `inventory` depends on the category; `stock_balances_value_check (value >= 0)` stays and A2 keeps it true.
