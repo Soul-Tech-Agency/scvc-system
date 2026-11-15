@@ -254,7 +254,7 @@ impl PostTicketStockUseCase {
         if has_enough(None) {
             return Ok(Harvest::Chosen(None));
         }
-        if !stock_policy::balance_may_go_negative(request.owner_id, product.is_grain()) {
+        if !stock_policy::balance_may_go_negative(request.owner_id) {
             return Ok(Harvest::InsufficientStock);
         }
         let has_some =
@@ -691,7 +691,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_producers_exit_of_a_product_outside_grain_is_still_rejected() {
+    async fn a_producers_exit_of_a_product_outside_grain_beyond_the_balance_goes_negative() {
         let scale = scale(&[]);
 
         let outcome = post(
@@ -703,8 +703,9 @@ mod tests {
         )
         .await;
 
-        assert_eq!(outcome, Outcome::Rejected("insufficient_stock"));
-        assert!(scale.movements.stored().is_empty());
+        assert!(matches!(outcome, Outcome::Registered(_)), "{outcome:?}");
+        let negative = posted(&scale).negative_balance.unwrap();
+        assert_eq!((negative.harvest_id, negative.quantity), (None, -1_000));
     }
 
     #[tokio::test]

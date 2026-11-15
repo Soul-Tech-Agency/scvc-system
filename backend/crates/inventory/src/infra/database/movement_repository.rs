@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -184,19 +184,49 @@ async fn decrease(
     .await?)
 }
 
+/// Lowers a balance that may end below zero. Returns the quantity left and the
+/// cost taken out, or `None` on overflow. While the balance covers the exit the
+/// cost is the average cost; when the exit crosses zero it is all the value
+/// that remained, and `value` ends at 0 (a negative row must carry no value,
+/// see `stock_balances_quantity_check`).
 async fn decrease_below_zero(
     conn: &mut PgConnection,
     key: Key,
     moved: i64,
-) -> Result<Option<i64>, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO inventory.stock_balances AS b
+) -> Result<Option<(i64, i64)>, RepositoryError> {
+    // The row must exist so the next statement can lock it and read the value
+    // it takes the cost from, even when another transaction creates it now.
+    sqlx::query(
+        "INSERT INTO inventory.stock_balances
            (company_id, product_id, owner_id, harvest_id, quantity, value)
-         VALUES ($1, $2, $3, $4, -$5, 0)
-         ON CONFLICT (company_id, product_id, owner_id, harvest_id) DO UPDATE
-         SET quantity = b.quantity - $5
-         WHERE b.quantity::numeric - $5 >= -9223372036854775808
-         RETURNING b.quantity",
+         VALUES ($1, $2, $3, $4, 0, 0)
+         ON CONFLICT (company_id, product_id, owner_id, harvest_id) DO NOTHING",
+    )
+    .bind(key.0)
+    .bind(key.1)
+    .bind(key.2)
+    .bind(key.3)
+    .execute(&mut *conn)
+    .await?;
+    Ok(sqlx::query_as(
+        "WITH current AS (
+           SELECT company_id, product_id, owner_id, harvest_id, value
+           FROM inventory.stock_balances
+           WHERE company_id = $1 AND product_id = $2
+             AND owner_id IS NOT DISTINCT FROM $3 AND harvest_id IS NOT DISTINCT FROM $4
+           FOR UPDATE
+         )
+         UPDATE inventory.stock_balances b
+         SET quantity = b.quantity - $5,
+             value = CASE WHEN b.quantity > $5
+                          THEN b.value - round(b.value::numeric * $5 / b.quantity)::bigint
+                          ELSE 0 END
+         FROM current c
+         WHERE b.company_id = c.company_id AND b.product_id = c.product_id
+           AND b.owner_id IS NOT DISTINCT FROM c.owner_id
+           AND b.harvest_id IS NOT DISTINCT FROM c.harvest_id
+           AND b.quantity::numeric - $5 >= -9223372036854775808
+         RETURNING b.quantity, c.value - b.value",
     )
     .bind(key.0)
     .bind(key.1)
@@ -218,7 +248,13 @@ async fn increase(
            (company_id, product_id, owner_id, harvest_id, quantity, value)
          VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (company_id, product_id, owner_id, harvest_id) DO UPDATE
-         SET quantity = b.quantity + EXCLUDED.quantity, value = b.value + EXCLUDED.value
+         SET quantity = b.quantity + EXCLUDED.quantity,
+             value = CASE
+               WHEN b.quantity + EXCLUDED.quantity <= 0 THEN 0
+               WHEN b.quantity >= 0 THEN b.value + EXCLUDED.value
+               ELSE round(EXCLUDED.value::numeric * (b.quantity + EXCLUDED.quantity)
+                          / EXCLUDED.quantity)::bigint
+             END
          WHERE b.quantity::numeric + EXCLUDED.quantity <= 9223372036854775807
            AND b.value::numeric + EXCLUDED.value <= 9223372036854775807",
     )
@@ -233,9 +269,21 @@ async fn increase(
     Ok(written.rows_affected() == 1)
 }
 
-async fn add_value(conn: &mut PgConnection, key: Key, value: i64) -> Result<bool, RepositoryError> {
+/// Adds the cost of an entry already applied by `increase` with cost 0. Only the
+/// part of the entry above zero keeps its cost (see `increase`).
+async fn add_value(
+    conn: &mut PgConnection,
+    key: Key,
+    value: i64,
+    entered: i64,
+) -> Result<bool, RepositoryError> {
     let written = sqlx::query(
-        "UPDATE inventory.stock_balances SET value = value + $5
+        "UPDATE inventory.stock_balances
+         SET value = CASE
+               WHEN quantity <= 0 THEN 0
+               WHEN quantity >= $6 THEN value + $5
+               ELSE value + round($5::numeric * quantity / $6)::bigint
+             END
          WHERE company_id = $1 AND product_id = $2
            AND owner_id IS NOT DISTINCT FROM $3 AND harvest_id IS NOT DISTINCT FROM $4
            AND value::numeric + $5 <= 9223372036854775807",
@@ -245,6 +293,7 @@ async fn add_value(conn: &mut PgConnection, key: Key, value: i64) -> Result<bool
     .bind(key.2)
     .bind(key.3)
     .bind(value)
+    .bind(entered)
     .execute(&mut *conn)
     .await?;
     Ok(written.rows_affected() == 1)
@@ -372,22 +421,21 @@ fn usable(locked: &HashMap<Uuid, bool>, id: Uuid, needs_active: bool) -> bool {
 }
 
 /// Locks the products of the lines by `(company_id, id)`, so a line can only
-/// use (and be classified as grain by) a product of its own company; a pair
-/// that does not exist is missing from the map and the line is refused as
-/// `product`.
+/// use a product of its own company; a pair that does not exist is missing
+/// from the map and the line is refused as `product`.
 async fn lock_products(
     conn: &mut PgConnection,
     keys: Vec<(Uuid, Uuid)>,
-) -> Result<(ProductLocks, HashSet<(Uuid, Uuid)>), RepositoryError> {
+) -> Result<ProductLocks, RepositoryError> {
     let mut keys = keys;
     keys.sort_by_key(|(company_id, id)| (*id, *company_id));
     keys.dedup();
     if keys.is_empty() {
-        return Ok((HashMap::new(), HashSet::new()));
+        return Ok(HashMap::new());
     }
     let (companies, ids): (Vec<Uuid>, Vec<Uuid>) = keys.into_iter().unzip();
-    let rows: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
-        "SELECT p.company_id, p.id, p.deleted_at IS NULL, p.category = 'grain'
+    let rows: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
+        "SELECT p.company_id, p.id, p.deleted_at IS NULL
          FROM inventory.products p
          WHERE (p.company_id, p.id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))
          ORDER BY p.id FOR SHARE",
@@ -396,17 +444,10 @@ async fn lock_products(
     .bind(&ids)
     .fetch_all(&mut *conn)
     .await?;
-    let grain = rows
-        .iter()
-        .filter(|(_, _, _, grain)| *grain)
-        .map(|(company_id, id, _, _)| (*company_id, *id))
-        .collect();
-    Ok((
-        rows.into_iter()
-            .map(|(company_id, id, active, _)| ((company_id, id), active))
-            .collect(),
-        grain,
-    ))
+    Ok(rows
+        .into_iter()
+        .map(|(company_id, id, active)| ((company_id, id), active))
+        .collect())
 }
 
 type ProductLocks = HashMap<(Uuid, Uuid), bool>;
@@ -414,9 +455,9 @@ type ProductLocks = HashMap<(Uuid, Uuid), bool>;
 async fn lock_references(
     conn: &mut PgConnection,
     movements: &[Movement],
-) -> Result<Result<HashSet<(Uuid, Uuid)>, &'static str>, RepositoryError> {
+) -> Result<Result<(), &'static str>, RepositoryError> {
     let lines = || movements.iter().flat_map(|movement| movement.lines());
-    let (products, grain) = lock_products(
+    let products = lock_products(
         conn,
         lines()
             .map(|line| (line.company_id(), line.product_id()))
@@ -453,7 +494,7 @@ async fn lock_references(
             return Ok(Err("harvest"));
         }
     }
-    Ok(Ok(grain))
+    Ok(Ok(()))
 }
 
 type Applied = (Vec<Vec<i64>>, Vec<NegativeBalance>);
@@ -461,7 +502,6 @@ type Applied = (Vec<Vec<i64>>, Vec<NegativeBalance>);
 async fn apply_lines(
     conn: &mut PgConnection,
     movements: &[Movement],
-    grain: &HashSet<(Uuid, Uuid)>,
 ) -> Result<Result<Applied, Registration>, RepositoryError> {
     let mut order: Vec<(Key, usize, usize)> = movements
         .iter()
@@ -485,12 +525,9 @@ async fn apply_lines(
     for (key, index, number) in order {
         let movement = &movements[index];
         let line = &movement.lines()[number];
-        if stock_policy::may_go_negative(
-            movement,
-            line,
-            grain.contains(&(line.company_id(), line.product_id())),
-        ) {
-            let Some(left) = decrease_below_zero(conn, key, -line.quantity()).await? else {
+        if stock_policy::may_go_negative(movement, line) {
+            let Some((left, taken)) = decrease_below_zero(conn, key, -line.quantity()).await?
+            else {
                 return Ok(Err(Registration::Overflow(number)));
             };
             if left < 0 {
@@ -503,7 +540,7 @@ async fn apply_lines(
                     quantity: left,
                 });
             }
-            costs[index][number] = 0;
+            costs[index][number] = -taken;
         } else if line.quantity() < 0 {
             let fixed = line.cost().known().map(|cost| -cost);
             let Some(taken) = decrease(conn, key, -line.quantity(), fixed).await? else {
@@ -527,7 +564,9 @@ async fn apply_lines(
     }
     for (key, index, number) in from_origin {
         let cost = -costs[index][0];
-        if cost != 0 && !add_value(conn, key, cost).await? {
+        if cost != 0
+            && !add_value(conn, key, cost, movements[index].lines()[number].quantity()).await?
+        {
             return Ok(Err(Registration::Overflow(number)));
         }
         costs[index][number] = cost;
@@ -673,12 +712,11 @@ impl MovementRepository for PgMovementRepository {
             return Ok(Registration::AlreadyProcessed);
         }
 
-        let grain = match lock_references(&mut tx, movements).await? {
-            Ok(grain) => grain,
-            Err(entity) => return Ok(Registration::Unavailable(entity)),
-        };
+        if let Err(entity) = lock_references(&mut tx, movements).await? {
+            return Ok(Registration::Unavailable(entity));
+        }
         insert_headers(&mut tx, movements).await?;
-        let (costs, negatives) = match apply_lines(&mut tx, movements, &grain).await? {
+        let (costs, negatives) = match apply_lines(&mut tx, movements).await? {
             Ok(applied) => applied,
             Err(refused) => return Ok(refused),
         };
@@ -3286,26 +3324,20 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_company_stock_and_a_partners_product_outside_grain_still_refuse(pool: PgPool) {
+    async fn the_company_stock_and_a_partners_loss_still_refuse(pool: PgPool) {
         migrate(&pool).await;
         let company_id = Uuid::now_v7();
         let soybean = soybean(company_id);
-        let diesel = diesel(company_id);
-        stored(&pool, &[&soybean, &diesel]).await;
+        stored(&pool, &[&soybean]).await;
         let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
-        let partner_diesel = movement(
-            MovementKind::Exit,
-            MovementOrigin::Manual,
-            vec![line(&diesel, joao, -1, LineCost::Average)],
-        );
         let joao_loss = movement(
             MovementKind::Loss,
             MovementOrigin::Manual,
             vec![line(&soybean, joao, -1, LineCost::Known(0))],
         );
 
-        for refused in [partner_exit(&soybean, None, 1), partner_diesel, joao_loss] {
+        for refused in [partner_exit(&soybean, None, 1), joao_loss] {
             assert_eq!(
                 register(&repository, &refused).await,
                 Registration::InsufficientStock
@@ -3313,6 +3345,127 @@ mod tests {
         }
         assert_eq!(count(&pool, "inventory.stock_balances").await, 0);
         assert_eq!(count(&pool, "inventory.movements").await, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_partners_valued_exit_crossing_zero_takes_all_the_value_and_leaves_value_zero(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let joao = Some(Uuid::now_v7());
+        settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
+        let exit = partner_exit(&diesel, joao, 10_000);
+
+        let registration = register(&repository, &exit).await;
+
+        assert_eq!(
+            registration,
+            Registration::Registered(
+                vec![exit.clone().settle(&[-4_000]).unwrap()],
+                vec![NegativeBalance {
+                    movement_id: exit.id(),
+                    company_id: diesel.company_id(),
+                    product_id: diesel.id(),
+                    owner_id: joao,
+                    harvest_id: None,
+                    quantity: -6_000,
+                }]
+            )
+        );
+        assert_eq!(balance(&pool, &diesel, joao).await, (-6_000, 0));
+        settled(&repository, &partner_exit(&diesel, joao, 500)).await;
+        assert_eq!(balance(&pool, &diesel, joao).await, (-6_500, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_partners_valued_exit_inside_the_balance_still_takes_the_average_cost(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let joao = Some(Uuid::now_v7());
+        settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
+
+        let exit = settled(&repository, &partner_exit(&diesel, joao, 1_000)).await;
+
+        assert_eq!(exit.lines()[0].cost().known(), Some(-1_000));
+        assert_eq!(balance(&pool, &diesel, joao).await, (3_000, 3_000));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_entry_into_a_negative_balance_keeps_only_the_cost_above_zero(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let joao = Some(Uuid::now_v7());
+        settled(&repository, &partner_exit(&diesel, joao, 6_000)).await;
+        assert_eq!(balance(&pool, &diesel, joao).await, (-6_000, 0));
+
+        settled(&repository, &entry_of(&diesel, joao, 4_000, 8_000)).await;
+        assert_eq!(balance(&pool, &diesel, joao).await, (-2_000, 0));
+
+        settled(&repository, &entry_of(&diesel, joao, 5_000, 10_000)).await;
+        assert_eq!(balance(&pool, &diesel, joao).await, (3_000, 6_000));
+
+        settled(&repository, &entry_of(&diesel, joao, 1_000, 2_000)).await;
+        assert_eq!(balance(&pool, &diesel, joao).await, (4_000, 8_000));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_reversal_of_an_exit_that_went_negative_restores_the_balance_without_breaking_the_check(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let joao = Some(Uuid::now_v7());
+        settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
+        let exit = settled(&repository, &partner_exit(&diesel, joao, 10_000)).await;
+        assert_eq!(balance(&pool, &diesel, joao).await, (-6_000, 0));
+        let reversal = movement(
+            MovementKind::Reversal,
+            MovementOrigin::Reversal(exit.id()),
+            vec![line(&diesel, joao, 10_000, LineCost::Known(4_000))],
+        );
+
+        settled(&repository, &reversal).await;
+
+        assert_eq!(balance(&pool, &diesel, joao).await, (4_000, 1_600));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purchase_origin_crossing_zero_hands_its_value_to_the_company(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let joao = Some(Uuid::now_v7());
+        settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
+        let purchase = Movement::new(MovementDraft {
+            company_id: diesel.company_id(),
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::Purchase(Uuid::now_v7()),
+            transfer_purpose: Some(TransferPurpose::Purchase),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: shared_kernel::now(),
+            lines: vec![
+                line(&diesel, joao, -10_000, LineCost::Average),
+                line(&diesel, None, 10_000, LineCost::FromOrigin),
+            ],
+        })
+        .unwrap();
+
+        settled(&repository, &purchase).await;
+
+        assert_eq!(balance(&pool, &diesel, joao).await, (-6_000, 0));
+        assert_eq!(balance(&pool, &diesel, None).await, (10_000, 4_000));
     }
 
     #[sqlx::test(migrations = false)]

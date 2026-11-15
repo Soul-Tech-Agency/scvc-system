@@ -526,7 +526,7 @@ mod tests {
             };
             let bought = purchase(world.joao, 3_000);
             let too_much = PurchaseRegistered {
-                product_id: world.diesel.id(),
+                product_id: Uuid::now_v7(),
                 ..purchase(world.joao, 3_000)
             };
             let stranger = purchase(Uuid::now_v7(), 1);
@@ -548,7 +548,7 @@ mod tests {
             assert_eq!(
                 answers,
                 [
-                    (too_much.purchase_id, "insufficient_stock"),
+                    (too_much.purchase_id, "product_not_found"),
                     (stranger.purchase_id, "owner_not_found")
                 ]
             );

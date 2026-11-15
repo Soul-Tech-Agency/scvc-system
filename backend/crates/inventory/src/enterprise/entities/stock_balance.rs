@@ -28,7 +28,7 @@ impl StockBalance {
         if (record.quantity < 0 && !negative_allowed) || record.value < 0 {
             return Err(DomainError::Invalid {
                 field: "quantity",
-                message: "Só o saldo de grão de um parceiro fica negativo.".to_string(),
+                message: "Só o saldo de um parceiro fica negativo.".to_string(),
             });
         }
         Ok(Self {
