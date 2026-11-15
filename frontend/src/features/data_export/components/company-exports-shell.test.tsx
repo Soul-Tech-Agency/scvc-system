@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AccountShell } from "@/components/shared/account-shell";
 import { accountKeys } from "@/lib/account/keys";
@@ -12,7 +12,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
 import { createTestQueryClient, renderWithProviders } from "@/test/render";
 
-import { aBuildingExport, aReadyExport, anExpiredExport, exportsPage } from "../test/factories";
+import { aBuildingExport, aReadyExport, anExpiredExport, EXPORTS_NOW, exportsPage } from "../test/factories";
 import { serveExports } from "../test/helpers";
 import { CompanyExportsPage } from "./company-exports-page";
 
@@ -52,8 +52,13 @@ async function openUserMenu() {
 
 describe("CompanyExportsPage inside the shell", () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: EXPORTS_NOW });
     resetNavigation();
     serveAccount();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("keeps the Bare layout and offers the way back to the active company", async () => {
