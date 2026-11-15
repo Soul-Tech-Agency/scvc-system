@@ -630,6 +630,26 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
+        async fn a_purchase_of_a_product_outside_grain_beyond_the_balance_leaves_the_producer_negative(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            let bought = PurchaseRegistered {
+                product_id: world.diesel.id(),
+                ..purchase_of(&world, 3_000)
+            };
+
+            world.deliver(&bought).await;
+
+            assert_eq!(
+                world.balance(&world.diesel, Some(world.joao)).await,
+                (-3_000, 0)
+            );
+            assert_eq!(world.balance(&world.diesel, None).await, (3_000, 0));
+            assert!(world.published::<PurchaseRejected>().await.is_empty());
+        }
+
+        #[sqlx::test(migrations = false)]
         async fn a_grain_purchase_and_a_sale_that_covers_the_producer_at_the_same_time_never_deadlock(
             pool: PgPool,
         ) {

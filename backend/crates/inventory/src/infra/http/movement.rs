@@ -240,7 +240,7 @@ pub struct NegativeBalanceData {
     owner_id: Option<Uuid>,
     #[schema(required = true)]
     harvest_id: Option<Uuid>,
-    /// The balance after the movement, in grams (below zero); `null` unless
+    /// The balance after the movement, in the product's smallest unit (below zero); `null` unless
     /// the caller is the owner or has `stock_balance:read`.
     #[schema(example = -1_500_000, required = true)]
     quantity: Option<i64>,
@@ -306,7 +306,7 @@ pub struct MovementListQuery {
         description = "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit` that would leave a partner's balance (any product) below zero needs `confirm_negative_balance: true` (the balance then goes negative)"
     ),
     responses(
-        (status = 201, description = "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's balance), empty when none; each `quantity` is the balance in grams after the movement for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero)", body = RegisteredMovementBody),
+        (status = 201, description = "The movement with its lines, their costs, and the names of what they move; `negative_balances` lists the balances it left below zero (a partner's balance), empty when none; each `quantity` is the balance after the movement, in the product's smallest unit (grams, milliliters, or units), for the owner or a member with `stock_balance:read`, and `null` otherwise (the entry still says that the balance went below zero)", body = RegisteredMovementBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:create` here or in the destination company, a destination company that does not exist, or a transfer between companies by an integration key (`forbidden`)", body = ErrorBody),
