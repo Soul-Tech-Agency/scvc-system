@@ -1133,3 +1133,117 @@ async fn the_rollout_flags_only_the_producer_exits_refused_for_lack_of_balance(p
     crate::migrate(&pool).await.unwrap();
     assert_eq!(repost_due_ids(&pool).await, [flagged]);
 }
+
+const REFUSED_REPOST_VERSION: i64 = 20261115120000;
+
+#[sqlx::test(migrations = false)]
+async fn the_any_product_rollout_flags_again_only_the_producer_exits_refused_for_lack_of_balance(
+    pool: PgPool,
+) {
+    use crate::application::usecases::ticket::register::{
+        ImportedParticipantRequest, RegisterTicketRequest,
+    };
+    use crate::infra::database::testing::PgWorld;
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let import = |external_id: &'static str, direction: &'static str, producer: &'static str| {
+        let pg = &pg;
+        async move {
+            let mut request = pg.request();
+            request.external_id = external_id.to_string();
+            request.direction = direction.to_string();
+            request.participants = vec![ImportedParticipantRequest {
+                partner_type: "producer".to_string(),
+                external_id: producer.to_string(),
+                name: "Marco".to_string(),
+            }];
+            pg.import(request).await.id()
+        }
+    };
+    let refused = import("9101", "outbound", "15").await;
+    let still_flagged = import("9102", "outbound", "15").await;
+    let inbound = import("9103", "inbound", "15").await;
+    let removed = import("9104", "outbound", "15").await;
+    let avulsa = pg
+        .import(RegisterTicketRequest {
+            external_id: "9105".to_string(),
+            direction: "outbound".to_string(),
+            third_party: true,
+            ..pg.request()
+        })
+        .await
+        .id();
+    let other_code = import("9106", "outbound", "15").await;
+    let own_stock = import("9107", "outbound", "16").await;
+    let posted = import("9108", "outbound", "15").await;
+    pg.link().await;
+    sqlx::migrate!()
+        .undo(&pool, REFUSED_REPOST_VERSION - 1)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE weighing.ticket_stock SET stock_status = 'rejected',
+           stock_rejection = CASE WHEN ticket_id = $2 THEN 'product_not_found'
+                                  ELSE 'insufficient_stock' END,
+           repost_due = ticket_id = $3
+         WHERE ticket_id = ANY($1)",
+    )
+    .bind(vec![
+        refused,
+        still_flagged,
+        inbound,
+        removed,
+        avulsa,
+        other_code,
+        own_stock,
+    ])
+    .bind(other_code)
+    .bind(still_flagged)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE weighing.ticket_stock SET stock_status = 'posted', stock_movement_id = $2,
+           stock_rejection = 'insufficient_stock'
+         WHERE ticket_id = $1",
+    )
+    .bind(posted)
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
+        .bind(removed)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE weighing.participant_aliases SET own_stock = true
+         WHERE scale_id = $1 AND partner_type = 'producer' AND external_id = '16'",
+    )
+    .bind(pg.world.scale.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let state = "SELECT row(ticket_id, stock_status, stock_movement_id, stock_rejection,
+                   harvest_id, stock_weight_grams, alerted_at, negative_balance_grams,
+                   negative_balance_harvest_id)::text
+                 FROM weighing.ticket_stock ORDER BY ticket_id";
+    let before = rows(&pool, state).await;
+    let mut expected = vec![refused, still_flagged];
+    expected.sort();
+
+    crate::migrate(&pool).await.unwrap();
+
+    assert_eq!(repost_due_ids(&pool).await, expected);
+    assert!(pg.stored(refused).await.awaits_rollout_repost());
+    assert_eq!(rows(&pool, state).await, before);
+
+    sqlx::migrate!()
+        .undo(&pool, REFUSED_REPOST_VERSION - 1)
+        .await
+        .unwrap();
+
+    assert_eq!(repost_due_ids(&pool).await, expected);
+    assert_eq!(rows(&pool, state).await, before);
+}
