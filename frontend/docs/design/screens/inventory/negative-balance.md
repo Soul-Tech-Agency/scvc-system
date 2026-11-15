@@ -2,7 +2,7 @@
 
 **Surfaces:** the ticket page (`weighing/ticket.md`), the stock screen (`stock-balances.md`), the home "Resumo" (`contract-signed-copies.md`), the hand-posting forms (`movement-form.md`, `finance/purchase-form.md`) and the harvest position (`finance/harvest-position.md`) · **Users:** the scale operator and clerk (ticket), the office and the owner (cover the producer) · **Permissions:** `stock_balance:read` for any number, `movement:create` for "Registrar transferência"
 
-Rules: `docs/adr/0013-negative-producer-balance.md` (D1 to D9; texts there are proposals, this document fixes them), the spec of the PO (in progress). Patterns: `design-system.md` 6.4, 6.9, 7.2, 8, 9. A balance below zero is a **fact to resolve**, not an error: the grain left on a producer's name beyond what he had, and the clerk covers it with a transfer (from another producer, "Correção"; or from the company's stock, "Venda"). Only a producer's grain can be negative (D1); the company's own stock never is.
+Rules: `docs/adr/0013-negative-producer-balance.md` (D1 to D9; texts there are proposals, this document fixes them), the spec of the PO (in progress). Patterns: `design-system.md` 6.4, 6.9, 7.2, 8, 9. A balance below zero is a **fact to resolve**, not an error: the grain left on a producer's name beyond what he had, and the clerk covers it with a transfer (from another producer, "Correção"; or from the company's stock, "Venda"). **Since 2026-11-15 (ADR 0013 Amendment 1; spec `docs/product/features/negative-producer-balance.md`, amendment 2026-11-15): a partner's balance of any product can be negative**, not only grain; the company's own stock never is. Sections 2 and 4 are written for any product. Sections 1, 3, 5 and 6 still carry the grain texts of 2026-11-04; their non-grain variants come with slice H2.
 
 ## 1. The ticket (`weighing/ticket.md`, "The status block")
 
@@ -19,16 +19,31 @@ A ticket **No estoque** whose API answer has `stock_negative_balance` (not `null
 - **Where.** Only in **No estoque** (an outbound ticket). In every other situation the alert is not drawn. It does not replace the sentence "O estoque registrou a saída…".
 - **Own stock refused** (`Recusado pelo estoque`, `insufficient_stock`, the producer is the company's own stock): the cause row of the refusal table for `insufficient_stock` is split by `own_stock`:
   - producer is the company (`own_stock`): "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra." Button "Relançar no estoque" stays; "Registrar a venda" is **not** offered (a sale of the company's own grain to itself makes no sense);
-  - a partner whose product is not grain: the old row stays ("O produtor não tem essa quantidade no estoque. …").
+  - a partner, any product (a ticket refused before the 2026-11-15 rule and not yet relaunched): the spec's AC-24 text, "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque." Button "Relançar no estoque" stays. The old row ("O produtor não tem essa quantidade no estoque. …") and the "só grão" text are gone.
 - **The re-sent tickets** (D6) simply appear as No estoque, with the alert; the audit line says "Relançado pelo sistema". Nothing to draw.
 
 ## 2. The stock screen (`stock-balances.md`)
 
-- **The list now shows negatives** by default (the API hides only zero). **The row:** the quantity is written with the minus sign "−1.200 kg" and "−20,00 sc" under it (U+2212, `tabular-nums`, `text-destructive`); in the "Dono" cell, after the name, an outline `Badge` **"Saldo negativo"** with icon `TriangleAlert` (6.9; the badge and the sign carry the meaning, not the color). Hidden text of the quantity: "negativo: menos 1.200 quilos". On 360 px the badge ends the "Dono · Safra" line. A negative row never has "Valor" or "Custo médio" (grain: "—").
-- **The filter:** a `Switch` **"Só saldos negativos"**, off, in the filter bar beside "Mostrar saldos zerados" (inside the "Filtros" sheet on a phone); URL `negativo=sim`, API `negative=true`. On, it applies at once; "Mostrar saldos zerados" has no effect and is disabled with the line "Não vale com saldos negativos." While on, the helper under the title reads "Mostrando só os saldos abaixo de zero." and "Limpar filtros" turns it off. It combines with product, owner and harvest.
-- **Row action:** "Registrar transferência" (needs `movement:create`; shown only on a negative row), above "Registrar movimento". Link: `/estoque/movimentos/novo?tipo=transfer&produto={id}&destino={dono}&safra={id}&quantidade={|saldo| in grams}`.
-- **Empty with the filter:** `Empty` (`CheckCircle2`), title "Nenhum saldo negativo", text "Nenhum produtor está devendo grão agora.", button "Limpar filtros".
-- The sentence "A balance is never negative" in the criteria of that page is replaced by "Only a producer's grain can be negative (#72)".
+Any balance of a **partner** (producer or sócio) can be below zero, whatever the product; the company's own stock never is. Built in S3 (`build/fe-negative-any-product-s3`), except the row action.
+
+- **The list shows negatives** by default (the API hides only zero; "Mostrar saldos zerados" never hides a negative).
+- **The row** (AC-18):
+  - Quantity with the minus sign (U+2212), `tabular-nums`, `text-destructive`, in the product's unit: "−1.200 kg" with "−20,00 sc" under it for grain; "−300 L", "−12 un", "−450 kg" otherwise. The hidden word "negativo:" comes before the number.
+  - In the "Dono" cell, after the name: `Badge variant="warning"` **"Saldo negativo"** with icon `TriangleAlert` (the same pattern as "Cadastro incompleto"). The sign, the badge and the hidden word carry the meaning, not the color. On 360 px the badge ends the "Dono · Safra" line.
+  - "Custo médio" is "—". "Valor" is **"R$ 0,00"** for a product that is not grain (the value is really zero, AC-4c) and "—" for grain, which has no cost here (PO, 2026-11-15).
+- **The notice** (AC-19), between the page header and the filter bar, only while the company has at least one negative balance:
+  - `Alert variant="warning"`, icon `TriangleAlert`, `role="status"`.
+  - Title: "{n} saldos negativos." ("1 saldo negativo."). The count is company-wide, whatever filter is on: `GET /stock-balances?negative=true&per_page=1`, `meta.total`.
+  - Text: "Algum parceiro tirou mais do que tinha no estoque. Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro."
+  - Button **"Ver saldos negativos"** (`outline`, `sm`, `text-foreground`) under the text; it turns the filter on. Full width and 44 px high on a phone. Hidden while the filter is already on; the notice stays.
+  - No "dismiss". It disappears by itself when no balance is negative (AC-21). While the count loads or fails, nothing is drawn; the list keeps its own states.
+- **The filter** (AC-20): a `Switch` **"Só saldos negativos"**, off, in the main filter row after "Categoria" (inside the "Filtros" sheet on a phone), so the filter the notice applies is in sight. URL `negativo=sim`, API `negative=true`.
+  - On, it applies at once and goes back to page 1. The chip reads "Saldo negativo: só negativos". The helper under the title reads "Mostrando só os saldos abaixo de zero."
+  - "Mostrar saldos zerados" (under "Mais filtros") has no effect: it is disabled, shown off, with the line "Não vale com saldos negativos." linked by `aria-describedby`. `include_zero` is never sent with `negative`.
+  - "Limpar filtros" turns it off. It combines with product, owner, harvest, category and type.
+- **Empty with only this filter:** `EmptyState` (`CircleCheck`), title "Nenhum saldo negativo", text "Nenhum parceiro está com saldo negativo agora.", button "Limpar filtros" (`outline`). Combined with other filters, the usual "Nada encontrado" applies.
+- **Row action (not built; after the hotfix):** "Registrar transferência" (needs `movement:create`; shown only on a negative row), above "Registrar movimento". Link: `/estoque/movimentos/novo?tipo=transfer&produto={id}&destino={dono}&safra={id}&quantidade={|saldo| in the product's base unit}` (no `safra` for a product that is not grain). It needs the preset of section 6.
+- The sentence "A balance is never negative" in the criteria of that page is replaced by "Only a partner's balance can be negative, for any product (#72, amendment 2026-11-15)".
 
 ## 3. The home card (`/`, "Resumo")
 
@@ -53,20 +68,23 @@ Card **"Saldos negativos"** (`h3`, a `section` with `aria-labelledby`) in the "P
 
 ## 4. Posting by hand: confirm before the balance goes negative
 
-Applies to a **grain purchase or fixation** (`finance/purchase-form.md`) and a **retirada/saída** (`movement-form.md`, kind exit, grain of a partner). Everything else the form refused still answers `insufficient_stock` under "Quantidade" ("Saldo insuficiente." or, for the company's stock, "Saldo insuficiente no estoque da companhia."); a hand transfer's origin, a loss and "Diminuir o saldo" are not negative-able.
+Applies to a **retirada/saída typed by hand** (`movement-form.md`, kind exit) of a **partner's product, grain or not** (AC-4a), and to a **purchase or fixation** from a partner (`finance/purchase-form.md`). Everything else the form refused still answers `insufficient_stock` under "Quantidade" ("Saldo insuficiente." or, for the company's stock, "Saldo insuficiente no estoque da companhia."); a hand transfer's origin, a loss, "Diminuir o saldo", a field application and every reversal are not negative-able, and neither is the company's own stock (AC-4b).
+
+**Built (S4, `build/fe-negative-any-product-s4`):** the movement form, the 422 case only. **Not built:** the case where the form already knows the result, the toast with the balance, and the purchase form (it sends no `confirm_negative_balance` today).
 
 `ConfirmDialog` (6.4, `simple`, **not destructive**), opened by the submit button, **initial focus on "Voltar"**:
 
 | Case | Text |
 |---|---|
-| The form knows the result (the member has `stock_balance:read`, the balance was read, quantity above it) | title "O saldo do produtor vai ficar negativo"; "O saldo de {produtor} em {produto} na safra {safra} vai ficar em −{x} sc. Lançar assim? Depois, faça uma transferência para ele." |
-| The form did not know (no permission to read, or the balance changed meanwhile: the API answers 422 `negative_balance_unconfirmed`) | same title; the API's message as the body, "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.", then "Lançar assim?" and the same last sentence |
+| The form knows the result (the member has `stock_balance:read`, the balance was read, quantity above it) — not built | title "O saldo do produtor vai ficar negativo"; grain: "O saldo de {produtor} em {produto} na safra {safra} vai ficar em −{x} sc. Lançar assim? Depois, faça uma transferência para ele."; not grain (no harvest, the product's unit): "O saldo de {produtor} em {produto} vai ficar em −{x} {unidade}. Lançar assim? Depois, faça uma transferência para ele." |
+| The form did not know (no permission to read, or the balance changed meanwhile: the API answers 422 `negative_balance_unconfirmed`) — built | same title; the API's message as the body, as it comes (grain: "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo."; not grain: the API's variant without "nesta safra"), then, in a second paragraph, "Lançar assim? Depois, faça uma transferência para ele." |
 | Buttons | "Lançar assim" (`default`) and "Voltar" (`outline`) |
 
 - "Lançar assim" sends the same request with `confirm_negative_balance: true`; the dialog shows "Lançando…" and both buttons are disabled until the answer (no duplicate). "Voltar" and Esc close the dialog and put the focus on "Quantidade". The server decides (the flag is checked even if the form never asked, D7).
-- After success: the movement's toast "Movimento registrado. O saldo de {produtor} ficou em −{x} sc." (from `negative_balances`; "O saldo de {produtor} ficou negativo." if the quantity is missing); the purchase's toast "Compra registrada. O saldo do produtor ficou negativo." when the clerk confirmed.
+- After success (built): the form's usual toast ("Saída registrada.") and the usual way out. **Not built:** the toast with the balance, "Movimento registrado. O saldo de {produtor} ficou em −{x} sc." (in the product's unit when it is not grain; from `negative_balances`; "O saldo de {produtor} ficou negativo." if the quantity is missing), and the purchase's toast "Compra registrada. O saldo do produtor ficou negativo." when the clerk confirmed.
+- The title says "produtor" for every partner, a sócio included, to match the API's message. Changing both to "parceiro" is an open point for the PO.
 - **In `purchase-form.md`** the hint "O produtor tem {x} sc nesta safra." and "Disponível" stay, but are **no longer an error** (the 422 `insufficient_stock` row of the purchase is replaced by this dialog). The same for a fixation of a purchase contract.
-- A 409 or any other error leaves the dialog and shows the form's usual place for it.
+- A 409 or any other error on the confirmed request closes the dialog and shows in the form's usual place for it (409: toast; `insufficient_stock`: under "Quantidade"). Another 422 on the first request opens no dialog.
 
 ## 5. The harvest position (`finance/harvest-position.md`, "De quem é o grão no silo")
 
