@@ -10,16 +10,16 @@ The current quantity of a product for an owner and, for grain, a harvest. It is 
 | product_id | `Uuid` | |
 | owner_id | `Option<Uuid>` | `None` = the company's own stock |
 | harvest_id | `Option<Uuid>` | only for `Grain` products: the harvest; `None` = sem safra, and always `None` for other products |
-| quantity | `i64` | greater than or equal to 0, except a partner's `Grain` balance, which may be below zero (see Negative balances) |
+| quantity | `i64` | greater than or equal to 0, except a partner's balance of any product, which may be below zero (see Negative balances) |
 | value | `i64` | only for products outside `Grain`: the stock's value in cents, for the average cost (see Average cost); always 0 for grain |
 
 ## Negative balances
 
 ADR 0013 (`docs/adr/0013-negative-producer-balance.md` at the repository root; user decisions of 2026-11-04 in `docs/delivery/decisions.md`).
 
-- A partner's (`owner_id` set) `Grain` balance may go below zero on a ticket `Exit`, a manual `Exit` (a withdrawal), and the origin line of a `Purchase` transfer (a purchase or fixation from `finance`). `enterprise::stock_policy::may_go_negative(movement, line, product_is_grain)` is the only place this is decided; the repository calls it for each line with the category it locks.
-- Everything else keeps refusing with `insufficient_stock`: the company's own stock (the sobra técnica is the set of own-stock exits refused for lack of balance), products outside `Grain` (the average cost has no meaning below zero), losses, adjustments, `Correction` and `Sale` origin lines, and every reversal.
-- "Negative" is the predicate `quantity < 0`: nothing else is stored, and a balance stops being negative the moment a movement (a `Correction` from another partner or a `Sale` from the company's own stock) brings it to 0 or above. A negative balance always has `value` 0.
+- A partner's (`owner_id` set) balance of any product may go below zero on a ticket `Exit`, a manual `Exit` (a withdrawal), and the origin line of a `Purchase` transfer (a purchase or fixation from `finance`). `enterprise::stock_policy::may_go_negative(movement, line)` is the only place this is decided; the repository calls it for each line.
+- Everything else keeps refusing with `insufficient_stock`: the company's own stock (the sobra técnica is the set of own-stock exits refused for lack of balance), losses, adjustments, `Correction` and `Sale` origin lines, and every reversal.
+- "Negative" is the predicate `quantity < 0`: nothing else is stored, and a balance stops being negative the moment a movement (a `Correction` from another partner or a `Sale` from the company's own stock) brings it to 0 or above. A negative balance always has `value` 0: an exit that crosses zero takes all the value that remained as its cost (the units beyond the balance leave at cost 0), and an entry into a negative balance keeps only the part of its cost that is above zero (the units that only cover the negative carry none).
 - The database keeps `CHECK (quantity >= 0 OR (owner_id IS NOT NULL AND value = 0))` and `CHECK (value >= 0)` as the safety net. There is no index for the negative list: a predicate column in an index would make every `quantity` update non-HOT on the most-updated table, for a list that reads the company's prefix of `stock_balances_key` anyway (revisit, with a dedicated count statement written with a literal `quantity < 0`, if a company passes about 50k balance rows). Rolling back: see Release rollback below.
 - Every registration reports the balances each movement left below zero (`NegativeBalance`: the movement, the balance key, and the `quantity` after it). They go to the movement's audit record (`after.negative_balances`), to the `POST /movements` and `POST /movements/{id}/reverse` answers (the `quantity` only for the owner or a member with `stock_balance:read`, as for any balance; `null` otherwise), and to `TicketStockPosted.negative_balance` (see Tickets in `docs/tickets-and-purchases.md`).
 
