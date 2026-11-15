@@ -1,9 +1,10 @@
 use async_trait::async_trait;
 use shared_kernel::Actor;
 use shared_kernel::events::{
-    Event, EventEnvelope, EventSubscriber, InboxEntry, ScheduledSalaryCancelRefused,
-    ScheduledSalaryCanceled, ScheduledSalaryRegistered, ScheduledSalaryRejected,
-    ScheduledSalaryReplacedByManual, ScheduledSalarySettled,
+    Event, EventEnvelope, EventSubscriber, InboxEntry, ScheduledSalaryAmountChangeRefused,
+    ScheduledSalaryAmountChanged, ScheduledSalaryCancelRefused, ScheduledSalaryCanceled,
+    ScheduledSalaryRegistered, ScheduledSalaryRejected, ScheduledSalaryReplacedByManual,
+    ScheduledSalarySettled,
 };
 use uuid::Uuid;
 
@@ -25,14 +26,18 @@ pub enum Answer {
     Rejected,
     Canceled,
     CancelRefused,
+    AmountChanged,
+    AmountChangeRefused,
 }
 
 impl Answer {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 6] = [
         Self::Registered,
         Self::Rejected,
         Self::Canceled,
         Self::CancelRefused,
+        Self::AmountChanged,
+        Self::AmountChangeRefused,
     ];
 
     fn event_type(self) -> &'static str {
@@ -41,6 +46,8 @@ impl Answer {
             Self::Rejected => ScheduledSalaryRejected::TYPE,
             Self::Canceled => ScheduledSalaryCanceled::TYPE,
             Self::CancelRefused => ScheduledSalaryCancelRefused::TYPE,
+            Self::AmountChanged => ScheduledSalaryAmountChanged::TYPE,
+            Self::AmountChangeRefused => ScheduledSalaryAmountChangeRefused::TYPE,
         }
     }
 
@@ -50,6 +57,8 @@ impl Answer {
             Self::Rejected => "staff.ScheduledSalaryRejected",
             Self::Canceled => "staff.ScheduledSalaryCanceled",
             Self::CancelRefused => "staff.ScheduledSalaryCancelRefused",
+            Self::AmountChanged => "staff.ScheduledSalaryAmountChanged",
+            Self::AmountChangeRefused => "staff.ScheduledSalaryAmountChangeRefused",
         }
     }
 
@@ -91,6 +100,28 @@ impl Answer {
                     payload.company_id,
                     LedgerCommand::CancelRefused {
                         launch_id: payload.launch_id,
+                        code: payload.code,
+                    },
+                )
+            }
+            Self::AmountChanged => {
+                let payload: ScheduledSalaryAmountChanged = event.decode()?;
+                (
+                    payload.company_id,
+                    LedgerCommand::AmountChanged {
+                        launch_id: payload.launch_id,
+                        change_id: payload.change_id,
+                        amount: payload.amount,
+                    },
+                )
+            }
+            Self::AmountChangeRefused => {
+                let payload: ScheduledSalaryAmountChangeRefused = event.decode()?;
+                (
+                    payload.company_id,
+                    LedgerCommand::AmountChangeRefused {
+                        launch_id: payload.launch_id,
+                        change_id: payload.change_id,
                         code: payload.code,
                     },
                 )

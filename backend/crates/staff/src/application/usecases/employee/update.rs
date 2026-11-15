@@ -19,7 +19,10 @@ use crate::application::usecases::salary::{
 use crate::application::usecases::{subjects, unique};
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
-use crate::enterprise::services::salary_ledger::LedgerCommand;
+use crate::enterprise::services::salary_ledger::{LedgerCommand, SalaryRaise};
+use crate::enterprise::services::salary_raise::{
+    PaidAtOldAmount, PaidSalary, PaymentOrigin, paid_at_old_amount,
+};
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::employment_kind::EmploymentStatus;
 use crate::enterprise::value_objects::month::Month;
@@ -38,6 +41,9 @@ pub struct UpdateEmployeeRequest {
     pub salary: Field<i64>,
     pub pay_day: Field<i64>,
     pub salary_category_id: Field<Uuid>,
+    /// The reference month a new `salary` amount applies from (#74 S3); the current month
+    /// when absent. Read only when the amount changes on an employee that has terms.
+    pub salary_starts_reference_month: Option<NaiveDate>,
     pub version: Option<i64>,
 }
 
@@ -54,6 +60,7 @@ impl UpdateEmployeeRequest {
             salary: None,
             pay_day: None,
             salary_category_id: None,
+            salary_starts_reference_month: None,
             version: None,
         }
     }
@@ -64,6 +71,11 @@ pub struct UpdateEmployeeResponse {
     pub labels: EmployeeLabels,
     /// Months requested by this change (the first salary, or a termination undone).
     pub launched: Vec<SalaryLaunch>,
+    /// The reference months of the launched payables whose amount change was asked; `None`
+    /// when the amount did not change (#74 S3).
+    pub amount_changed_months: Option<Vec<Month>>,
+    /// Months already paid for less than the new amount (AC-47); `None` when none qualifies.
+    pub paid_at_old_amount: Option<PaidAtOldAmount>,
 }
 
 pub struct UpdateEmployeeUseCase {
@@ -253,6 +265,42 @@ impl UpdateEmployeeUseCase {
             actions.push(salary_set_action(actor, before_terms.as_ref(), &employee));
         }
         let paid = paid_reference_months(self.salary.finance.as_ref(), &employee, today).await?;
+        // A new amount applies from a reference month (AC-46); what was already paid for it
+        // is read once, before the transaction (E5-4).
+        let raise = match (before_terms, employee.salary()) {
+            (Some(before), Some(after)) if before.amount() != after.amount() => Some(raise_from(
+                request.salary_starts_reference_month,
+                before.amount(),
+                today,
+            )?),
+            _ => None,
+        };
+        let paid_salaries = match raise {
+            Some(raise) => self
+                .salary
+                .finance
+                .salary_payments_since(
+                    actor.company_id(),
+                    employee.partner_id(),
+                    raise.start.first_day(),
+                )
+                .await?
+                .into_iter()
+                .map(|payment| {
+                    Ok(PaidSalary {
+                        reference_month: Month::restore(payment.reference_month)?,
+                        origin: if payment.origin == "scheduled_salary" {
+                            PaymentOrigin::Scheduled
+                        } else {
+                            PaymentOrigin::Manual
+                        },
+                        amount: payment.amount,
+                        has_settlement: payment.has_settlement,
+                    })
+                })
+                .collect::<Result<Vec<_>, shared_kernel::DomainError>>()?,
+            None => Vec::new(),
+        };
         let effects = self
             .salary
             .ledger
@@ -263,12 +311,17 @@ impl UpdateEmployeeUseCase {
                     today,
                     retry_rejected: terms_changed,
                     paid,
+                    raise,
                 },
                 actor,
                 now,
             )
-            .await?;
+            .await
+            .map_err(pending_is_a_conflict)?;
         employee.mark_saved();
+        let paid_at_old_amount = raise.zip(employee.salary()).and_then(|(raise, terms)| {
+            paid_at_old_amount(&paid_salaries, raise.start, terms.amount())
+        });
 
         let labels = EmployeeLabels::load(
             self.partner_directory.as_ref(),
@@ -285,7 +338,56 @@ impl UpdateEmployeeUseCase {
             data: employee,
             labels,
             launched: effects.inserted,
+            amount_changed_months: raise.map(|_| effects.amount_changed_months),
+            paid_at_old_amount,
         })
+    }
+}
+
+/// The reference month a raise applies from: the current month when absent, any month
+/// before it, at most the next one (AC-46).
+fn raise_from(
+    requested: Option<NaiveDate>,
+    previous_amount: i64,
+    today: NaiveDate,
+) -> Result<SalaryRaise, UseCaseError> {
+    let current = Month::of(today);
+    let start = match requested {
+        None => current,
+        Some(day) => {
+            let month = Month::restore(day).map_err(|_| shared_kernel::DomainError::Invalid {
+                field: "salary_starts_reference_month",
+                message: "Informe o primeiro dia do mês de referência.".to_string(),
+            })?;
+            if month > current.next() {
+                return Err(shared_kernel::DomainError::Invalid {
+                    field: "salary_starts_reference_month",
+                    message:
+                        "A alteração do salário pode começar no mês atual, num mês passado ou no próximo mês."
+                            .to_string(),
+                }
+                .into());
+            }
+            month
+        }
+    };
+    Ok(SalaryRaise {
+        start,
+        previous_amount,
+    })
+}
+
+/// A month still being launched in range (`requested`) refuses the raise with a 409.
+fn pending_is_a_conflict(error: UseCaseError) -> UseCaseError {
+    match error {
+        UseCaseError::Domain(shared_kernel::DomainError::Rule {
+            code: "salary_launch_pending",
+            message,
+        }) => UseCaseError::Conflict {
+            code: "salary_launch_pending",
+            message,
+        },
+        other => other,
     }
 }
 

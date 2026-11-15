@@ -16,12 +16,14 @@ use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::{SalaryLaunch, SalaryLaunchRecord};
 use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects, decide};
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary_history::SalaryHistory;
 
 macro_rules! select_launches {
     () => {
         "SELECT id, company_id, employee_id, due_month, reference_month, amount, due_on,
                 category_id, status, rejection_code, employee_payment_id, title_id, attempts,
-                last_requested_at, withdrawal_requested_at, version, created_at
+                last_requested_at, withdrawal_requested_at, pending_amount, amount_change_id, version,
+                created_at
          FROM staff.salary_launches"
     };
 }
@@ -43,6 +45,8 @@ struct LaunchRow {
     attempts: i32,
     last_requested_at: DateTime<Utc>,
     withdrawal_requested_at: Option<DateTime<Utc>>,
+    pending_amount: Option<i64>,
+    amount_change_id: Option<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -65,6 +69,8 @@ impl LaunchRow {
             attempts: self.attempts,
             last_requested_at: self.last_requested_at,
             withdrawal_requested_at: self.withdrawal_requested_at,
+            pending_amount: self.pending_amount,
+            amount_change_id: self.amount_change_id,
             version: self.version,
             created_at: self.created_at,
         })
@@ -179,7 +185,8 @@ async fn update_launch(
         "UPDATE staff.salary_launches
          SET amount = $3, due_on = $4, category_id = $5, status = $6, rejection_code = $7,
              employee_payment_id = $8, title_id = $9, attempts = $10, last_requested_at = $11,
-             withdrawal_requested_at = $12, version = version + 1
+             withdrawal_requested_at = $12, pending_amount = $14, amount_change_id = $15,
+             version = version + 1
          WHERE id = $1 AND company_id = $2 AND version = $13",
     )
     .bind(launch.id())
@@ -195,10 +202,64 @@ async fn update_launch(
     .bind(launch.last_requested_at())
     .bind(launch.withdrawal_requested_at())
     .bind(launch.version())
+    .bind(launch.pending_amount())
+    .bind(launch.amount_change_id())
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {
         return Err(conflict("staff.salary_launches"));
+    }
+    Ok(())
+}
+
+/// The amounts that applied before the employee's raises (#74 S3).
+async fn load_history(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> Result<SalaryHistory, RepositoryError> {
+    let rows: Vec<(NaiveDate, i64)> = sqlx::query_as(
+        "SELECT until_reference_month, amount FROM staff.employee_salary_history
+         WHERE company_id = $1 AND employee_id = $2 ORDER BY until_reference_month",
+    )
+    .bind(company_id)
+    .bind(employee_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let rows = rows
+        .into_iter()
+        .map(|(until, amount)| Ok((Month::restore(until).map_err(corrupt)?, amount)))
+        .collect::<Result<Vec<_>, RepositoryError>>()?;
+    Ok(SalaryHistory::new(rows))
+}
+
+/// Replaces the employee's history by the one a raise computed, under his row's lock.
+async fn write_history(
+    conn: &mut PgConnection,
+    employee: &Employee,
+    history: &SalaryHistory,
+    now: DateTime<Utc>,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "DELETE FROM staff.employee_salary_history WHERE company_id = $1 AND employee_id = $2",
+    )
+    .bind(employee.company_id())
+    .bind(employee.id())
+    .execute(&mut *conn)
+    .await?;
+    for (until, amount) in history.rows() {
+        sqlx::query(
+            "INSERT INTO staff.employee_salary_history
+               (employee_id, company_id, until_reference_month, amount, created_at)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(employee.id())
+        .bind(employee.company_id())
+        .bind(until.first_day())
+        .bind(amount)
+        .bind(now)
+        .execute(&mut *conn)
+        .await?;
     }
     Ok(())
 }
@@ -213,7 +274,11 @@ pub(super) async fn run(
     now: DateTime<Utc>,
 ) -> Result<LedgerEffects, UseCaseError> {
     let rows = lock_rows(conn, employee.company_id(), employee.id()).await?;
-    let effects = decide(employee, &rows, command, origin, now)?;
+    let history = load_history(conn, employee.company_id(), employee.id()).await?;
+    let effects = decide(employee, &rows, &history, command, origin, now)?;
+    if let Some(changed) = &effects.history {
+        write_history(conn, employee, changed, now).await?;
+    }
     for launch in &effects.changed {
         update_launch(conn, launch).await?;
     }

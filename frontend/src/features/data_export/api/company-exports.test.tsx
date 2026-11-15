@@ -9,7 +9,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { createTestQueryClient } from "@/test/render";
 
-import { aBuildingExport, aReadyExport, anExpiredExport, exportsPage } from "../test/factories";
+import { aBuildingExport, aReadyExport, anExpiredExport, EXPORTS_NOW, exportsPage } from "../test/factories";
 import {
   canDownload,
   companyExportDownloadPath,
@@ -109,7 +109,7 @@ describe("data_export company exports api", () => {
   });
 
   it("asks again every 15 seconds while a file is being built, and stops once it is ready", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: EXPORTS_NOW });
     const queries = serveExports([
       exportsPage([aBuildingExport()]),
       exportsPage([aBuildingExport()]),
@@ -133,7 +133,7 @@ describe("data_export company exports api", () => {
   });
 
   it("does not poll when nothing is being built", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: EXPORTS_NOW });
     const queries = serveExports([exportsPage([aReadyExport(), anExpiredExport()])]);
     const queryClient = createTestQueryClient();
     const { result } = renderHook(() => useCompanyExports(), { wrapper: wrapperFor(queryClient) });

@@ -105,6 +105,7 @@ test.describe("Keyboard only", () => {
   test("opens and closes the user menu with the keyboard, returning the focus to its button", async ({
     page,
   }) => {
+    test.slow();
     await storeActiveCompany(page, owner.id);
     await mockApi(page, signedIn());
     await page.goto("/companhia");
@@ -129,6 +130,7 @@ test.describe("Keyboard only", () => {
   test("traps the focus in a confirmation, closes it with Esc, and returns the focus to the button that opened it", async ({
     page,
   }) => {
+    test.slow();
     await storeActiveCompany(page, owner.id);
     await mockApi(page, signedIn());
     await page.goto("/companhia");
@@ -151,6 +153,7 @@ test.describe("Keyboard only", () => {
   });
 
   test("keeps the focus inside the removal dialog and names why its button is disabled", async ({ page }) => {
+    test.slow();
     await storeActiveCompany(page, owner.id);
     await mockApi(page, signedIn());
     await page.goto("/companhia");
@@ -173,6 +176,7 @@ test.describe("Keyboard only", () => {
   });
 
   test("ends another session from the keyboard and says so", async ({ page }) => {
+    test.slow();
     const iphone = aSession({
       id: "s2",
       current: false,

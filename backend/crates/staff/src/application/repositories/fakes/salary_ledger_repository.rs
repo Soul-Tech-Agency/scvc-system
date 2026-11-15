@@ -13,6 +13,7 @@ use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
 use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects, decide};
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary_history::SalaryHistory;
 
 fn open_for_retry(launch: &SalaryLaunch) -> bool {
     matches!(
@@ -30,6 +31,15 @@ pub(super) fn into_repository(error: UseCaseError) -> RepositoryError {
 }
 
 impl FakeStore {
+    pub fn history_of(&self, employee_id: Uuid) -> SalaryHistory {
+        self.histories
+            .lock()
+            .unwrap()
+            .get(&employee_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
     fn rows_of(&self, employee_id: Uuid) -> Vec<SalaryLaunch> {
         self.launches()
             .into_iter()
@@ -45,7 +55,21 @@ impl FakeStore {
         origin: &Actor,
         now: DateTime<Utc>,
     ) -> Result<LedgerEffects, UseCaseError> {
-        let effects = decide(employee, &self.rows_of(employee.id()), command, origin, now)?;
+        let history = self.history_of(employee.id());
+        let effects = decide(
+            employee,
+            &self.rows_of(employee.id()),
+            &history,
+            command,
+            origin,
+            now,
+        )?;
+        if let Some(changed) = &effects.history {
+            self.histories
+                .lock()
+                .unwrap()
+                .insert(employee.id(), changed.clone());
+        }
         let mut launches = self.launches.lock().unwrap();
         for launch in &effects.inserted {
             if launches.iter().any(|stored| {
@@ -109,7 +133,7 @@ impl SalaryLedgerRepository for FakeStore {
         origin: &Actor,
         now: DateTime<Utc>,
     ) -> Result<LedgerEffects, UseCaseError> {
-        let saved = {
+        let (saved, previous) = {
             let mut employees = self.employees.lock().unwrap();
             if employees.iter().any(|stored| clashes(stored, employee)) {
                 return Err(conflict("staff.employees").into());
@@ -123,10 +147,21 @@ impl SalaryLedgerRepository for FakeStore {
             };
             let mut saved = employee.clone();
             saved.mark_saved();
-            employees[index] = saved.clone();
-            saved
+            let previous = std::mem::replace(&mut employees[index], saved.clone());
+            (saved, previous)
         };
-        self.run(&saved, actions, command, origin, now)
+        // The real save is one transaction: a refused command leaves the employee as it was.
+        let outcome = self.run(&saved, actions, command, origin, now);
+        if outcome.is_err() {
+            let mut employees = self.employees.lock().unwrap();
+            if let Some(slot) = employees
+                .iter_mut()
+                .find(|stored| stored.id() == previous.id())
+            {
+                *slot = previous;
+            }
+        }
+        outcome
     }
 
     async fn apply(

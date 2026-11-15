@@ -45,11 +45,11 @@ export function FilterChips({ chips, fallbackFocus }: FilterChipsProps) {
   };
 
   return (
-    <ul aria-label={ACTIVE_FILTERS_LABEL} className="flex flex-wrap items-center gap-2">
+    <ul aria-label={ACTIVE_FILTERS_LABEL} className="flex min-w-0 flex-wrap items-center gap-2 max-md:shrink-0 max-md:flex-nowrap">
       {chips.map((chip, index) => {
         const text = chip.value === undefined ? chip.label : `${chip.label}: ${chip.value}`;
         return (
-          <li key={chip.key}>
+          <li key={chip.key} className="min-w-0 max-md:shrink-0">
             <Button
               ref={(node) => {
                 if (node) buttons.current.set(chip.key, node);
@@ -58,11 +58,12 @@ export function FilterChips({ chips, fallbackFocus }: FilterChipsProps) {
               type="button"
               variant="secondary"
               size="sm"
-              className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left wrap-anywhere max-md:min-h-11"
+              className="md:max-w-48 max-md:min-h-11 max-md:max-w-56"
+              title={text}
               aria-label={`${text} ${REMOVE_FILTER_SUFFIX}`}
               onClick={() => remove(chip, index)}
             >
-              {text}
+              <span className="truncate">{text}</span>
               <X aria-hidden="true" data-icon="inline-end" />
             </Button>
           </li>

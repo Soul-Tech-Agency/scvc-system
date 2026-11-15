@@ -13,7 +13,7 @@ use crate::application::queries::planting::PlantingExpense;
 use crate::application::queries::sale::{
     SaleSummary, SaleSummaryFreight, SaleSummaryInstallment, SaleSummaryItem,
 };
-use crate::application::queries::scheduled_salary::ScheduledSalaryPayment;
+use crate::application::queries::scheduled_salary::{SalaryPayment, ScheduledSalaryPayment};
 use crate::application::queries::settings::SettingsSummary;
 use crate::enterprise::value_objects::installment_status::InstallmentStatus;
 
@@ -379,6 +379,46 @@ pub async fn find_salary_payment_months(
     .fetch_all(pool)
     .await?;
     Ok(rows.into_iter().collect())
+}
+
+/// The registered `Salary` payments of one employee (`partner_id`) in the company with a reference
+/// month from `from_reference_month` on, of any origin, oldest first; canceled payments and other
+/// kinds are left out (ADR 0015 C1-S3, `FinanceDirectory::salary_payments_since`). Read-only.
+pub async fn find_salary_payments_since(
+    pool: &PgPool,
+    company_id: Uuid,
+    partner_id: Uuid,
+    from_reference_month: NaiveDate,
+) -> Result<Vec<SalaryPayment>, RepositoryError> {
+    let rows: Vec<(NaiveDate, String, i64, bool)> = sqlx::query_as(
+        "SELECT p.reference_month, p.origin, p.amount,
+                EXISTS (
+                    SELECT 1 FROM finance.titles t
+                    JOIN finance.settlements s ON s.title_id = t.id AND s.deleted_at IS NULL
+                    WHERE t.company_id = p.company_id AND t.origin = 'employee_payment'
+                      AND t.origin_id = p.id
+                )
+         FROM finance.employee_payments p
+         WHERE p.company_id = $1 AND p.employee_id = $2 AND p.reference_month >= $3
+           AND p.kind = 'salary' AND p.status = 'registered'
+         ORDER BY p.reference_month, p.id",
+    )
+    .bind(company_id)
+    .bind(partner_id)
+    .bind(from_reference_month)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(reference_month, origin, amount, has_settlement)| SalaryPayment {
+                reference_month,
+                origin,
+                amount,
+                has_settlement,
+            },
+        )
+        .collect())
 }
 
 pub async fn find_title_partner_id(

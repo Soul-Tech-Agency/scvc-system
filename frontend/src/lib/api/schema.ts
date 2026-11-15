@@ -7305,6 +7305,12 @@ export interface components {
             /** Format: date */
             admitted_on: string;
             /**
+             * @description In the answer of `update`, when the amount changed: the reference months (`yyyy-mm`)
+             *     of the launched payables whose new amount was asked of finance (`null` without
+             *     `employee_payment:read`).
+             */
+            amount_changed_months?: string[] | null;
+            /**
              * @description In the answer of `terminate`: the months (`yyyy-mm`, due month) whose withdrawal
              *     started (`null` without `employee_payment:read`).
              */
@@ -7324,6 +7330,7 @@ export interface components {
              */
             launched_months?: components["schemas"]["LaunchedMonthData"][] | null;
             notes: string | null;
+            paid_at_old_amount?: components["schemas"]["PaidAtOldAmountData"] | null;
             partner_document: string | null;
             /** Format: uuid */
             partner_id: string;
@@ -8958,6 +8965,17 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        /** @description The months already paid at the old amount after a raise (AC-47), shown once. */
+        PaidAtOldAmountData: {
+            /** @description Oldest first. */
+            months: components["schemas"]["PaidMonthData"][];
+            /**
+             * Format: int64
+             * @description Cents: the sum of the non-null `missing_amount`.
+             * @example 40000
+             */
+            total_missing: number;
+        };
         PaidFromBody: {
             /** Format: uuid */
             account_id: string;
@@ -8966,6 +8984,28 @@ export interface components {
              * @example 2026-03-10
              */
             settled_on: string;
+        };
+        /** @description A reference month already paid for less than the new amount (AC-47). */
+        PaidMonthData: {
+            /**
+             * Format: int64
+             * @description Cents, above zero; `null` when several salaries exist for the month.
+             * @example 20000
+             */
+            missing_amount: number | null;
+            /**
+             * Format: int64
+             * @description Cents; `null` when several salaries exist for the month.
+             * @example 100000
+             */
+            paid_amount: number | null;
+            /**
+             * @description `yyyy-mm`.
+             * @example 2026-10
+             */
+            reference_month: string;
+            /** @description An automatic and a manual salary exist for the month: ask the clerk to check. */
+            several_salaries: boolean;
         };
         PairData: {
             entrada: components["schemas"]["PunchMarkData"];
@@ -11806,6 +11846,13 @@ export interface components {
             open_amount: number | null;
             /** @description `registered` or `canceled` (a clerk may cancel it in finance). */
             payment_status: string | null;
+            /**
+             * Format: int64
+             * @description Cents: the amount an asked raise will give the payable, until finance answers (`null`
+             *     when no change is pending).
+             * @example 270000
+             */
+            pending_amount: number | null;
             /** @example 2026-10 */
             reference_month: string;
             status: components["schemas"]["SalaryLaunchStatusData"];
@@ -13311,6 +13358,15 @@ export interface components {
             salary?: number | null;
             /** Format: uuid */
             salary_category_id?: string | null;
+            /**
+             * Format: date
+             * @description First day of the reference month a new `salary` amount applies from. Only read when
+             *     `salary` changes on an employee whose terms already exist; absent or `null` is the
+             *     current month. Any past month, at most the next one (422 `invalid` otherwise). The
+             *     launched payables from that month on, not yet settled, take the new amount.
+             * @example 2026-11-01
+             */
+            salary_starts_reference_month?: string | null;
             /** Format: date */
             terminated_on?: string | null;
             /** Format: uuid */
@@ -24431,14 +24487,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `pay_day`, `salary_category_id` (a first salary needs the whole group), and the `version` read; any other field, `kind` included, answers 400 */
+        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), and the `version` read; any other field, `kind` included, answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateEmployeeBody"];
             };
         };
         responses: {
-            /** @description The employee with the changes and `launched_months` (the months this change requested); `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read` */
+            /** @description The employee with the changes and `launched_months` (the months this change requested), `amount_changed_months` and `paid_at_old_amount` when the amount changed; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`, the salary fields unless `employee_payment:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -24483,7 +24539,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), or another `version` (`conflict`) */
+            /** @description Another active employee of the person (`employee_exists`), the account linked to another employee (`employee_account_in_use`), another `version` (`conflict`), or a month in range still being launched when the amount changes (`salary_launch_pending`, message "Os meses ainda estão sendo lançados. Tente de novo em instantes.") */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -24492,7 +24548,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`) */
+            /** @description The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `salary_starts_reference_month` (not the first day of a month, or later than next month, message "A alteração do salário pode começar no mês atual, num mês passado ou no próximo mês."), `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`) */
             422: {
                 headers: {
                     [name: string]: unknown;

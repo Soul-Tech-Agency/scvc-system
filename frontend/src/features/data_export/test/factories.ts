@@ -1,5 +1,7 @@
 import type { CompanyExport, CompanyExportsPage } from "../api/company-exports";
 
+export const EXPORTS_NOW = new Date("2026-10-16T15:00:00Z");
+
 export function aReadyExport(overrides: Partial<CompanyExport> = {}): CompanyExport {
   return {
     id: "01960000-0000-7000-8000-0000000000e1",

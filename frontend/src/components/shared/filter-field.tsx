@@ -10,7 +10,7 @@ export type FilterPhonePlacement = "inline" | "sheet";
 
 const BAR_WIDTH: Record<FilterKind, string> = {
   select: "md:w-auto md:[&>*]:min-w-36 md:[&>*]:max-w-64",
-  combobox: "md:w-56",
+  combobox: "md:w-auto md:[&>*]:min-w-36 md:[&>*]:max-w-64",
   period: "md:w-auto",
   switch: "md:w-auto",
 };
@@ -41,7 +41,11 @@ export function FilterField({ kind, phone = "sheet", className, children }: Filt
     <div
       data-slot="filter-field"
       data-kind={kind}
-      className={cn("min-w-0", fills ? FILL : ["w-full", BAR_WIDTH[kind]], className)}
+      className={cn(
+        "min-w-0",
+        fills ? FILL : surface === "phone-bar" ? "w-auto shrink-0" : ["w-full", BAR_WIDTH[kind]],
+        className,
+      )}
     >
       {children}
     </div>

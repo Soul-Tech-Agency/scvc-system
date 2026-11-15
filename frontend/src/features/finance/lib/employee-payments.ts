@@ -1,4 +1,4 @@
-import { formatYearMonth } from "@/lib/month";
+import { addMonths, formatYearMonth, isYearMonth, spokenMonth } from "@/lib/month";
 
 export const EMPLOYEE_PAYMENT_KINDS = [
   "salary",
@@ -80,4 +80,41 @@ export function paymentKindLine(kind: string, days: number | null): string {
 
 export function employeePaymentCountText(count: number): string {
   return count === 1 ? "1 pagamento" : `${count} pagamentos`;
+}
+
+export const SALARY_DEFAULT_MONTH_OFFSET = -1;
+
+export function defaultReferenceMonth(kind: string | null, current: string): string {
+  return kind === "salary" ? addMonths(current, SALARY_DEFAULT_MONTH_OFFSET) : current;
+}
+
+export function referenceMonthLabel(kind: string | null): string {
+  return kind === "daily_wage" ? "Mês de referência" : "Mês de referência (mês trabalhado)";
+}
+
+export function referenceMonthEcho(kind: string | null, month: string): string | null {
+  if (!kind || kind === "daily_wage" || !isYearMonth(month) || !isEmployeePaymentKind(kind)) return null;
+  return `${TITLE_WORDS[kind]} de ${spokenMonth(month)}.`;
+}
+
+export function referenceMonthHelp(kind: string | null, current: string): string {
+  if (kind === "daily_wage") return "O mês dos dias pagos. Dias de dois meses são dois pagamentos.";
+  if (kind !== "salary") return "O mês a que o pagamento se refere, não o mês em que você paga.";
+  const worked = addMonths(current, -1);
+  const [workedName] = spokenMonth(worked).split(" de ");
+  const [paidName] = spokenMonth(current).split(" de ");
+  return `O mês trabalhado, não o mês em que você paga. O salário de ${workedName}, pago em ${paidName}, é ${formatYearMonth(worked)}.`;
+}
+
+function monthName(month: string): string {
+  return spokenMonth(month).split(" de ")[0] ?? month;
+}
+
+export function salaryMonthCheckText(month: string, dateIso: string, paid: boolean): string | null {
+  if (!isYearMonth(month) || dateIso.length < 7) return null;
+  const dateMonth = dateIso.slice(0, 7);
+  if (!isYearMonth(dateMonth) || month < dateMonth) return null;
+  const noun = paid ? "a data do pagamento" : "o vencimento";
+  const relation = month === dateMonth ? "também é em" : "é antes, em";
+  return `Você informou o salário de ${spokenMonth(month)} e ${noun} ${relation} ${monthName(dateMonth)}. Se este pagamento é do mês trabalhado em ${monthName(addMonths(dateMonth, -1))}, corrija o mês de referência.`;
 }

@@ -163,6 +163,10 @@ mod partner_contract_tests;
 #[cfg(test)]
 mod qa_74_s2_settled_tests;
 #[cfg(test)]
+mod qa_salary_amount_tests;
+#[cfg(test)]
+mod salary_amount_tests;
+#[cfg(test)]
 mod salary_month_tests;
 #[cfg(test)]
 mod scheduled_salary_intercompany_tests;

@@ -11,6 +11,7 @@ use crate::enterprise::entities::time_punch::TimePunch;
 use crate::enterprise::entities::time_punch_adjustment::TimePunchAdjustment;
 use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::salary_history::SalaryHistory;
 
 #[derive(Default)]
 pub struct FakeStore {
@@ -19,6 +20,7 @@ pub struct FakeStore {
     pub(super) adjustments: Mutex<Vec<TimePunchAdjustment>>,
     pub(super) closings: Mutex<Vec<TimeSheetClosing>>,
     pub(super) launches: Mutex<Vec<SalaryLaunch>>,
+    pub(super) histories: Mutex<std::collections::HashMap<Uuid, SalaryHistory>>,
     pub(super) events: Mutex<Vec<EventEnvelope>>,
     actions: Mutex<Vec<ActionPerformed>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,

@@ -108,6 +108,10 @@ export type SensitiveField<TFieldValues extends FieldValues> = {
   file?: boolean;
 };
 
+export type StepRenderContext = {
+  goToStep: (stepId: string, options?: { focus?: string }) => void;
+};
+
 export type StepDefinition<TFieldValues extends FieldValues> = {
   id: string;
   title: string;
@@ -116,7 +120,7 @@ export type StepDefinition<TFieldValues extends FieldValues> = {
   fields: readonly Path<TFieldValues>[];
   sensitive?: readonly SensitiveField<TFieldValues>[];
   appliesWhen?: (values: TFieldValues) => boolean;
-  render: () => ReactNode;
+  render: (context: StepRenderContext) => ReactNode;
   review?: (values: TFieldValues) => ReactNode;
 };
 
@@ -127,7 +131,7 @@ export type StepFormReview<TFieldValues extends FieldValues> = {
 export type StepFormAnother = {
   label: string;
   pendingLabel?: string;
-  announcement: string;
+  announcement: string | (() => string);
 };
 
 export type StepSubmitContext = { another: boolean };
@@ -161,9 +165,10 @@ type Page<TFieldValues extends FieldValues> =
   | { kind: "review"; id: string; name: string };
 
 type AfterRender = {
-  focus: "step" | "invalid" | "alert" | "restore";
+  focus: "step" | "invalid" | "alert" | "restore" | "field";
   scroll: boolean;
   element?: HTMLElement | null;
+  field?: string;
 };
 
 type RestoredNotice = { savedAt: string; labels: string[]; files: boolean };
@@ -268,6 +273,11 @@ function StepFormPage<
   const id = useId();
   useWatch({ control: form.control });
   const pages = pagesOf(steps, form.getValues(), false);
+  const goToStep: StepRenderContext["goToStep"] = (stepId, options = {}) => {
+    if (!options.focus) return;
+    const section = document.getElementById(`${id}-${stepId}`)?.closest("section");
+    section?.querySelector<HTMLElement>(`[name="${CSS.escape(options.focus)}"]`)?.focus();
+  };
 
   return (
     <Form
@@ -291,7 +301,7 @@ function StepFormPage<
                   <p className="text-sm text-muted-foreground">{page.step.description}</p>
                 ) : null}
               </div>
-              {page.step.render()}
+              {page.step.render({ goToStep })}
             </section>
           </Fragment>
         ) : null,
@@ -579,6 +589,13 @@ function StepFormSteps<
       section.querySelector<HTMLElement>("[data-form-alert]")?.focus();
       return;
     }
+    if (request.focus === "field" && request.field) {
+      const field = section.querySelector<HTMLElement>(`[name="${CSS.escape(request.field)}"]`);
+      if (field) {
+        field.focus();
+        return;
+      }
+    }
     if (request.focus === "invalid") {
       const invalid = section.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid="true"]');
       const target = invalid?.matches(FORM_CONTROL)
@@ -600,7 +617,7 @@ function StepFormSteps<
   const goTo = (
     target: number,
     list: Page<TFieldValues>[] = pages,
-    options: { status?: string; focus?: AfterRender["focus"]; editing?: string | null } = {},
+    options: { status?: string; focus?: AfterRender["focus"]; field?: string; editing?: string | null } = {},
   ) => {
     const next = clamp(target, 0, list.length - 1);
     setCurrent(next);
@@ -611,7 +628,13 @@ function StepFormSteps<
     if (next !== index) setNotice(null);
     form.clearErrors("root");
     announce(options.status ?? `${stepPositionText(next, list.length)}: ${list[next]?.name ?? ""}`);
-    setAfter({ focus: options.focus ?? "step", scroll: true });
+    setAfter({ focus: options.focus ?? "step", scroll: true, field: options.field });
+  };
+
+  const goToStep = (stepId: string, options: { focus?: string } = {}) => {
+    const position = pages.findIndex((item) => item.id === stepId);
+    if (position < 0) return;
+    goTo(position, pages, options.focus ? { focus: "field", field: options.focus } : {});
   };
 
   const markVisited = (ids: readonly string[]) =>
@@ -711,7 +734,7 @@ function StepFormSteps<
       setFurthest(openAt);
       setOpening(openAt);
       goTo(openAt, list, {
-        status: `${another.announcement} ${stepPositionText(openAt, list.length)}.`,
+        status: `${typeof another.announcement === "function" ? another.announcement() : another.announcement} ${stepPositionText(openAt, list.length)}.`,
       });
       return;
     }
@@ -916,7 +939,7 @@ function StepFormSteps<
                 </Alert>
               ) : null}
               {page.kind === "step" ? (
-                page.step.render()
+                page.step.render({ goToStep })
               ) : (
                 <StepReview
                   groups={pages.flatMap((item, position) =>

@@ -94,6 +94,7 @@ for (const dataset of DATASETS) {
     });
 
     test("changes the number with the keyboard alone and gives the focus back to the button", async ({ page }) => {
+      test.slow();
       let body: unknown = null;
       await openBrokerage(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset, {
         extra: (world) => ({

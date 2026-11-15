@@ -14,7 +14,12 @@ vi.mock("@/lib/wait-window", async (importOriginal) => ({
 const STILL_BUILDING =
   "Ainda estamos montando o arquivo. Avisamos por e-mail e WhatsApp quando estiver pronto.";
 const building = aBuildingExport();
-const nowReady = aReadyExport({ id: building.id, company_name: building.company_name });
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const nowReady = aReadyExport({
+  id: building.id,
+  company_name: building.company_name,
+  expires_at: new Date(Date.now() + THIRTY_DAYS_MS).toISOString(),
+});
 
 describe("CompanyExportsPage while a file is being built", () => {
   it("asks again until the window ends, then offers Atualizar with the module's promise", async () => {

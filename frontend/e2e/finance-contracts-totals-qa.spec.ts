@@ -12,6 +12,7 @@ import { aHarvest, aProduct, pageOf } from "@/test/factories";
 import { waitForAnimations, wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import { farm, horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
+import { openTotals } from "./support/totals";
 
 const SACK = 60_000;
 const product = aProduct({ name: "Soja" });
@@ -51,6 +52,7 @@ async function open(page: Page, path: string, answer: (query: URLSearchParams) =
     },
   });
   await page.goto(path);
+  await openTotals(page);
   await waitForHydration(page);
 }
 
@@ -96,6 +98,7 @@ test.describe("Contracts totals (QA)", () => {
     await clean(page);
 
     await page.goto("/comercial/contratos?situacao=todos");
+    await openTotals(page);
     await waitForHydration(page);
     await expect(block.getByRole("heading", { name: "Encerrados" })).toBeVisible();
     await expect(block.getByText(/Os contratos encerrados aparecem em/)).toHaveCount(0);
@@ -204,6 +207,9 @@ test.describe("Contracts totals (QA)", () => {
     await retry.focus();
     fail = false;
     await page.keyboard.press("Enter");
+    const show = page.getByRole("button", { name: "Ver totais dos contratos" });
+    await expect(show).toBeFocused();
+    await show.click();
     await expect(page.getByRole("region", { name: "Soja, Soja 2025/26" })).toBeVisible();
     await clean(page);
   });

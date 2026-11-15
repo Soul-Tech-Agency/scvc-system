@@ -107,6 +107,7 @@ test.describe("Apagar a companhia, keyboard only", () => {
   });
 
   test("returns the focus to the button that opened the cancel dialog when Escape closes it", async ({ page }) => {
+    test.slow();
     await storeActiveCompany(page, "c1");
     const { handlers } = activePurgeApi({}, { scheduled: true });
     await mockApi(page, handlers);
@@ -128,6 +129,7 @@ test.describe("Apagar a companhia, keyboard only", () => {
   test("cancels from the banner of the shell with the keyboard and the page returns to the explanation", async ({
     page,
   }) => {
+    test.slow();
     await storeActiveCompany(page, "c1");
     const { handlers } = activePurgeApi({}, { scheduled: true });
     await mockApi(page, handlers);

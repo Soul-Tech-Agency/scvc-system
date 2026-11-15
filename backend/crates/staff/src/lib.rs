@@ -7,7 +7,8 @@ use sqlx::{Acquire, Postgres};
 
 pub use application::ports::company_directory::{CompanyDirectory, DirectoryCompany};
 pub use application::ports::finance_directory::{
-    DirectoryCategory, DirectoryCategoryKind, DirectorySalaryPayment, FinanceDirectory,
+    DirectoryCategory, DirectoryCategoryKind, DirectoryPaidSalary, DirectorySalaryPayment,
+    FinanceDirectory,
 };
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};

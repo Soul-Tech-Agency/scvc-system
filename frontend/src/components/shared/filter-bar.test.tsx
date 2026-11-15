@@ -89,6 +89,20 @@ describe("FilterBar", () => {
     expect(screen.getByRole("status")).toHaveTextContent('"tipo":null');
   });
 
+  it("sizes Limpar filtros like the chips on desktop and keeps the touch size on a phone", async () => {
+    const { unmount } = render(<Bar count={1} />);
+    await userEvent.click(screen.getByRole("combobox", { name: /^Tipo:/ }));
+    await userEvent.click(screen.getByRole("option", { name: "Entrada" }));
+    expect(screen.getByRole("button", { name: "Limpar filtros" })).toHaveAttribute("data-size", "sm");
+    unmount();
+
+    setViewportWidth(360);
+    render(<Bar count={1} />);
+    await userEvent.click(screen.getByRole("combobox", { name: /^Tipo:/ }));
+    await userEvent.click(screen.getByRole("option", { name: "Entrada" }));
+    expect(screen.getByRole("button", { name: "Limpar filtros" })).toHaveAttribute("data-size", "default");
+  });
+
   it("keeps up to 2 filters inline on a phone", () => {
     setViewportWidth(360);
     render(<Bar count={1} />);

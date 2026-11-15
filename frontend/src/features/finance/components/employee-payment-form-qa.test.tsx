@@ -18,6 +18,7 @@ import {
   EMPLOYEE_ID,
   aDailyWage,
   anEmployeePayment,
+  serveEmployeePayments,
   serveEmploymentKind,
 } from "../test/employee-payments";
 import { renderPage, serveAccounts, serveCategories, servePartners } from "../test/helpers";
@@ -36,6 +37,7 @@ function setup(reply: () => Response | Promise<Response> | null = () => null) {
   servePartners([jose, antonio]);
   serveCategories([aCategory({ name: "Salários" })]);
   serveAccounts([anAccount()]);
+  serveEmployeePayments(() => []);
   serveEmploymentKind((id) => (id === DAY_LABORER_ID ? "day_laborer" : "registered"));
   const bodies: Record<string, unknown>[] = [];
   server.use(
@@ -99,7 +101,7 @@ describe("EmployeePaymentFormPage QA", () => {
     expect(employee).not.toHaveTextContent("José da Silva");
     expect(screen.getByRole("combobox", { name: "Tipo" })).toHaveTextContent("Hora extra");
     expect(screen.getByRole("textbox", { name: "Valor" })).toHaveValue("");
-    expect(screen.getByRole("textbox", { name: "Mês de referência" })).toHaveValue(monthText());
+    expect(screen.getByRole("textbox", { name: /^Mês de referência/ })).toHaveValue(monthText());
 
     await choose("Funcionário", "Antônio Lima");
     await userEvent.type(screen.getByRole("textbox", { name: "Valor" }), "30000");

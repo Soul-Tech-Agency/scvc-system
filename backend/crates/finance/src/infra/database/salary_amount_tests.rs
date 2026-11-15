@@ -1,0 +1,486 @@
+//! ADR 0015 C1-S3 against PostgreSQL: the amount change of a launched month, its version race
+//! with a settlement, and the query `staff` reads for the months paid at the old amount.
+
+use std::time::Duration;
+
+use chrono::NaiveDate;
+use shared_kernel::events::{ActionPerformed, InboxEntry};
+use shared_kernel::{Actor, Caller, RepositoryError, UseCaseError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::queries::find_salary_payments_since;
+use super::repositories as pg_repositories;
+use super::testing::migrate;
+use crate::SalaryPayment;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::employee_payment::register::{
+    RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase,
+};
+use crate::application::usecases::employee_payment::scheduled_salary::{
+    ChangeScheduledSalaryAmountOutcome, ChangeScheduledSalaryAmountRequest,
+    ChangeScheduledSalaryAmountUseCase, RegisterScheduledSalaryOutcome,
+    RegisterScheduledSalaryRequest, RegisterScheduledSalaryUseCase,
+};
+use crate::application::usecases::fixtures::{Kit, date};
+use crate::application::usecases::settlement::register::{
+    RegisterSettlementRequest, RegisterSettlementUseCase,
+};
+use crate::application::usecases::{Ports, Repositories};
+use crate::enterprise::entities::account::Account;
+use crate::enterprise::entities::category::Category;
+use crate::enterprise::value_objects::account_kind::AccountKind;
+
+const WAIT: Duration = Duration::from_secs(30);
+
+#[derive(Clone)]
+struct Pg {
+    pool: PgPool,
+    company_id: Uuid,
+    employee: Uuid,
+    repositories: Repositories,
+    ports: Ports,
+    system: Actor,
+    owner: Actor,
+    clerk: Actor,
+    salaries: Uuid,
+    account: Uuid,
+}
+
+struct Launched {
+    launch_id: Uuid,
+    title_id: Uuid,
+}
+
+impl Pg {
+    async fn new(pool: &PgPool) -> Self {
+        Self::in_company(pool, None).await
+    }
+
+    /// A new company on the same database; with `employee`, that partner id is also this
+    /// company's employee, so two companies share the employee's shape.
+    async fn in_company(pool: &PgPool, employee: Option<Uuid>) -> Self {
+        migrate(pool).await;
+        let kit = Kit::new();
+        let employee = match employee {
+            Some(id) => {
+                kit.partners.set(kit.company_id, id, "José");
+                kit.partners.set_types(
+                    kit.company_id,
+                    id,
+                    &[shared_kernel::value_objects::PartnerType::Employee],
+                );
+                id
+            }
+            None => kit.employee("José"),
+        };
+        let repositories = pg_repositories(pool);
+        let defaults = Category::defaults(kit.company_id).unwrap();
+        let system = Caller::system(None);
+        repositories
+            .categories
+            .ensure_defaults(
+                kit.company_id,
+                &defaults,
+                &ActionPerformed::new(&system, "finance.test", "company", kit.company_id),
+            )
+            .await
+            .unwrap();
+        let salaries = defaults
+            .iter()
+            .find(|category| category.name() == "Salários")
+            .unwrap()
+            .id();
+        let account = Account::new(
+            kit.company_id,
+            "Caixa",
+            AccountKind::Cash,
+            None,
+            0,
+            date("2026-01-01"),
+        )
+        .unwrap();
+        let mut changes = Changes::audited(ActionPerformed::new(
+            &system,
+            "finance.test",
+            "account",
+            account.id(),
+        ));
+        changes.accounts.push(Stored::New(account.clone()));
+        assert!(repositories.unit_of_work.commit(changes).await.unwrap());
+        Self {
+            pool: pool.clone(),
+            company_id: kit.company_id,
+            employee,
+            repositories,
+            ports: kit.ports.clone(),
+            system: kit.system(),
+            owner: kit.owner(),
+            clerk: kit.member(&["employee_payment:create"]),
+            salaries,
+            account: account.id(),
+        }
+    }
+
+    async fn launched(&self, month: &str) -> Launched {
+        let launch_id = Uuid::now_v7();
+        let outcome =
+            RegisterScheduledSalaryUseCase::new(self.repositories.clone(), self.ports.clone())
+                .handle(
+                    &self.system,
+                    RegisterScheduledSalaryRequest {
+                        launch_id,
+                        partner_id: self.employee,
+                        reference_month: date(month),
+                        amount: 250_000,
+                        due_on: date("2026-11-07"),
+                        category_id: self.salaries,
+                        inbox: InboxEntry {
+                            event_id: Uuid::now_v7(),
+                            subscriber: "finance.EmployeeSalaryLaunchRequested",
+                        },
+                    },
+                )
+                .await
+                .unwrap();
+        let RegisterScheduledSalaryOutcome::Registered { title_id, .. } = outcome else {
+            panic!("{outcome:?}");
+        };
+        Launched {
+            launch_id,
+            title_id,
+        }
+    }
+
+    async fn change(
+        &self,
+        launch_id: Uuid,
+        amount: i64,
+    ) -> Result<ChangeScheduledSalaryAmountOutcome, UseCaseError> {
+        ChangeScheduledSalaryAmountUseCase::new(self.repositories.clone())
+            .handle(
+                &self.system,
+                ChangeScheduledSalaryAmountRequest {
+                    launch_id,
+                    change_id: Uuid::now_v7(),
+                    amount,
+                    inbox: InboxEntry {
+                        event_id: Uuid::now_v7(),
+                        subscriber: "finance.EmployeeSalaryLaunchAmountChanged",
+                    },
+                },
+            )
+            .await
+    }
+
+    async fn settle(
+        &self,
+        title_id: Uuid,
+        version: Option<i64>,
+        amount: i64,
+    ) -> Result<(), UseCaseError> {
+        RegisterSettlementUseCase::new(self.repositories.clone(), self.ports.clone())
+            .handle(
+                &self.owner,
+                RegisterSettlementRequest {
+                    title_id,
+                    version,
+                    installment_number: 1,
+                    account_id: self.account,
+                    amount,
+                    interest: 0,
+                    discount: 0,
+                    settled_on: date("2026-11-05"),
+                },
+            )
+            .await
+            .map(|_| ())
+    }
+
+    async fn amounts(&self, launch_id: Uuid) -> (i64, i64) {
+        sqlx::query_as(
+            "SELECT p.amount, (SELECT sum(i.amount)::bigint FROM finance.installments i
+                               JOIN finance.titles t ON t.id = i.title_id
+                               WHERE t.origin = 'employee_payment' AND t.origin_id = p.id)
+             FROM finance.employee_payments p WHERE p.company_id = $1 AND p.origin_id = $2",
+        )
+        .bind(self.company_id)
+        .bind(launch_id)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
+    }
+
+    async fn title_version(&self, title_id: Uuid) -> i64 {
+        sqlx::query_scalar("SELECT version FROM finance.titles WHERE id = $1")
+            .bind(title_id)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_change_writes_the_payment_the_installment_and_the_answer_together(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let launch = pg.launched("2026-11-01").await;
+
+    let outcome = pg.change(launch.launch_id, 380_000).await.unwrap();
+
+    assert_eq!(outcome, ChangeScheduledSalaryAmountOutcome::Changed);
+    assert_eq!(pg.amounts(launch.launch_id).await, (380_000, 380_000));
+    let xmins: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT xmin::text FROM (
+            SELECT xmin FROM finance.employee_payments WHERE origin_id = $1
+            UNION ALL SELECT xmin FROM finance.titles WHERE id = $2
+            UNION ALL SELECT xmin FROM finance.installments WHERE title_id = $2
+            UNION ALL SELECT xmin FROM outbox.events WHERE event_type = 'ScheduledSalaryAmountChanged'
+         ) rows",
+    )
+    .bind(launch.launch_id)
+    .bind(launch.title_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(xmins.len(), 1, "{xmins:?}");
+    let audit: serde_json::Value = sqlx::query_scalar(
+        "SELECT payload FROM outbox.events WHERE event_type = 'ActionPerformed'
+           AND payload->'payload'->>'action' = 'finance.employee_payment.salary_amount_change'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        audit["payload"]["personal_fields"],
+        serde_json::json!(["/amount"])
+    );
+}
+
+/// The settlement commits while the amount change waits on the payable's row: the change hits
+/// the version check and fails, and its redelivery sees the settlement.
+#[sqlx::test(migrations = false)]
+async fn a_settlement_that_commits_first_turns_the_change_into_a_conflict_then_a_refusal(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let launch = pg.launched("2026-11-01").await;
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM finance.titles WHERE id = $1 FOR UPDATE")
+        .bind(launch.title_id)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let racer = pg.clone();
+    let launch_id = launch.launch_id;
+    let change = tokio::spawn(async move { racer.change(launch_id, 380_000).await });
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the amount change never waited on the payable");
+    sqlx::query("UPDATE finance.titles SET version = version + 1 WHERE id = $1")
+        .bind(launch.title_id)
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    held.commit().await.unwrap();
+
+    let first = tokio::time::timeout(WAIT, change).await.unwrap().unwrap();
+    assert!(
+        matches!(
+            first,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        ),
+        "{first:?}"
+    );
+    assert_eq!(pg.amounts(launch.launch_id).await, (250_000, 250_000));
+
+    pg.settle(launch.title_id, None, 1_000).await.unwrap();
+    assert_eq!(
+        pg.change(launch.launch_id, 380_000).await.unwrap(),
+        ChangeScheduledSalaryAmountOutcome::Refused {
+            code: "title_has_settlements".to_string()
+        }
+    );
+    assert_eq!(pg.amounts(launch.launch_id).await, (250_000, 250_000));
+}
+
+/// The amount change commits first: a settlement that read the old version gets a conflict.
+#[sqlx::test(migrations = false)]
+async fn a_change_that_commits_first_makes_a_stale_settlement_a_conflict(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let launch = pg.launched("2026-11-01").await;
+    let read_version = pg.title_version(launch.title_id).await;
+
+    pg.change(launch.launch_id, 380_000).await.unwrap();
+    let stale = pg
+        .settle(launch.title_id, Some(read_version), 250_000)
+        .await;
+
+    assert!(stale.is_err(), "{stale:?}");
+    assert_eq!(pg.amounts(launch.launch_id).await, (380_000, 380_000));
+    let settlements: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM finance.settlements WHERE title_id = $1")
+            .bind(launch.title_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(settlements, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_salary_payments_since_a_month_are_the_registered_salaries_of_the_employee(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let settled = pg.launched("2026-10-01").await;
+    pg.settle(settled.title_id, None, 1_000).await.unwrap();
+    pg.launched("2026-11-01").await;
+    pg.launched("2026-08-01").await;
+    let register = |kind: &str, month: &str| RegisterEmployeePaymentRequest {
+        employee_id: pg.employee,
+        kind: Some(kind.to_string()),
+        reference_month: Some(month.to_string()),
+        amount: 200_000,
+        days: None,
+        category_id: pg.salaries,
+        notes: None,
+        due_on: Some(date("2026-11-05")),
+        paid_from: None,
+    };
+    let usecase = RegisterEmployeePaymentUseCase::new(pg.repositories.clone(), pg.ports.clone());
+    usecase
+        .handle(&pg.clerk, register("salary", "2026-12"))
+        .await
+        .unwrap();
+    usecase
+        .handle(&pg.clerk, register("advance", "2026-12"))
+        .await
+        .unwrap();
+    let canceled = usecase
+        .handle(&pg.clerk, register("salary", "2027-01"))
+        .await
+        .unwrap()
+        .data;
+    sqlx::query("UPDATE finance.employee_payments SET status = 'canceled' WHERE id = $1")
+        .bind(canceled.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let month = |text: &str| -> NaiveDate { date(text) };
+
+    let found = find_salary_payments_since(&pool, pg.company_id, pg.employee, month("2026-09-01"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        found,
+        vec![
+            SalaryPayment {
+                reference_month: month("2026-10-01"),
+                origin: "scheduled_salary".to_string(),
+                amount: 250_000,
+                has_settlement: true,
+            },
+            SalaryPayment {
+                reference_month: month("2026-11-01"),
+                origin: "scheduled_salary".to_string(),
+                amount: 250_000,
+                has_settlement: false,
+            },
+            SalaryPayment {
+                reference_month: month("2026-12-01"),
+                origin: "manual".to_string(),
+                amount: 200_000,
+                has_settlement: false,
+            },
+        ]
+    );
+    assert!(
+        find_salary_payments_since(&pool, Uuid::now_v7(), pg.employee, month("2026-01-01"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        find_salary_payments_since(&pool, pg.company_id, Uuid::now_v7(), month("2026-01-01"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// CR L1: company B with the same employee and its own launch of the same month. B's event
+/// naming A's launch finds nothing, A's payment and payable keep their amount, and the query
+/// from B never returns A's months.
+#[sqlx::test(migrations = false)]
+async fn another_company_never_changes_or_reads_this_company_s_launch(pool: PgPool) {
+    let a = Pg::new(&pool).await;
+    let b = Pg::in_company(&pool, Some(a.employee)).await;
+    let a_launch = a.launched("2026-11-01").await;
+    let b_launch = b.launched("2026-11-01").await;
+    a.settle(a.launched("2026-10-01").await.title_id, None, 1_000)
+        .await
+        .unwrap();
+
+    let outcome = b.change(a_launch.launch_id, 380_000).await.unwrap();
+
+    assert_eq!(
+        outcome,
+        ChangeScheduledSalaryAmountOutcome::Refused {
+            code: "not_found".to_string()
+        }
+    );
+    assert_eq!(a.amounts(a_launch.launch_id).await, (250_000, 250_000));
+    assert_eq!(b.amounts(b_launch.launch_id).await, (250_000, 250_000));
+    let changed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox.events WHERE event_type = 'ScheduledSalaryAmountChanged'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(changed, 0);
+
+    let from_b = find_salary_payments_since(&pool, b.company_id, a.employee, date("2026-01-01"))
+        .await
+        .unwrap();
+    assert_eq!(
+        from_b,
+        vec![SalaryPayment {
+            reference_month: date("2026-11-01"),
+            origin: "scheduled_salary".to_string(),
+            amount: 250_000,
+            has_settlement: false,
+        }]
+    );
+    sqlx::query("UPDATE finance.employee_payments SET status = 'canceled' WHERE company_id = $1")
+        .bind(b.company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        find_salary_payments_since(&pool, b.company_id, a.employee, date("2026-01-01"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        find_salary_payments_since(&pool, a.company_id, a.employee, date("2026-01-01"))
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+}

@@ -488,6 +488,7 @@ mod tests {
     mod partner_incomplete;
     mod qa_74_s1_salary_guard;
     mod qa_74_s2_staff;
+    mod qa_74_s3_join;
     mod qa_78_s1a;
     mod qa_78_s1b;
     mod qa_documents_app;

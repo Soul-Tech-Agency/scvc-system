@@ -18,3 +18,17 @@ pub struct ScheduledSalaryPayment {
     pub next_due_on: Option<NaiveDate>,
     pub overdue: Option<bool>,
 }
+
+/// A registered `Salary` payment of an employee (ADR 0015 C1-S3, AC-47), for `staff`'s list of
+/// months paid at the old amount after a raise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SalaryPayment {
+    /// First day of the reference month.
+    pub reference_month: NaiveDate,
+    /// `manual` or `scheduled_salary`.
+    pub origin: String,
+    /// Cents.
+    pub amount: i64,
+    /// Whether its payable has any live settlement (partial included).
+    pub has_settlement: bool,
+}

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
-import { aFigure, aSide, aTotalsGroup, aTotalsProduct, serveContractsTotals } from "../test/contracts-totals";
+import { openTotals, aFigure, aSide, aTotalsGroup, aTotalsProduct, serveContractsTotals } from "../test/contracts-totals";
 import { renderPage } from "../test/helpers";
 import { ContractsTotalsCard } from "./contracts-totals-card";
 import { ContractsTotalsPanel } from "./contracts-totals-panel";
@@ -28,6 +28,7 @@ describe("ContractsTotalsPanel (QA boundaries)", () => {
     });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [group(product)] }));
     renderPage(<ContractsTotalsPanel params={{ kind: "sale" }} />);
+    await openTotals();
 
     const grid = within(await screen.findByRole("table", { name: /Totais de Soja/ }));
     expect(grid.getByRole("rowheader", { name: "Venda" })).toBeInTheDocument();
@@ -49,6 +50,7 @@ describe("ContractsTotalsPanel (QA boundaries)", () => {
     });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [group(product)] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     const grid = within(await screen.findByRole("table", { name: /Totais de Soja/ }));
     const purchase = grid.getByRole("rowheader", { name: "Compra" }).closest("tr");
@@ -61,6 +63,7 @@ describe("ContractsTotalsPanel (QA boundaries)", () => {
   it("Situação: Todos does not print the 'sections' line even when has_closed is true", async () => {
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [group()] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     await screen.findByRole("table", { name: /Totais de Soja/ });
     expect(screen.queryByText(/Os contratos encerrados aparecem/)).not.toBeInTheDocument();
@@ -71,6 +74,7 @@ describe("ContractsTotalsPanel (QA boundaries)", () => {
     const product = aTotalsProduct({ closed: { sale: null, purchase: null }, has_closed: true });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [group(product)] }));
     renderPage(<ContractsTotalsPanel params={{ status: "open" }} />);
+    await openTotals();
 
     await screen.findByRole("table", { name: /Totais de Soja/ });
     expect(screen.queryByText("Encerrados")).not.toBeInTheDocument();
@@ -86,6 +90,7 @@ describe("ContractsTotalsPanel (QA boundaries)", () => {
     });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [group(product)] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     const grid = within(await screen.findByRole("table", { name: /Totais de Soja/ }));
     expect(grid.getByText("Mais compra do que venda")).toBeInTheDocument();
@@ -103,6 +108,7 @@ describe("ContractsTotalsPanel (QA boundaries)", () => {
     });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [group(product)] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     const grid = within(await screen.findByRole("table", { name: /Totais de Soja/ }));
     expect(grid.getByText("Compra e venda equilibradas")).toBeInTheDocument();
@@ -112,6 +118,7 @@ describe("ContractsTotalsPanel (QA boundaries)", () => {
   it("never draws an R$ difference or an R$ verdict", async () => {
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [group()] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     const grid = within(await screen.findByRole("table", { name: /Totais de Soja/ }));
     expect(grid.getAllByText("Só em sacas")).toHaveLength(1);
@@ -129,6 +136,7 @@ describe("ContractsTotalsPanel (QA boundaries)", () => {
     });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [group(product)] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     await screen.findByRole("table", { name: /Totais de Soja/ });
     expect(screen.queryByText(/parcial/)).not.toBeInTheDocument();
@@ -149,6 +157,7 @@ describe("ContractsTotalsPanel (QA boundaries)", () => {
       groups: [aTotalsGroup({ products: [aTotalsProduct(), milho] })],
     }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     const soja = await screen.findByRole("region", { name: "Soja, Soja 2025/26" });
     const corn = screen.getByRole("region", { name: "Milho, Soja 2025/26" });
@@ -169,8 +178,10 @@ describe("ContractsTotalsPanel (QA boundaries)", () => {
     );
     renderPage(<ContractsTotalsPanel params={{}} />);
 
+    expect(await screen.findByText("Não foi possível carregar os totais.")).toBeInTheDocument();
     const retry = await screen.findByRole("button", { name: "Tentar de novo" });
     await userEvent.click(retry);
+    await openTotals();
     expect(await screen.findByRole("table", { name: /Totais de Soja/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument();
     expect(calls).toBe(2);
@@ -184,6 +195,7 @@ describe("ContractsTotalsPanel (QA boundaries)", () => {
     });
     serveContractsTotals(() => ({ company_kind: "grain_merchant", groups: [aTotalsGroup(), older] }));
     renderPage(<ContractsTotalsPanel params={{}} />);
+    await openTotals();
 
     const trigger = await screen.findByRole("button", { name: /Milho 2024\/25/ });
     expect(trigger).toHaveAttribute("aria-expanded", "false");

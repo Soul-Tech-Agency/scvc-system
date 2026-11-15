@@ -75,6 +75,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             "DELETE FROM staff.time_punches WHERE company_id = $1",
             "DELETE FROM staff.time_sheet_closings WHERE company_id = $1",
             "DELETE FROM staff.salary_launches WHERE company_id = $1",
+            "DELETE FROM staff.employee_salary_history WHERE company_id = $1",
             "DELETE FROM staff.employee_salaries WHERE company_id = $1",
             "DELETE FROM staff.employees WHERE company_id = $1",
         ] {
@@ -124,6 +125,16 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         }
         // The terms go (nothing more is launched); the ledger stays as history, as
         // finance keeps the titles (ADR 0015, Decision 6).
+        sqlx::query(
+            "DELETE FROM staff.employee_salary_history h
+             USING staff.employees e
+             WHERE h.employee_id = e.id AND h.company_id = e.company_id
+               AND e.company_id = $1 AND e.partner_id = $2",
+        )
+        .bind(company_id)
+        .bind(partner_id)
+        .execute(&mut *tx)
+        .await?;
         sqlx::query(
             "DELETE FROM staff.employee_salaries s
              USING staff.employees e
