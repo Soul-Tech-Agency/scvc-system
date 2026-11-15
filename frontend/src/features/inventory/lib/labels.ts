@@ -95,6 +95,26 @@ export function balanceCountText(count: number): string {
   return plural(count, "saldo", "saldos");
 }
 
+export const NEGATIVE_FILTER_VALUE = "sim";
+
+export const NEGATIVE_BALANCE_TEXTS = {
+  badge: "Saldo negativo",
+  onlyNegative: "Só saldos negativos",
+  chipValue: "só negativos",
+  helper: "Mostrando só os saldos abaixo de zero.",
+  hiddenQuantity: "negativo:",
+  zeroDisabled: "Não vale com saldos negativos.",
+  notice:
+    "Algum parceiro tirou mais do que tinha no estoque. Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro.",
+  noticeAction: "Ver saldos negativos",
+  emptyTitle: "Nenhum saldo negativo",
+  emptyText: "Nenhum parceiro está com saldo negativo agora.",
+} as const;
+
+export function negativeBalanceCountText(count: number): string {
+  return `${plural(count, "saldo negativo", "saldos negativos")}.`;
+}
+
 export function movementCountText(count: number): string {
   return plural(count, "movimento", "movimentos");
 }

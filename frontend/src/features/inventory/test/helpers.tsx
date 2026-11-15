@@ -71,17 +71,29 @@ export function serveMovements(
   return served;
 }
 
+export function isNegativeCountQuery(query: URLSearchParams): boolean {
+  return query.get("negative") === "true" && query.get("per_page") === "1";
+}
+
+export type ServedBalances = Served & { countQueries: URLSearchParams[] };
+
 export function serveBalances(
   pick: (query: URLSearchParams) => StockBalanceData[],
   total?: number,
-): Served {
-  const served: Served = { queries: [] };
+): ServedBalances {
+  const served: ServedBalances = { queries: [], countQueries: [] };
   server.use(
     http.get("/stock-balances", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
-      served.queries.push(query);
-      const rows = pick(query);
-      return response(200).json({ data: rows, meta: meta(query, total ?? rows.length) });
+      const negativeOnly = query.get("negative") === "true";
+      (isNegativeCountQuery(query) ? served.countQueries : served.queries).push(query);
+      const picked = pick(query);
+      const rows = negativeOnly ? picked.filter((balance) => balance.negative) : picked;
+      const count = negativeOnly ? rows.length : (total ?? rows.length);
+      return response(200).json({
+        data: isNegativeCountQuery(query) ? rows.slice(0, 1) : rows,
+        meta: meta(query, count),
+      });
     }),
   );
   return served;

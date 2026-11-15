@@ -1,0 +1,208 @@
+import { configure, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { aStockBalance } from "@/test/factories";
+import { setViewportWidth } from "@/test/match-media";
+import { resetNavigation } from "@/test/navigation";
+
+import { lastQuery, renderPage, serveBalances } from "../test/helpers";
+import { StockBalancesPage } from "./stock-balances-page";
+
+vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
+
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
+
+const NOTICE =
+  "Algum parceiro tirou mais do que tinha no estoque. Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro.";
+
+const ureiaJoao = aStockBalance({
+  product_id: "u1",
+  product_name: "Ureia 46%",
+  category: "fertilizer",
+  subcategory: "urea",
+  unit: "kilogram",
+  owner_id: "p1",
+  owner_name: "João da Silva",
+  harvest_id: null,
+  harvest_name: null,
+  quantity: -250_000,
+  negative: true,
+  value: 0,
+  average_cost: null,
+});
+const sojaMaria = aStockBalance({
+  owner_id: "p2",
+  owner_name: "Maria Souza",
+  quantity: -1_200_000,
+  negative: true,
+});
+const diesel = aStockBalance({
+  product_id: "d1",
+  product_name: "Diesel S10",
+  category: "fuel",
+  subcategory: "diesel_s10",
+  unit: "liter",
+  harvest_id: null,
+  harvest_name: null,
+  quantity: 3_000_000,
+  value: 1_830_000,
+  average_cost: 610,
+});
+
+describe("StockBalancesPage: negative balances (AC-18 to AC-21)", () => {
+  beforeEach(() => resetNavigation());
+
+  it("shows a negative row of any product with its minus sign, the badge, and no average cost", async () => {
+    serveBalances(() => [ureiaJoao, sojaMaria, diesel]);
+    renderPage(<StockBalancesPage />);
+
+    const table = await screen.findByRole("table", { name: "Saldos de estoque" });
+    const rows = within(table).getAllByRole("row");
+
+    expect(rows[1]).toHaveTextContent("−250 kg");
+    expect(within(rows[1]).getByText("Saldo negativo")).toBeInTheDocument();
+    expect(within(rows[1]).getAllByText("negativo:").length).toBeGreaterThan(0);
+    expect(within(rows[1]).queryByText(/R\$ \d.* \/ kg/)).toBeNull();
+    expect(rows[1]).toHaveTextContent("R$ 0,00");
+
+    expect(rows[2]).toHaveTextContent("−1.200 kg");
+    expect(rows[2]).toHaveTextContent("−20,00 sc");
+    expect(within(rows[2]).getByText("Saldo negativo")).toBeInTheDocument();
+
+    expect(within(rows[3]).queryByText("Saldo negativo")).toBeNull();
+    expect(within(rows[3]).queryByText("negativo:")).toBeNull();
+  });
+
+  it("shows the notice with the company-wide count, whatever filter is on, and no dismiss", async () => {
+    const served = serveBalances(() => [ureiaJoao, sojaMaria, diesel]);
+    renderPage(<StockBalancesPage />, { searchParams: "?categoria=fuel" });
+
+    expect(await screen.findByText("2 saldos negativos.")).toBeInTheDocument();
+    const alert = screen.getByText(NOTICE).closest("[role=status]");
+    expect(alert).not.toBeNull();
+    const buttons = within(alert as HTMLElement).getAllByRole("button");
+    expect(buttons.map((button) => button.textContent)).toEqual(["Ver saldos negativos"]);
+
+    const count = served.countQueries.at(-1);
+    expect(count?.get("negative")).toBe("true");
+    expect(count?.get("per_page")).toBe("1");
+    expect(count?.has("category")).toBe(false);
+    expect(count?.has("harvest_id")).toBe(false);
+  });
+
+  it("says 1 saldo negativo for one", async () => {
+    serveBalances(() => [ureiaJoao, diesel]);
+    renderPage(<StockBalancesPage />);
+
+    expect(await screen.findByText("1 saldo negativo.")).toBeInTheDocument();
+  });
+
+  it("shows no notice while no balance is negative", async () => {
+    const served = serveBalances(() => [diesel]);
+    renderPage(<StockBalancesPage />);
+
+    await screen.findByRole("table", { name: "Saldos de estoque" });
+    await waitFor(() => expect(served.countQueries.length).toBeGreaterThan(0));
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ver saldos negativos" })).toBeNull();
+  });
+
+  it("applies the filter from the notice: negativo=sim, negative=true, the helper, and no action any more", async () => {
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+    const served = serveBalances(() => [ureiaJoao, sojaMaria, diesel]);
+    renderPage(<StockBalancesPage />, { searchParams: "?zerados=true&pagina=2", onUrlUpdate });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ver saldos negativos" }));
+
+    await waitFor(() => expect(lastQuery(served).get("negative")).toBe("true"));
+    expect(lastQuery(served).has("include_zero")).toBe(false);
+    const queryString = onUrlUpdate.mock.lastCall?.[0].queryString ?? "";
+    expect(queryString).toContain("negativo=sim");
+    expect(queryString).not.toContain("zerados");
+    expect(queryString).not.toContain("pagina=2");
+
+    expect(await screen.findByText("Mostrando só os saldos abaixo de zero.")).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Só saldos negativos" })).toBeChecked();
+    expect(screen.getByText("2 saldos negativos.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver saldos negativos" })).toBeNull();
+    const table = screen.getByRole("table", { name: "Saldos de estoque" });
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+  });
+
+  it("turns the filter on and off with its switch", async () => {
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+    const served = serveBalances(() => [ureiaJoao, diesel]);
+    renderPage(<StockBalancesPage />, { onUrlUpdate });
+
+    await userEvent.click(await screen.findByRole("switch", { name: "Só saldos negativos" }));
+    await waitFor(() => expect(lastQuery(served).get("negative")).toBe("true"));
+    expect(onUrlUpdate.mock.lastCall?.[0].queryString ?? "").toContain("negativo=sim");
+
+    await userEvent.click(screen.getByRole("switch", { name: "Só saldos negativos" }));
+    await waitFor(() => expect(lastQuery(served).has("negative")).toBe(false));
+  });
+
+  it("disables Mostrar saldos zerados while the filter is on, and shows a removable chip", async () => {
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+    const served = serveBalances(() => [ureiaJoao, diesel]);
+    renderPage(<StockBalancesPage />, { searchParams: "?negativo=sim&zerados=true", onUrlUpdate });
+
+    await screen.findByRole("table", { name: "Saldos de estoque" });
+    expect(lastQuery(served).get("negative")).toBe("true");
+    expect(lastQuery(served).has("include_zero")).toBe(false);
+
+    await userEvent.click(screen.getByRole("button", { name: /^Mais filtros/ }));
+    const zero = screen.getByRole("switch", { name: "Mostrar saldos zerados" });
+    expect(zero).toBeDisabled();
+    expect(zero).not.toBeChecked();
+    expect(zero).toHaveAccessibleDescription("Não vale com saldos negativos.");
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(screen.getByRole("button", { name: "Saldo negativo: só negativos (remover filtro)" }));
+    await waitFor(() => expect(lastQuery(served).has("negative")).toBe(false));
+    expect(onUrlUpdate.mock.lastCall?.[0].queryString ?? "").not.toContain("negativo");
+  });
+
+  it("ignores a negativo value that is not sim", async () => {
+    const served = serveBalances(() => [diesel]);
+    renderPage(<StockBalancesPage />, { searchParams: "?negativo=true" });
+
+    await screen.findByRole("table", { name: "Saldos de estoque" });
+    expect(lastQuery(served).has("negative")).toBe(false);
+    expect(screen.getByRole("switch", { name: "Só saldos negativos" })).not.toBeChecked();
+  });
+
+  it("says no balance is negative when the filter alone finds none, and clears it", async () => {
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
+    serveBalances(() => [diesel]);
+    renderPage(<StockBalancesPage />, { searchParams: "?negativo=sim", onUrlUpdate });
+
+    expect(await screen.findByText("Nenhum saldo negativo")).toBeInTheDocument();
+    expect(screen.getByText("Nenhum parceiro está com saldo negativo agora.")).toBeInTheDocument();
+    expect(screen.queryByText(NOTICE)).toBeNull();
+
+    const clear = screen.getAllByRole("button", { name: "Limpar filtros" }).at(-1);
+    if (!clear) throw new Error("No Limpar filtros");
+    await userEvent.click(clear);
+    await waitFor(() =>
+      expect(onUrlUpdate.mock.lastCall?.[0].queryString ?? "").not.toContain("negativo"),
+    );
+  });
+
+  it("ends the owner line with the badge at 360 px, with the notice and its full-width action", async () => {
+    setViewportWidth(360);
+    serveBalances(() => [ureiaJoao, diesel]);
+    renderPage(<StockBalancesPage />);
+
+    const list = await screen.findByRole("list", { name: "Saldos de estoque" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("João da SilvaSaldo negativo");
+    expect(items[0]).toHaveTextContent("−250 kg");
+    expect(within(items[0]).getByText("Saldo negativo")).toBeInTheDocument();
+    expect(within(items[1]).queryByText("Saldo negativo")).toBeNull();
+    expect(await screen.findByRole("button", { name: "Ver saldos negativos" })).toBeInTheDocument();
+  });
+});

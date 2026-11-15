@@ -10,7 +10,12 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { CROPS, PRODUCT_CATEGORIES, productCategory } from "@/lib/product-categories";
 
-import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL, optionCountText } from "../lib/labels";
+import {
+  COMPANY_STOCK_LABEL,
+  NEGATIVE_BALANCE_TEXTS,
+  WITHOUT_HARVEST_LABEL,
+  optionCountText,
+} from "../lib/labels";
 import { COMPANY_OWNER, WITHOUT_HARVEST } from "../lib/stock-params";
 
 export const CHOOSE_CATEGORY_FIRST = "Escolha uma categoria.";
@@ -149,6 +154,41 @@ export function CropFilter({ value, onChange }: FilterProps) {
 export function ZeroBalancesSwitch({
   checked,
   onChange,
+  disabledHint,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabledHint?: string;
+}) {
+  const id = useId();
+  const hintId = useId();
+  const disabled = disabledHint !== undefined;
+  return (
+    <div className="flex min-h-11 flex-col justify-center md:min-h-10">
+      <div className="flex items-center gap-2">
+        <Switch
+          id={id}
+          checked={checked && !disabled}
+          disabled={disabled}
+          aria-describedby={disabled ? hintId : undefined}
+          onCheckedChange={onChange}
+        />
+        <Label htmlFor={id} className="font-normal">
+          Mostrar saldos zerados
+        </Label>
+      </div>
+      {disabled ? (
+        <p id={hintId} className="text-sm text-muted-foreground">
+          {disabledHint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function NegativeBalancesSwitch({
+  checked,
+  onChange,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -158,7 +198,7 @@ export function ZeroBalancesSwitch({
     <div className="flex min-h-11 items-center gap-2 md:min-h-10">
       <Switch id={id} checked={checked} onCheckedChange={onChange} />
       <Label htmlFor={id} className="font-normal">
-        Mostrar saldos zerados
+        {NEGATIVE_BALANCE_TEXTS.onlyNegative}
       </Label>
     </div>
   );
