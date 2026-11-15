@@ -183,10 +183,12 @@ function BalancesList() {
   const { filters, setFilters, clearFilters, activeKeys: rawKeys } =
     useListFilters(balanceFilters);
   const harvest = useHarvestFilter(filters.safra);
-  const activeKeys = harvest.activeKeys(rawKeys);
+  const onlyNegative = filters.negativo !== null;
+  const activeKeys = harvest
+    .activeKeys(rawKeys)
+    .filter((key) => !(onlyNegative && key === "zerados"));
   const isFiltered = activeKeys.length > 0;
   const harvestName = useHarvestName(harvest.harvestId);
-  const onlyNegative = filters.negativo !== null;
   const clearAll = () => clearWithHarvest(harvest, clearFilters, setFilters);
   const params: StockBalanceListParams = {
     ...pagination.apiParams,

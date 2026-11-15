@@ -255,3 +255,15 @@ describe("StockBalancesPage: the negative filter shows every harvest (C1)", () =
     expect(lastQuery(served).get("negative")).toBe("true");
   });
 });
+
+describe("StockBalancesPage: the filter count ignores zerados under the negative filter (S3-N1)", () => {
+  beforeEach(() => resetNavigation());
+
+  it("counts one filter for negativo=sim&zerados=true", async () => {
+    setViewportWidth(360);
+    serveBalances(() => [ureiaJoao, diesel]);
+    renderPage(<StockBalancesPage />, { searchParams: "?negativo=sim&zerados=true" });
+
+    expect(await screen.findByRole("button", { name: /^(Mais filtros|Filtros) \(1\)$/ })).toBeInTheDocument();
+  });
+});
