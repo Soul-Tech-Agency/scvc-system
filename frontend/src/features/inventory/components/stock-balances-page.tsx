@@ -1,18 +1,19 @@
 "use client";
 
-import { Boxes } from "lucide-react";
-import { parseAsBoolean, parseAsString } from "nuqs";
+import { Boxes, CircleCheck } from "lucide-react";
+import { parseAsBoolean, parseAsString, parseAsStringLiteral } from "nuqs";
 
 import {
   DataTable,
   createDataTableColumnHelper,
 } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
-import { FilterBar } from "@/components/shared/filter-bar";
+import { CLEAR_FILTERS_LABEL, FilterBar } from "@/components/shared/filter-bar";
 import { FilterField } from "@/components/shared/filter-field";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { EmptyValue, Money, Quantity } from "@/components/shared/formatted-values";
 import { PageHeader } from "@/components/shared/page-header";
+import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCan } from "@/lib/account/active-company-context";
 import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
@@ -23,15 +24,24 @@ import { productUnitSymbol } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 import { useStockBalances } from "../api/stock-balances";
-import { NOT_FOR_GRAIN_TEXT, balanceCountText, harvestText, ownerText } from "../lib/labels";
+import {
+  NEGATIVE_BALANCE_TEXTS,
+  NEGATIVE_FILTER_VALUE,
+  NOT_FOR_GRAIN_TEXT,
+  balanceCountText,
+  harvestText,
+  ownerText,
+} from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { balanceQuery, harvestApiParams, ownerApiParams } from "../lib/stock-params";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
+import { NegativeBalanceBadge, NegativeBalancesNotice } from "./negative-balances";
 import { RowActions, type RowAction } from "./row-actions";
 import { stockChip, useHarvestName, useOwnerName } from "./stock-filter-chips";
 import {
   CategoryFilter,
   HarvestFilter,
+  NegativeBalancesSwitch,
   OwnerFilter,
   ProductFilter,
   SubcategoryFilter,
@@ -48,6 +58,7 @@ const balanceFilters = {
   dono: parseAsString,
   safra: parseAsString,
   zerados: parseAsBoolean.withDefault(false),
+  negativo: parseAsStringLiteral([NEGATIVE_FILTER_VALUE] as const),
   categoria: parseAsString,
   tipo: parseAsString,
 };
@@ -57,6 +68,7 @@ type FilterValues = {
   dono: string | null;
   safra: string | null;
   zerados: boolean;
+  negativo: typeof NEGATIVE_FILTER_VALUE | null;
   categoria: string | null;
   tipo: string | null;
 };
@@ -72,15 +84,28 @@ function productName(balance: StockBalance): string {
 function BalanceQuantity({ balance, abbr }: { balance: StockBalance; abbr: boolean }) {
   const unit = productUnitSymbol(balance.unit);
   const zero = balance.quantity === 0;
-  if (!unit) return <span className="tabular-nums">{balance.quantity}</span>;
+  const hidden = balance.negative ? (
+    <span className="sr-only">{NEGATIVE_BALANCE_TEXTS.hiddenQuantity} </span>
+  ) : null;
+  if (!unit) {
+    return (
+      <span className={cn("tabular-nums", balance.negative && "text-destructive")}>
+        {hidden}
+        {balance.quantity}
+      </span>
+    );
+  }
   return (
-    <Quantity
-      value={balance.quantity}
-      unit={unit}
-      also={isGrain(balance.category) && unit === "kg" ? "sc" : undefined}
-      abbr={abbr}
-      className={cn("items-end", zero && "text-muted-foreground")}
-    />
+    <>
+      {hidden}
+      <Quantity
+        value={balance.quantity}
+        unit={unit}
+        also={isGrain(balance.category) && unit === "kg" ? "sc" : undefined}
+        abbr={abbr}
+        className={cn("items-end", zero && "text-muted-foreground", balance.negative && "text-destructive")}
+      />
+    </>
   );
 }
 
@@ -110,6 +135,15 @@ function BalanceProduct({ balance }: { balance: StockBalance }) {
         <span className="font-medium">{name}</span>
       )}
       {details ? <span className="text-sm text-muted-foreground">{details}</span> : null}
+    </span>
+  );
+}
+
+function BalanceOwner({ balance }: { balance: StockBalance }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span>{ownerText(balance)}</span>
+      {balance.negative ? <NegativeBalanceBadge /> : null}
     </span>
   );
 }
@@ -152,6 +186,7 @@ function BalancesList() {
   const activeKeys = harvest.activeKeys(rawKeys);
   const isFiltered = activeKeys.length > 0;
   const harvestName = useHarvestName(harvest.harvestId);
+  const onlyNegative = filters.negativo !== null;
   const clearAll = () => clearWithHarvest(harvest, clearFilters, setFilters);
   const params: StockBalanceListParams = {
     ...pagination.apiParams,
@@ -160,7 +195,7 @@ function BalancesList() {
     ...harvestApiParams(harvest.harvestId),
     ...(filters.categoria ? { category: filters.categoria } : {}),
     ...(filters.tipo ? { subcategory: filters.tipo } : {}),
-    ...(filters.zerados ? { include_zero: true } : {}),
+    ...(onlyNegative ? { negative: true } : filters.zerados ? { include_zero: true } : {}),
   };
   const balances = useStockBalances(params);
   const actionsFor = useBalanceActions();
@@ -182,7 +217,7 @@ function BalancesList() {
       id: "owner",
       header: "Dono",
       meta: { className: "whitespace-normal" },
-      cell: (info) => ownerText(info.row.original),
+      cell: (info) => <BalanceOwner balance={info.row.original} />,
     }),
     helper.display({
       id: "harvest",
@@ -233,10 +268,22 @@ function BalancesList() {
 
   const total = balances.data?.meta.total;
   const narrowed = activeKeys.some((key) => key !== "zerados");
-  const empty = narrowed ? (
+  const negativeOnly = onlyNegative && activeKeys.every((key) => key === "negativo" || key === "zerados");
+  const empty = negativeOnly ? (
+    <EmptyState
+      icon={CircleCheck}
+      title={NEGATIVE_BALANCE_TEXTS.emptyTitle}
+      description={NEGATIVE_BALANCE_TEXTS.emptyText}
+      action={
+        <Button type="button" variant="outline" onClick={clearAll}>
+          {CLEAR_FILTERS_LABEL}
+        </Button>
+      }
+    />
+  ) : narrowed ? (
     <FilteredEmpty
       description={
-        filters.zerados
+        filters.zerados || onlyNegative
           ? "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros."
           : "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros. Saldos zerados não aparecem; ligue \"Mostrar saldos zerados\" para vê-los."
       }
@@ -260,7 +307,11 @@ function BalancesList() {
       <PageHeader
         title="Saldos"
         count={<ListCount text={total === undefined ? null : balanceCountText(total)} />}
-        description={filters.zerados ? ZERO_NOTE : undefined}
+        description={onlyNegative ? NEGATIVE_BALANCE_TEXTS.helper : filters.zerados ? ZERO_NOTE : undefined}
+      />
+      <NegativeBalancesNotice
+        showAction={!onlyNegative}
+        onShow={() => setFilters({ negativo: NEGATIVE_FILTER_VALUE, zerados: null })}
       />
       <div className="mb-4">
         <FilterBar<FilterValues>
@@ -288,6 +339,14 @@ function BalancesList() {
                   onChange={(categoria) => change({ categoria, tipo: null })}
                 />
               </FilterField>
+              <FilterField kind="switch">
+                <NegativeBalancesSwitch
+                  checked={values.negativo !== null}
+                  onChange={(on) =>
+                    change(on ? { negativo: NEGATIVE_FILTER_VALUE, zerados: false } : { negativo: null })
+                  }
+                />
+              </FilterField>
             </>
           )}
           renderMore={(values, change) => (
@@ -306,11 +365,12 @@ function BalancesList() {
                 <ZeroBalancesSwitch
                   checked={values.zerados}
                   onChange={(zerados) => change({ zerados })}
+                  disabledHint={values.negativo !== null ? NEGATIVE_BALANCE_TEXTS.zeroDisabled : undefined}
                 />
               </FilterField>
             </>
           )}
-          moreActiveCount={[filters.dono, filters.tipo, filters.zerados].filter(Boolean).length}
+          moreActiveCount={[filters.dono, filters.tipo, filters.zerados && !onlyNegative].filter(Boolean).length}
           chips={[
             ...stockChip("dono", "Dono", filters.dono && ownerName, setFilters, { dono: null }),
             ...(harvest.harvestId && harvestName
@@ -330,9 +390,22 @@ function BalancesList() {
               setFilters,
               { tipo: null },
             ),
-            ...stockChip("zerados", "Saldos zerados", filters.zerados ? "mostrar" : null, setFilters, { zerados: null }),
+            ...stockChip(
+              "negativo",
+              NEGATIVE_BALANCE_TEXTS.badge,
+              onlyNegative ? NEGATIVE_BALANCE_TEXTS.chipValue : null,
+              setFilters,
+              { negativo: null },
+            ),
+            ...stockChip(
+              "zerados",
+              "Saldos zerados",
+              filters.zerados && !onlyNegative ? "mostrar" : null,
+              setFilters,
+              { zerados: null },
+            ),
           ]}
-          filterCount={6}
+          filterCount={7}
           activeCount={activeKeys.length}
           isFiltered={isFiltered}
           onClear={clearAll}
@@ -359,8 +432,9 @@ function BalancesList() {
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-1">
               <BalanceProduct balance={balance} />
-              <span className="text-sm text-muted-foreground">
-                {[ownerText(balance), harvestText(balance)].filter(Boolean).join(" · ")}
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                <span>{[ownerText(balance), harvestText(balance)].filter(Boolean).join(" · ")}</span>
+                {balance.negative ? <NegativeBalanceBadge /> : null}
               </span>
               {isGrain(balance.category) ? null : (
                 <span className="text-sm text-muted-foreground">

@@ -10,6 +10,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 
 import {
+  isNegativeCountQuery,
   lastQuery,
   renderPage,
   serveBalances,
@@ -237,7 +238,10 @@ describe("StockBalancesPage filters and formats", () => {
   it("shows the API's error with a retry that loads the balances", async () => {
     let calls = 0;
     server.use(
-      http.get("/stock-balances", ({ response }) => {
+      http.get("/stock-balances", ({ request, response }) => {
+        if (isNegativeCountQuery(new URL(request.url).searchParams)) {
+          return response(200).json({ data: [], meta: { page: 1, per_page: 1, total: 0 } });
+        }
         calls += 1;
         return calls === 1
           ? response(500).json(errorBody("internal", "Erro interno. Tente novamente."))
