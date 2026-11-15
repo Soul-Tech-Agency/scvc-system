@@ -102,8 +102,6 @@ export const CONTRACT_PAGE_TEXTS = {
 
 const TRAIL = [{ label: CONTRACT_PAGE_TEXTS.list, href: COMMERCIAL_PATHS.contracts }] as const;
 
-// A name can be one unbroken word longer than the screen; inside the flex rows of the partner and the
-// buyers it is a flex item, and only min-w-0 + wrap-anywhere lets it break there (break-words does not).
 const NAME_WRAP = "min-w-0 wrap-anywhere";
 
 function NamedLink({ name, href, canOpen }: { name: string | null; href: string; canOpen: boolean }) {
