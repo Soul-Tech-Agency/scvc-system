@@ -85,6 +85,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         procurement::ApiDoc::openapi(),
         drying::ApiDoc::openapi(),
         farming::ApiDoc::openapi(),
+        payroll::ApiDoc::openapi(),
         data_export::ApiDoc::openapi(),
     ]
 }
@@ -278,7 +279,26 @@ mod tests {
                             )
                         ) && status == "409"
                             && path.starts_with("/documents");
-                        if !extends_the_error {
+                        let extends_the_payroll_error = matches!(
+                            (
+                                schema.as_str(),
+                                status.as_str(),
+                                path.as_str(),
+                                method.as_str()
+                            ),
+                            (
+                                Some("#/components/schemas/RunExistsBody"),
+                                "409",
+                                "/payroll/runs",
+                                "post"
+                            ) | (
+                                Some("#/components/schemas/ImportProblemsBody"),
+                                "422",
+                                "/payroll/imports/{id}/commit",
+                                "post"
+                            )
+                        );
+                        if !extends_the_error && !extends_the_payroll_error {
                             assert_eq!(
                                 schema, "#/components/schemas/ErrorBody",
                                 "{method} {path} {status}"
@@ -348,7 +368,12 @@ mod tests {
             busy["content"]["application/json"]["schema"]["$ref"],
             "#/components/schemas/ErrorBody"
         );
-        for path in ["/invoices", "/fiscal-profile/certificate"] {
+        for path in [
+            "/invoices",
+            "/fiscal-profile/certificate",
+            "/payroll/imports",
+            "/payroll/runs/{id}/documents",
+        ] {
             assert_eq!(
                 spec["paths"][path]["post"]["responses"]["503"]["$ref"],
                 "#/components/responses/TimeoutOrBusy",
@@ -598,6 +623,7 @@ mod tests {
                 "fiscal",
                 "inventory",
                 "party",
+                "payroll",
                 "procurement",
                 "staff",
                 "tasks",

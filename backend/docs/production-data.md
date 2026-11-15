@@ -22,3 +22,11 @@ Production holds real data, and a release never loses, corrupts, or silently cha
 **Stored JSON**
 
 - Events stay in the outbox while a new version starts, and failed ones can wait for days, so every later version must read them (see `docs/events-and-queries.md`). The same goes for stored JSON read back by the code, such as `fiscal`'s `TaxRule.taxes`: a new version still reads the old shape.
+
+**Payroll history guard (the codebase's first triggers)**
+
+- `payroll`'s recorded facts (runs, versions, employee lines, rubric lines, terceiros, allocation shares, imports) refuse every `UPDATE`, `DELETE` and `TRUNCATE` through triggers. The tables with a state (charge profiles, allocations, openings, guides and their titles and lines, run documents, documents) accept an `UPDATE` of their state columns only (`payroll.allow_only`), and the reference data (rubrics, cost centers, revenue codes, import mappings) accept an `UPDATE` but never a `DELETE` (soft delete only). See ADR 0017 A3-M2.
+- The only bypass is the company purge, through `payroll`'s single function `authorize_purge` (`infra/database/purge_repository.rs`): inside one transaction it sets `payroll.purging_company` to `'<company id>:<txid_current()>'` (transaction-local), then the purge deletes `WHERE company_id = '<company id>'` leaf-first (`PURGE_ORDER`). The value is bound to that transaction's id, so a session-level setting or one left from another transaction opens nothing, and only that company's rows can be deleted; `UPDATE` is never bypassed.
+- A run version is closed once a later version exists or it is a reversal: inserting employees or rubric lines into it is refused (`payroll.check_version_open`). Reference rows (rubrics, cost centers, revenue codes, import mappings) never change `id` or `company_id` (`payroll.keep_identity`).
+- Fixing payroll data under the guard is a reviewed migration that sets `payroll.purging_company` for a `DELETE` of that company only, or a correction through the use cases (a new run version, a reversal, a supersession). Never `ALTER TABLE ... DISABLE TRIGGER`: it bypasses the guard for every company and leaves no trace. The guard protects against application bugs, not against the database owner.
+- `payroll.cost_centers.name_key` is written only by `CostCenterName::key`. Changing that normalization is a backfill migration.

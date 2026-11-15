@@ -1,0 +1,198 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use chrono::NaiveDate;
+use shared_kernel::{Actor, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::ports::employee_directory::EmployeeDirectory;
+use crate::application::repositories::traits::allocation_repository::AllocationRepository;
+use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
+use crate::application::usecases::allocation::administrative;
+use crate::application::usecases::charges::ChargeSources;
+use crate::application::usecases::figures::{Ledger, charges_of_month};
+use crate::application::usecases::{PAYROLL_READ, PAYROLL_SUMMARY_READ, require_any};
+use crate::enterprise::services::allocation::{allocate, effective};
+use crate::enterprise::services::cost::{EmployeeCost, EmployeeMonth, employer_costs};
+use crate::enterprise::services::provisions::accrual;
+use crate::enterprise::value_objects::competence::Competence;
+
+pub struct CostSources {
+    pub charges: ChargeSources,
+    pub allocations: Arc<dyn AllocationRepository>,
+    pub cost_centers: Arc<dyn CostCenterRepository>,
+    pub employees: Arc<dyn EmployeeDirectory>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CostRow {
+    pub cost: EmployeeCost,
+    pub partner_id: Uuid,
+    pub pending: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CenterCost {
+    pub amount: i64,
+    pub employees: i64,
+    pub pending: bool,
+}
+
+pub struct MonthCosts {
+    pub competence: Competence,
+    pub estimated: bool,
+    pub employees: Vec<CostRow>,
+    pub centers: BTreeMap<Uuid, CenterCost>,
+}
+
+pub struct GetEmployerCostsRequest {
+    pub competence: NaiveDate,
+}
+
+pub struct EmployerCostsUseCase {
+    sources: CostSources,
+}
+
+impl EmployerCostsUseCase {
+    pub fn new(sources: CostSources) -> Self {
+        Self { sources }
+    }
+
+    pub(crate) async fn month(
+        &self,
+        company_id: Uuid,
+        competence: Competence,
+    ) -> Result<MonthCosts, UseCaseError> {
+        let ledger = Ledger::load(
+            &self.sources.charges.ledger(),
+            company_id,
+            competence,
+            competence,
+        )
+        .await?;
+        let charges = charges_of_month(
+            company_id,
+            competence,
+            &ledger,
+            self.sources.charges.guides.as_ref(),
+            self.sources.charges.codes.as_ref(),
+            self.sources.charges.finance.as_ref(),
+        )
+        .await?;
+        let month = ledger.month(competence);
+        let fgts_total = charges
+            .fgts_actual
+            .unwrap_or_else(|| month.values().map(|figures| figures.fgts_amount).sum());
+        let previdenciario_total = charges
+            .monthly
+            .actual
+            .employer_previdenciario
+            .unwrap_or(charges.monthly.employer_estimate());
+        let thirteenth_total = charges.thirteenth.map_or(0, |group| {
+            group
+                .actual
+                .employer_previdenciario
+                .unwrap_or(group.employer_estimate())
+        });
+        let rates = ledger.rates(competence);
+        let inputs: Vec<EmployeeMonth> = month
+            .iter()
+            .map(|(employee_id, figures)| {
+                let provisions = ledger
+                    .provision_months(*employee_id, competence, competence)
+                    .first()
+                    .and_then(|facts| {
+                        facts
+                            .base_salary
+                            .map(|base| accrual(base + facts.variable_average, rates).total())
+                    })
+                    .unwrap_or(0);
+                EmployeeMonth {
+                    employee_id: *employee_id,
+                    earnings: figures.earnings,
+                    consumed: figures.consumed(),
+                    inss_base: figures.inss_base,
+                    inss_base_thirteenth: figures.inss_base_thirteenth,
+                    fgts_amount: figures.fgts_amount,
+                    provisions,
+                }
+            })
+            .collect();
+        let costs = employer_costs(&inputs, fgts_total, previdenciario_total, thirteenth_total);
+
+        let ids: Vec<Uuid> = costs.iter().map(|cost| cost.employee_id).collect();
+        let allocations = self
+            .sources
+            .allocations
+            .list(company_id, Some(&ids))
+            .await?;
+        let centers = self.sources.cost_centers.list(company_id).await?;
+        let live: Vec<Uuid> = centers.iter().map(|center| center.id()).collect();
+        let admin = administrative(&centers).unwrap_or_default();
+        let fields: BTreeMap<Uuid, Option<Uuid>> = self
+            .sources
+            .employees
+            .find_many(company_id, &ids)
+            .await?
+            .into_iter()
+            .map(|employee| (employee.id, employee.cost_center_id))
+            .collect();
+        let mut by_center: BTreeMap<Uuid, CenterCost> = BTreeMap::new();
+        let mut rows = Vec::with_capacity(costs.len());
+        for cost in costs {
+            let field = fields
+                .get(&cost.employee_id)
+                .copied()
+                .flatten()
+                .filter(|center| live.contains(center));
+            let split = effective(&allocations, cost.employee_id, competence, field, admin);
+            for (center, amount) in allocate(cost.cost, &split.split) {
+                let entry = by_center.entry(center).or_default();
+                entry.amount += amount;
+                entry.employees += 1;
+                entry.pending |= split.pending;
+            }
+            rows.push(CostRow {
+                partner_id: month
+                    .get(&cost.employee_id)
+                    .map_or(Uuid::nil(), |figures| figures.partner_id),
+                pending: split.pending,
+                cost,
+            });
+        }
+        Ok(MonthCosts {
+            competence,
+            estimated: charges.fgts_actual.is_none()
+                || charges.monthly.actual.employer_previdenciario.is_none()
+                || charges
+                    .thirteenth
+                    .is_some_and(|group| group.actual.employer_previdenciario.is_none()),
+            employees: rows,
+            centers: by_center,
+        })
+    }
+
+    pub async fn employees(
+        &self,
+        actor: &Actor,
+        request: GetEmployerCostsRequest,
+    ) -> Result<MonthCosts, UseCaseError> {
+        actor.require(PAYROLL_READ)?;
+        let competence = Competence::new("competence", request.competence)?;
+        self.month(actor.company_id(), competence).await
+    }
+
+    pub async fn cost_centers(
+        &self,
+        actor: &Actor,
+        request: GetEmployerCostsRequest,
+    ) -> Result<MonthCosts, UseCaseError> {
+        require_any(actor, &[PAYROLL_SUMMARY_READ, PAYROLL_READ])?;
+        let competence = Competence::new("competence", request.competence)?;
+        let mut costs = self.month(actor.company_id(), competence).await?;
+        if !actor.has(PAYROLL_READ) {
+            costs.employees.clear();
+        }
+        Ok(costs)
+    }
+}

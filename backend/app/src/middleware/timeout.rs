@@ -55,7 +55,18 @@ pub fn is_upload(method: &Method, path: &str) -> bool {
 }
 
 pub fn is_file_upload(method: &Method, path: &str) -> bool {
-    method == Method::POST && (path == "/invoices" || path == "/fiscal-profile/certificate")
+    method == Method::POST
+        && (path == "/invoices" || path == "/fiscal-profile/certificate" || is_payroll_upload(path))
+}
+
+/// Payroll's two uploads hold their multipart body in memory (ADR 0017 Amendment 12): the
+/// import file (up to 6 MB) and the accountant's PDF of a run (up to 21 MB).
+fn is_payroll_upload(path: &str) -> bool {
+    path == "/payroll/imports"
+        || path
+            .strip_prefix("/payroll/runs/")
+            .and_then(|rest| rest.strip_suffix("/documents"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
 }
 
 pub fn is_media_upload(method: &Method, path: &str) -> bool {
@@ -287,6 +298,9 @@ mod tests {
         for (method, path) in [
             (Method::POST, "/invoices".to_string()),
             (Method::POST, "/fiscal-profile/certificate".to_string()),
+            (Method::POST, "/payroll/imports".to_string()),
+            (Method::POST, format!("/payroll/runs/{id}/documents")),
+            (Method::POST, "/payroll/runs/{id}/documents".to_string()),
         ] {
             assert_eq!(timeouts.for_request(&method, &path), UPLOAD, "{path}");
         }
@@ -334,6 +348,14 @@ mod tests {
             (Method::POST, format!("/invoice-imports/{id}/x/files")),
             (Method::POST, format!("/invoice-imports/{id}/confirm")),
             (Method::PATCH, format!("/invoice-imports/{id}/files/{id}")),
+            (Method::GET, format!("/payroll/runs/{id}/documents")),
+            (Method::DELETE, format!("/payroll/runs/{id}/documents/{id}")),
+            (Method::POST, format!("/payroll/runs/{id}/documents/{id}")),
+            (Method::POST, "/payroll/runs//documents".to_string()),
+            (Method::POST, format!("/payroll/runs/{id}/x/documents")),
+            (Method::GET, "/payroll/imports".to_string()),
+            (Method::POST, format!("/payroll/imports/{id}/commit")),
+            (Method::GET, format!("/payroll/documents/{id}/file")),
         ] {
             assert_eq!(
                 timeouts.for_request(&method, &path),

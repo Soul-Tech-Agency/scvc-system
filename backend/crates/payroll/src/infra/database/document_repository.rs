@@ -1,0 +1,197 @@
+use async_trait::async_trait;
+use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{DomainError, RepositoryError, outbox};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use super::{conflict, corrupt};
+use crate::application::repositories::traits::document_repository::DocumentRepository;
+use crate::enterprise::entities::charge_profile::Stamp;
+use crate::enterprise::entities::document::Document;
+use crate::enterprise::entities::run_document::RunDocument;
+
+pub struct PgDocumentRepository {
+    pool: PgPool,
+}
+
+impl PgDocumentRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct DocumentRow {
+    id: Uuid,
+    company_id: Uuid,
+    purpose: String,
+    media_type: String,
+    size_bytes: i64,
+    sha256: String,
+    document_date: Option<NaiveDate>,
+    uploaded_by: Uuid,
+    uploaded_at: DateTime<Utc>,
+    purged_at: Option<DateTime<Utc>>,
+}
+
+impl DocumentRow {
+    pub(super) fn into_document(self) -> Result<Document, DomainError> {
+        Ok(Document::restore(
+            self.id,
+            self.company_id,
+            self.purpose.parse()?,
+            self.media_type,
+            self.size_bytes,
+            self.sha256,
+            self.document_date,
+            self.uploaded_by,
+            self.uploaded_at,
+            self.purged_at,
+        ))
+    }
+}
+
+pub(super) const DOCUMENT_COLUMNS: &str =
+    "d.id, d.company_id, d.purpose, d.media_type, d.size_bytes,
+       d.sha256, d.document_date, d.uploaded_by, d.uploaded_at, d.purged_at";
+
+#[derive(sqlx::FromRow)]
+struct LinkRow {
+    link_id: Uuid,
+    run_id: Uuid,
+    attached_by: Uuid,
+    attached_at: DateTime<Utc>,
+    detached_at: Option<DateTime<Utc>>,
+    detached_by: Option<Uuid>,
+    #[sqlx(flatten)]
+    document: DocumentRow,
+}
+
+pub(super) async fn insert_document(
+    conn: &mut PgConnection,
+    document: &Document,
+) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "INSERT INTO payroll.documents
+           (id, company_id, purpose, storage_key, media_type, size_bytes, sha256, document_date,
+            uploaded_by, uploaded_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+    )
+    .bind(document.id())
+    .bind(document.company_id())
+    .bind(document.purpose().as_str())
+    .bind(document.storage_key())
+    .bind(document.media_type())
+    .bind(document.size_bytes())
+    .bind(document.sha256())
+    .bind(document.document_date())
+    .bind(document.uploaded_by())
+    .bind(document.uploaded_at())
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+#[async_trait]
+impl DocumentRepository for PgDocumentRepository {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Document>, RepositoryError> {
+        let row: Option<DocumentRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {DOCUMENT_COLUMNS} FROM payroll.documents d WHERE d.company_id = $1 AND d.id = $2"
+        )))
+        .bind(company_id)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|row| row.into_document().map_err(corrupt))
+            .transpose()
+    }
+
+    async fn run_documents(
+        &self,
+        company_id: Uuid,
+        run_id: Uuid,
+    ) -> Result<Vec<(RunDocument, Document)>, RepositoryError> {
+        let rows: Vec<LinkRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT l.id AS link_id, l.run_id, l.attached_by, l.attached_at, l.detached_at,
+                    l.detached_by, {DOCUMENT_COLUMNS}
+             FROM payroll.run_documents l
+             JOIN payroll.documents d ON d.company_id = l.company_id AND d.id = l.document_id
+             WHERE l.company_id = $1 AND l.run_id = $2 AND l.detached_at IS NULL
+             ORDER BY l.attached_at, l.id"
+        )))
+        .bind(company_id)
+        .bind(run_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                let document = row.document.into_document().map_err(corrupt)?;
+                let link = RunDocument::restore(
+                    row.link_id,
+                    company_id,
+                    row.run_id,
+                    document.id(),
+                    row.attached_by,
+                    row.attached_at,
+                    row.detached_at
+                        .zip(row.detached_by)
+                        .map(|(at, by)| Stamp { at, by }),
+                );
+                Ok((link, document))
+            })
+            .collect()
+    }
+
+    async fn attach(
+        &self,
+        document: &Document,
+        link: &RunDocument,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        insert_document(&mut tx, document).await?;
+        sqlx::query(
+            "INSERT INTO payroll.run_documents (id, company_id, run_id, document_id, attached_by, attached_at)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(link.id())
+        .bind(link.company_id())
+        .bind(link.run_id())
+        .bind(link.document_id())
+        .bind(link.attached_by())
+        .bind(link.attached_at())
+        .execute(&mut *tx)
+        .await?;
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn detach(
+        &self,
+        link: &RunDocument,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let Some(detached) = link.detached() else {
+            return Err(conflict("payroll.run_documents"));
+        };
+        let mut tx = self.pool.begin().await?;
+        let updated = sqlx::query(
+            "UPDATE payroll.run_documents SET detached_at = $3, detached_by = $4
+             WHERE company_id = $1 AND id = $2 AND detached_at IS NULL",
+        )
+        .bind(link.company_id())
+        .bind(link.id())
+        .bind(detached.at)
+        .bind(detached.by)
+        .execute(&mut *tx)
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Err(conflict("payroll.run_documents"));
+        }
+        outbox::enqueue(&mut tx, action, &[]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}

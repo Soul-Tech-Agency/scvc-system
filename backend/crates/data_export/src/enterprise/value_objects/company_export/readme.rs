@@ -43,6 +43,10 @@ const FOLDERS: &[(&str, &str)] = &[
         "os funcionários, as suas batidas de ponto e os ajustes das batidas, e os meses fechados.",
     ),
     (
+        "folha",
+        "os perfis de encargos, as rubricas, os centros de custo, os códigos de receita, as folhas com as suas versões, funcionários e rubricas, as guias de encargos, os rateios, os saldos iniciais das provisões, as importações, e os PDF e arquivos da folha ainda guardados, em folha/arquivos/.",
+    ),
+    (
         "secagem",
         "os itens do custo da secagem, os secadores, os silos, os turnos e as suas leituras.",
     ),
@@ -229,6 +233,18 @@ mod tests {
         .map(|line| text.find(line).unwrap())
         .collect();
         assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn lists_the_payroll_folder_after_the_staff_one() {
+        let text = readme(&["auditoria", "folha", "funcionarios"])
+            .text()
+            .to_string();
+
+        let staff = text.find("funcionarios/: ").unwrap();
+        let payroll = text.find("folha/: os perfis de encargos").unwrap();
+        let audit = text.find("auditoria/: ").unwrap();
+        assert!(staff < payroll && payroll < audit);
     }
 
     #[test]

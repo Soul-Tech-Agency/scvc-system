@@ -16,6 +16,7 @@ fiscal.workspace = true
 inventory.workspace = true
 notification.workspace = true
 party.workspace = true
+payroll.workspace = true
 procurement.workspace = true
 shared_kernel = { workspace = true, features = ["export", "http", "postgres", "storage"] }
 staff.workspace = true

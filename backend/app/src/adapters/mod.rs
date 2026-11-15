@@ -2,11 +2,13 @@ mod audit_company_data;
 mod auth_integration_key_directory;
 mod drying_company_data;
 mod farming_company_data;
+mod farming_field_directory;
 mod farming_planting_directory;
 mod finance_company_data;
 mod finance_cost_directory;
 mod finance_document_directory;
 mod finance_operation_directory;
+mod finance_payroll_directory;
 mod finance_planting_expenses;
 mod finance_salary_directory;
 mod fiscal_company_data;
@@ -28,9 +30,11 @@ mod party_partner_details;
 mod party_partner_directory;
 mod party_recipient_directory;
 mod party_user_directory;
+mod payroll_company_data;
 mod procurement_company_data;
 mod staff_company_data;
 mod staff_employee_directory;
+mod staff_payroll_employee_directory;
 mod tasks_company_data;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -45,11 +49,13 @@ pub use audit_company_data::AuditCompanyData;
 pub use auth_integration_key_directory::AuthIntegrationKeyDirectory;
 pub use drying_company_data::DryingCompanyData;
 pub use farming_company_data::FarmingCompanyData;
+pub use farming_field_directory::FarmingFieldDirectory;
 pub use farming_planting_directory::FarmingPlantingDirectory;
 pub use finance_company_data::FinanceCompanyData;
 pub use finance_cost_directory::FinanceCostDirectory;
 pub use finance_document_directory::FinanceDocumentDirectory;
 pub use finance_operation_directory::FinanceOperationDirectory;
+pub use finance_payroll_directory::FinancePayrollDirectory;
 pub use finance_planting_expenses::FinancePlantingExpenses;
 pub use finance_salary_directory::FinanceSalaryDirectory;
 pub use fiscal_company_data::FiscalCompanyData;
@@ -70,9 +76,11 @@ pub use party_partner_details::PartyPartnerDetails;
 pub use party_partner_directory::PartyPartnerDirectory;
 pub use party_recipient_directory::PartyRecipientDirectory;
 pub use party_user_directory::PartyUserDirectory;
+pub use payroll_company_data::PayrollCompanyData;
 pub use procurement_company_data::ProcurementCompanyData;
 pub use staff_company_data::StaffCompanyData;
 pub use staff_employee_directory::StaffEmployeeDirectory;
+pub use staff_payroll_employee_directory::StaffPayrollEmployeeDirectory;
 pub use tasks_company_data::TasksCompanyData;
 pub use weighing_company_data::WeighingCompanyData;
 pub use weighing_ticket_directory::WeighingTicketDirectory;
@@ -101,6 +109,7 @@ pub fn company_data_sources(pool: &PgPool) -> Vec<Arc<dyn data_export::CompanyDa
         Arc::new(TasksCompanyData::new(pool.clone())),
         Arc::new(FarmingCompanyData::new(pool.clone())),
         Arc::new(StaffCompanyData::new(pool.clone())),
+        Arc::new(PayrollCompanyData::new(pool.clone())),
         Arc::new(DryingCompanyData::new(pool.clone())),
         Arc::new(AuditCompanyData::new(pool.clone())),
     ]
@@ -129,6 +138,7 @@ mod tests {
                 "tarefas",
                 "lavoura",
                 "funcionarios",
+                "folha",
                 "secagem",
                 "auditoria"
             ]
