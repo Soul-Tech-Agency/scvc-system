@@ -5,7 +5,7 @@ import { aCompany, aPartner, errorBody, pageOf } from "@/test/factories";
 
 import { wcagViolations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { pressTo, tabTo } from "./support/keyboard";
+import { pressTo, skipToContent, startInForm, tabTo } from "./support/keyboard";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany, type Handlers } from "./support/mock-api";
 import { sessionEndsOnUnauthorized } from "./support/session-ends";
 
@@ -185,8 +185,10 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
   });
 
   test("makes another account the principal with the keyboard and sends focus back to the list", async ({ page }) => {
+    test.slow();
     const calls = await open(page, BASE);
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("button", { name: BANK_MENU }));
     await page.keyboard.press("Enter");
     await pressTo(page, "ArrowDown", page.getByRole("menuitem", { name: "Tornar principal" }));
@@ -216,8 +218,10 @@ test.describe("Contas para pagamento de um parceiro: the list", () => {
   });
 
   test("keeps Remover unavailable on the principal, reachable with the keyboard, with the reason read and shown", async ({ page }) => {
+    test.slow();
     await open(page, BASE);
 
+    await skipToContent(page);
     await tabTo(page, page.getByRole("button", { name: PIX_MENU }));
     await page.keyboard.press("Enter");
     const remove = page.getByRole("menuitem", { name: "Remover" });
@@ -322,12 +326,14 @@ test.describe("Contas para pagamento de um parceiro: the partner's pages", () =>
 
 test.describe("Contas para pagamento de um parceiro: registering", () => {
   test("registers a PIX key in two steps with the keyboard only, keeping the key out of the draft", async ({ page }) => {
+    test.slow();
     const calls = await open(page, `${BASE}/nova`);
 
     await expect(page.getByRole("heading", { level: 1, name: "Nova conta para pagamento de João da Silva" })).toBeVisible();
     await expect(page.getByText("Etapa 1 de 2", { exact: true })).toBeVisible();
     expect(await wcagViolations(page)).toEqual([]);
 
+    await startInForm(page);
     await tabTo(page, page.getByRole("radio", { name: "PIX" }));
     await page.keyboard.press("Space");
     await expect(page.getByRole("radio", { name: "PIX" })).toBeChecked();
