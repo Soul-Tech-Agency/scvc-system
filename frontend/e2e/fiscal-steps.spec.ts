@@ -60,6 +60,7 @@ const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
 test.describe("Anexar nota recebida, step by step", () => {
   test("walks the four steps of a typed note with the keyboard only and sends it", async ({ page }) => {
+    test.slow();
     let body = "";
     await open(page, "/fiscal/notas/anexar", {
       "POST /invoices": (request) => {

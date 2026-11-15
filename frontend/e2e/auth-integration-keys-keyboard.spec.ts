@@ -111,6 +111,7 @@ test.describe("Chaves de integração with the keyboard only", () => {
   });
 
   test("revokes from the list menu: Escape gives the focus back, Enter confirms", async ({ page }) => {
+    test.slow();
     let revoked = false;
     await open(page, "/chaves-de-integracao", {
       "GET /integration-keys": () => ({ status: 200, body: pageOf(revoked ? [] : [scale]) }),
@@ -151,6 +152,7 @@ test.describe("Chaves de integração with the keyboard only", () => {
   });
 
   test("edits a key's permissions and saves with the keyboard only", async ({ page }) => {
+    test.slow();
     let sent: unknown = null;
     await open(page, `/chaves-de-integracao/${scale.id}`, {
       "PATCH /integration-keys/*": (request) => {

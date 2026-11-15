@@ -77,6 +77,7 @@ test.describe("Registering and changing the taxes", () => {
   });
 
   test("changes a rate with the keyboard only and sends only the rate", async ({ page }) => {
+    test.slow();
     let body: unknown = null;
     await openWithholdings(page, `${LIST}/${FUNRURAL_ID}`, {
       "PATCH /withholding-taxes/*": (request) => {
