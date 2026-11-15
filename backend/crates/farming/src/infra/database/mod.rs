@@ -6,6 +6,8 @@ pub mod harvest_record_repository;
 pub mod payroll_queries;
 pub mod planting_repository;
 pub mod property_repository;
+#[cfg(test)]
+mod qa_payroll_queries_tests;
 pub mod queries;
 #[cfg(test)]
 mod tests;
