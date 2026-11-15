@@ -299,7 +299,6 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
   const canRepost = useCan("ticket:update");
   const canLinkProduct = useCan("product_alias:update");
   const canLinkParticipant = useCan("participant_alias:update");
-  const canRegisterSale = useCan("movement:create");
   const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
   const producer = participantOf(ticket, "producer");
   const product = productCode(ticket);
@@ -318,15 +317,6 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
       <Button type="button" className={BUTTON} onClick={() => actions.onLink(participantCode(ticket, producer))}>
         Trocar o produtor vinculado
       </Button>
-    );
-  } else if (cause.fix === "sale" && canRegisterSale && ticket.product?.product_id) {
-    fix = (
-      <TextLink
-        href={`/estoque/movimentos/novo?tipo=transfer&produto=${ticket.product.product_id}`}
-        className="self-center max-sm:py-3"
-      >
-        Registrar a venda
-      </TextLink>
     );
   } else if (cause.fix === "correct" && canRepost) {
     fix = (

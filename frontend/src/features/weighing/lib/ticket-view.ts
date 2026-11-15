@@ -4,7 +4,7 @@ import { kgDecimalToGrams } from "@/lib/units";
 import type { Ticket, TicketParticipant } from "../api/tickets";
 import { IN_STOCK_STATUSES, type PartnerType } from "./labels";
 
-export type RejectionFix = "sale" | "product" | "producer" | "correct" | null;
+export type RejectionFix = "product" | "producer" | "correct" | null;
 
 export type RejectionCause = {
   text: string;
@@ -15,9 +15,9 @@ export type RejectionCause = {
 
 const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
   insufficient_stock: {
-    text: "O produtor não tem essa quantidade no estoque. Se ele vai comprar a diferença, registre a venda para ele e relance o ticket.",
-    short: "o produtor não tem essa quantidade no estoque.",
-    fix: "sale",
+    text: "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque.",
+    short: "recusado pela regra antiga de saldo; relance o ticket.",
+    fix: null,
   },
   product_not_found: {
     text: "O produto vinculado não existe mais no estoque. Vincule o código da balança a outro produto e relance o ticket.",
@@ -52,12 +52,6 @@ const OWN_STOCK_REFUSAL: Omit<RejectionCause, "code"> = {
   fix: null,
 };
 
-const NON_GRAIN_REFUSAL: Omit<RejectionCause, "code"> = {
-  text: "O produtor não tem essa quantidade deste produto no estoque, e só grão pode ficar com saldo negativo. Registre a entrada do produto para ele, ou a venda se ele comprou da empresa, e depois relance o ticket.",
-  short: "o produtor não tem essa quantidade deste produto no estoque.",
-  fix: null,
-};
-
 const UNKNOWN_REJECTION =
   "O estoque recusou este ticket. Tente relançar; se recusar de novo, avise quem cuida do sistema.";
 
@@ -76,7 +70,6 @@ export const REFUSED_BEFORE = "O estoque recusou este ticket antes";
 export function rejectionCause(code: string, ticket?: Pick<Ticket, "product" | "participants">): RejectionCause {
   if (code === "insufficient_stock" && ticket) {
     if (participantOf(ticket, "producer")?.own_stock) return { ...OWN_STOCK_REFUSAL, code: null };
-    if (ticket.product !== null && !isGrainTicket(ticket)) return { ...NON_GRAIN_REFUSAL, code: null };
   }
   const known = Object.hasOwn(REJECTIONS, code) ? REJECTIONS[code] : undefined;
   if (known) return { ...known, code: null };

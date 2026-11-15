@@ -100,7 +100,7 @@ describe("TicketCorrectionPage situations", () => {
     expect(
       screen.getByText("O estoque recusou este ticket. Corrija o que estiver errado e relance o ticket."),
     ).toBeInTheDocument();
-    expect(screen.getByText(/O produtor não tem essa quantidade no estoque\./)).toBeInTheDocument();
+    expect(screen.getByText(/O estoque recusou este ticket pela regra antiga/)).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Saída" })).toBeInTheDocument();
   });
 

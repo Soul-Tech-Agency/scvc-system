@@ -59,7 +59,7 @@ describe("ticket view", () => {
     expect(linksComplete(aTicket({ participants: [aTicketParticipant({ partner_id: null, own_stock: true })] }))).toBe(true);
   });
 
-  it("tells the three insufficient_stock refusals apart by the producer alias and the product category", () => {
+  it("tells the own-stock refusal apart from the partner one, for every product", () => {
     const grain = aTicketProduct({ product_category: "grain" });
     const seed = aTicketProduct({ product_category: "seed" });
     const own = aTicketParticipant({ partner_type: "producer", partner_id: null, own_stock: true });
@@ -72,11 +72,13 @@ describe("ticket view", () => {
     expect(ownStock.fix).toBeNull();
     expect(rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [own] })).text).toMatch(/^O estoque da companhia/);
 
-    const nonGrain = rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [partner] }));
-    expect(nonGrain.text).toMatch(/só grão pode ficar com saldo negativo/);
-    expect(nonGrain.fix).toBeNull();
-
-    expect(rejectionCause("insufficient_stock", aTicket({ product: grain, participants: [partner] })).fix).toBe("sale");
+    const staleText =
+      "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque.";
+    for (const product of [seed, grain]) {
+      const partnerCause = rejectionCause("insufficient_stock", aTicket({ product, participants: [partner] }));
+      expect(partnerCause.text).toBe(staleText);
+      expect(partnerCause.fix).toBeNull();
+    }
     expect(refusedBeforeText("insufficient_stock", aTicket({ product: grain, participants: [own] }))).toBe(
       "O estoque recusou este ticket antes: o estoque da companhia não tem essa quantidade.",
     );
@@ -86,7 +88,7 @@ describe("ticket view", () => {
     expect(rejectionCause("product_unit_not_kilogram").fix).toBe("product");
     expect(rejectionCause("anything")).toMatchObject({ code: "anything", fix: null });
     expect(refusedBeforeText("insufficient_stock")).toBe(
-      "O estoque recusou este ticket antes: o produtor não tem essa quantidade no estoque.",
+      "O estoque recusou este ticket antes: recusado pela regra antiga de saldo; relance o ticket.",
     );
     expect(refusedBeforeText("anything")).toBe("O estoque recusou este ticket antes.");
     expect(reversalRejection("movement_not_found").code).toBeNull();
