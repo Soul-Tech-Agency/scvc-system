@@ -151,7 +151,7 @@ fn kg(value: &Value) -> f64 {
 }
 
 #[sqlx::test]
-async fn qa_only_partner_grain_exits_go_negative_everything_else_keeps_refusing(pool: PgPool) {
+async fn qa_only_partner_exits_go_negative_everything_else_keeps_refusing(pool: PgPool) {
     let api = Running::start(pool).await;
     let world = NegativeStockWorld::new(&api).await;
     let joao = world
@@ -183,18 +183,22 @@ async fn qa_only_partner_grain_exits_go_negative_everything_else_keeps_refusing(
             "insufficient_stock",
         )
         .await;
-    // Non-grain, from a partner or from the company.
+    // Non-grain from the company's own stock still refuses, even confirmed
+    // (ADR 0013 Amendment 1, AC-4b); a partner's non-grain product goes
+    // negative: `qa_a_partners_non_grain_product_goes_negative_*`.
     let diesel = world
         .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
         .await;
-    for owner in [Some(joao.as_str()), None] {
-        world
-            .refused(
-                json!({ "kind": "exit", "confirm_negative_balance": true, "lines": [{ "product_id": diesel, "owner_id": owner, "quantity": 1_000 }] }),
-                "insufficient_stock",
-            )
-            .await;
-    }
+    let own_diesel = world
+        .refused(
+            json!({ "kind": "exit", "confirm_negative_balance": true, "lines": [{ "product_id": diesel, "quantity": 1_000 }] }),
+            "insufficient_stock",
+        )
+        .await;
+    assert_eq!(
+        own_diesel["error"]["message"], "Saldo insuficiente no estoque da companhia.",
+        "{own_diesel}"
+    );
     // Loss, adjustment decrease and a Correction beyond a positive balance.
     world
         .refused(
@@ -1132,4 +1136,610 @@ async fn qa_the_migrations_go_down_only_without_negatives_and_up_again(pool: PgP
             .await
             .unwrap();
     assert!(flagged_again);
+}
+
+// ADR 0013 Amendment 1 (2026-11-15): a partner's balance of ANY product may go
+// below zero (AC-4, AC-4a); the company's own stock and loss, adjustment,
+// Correction, Sale and reversals keep refusing (AC-4b); a negative row carries
+// value 0 and an entry into a negative keeps only the cost of the part above
+// zero (AC-4c, Amendment 1 A2), never a `stock_balances_quantity_check` error.
+
+/// The raw row `(quantity, value)` of a product's balance (no harvest), read
+/// straight from the table so the CHECK-relevant `value` is visible.
+async fn raw_balance(api: &Running, product: &str, owner: Option<&str>) -> (i64, i64) {
+    sqlx::query_as(
+        "SELECT quantity, value FROM inventory.stock_balances
+         WHERE product_id = $1 AND owner_id IS NOT DISTINCT FROM $2 AND harvest_id IS NULL",
+    )
+    .bind(product.parse::<Uuid>().unwrap())
+    .bind(owner.map(|owner| owner.parse::<Uuid>().unwrap()))
+    .fetch_optional(&api.pool)
+    .await
+    .unwrap()
+    .unwrap_or((0, 0))
+}
+
+fn non_grain(product: &str, owner: Option<&str>, quantity: i64, cost: Option<i64>) -> Value {
+    let mut line = json!({ "product_id": product, "owner_id": owner, "quantity": quantity });
+    if let Some(cost) = cost {
+        line["cost"] = json!(cost);
+    }
+    line
+}
+
+impl NegativeStockWorld<'_> {
+    async fn posted(&self, body: Value) -> Value {
+        let (status, answer) = self.call("POST", "/movements", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        answer
+    }
+
+    async fn reversed(&self, movement: &Value) -> (StatusCode, Value) {
+        self.call(
+            "POST",
+            &format!(
+                "/movements/{}/reverse",
+                movement["data"]["id"].as_str().unwrap()
+            ),
+            None,
+        )
+        .await
+    }
+
+    /// A scale ticket of another product (scale code `product_code`), its
+    /// producer and product aliases linked to `partner` and `product`.
+    async fn ticket_of(
+        &self,
+        external_id: &str,
+        direction: &str,
+        gross: i64,
+        producer: (&str, &str, &str),
+        product: (&str, &str),
+    ) -> String {
+        let mut body = scale_ticket(
+            &self.scale,
+            external_id,
+            direction,
+            gross,
+            (producer.0, producer.1),
+            None,
+        );
+        body["product"] =
+            json!({ "external_id": product.0, "name": format!("PRODUTO {}", product.0) });
+        let (status, _, ticket) = self
+            .api
+            .call("POST", "/tickets", Some(&self.bearer), None, Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{ticket}");
+        for (path, link) in [
+            (
+                format!(
+                    "/participant-aliases/{}",
+                    ticket["data"]["participants"][0]["alias_id"]
+                        .as_str()
+                        .unwrap()
+                ),
+                json!({ "partner_id": producer.2 }),
+            ),
+            (
+                format!(
+                    "/product-aliases/{}",
+                    ticket["data"]["product"]["alias_id"].as_str().unwrap()
+                ),
+                json!({ "product_id": product.1 }),
+            ),
+        ] {
+            let (status, answer) = self.call("PATCH", &path, Some(link)).await;
+            assert!(
+                status == StatusCode::OK || status == StatusCode::UNPROCESSABLE_ENTITY,
+                "{path} {answer}"
+            );
+        }
+        ticket["data"]["id"].as_str().unwrap().to_string()
+    }
+}
+
+#[sqlx::test]
+async fn qa_a_partners_non_grain_product_goes_negative_by_hand_and_comes_back_with_only_the_cost_above_zero(
+    pool: PgPool,
+) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let joao = world
+        .producer("João", "(14) 98888-7777", "529.982.247-25")
+        .await;
+    let maria = world
+        .producer("Maria", "(14) 98888-7778", "111.444.777-35")
+        .await;
+    let diesel = world
+        .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+        .await;
+    let exit = |owner: Option<&str>, quantity: i64, confirm: Option<bool>| {
+        let mut body =
+            json!({ "kind": "exit", "lines": [non_grain(&diesel, owner, quantity, None)] });
+        if let Some(confirm) = confirm {
+            body["confirm_negative_balance"] = json!(confirm);
+        }
+        body
+    };
+    let entry = |owner: Option<&str>, quantity: i64, cost: i64| json!({ "kind": "entry", "lines": [non_grain(&diesel, owner, quantity, Some(cost))] });
+
+    // 10 L of João's diesel worth R$ 500,00.
+    world.posted(entry(Some(&joao), 10_000, 50_000)).await;
+    assert_eq!(
+        raw_balance(&api, &diesel, Some(&joao)).await,
+        (10_000, 50_000)
+    );
+
+    // AC-4a: beyond the balance, unconfirmed (absent or false) refuses with the
+    // non-grain text and writes nothing.
+    for confirm in [None, Some(false)] {
+        let unconfirmed = world
+            .refused(
+                exit(Some(&joao), 16_000, confirm),
+                "negative_balance_unconfirmed",
+            )
+            .await;
+        assert_eq!(
+            unconfirmed["error"]["message"],
+            "O produtor não tem essa quantidade deste produto no estoque. Se lançar assim, o saldo dele fica negativo.",
+            "{unconfirmed}"
+        );
+    }
+    assert_eq!(
+        raw_balance(&api, &diesel, Some(&joao)).await,
+        (10_000, 50_000)
+    );
+
+    // The CHECK trap (A2): a valued row crossing zero takes all its value as
+    // the exit's cost and is left at value 0 — no 500.
+    let crossing = world.posted(exit(Some(&joao), 16_000, Some(true))).await;
+    assert_eq!(crossing["data"]["lines"][0]["cost"], -50_000, "{crossing}");
+    assert_eq!(
+        crossing["negative_balances"],
+        json!([{ "product_id": diesel, "owner_id": joao, "harvest_id": null, "quantity": -6_000 }]),
+        "{crossing}"
+    );
+    assert_eq!(raw_balance(&api, &diesel, Some(&joao)).await, (-6_000, 0));
+    let further = world.posted(exit(Some(&joao), 1_000, Some(true))).await;
+    assert_eq!(further["data"]["lines"][0]["cost"], 0, "{further}");
+    assert_eq!(raw_balance(&api, &diesel, Some(&joao)).await, (-7_000, 0));
+
+    // The list shows it negative with no average cost and value 0 (AC-18).
+    let negatives = world.get("/stock-balances?negative=true").await;
+    assert_eq!(negatives["meta"]["total"], 1, "{negatives}");
+    let row = &negatives["data"][0];
+    assert_eq!(row["product_id"], diesel.as_str(), "{row}");
+    assert_eq!(row["quantity"], -7_000, "{row}");
+    assert_eq!(row["negative"], true, "{row}");
+    assert_eq!(row["value"], 0, "{row}");
+    assert!(row["average_cost"].is_null(), "{row}");
+
+    // AC-4b on the negative partner row and on the company's own diesel.
+    for body in [
+        json!({ "kind": "loss", "reason": "Quebra", "confirm_negative_balance": true, "lines": [non_grain(&diesel, Some(&joao), 1, None)] }),
+        json!({ "kind": "adjustment", "direction": "decrease", "reason": "Inventário", "confirm_negative_balance": true, "lines": [non_grain(&diesel, Some(&joao), 1, None)] }),
+        json!({ "kind": "transfer", "transfer_purpose": "correction", "confirm_negative_balance": true, "lines": [non_grain(&diesel, Some(&joao), 1, None), non_grain(&diesel, Some(&maria), 1, None)] }),
+        json!({ "kind": "transfer", "transfer_purpose": "sale", "confirm_negative_balance": true, "lines": [non_grain(&diesel, None, 1, None), non_grain(&diesel, Some(&maria), 1, None)] }),
+        exit(None, 1, Some(true)),
+    ] {
+        world.refused(body, "insufficient_stock").await;
+    }
+    assert_eq!(raw_balance(&api, &diesel, Some(&joao)).await, (-7_000, 0));
+    assert_eq!(raw_balance(&api, &diesel, Some(&maria)).await, (0, 0));
+    assert_eq!(raw_balance(&api, &diesel, None).await, (0, 0));
+
+    // A hand exit is not reversible (only purchases, sales and input purchases
+    // are); its crossing-zero reversal is covered through a ticket and a
+    // purchase below. Entries into the negative: still negative → value 0;
+    // crossing zero → only the part above zero, at the entry's cost per unit
+    // (A2.2, unchanged by delta 1).
+    let (status, refused) = world.reversed(&crossing).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(
+        refused["error"]["code"], "movement_not_reversible",
+        "{refused}"
+    );
+    world.posted(entry(Some(&joao), 1_000, 10_000)).await;
+    assert_eq!(raw_balance(&api, &diesel, Some(&joao)).await, (-6_000, 0));
+    world.posted(entry(Some(&joao), 10_000, 20_000)).await;
+    assert_eq!(
+        raw_balance(&api, &diesel, Some(&joao)).await,
+        (4_000, 8_000)
+    );
+    let back_to_list = world.get("/stock-balances?negative=true").await;
+    assert_eq!(back_to_list["meta"]["total"], 0, "{back_to_list}");
+    no_negative_row_has_value(&api).await;
+
+    // The company's own stock is untouched by the partner's flows.
+    world.posted(entry(None, 2_000, 8_000)).await;
+    world.posted(exit(None, 500, None)).await;
+    assert_eq!(raw_balance(&api, &diesel, None).await, (1_500, 6_000));
+
+    // The purchase origin of a non-grain product cannot be reached through the
+    // API: finance buys grain only, so nothing goes negative that way.
+    let mut diesel_purchase = world.purchase_of(&maria, 1_000, true);
+    diesel_purchase["product_id"] = json!(diesel);
+    let (status, refused) = world
+        .call("POST", "/purchases", Some(diesel_purchase))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "product_not_grain", "{refused}");
+    assert_eq!(raw_balance(&api, &diesel, Some(&maria)).await, (0, 0));
+}
+
+#[sqlx::test]
+async fn qa_a_partners_non_grain_ticket_beyond_a_valued_balance_posts_negative(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let joao = world
+        .producer("João", "(14) 98888-7777", "529.982.247-25")
+        .await;
+    let firewood = world
+        .created("/products", json!({ "name": "Lenha", "category": "fuel", "subcategory": "firewood", "unit": "kilogram" }))
+        .await;
+    // 4 t of João's firewood worth R$ 800,00.
+    world
+        .posted(json!({ "kind": "entry", "lines": [non_grain(&firewood, Some(&joao), 4_000_000, Some(80_000))] }))
+        .await;
+
+    // 10 t net leave on an outbound ticket: posted, 6 t below zero, value 0.
+    let out = world
+        .ticket_of(
+            "9501",
+            "outbound",
+            25_000,
+            ("15", "João", &joao),
+            ("77", &firewood),
+        )
+        .await;
+    world.to_stock().await;
+    let ticket = world.get(&format!("/tickets/{out}")).await;
+    assert_eq!(ticket["data"]["stock_status"], "posted", "{ticket}");
+    assert!(ticket["data"]["stock_rejection"].is_null(), "{ticket}");
+    let fact = &ticket["data"]["stock_negative_balance"];
+    assert!(fact["harvest_id"].is_null(), "{fact}");
+    assert_eq!(kg(&fact["quantity_kg"]), -6_000.0, "{fact}");
+    assert_eq!(
+        raw_balance(&api, &firewood, Some(&joao)).await,
+        (-6_000_000, 0)
+    );
+    let costs: i64 = sqlx::query_scalar(
+        "SELECT l.cost FROM inventory.movement_lines l
+         JOIN inventory.movements m ON m.id = l.movement_id WHERE m.origin_id = $1",
+    )
+    .bind(out.parse::<Uuid>().unwrap())
+    .fetch_one(&api.pool)
+    .await
+    .unwrap();
+    assert_eq!(costs, -80_000);
+    let flagged = world.get("/tickets?negative_balance=true").await;
+    assert_eq!(flagged["meta"]["total"], 1, "{flagged}");
+
+    // A2 delta 1: reverting the ticket is a Reversal crossing zero; it gives
+    // back the whole R$ 800,00 the exit took (c5b3f6d1 left 4/10 of it).
+    let (status, reverting) = world
+        .call("POST", &format!("/tickets/{out}/revert"), Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{reverting}");
+    api.dispatcher.deliver_pending().await;
+    let reverted = world.get(&format!("/tickets/{out}")).await;
+    assert_eq!(reverted["data"]["stock_status"], "reverted", "{reverted}");
+    assert_eq!(
+        raw_balance(&api, &firewood, Some(&joao)).await,
+        (4_000_000, 80_000)
+    );
+    no_negative_row_has_value(&api).await;
+
+    // Out again, then a later outbound pushes further down; reverting the first
+    // stays below zero → value 0; reverting the second crosses zero again and
+    // gives back what it took (0): the R$ 800,00 that the first exit took was
+    // given back while still below zero, the accepted residual of the ruling.
+    let again = world
+        .ticket_of(
+            "9504",
+            "outbound",
+            25_000,
+            ("15", "João", &joao),
+            ("77", &firewood),
+        )
+        .await;
+    world.to_stock().await;
+    let further = world
+        .ticket_of(
+            "9505",
+            "outbound",
+            25_000,
+            ("15", "João", &joao),
+            ("77", &firewood),
+        )
+        .await;
+    world.to_stock().await;
+    assert_eq!(
+        raw_balance(&api, &firewood, Some(&joao)).await,
+        (-16_000_000, 0)
+    );
+    for ticket in [&again, &further] {
+        let (status, reverting) = world
+            .call(
+                "POST",
+                &format!("/tickets/{ticket}/revert"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{reverting}");
+        api.dispatcher.deliver_pending().await;
+        no_negative_row_has_value(&api).await;
+        if ticket == &again {
+            assert_eq!(
+                raw_balance(&api, &firewood, Some(&joao)).await,
+                (-6_000_000, 0)
+            );
+        }
+    }
+    assert_eq!(
+        raw_balance(&api, &firewood, Some(&joao)).await,
+        (4_000_000, 0)
+    );
+
+    // An inbound ticket adds quantity with no cost (never above the CHECK).
+    world
+        .ticket_of(
+            "9502",
+            "inbound",
+            23_000,
+            ("15", "João", &joao),
+            ("77", &firewood),
+        )
+        .await;
+    world.to_stock().await;
+    assert_eq!(
+        raw_balance(&api, &firewood, Some(&joao)).await,
+        (12_000_000, 0)
+    );
+
+    // The company's own firewood still refuses a ticket beyond its balance.
+    let own = world
+        .producer("Fazenda", "(14) 98888-7700", "390.533.447-05")
+        .await;
+    let own_out = world
+        .ticket_of(
+            "9503",
+            "outbound",
+            16_000,
+            ("99", "Fazenda", &own),
+            ("77", &firewood),
+        )
+        .await;
+    sqlx::query(
+        "UPDATE weighing.participant_aliases SET own_stock = true, partner_id = NULL
+         WHERE id = (SELECT alias_id FROM weighing.ticket_participants WHERE ticket_id = $1)",
+    )
+    .bind(own_out.parse::<Uuid>().unwrap())
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    world.to_stock().await;
+    let own_ticket = world.get(&format!("/tickets/{own_out}")).await;
+    assert_eq!(
+        own_ticket["data"]["stock_status"], "rejected",
+        "{own_ticket}"
+    );
+    assert_eq!(
+        own_ticket["data"]["stock_rejection"], "insufficient_stock",
+        "{own_ticket}"
+    );
+}
+
+#[sqlx::test]
+async fn qa_the_any_product_rollout_reposts_a_stale_non_grain_refusal_once_and_its_migration_is_idempotent(
+    pool: PgPool,
+) {
+    const S1B_UP: &str = include_str!(
+        "../../../../crates/weighing/migrations/20261115120000_flag_refused_tickets_for_repost.up.sql"
+    );
+    const S1B_DOWN: &str = include_str!(
+        "../../../../crates/weighing/migrations/20261115120000_flag_refused_tickets_for_repost.down.sql"
+    );
+    async fn run(pool: &PgPool, sql: &'static str) {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let joao = world
+        .producer("João", "(14) 98888-7777", "529.982.247-25")
+        .await;
+    let firewood = world
+        .created("/products", json!({ "name": "Lenha", "category": "fuel", "subcategory": "firewood", "unit": "kilogram" }))
+        .await;
+    // A firewood exit refused under the old rule; the 11-04 rollout already
+    // spent its one re-send (flag cleared), so only the new migration helps.
+    let stale = world
+        .ticket_of(
+            "9601",
+            "outbound",
+            25_000,
+            ("15", "João", &joao),
+            ("77", &firewood),
+        )
+        .await;
+    let inbound = world
+        .ticket_of(
+            "9602",
+            "inbound",
+            20_000,
+            ("15", "João", &joao),
+            ("77", &firewood),
+        )
+        .await;
+    sqlx::query(
+        "UPDATE weighing.ticket_stock SET stock_status = 'rejected',
+           stock_rejection = 'insufficient_stock', repost_due = false
+         WHERE ticket_id = ANY($1)",
+    )
+    .bind(vec![
+        stale.parse::<Uuid>().unwrap(),
+        inbound.parse::<Uuid>().unwrap(),
+    ])
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    // An outbound producer ticket refused for another reason is not flagged.
+    let other = world
+        .ticket_of(
+            "9603",
+            "outbound",
+            21_000,
+            ("15", "João", &joao),
+            ("77", &firewood),
+        )
+        .await;
+    sqlx::query(
+        "UPDATE weighing.ticket_stock SET stock_status = 'rejected',
+           stock_rejection = 'harvest_required', repost_due = false
+         WHERE ticket_id = $1",
+    )
+    .bind(other.parse::<Uuid>().unwrap())
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM outbox.events WHERE event_type = 'TicketStockRequested'")
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    let flags = || async {
+        sqlx::query_as::<_, (Uuid, bool)>(
+            "SELECT ticket_id, repost_due FROM weighing.ticket_stock ORDER BY ticket_id",
+        )
+        .fetch_all(&api.pool)
+        .await
+        .unwrap()
+    };
+    let before = flags().await;
+
+    // Up flags the producer's outbound refusal only, not the inbound one.
+    run(&api.pool, S1B_UP).await;
+    let flagged = flags().await;
+    let flagged_ids: Vec<String> = flagged
+        .iter()
+        .filter(|(_, due)| *due)
+        .map(|(id, _)| id.to_string())
+        .collect();
+    assert_eq!(flagged_ids, vec![stale.clone()], "{flagged:?}");
+    // Up twice is harmless; down is a no-op.
+    run(&api.pool, S1B_UP).await;
+    assert_eq!(flags().await, flagged);
+    run(&api.pool, S1B_DOWN).await;
+    assert_eq!(flags().await, flagged);
+    assert_ne!(before, flagged);
+
+    // The job re-sends it exactly once and it posts below zero.
+    let first = weighing::repost_due_tickets(api.pool.clone(), None)
+        .await
+        .unwrap();
+    api.dispatcher.deliver_pending().await;
+    let second = weighing::repost_due_tickets(api.pool.clone(), None)
+        .await
+        .unwrap();
+    api.dispatcher.deliver_pending().await;
+    assert_eq!((first, second), (1, 0));
+    let ticket = world.get(&format!("/tickets/{stale}")).await;
+    assert_eq!(ticket["data"]["stock_status"], "posted", "{ticket}");
+    assert!(ticket["data"]["stock_rejection"].is_null(), "{ticket}");
+    assert_eq!(
+        kg(&ticket["data"]["stock_negative_balance"]["quantity_kg"]),
+        -10_000.0,
+        "{ticket}"
+    );
+    assert_eq!(movements_of(&api, &stale).await, 1);
+    assert_eq!(
+        raw_balance(&api, &firewood, Some(&joao)).await,
+        (-10_000_000, 0)
+    );
+    // Up again after the repost flags nothing new.
+    run(&api.pool, S1B_UP).await;
+    assert!(flags().await.iter().all(|(_, due)| !due));
+}
+
+/// No row breaks the A2 invariant: a negative row carries value 0 and no value
+/// is negative (what `stock_balances_quantity_check` and the value CHECK hold).
+async fn no_negative_row_has_value(api: &Running) {
+    let broken: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM inventory.stock_balances
+         WHERE (quantity < 0 AND value <> 0) OR value < 0",
+    )
+    .fetch_one(&api.pool)
+    .await
+    .unwrap();
+    assert_eq!(broken, 0);
+}
+
+// A2 delta 1 on grain (grain carries no cost, so value stays 0): the reversal of
+// a purchase and of a ticket that took a producer below zero crosses zero back
+// with the right quantity and never trips a CHECK.
+#[sqlx::test]
+async fn qa_grain_reversals_crossing_zero_restore_the_quantity_and_keep_value_zero(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let joao = world
+        .producer("João", "(14) 98888-7777", "529.982.247-25")
+        .await;
+    world
+        .ticket("9701", "inbound", 25_000, ("15", "João", &joao))
+        .await;
+    world.to_stock().await;
+    assert_eq!(world.balance_of(Some(&joao)).await, 10_000_000);
+
+    // A confirmed purchase of 16 t leaves João at −6 t.
+    let (status, bought) = world
+        .call(
+            "POST",
+            "/purchases",
+            Some(world.purchase_of(&joao, 16_000_000, true)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{bought}");
+    api.dispatcher.deliver_pending().await;
+    assert_eq!(world.balance_of(Some(&joao)).await, -6_000_000);
+    assert_eq!(world.balance_of(None).await, 16_000_000);
+    let purchase: Uuid = sqlx::query_scalar(
+        "SELECT id FROM inventory.movements WHERE origin = 'purchase' AND kind = 'transfer'",
+    )
+    .fetch_one(&api.pool)
+    .await
+    .unwrap();
+
+    // An outbound ticket takes him further down; reverting it stays below zero.
+    let out = world
+        .ticket("9702", "outbound", 25_000, ("15", "João", &joao))
+        .await;
+    world.to_stock().await;
+    assert_eq!(world.balance_of(Some(&joao)).await, -16_000_000);
+    let (status, reverting) = world
+        .call("POST", &format!("/tickets/{out}/revert"), Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{reverting}");
+    api.dispatcher.deliver_pending().await;
+    let reverted = world.get(&format!("/tickets/{out}")).await;
+    assert_eq!(reverted["data"]["stock_status"], "reverted", "{reverted}");
+    assert_eq!(world.balance_of(Some(&joao)).await, -6_000_000);
+    no_negative_row_has_value(&api).await;
+
+    // Reversing the purchase crosses zero: João back at 10 t, company at 0.
+    let (status, back) = world
+        .call("POST", &format!("/movements/{purchase}/reverse"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{back}");
+    assert_eq!(world.balance_of(Some(&joao)).await, 10_000_000);
+    assert_eq!(world.balance_of(None).await, 0);
+    let values: Vec<i64> =
+        sqlx::query_scalar("SELECT value FROM inventory.stock_balances WHERE product_id = $1")
+            .bind(world.soy.parse::<Uuid>().unwrap())
+            .fetch_all(&api.pool)
+            .await
+            .unwrap();
+    assert!(values.iter().all(|value| *value == 0), "{values:?}");
+    no_negative_row_has_value(&api).await;
 }
