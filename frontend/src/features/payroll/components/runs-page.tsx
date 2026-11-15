@@ -314,10 +314,6 @@ function RunsList() {
       {runs.isPending && !runs.data ? (
         <LoadingState rows={8} mobileRows={5} />
       ) : (
-        // Only at 768-1023 px does the table scroll in its own region. A scroll container makes the DataTable's
-        // sticky header stick inside it, over the first row (QA D5), so the header is static there and
-        // no other width gets an overflow container at all. It is relative so the static header's sr-only
-        // labels (position: absolute) stay inside its scroll instead of widening the page (QA D3b).
         <div
           role={isTablet ? "region" : undefined}
           aria-label={isTablet ? RUNS_TEXTS.caption : undefined}
