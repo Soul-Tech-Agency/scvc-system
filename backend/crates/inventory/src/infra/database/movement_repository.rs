@@ -242,6 +242,7 @@ async fn increase(
     key: Key,
     quantity: i64,
     value: i64,
+    reversal: bool,
 ) -> Result<bool, RepositoryError> {
     let written = sqlx::query(
         "INSERT INTO inventory.stock_balances AS b
@@ -251,7 +252,7 @@ async fn increase(
          SET quantity = b.quantity + EXCLUDED.quantity,
              value = CASE
                WHEN b.quantity + EXCLUDED.quantity <= 0 THEN 0
-               WHEN b.quantity >= 0 THEN b.value + EXCLUDED.value
+               WHEN b.quantity >= 0 OR $7 THEN b.value + EXCLUDED.value
                ELSE round(EXCLUDED.value::numeric * (b.quantity + EXCLUDED.quantity)
                           / EXCLUDED.quantity)::bigint
              END
@@ -264,6 +265,7 @@ async fn increase(
     .bind(key.3)
     .bind(quantity)
     .bind(value)
+    .bind(reversal)
     .execute(&mut *conn)
     .await?;
     Ok(written.rows_affected() == 1)
@@ -556,7 +558,15 @@ async fn apply_lines(
                 }
                 LineCost::Average => 0,
             };
-            if !increase(conn, key, line.quantity(), added).await? {
+            if !increase(
+                conn,
+                key,
+                line.quantity(),
+                added,
+                matches!(movement.origin(), MovementOrigin::Reversal(_)),
+            )
+            .await?
+            {
                 return Ok(Err(Registration::Overflow(number)));
             }
             costs[index][number] = added;
@@ -1560,7 +1570,9 @@ mod tests {
     ) -> (Option<i64>, Option<i64>, (i64, i64)) {
         let key = (Uuid::now_v7(), Uuid::now_v7(), None, None);
         let mut setup = pool.acquire().await.unwrap();
-        increase(&mut setup, key, quantity, value).await.unwrap();
+        increase(&mut setup, key, quantity, value, false)
+            .await
+            .unwrap();
         drop(setup);
 
         let mut first = pool.begin().await.unwrap();
@@ -3435,7 +3447,49 @@ mod tests {
 
         settled(&repository, &reversal).await;
 
-        assert_eq!(balance(&pool, &diesel, joao).await, (4_000, 1_600));
+        assert_eq!(balance(&pool, &diesel, joao).await, (4_000, 4_000));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_reversal_after_a_later_exit_keeps_the_whole_cost_above_zero(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let joao = Some(Uuid::now_v7());
+        settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
+        let exit = settled(&repository, &partner_exit(&diesel, joao, 10_000)).await;
+        settled(&repository, &partner_exit(&diesel, joao, 2_000)).await;
+        assert_eq!(balance(&pool, &diesel, joao).await, (-8_000, 0));
+        let reversal = movement(
+            MovementKind::Reversal,
+            MovementOrigin::Reversal(exit.id()),
+            vec![line(&diesel, joao, 10_000, LineCost::Known(4_000))],
+        );
+
+        settled(&repository, &reversal).await;
+
+        assert_eq!(balance(&pool, &diesel, joao).await, (2_000, 4_000));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_reversal_that_stays_at_or_below_zero_leaves_no_value(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let joao = Some(Uuid::now_v7());
+        settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
+        let exit = settled(&repository, &partner_exit(&diesel, joao, 10_000)).await;
+        let reversal = movement(
+            MovementKind::Reversal,
+            MovementOrigin::Reversal(exit.id()),
+            vec![line(&diesel, joao, 5_000, LineCost::Known(2_000))],
+        );
+
+        settled(&repository, &reversal).await;
+
+        assert_eq!(balance(&pool, &diesel, joao).await, (-1_000, 0));
     }
 
     #[sqlx::test(migrations = false)]
@@ -3466,6 +3520,21 @@ mod tests {
 
         assert_eq!(balance(&pool, &diesel, joao).await, (-6_000, 0));
         assert_eq!(balance(&pool, &diesel, None).await, (10_000, 4_000));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_entry_that_is_not_a_reversal_still_prorates_across_zero(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let joao = Some(Uuid::now_v7());
+        settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
+        settled(&repository, &partner_exit(&diesel, joao, 10_000)).await;
+
+        settled(&repository, &entry_of(&diesel, joao, 10_000, 10_000)).await;
+
+        assert_eq!(balance(&pool, &diesel, joao).await, (4_000, 4_000));
     }
 
     #[sqlx::test(migrations = false)]

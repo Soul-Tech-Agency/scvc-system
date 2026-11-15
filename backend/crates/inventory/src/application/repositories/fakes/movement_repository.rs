@@ -203,10 +203,12 @@ impl FakeMovementRepository {
                 ) else {
                     return Err(Registration::Overflow(number));
                 };
-                // Like Pg: only the part of the entry above zero keeps its cost.
+                // Like Pg: only the part of the entry above zero keeps its cost,
+                // except a reversal, which gives back the whole cost the exit took.
+                let reversal = matches!(movement.origin(), MovementOrigin::Reversal(_));
                 let kept = if quantity <= 0 {
                     0
-                } else if balance.0 >= 0 {
+                } else if balance.0 >= 0 || reversal {
                     value
                 } else {
                     prorated(added, quantity, line.quantity())
