@@ -3,11 +3,12 @@ import userEvent from "@testing-library/user-event";
 import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aStockBalance } from "@/test/factories";
+import { setDefaultHarvestId } from "@/lib/default-harvest";
+import { aHarvest, aStockBalance } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { resetNavigation } from "@/test/navigation";
 
-import { lastQuery, renderPage, serveBalances } from "../test/helpers";
+import { activeCompany, lastQuery, renderPage, serveBalances, serveHarvests } from "../test/helpers";
 import { StockBalancesPage } from "./stock-balances-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -204,5 +205,53 @@ describe("StockBalancesPage: negative balances (AC-18 to AC-21)", () => {
     expect(within(items[0]).getByText("Saldo negativo")).toBeInTheDocument();
     expect(within(items[1]).queryByText("Saldo negativo")).toBeNull();
     expect(await screen.findByRole("button", { name: "Ver saldos negativos" })).toBeInTheDocument();
+  });
+});
+
+describe("StockBalancesPage: the negative filter shows every harvest (C1)", () => {
+  const USER = "01960000-0000-7000-8000-0000000000b1";
+  const soy = aHarvest();
+  const byHarvest = (query: URLSearchParams) => {
+    const harvestId = query.get("harvest_id");
+    return [ureiaJoao, diesel].filter((balance) => harvestId === null || balance.harvest_id === harvestId);
+  };
+
+  beforeEach(() => {
+    resetNavigation();
+    serveHarvests(() => [soy]);
+    setDefaultHarvestId({ userId: USER, companyId: activeCompany.id }, soy.id);
+  });
+
+  it("drops the default harvest when the notice's action is pressed, so a non-grain negative shows", async () => {
+    const served = serveBalances(byHarvest);
+    renderPage(<StockBalancesPage />, { userId: USER });
+
+    await waitFor(() => expect(lastQuery(served).get("harvest_id")).toBe(soy.id));
+    await userEvent.click(await screen.findByRole("button", { name: "Ver saldos negativos" }));
+
+    await waitFor(() => expect(lastQuery(served).get("negative")).toBe("true"));
+    expect(lastQuery(served).has("harvest_id")).toBe(false);
+    const table = await screen.findByRole("table", { name: "Saldos de estoque" });
+    expect(await within(table).findByText("Ureia 46%")).toBeInTheDocument();
+    expect(screen.queryByText("Nada encontrado")).toBeNull();
+    expect(await screen.findByRole("combobox", { name: "Safra: Todas" })).toBeInTheDocument();
+  });
+
+  it("drops the default harvest when the switch turns the filter on, and the harvest can be chosen again", async () => {
+    const served = serveBalances(byHarvest);
+    renderPage(<StockBalancesPage />, { userId: USER });
+
+    await waitFor(() => expect(lastQuery(served).get("harvest_id")).toBe(soy.id));
+    await userEvent.click(await screen.findByRole("switch", { name: "Só saldos negativos" }));
+
+    await waitFor(() => expect(lastQuery(served).get("negative")).toBe("true"));
+    expect(lastQuery(served).has("harvest_id")).toBe(false);
+    const table = await screen.findByRole("table", { name: "Saldos de estoque" });
+    expect(await within(table).findByText("Ureia 46%")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Safra: Todas" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Soja 2025\/26/ }));
+    await waitFor(() => expect(lastQuery(served).get("harvest_id")).toBe(soy.id));
+    expect(lastQuery(served).get("negative")).toBe("true");
   });
 });

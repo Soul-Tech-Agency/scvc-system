@@ -311,7 +311,9 @@ function BalancesList() {
       />
       <NegativeBalancesNotice
         showAction={!onlyNegative}
-        onShow={() => setFilters({ negativo: NEGATIVE_FILTER_VALUE, zerados: null })}
+        onShow={() =>
+          setFilters({ negativo: NEGATIVE_FILTER_VALUE, zerados: null, safra: harvest.toParam(null) })
+        }
       />
       <div className="mb-4">
         <FilterBar<FilterValues>
@@ -343,7 +345,11 @@ function BalancesList() {
                 <NegativeBalancesSwitch
                   checked={values.negativo !== null}
                   onChange={(on) =>
-                    change(on ? { negativo: NEGATIVE_FILTER_VALUE, zerados: false } : { negativo: null })
+                    change(
+                      on
+                        ? { negativo: NEGATIVE_FILTER_VALUE, zerados: false, safra: harvest.toParam(null) }
+                        : { negativo: null },
+                    )
                   }
                 />
               </FilterField>
