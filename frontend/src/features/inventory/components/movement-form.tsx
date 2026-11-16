@@ -14,6 +14,11 @@ import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { FormField } from "@/components/shared/form-field";
 import { HARVESTS_NO_PERMISSION, HarvestSelect } from "@/components/shared/harvest-select";
 import { MoneyInput } from "@/components/shared/money-input";
+import {
+  NEGATIVE_BALANCE_UNCONFIRMED,
+  isNegativeBalanceUnconfirmed,
+  useNegativeBalanceConfirm,
+} from "@/components/shared/negative-balance-confirm";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
@@ -68,11 +73,6 @@ import { isNotFound } from "../lib/page-errors";
 import { estimatedCost } from "../lib/stock-math";
 import { COMPANY_OWNER, WITHOUT_HARVEST, harvestIdOf } from "../lib/stock-params";
 import { useFocusAfterSubmit } from "../lib/use-focus-after-submit";
-import {
-  NEGATIVE_BALANCE_UNCONFIRMED,
-  isNegativeBalanceUnconfirmed,
-  useNegativeBalanceConfirm,
-} from "./negative-balance-confirm";
 import {
   DIRECTIONS,
   MANUAL_KINDS,

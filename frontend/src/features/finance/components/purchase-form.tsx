@@ -15,6 +15,11 @@ import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { HARVESTS_NO_PERMISSION, HarvestSelect, WITHOUT_HARVEST_LABEL } from "@/components/shared/harvest-select";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
+import {
+  NEGATIVE_BALANCE_UNCONFIRMED,
+  isNegativeBalanceUnconfirmed,
+  useNegativeBalanceConfirm,
+} from "@/components/shared/negative-balance-confirm";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
@@ -145,6 +150,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     product_not_grain: "product",
     withholding_tax_inactive: "withholdings",
     installments_total_mismatch: "none",
+    [NEGATIVE_BALANCE_UNCONFIRMED]: "none",
     not_found: "alert",
     forbidden: "alert",
     conflict: "toast",
@@ -364,6 +370,7 @@ function PurchaseForm({
   const canReadTaxes = useCan("withholding_tax:read");
   const another = useRef(false);
   const focusAfterSave = useRef(false);
+  const backToQuantity = useRef(false);
   const [harvestManual, setHarvestManual] = useState(locked !== null || prefill.harvest !== null);
   const [resetKey, setResetKey] = useState(0);
   const [status, setStatus] = useState("");
@@ -382,6 +389,11 @@ function PurchaseForm({
   const payment = values.payment ?? "single";
   const withoutHarvest = harvest === WITHOUT_HARVEST;
   const { isSubmitting } = form.formState;
+  const negativeBalance = useNegativeBalanceConfirm({
+    onBack: () => {
+      backToQuantity.current = true;
+    },
+  });
 
   const productQuery = useQuery({
     ...productQueryOptions(product ?? ""),
@@ -503,6 +515,12 @@ function PurchaseForm({
   }, [isSubmitting, form, locked]);
 
   useEffect(() => {
+    if (isSubmitting || !backToQuantity.current) return;
+    backToQuantity.current = false;
+    form.setFocus("quantity");
+  });
+
+  useEffect(() => {
     if (harvestManual || suggestion === null || product === null) return;
     if (form.getValues("harvest") !== suggestion) form.setValue("harvest", suggestion);
   }, [harvestManual, suggestion, product, form]);
@@ -566,9 +584,15 @@ function PurchaseForm({
     const again = another.current;
     another.current = false;
     if (blockers.length > 0) return;
-    let id: string;
+    let id = "";
+    const save = async (body: PurchaseFormValues) => {
+      id = (await register.mutateAsync(body)).id;
+    };
     try {
-      id = (await register.mutateAsync(valid)).id;
+      await save(valid).catch((refusal: unknown) => {
+        if (!isNegativeBalanceUnconfirmed(refusal)) throw refusal;
+        return negativeBalance.ask(refusal, () => save({ ...valid, confirm_negative_balance: true }));
+      });
     } catch (error) {
       placeError(error);
       throw error;
@@ -943,6 +967,7 @@ function PurchaseForm({
           }
         />
       </Form>
+      {negativeBalance.dialog}
     </div>
   );
 }
