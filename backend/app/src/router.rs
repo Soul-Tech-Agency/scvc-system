@@ -4271,6 +4271,7 @@ mod tests {
         assert_eq!(kept["data"]["status"], "closed", "{kept}");
     }
 
+    mod qa_h4_purchase_confirm;
     mod qa_negstock;
 
     fn code_in(message: &notification::Message) -> String {
