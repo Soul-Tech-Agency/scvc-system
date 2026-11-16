@@ -336,3 +336,31 @@ Non-grain partner tickets `Rejected` with `insufficient_stock` stay rejected unt
 | **S1b — same release** | Backend (weighing) | A5 flag migration | S1 deployed with it |
 | **S2 — same release, parallel** | Frontend (weighing) | `ticket-view.ts`: replace `NON_GRAIN_REFUSAL` (text no longer says "só grão"; `fix: "correct"` so the block offers "Relançar no estoque"). Designer text proposal: "O estoque recusou este ticket pela regra antiga, quando só grão podia ficar negativo. Relance o ticket: agora o saldo do produtor pode ficar negativo." No API change. | — |
 | S3 — next | Frontend (inventory) + Designer | Estoque warning: "Saldo negativo" badge from `balance.negative`, filter `negative=true`, Resumo card (`meta.total`) — D4 contract, already served by the backend, not built in the frontend at a3b35297. Also the movement form does not send `confirm_negative_balance` (pre-existing gap, now reachable for any product). | Bússola's warning AC |
+
+## Amendment 1 — note H4 (2026-11-16): the confirm dialog is shared, the purchase form follows D7
+
+**Status:** proposed (boundary ruling only). H4 itself (spec `negative-producer-balance.md` row H4, AC-3, AC-3a) is proposed by the PO; whether it ships, and when, is the user's decision. Read at `55cc92b5` (`build/rel-10-trialx`, hotfix `052403a2` included).
+
+### N1. Where the dialog lives
+
+The AC-4a dialog built in S4 is `frontend/src/features/inventory/components/negative-balance-confirm.tsx` (`useNegativeBalanceConfirm`, `isNegativeBalanceUnconfirmed`, `NEGATIVE_BALANCE_UNCONFIRMED`). It depends only on `@/components/shared/confirm-dialog` and `@/lib/api/api-error`, and holds no inventory rule: it reacts to an API error code and replays a request the caller gives it. The frontend rule (`frontend/CLAUDE.md`: "a feature never imports from another feature's folder: what both need goes to `components/shared/` or `lib/`") forbids `finance` importing it where it is.
+
+**Decision:** move the file as is to `frontend/src/components/shared/negative-balance-confirm.tsx` (same exports, same texts); `inventory/components/movement-form.tsx` imports it from there; `finance/components/purchase-form.tsx` uses the same hook. No copy in `finance`, no re-export left in `inventory`, no new API. The texts stay in that one file, so H2 ("parceiro", the new last sentence) changes the dialog once for both forms; the body is always the API's message, so each module keeps its own wording (`finance`: "… nesta safra …").
+
+Rejected: importing across features (breaks the boundary); a copy in `finance` (two dialogs drift on H2); a generic "confirm-and-retry on any 422 code" abstraction (one caller pair, no evidence).
+
+### N2. The contract the purchase form follows (D7, unchanged)
+
+1. `POST /purchases` as today, without `confirm_negative_balance`.
+2. On 422 `negative_balance_unconfirmed`: open the dialog with the API's message; "Lançar assim" resends **the same body** with `confirm_negative_balance: true`; "Voltar"/Esc rejects with the original refusal and puts the focus on "Quantidade". Any other error of the first request opens no dialog and goes where the form puts it today (`placeError`); any error of the confirmed request closes the dialog and goes there too.
+3. The server decides: the flag is checked on every request, and the form may send it only after the clerk confirmed.
+4. A fixation of a **purchase** contract is a purchase (`POST /purchases` with `contract`; `POST /fixations` refuses purchase contracts with `fixation_not_allowed`), so the same form path covers it. A sale contract's fixation moves no partner balance and needs nothing. `PATCH /purchases/{id}` cannot change the quantity and needs nothing.
+
+Backend at `55cc92b5` already does it: `RegisterPurchaseBody.confirm_negative_balance` (`#[serde(default)]`, `finance/src/infra/http/purchase.rs:69-71`, passed through at `:337`); `RegisterPurchaseUseCase` computes the balance after the purchase from the stock port and refuses with `negative_balance_unconfirmed` when it is below zero and the flag is false (`finance/.../purchase/register.rs:121-145`); `inventory` lets a `purchase` transfer take a partner's balance below zero (`inventory/src/enterprise/stock_policy.rs` `flow_may_go_negative`). OpenAPI (`backend/openapi.json`, `frontend/src/lib/api/schema.ts`) documents the field and the 422. **No backend change is needed for the form.**
+
+### N3. Gaps outside the form (follow-ups, not part of H4's frontend)
+
+| Gap | Owner | Note |
+|---|---|---|
+| The assistant's preview of `finance_purchase_register` (AC-3a, "the same through the assistant's preview") shows only the contract excess, not the negative balance; without the flag the write fails at `apply_confirmed` (`failed`, API message), after the member confirmed | backend `mcp` (`backend/mcp/src/enrichers.rs`, `PURCHASE_REGISTER`) | the body schema already accepts `confirm_negative_balance` (generic, from `openapi.json`); the enricher would read `GET /stock-balances` (member's `stock_balance:read`) and add a warning line. Separate slice, needs the PO's text |
+| No HTTP/integration test of `POST /purchases` with and without the flag (only use-case tests with fakes) | QA backend (`backend/app/tests`) | gate for H4, not a code gap |
