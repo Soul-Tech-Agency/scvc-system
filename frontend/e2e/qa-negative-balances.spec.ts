@@ -137,6 +137,9 @@ test.describe("Saldos negativos (AC-18 to AC-21)", () => {
     await expect(page).toHaveURL(/negativo=sim/);
     await expect(page.getByText("Mostrando só os saldos abaixo de zero.")).toBeVisible();
     await expect(page.locator("body")).not.toBeFocused();
+    // F1 target: the control that now holds the state (phone: the Filtros trigger).
+    if (isPhone(page)) await expect(page.getByRole("button", { name: /^Filtros/ })).toBeFocused();
+    else await expect(page.getByRole("switch", { name: "Só saldos negativos" })).toBeFocused();
   });
 
   test("the switch turns the filter on and off, and zerados is disabled while it is on", async ({ page }) => {
