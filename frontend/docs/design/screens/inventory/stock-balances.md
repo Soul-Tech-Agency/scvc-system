@@ -50,7 +50,7 @@ Phone (360 px): the filters in a "Filtros" sheet (six of them, the switch includ
 | Categoria | "Categoria: Todas" | the 14 categories (`product-form.md`), with the first option "Todas as categorias"; searchable ("Buscar categoria", texts in 6.12) | `categoria` | `category` |
 | Tipo | "Tipo: Todos" | the sub-items of the chosen category, with the first option "Todos os tipos"; searchable ("Buscar tipo"); disabled until a category is chosen, with the line "Escolha uma categoria." beside it | `tipo` | `subcategory` |
 
-**Negative balances (#72, any product of a partner since 2026-11-15):** the list shows balances below zero with a "Saldo negativo" badge, a warning notice above the filters with the company-wide count and the button "Ver saldos negativos", and the switch "Só saldos negativos" (`negativo=sim`, API `negative=true`) in the main filter row; with it on, "Mostrar saldos zerados" is disabled. The row action "Registrar transferência" is designed and not built. See `negative-balance.md`, section 2.
+**Negative balances (#72, any product of a partner since 2026-11-15):** the list shows balances below zero with a "Saldo negativo" badge, a warning notice above the filters with the company-wide count and the button "Ver saldos negativos", and the switch "Só saldos negativos" (`negativo=sim`, API `negative=true`) in the main filter row; with it on, "Mostrar saldos zerados" is disabled. After "Ver saldos negativos" the focus goes to that switch (to the "Filtros" button on a phone). The row action "Registrar transferência" is designed and not built. See `negative-balance.md`, section 2.
 
 No default filter. Choosing a product clears nothing else. Changing the category clears "Tipo". Every change goes back to page 1. "Dono" and "Safra" each send one parameter or the other, never both (Q17): "Estoque da companhia" sends `company_stock=true` and no `owner_id`; "Sem safra" sends `without_harvest=true` and no `harvest_id`.
 
@@ -94,7 +94,7 @@ The page has no primary button: registering a movement is in the Movimentos area
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty, no stock yet | `Empty` with icon `Boxes`, title "Nenhum saldo ainda", text "O estoque aparece aqui depois do primeiro movimento: uma entrada, um ticket ou uma compra.", button "Registrar movimento" (only with `movement:create`) |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros". With the switch off, the text adds "Saldos zerados não aparecem; ligue \"Mostrar saldos zerados\" para vê-los." |
-| Error | `Alert` destructive with the API's message and "Tentar de novo" |
+| Error | `Alert` destructive with the API's message and "Tentar de novo". The negative-balance notice is a separate request: it still shows above the filters if its count came, and it shows nothing (no error of its own) if only the count failed (`negative-balance.md`, section 2) |
 | No permission | `ForbiddenState` |
 | A picker without permission | the field is replaced by "Você não tem permissão para ver os produtos." (and the same for partners and harvests); the other filters keep working |
 

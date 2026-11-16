@@ -36,7 +36,12 @@ Any balance of a **partner** (producer or sócio) can be below zero, whatever th
   - Title: "{n} saldos negativos." ("1 saldo negativo."). The count is company-wide, whatever filter is on: `GET /stock-balances?negative=true&per_page=1`, `meta.total`.
   - Text: "Algum parceiro tirou mais do que tinha no estoque. Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro."
   - Button **"Ver saldos negativos"** (`outline`, `sm`, `text-foreground`) under the text; it turns the filter on. Full width and 44 px high on a phone. Hidden while the filter is already on; the notice stays.
-  - No "dismiss". It disappears by itself when no balance is negative (AC-21). While the count loads or fails, nothing is drawn; the list keeps its own states.
+  - **Focus after the button:** the button leaves the page when the filter turns on, so the focus goes to the control that now holds the same state: the switch "Só saldos negativos" (now on). On a phone, where the switch is inside the sheet, it goes to the "Filtros" button, whose text now carries the count ("Filtros (1)"). The sheet does not open by itself. The focus never falls to the page body.
+  - No "dismiss". It disappears by itself when no balance is negative (AC-21).
+  - **The count and the list are independent requests**, and each one fails alone:
+    - the count loads or fails: no notice, no error text and no retry for it; the list shows as usual. The notice is a help, and the list (with the badge and the switch) still shows every negative balance. The count is asked again with the next load of the page;
+    - the list fails and the count comes: the notice shows above the filters with its button, and the list area shows its own error (`Alert` destructive, the API's message, "Tentar de novo"). The button still turns the filter on and the list is asked again with it;
+    - both fail: only the list's error.
 - **The filter** (AC-20): a `Switch` **"Só saldos negativos"**, off, in the main filter row after "Categoria" (inside the "Filtros" sheet on a phone), so the filter the notice applies is in sight. URL `negativo=sim`, API `negative=true`.
   - On, it applies at once and goes back to page 1. The chip reads "Saldo negativo: só negativos". The helper under the title reads "Mostrando só os saldos abaixo de zero."
   - "Mostrar saldos zerados" (under "Mais filtros") has no effect: it is disabled, shown off, with the line "Não vale com saldos negativos." linked by `aria-describedby`. `include_zero` is never sent with `negative`.
