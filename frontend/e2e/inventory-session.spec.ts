@@ -77,7 +77,10 @@ test.describe("Estoque and the session", () => {
   test("shows a server failure on the balances with a retry that loads them", async ({ page }) => {
     let calls = 0;
     await open(page, "/estoque/saldos", {
-      "GET /stock-balances": () => {
+      "GET /stock-balances": (request) => {
+        if (new URL(request.url()).searchParams.get("negative") === "true") {
+          return { status: 200, body: pageOf([], 1) };
+        }
         calls += 1;
         return calls <= 3
           ? { status: 500, body: errorBody("internal", "Erro interno. Tente novamente.") }
@@ -90,6 +93,20 @@ test.describe("Estoque and the session", () => {
     expect(await wcagViolations(page)).toEqual([]);
     await page.getByRole("button", { name: "Tentar de novo" }).click();
     await expect(page.getByRole("table", { name: "Saldos de estoque" }).or(page.getByRole("list", { name: "Saldos de estoque" }))).toBeVisible();
+  });
+
+  test("shows the negative-balance notice beside the list's error when only the list fails", async ({ page }) => {
+    await open(page, "/estoque/saldos", {
+      "GET /stock-balances": (request) =>
+        new URL(request.url()).searchParams.get("negative") === "true"
+          ? { status: 200, body: { data: [dieselBalance], meta: { page: 1, per_page: 1, total: 2 } } }
+          : { status: 500, body: errorBody("internal", "Erro interno. Tente novamente.") },
+    });
+
+    await expect(page.getByText("Erro interno. Tente novamente.")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("2 saldos negativos.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
+    expect(await wcagViolations(page)).toEqual([]);
   });
 
   test("keeps what was typed when the movement fails with a server error", async ({ page }) => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { Boxes, CircleCheck } from "lucide-react";
+import { useRef } from "react";
 import { parseAsBoolean, parseAsString, parseAsStringLiteral } from "nuqs";
 
 import {
@@ -177,6 +178,14 @@ function averageCostHeader() {
   );
 }
 
+function focusNegativeSwitch(container: HTMLElement | null): void {
+  const switches = Array.from(container?.querySelectorAll<HTMLButtonElement>('[role="switch"]') ?? []);
+  const target =
+    switches.find((element) => element.labels?.[0]?.textContent === NEGATIVE_BALANCE_TEXTS.onlyNegative) ??
+    container?.querySelector<HTMLElement>('button[aria-haspopup="dialog"]');
+  target?.focus();
+}
+
 function BalancesList() {
   const canRegister = useCan("movement:create");
   const pagination = usePaginationParams();
@@ -202,6 +211,7 @@ function BalancesList() {
   const balances = useStockBalances(params);
   const actionsFor = useBalanceActions();
   const ownerName = useOwnerName(filters.dono);
+  const filterArea = useRef<HTMLDivElement>(null);
 
   if (isForbidden(balances.error)) return <ForbiddenState />;
 
@@ -313,11 +323,12 @@ function BalancesList() {
       />
       <NegativeBalancesNotice
         showAction={!onlyNegative}
-        onShow={() =>
-          setFilters({ negativo: NEGATIVE_FILTER_VALUE, zerados: null, safra: harvest.toParam(null) })
-        }
+        onShow={() => {
+          focusNegativeSwitch(filterArea.current);
+          setFilters({ negativo: NEGATIVE_FILTER_VALUE, zerados: null, safra: harvest.toParam(null) });
+        }}
       />
-      <div className="mb-4">
+      <div ref={filterArea} className="mb-4">
         <FilterBar<FilterValues>
           values={filters}
           onChange={(values) =>
