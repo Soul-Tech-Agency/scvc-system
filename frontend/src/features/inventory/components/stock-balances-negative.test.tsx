@@ -4,11 +4,20 @@ import type { OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setDefaultHarvestId } from "@/lib/default-harvest";
-import { aHarvest, aStockBalance } from "@/test/factories";
+import { aHarvest, aStockBalance, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
 
-import { activeCompany, lastQuery, renderPage, serveBalances, serveHarvests } from "../test/helpers";
+import {
+  activeCompany,
+  isNegativeCountQuery,
+  lastQuery,
+  renderPage,
+  serveBalances,
+  serveHarvests,
+} from "../test/helpers";
 import { StockBalancesPage } from "./stock-balances-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -265,5 +274,72 @@ describe("StockBalancesPage: the filter count ignores zerados under the negative
     renderPage(<StockBalancesPage />, { searchParams: "?negativo=sim&zerados=true" });
 
     expect(await screen.findByRole("button", { name: /^(Mais filtros|Filtros) \(1\)$/ })).toBeInTheDocument();
+  });
+});
+
+describe("StockBalancesPage: the notice's action keeps the focus (QA F1)", () => {
+  beforeEach(() => resetNavigation());
+
+  it("moves the focus to the switch Só saldos negativos when the action is pressed", async () => {
+    serveBalances(() => [ureiaJoao, diesel]);
+    renderPage(<StockBalancesPage />);
+
+    const action = await screen.findByRole("button", { name: "Ver saldos negativos" });
+    action.focus();
+    await userEvent.keyboard("{Enter}");
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Ver saldos negativos" })).toBeNull());
+    const toggle = screen.getByRole("switch", { name: "Só saldos negativos" });
+    expect(toggle).toBeChecked();
+    expect(toggle).toHaveFocus();
+  });
+
+  it("moves the focus to the Filtros button at 360 px, where the switch is in the sheet", async () => {
+    setViewportWidth(360);
+    serveBalances(() => [ureiaJoao, diesel]);
+    renderPage(<StockBalancesPage />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Ver saldos negativos" }));
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Ver saldos negativos" })).toBeNull());
+    expect(screen.getByRole("button", { name: /^Filtros/ })).toHaveFocus();
+  });
+});
+
+describe("StockBalancesPage: the count and the list fail apart (F2)", () => {
+  beforeEach(() => resetNavigation());
+
+  function serveFailing(failing: "count" | "list") {
+    server.use(
+      http.get("/stock-balances", ({ request, response }) => {
+        const count = isNegativeCountQuery(new URL(request.url).searchParams);
+        if (count === (failing === "count")) {
+          return response(500).json(errorBody("internal", "Erro interno. Tente novamente."));
+        }
+        return count
+          ? response(200).json({ data: [ureiaJoao], meta: { page: 1, per_page: 1, total: 2 } })
+          : response(200).json({ data: [ureiaJoao, diesel], meta: { page: 1, per_page: 20, total: 2 } });
+      }),
+    );
+  }
+
+  it("shows the list and no notice when only the count fails", async () => {
+    serveFailing("count");
+    renderPage(<StockBalancesPage />);
+
+    const table = await screen.findByRole("table", { name: "Saldos de estoque" });
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(screen.queryByText("Erro interno. Tente novamente.")).toBeNull();
+  });
+
+  it("shows the notice and the list's error with its retry when only the list fails", async () => {
+    serveFailing("list");
+    renderPage(<StockBalancesPage />);
+
+    expect(await screen.findByText("Erro interno. Tente novamente.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+    expect(await screen.findByText("2 saldos negativos.")).toBeInTheDocument();
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
   });
 });
