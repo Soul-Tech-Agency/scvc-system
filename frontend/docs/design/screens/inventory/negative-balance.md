@@ -75,7 +75,7 @@ Card **"Saldos negativos"** (`h3`, a `section` with `aria-labelledby`) in the "P
 
 Applies to a **retirada/saída typed by hand** (`movement-form.md`, kind exit) of a **partner's product, grain or not** (AC-4a), and to a **purchase or fixation** from a partner (`finance/purchase-form.md`). Everything else the form refused still answers `insufficient_stock` under "Quantidade" ("Saldo insuficiente." or, for the company's stock, "Saldo insuficiente no estoque da companhia."); a hand transfer's origin, a loss, "Diminuir o saldo", a field application and every reversal are not negative-able, and neither is the company's own stock (AC-4b).
 
-**Built (S4, `build/fe-negative-any-product-s4`):** the movement form, the 422 case only. **Not built:** the case where the form already knows the result, the toast with the balance, and the purchase form (it sends no `confirm_negative_balance` today).
+**Built:** the 422 case only, on the movement form (S4, `build/fe-negative-any-product-s4`) and on the purchase form, a fixation of a purchase contract included (H4, `build/fe-h4-purchase-confirm`). Both forms use the same dialog, `components/shared/negative-balance-confirm.tsx`. **Not built:** the case where the form already knows the result, and the toast with the balance.
 
 `ConfirmDialog` (6.4, `simple`, **not destructive**), opened by the submit button, **initial focus on "Voltar"**:
 
@@ -86,7 +86,7 @@ Applies to a **retirada/saída typed by hand** (`movement-form.md`, kind exit) o
 | Buttons | "Lançar assim" (`default`) and "Voltar" (`outline`) |
 
 - "Lançar assim" sends the same request with `confirm_negative_balance: true`; the dialog shows "Lançando…" and both buttons are disabled until the answer (no duplicate). "Voltar" and Esc close the dialog and put the focus on "Quantidade". The server decides (the flag is checked even if the form never asked, D7).
-- After success (built): the form's usual toast ("Saída registrada.") and the usual way out. **Not built:** the toast with the balance, "Movimento registrado. O saldo de {produtor} ficou em −{x} sc." (in the product's unit when it is not grain; from `negative_balances`; "O saldo de {produtor} ficou negativo." if the quantity is missing), and the purchase's toast "Compra registrada. O saldo do produtor ficou negativo." when the clerk confirmed.
+- After success (built): the form's usual toast ("Saída registrada."; "Compra registrada." or "Fixação registrada." on the purchase form) and the usual way out. **Not built:** the toast with the balance, "Movimento registrado. O saldo de {produtor} ficou em −{x} sc." (in the product's unit when it is not grain; from `negative_balances`; "O saldo de {produtor} ficou negativo." if the quantity is missing), and the purchase's toast "Compra registrada. O saldo do produtor ficou negativo." when the clerk confirmed.
 - The title says "produtor" for every partner, a sócio included, to match the API's message. Changing both to "parceiro" is an open point for the PO.
 - **In `purchase-form.md`** the hint "O produtor tem {x} sc nesta safra." and "Disponível" stay, but are **no longer an error** (the 422 `insufficient_stock` row of the purchase is replaced by this dialog). The same for a fixation of a purchase contract.
 - A 409 or any other error on the confirmed request closes the dialog and shows in the form's usual place for it (409: toast; `insufficient_stock`: under "Quantidade"). Another 422 on the first request opens no dialog.

@@ -193,7 +193,7 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 | Loading a prefilled contract or partner | the field shows a `Skeleton` for the name |
 | Loading the balance | "Disponível:" with a short `Skeleton`; the form is usable meanwhile |
 | Submitting | "Registrando…" with `Spinner` on the button; the form disabled |
-| 422 `negative_balance_unconfirmed` (#72; replaces `insufficient_stock`) | the confirmation dialog of `inventory/negative-balance.md`, section 4, then the same request with `confirm_negative_balance: true` |
+| 422 `negative_balance_unconfirmed` (#72; replaces `insufficient_stock`) | the confirmation dialog of `inventory/negative-balance.md`, section 4, then the same request with `confirm_negative_balance: true`. "Voltar" or Esc sends nothing and puts the focus on "Quantidade". Built (H4) |
 | (old) 422 `insufficient_stock` | no longer comes for a purchase. Before #72: `FieldError` under the quantity: the API's message ("O produtor não tem essa quantidade desse grão e dessa safra no armazém.") and "O produtor tem {x} sc nesta safra." when the balance is known (AC-8) |
 | 422 `board_price_missing` | under "Lousa usada": the API's message and the button "Lançar lousa" |
 | 422 `board_price_not_in_effect` | under "Lousa usada": the API's message and "Escolha outra lousa."; the list is fetched again |
