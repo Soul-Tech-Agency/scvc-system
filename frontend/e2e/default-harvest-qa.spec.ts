@@ -1,10 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { aHarvest, aUser, pageOf } from "@/test/factories";
 
 import { waitForAnimations, wcagViolationsWhileSelectIsOpen } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
-import { horizontalOverflow, mockApi, owner, signedIn } from "./support/mock-api";
+import { API_URL, horizontalOverflow, mockApi, owner, signedIn } from "./support/mock-api";
 
 const soy = aHarvest({ id: "00000000-0000-4000-8000-0000000000f1", name: "Soja 2025/26" });
 const corn = aHarvest({ id: "00000000-0000-4000-8000-0000000000f2", name: "Milho 2025", starts_on: "2025-02-01" });
@@ -48,6 +48,33 @@ async function start(page: Page, { stored, harvestsStatus = 200 }: { stored?: st
   });
 }
 
+// Holds GET /harvests until the returned function is called; later requests pass at once.
+async function holdHarvests(page: Page): Promise<() => void> {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => url.href.startsWith(API_URL) && url.pathname === "/harvests",
+    async (route) => {
+      await released;
+      await route.fallback();
+    },
+  );
+  return release;
+}
+
+function storedDefault(page: Page): Promise<string | null> {
+  return page.evaluate((key) => window.localStorage.getItem(key), `safra_padrao:${aUser().id}:c1`);
+}
+
+// A real pointer click at the item's centre, as a person would do; a disabled item takes no pointer events.
+async function clickAt(page: Page, locator: Locator): Promise<void> {
+  const box = await locator.boundingBox();
+  if (box === null) throw new Error("the item is not on the screen");
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
 async function userKey(page: Page): Promise<string> {
   await page.goto("/comercial/contratos");
   await waitForHydration(page);
@@ -75,6 +102,70 @@ test.describe("Default harvest (QA)", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toBeHidden();
     await expect(page.getByRole("button", { name: /^Safra padrão: / })).toBeFocused();
+  });
+
+  test("a slow list: an early Enter, Space or click on Todas keeps the stored safra, also after a reload", async ({ page }) => {
+    await start(page, { stored: soy.id });
+    const release = await holdHarvests(page);
+    await page.goto("/comercial/contratos");
+    await waitForHydration(page);
+    const trigger = page.getByRole("button", { name: "Safra padrão" });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    const all = page.getByRole("menuitemradio", { name: "Todas as safras" });
+    await expect(all).toHaveAttribute("aria-disabled", "true");
+    await expect(menu).toBeFocused();
+    await expect(page.getByRole("status").filter({ hasText: "Carregando…" })).toHaveCount(1);
+
+    await page.keyboard.press("Enter");
+    await page.keyboard.press(" ");
+    await clickAt(page, all);
+    await expect(menu).toBeVisible();
+    expect(await storedDefault(page)).toBe(soy.id);
+    expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    release();
+    await expect(page.getByRole("button", { name: "Safra padrão: Soja 2025/26" })).toBeVisible();
+    await page.reload();
+    await waitForHydration(page);
+    await expect(page.getByRole("button", { name: "Safra padrão: Soja 2025/26" })).toBeVisible();
+    expect(await storedDefault(page)).toBe(soy.id);
+    await page.waitForLoadState("networkidle");
+    expect(contractHarvests.at(-1)).toBe(soy.id);
+  });
+
+  test("a failing list: Todas cannot be chosen, the retry has the focus, and the stored safra survives a reload", async ({ page }) => {
+    await start(page, { stored: soy.id, harvestsStatus: 500 });
+    await page.goto("/comercial/contratos");
+    await waitForHydration(page);
+    await page.getByRole("button", { name: "Safra padrão" }).click();
+    const retry = page.getByRole("menuitem", { name: /Tentar de novo/ });
+    // The client asks again twice after a 5xx (about 3 s) before the error shows: designed latency, not a slowdown.
+    await expect(retry).toBeFocused({ timeout: 10_000 });
+    const all = page.getByRole("menuitemradio", { name: "Todas as safras" });
+    await expect(all).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("ArrowUp");
+    await expect(retry).toBeFocused();
+    await clickAt(page, all);
+    await expect(page.getByRole("menu")).toBeVisible();
+    expect(await storedDefault(page)).toBe(soy.id);
+    expect(await wcagViolationsWhileSelectIsOpen(page)).toEqual([]);
+
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("status").filter({ hasText: "Carregando…" })).toHaveCount(1);
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(retry).toBeFocused({ timeout: 10_000 });
+    await page.keyboard.press("Escape");
+
+    await page.reload();
+    await waitForHydration(page);
+    expect(await storedDefault(page)).toBe(soy.id);
+    await expect.poll(() => contractHarvests.at(-1), { timeout: 15_000 }).toBe(soy.id);
   });
 
   test("a stored safra that no longer exists falls back to all and sends no filter", async ({ page }) => {

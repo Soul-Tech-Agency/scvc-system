@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarRange } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { harvestOptionLine } from "@/components/shared/harvest-select";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,14 @@ export function defaultHarvestAnnouncement(name: string | null): string {
 export function DefaultHarvestMenu() {
   const platform = useDefaultHarvest();
   const [announcement, setAnnouncement] = useState("");
+  const [open, setOpen] = useState(false);
+  const retryRef = useRef<HTMLDivElement>(null);
+  const loaded = platform.listStatus === "success";
+  const failed = platform.listStatus === "error";
+
+  useEffect(() => {
+    if (open && failed) retryRef.current?.focus();
+  }, [open, failed]);
 
   if (!platform.canChoose) return null;
 
@@ -44,6 +52,7 @@ export function DefaultHarvestMenu() {
   const triggerLabel = name ? `${DEFAULT_HARVEST_TEXTS.label}: ${name}` : DEFAULT_HARVEST_TEXTS.label;
 
   const choose = (value: string) => {
+    if (!loaded) return;
     const harvestId = value === ALL_VALUE ? null : value;
     platform.choose(harvestId);
     setAnnouncement(
@@ -55,8 +64,7 @@ export function DefaultHarvestMenu() {
   let aside: ReactNode = null;
   if (platform.listStatus === "pending") {
     aside = (
-      <div className="flex flex-col gap-1 p-1" aria-busy="true">
-        <span className="sr-only">{DEFAULT_HARVEST_TEXTS.loading}</span>
+      <div className="flex flex-col gap-1 p-1" aria-hidden="true" data-testid="default-harvest-loading">
         <Skeleton className="h-8" />
         <Skeleton className="h-8" />
       </div>
@@ -64,6 +72,7 @@ export function DefaultHarvestMenu() {
   } else if (platform.listStatus === "error") {
     aside = (
       <DropdownMenuItem
+        ref={retryRef}
         onSelect={(event) => {
           event.preventDefault();
           platform.retry();
@@ -87,7 +96,7 @@ export function DefaultHarvestMenu() {
 
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
           <Button
             type="button"
@@ -111,6 +120,9 @@ export function DefaultHarvestMenu() {
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"
+          onFocus={(event) => {
+            if (failed && event.target === event.currentTarget) retryRef.current?.focus();
+          }}
           className="max-h-(--radix-dropdown-menu-content-available-height) w-72 max-w-[calc(100vw-2rem)] overflow-y-auto"
         >
           <DropdownMenuLabel className="flex flex-col gap-0.5 font-normal">
@@ -126,7 +138,7 @@ export function DefaultHarvestMenu() {
             value={platform.id ?? ALL_VALUE}
             onValueChange={choose}
           >
-            <DropdownMenuRadioItem value={ALL_VALUE} className="max-md:min-h-11">
+            <DropdownMenuRadioItem value={ALL_VALUE} disabled={!loaded} className="max-md:min-h-11">
               {DEFAULT_HARVEST_TEXTS.all}
             </DropdownMenuRadioItem>
             {options}
@@ -142,6 +154,9 @@ export function DefaultHarvestMenu() {
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
+      <span role="status" aria-live="polite" className="sr-only">
+        {open && platform.listStatus === "pending" ? DEFAULT_HARVEST_TEXTS.loading : ""}
+      </span>
     </>
   );
 }
