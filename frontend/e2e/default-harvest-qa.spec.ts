@@ -93,6 +93,8 @@ test.describe("Default harvest (QA)", () => {
     await trigger.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menu")).toBeVisible();
+    // The list loads after hydration; until it arrives the menu holds only "Todas as safras".
+    await expect(page.getByRole("menuitemradio", { name: /Milho/ })).toBeVisible();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
