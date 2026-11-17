@@ -87,21 +87,33 @@ async function userKey(page: Page): Promise<string> {
 test.describe("Default harvest (QA)", () => {
   test("keyboard: open, move, choose, Escape returns focus to the trigger", async ({ page }) => {
     await start(page);
+    const harvestsAnswered = page.waitForResponse((response) => new URL(response.url()).pathname === "/harvests");
     await page.goto("/comercial/contratos");
     await waitForHydration(page);
     const trigger = page.getByRole("button", { name: "Safra padrão" });
     await trigger.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menu")).toBeVisible();
+    // Radix moves focus from an item on a timer, so each key waits for the focus of the one before (no sleep).
+    const soyItem = page.getByRole("menuitemradio", { name: /Soja/ });
+    const cornItem = page.getByRole("menuitemradio", { name: /Milho/ });
+    await harvestsAnswered;
+    await expect(cornItem).toBeVisible();
+    await page.keyboard.press("End");
+    await expect(cornItem).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(soyItem).toBeFocused();
     await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("ArrowDown");
+    await expect(cornItem).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menu")).toBeHidden();
-    await expect(page.getByRole("button", { name: /^Safra padrão: / })).toBeFocused();
+    const chosen = page.getByRole("button", { name: "Safra padrão: Milho 2025" });
+    await expect(chosen).toBeFocused();
     await page.keyboard.press("Enter");
+    await expect(page.getByRole("menu")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toBeHidden();
-    await expect(page.getByRole("button", { name: /^Safra padrão: / })).toBeFocused();
+    await expect(chosen).toBeFocused();
   });
 
   test("a slow list: an early Enter, Space or click on Todas keeps the stored safra, also after a reload", async ({ page }) => {
@@ -186,8 +198,7 @@ test.describe("Default harvest (QA)", () => {
     contractHarvests = [];
     await page.reload();
     await waitForHydration(page);
-    await page.waitForLoadState("networkidle");
-    expect(contractHarvests.at(-1)).toBe(soy.id);
+    await expect.poll(() => contractHarvests.at(-1)).toBe(soy.id);
     expect(contractHarvests).not.toContain(null);
   });
 
