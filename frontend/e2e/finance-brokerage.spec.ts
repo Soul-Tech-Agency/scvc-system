@@ -203,7 +203,21 @@ for (const dataset of DATASETS) {
   });
 
   test.describe(`Novo contrato in five steps, with ${dataset.name}`, () => {
-    test("registers a sale contract with a typed number, a broker, and the company's standard, and keeps every step inside the screen", async ({ page }) => {
+    test("suggests the next number on a sale, says it can be changed, and keeps the first step inside the screen", async ({ page }) => {
+      await openBrokerage(page, "/comercial/contratos/novo", dataset);
+      await expect(page.getByRole("heading", { level: 1, name: "Novo contrato" })).toBeVisible();
+      await expect(page.getByText("Etapa 1 de 5", { exact: true })).toBeVisible();
+      await page.getByRole("radio", { name: "Venda" }).check();
+      const number = page.getByRole("textbox", { name: /Número do contrato/ });
+      await expect(number).toHaveValue("004/2026");
+      await expect(number).toHaveAccessibleDescription(
+        "Sugerido pelo sistema. Você pode trocar, por exemplo pelo número do comprador.",
+      );
+      await expectAccessible(page);
+    });
+
+    test("registers a sale contract with a typed number, a broker, and the company's standard, and keeps the broker step inside the screen", async ({ page }) => {
+      test.slow();
       let body: Record<string, unknown> | null = null;
       const { world } = await openBrokerage(page, "/comercial/contratos/novo", dataset, {
         extra: (current) => ({
@@ -214,15 +228,8 @@ for (const dataset of DATASETS) {
         }),
       });
       await expect(page.getByRole("heading", { level: 1, name: "Novo contrato" })).toBeVisible();
-      await expect(page.getByText("Etapa 1 de 5", { exact: true })).toBeVisible();
       await page.getByRole("radio", { name: "Venda" }).check();
-      const number = page.getByRole("textbox", { name: /Número do contrato/ });
-      await expect(number).toHaveValue("004/2026");
-      await expect(number).toHaveAccessibleDescription(
-        "Sugerido pelo sistema. Você pode trocar, por exemplo pelo número do comprador.",
-      );
-      await expectAccessible(page);
-      await number.fill("CT-7781");
+      await page.getByRole("textbox", { name: /Número do contrato/ }).fill("CT-7781");
 
       await walkToExtras(page, "Venda", world.harvest.name);
       await page.getByRole("button", { name: "Corretor (opcional)" }).click();
