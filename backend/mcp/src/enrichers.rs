@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::api::{Identity, ToolFailure};
 use crate::catalog::Operation;
+use crate::import_confirm::clean;
 use crate::privacy;
 use crate::tools::Assistant;
 
@@ -17,6 +18,8 @@ const IMPORT_CONFIRM: &str = "fiscal_invoice_import_confirm";
 pub const INVOICE_ISSUE: &str = "fiscal_invoice_issue";
 pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
+const PURCHASE_REGISTER: &str = "finance_purchase_register";
+const GRAMS_PER_SACA: u64 = 60_000;
 
 pub const ENRICHED: [&str; 18] = [
     SETTLEMENT_REGISTER,
@@ -248,6 +251,101 @@ pub fn kilograms(grams: i64) -> String {
             grouped(grams / 1000),
             fraction.trim_end_matches('0')
         )
+    }
+}
+
+/// Sacas of 60 kg with two decimals, half up, as the screens show them.
+fn sacks(grams: i64) -> String {
+    let sign = if grams < 0 { "-" } else { "" };
+    let grams = grams.unsigned_abs();
+    let rest = grams % GRAMS_PER_SACA;
+    let hundredths = (rest * 100 + GRAMS_PER_SACA / 2) / GRAMS_PER_SACA;
+    let whole = grams / GRAMS_PER_SACA + hundredths / 100;
+    format!("{sign}{},{:02}", grouped(whole), hundredths % 100)
+}
+
+pub const NEGATIVE_FLAG: &str = "confirm_negative_balance";
+pub const NEGATIVE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
+pub const NEW_PREVIEW: &str = "A compra deixaria o saldo do produtor negativo, e a prévia não mostrou isso. Gere uma nova prévia; se o saldo não puder ser conferido, lance a compra pela tela.";
+
+/// What a purchase's preview read of the producer's balance names: the
+/// partner, the product and the harvest (`None`: the balance without harvest).
+pub struct BalanceNames {
+    pub producer: String,
+    pub product: String,
+    pub harvest: Option<String>,
+}
+
+/// AC-3b: the line of a purchase that takes the producer's balance below
+/// zero; `balance` is before this purchase. `None` when it stays at zero or
+/// above.
+pub fn negative_line(names: &BalanceNames, balance: i64, quantity: i64) -> Option<String> {
+    let after = balance.saturating_sub(quantity);
+    (after < 0).then(|| {
+        let harvest = match &names.harvest {
+            Some(harvest) => format!("safra {harvest}"),
+            None => "sem safra".to_owned(),
+        };
+        format!(
+            "Saldo negativo: esta compra deixa o saldo de {} em {}, {harvest}, negativo em {} sc (hoje: {} sc). Ao confirmar, a compra é lançada mesmo assim.",
+            names.producer,
+            names.product,
+            sacks(after.saturating_neg()),
+            sacks(balance)
+        )
+    })
+}
+
+/// AC-3b: the line when the balance cannot be read; the write carries no
+/// confirmation.
+pub fn unread_balance_line(producer: Option<&str>) -> String {
+    let whose = match producer {
+        Some(name) => format!("de {name}"),
+        None => "do produtor".to_owned(),
+    };
+    format!(
+        "Não foi possível conferir o saldo {whose} agora. Se a compra deixar o saldo negativo, ela não será lançada."
+    )
+}
+
+/// A name as shown in a line: a non-blank string, cleaned; `None` otherwise.
+pub fn shown_name(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .map(|_| clean(value))
+        .filter(|name| !name.trim().is_empty())
+}
+
+fn uuid(value: &Value) -> Option<Uuid> {
+    value.as_str().and_then(|id| Uuid::parse_str(id).ok())
+}
+
+/// The row of `GET /stock-balances` for exactly this key in this company:
+/// `Ok(None)` when the company has no such balance (it is zero), `Err` when
+/// the answer names another key or another company.
+pub fn balance_row(
+    rows: &Value,
+    company: Uuid,
+    key: (Uuid, Uuid, Option<Uuid>),
+) -> Result<Option<&Value>, ()> {
+    let rows = rows.as_array().ok_or(())?;
+    let (product, producer, harvest) = key;
+    let this_key = |row: &Value| {
+        uuid(&row["company_id"]) == Some(company)
+            && uuid(&row["product_id"]) == Some(product)
+            && uuid(&row["owner_id"]) == Some(producer)
+            && match harvest {
+                Some(harvest) => uuid(&row["harvest_id"]) == Some(harvest),
+                None => row["harvest_id"].is_null(),
+            }
+    };
+    if !rows.iter().all(this_key) {
+        return Err(());
+    }
+    match rows.as_slice() {
+        [] => Ok(None),
+        [row] if row["quantity"].is_i64() => Ok(Some(row)),
+        _ => Err(()),
     }
 }
 
@@ -521,8 +619,139 @@ impl Assistant {
             }
             INVOICE_CANCEL => Ok(Self::invoice_cancel(before, body)),
             crate::attach::DOCUMENT_LINK => self.document_link(identity, path_args, body).await,
+            PURCHASE_REGISTER => Ok(self.purchase_balance(identity, body, batch).await),
             _ => Ok(Enriched::default()),
         }
+    }
+
+    /// AC-3b: the balance the purchase leaves the producer with, in the
+    /// preview's company. The model's `confirm_negative_balance` is always
+    /// dropped; it is set only with the negative line. Items of one batch on
+    /// the same balance count in sequence.
+    async fn purchase_balance(
+        &self,
+        identity: &Identity,
+        body: &Value,
+        batch: &mut Batch,
+    ) -> Enriched {
+        let mut sent = match body {
+            Value::Object(fields) => fields.clone(),
+            _ => Map::new(),
+        };
+        sent.remove(NEGATIVE_FLAG);
+        let quantity = body["quantity"].as_i64().filter(|quantity| *quantity > 0);
+        let key = uuid(&body["product_id"])
+            .zip(uuid(&body["producer_id"]))
+            .map(|(product, producer)| (product, producer, uuid(&body["harvest_id"])));
+        let (Some(quantity), Some(key)) = (quantity, key) else {
+            return Enriched {
+                body: Some(Value::Object(sent)),
+                ..Enriched::default()
+            };
+        };
+        let line = match self.producer_balance(identity, key).await {
+            Ok((row, balance)) => {
+                let balance = balance.saturating_sub(batch.purchased(key));
+                // Names are read only for the line that shows them.
+                if balance.saturating_sub(quantity) < 0 {
+                    match self.balance_names(identity, key, &row).await {
+                        Ok(names) => {
+                            sent.insert(NEGATIVE_FLAG.to_owned(), Value::Bool(true));
+                            negative_line(&names, balance, quantity)
+                        }
+                        Err(()) => Some(self.unread_line(identity, key.1).await),
+                    }
+                } else {
+                    None
+                }
+            }
+            Err(()) => Some(self.unread_line(identity, key.1).await),
+        };
+        batch.purchase(key, quantity);
+        Enriched {
+            lines: line.into_iter().collect(),
+            body: Some(Value::Object(sent)),
+            ..Enriched::default()
+        }
+    }
+
+    /// AC-3b's fallback line, naming the producer when the partner's name
+    /// can be read.
+    async fn unread_line(&self, identity: &Identity, producer: Uuid) -> String {
+        let producer = self
+            .name_of(identity, &format!("/partners/{producer}"))
+            .await
+            .ok();
+        unread_balance_line(producer.as_deref())
+    }
+
+    /// The producer's balance row of the product and harvest (`Null` when
+    /// there is none) and the balance, as the API reads it for the company of
+    /// the preview (`X-Company-Id`).
+    async fn producer_balance(
+        &self,
+        identity: &Identity,
+        key: (Uuid, Uuid, Option<Uuid>),
+    ) -> Result<(Value, i64), ()> {
+        let (product, producer, harvest) = key;
+        let scope = match harvest {
+            Some(harvest) => format!("harvest_id={harvest}"),
+            None => "without_harvest=true".to_owned(),
+        };
+        let path = format!(
+            "/stock-balances?product_id={product}&owner_id={producer}&{scope}&include_zero=true"
+        );
+        let rows = self.record(identity, &path).await.map_err(|_| ())?;
+        Ok(match balance_row(&rows, identity.company_id, key)? {
+            Some(row) => (row.clone(), cents(&row["quantity"])),
+            None => (Value::Null, 0),
+        })
+    }
+
+    /// The names of the negative line: the row's, else the records' in the
+    /// preview's company; `Err` when one cannot be read (AC-3b: the fallback
+    /// line, never a placeholder).
+    async fn balance_names(
+        &self,
+        identity: &Identity,
+        key: (Uuid, Uuid, Option<Uuid>),
+        row: &Value,
+    ) -> Result<BalanceNames, ()> {
+        let (product, producer, harvest) = key;
+        let producer = match shown_name(&row["owner_name"]) {
+            Some(name) => name,
+            None => {
+                self.name_of(identity, &format!("/partners/{producer}"))
+                    .await?
+            }
+        };
+        let product = match shown_name(&row["product_name"]) {
+            Some(name) => name,
+            None => {
+                self.name_of(identity, &format!("/products/{product}"))
+                    .await?
+            }
+        };
+        let harvest = match (harvest, shown_name(&row["harvest_name"])) {
+            (None, _) => None,
+            (Some(_), Some(name)) => Some(name),
+            (Some(harvest), None) => Some(
+                self.name_of(identity, &format!("/harvests/{harvest}"))
+                    .await?,
+            ),
+        };
+        Ok(BalanceNames {
+            producer,
+            product,
+            harvest,
+        })
+    }
+
+    /// The `name` of the record at `path`, in the preview's company; `Err`
+    /// when it cannot be read or has none, so no placeholder reaches a line.
+    async fn name_of(&self, identity: &Identity, path: &str) -> Result<String, ()> {
+        let record = self.record(identity, path).await.map_err(|_| ())?;
+        shown_name(&record["name"]).ok_or(())
     }
 
     async fn invoice_preview(
@@ -814,5 +1043,94 @@ mod tests {
         assert!(carrier.contains("transportador"), "{carrier}");
         assert!(!carrier.contains("cliente"), "{carrier}");
         assert!(hint("recipient_incomplete").unwrap().contains("cliente"));
+    }
+
+    #[test]
+    fn formats_sacks_with_two_decimals_half_up() {
+        assert_eq!(sacks(0), "0,00");
+        assert_eq!(sacks(1_800_000), "30,00");
+        assert_eq!(sacks(60_000_000), "1.000,00");
+        assert_eq!(sacks(90_000), "1,50");
+        assert_eq!(sacks(299), "0,00");
+        assert_eq!(sacks(300), "0,01");
+        assert_eq!(sacks(59_700), "1,00");
+        assert_eq!(sacks(-90_000), "-1,50");
+        assert_eq!(sacks(i64::MIN), "-153.722.867.280.912,93");
+        assert!(!has(PURCHASE_REGISTER));
+    }
+
+    #[test]
+    fn the_negative_line_names_what_is_missing_and_the_balance_before() {
+        let names = BalanceNames {
+            producer: "João".to_owned(),
+            product: "Soja".to_owned(),
+            harvest: Some("2025/26".to_owned()),
+        };
+        assert_eq!(
+            negative_line(&names, 6_000_000, 7_800_000).unwrap(),
+            "Saldo negativo: esta compra deixa o saldo de João em Soja, safra 2025/26, negativo em 30,00 sc (hoje: 100,00 sc). Ao confirmar, a compra é lançada mesmo assim."
+        );
+        assert!(negative_line(&names, 6_000_000, 6_000_000).is_none());
+        assert!(negative_line(&names, 6_000_000, 1).is_none());
+        let none = BalanceNames {
+            harvest: None,
+            ..names
+        };
+        assert_eq!(
+            negative_line(&none, -90_000, 60_000_000).unwrap(),
+            "Saldo negativo: esta compra deixa o saldo de João em Soja, sem safra, negativo em 1.001,50 sc (hoje: -1,50 sc). Ao confirmar, a compra é lançada mesmo assim."
+        );
+        assert!(negative_line(&none, i64::MIN, i64::MAX).is_some());
+        assert_eq!(
+            unread_balance_line(Some("João")),
+            "Não foi possível conferir o saldo de João agora. Se a compra deixar o saldo negativo, ela não será lançada."
+        );
+        assert_eq!(
+            unread_balance_line(None),
+            "Não foi possível conferir o saldo do produtor agora. Se a compra deixar o saldo negativo, ela não será lançada."
+        );
+    }
+
+    #[test]
+    fn the_balance_row_is_this_key_of_this_company_only() {
+        let company = Uuid::from_u128(1);
+        let (product, producer, harvest) =
+            (Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
+        let row = |company: Uuid, harvest: Option<Uuid>| {
+            json!({ "company_id": company, "product_id": product, "owner_id": producer,
+                "harvest_id": harvest, "quantity": 5 })
+        };
+        let key = (product, producer, Some(harvest));
+        let rows = json!([row(company, Some(harvest))]);
+        assert_eq!(
+            balance_row(&rows, company, key).unwrap().unwrap()["quantity"],
+            5
+        );
+        assert_eq!(balance_row(&json!([]), company, key), Ok(None));
+        let other = json!([row(Uuid::from_u128(9), Some(harvest))]);
+        assert!(balance_row(&other, company, key).is_err());
+        let without = (product, producer, None);
+        assert!(balance_row(&rows, company, without).is_err());
+        let other_key = |field: &str| {
+            let mut stray = row(company, Some(harvest));
+            stray[field] = json!(Uuid::from_u128(8));
+            json!([row(company, Some(harvest)), stray])
+        };
+        for field in ["product_id", "owner_id", "harvest_id"] {
+            assert!(balance_row(&other_key(field), company, key).is_err());
+            let mut alone = other_key(field);
+            alone.as_array_mut().unwrap().remove(0);
+            assert!(balance_row(&alone, company, key).is_err());
+        }
+        let no_harvest = json!([row(company, None)]);
+        assert!(balance_row(&no_harvest, company, key).is_err());
+        let rows = json!([row(company, None)]);
+        assert_eq!(
+            balance_row(&rows, company, without).unwrap().unwrap()["quantity"],
+            5
+        );
+        let twice = json!([row(company, None), row(company, None)]);
+        assert!(balance_row(&twice, company, without).is_err());
+        assert!(balance_row(&json!({}), company, without).is_err());
     }
 }
