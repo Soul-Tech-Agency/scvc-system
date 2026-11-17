@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
+import type { Server } from "node:http";
 
 import type { Page } from "@playwright/test";
 
@@ -9,6 +10,7 @@ type ViteServer = {
   listen: () => Promise<unknown>;
   close: () => Promise<void>;
   resolvedUrls: { local: string[] } | null;
+  httpServer: Server | null;
 };
 
 let server: Promise<ViteServer> | null = null;
@@ -54,8 +56,10 @@ async function startServer(): Promise<ViteServer> {
     optimizeDeps: { entries: ["e2e/fixtures/*.fixture.tsx"] },
     server: { host: "localhost", port: 0, hmr: false, watch: null },
   });
-  await instance.listen();
-  return instance as unknown as ViteServer;
+  const running = instance as unknown as ViteServer;
+  if (running.httpServer) running.httpServer.keepAliveTimeout = 0;
+  await running.listen();
+  return running;
 }
 
 function originOf(running: ViteServer): string {
