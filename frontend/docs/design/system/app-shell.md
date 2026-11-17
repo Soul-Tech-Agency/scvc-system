@@ -99,6 +99,19 @@ Choosing another company: store its id in `localStorage` (`active_company_id`), 
 
 The choice is kept in `localStorage` per user and company (`safra_padrao:{user id}:{company id}`), never sent to the API; storage blocked or missing, or a stored safra that is no longer in the list, means "Todas as safras". It is a default, not a lock: how the lists use it is in `patterns-filters.md` ("Safra padrão").
 
+**States of the Safra padrão menu (ruled 2026-11-17).** One rule holds in all of them: **the stored choice changes only when the person chooses an option of a loaded list.** Until `GET /harvests` has answered, the menu cannot say which option is the current one, so no option can be chosen: Enter, Space, and a click on "Todas as safras" do nothing, the menu stays open, nothing is stored and nothing is announced. The trigger always opens the menu (it is never disabled), and Escape always closes it and returns focus to the trigger.
+
+| State | The menu shows | Keyboard and assistive technology |
+|---|---|---|
+| **Loading** (`GET /harvests` pending, also after "Tentar de novo") | Title and help line as always. "Todas as safras" **disabled** (`aria-disabled`; checked only when nothing is stored), then 2 `Skeleton` options in an `aria-busy` block, so nothing shifts when the list arrives (6.6) | No option takes focus; focus stays on the menu itself. The hidden text "Carregando…" is a polite status (`role="status"`), said once when the menu opens |
+| **Loaded** | The radio group of the paragraph above, the current option checked | As any `DropdownMenu`. When the list arrives with the menu open, the options appear in place and focus is not moved; ArrowDown reaches the first option |
+| **Error** (the request failed) | "Todas as safras" stays **disabled**, then, after a `DropdownMenuSeparator`, the one item "Não foi possível carregar. Tentar de novo." (the pickers' error option, `patterns-pickers.md`) | The retry item is the only one that takes focus, and has it when the menu opens or when the failure arrives with the menu open. Choosing it asks again, keeps the menu open, and shows Loading |
+| **Empty** (loaded, no safra) | "Todas as safras" checked and enabled, then the line "Nenhuma safra cadastrada." in `text-muted-foreground` | Choosing "Todas as safras" closes the menu and changes nothing. No link to create a safra here |
+
+- **A stored safra while its name is not loaded** (loading or error): the lists already use it (the filter is sent with the stored id), so the trigger keeps its dot; the name after the icon and "Safra padrão: {safra}" in the accessible name come when the list loads. If the loaded list does not have it, the rule above applies ("Todas as safras", the stored value kept).
+- **Why "Todas as safras" is not left enabled while loading or in error:** it is the first item, so it has the focus when the menu opens from the keyboard, and it is not checked when a safra is stored. An Enter right after opening (or a click) would replace the stored safra with "Todas" without the person having seen what was chosen. A person who wants every safra on one screen still has that screen's own filter; the default can be changed as soon as the list loads.
+- **Tests** that drive this menu with the keyboard wait for an option of the list before moving (`default-harvest-qa.spec.ts`).
+
 The same list is used by the `CompanyPickerDialog` that opens on `400 company_required` (see `screens/party/company-picker.md`).
 
 **UserMenu** (`DropdownMenu`). The trigger is a ghost button with an `Avatar` (the name's initials, `bg-secondary`) and, from 768 px, the first name and a `ChevronDown`. The content:
