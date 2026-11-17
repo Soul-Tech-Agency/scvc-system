@@ -78,7 +78,6 @@ function setup({ confirmed = created, held }: { confirmed?: Answer; held?: Promi
       if (held) await held;
       if (confirmed.status === 201) {
         return response(201).json({
-          contract_over_quantity: 0,
           negative_balances: [],
           data: aPurchase({ stock_movement_id: null }),
         });
