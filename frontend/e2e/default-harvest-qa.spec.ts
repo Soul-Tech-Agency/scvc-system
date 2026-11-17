@@ -198,8 +198,7 @@ test.describe("Default harvest (QA)", () => {
     contractHarvests = [];
     await page.reload();
     await waitForHydration(page);
-    await page.waitForLoadState("networkidle");
-    expect(contractHarvests.at(-1)).toBe(soy.id);
+    await expect.poll(() => contractHarvests.at(-1)).toBe(soy.id);
     expect(contractHarvests).not.toContain(null);
   });
 
