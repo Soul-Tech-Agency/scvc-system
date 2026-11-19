@@ -87,6 +87,7 @@ The user rejected "a reversal never goes negative". A **manual** reversal follow
 
 - `POST /movements/{id}/reverse` accepts an **optional** JSON body `ReverseMovementBody { reason?: string | null, confirm_negative_balance?: boolean }` with `additionalProperties: false`.
   - No body, an empty body (with or without `Content-Type`) and `{}` behave exactly as today. Test all three.
+  - A **non-empty** body needs `Content-Type: application/json`; otherwise the answer is 400 `bad_request`, like every JSON route (gate 049913fc, L-1).
 - The 200 shape is unchanged (`RegisteredMovementBody`). The description of `negative_balances` changes from "always empty" to D4's rule.
 - New in the 422s: `harvest_closing_in_force`, `error.reason` on `movement_not_reversible`, `negative_balance_unconfirmed` with `error.balance`, `insufficient_stock` with `error.balance`, and `invalid` on `reason`.
 - The 409 `conflict` and the 400/401/403/404 answers are unchanged.

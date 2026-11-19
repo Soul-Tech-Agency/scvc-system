@@ -12,7 +12,7 @@ paths:
         line cost, opposite sign); the original is never changed and gains reversed_by_id. Reversible: a purchase or sale
         transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss
         or adjustment. A manual entry, a manual transfer, a reversal and the origins ticket, field_application and
-        harvest_closing are not. The body is optional: no body, an empty body and {} behave as before.
+        harvest_closing are not. The body is optional: no body, an empty body and {} behave as before; a non-empty body needs Content-Type application/json (400 bad_request otherwise).
         For a reversed manual movement only: refused while a harvest closing is in force (partial included) on the
         original's used_in_harvest_id or on a line's harvest_id; a line that takes a partner's balance below zero needs
         confirm_negative_balance (same rule and payload as POST /movements, ADR 0031 D1-D3); the company's own stock never
