@@ -313,9 +313,10 @@ async fn qa_ac5_a_partner_loss_still_refuses_even_confirmed(pool: PgPool) {
 }
 
 /// AC-10 / D7: a movement that took a partner below zero is undone by the
-/// opposite movement; the reverse route stays closed for both kinds.
+/// opposite movement. Since ADR 0032 (manual reversal, 2026-11-19) a manual
+/// adjustment is also reversible by the route; a Correction still is not.
 #[sqlx::test]
-async fn qa_ac10_undo_by_the_opposite_movement_and_no_reverse_route(pool: PgPool) {
+async fn qa_ac10_undo_by_the_opposite_movement_or_by_reversing_the_adjustment(pool: PgPool) {
     let api = Running::start(pool).await;
     let world = NegativeStockWorld::new(&api).await;
     let h = world.harvest.clone();
@@ -327,16 +328,29 @@ async fn qa_ac10_undo_by_the_opposite_movement_and_no_reverse_route(pool: PgPool
         .created_movement(world.adjust("increase", a, h, 1_000_000, false))
         .await;
 
-    // A decrease adjustment that took A below zero; "Estornar" is closed
-    // (#83); an increase of the same key and quantity undoes it, no flag.
+    // A decrease adjustment that took A below zero is reversed by the route
+    // (ADR 0032): 200, the reversal is linked and A's balance is restored.
     let decrease = world
         .created_movement(world.adjust("decrease", a, h, 3_000_000, true))
         .await;
     assert_eq!(world.soy(a, h).await, -2_000_000);
-    let before = world.movements().await;
-    let (status, refused) = world.reverse(&decrease).await;
-    assert!(status.is_client_error(), "{status} {refused}");
-    assert_eq!(world.movements().await, before);
+    let (status, reversed) = world.reverse(&decrease).await;
+    assert_eq!(status, StatusCode::OK, "{reversed}");
+    assert_eq!(reversed["data"]["id"], decrease["data"]["id"], "{reversed}");
+    let reversal = reversed["data"]["reversed_by_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("reversed_by_id: {reversed}"))
+        .to_string();
+    let shown = world.get(&format!("/movements/{reversal}")).await;
+    assert_eq!(shown["data"]["kind"], "reversal", "{shown}");
+    assert_eq!(shown["data"]["lines"][0]["quantity"], 3_000_000, "{shown}");
+    assert_eq!(world.soy(a, h).await, 1_000_000);
+
+    // The same decrease again; an increase of the same key and quantity
+    // undoes it, no flag.
+    let decrease = world
+        .created_movement(world.adjust("decrease", a, h, 3_000_000, true))
+        .await;
     assert_eq!(world.soy(a, h).await, -2_000_000);
     let reason = format!(
         "Desfaz o movimento {} de 29/09/2026.",
