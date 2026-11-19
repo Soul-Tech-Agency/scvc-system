@@ -1,8 +1,9 @@
 import type { operations } from "@/lib/api/schema";
+import { FINANCE_SCOPE } from "@/lib/records/finance-keys";
 
 import type { DocumentListParams } from "../documents/api/types";
 
-export const FINANCE_SCOPE = "finance";
+export { FINANCE_SCOPE, harvestClosingKeys } from "@/lib/records/finance-keys";
 
 type ListParams<TOperation extends keyof operations> = NonNullable<
   operations[TOperation]["parameters"]["query"]
@@ -118,11 +119,4 @@ export const financeTicketKeys = {
   all: [FINANCE_SCOPE, "tickets"] as const,
   byCode: (code: string) => [FINANCE_SCOPE, "tickets", "code", code] as const,
   detail: (id: string) => [FINANCE_SCOPE, "tickets", "detail", id] as const,
-};
-
-export const harvestClosingKeys = {
-  all: [FINANCE_SCOPE, "harvest-closings"] as const,
-  preview: (harvestId: string) => [FINANCE_SCOPE, "harvest-closings", "preview", harvestId] as const,
-  detail: (id: string) => [FINANCE_SCOPE, "harvest-closings", "detail", id] as const,
-  list: (harvestId: string, perPage: number) => [FINANCE_SCOPE, "harvest-closings", "list", harvestId, perPage] as const,
 };

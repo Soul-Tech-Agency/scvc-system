@@ -69,15 +69,29 @@ describe("MovementPage", () => {
     expect(row).toHaveTextContent("−1.200 L");
     expect(row).toHaveTextContent("R$ 7.320,00");
     expect(row).not.toHaveTextContent("−R$");
+    expect(screen.getByRole("button", { name: "Estornar" })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Se este movimento foi registrado por engano, você pode estornar. O estoque volta ao que era, o custo sai da safra Soja 2025/26 e o movimento original continua no histórico.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registrar ajuste" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Ver o histórico deste movimento" })).toHaveAttribute(
+      "href",
+      "/auditoria/alteracoes?entidade=movement&registro=m2",
+    );
+  });
+
+  it("offers no estorno for a manual entry and points to an adjustment", async () => {
+    serveMovement({ ...dieselExit, kind: "entry", used_in_harvest_id: null, used_in_harvest_name: null });
+    renderPage(<MovementPage id="m2" />);
+
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Estornar" })).toBeNull();
     expect(screen.getByText(/Este movimento não pode ser estornado/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Registrar ajuste" })).toHaveAttribute(
       "href",
       "/estoque/movimentos/novo?tipo=adjustment",
-    );
-    expect(screen.getByRole("link", { name: "Ver o histórico deste movimento" })).toHaveAttribute(
-      "href",
-      "/auditoria/alteracoes?entidade=movement&registro=m2",
     );
   });
 

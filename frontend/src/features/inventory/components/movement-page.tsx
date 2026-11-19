@@ -28,8 +28,10 @@ import { errorMessage } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { isGrain } from "@/lib/product-categories";
 import {
+  manualReversal,
   movementKeys,
   reversibleRecord,
+  type ManualReversal,
   type Movement,
   type MovementLine,
   type ReversibleRecord,
@@ -47,6 +49,7 @@ import {
 } from "../lib/labels";
 import { isBetweenCompanies, movementTitle, primaryLine } from "../lib/movement-view";
 import { isForbidden, isNotFound } from "../lib/page-errors";
+import { ManualReverseDialog } from "./manual-reverse-dialog";
 import { MovementBadges } from "./movement-kind-badge";
 import { OriginText, originHref, useOriginLinks } from "./origin-text";
 import { SettledTitleWarning } from "./settled-title-warning";
@@ -248,9 +251,14 @@ function HowToFix({ movement }: { movement: Movement }) {
   const links = useOriginLinks();
   let text: string;
   let actions: { label: string; href: string }[] = [];
-  if (reversibleRecord(movement)) {
+  const manual = manualReversal(movement);
+  if (reversibleRecord(movement) || manual) {
+    const harvest = manual && manual !== "adjustment" ? movement.used_in_harvest_name : null;
+    const restored = harvest
+      ? `O estoque volta ao que era, o custo sai da safra ${harvest} e o movimento original continua no histórico.`
+      : "O estoque volta ao que era e o movimento original continua no histórico.";
     text = canRegister
-      ? "Se este movimento foi registrado por engano, você pode estornar. O estoque volta ao que era e o movimento original continua no histórico."
+      ? `Se este movimento foi registrado por engano, você pode estornar. ${restored}`
       : "Quem pode registrar movimentos pode estornar este movimento. O estoque volta ao que era e o movimento original continua no histórico.";
   } else if (movement.kind === "transfer" && movement.transfer_purpose === "correction") {
     text = "Uma correção se desfaz com outra correção.";
@@ -319,6 +327,7 @@ function MovementDetail({ id }: { id: string }) {
   const [reversing, setReversing] = useState(false);
   const [reversed, setReversed] = useState(false);
   const [dialogRecord, setDialogRecord] = useState<ReversibleRecord | null>(null);
+  const [manualDialog, setManualDialog] = useState<ManualReversal | null>(null);
 
   if (movement.isPending) {
     return (
@@ -344,9 +353,10 @@ function MovementDetail({ id }: { id: string }) {
   const data = movement.data;
   const title = movementTitle(data, companyId);
   const record = reversibleRecord(data);
+  const manual = manualReversal(data);
   const main = primaryLine(data, companyId);
   const reverseButton =
-    record && canReverse ? (
+    (record || manual) && canReverse ? (
       <Button
         type="button"
         variant="outline"
@@ -354,6 +364,7 @@ function MovementDetail({ id }: { id: string }) {
         onClick={() => {
           setReversed(false);
           setDialogRecord(record);
+          setManualDialog(manual);
           setReversing(true);
         }}
       >
@@ -391,6 +402,24 @@ function MovementDetail({ id }: { id: string }) {
         >
           Ver o histórico deste movimento
         </TextLink>
+      ) : null}
+      {manualDialog ? (
+        <ManualReverseDialog
+          open={reversing}
+          onOpenChange={setReversing}
+          kind={manualDialog}
+          movement={data}
+          line={main ?? null}
+          onReversed={(next) => {
+            queryClient.setQueryData(movementKeys.detail(data.id), next);
+            setReversed(true);
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!reversed) return;
+            event.preventDefault();
+            focusPageHeading();
+          }}
+        />
       ) : null}
       {dialogRecord ? (
         <ReverseMovementDialog
