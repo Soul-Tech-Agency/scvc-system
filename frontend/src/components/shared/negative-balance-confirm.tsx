@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { isApiError } from "@/lib/api/api-error";
@@ -17,8 +17,14 @@ export function isNegativeBalanceUnconfirmed(error: unknown): boolean {
   return isApiError(error) && error.code === NEGATIVE_BALANCE_UNCONFIRMED;
 }
 
+export type NegativeBalanceContent = {
+  title: string;
+  description: ReactNode;
+};
+
 type Pending = {
   message: string;
+  content: NegativeBalanceContent | null;
   send: () => Promise<unknown>;
   resolve: () => void;
   reject: (reason: unknown) => void;
@@ -31,12 +37,16 @@ export function useNegativeBalanceConfirm({ onBack }: { onBack: () => void }) {
   const wentBack = useRef(false);
   const settled = useRef(false);
 
-  const ask = (refusal: unknown, send: () => Promise<unknown>) =>
+  const ask = (
+    refusal: unknown,
+    send: () => Promise<unknown>,
+    content: NegativeBalanceContent | null = null,
+  ) =>
     new Promise<void>((resolve, reject) => {
       const message = isApiError(refusal) ? refusal.message : "";
       wentBack.current = false;
       settled.current = false;
-      setPending({ message, send, resolve, reject, refusal });
+      setPending({ message, content, send, resolve, reject, refusal });
       setOpen(true);
     });
 
@@ -64,12 +74,16 @@ export function useNegativeBalanceConfirm({ onBack }: { onBack: () => void }) {
     <ConfirmDialog
       open={open}
       onOpenChange={handleOpenChange}
-      title={TITLE}
+      title={pending?.content?.title ?? TITLE}
       description={
-        <>
-          <span className="block">{pending?.message}</span>
-          <span className="mt-2 block">{QUESTION}</span>
-        </>
+        pending?.content ? (
+          pending.content.description
+        ) : (
+          <>
+            <span className="block">{pending?.message}</span>
+            <span className="mt-2 block">{QUESTION}</span>
+          </>
+        )
       }
       confirmLabel={CONFIRM_LABEL}
       pendingLabel={PENDING_LABEL}

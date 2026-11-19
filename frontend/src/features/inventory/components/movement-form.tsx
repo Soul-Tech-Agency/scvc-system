@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, CircleAlert, Info } from "lucide-react";
+import { ChevronDown, CircleAlert, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
@@ -52,12 +52,13 @@ import { formatMoney, formatTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { fetchHarvest, harvestKeys } from "@/lib/records/harvests";
-import { fetchPartner, partnerKeys } from "@/lib/records/partners";
+import { fetchPartner, partnerKeys, partnerQueryOptions } from "@/lib/records/partners";
 import { fetchProduct, productKeys } from "@/lib/records/products";
-import { stockBalanceKeys } from "@/lib/records/stock-balances";
+import { stockBalanceKeys, type StockBalance } from "@/lib/records/stock-balances";
 import {
   costPerUnit,
   formatQuantity,
+  PRODUCT_UNIT_SYMBOLS,
   isProductUnit,
   productUnitSymbol,
   type QuantityUnit,
@@ -67,11 +68,12 @@ import { isCalendarDate } from "@/lib/validators";
 
 import { useWithdrawalMarkup } from "../api/finance";
 import { useRegisterMovement } from "../api/movements";
-import { balanceIn } from "../api/stock-balances";
+import { balanceIn, useOwnerBalances } from "../api/stock-balances";
 import { COMPANY_STOCK_LABEL, WITHOUT_HARVEST_LABEL } from "../lib/labels";
+import { errorBalanceOf } from "../lib/error-balance";
 import { isNotFound } from "../lib/page-errors";
 import { estimatedCost } from "../lib/stock-math";
-import { COMPANY_OWNER, WITHOUT_HARVEST, harvestIdOf } from "../lib/stock-params";
+import { COMPANY_OWNER, WITHOUT_HARVEST, harvestIdOf, ownerIdOf } from "../lib/stock-params";
 import { useFocusAfterSubmit } from "../lib/use-focus-after-submit";
 import {
   DIRECTIONS,
@@ -93,6 +95,7 @@ import {
   useStockContext,
 } from "./movement-form-data";
 import { MOVEMENT_KIND_ICONS } from "./movement-kind-badge";
+import { negativeConfirmContent, negativeWarningText } from "./negative-confirm-content";
 import { RadioField } from "@/components/shared/radio-field";
 import { LINK_CLASS } from "@/components/shared/text-link";
 
@@ -433,6 +436,10 @@ function HarvestPicker({
   );
 }
 
+function namedOwner(balances: readonly StockBalance[] | undefined): string | null {
+  return balances?.find((balance) => balance.owner_name)?.owner_name ?? null;
+}
+
 function MovementForm() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -520,6 +527,33 @@ function MovementForm() {
     unit: product?.unit ?? null,
   });
   const markup = useWithdrawalMarkup({ enabled: sale });
+  const confirmable = correction || (kind === "adjustment" && direction === "decrease");
+  const ownerId = ownerIdOf(owner);
+  const destinationOwnerId = correction ? ownerIdOf(values.destinationOwner ?? COMPANY_OWNER) : null;
+  const destinationBalances = useOwnerBalances(productId, values.destinationOwner ?? null, {
+    enabled: correction && stock.canSeeBalances && product !== undefined,
+  });
+  const ownerNameInBalances = namedOwner(stock.balances);
+  const destinationNameInBalances = namedOwner(destinationBalances.data?.data);
+  const ownerPartner = useQuery({
+    ...partnerQueryOptions(ownerId ?? ""),
+    enabled: confirmable && canReadPartners && ownerId !== null && ownerNameInBalances === null,
+  });
+  const destinationPartner = useQuery({
+    ...partnerQueryOptions(destinationOwnerId ?? ""),
+    enabled:
+      correction &&
+      canReadPartners &&
+      destinationOwnerId !== null &&
+      destinationNameInBalances === null,
+  });
+  const ownerName = ownerNameInBalances ?? ownerPartner.data?.name ?? null;
+  const goesNegative =
+    confirmable &&
+    ownerId !== null &&
+    stock.available !== null &&
+    quantity !== null &&
+    quantity > stock.available;
 
   useEffect(() => {
     const category = product?.category ?? null;
@@ -672,6 +706,54 @@ function MovementForm() {
     setMissing(null);
   };
 
+  const confirmContentFor = (refusal: unknown, valid: MovementFormValues) => {
+    const balance = errorBalanceOf(refusal);
+    if (!confirmable || balance === null) return null;
+    const harvestName =
+      stock.harvests?.find((each) => each.id === balance.harvest_id)?.name ??
+      balanceIn(stock.balances, balance.harvest_id ?? null)?.harvest_name ??
+      null;
+    const destinationKnown = destinationBalances.data?.data;
+    const destinationQuantity = destinationKnown
+      ? (balanceIn(destinationKnown, harvestIdOf(valid.destinationHarvest))?.quantity ?? 0)
+      : null;
+    const destinationHarvestId = harvestIdOf(valid.destinationHarvest);
+    const destinationHarvest = !grain
+      ? null
+      : destinationHarvestId === null
+        ? WITHOUT_HARVEST_LABEL.toLocaleLowerCase("pt-BR")
+        : `safra ${
+            stock.harvests?.find((each) => each.id === destinationHarvestId)?.name ??
+            balanceIn(destinationKnown, destinationHarvestId)?.harvest_name ??
+            "de destino"
+          }`;
+    const destination = correction
+      ? {
+          name:
+            destinationOwnerId === null
+              ? COMPANY_STOCK_LABEL
+              : (destinationNameInBalances ??
+                destinationPartner.data?.name ??
+                "o parceiro de destino"),
+          harvest: destinationHarvest,
+          resulting:
+            destinationQuantity !== null && balance.current != null
+              ? destinationQuantity + valid.quantity
+              : null,
+        }
+      : null;
+    return negativeConfirmContent({
+      balance,
+      partnerName: ownerName,
+      productName: product?.name ?? null,
+      grain,
+      harvestName,
+      quantity: valid.quantity,
+      unit: PRODUCT_UNIT_SYMBOLS[balance.unit],
+      destination,
+    });
+  };
+
   const onSubmit = async (valid: MovementFormValues, context: StepSubmitContext) => {
     if (blockers.length > 0) return;
     setMissing(null);
@@ -679,8 +761,10 @@ function MovementForm() {
     try {
       await register.mutateAsync(body).catch((refusal: unknown) => {
         if (!isNegativeBalanceUnconfirmed(refusal)) throw refusal;
-        return negativeBalance.ask(refusal, () =>
-          register.mutateAsync({ ...body, confirm_negative_balance: true }),
+        return negativeBalance.ask(
+          refusal,
+          () => register.mutateAsync({ ...body, confirm_negative_balance: true }),
+          confirmContentFor(refusal, valid),
         );
       });
     } catch (error) {
@@ -743,21 +827,31 @@ function MovementForm() {
         {showAvailable ? (
           <span className="flex flex-wrap items-center justify-between gap-2">
             <span className="tabular-nums">{`Disponível: ${availableText}`}</span>
-            <Button
-              type="button"
-              variant="link"
-              className="h-auto p-0 max-md:min-h-11"
-              onClick={() =>
-                form.setValue("quantity", stock.available, {
-                  shouldDirty: true,
-                  shouldValidate: true,
-                })
-              }
-            >
-              Usar tudo
-            </Button>
+            {stock.available !== null && stock.available > 0 ? (
+              <Button
+                type="button"
+                variant="link"
+                className="h-auto p-0 max-md:min-h-11"
+                onClick={() =>
+                  form.setValue("quantity", stock.available, {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  })
+                }
+              >
+                Usar tudo
+              </Button>
+            ) : null}
           </span>
         ) : null}
+        <span aria-live="polite" className="empty:hidden">
+          {showAvailable && goesNegative ? (
+            <span className="flex items-center gap-1.5">
+              <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
+              {negativeWarningText(ownerName)}
+            </span>
+          ) : null}
+        </span>
         {estimate !== null && stock.originBalance?.average_cost != null ? (
           <span aria-live="polite" className="tabular-nums">
             {`Custo estimado: ${formatMoney(estimate)} (custo médio de ${formatMoney(stock.originBalance.average_cost)} por ${unitSymbol})`}
