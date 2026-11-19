@@ -7587,6 +7587,12 @@ export interface components {
             balance?: components["schemas"]["ErrorBalance"] | null;
             code: string;
             field?: string | null;
+            /**
+             * Format: uuid
+             * @description ADR 0032 D5: the closed harvest of `harvest_closing_in_force`; omitted
+             *     otherwise.
+             */
+            harvest_id?: string | null;
             index?: number | null;
             message: string;
             reason?: string | null;
@@ -11738,6 +11744,25 @@ export interface components {
         };
         RevenueCodeListBody: {
             data: components["schemas"]["RevenueCodeData"][];
+        };
+        /**
+         * @description ADR 0032 D5: the optional body of `POST /movements/{id}/reverse`; no body,
+         *     an empty body and `{}` reverse as before.
+         */
+        ReverseMovementBody: {
+            /**
+             * @description Only meaningful on a manual reversal: lets its partner lines leave a balance below zero
+             *     (ADR 0031 D1 `OnConfirmation`). Ignored for the company's own stock (never below zero) and
+             *     for the other reversals. Not honoured for an integration key or an assistant.
+             */
+            confirm_negative_balance?: boolean;
+            /**
+             * @description Optional. Trimmed; empty or blank is `null`. At most 200 characters, no control
+             *     characters (line breaks included): otherwise 422 `invalid` on `reason`. Stored on the
+             *     reversal and in the audit (personal field). Accepted on every reversal.
+             * @example Saída lançada por engano; o uso vai pelas aplicações no talhão.
+             */
+            reason?: string | null;
         };
         ReverseRunBody: {
             /** Format: int32 */
@@ -34224,9 +34249,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional (ADR 0032 D5): no body, an empty body (with or without `Content-Type`) and `{}` reverse as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request` */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReverseMovementBody"] | null;
+            };
+        };
         responses: {
-            /** @description The movement, now with `reversed_by_id`. Only a `purchase` or `sale` transfer, or an entry of an input purchase, is reversible; for an input purchase, every entry of the purchase is reversed together. The request has no body. `negative_balances` is always empty (a reversal never takes a balance below zero) */
+            /** @description The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity and line cost, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every partner balance the reversal left below zero, which only a confirmed manual reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -34235,7 +34265,7 @@ export interface operations {
                     "application/json": components["schemas"]["RegisteredMovementBody"];
                 };
             };
-            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed id or body, an unknown body field, or a non-empty body without `Content-Type: application/json` (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -34271,7 +34301,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The movement was reversed at the same time (`conflict`) */
+            /** @description The movement was reversed at the same time (`conflict`); nothing was written */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -34280,7 +34310,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The movement cannot be reversed or already was (`movement_not_reversible`), a balance no longer has the quantity (`insufficient_stock`), or a balance would pass the largest quantity or value it holds (`invalid`, with `field` `lines.<index>.quantity`) */
+            /** @description `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;
