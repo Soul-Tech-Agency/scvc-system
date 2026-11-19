@@ -1345,23 +1345,42 @@ async fn qa_a_partners_non_grain_product_goes_negative_by_hand_and_comes_back_wi
     assert_eq!(raw_balance(&api, &diesel, Some(&maria)).await, (0, 0));
     assert_eq!(raw_balance(&api, &diesel, None).await, (0, 0));
 
-    // A hand exit is not reversible (only purchases, sales and input purchases
-    // are); its crossing-zero reversal is covered through a ticket and a
-    // purchase below. Entries into the negative: still negative → value 0;
+    // ADR 0032 D1: a hand exit is now reversible. Reversing the exit taken at
+    // cost 0 below zero puts its 1 L back at its known cost (0): still
+    // negative → value 0, and the CHECK holds. A manual entry stays not
+    // reversible. Entries into the negative: still negative → value 0;
     // crossing zero → only the part above zero, at the entry's cost per unit
     // (A2.2, unchanged by delta 1).
-    let (status, refused) = world.reversed(&crossing).await;
+    let (status, reversed) = world.reversed(&further).await;
+    assert_eq!(status, StatusCode::OK, "{reversed}");
+    let reversal = world
+        .get(&format!(
+            "/movements/{}",
+            reversed["data"]["reversed_by_id"].as_str().unwrap()
+        ))
+        .await;
+    assert_eq!(reversal["data"]["kind"], "reversal", "{reversal}");
+    assert_eq!(
+        reversal["data"]["lines"][0]["quantity"], 1_000,
+        "{reversal}"
+    );
+    assert_eq!(reversal["data"]["lines"][0]["cost"], 0, "{reversal}");
+    assert_eq!(raw_balance(&api, &diesel, Some(&joao)).await, (-6_000, 0));
+    let (status, again) = world.reversed(&further).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{again}");
+    assert_eq!(again["error"]["code"], "movement_not_reversible", "{again}");
+    let small = world.posted(entry(Some(&joao), 1_000, 10_000)).await;
+    assert_eq!(raw_balance(&api, &diesel, Some(&joao)).await, (-5_000, 0));
+    let (status, refused) = world.reversed(&small).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
     assert_eq!(
         refused["error"]["code"], "movement_not_reversible",
         "{refused}"
     );
-    world.posted(entry(Some(&joao), 1_000, 10_000)).await;
-    assert_eq!(raw_balance(&api, &diesel, Some(&joao)).await, (-6_000, 0));
     world.posted(entry(Some(&joao), 10_000, 20_000)).await;
     assert_eq!(
         raw_balance(&api, &diesel, Some(&joao)).await,
-        (4_000, 8_000)
+        (5_000, 10_000)
     );
     let back_to_list = world.get("/stock-balances?negative=true").await;
     assert_eq!(back_to_list["meta"]["total"], 0, "{back_to_list}");
