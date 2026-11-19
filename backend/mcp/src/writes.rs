@@ -670,6 +670,7 @@ impl Assistant {
             let header = format!("{confirmation}; item={index}; batch={batch}");
             let invoice = invoice_write(&method, path);
             let purchase = purchase_write(&method, path);
+            let reverse = reverse_write(&method, path);
             let timeout = write_timeout(&method, path);
             let unconfirmed = || unconfirmed_item(index, invoice, path, &item["body"]);
             let response = match self
@@ -755,6 +756,12 @@ impl Assistant {
                         "hint": enrichers::NEW_PREVIEW,
                     }));
                 }
+                (_, Some(code)) if reverse && code == enrichers::NEGATIVE_UNCONFIRMED => {
+                    results.push(json!({
+                        "index": index, "status": "failed", "code": code, "message": message,
+                        "hint": enrichers::REVERSE_ON_SCREEN,
+                    }));
+                }
                 (_, code) => {
                     results.push(json!({ "index": index, "status": "failed", "code": code, "message": message }));
                 }
@@ -797,6 +804,16 @@ fn purchase_write(method: &Method, path: &str) -> bool {
             .is_some_and(|id| Uuid::parse_str(id).is_ok()),
         _ => false,
     }
+}
+
+/// ADR 0032 D6: `POST /movements/{id}/reverse`.
+fn reverse_write(method: &Method, path: &str) -> bool {
+    let path = path.split_once('?').map_or(path, |(path, _)| path);
+    *method == Method::POST
+        && path
+            .strip_prefix("/movements/")
+            .and_then(|rest| rest.strip_suffix("/reverse"))
+            .is_some_and(|id| Uuid::parse_str(id).is_ok())
 }
 
 fn invoice_write(method: &Method, path: &str) -> Option<&'static str> {

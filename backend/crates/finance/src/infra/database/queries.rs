@@ -421,6 +421,24 @@ pub async fn find_salary_payments_since(
         .collect())
 }
 
+/// ADR 0032 D3.4 (inventory's `HarvestClosingDirectory`): the harvests among
+/// `harvest_ids` with a closing in force, not reopened, partial ones included
+/// (the same rule as `HarvestClosingRepository::in_force`).
+pub async fn find_harvests_with_closing_in_force(
+    pool: &PgPool,
+    company_id: Uuid,
+    harvest_ids: &[Uuid],
+) -> Result<Vec<Uuid>, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT harvest_id FROM finance.harvest_closings
+         WHERE company_id = $1 AND harvest_id = ANY($2) AND reopened_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(harvest_ids)
+    .fetch_all(pool)
+    .await?)
+}
+
 pub async fn find_title_partner_id(
     pool: &PgPool,
     company_id: Uuid,

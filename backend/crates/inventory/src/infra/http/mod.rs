@@ -12,6 +12,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
@@ -69,6 +70,7 @@ pub fn router(
     partners: Arc<dyn PartnerDirectory>,
     memberships: Arc<dyn MembershipDirectory>,
     companies: Arc<dyn CompanyDirectory>,
+    harvest_closings: Arc<dyn HarvestClosingDirectory>,
     limits: BatchLimits,
 ) -> Router {
     let products: Arc<dyn ProductRepository> = Arc::new(PgProductRepository::new(pool.clone()));
@@ -120,6 +122,7 @@ pub fn router(
             products.clone(),
             harvests.clone(),
             partners.clone(),
+            harvest_closings,
         ),
         list_stock_balances: ListStockBalancesUseCase::new(balances, products, harvests, partners),
     };
@@ -205,6 +208,7 @@ pub fn router(
         movement::RegisteredMovementsBody,
         movement::PreviewBalanceData,
         movement::PreviewTakenData,
+        movement::ReverseMovementBody,
         movement::MovementBatchPreviewData,
         movement::MovementBatchPreviewBody,
         movement::MovementListBody,
@@ -253,6 +257,7 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::infra::database::testing::{migrate, outbox_types};
@@ -274,6 +279,7 @@ mod tests {
                 Arc::new(FakePartnerDirectory::default().with(company_id, joao, "João da Silva")),
                 Arc::new(FakeMembershipDirectory::default()),
                 Arc::new(FakeCompanyDirectory::default()),
+                Arc::new(FakeHarvestClosingDirectory::default()),
                 BatchLimits::default(),
             ),
             company_id,
@@ -954,6 +960,7 @@ mod tests {
                     .with(filial, "11222333000262")
                     .with(stranger, "52998224725"),
             ),
+            Arc::new(FakeHarvestClosingDirectory::default()),
             BatchLimits::default(),
         );
         let api = |company_id| Api {
@@ -1106,6 +1113,7 @@ mod tests {
                     .with(matriz, "11222333000181")
                     .with(filial, "11222333000262"),
             ),
+            Arc::new(FakeHarvestClosingDirectory::default()),
             BatchLimits::default(),
         );
         let api = Api {

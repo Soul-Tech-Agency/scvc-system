@@ -16,6 +16,7 @@ mod companies;
 mod corrections;
 mod generic;
 mod invoices;
+mod manual_reversal;
 mod negative_balance;
 mod negative_balance_qa;
 mod negative_manual;

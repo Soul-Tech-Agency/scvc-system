@@ -115,6 +115,24 @@ pub struct RegisterMovementBody {
     confirm_negative_balance: Option<bool>,
 }
 
+/// ADR 0032 D5: the optional body of `POST /movements/{id}/reverse`; no body,
+/// an empty body and `{}` reverse as before.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReverseMovementBody {
+    /// Optional. Trimmed; empty or blank is `null`. At most 200 characters, no control
+    /// characters (line breaks included): otherwise 422 `invalid` on `reason`. Stored on the
+    /// reversal and in the audit (personal field). Accepted on every reversal.
+    #[serde(default)]
+    #[schema(example = "Saída lançada por engano; o uso vai pelas aplicações no talhão.")]
+    reason: Option<String>,
+    /// Only meaningful on a manual reversal: lets its partner lines leave a balance below zero
+    /// (ADR 0031 D1 `OnConfirmation`). Ignored for the company's own stock (never below zero) and
+    /// for the other reversals. Not honoured for an integration key or an assistant.
+    #[serde(default)]
+    confirm_negative_balance: bool,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MovementLineData {
     #[schema(example = 1)]
@@ -672,14 +690,18 @@ pub async fn get(
     tag = "inventory",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The movement's id")),
+    request_body(
+        content = Option<ReverseMovementBody>,
+        description = "Optional (ADR 0032 D5): no body, an empty body (with or without `Content-Type`) and `{}` reverse as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request`"
+    ),
     responses(
-        (status = 200, description = "The movement, now with `reversed_by_id`. Only a `purchase` or `sale` transfer, or an entry of an input purchase, is reversible; for an input purchase, every entry of the purchase is reversed together. The request has no body. `negative_balances` is always empty (a reversal never takes a balance below zero)", body = RegisteredMovementBody),
-        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity and line cost, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every partner balance the reversal left below zero, which only a confirmed manual reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements`", body = RegisteredMovementBody),
+        (status = 400, description = "Malformed id or body, an unknown body field, or a non-empty body without `Content-Type: application/json` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No movement with a line in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The movement was reversed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The movement cannot be reversed or already was (`movement_not_reversible`), a balance no longer has the quantity (`insufficient_stock`), or a balance would pass the largest quantity or value it holds (`invalid`, with `field` `lines.<index>.quantity`)", body = ErrorBody),
+        (status = 409, description = "The movement was reversed at the same time (`conflict`); nothing was written", body = ErrorBody),
+        (status = 422, description = "`movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -687,10 +709,22 @@ pub async fn reverse(
     State(usecases): InventoryState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<ReverseMovementBody>>,
 ) -> Result<Json<RegisteredMovementBody>, UseCaseError> {
+    let ReverseMovementBody {
+        reason,
+        confirm_negative_balance,
+    } = body.map(|ApiJson(body)| body).unwrap_or_default();
     let response = usecases
         .reverse_movement
-        .handle(&actor, ReverseMovementRequest { id })
+        .handle(
+            &actor,
+            ReverseMovementRequest {
+                id,
+                reason,
+                confirm_negative_balance,
+            },
+        )
         .await?;
     Ok(Json(RegisteredMovementBody {
         data: MovementData::new(&response.data, &response.labels),

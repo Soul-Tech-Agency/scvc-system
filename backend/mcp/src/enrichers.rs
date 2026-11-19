@@ -266,7 +266,27 @@ fn sacks(grams: i64) -> String {
 }
 
 pub const NEGATIVE_FLAG: &str = "confirm_negative_balance";
+const MOVEMENT_REVERSE: &str = "inventory_movement_reverse";
+
+/// ADR 0032 D6: the assistant never confirms a negative reversal, so the
+/// model's flag is dropped (the API would not honour it either).
+fn without_negative_flag(body: &Value) -> Enriched {
+    match body {
+        Value::Object(fields) if fields.contains_key(NEGATIVE_FLAG) => {
+            let mut sent = fields.clone();
+            sent.remove(NEGATIVE_FLAG);
+            Enriched {
+                body: Some(Value::Object(sent)),
+                ..Enriched::default()
+            }
+        }
+        _ => Enriched::default(),
+    }
+}
 pub const NEGATIVE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
+/// ADR 0032 D6: the assistant cannot confirm a reversal that leaves a
+/// partner's balance below zero; that is done on the movement screen.
+pub const REVERSE_ON_SCREEN: &str = "Este estorno deixa o saldo do parceiro negativo e precisa da confirmação de quem vê o saldo. Estorne pela tela do movimento, que mostra o saldo e pede a confirmação.";
 pub const NEW_PREVIEW: &str = "A compra deixaria o saldo do produtor negativo, e a prévia não mostrou isso. Gere uma nova prévia; se o saldo não puder ser conferido, lance a compra pela tela.";
 
 /// What a purchase's preview read of the producer's balance names: the
@@ -480,7 +500,7 @@ fn blocked(operation_id: &str, code: &str, message: &str) -> Enriched {
 
 pub fn note(operation_id: &str) -> Option<&'static str> {
     match operation_id {
-        "inventory_movement_reverse" => Some("Desfaz a entrada no estoque"),
+        MOVEMENT_REVERSE => Some("Desfaz o movimento no estoque (lança o movimento inverso)"),
         "procurement_purchase_request_undo_buy" => Some(
             "O pedido não é apagado: a compra sai dele e o pedido volta a uma etapa anterior. Você pode marcar a compra de novo.",
         ),
@@ -621,6 +641,7 @@ impl Assistant {
             INVOICE_CANCEL => Ok(Self::invoice_cancel(before, body)),
             crate::attach::DOCUMENT_LINK => self.document_link(identity, path_args, body).await,
             PURCHASE_REGISTER => Ok(self.purchase_balance(identity, body, batch).await),
+            MOVEMENT_REVERSE => Ok(without_negative_flag(body)),
             _ => Ok(Enriched::default()),
         }
     }
