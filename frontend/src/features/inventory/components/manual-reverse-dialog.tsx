@@ -239,6 +239,12 @@ export function ManualReverseDialog({
   const [wasOpen, setWasOpen] = useState(open);
   const backButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
+  const refusalBox = useRef<HTMLDivElement>(null);
+
+  // On a short screen the refusal lands below the fold of the scroll area: bring it into view.
+  useEffect(() => {
+    if (refusal) refusalBox.current?.scrollIntoView({ block: "nearest" });
+  }, [refusal]);
   const returnToConfirm = useRef(false);
   const form = useForm<ReverseReasonInput, unknown, ReverseReasonValues>({
     resolver: zodResolver(reverseReasonSchema),
@@ -354,7 +360,7 @@ export function ManualReverseDialog({
       }}
     >
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg"
+        className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg [&>form]:flex [&>form]:min-h-0 [&>form]:flex-col"
         showCloseButton={!pending && !negative && !blocked}
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();
@@ -414,9 +420,9 @@ export function ManualReverseDialog({
               onSubmit={onSubmit}
               apiErrors={API_ERRORS}
               warnOnLeave={false}
-              className="min-h-0 gap-4"
+              className="min-h-0 flex-1 gap-4"
             >
-              <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1">
+              <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1">
                 {line ? <Summary kind={kind} movement={movement} line={line} /> : null}
                 <FormField
                   control={form.control}
@@ -437,7 +443,11 @@ export function ManualReverseDialog({
                     />
                   )}
                 />
-                {refusal ? <RefusalAlert refusal={refusal} kind={kind} line={line} /> : null}
+                {refusal ? (
+                  <div ref={refusalBox}>
+                    <RefusalAlert refusal={refusal} kind={kind} line={line} />
+                  </div>
+                ) : null}
               </div>
               <DialogFooter>
                 {blocked ? (

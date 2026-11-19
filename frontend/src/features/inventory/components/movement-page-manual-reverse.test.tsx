@@ -109,6 +109,24 @@ function refusal(status: number, error: Record<string, unknown>) {
   return HttpResponse.json({ error: { field: null, ...error } }, { status });
 }
 
+function negativeRefusal() {
+  return refusal(422, {
+    code: "negative_balance_unconfirmed",
+    field: "lines.0.quantity",
+    message: "O saldo de Marco Filho fica negativo.",
+    balance: {
+      index: 0,
+      line: 0,
+      product_id: "p",
+      owner_id: PARTNER,
+      harvest_id: HARVEST,
+      unit: "kilogram",
+      current: 36_867_560,
+      resulting: -39_058_480,
+    },
+  });
+}
+
 async function openDialog(name: string) {
   await userEvent.click(await screen.findByRole("button", { name: "Estornar" }));
   return screen.findByRole("dialog", { name });
@@ -310,6 +328,58 @@ describe("MovementPage, estorno of a manual movement", () => {
     await waitFor(() => expect(success).toHaveBeenCalledWith("Ajuste estornado. O saldo de Marco Filho ficou negativo."));
   });
 
+  it("goes back to the first step with the closing refusal when Estornar assim is refused", async () => {
+    serveMovement(partnerIncrease);
+    const sent = serveReverse((body) =>
+      body.includes("confirm_negative_balance")
+        ? refusal(422, {
+            code: "harvest_closing_in_force",
+            harvest_id: OTHER_HARVEST,
+            message: "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de estornar este movimento.",
+          })
+        : negativeRefusal(),
+    );
+    const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
+    renderPage(<MovementPage id="m2" />);
+
+    const dialog = await openDialog("Estornar o ajuste de Soja?");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo do estorno/ }), "Desfaz o ajuste");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    const step = await screen.findByRole("dialog", { name: "O saldo do produtor vai ficar negativo" });
+    await userEvent.click(within(step).getByRole("button", { name: "Estornar assim" }));
+
+    const back = await screen.findByRole("dialog", { name: "Estornar o ajuste de Soja?" });
+    const alert = await within(back).findByRole("alert");
+    expect(alert).toHaveTextContent("A safra Soja 2025/26 está fechada.");
+    expect(within(alert).getByRole("link", { name: "Ver a posição da safra" })).toHaveAttribute(
+      "href",
+      `/comercial/posicao-da-safra?safra=${OTHER_HARVEST}`,
+    );
+    expect(within(back).getByRole("textbox", { name: /Motivo do estorno/ })).toHaveValue("Desfaz o ajuste");
+    await waitFor(() => expect(within(back).getByRole("button", { name: "Estornar" })).toHaveFocus());
+    expect(error).not.toHaveBeenCalled();
+    expect(JSON.parse(sent.bodies[1] ?? "")).toEqual({ reason: "Desfaz o ajuste", confirm_negative_balance: true });
+  });
+
+  it("goes back to the first step on Escape in the negative step, with the reason kept", async () => {
+    serveMovement(partnerIncrease);
+    const sent = serveReverse(() => negativeRefusal());
+    renderPage(<MovementPage id="m2" />);
+
+    const dialog = await openDialog("Estornar o ajuste de Soja?");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo do estorno/ }), "Desfaz o ajuste");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    const step = await screen.findByRole("dialog", { name: "O saldo do produtor vai ficar negativo" });
+    await waitFor(() => expect(within(step).getByRole("button", { name: "Voltar" })).toHaveFocus());
+
+    await userEvent.keyboard("{Escape}");
+
+    const back = await screen.findByRole("dialog", { name: "Estornar o ajuste de Soja?" });
+    expect(within(back).getByRole("textbox", { name: /Motivo do estorno/ })).toHaveValue("Desfaz o ajuste");
+    await waitFor(() => expect(within(back).getByRole("button", { name: "Estornar" })).toHaveFocus());
+    expect(sent.bodies).toHaveLength(1);
+  });
+
   it("shows the company stock refusal with today's and the resulting balance, and no confirmation", async () => {
     serveMovement(companyIncrease);
     serveReverse(() =>
@@ -329,6 +399,7 @@ describe("MovementPage, estorno of a manual movement", () => {
         },
       }),
     );
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
     renderPage(<MovementPage id="m3" />);
 
     const dialog = await openDialog("Estornar o ajuste de Soja?");
@@ -342,6 +413,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     );
     expect(screen.queryByRole("button", { name: "Estornar assim" })).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Estornar" })).toBeEnabled();
+    expect(scroll.mock.contexts).toContain(alert.parentElement);
   });
 
   it("keeps a closing in force inside the dialog with the position link from error.harvest_id", async () => {
@@ -399,13 +471,17 @@ describe("MovementPage, estorno of a manual movement", () => {
     ["not_reversible", "Este movimento não pode ser estornado."],
   ])("shows %s, reads the movement again, and leaves only Fechar", async (reason, message) => {
     let reads = 0;
+    let reversedElsewhere = false;
     server.use(
       http.get("/movements/{id}", ({ response }) => {
         reads += 1;
-        return response(200).json({ data: scoreExit });
+        return response(200).json({ data: reversedElsewhere ? { ...scoreExit, reversed_by_id: "r1" } : scoreExit });
       }),
     );
-    serveReverse(() => refusal(422, { code: "movement_not_reversible", reason, message }));
+    serveReverse(() => {
+      reversedElsewhere = reason === "already_reversed";
+      return refusal(422, { code: "movement_not_reversible", reason, message });
+    });
     renderPage(<MovementPage id="m1" />);
 
     const dialog = await openDialog("Estornar a saída de Score Flexi?");
@@ -416,6 +492,11 @@ describe("MovementPage, estorno of a manual movement", () => {
     expect(within(dialog).queryByRole("button", { name: "Estornar" })).toBeNull();
     await userEvent.click(within(dialog).getByRole("button", { name: "Fechar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    if (reversedElsewhere) {
+      expect(await screen.findByText("Estornado")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Ver o estorno" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Estornar" })).toBeNull();
+    }
   });
 
   it("keeps the reason on a lost connection and lets the person try again", async () => {
