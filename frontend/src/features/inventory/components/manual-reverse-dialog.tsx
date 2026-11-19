@@ -67,6 +67,7 @@ const CLOSING_IN_FORCE = "harvest_closing_in_force";
 const INSUFFICIENT_STOCK = "insufficient_stock";
 const NEGATIVE_UNCONFIRMED = "negative_balance_unconfirmed";
 const CLOSE_CODES = ["conflict", "forbidden", "not_found"];
+const FIELDSET_OUT_OF_LAYOUT_SO_THE_SCROLL_AREA_SHRINKS = "contents";
 
 const API_ERRORS: ApiErrorOptions<ReverseReasonInput> = {
   codes: Object.fromEntries(
@@ -241,7 +242,6 @@ export function ManualReverseDialog({
   const confirmButton = useRef<HTMLButtonElement>(null);
   const refusalBox = useRef<HTMLDivElement>(null);
 
-  // On a short screen the refusal lands below the fold of the scroll area: bring it into view.
   useEffect(() => {
     if (refusal) refusalBox.current?.scrollIntoView({ block: "nearest" });
   }, [refusal]);
@@ -420,9 +420,7 @@ export function ManualReverseDialog({
               onSubmit={onSubmit}
               apiErrors={API_ERRORS}
               warnOnLeave={false}
-              // Chrome lays a fieldset's children out in an anonymous box that never gets the form's height
-              // limit, so the scroll area would not shrink: the fieldset steps out of the layout instead.
-              className="contents"
+              className={FIELDSET_OUT_OF_LAYOUT_SO_THE_SCROLL_AREA_SHRINKS}
             >
               <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 pb-1">
                 {line ? <Summary kind={kind} movement={movement} line={line} /> : null}
