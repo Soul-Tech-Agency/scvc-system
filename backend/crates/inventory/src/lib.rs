@@ -6,6 +6,7 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::company_directory::CompanyDirectory;
+pub use application::ports::harvest_closing_directory::HarvestClosingDirectory;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::queries::balance::{BalanceKey, GrainBalanceSummary};

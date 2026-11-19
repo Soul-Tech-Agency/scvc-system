@@ -58,6 +58,15 @@ pub enum UseCaseError {
         shortfall: Box<StockShortfall>,
         shows_balances: bool,
     },
+    /// A business refusal (422) that names its sub-case (`error.reason`)
+    /// and, for a closed harvest, the harvest (`error.harvest_id`, ADR 0032 D5).
+    #[error("{message}")]
+    Refused {
+        code: &'static str,
+        message: String,
+        reason: Option<&'static str>,
+        harvest_id: Option<uuid::Uuid>,
+    },
     #[error("item {index}: {error}")]
     AtIndex {
         index: usize,

@@ -13,11 +13,12 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory, FinancePayrollDirectory,
-    FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory, InventoryHarvestCatalog,
-    InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
-    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
-    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
+    FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
+    FinanceHarvestClosingDirectory, FinancePayrollDirectory, FinancePlantingExpenses,
+    FinanceSalaryDirectory, FiscalNoteDirectory, InventoryHarvestCatalog, InventoryProductCatalog,
+    InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
+    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerDirectory,
+    PartyPartnerDirectory, PartyUserDirectory, StaffEmployeeDirectory,
     StaffPayrollEmployeeDirectory, WeighingTicketDirectory, fiscal_ports,
 };
 use crate::config::{Config, Environment};
@@ -268,6 +269,7 @@ fn api_routes(
                 partners.clone(),
                 memberships.clone(),
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
+                Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
                 config.inventory_batch,
             ),
             inventory::COMPANY_KINDS,
@@ -4281,6 +4283,7 @@ mod tests {
         assert_eq!(kept["data"]["status"], "closed", "{kept}");
     }
 
+    mod manual_reversal;
     mod negative_manual;
     mod qa_h4_purchase_confirm;
     mod qa_negstock;

@@ -496,6 +496,7 @@ fn kind_of(error: &UseCaseError) -> String {
         UseCaseError::FieldRule { code, field, .. } => format!("rule:{code}:{field}"),
         UseCaseError::StockShortfall { code, field, .. } => format!("rule:{code}:{field}"),
         UseCaseError::AtIndex { index, error } => format!("item:{index}:{}", kind_of(error)),
+        UseCaseError::Refused { code, .. } => format!("rule:{code}"),
         UseCaseError::NotFound(entity) => format!("not_found:{entity}"),
         UseCaseError::Conflict { code, .. } => format!("conflict:{code}"),
         UseCaseError::RateLimited { code, .. } => format!("rate_limited:{code}"),

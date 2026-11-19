@@ -195,7 +195,7 @@ fn contention(error: RepositoryError) -> UseCaseError {
 
 /// A registration refused: a balance refusal carries its balance, and every
 /// refusal of a batch of more than one item carries the item's index.
-fn refusal(
+pub(super) fn refusal(
     actor: &Actor,
     products: &[Product],
     registration: Registration,

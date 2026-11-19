@@ -466,6 +466,7 @@ fn error_detail(code: &str, message: &str) -> ErrorDetail {
         reason: None,
         index: None,
         balance: None,
+        harvest_id: None,
     }
 }
 

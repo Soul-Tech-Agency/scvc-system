@@ -85,6 +85,32 @@ impl MovementLine {
     }
 }
 
+/// ADR 0032 D3.3: why a movement cannot be reversed (`error.reason`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotReversible {
+    AlreadyReversed,
+    IsReversal,
+    Other,
+}
+
+impl NotReversible {
+    pub fn reason(self) -> &'static str {
+        match self {
+            NotReversible::AlreadyReversed => "already_reversed",
+            NotReversible::IsReversal => "is_reversal",
+            NotReversible::Other => "not_reversible",
+        }
+    }
+
+    pub fn message(self) -> &'static str {
+        match self {
+            NotReversible::AlreadyReversed => "Este movimento já foi estornado.",
+            NotReversible::IsReversal => "Um estorno não pode ser estornado.",
+            NotReversible::Other => "Este movimento não pode ser estornado.",
+        }
+    }
+}
+
 pub struct MovementDraft {
     pub company_id: Uuid,
     pub kind: MovementKind,
@@ -127,6 +153,10 @@ pub struct Movement {
     lines: Vec<MovementLine>,
     reversed_by_id: Option<Uuid>,
     negative_balance_confirmed: bool,
+    /// A reversal of a manual exit, loss or adjustment (ADR 0032 D4: its
+    /// partner lines may go below zero on confirmation). Known only while the
+    /// reversal is registered; never stored, so `false` on a restored movement.
+    reverses_manual: bool,
 }
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -152,6 +182,7 @@ impl Movement {
             lines: draft.lines,
             reversed_by_id: None,
             negative_balance_confirmed: false,
+            reverses_manual: false,
         };
         movement.check()?;
         if movement.occurred_at > movement.created_at {
@@ -175,6 +206,7 @@ impl Movement {
             lines: record.lines,
             reversed_by_id: record.reversed_by_id,
             negative_balance_confirmed: false,
+            reverses_manual: false,
         };
         movement.check()?;
         if !movement.costs_are_known() {
@@ -207,6 +239,35 @@ impl Movement {
             occurred_at,
             lines,
         })
+        .map(|reversal| Self {
+            reverses_manual: original.is_manual_stock_change(),
+            ..reversal
+        })
+    }
+
+    /// ADR 0032 D2: the optional reason of a reversal, under the movement
+    /// reason rule (trimmed, blank is none, at most 200 characters, no control
+    /// characters).
+    pub fn with_reason(self, reason: Option<&str>) -> Result<Self, DomainError> {
+        Ok(Self {
+            reason: REASON.optional(reason)?,
+            ..self
+        })
+    }
+
+    pub fn reverses_manual(&self) -> bool {
+        self.reverses_manual
+    }
+
+    /// ADR 0032 D1: a manual exit, loss or adjustment, the movements this ADR
+    /// makes reversible (sale and correction transfers are manual too, and
+    /// keep their own rules).
+    pub fn is_manual_stock_change(&self) -> bool {
+        self.origin == MovementOrigin::Manual
+            && matches!(
+                self.kind,
+                MovementKind::Exit | MovementKind::Loss | MovementKind::Adjustment
+            )
     }
 
     pub fn settle(self, costs: &[i64]) -> Result<Self, DomainError> {
@@ -308,18 +369,52 @@ impl Movement {
             && !matches!(self.origin, MovementOrigin::InputPurchase(_))
     }
 
+    #[cfg(test)]
     pub fn is_reversible(&self) -> bool {
-        if self.reversed_by_id.is_some() {
-            return false;
+        self.reversibility().is_ok()
+    }
+
+    /// ADR 0032 D1/D3.3: a purchase or sale transfer, an input-purchase entry,
+    /// or a manual exit, loss or adjustment, not reversed yet.
+    pub fn reversibility(&self) -> Result<(), NotReversible> {
+        if self.kind == MovementKind::Reversal {
+            return Err(NotReversible::IsReversal);
         }
-        match self.kind {
+        if self.reversed_by_id.is_some() {
+            return Err(NotReversible::AlreadyReversed);
+        }
+        let reversible = match self.kind {
             MovementKind::Transfer => matches!(
                 self.transfer_purpose,
                 Some(TransferPurpose::Purchase | TransferPurpose::Sale)
             ),
             MovementKind::Entry => matches!(self.origin, MovementOrigin::InputPurchase(_)),
-            _ => false,
+            MovementKind::Exit | MovementKind::Loss | MovementKind::Adjustment => {
+                self.is_manual_stock_change()
+            }
+            MovementKind::Reversal => false,
+        };
+        if reversible {
+            Ok(())
+        } else {
+            Err(NotReversible::Other)
         }
+    }
+
+    /// ADR 0032 D3.4: the harvests a manual reversal must find open, the
+    /// harvest of use first, then each line's, without repeats.
+    pub fn touched_harvests(&self) -> Vec<Uuid> {
+        let mut harvests: Vec<Uuid> = Vec::new();
+        for harvest in self
+            .used_in_harvest_id
+            .into_iter()
+            .chain(self.lines.iter().filter_map(MovementLine::harvest_id))
+        {
+            if !harvests.contains(&harvest) {
+                harvests.push(harvest);
+            }
+        }
+        harvests
     }
 
     pub fn partner_ids(&self) -> Vec<Uuid> {
@@ -1237,5 +1332,171 @@ mod tests {
         assert!(!increase.is_reversible());
         assert_eq!(field_of(closing(MovementKind::Adjustment, -10)), "origin");
         assert_eq!(field_of(closing(MovementKind::Entry, 10)), "origin");
+    }
+
+    fn manual(kind: MovementKind, quantity: i64, used_in: Option<Uuid>) -> Movement {
+        let company_id = Uuid::now_v7();
+        Movement::new(MovementDraft {
+            reason: matches!(kind, MovementKind::Adjustment | MovementKind::Loss)
+                .then(|| "Contagem".to_string()),
+            used_in_harvest_id: used_in,
+            ..draft(
+                kind,
+                vec![MovementLine::new(
+                    company_id,
+                    Uuid::now_v7(),
+                    None,
+                    Some(Uuid::now_v7()),
+                    quantity,
+                    LineCost::Known(quantity * 3),
+                )],
+            )
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn a_manual_exit_loss_or_adjustment_is_reversible_once() {
+        for (kind, quantity) in [
+            (MovementKind::Exit, -10),
+            (MovementKind::Loss, -10),
+            (MovementKind::Adjustment, -10),
+            (MovementKind::Adjustment, 10),
+        ] {
+            let mut movement = manual(kind, quantity, None);
+            assert_eq!(movement.reversibility(), Ok(()), "{kind:?}");
+            movement.mark_reversed_by(Uuid::now_v7());
+            assert_eq!(
+                movement.reversibility(),
+                Err(NotReversible::AlreadyReversed)
+            );
+        }
+    }
+
+    #[test]
+    fn a_reversal_a_manual_entry_a_correction_and_other_origins_say_why_they_are_not_reversible() {
+        let exit = manual(MovementKind::Exit, -10, None);
+        let reversal = Movement::reversal(&exit, Utc::now()).unwrap();
+        let company_id = Uuid::now_v7();
+        let ticket = Movement::new(MovementDraft {
+            origin: MovementOrigin::Ticket(Uuid::now_v7()),
+            ..draft(
+                MovementKind::Exit,
+                vec![line(
+                    company_id,
+                    Uuid::now_v7(),
+                    None,
+                    -10,
+                    LineCost::Known(0),
+                )],
+            )
+        })
+        .unwrap();
+        let applied = Movement::new(MovementDraft {
+            origin: MovementOrigin::FieldApplication(Uuid::now_v7()),
+            ..draft(
+                MovementKind::Exit,
+                vec![line(
+                    company_id,
+                    Uuid::now_v7(),
+                    None,
+                    -10,
+                    LineCost::Known(-5),
+                )],
+            )
+        })
+        .unwrap();
+        let correction = Movement::new(transfer(
+            Some(TransferPurpose::Correction),
+            Some(Uuid::now_v7()),
+            None,
+        ))
+        .unwrap();
+
+        assert_eq!(reversal.reversibility(), Err(NotReversible::IsReversal));
+        for movement in [
+            entry(company_id, Uuid::now_v7(), 10, 5),
+            correction,
+            ticket,
+            applied,
+        ] {
+            assert_eq!(
+                movement.reversibility(),
+                Err(NotReversible::Other),
+                "{movement:?}"
+            );
+        }
+        assert_eq!(NotReversible::AlreadyReversed.reason(), "already_reversed");
+        assert_eq!(
+            NotReversible::IsReversal.message(),
+            "Um estorno não pode ser estornado."
+        );
+    }
+
+    #[test]
+    fn the_reversal_keeps_each_line_harvest_and_never_copies_the_harvest_of_use() {
+        let used_in = Uuid::now_v7();
+        let exit = manual(MovementKind::Exit, -10, Some(used_in));
+
+        let reversal = Movement::reversal(&exit, Utc::now()).unwrap();
+
+        assert_eq!(reversal.used_in_harvest_id(), None);
+        assert_eq!(
+            reversal.lines()[0].harvest_id(),
+            exit.lines()[0].harvest_id()
+        );
+        assert!(reversal.lines()[0].harvest_id().is_some());
+        assert_eq!(reversal.lines()[0].quantity(), 10);
+        assert_eq!(reversal.lines()[0].cost(), LineCost::Known(30));
+        assert!(reversal.reverses_manual());
+    }
+
+    #[test]
+    fn the_reversal_stores_its_reason_trimmed_and_refuses_one_too_long_or_with_a_line_break() {
+        let exit = manual(MovementKind::Exit, -10, None);
+        let reversal = || Movement::reversal(&exit, Utc::now()).unwrap();
+
+        assert_eq!(
+            reversal()
+                .with_reason(Some("  Saída lançada por engano  "))
+                .unwrap()
+                .reason(),
+            Some("Saída lançada por engano")
+        );
+        assert_eq!(reversal().with_reason(Some("   ")).unwrap().reason(), None);
+        assert_eq!(reversal().with_reason(None).unwrap().reason(), None);
+        assert_eq!(
+            field_of(reversal().with_reason(Some(&"a".repeat(201)))),
+            "reason"
+        );
+        assert_eq!(
+            field_of(reversal().with_reason(Some("linha\noutra"))),
+            "reason"
+        );
+    }
+
+    #[test]
+    fn a_reversal_of_a_sale_does_not_count_as_a_manual_reversal() {
+        let sale = Movement::new(transfer(
+            Some(TransferPurpose::Sale),
+            None,
+            Some(Uuid::now_v7()),
+        ))
+        .unwrap();
+
+        assert!(
+            !Movement::reversal(&sale, Utc::now())
+                .unwrap()
+                .reverses_manual()
+        );
+    }
+
+    #[test]
+    fn the_touched_harvests_are_the_harvest_of_use_then_each_line_harvest_once() {
+        let used_in = Uuid::now_v7();
+        let exit = manual(MovementKind::Exit, -10, Some(used_in));
+        let line_harvest = exit.lines()[0].harvest_id().unwrap();
+
+        assert_eq!(exit.touched_harvests(), vec![used_in, line_harvest]);
     }
 }

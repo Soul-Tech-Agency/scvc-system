@@ -46,6 +46,10 @@ pub fn negative_policy(movement: &Movement, number: usize) -> NegativePolicy {
             _ => NegativePolicy::Never,
         },
         MovementKind::Adjustment if origin == OriginKind::Manual => NegativePolicy::OnConfirmation,
+        // ADR 0032 D4: the reversal of a manual movement (an increase
+        // adjustment's takes stock) follows the manual rule; every other
+        // reversal never goes below zero.
+        MovementKind::Reversal if movement.reverses_manual() => NegativePolicy::OnConfirmation,
         MovementKind::Transfer
         | MovementKind::Adjustment
         | MovementKind::Entry
@@ -236,5 +240,88 @@ mod tests {
             )),
             NegativePolicy::Never
         );
+    }
+}
+
+#[cfg(test)]
+mod reversal_tests {
+    use chrono::Utc;
+    use shared_kernel::value_objects::{MovementKind, TransferPurpose};
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
+    use crate::enterprise::value_objects::movement::line_cost::LineCost;
+    use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+
+    fn increase(owner_id: Option<Uuid>) -> Movement {
+        let company_id = Uuid::now_v7();
+        Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Adjustment,
+            origin: MovementOrigin::Manual,
+            transfer_purpose: None,
+            reason: Some("Contagem".to_string()),
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![MovementLine::new(
+                company_id,
+                Uuid::now_v7(),
+                owner_id,
+                Some(Uuid::now_v7()),
+                75_926_040,
+                LineCost::Known(0),
+            )],
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn the_reversal_of_a_manual_increase_of_a_partner_needs_the_confirmation() {
+        let reversal = Movement::reversal(&increase(Some(Uuid::now_v7())), Utc::now()).unwrap();
+
+        assert_eq!(
+            negative_policy(&reversal, 0),
+            NegativePolicy::OnConfirmation
+        );
+    }
+
+    #[test]
+    fn the_reversal_of_a_manual_increase_of_the_company_stock_never_goes_negative() {
+        let reversal = Movement::reversal(&increase(None), Utc::now()).unwrap();
+
+        assert_eq!(negative_policy(&reversal, 0), NegativePolicy::Never);
+    }
+
+    #[test]
+    fn the_reversal_of_a_sale_keeps_never() {
+        let company_id = Uuid::now_v7();
+        let product_id = Uuid::now_v7();
+        let sale = Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::Manual,
+            transfer_purpose: Some(TransferPurpose::Sale),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![
+                MovementLine::new(company_id, product_id, None, None, -10, LineCost::Known(0)),
+                MovementLine::new(
+                    company_id,
+                    product_id,
+                    Some(Uuid::now_v7()),
+                    None,
+                    10,
+                    LineCost::Known(0),
+                ),
+            ],
+        })
+        .unwrap();
+        let reversal = Movement::reversal(&sale, Utc::now()).unwrap();
+
+        assert_eq!(negative_policy(&reversal, 1), NegativePolicy::Never);
     }
 }

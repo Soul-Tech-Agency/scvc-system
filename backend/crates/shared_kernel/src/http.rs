@@ -41,6 +41,10 @@ pub struct ErrorDetail {
     pub index: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub balance: Option<ErrorBalance>,
+    /// ADR 0032 D5: the closed harvest of `harvest_closing_in_force`; omitted
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harvest_id: Option<uuid::Uuid>,
 }
 
 /// The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).
@@ -104,6 +108,7 @@ impl ErrorBody {
                 reason: None,
                 index: None,
                 balance: None,
+                harvest_id: None,
             },
         }
     }
@@ -161,6 +166,17 @@ impl UseCaseError {
             } => {
                 let mut body = body(code, &message).with_field(field);
                 body.error.balance = Some(ErrorBalance::of(*shortfall, shows_balances));
+                (StatusCode::UNPROCESSABLE_ENTITY, body)
+            }
+            UseCaseError::Refused {
+                code,
+                message,
+                reason,
+                harvest_id,
+            } => {
+                let mut body = body(code, &message);
+                body.error.reason = reason.map(str::to_string);
+                body.error.harvest_id = harvest_id;
                 (StatusCode::UNPROCESSABLE_ENTITY, body)
             }
             UseCaseError::AtIndex { index, error } => {
@@ -483,6 +499,33 @@ mod tests {
             .into(),
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({ "error": { "code": "insufficient_stock", "message": "Saldo insuficiente." } }),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_refusal_answers_422_with_its_reason_and_harvest_only_when_set() {
+        let harvest_id = uuid::Uuid::now_v7();
+        assert_error(
+            UseCaseError::Refused {
+                code: "harvest_closing_in_force",
+                message: "A safra Soja 2026/27 está fechada.".to_string(),
+                reason: None,
+                harvest_id: Some(harvest_id),
+            },
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": { "code": "harvest_closing_in_force", "message": "A safra Soja 2026/27 está fechada.", "harvest_id": harvest_id } }),
+        )
+        .await;
+        assert_error(
+            UseCaseError::Refused {
+                code: "movement_not_reversible",
+                message: "Este movimento já foi estornado.".to_string(),
+                reason: Some("already_reversed"),
+                harvest_id: None,
+            },
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "error": { "code": "movement_not_reversible", "message": "Este movimento já foi estornado.", "reason": "already_reversed" } }),
         )
         .await;
     }
