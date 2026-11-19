@@ -202,9 +202,7 @@ async fn qa_ac9_a_partner_non_grain_decrease_asks_then_goes_negative(pool: PgPoo
     let diesel = world
         .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
         .await;
-    let decrease = |confirm: bool| {
-        json!({ "kind": "adjustment", "direction": "decrease", "reason": "Contagem", "confirm_negative_balance": confirm, "lines": [{ "product_id": diesel, "owner_id": a, "quantity": 7_000 }] })
-    };
+    let decrease = |confirm: bool| json!({ "kind": "adjustment", "direction": "decrease", "reason": "Contagem", "confirm_negative_balance": confirm, "lines": [{ "product_id": diesel, "owner_id": a, "quantity": 7_000 }] });
 
     let refused = world
         .refused_with(decrease(false), "negative_balance_unconfirmed")
@@ -274,7 +272,10 @@ async fn qa_ac6_ac13_the_audit_marks_only_a_confirmation_that_was_used(pool: PgP
     let (actor_kind, after) = world.audit_after(&used).await;
     assert_eq!(actor_kind, "user");
     assert_eq!(after["negative_balance_confirmed"], true, "{after}");
-    assert_eq!(after["negative_balances"][0]["quantity"], -500_000, "{after}");
+    assert_eq!(
+        after["negative_balances"][0]["quantity"], -500_000,
+        "{after}"
+    );
     assert_eq!(world.soy(a, h).await, -500_000);
     assert_eq!(world.soy(Some(&b), h).await, 1_100_000);
 }
@@ -302,7 +303,10 @@ async fn qa_ac5_a_partner_loss_still_refuses_even_confirmed(pool: PgPool) {
             .await;
         assert_eq!(refused["error"]["message"], "Saldo insuficiente.");
         assert_eq!(refused["error"]["balance"]["current"], 1_000, "{refused}");
-        assert_eq!(refused["error"]["balance"]["resulting"], -1_000, "{refused}");
+        assert_eq!(
+            refused["error"]["balance"]["resulting"], -1_000,
+            "{refused}"
+        );
     }
     assert_eq!(world.movements().await, before);
     assert_eq!(world.soy(a, h).await, 1_000);
@@ -356,7 +360,10 @@ async fn qa_ac10_undo_by_the_opposite_movement_and_no_reverse_route(pool: PgPool
     world
         .created_movement(world.correct((b, h), (a, h), 3_000_000, false))
         .await;
-    assert_eq!((world.soy(a, h).await, world.soy(b, h).await), (1_000_000, 0));
+    assert_eq!(
+        (world.soy(a, h).await, world.soy(b, h).await),
+        (1_000_000, 0)
+    );
 
     // Again, but B spent part of it: undoing needs B's confirmation (AC-1).
     world
@@ -465,10 +472,8 @@ async fn qa_ac7_parallel_lines_on_one_partner_key_add_up(pool: PgPool) {
     let b = world.producer("Parceiro B", "(14) 98888-7002", B_DOC).await;
     let (a, b) = (Some(a.as_str()), Some(b.as_str()));
 
-    let confirmed = join_all(
-        (0..8).map(|_| world.post(world.adjust("decrease", a, h, 1_000, true))),
-    )
-    .await;
+    let confirmed =
+        join_all((0..8).map(|_| world.post(world.adjust("decrease", a, h, 1_000, true)))).await;
     for (status, answer) in &confirmed {
         assert_eq!(*status, StatusCode::CREATED, "{answer}");
     }
@@ -477,15 +482,13 @@ async fn qa_ac7_parallel_lines_on_one_partner_key_add_up(pool: PgPool) {
     world
         .created_movement(world.adjust("increase", b, h, 4_000, false))
         .await;
-    let unconfirmed = join_all(
-        (0..8).map(|index| {
-            world.post(if index % 2 == 0 {
-                world.adjust("decrease", b, h, 1_000, false)
-            } else {
-                world.correct((b, h), (a, h), 1_000, false)
-            })
-        }),
-    )
+    let unconfirmed = join_all((0..8).map(|index| {
+        world.post(if index % 2 == 0 {
+            world.adjust("decrease", b, h, 1_000, false)
+        } else {
+            world.correct((b, h), (a, h), 1_000, false)
+        })
+    }))
     .await;
     let created = unconfirmed
         .iter()
@@ -506,4 +509,95 @@ async fn qa_ac7_parallel_lines_on_one_partner_key_add_up(pool: PgPool) {
     }
     assert_eq!(created, 4);
     assert_eq!(world.soy(b, h).await, 0);
+}
+
+/// Ferrolho S1 M-1 (c5c9d04b): through a connected assistant with a confirmed
+/// preview, `confirm_negative_balance` is not honoured on a `Correction` or a
+/// decrease (422 `negative_balance_unconfirmed`, nothing written); a manual
+/// exit keeps today's confirmation. The same member on the screen may confirm.
+#[sqlx::test]
+async fn qa_m1_an_assistant_connection_cannot_confirm_a_correction_or_decrease(pool: PgPool) {
+    let Connected {
+        api,
+        session,
+        company,
+        access,
+    } = connect_assistant_with(pool, "full").await;
+    let screen = |method: &'static str, path: &'static str, body: Value| {
+        let (api, session, company) = (&api, session.clone(), company.clone());
+        async move {
+            api.call(method, path, Some(&session), Some(&company), Some(body))
+                .await
+        }
+    };
+    let (status, _, diesel) = screen(
+        "POST",
+        "/products",
+        json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{diesel}");
+    let diesel = diesel["data"]["id"].as_str().unwrap().to_string();
+    let partner = |name: &str, phone: &str, document: &str| json!({ "name": name, "phone": phone, "document": document, "types": ["producer"] });
+    let (status, _, a) = screen(
+        "POST",
+        "/partners",
+        partner("Parceiro A", "(14) 98888-7001", A_DOC),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{a}");
+    let a = a["data"]["id"].as_str().unwrap().to_string();
+    let (status, _, b) = screen(
+        "POST",
+        "/partners",
+        partner("Parceiro B", "(14) 98888-7002", B_DOC),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{b}");
+    let b = b["data"]["id"].as_str().unwrap().to_string();
+    let line = |owner: &str, quantity: i64| json!({ "product_id": diesel, "owner_id": owner, "quantity": quantity });
+    let decrease = json!({ "kind": "adjustment", "direction": "decrease", "reason": "Contagem", "confirm_negative_balance": true, "lines": [line(&a, 1_000)] });
+    let correction = json!({ "kind": "transfer", "transfer_purpose": "correction", "confirm_negative_balance": true, "lines": [line(&a, 1_000), line(&b, 1_000)] });
+    let exit =
+        json!({ "kind": "exit", "confirm_negative_balance": true, "lines": [line(&a, 1_000)] });
+    let quantity = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE(sum(quantity), 0)::bigint FROM inventory.stock_balances WHERE owner_id = $1",
+        )
+        .bind(a.parse::<Uuid>().unwrap())
+        .fetch_one(&api.pool)
+        .await
+        .unwrap()
+    };
+    let movements = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM inventory.movements")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap()
+    };
+
+    for body in [decrease.clone(), correction.clone()] {
+        let (status, refused) = confirmed_send(&api, &access, "POST", "/movements", body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(
+            refused["error"]["code"], "negative_balance_unconfirmed",
+            "{refused}"
+        );
+        assert_eq!(
+            refused["error"]["balance"]["owner_id"],
+            a.as_str(),
+            "{refused}"
+        );
+    }
+    assert_eq!((movements().await, quantity().await), (0, 0));
+
+    let (status, out) = confirmed_send(&api, &access, "POST", "/movements", exit).await;
+    assert_eq!(status, StatusCode::CREATED, "{out}");
+    assert_eq!(quantity().await, -1_000);
+
+    let (status, _, out) = screen("POST", "/movements", decrease).await;
+    assert_eq!(status, StatusCode::CREATED, "{out}");
+    let (status, _, out) = screen("POST", "/movements", correction).await;
+    assert_eq!(status, StatusCode::CREATED, "{out}");
+    assert_eq!(quantity().await, -3_000);
 }
