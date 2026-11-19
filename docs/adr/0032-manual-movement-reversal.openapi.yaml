@@ -1,0 +1,101 @@
+# OpenAPI 3.1 fragment for ADR 0032 (manual movement reversal), for the backend, MSW and the MCP catalog.
+# Delta on POST /movements/{id}/reverse only; every other route is unchanged. Synthetic ids and figures.
+# Quantities are in the product's smallest unit (grams for grain), as every movement quantity.
+openapi: 3.1.0
+info: { title: ADR 0032 manual movement reversal (fragment), version: 0.1.0 }
+paths:
+  /movements/{id}/reverse:
+    post:
+      operationId: inventory_movement_reverse
+      description: >-
+        Reverses a movement by registering its mirror (origin reversal, same product, owner, line harvest_id, quantity and
+        line cost, opposite sign); the original is never changed and gains reversed_by_id. Reversible: a purchase or sale
+        transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss
+        or adjustment. A manual entry, a manual transfer, a reversal and the origins ticket, field_application and
+        harvest_closing are not. The body is optional: no body, an empty body and {} behave as before; a non-empty body needs Content-Type application/json (400 bad_request otherwise).
+        For a reversed manual movement only: refused while a harvest closing is in force (partial included) on the
+        original's used_in_harvest_id or on a line's harvest_id; a line that takes a partner's balance below zero needs
+        confirm_negative_balance (same rule and payload as POST /movements, ADR 0031 D1-D3); the company's own stock never
+        goes below zero. Requires movement:create. An integration key's confirm_negative_balance is not honoured (ADR 0031
+        L-2, pending the user). Assistant: write, soft; the assistant's flag is not honoured (ADR 0032 D6).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReverseMovementBody' }
+            examples:
+              plain: { value: {} }
+              with_reason: { value: { reason: "Saída lançada por engano; o uso vai pelas aplicações no talhão." } }
+              confirmed: { value: { reason: "Desfaz o ajuste 01a1f139", confirm_negative_balance: true } }
+      responses:
+        "200":
+          description: >-
+            The original movement, now with reversed_by_id (RegisteredMovementBody, unchanged shape). negative_balances lists
+            every partner balance the reversal left below zero (only possible for a confirmed manual reversal; empty
+            otherwise), with quantity null without stock_balance:read, as POST /movements.
+          content:
+            application/json:
+              example:
+                data: { id: 0a000000-0000-4000-8000-000000000001, kind: adjustment, origin: manual, reversed_by_id: 0b000000-0000-4000-8000-000000000002 }
+                negative_balances:
+                  - { product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, quantity: -39058480 }
+        "400": { description: "bad_request (malformed id or body) or company_required" }
+        "401": { description: unauthenticated }
+        "403": { description: "forbidden (no movement:create)" }
+        "404": { description: "not_found (no movement in the company)" }
+        "409": { description: "conflict: the movement was reversed at the same time (unchanged); nothing written" }
+        "422":
+          description: >-
+            movement_not_reversible with error.reason (already_reversed | is_reversal | not_reversible);
+            harvest_closing_in_force with error.harvest_id (the closed harvest; ErrorDetail gains the optional field); negative_balance_unconfirmed with error.balance (a partner line, manual reversal,
+            without the flag); insufficient_stock with error.balance (the company's own stock, flag or not; or any
+            reversal of a purchase, sale or input purchase, as today); invalid (field reason, or lines.<n>.quantity on overflow).
+          content:
+            application/json:
+              examples:
+                already_reversed:
+                  value: { error: { code: movement_not_reversible, reason: already_reversed, message: "Este movimento já foi estornado." } }
+                is_reversal:
+                  value: { error: { code: movement_not_reversible, reason: is_reversal, message: "Um estorno não pode ser estornado." } }
+                not_reversible:
+                  value: { error: { code: movement_not_reversible, reason: not_reversible, message: "Este movimento não pode ser estornado." } }
+                closing:
+                  value: { error: { code: harvest_closing_in_force, harvest_id: 3c000000-0000-4000-8000-000000000003, message: "A safra Soja 2026/27 está fechada. Reabra o fechamento da safra antes de estornar este movimento." } }
+                negative:
+                  value:
+                    error:
+                      code: negative_balance_unconfirmed
+                      field: lines.0.quantity
+                      message: "O saldo de Parceiro Exemplo em Soja, safra Soja 2025/26, fica negativo: -39.058,48 kg. Confirme para estornar assim."
+                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: 36867560, resulting: -39058480 }
+                company_stock:
+                  value:
+                    error:
+                      code: insufficient_stock
+                      field: lines.0.quantity
+                      message: "O estoque da companhia não tem essa quantidade."
+                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: null, harvest_id: null, unit: liter, current: 4000, resulting: -6000 }
+                reason:
+                  value: { error: { code: invalid, field: reason, message: "O motivo deve ter no máximo 200 caracteres." } }
+components:
+  schemas:
+    ReverseMovementBody:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: [string, "null"]
+          maxLength: 200
+          description: >-
+            Optional. Trimmed; empty or blank = null. At most 200 characters; no control characters (line breaks
+            included) → 422 invalid on reason. Stored on the reversal movement (inventory.movements.reason) and in the
+            audit (personal field). Accepted on every reversal; the web shows the field only on manual ones.
+        confirm_negative_balance:
+          type: boolean
+          default: false
+          description: >-
+            Only meaningful for a manual reversal: allows its partner lines to leave a balance below zero (ADR 0031 D1
+            OnConfirmation). Ignored for the company's own stock (never below zero) and for the other reversals (their
+            rules are unchanged). Not honoured for an integration key or the assistant.
