@@ -4282,6 +4282,7 @@ mod tests {
     }
 
     mod negative_manual;
+    mod qa_negative_manual;
     mod qa_h4_purchase_confirm;
     mod qa_negstock;
 
