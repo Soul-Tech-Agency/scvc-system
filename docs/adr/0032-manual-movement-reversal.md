@@ -52,7 +52,7 @@ What already exists, verified in the plan (§1 there, with file:line):
    | `is_reversal` | "Um estorno não pode ser estornado." |
    | `not_reversible` | "Este movimento não pode ser estornado." |
 
-4. **Harvest closing in force (manual reversals only):** 422 `harvest_closing_in_force`, "A safra {safra} está fechada. Reabra o fechamento da safra antes de estornar este movimento."
+4. **Harvest closing in force (manual reversals only):** 422 `harvest_closing_in_force`, "A safra {safra} está fechada. Reabra o fechamento da safra antes de estornar este movimento." The error carries **`error.harvest_id`**, the closed harvest (the first by `used_in_harvest_id`, then by line order).
    - The harvests checked are the original's `used_in_harvest_id` and every line's `harvest_id`.
    - "In force" means `reopened_at IS NULL`, **partial closings included** (Q-3).
    - Inventory checks through a new port, `HarvestClosingDirectory::in_force(company_id, &[harvest_id]) -> Vec<(harvest_id, harvest_name)>`, implemented in `app` over finance's `HarvestClosingRepository::in_force` (`finance/src/infra/database/harvest_closing_repository.rs:374`). Inventory never reads finance tables.
@@ -90,7 +90,7 @@ The user rejected "a reversal never goes negative". A **manual** reversal follow
 - The 200 shape is unchanged (`RegisteredMovementBody`). The description of `negative_balances` changes from "always empty" to D4's rule.
 - New in the 422s: `harvest_closing_in_force`, `error.reason` on `movement_not_reversible`, `negative_balance_unconfirmed` with `error.balance`, `insufficient_stock` with `error.balance`, and `invalid` on `reason`.
 - The 409 `conflict` and the 400/401/403/404 answers are unchanged.
-- **No new field in `ErrorDetail`** (shared_kernel). The closed harvest is named in the message. The web links "Ver o fechamento" from the movement's own harvest ids (see C-2).
+- **`ErrorDetail` gains one optional field, `harvest_id: uuid`** (shared_kernel; additive, omitted when null, like `balance` and `index` in ADR 0031). Only `harvest_closing_in_force` sets it; the message also names the harvest. Aligned with Paleta's design (`build/design-manual-reversal` @ 0b3a67eb).
 - `openapi.json` is regenerated from `utoipa` in S1. Lixa regenerates `schema.ts` from it, never by hand.
 
 ## D6. Integration keys and the assistant
@@ -124,10 +124,7 @@ The user rejected "a reversal never goes negative". A **manual** reversal follow
   - Optional, trimmed, blank sent or omitted = `null`, at most 200 characters, counted as Unicode characters (`chars`).
   - **Line breaks are refused**: control characters answer 422 `invalid` "O motivo tem caracteres inválidos." Use a single-line `Input` with the "0/200" counter, or a textarea that blocks Enter. A single-line `Input` is recommended.
   - Omit the field when it is empty.
-- **C-2, active closing:**
-  - 422 `harvest_closing_in_force`, "A safra {safra} está fechada. Reabra o fechamento da safra antes de estornar este movimento." No `closing_id` and no new error field (D5).
-  - **Link:** "Ver o fechamento" goes to the closings list filtered by the movement's harvest, using `used_in_harvest_id`, or else the line's `harvest_id`. The API supports this with `GET /harvest-closings?harvest_id=…&status=closed`. Whether the screen route takes that filter is Paleta's and Lixa's call; if it does not, show no link.
-  - The message names the harvest in every case.
+- **C-2, active closing:** 422 `harvest_closing_in_force` with **`error.harvest_id`** (D3.4, D5), and the message names the harvest. No `closing_id`. The design's link "Ver a posição da safra" (`/comercial/posicao-da-safra?safra={error.harvest_id}`, with `finance_report:read`) uses it.
 - **C-3:** the same code, `movement_not_reversible`, with `error.reason` `already_reversed` | `is_reversal` | `not_reversible` and the messages of D3.3. Re-read the movement on every `movement_not_reversible` and on 409 `conflict`, as today.
 - **C-4 (Q-2 changed):** yes, as D4.
   - The reverse call sends `confirm_negative_balance: true` only after the 422 `negative_balance_unconfirmed` step.
