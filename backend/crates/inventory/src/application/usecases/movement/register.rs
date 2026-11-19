@@ -1980,4 +1980,143 @@ mod tests {
         assert!(movements.events().is_empty());
         assert_eq!(movements.balance(own(&world, &world.diesel)), (100, 60));
     }
+
+    fn joao_decrease(world: &World, quantity: i64, confirm: bool) -> RegisterMovementRequest {
+        RegisterMovementRequest {
+            direction: Some(AdjustmentDirection::Decrease),
+            reason: Some("Troca entre parceiros".to_string()),
+            confirm_negative_balance: confirm,
+            ..request(
+                MovementKind::Adjustment,
+                vec![MovementLineInput {
+                    owner_id: Some(world.joao),
+                    ..line(&world.soybean, quantity)
+                }],
+            )
+        }
+    }
+
+    fn joao_correction(world: &World, quantity: i64, confirm: bool) -> RegisterMovementRequest {
+        RegisterMovementRequest {
+            confirm_negative_balance: confirm,
+            ..transfer(
+                world,
+                Some(TransferPurpose::Correction),
+                (Some(world.joao), None),
+                (Some(world.joao), Some(world.harvest.id())),
+                quantity,
+            )
+        }
+    }
+
+    async fn joao_below_zero(world: &World, below: i64) {
+        register(world, joao_exit(world, below, true)).await.unwrap();
+        assert_eq!(world.movements.balance(joao_soybean(world)), (-below, 0));
+    }
+
+    #[tokio::test]
+    async fn ac1_a_confirmed_correction_takes_a_negative_partner_further_below_zero() {
+        let world = world();
+        joao_below_zero(&world, 1_000).await;
+
+        let response = world
+            .usecase
+            .handle(&world.actor, joao_correction(&world, 600, true))
+            .await
+            .unwrap();
+
+        assert_eq!(world.movements.balance(joao_soybean(&world)), (-1_600, 0));
+        assert_eq!(
+            world.movements.balance((
+                world.company_id,
+                world.soybean.id(),
+                Some(world.joao),
+                Some(world.harvest.id())
+            )),
+            (600, 0)
+        );
+        assert_eq!(response.negative_balances.len(), 1);
+        assert_eq!(response.negative_balances[0].quantity, -1_600);
+    }
+
+    #[tokio::test]
+    async fn ac1_a_confirmed_correction_takes_a_positive_partner_below_zero() {
+        let world = world();
+        stock_joao(&world, 1_000).await;
+
+        register(&world, joao_correction(&world, 1_500, true))
+            .await
+            .unwrap();
+
+        assert_eq!(world.movements.balance(joao_soybean(&world)), (-500, 0));
+    }
+
+    #[tokio::test]
+    async fn ac2_a_confirmed_decrease_adjustment_takes_a_negative_partner_further_below_zero() {
+        let world = world();
+        joao_below_zero(&world, 1_000).await;
+
+        let response = world
+            .usecase
+            .handle(&world.actor, joao_decrease(&world, 600, true))
+            .await
+            .unwrap();
+
+        assert_eq!(world.movements.balance(joao_soybean(&world)), (-1_600, 0));
+        assert_eq!(response.negative_balances[0].quantity, -1_600);
+    }
+
+    #[tokio::test]
+    async fn ac3_without_the_flag_a_correction_or_decrease_beyond_a_partner_balance_asks_for_confirmation_and_writes_nothing()
+     {
+        let world = world();
+        joao_below_zero(&world, 1_000).await;
+        let written = world.movements.actions().len();
+
+        for refused in [
+            joao_correction(&world, 600, false),
+            joao_decrease(&world, 600, false),
+        ] {
+            let (code, _) = rule_of(register(&world, refused).await);
+            assert_eq!(code, "negative_balance_unconfirmed");
+        }
+
+        assert_eq!(world.movements.actions().len(), written);
+        assert_eq!(world.movements.balance(joao_soybean(&world)), (-1_000, 0));
+    }
+
+    #[tokio::test]
+    async fn ac4_company_stock_refuses_a_correction_or_decrease_beyond_its_balance_even_confirmed()
+    {
+        let world = world();
+        for confirm in [false, true] {
+            let correction = RegisterMovementRequest {
+                confirm_negative_balance: confirm,
+                ..transfer(
+                    &world,
+                    Some(TransferPurpose::Correction),
+                    (None, None),
+                    (Some(world.joao), None),
+                    600,
+                )
+            };
+            let decrease = RegisterMovementRequest {
+                direction: Some(AdjustmentDirection::Decrease),
+                reason: Some("Inventário".to_string()),
+                confirm_negative_balance: confirm,
+                ..request(MovementKind::Adjustment, vec![line(&world.soybean, 600)])
+            };
+            for refused in [correction, decrease] {
+                assert_eq!(
+                    rule_of(register(&world, refused).await),
+                    (
+                        "insufficient_stock",
+                        "Saldo insuficiente no estoque da companhia.".to_string()
+                    )
+                );
+            }
+        }
+        assert!(world.movements.actions().is_empty());
+        assert_eq!(world.movements.balance(own(&world, &world.soybean)), (0, 0));
+    }
 }

@@ -4272,6 +4272,7 @@ mod tests {
     }
 
     mod qa_h4_purchase_confirm;
+    mod negative_manual;
     mod qa_negstock;
 
     fn code_in(message: &notification::Message) -> String {
