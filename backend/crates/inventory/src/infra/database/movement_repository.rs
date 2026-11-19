@@ -510,7 +510,8 @@ async fn shortfall(
     let current: i64 = sqlx::query_scalar(
         "SELECT quantity FROM inventory.stock_balances
          WHERE company_id = $1 AND product_id = $2
-           AND owner_id IS NOT DISTINCT FROM $3 AND harvest_id IS NOT DISTINCT FROM $4",
+           AND owner_id IS NOT DISTINCT FROM $3 AND harvest_id IS NOT DISTINCT FROM $4
+         FOR UPDATE",
     )
     .bind(key.0)
     .bind(key.1)

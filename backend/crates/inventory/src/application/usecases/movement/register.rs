@@ -134,12 +134,16 @@ fn own_stock_message(error: UseCaseError, own_stock: bool) -> UseCaseError {
     }
 }
 
-/// ADR 0031 D2 (L-2, pending the user, written on "refuse"): an integration
-/// key cannot confirm a negative balance on a `Correction` transfer or a
-/// decrease adjustment; its manual exit keeps today's confirmation.
+/// ADR 0031 D2: on this route an integration key (L-2, pending the user,
+/// written on "refuse") and an assistant connection (Ferrolho S1 M-1: its
+/// preview shows no balance line) cannot confirm a negative balance on a
+/// `Correction` transfer or a decrease adjustment; a manual exit keeps
+/// today's confirmation.
 fn may_confirm(actor: &Actor, kind: MovementKind) -> bool {
-    !(matches!(actor.caller().kind(), CallerKind::Integration(_))
-        && matches!(kind, MovementKind::Transfer | MovementKind::Adjustment))
+    let caller = actor.caller();
+    let restricted = matches!(caller.kind(), CallerKind::Integration(_))
+        || caller.assistant_connection_id().is_some();
+    !(restricted && matches!(kind, MovementKind::Transfer | MovementKind::Adjustment))
 }
 
 fn quantity_field(line: usize) -> &'static str {
@@ -2202,5 +2206,32 @@ mod tests {
         assert_eq!(confirmed["negative_balance_confirmed"], true, "{confirmed}");
         assert!(confirmed.get("channel").is_none(), "{confirmed}");
         assert_eq!(confirmed["negative_balances"][0]["quantity"], -400);
+    }
+
+    #[tokio::test]
+    async fn an_assistant_connection_cannot_confirm_a_correction_or_decrease_below_zero_on_this_route()
+     {
+        let world = world();
+        joao_below_zero(&world, 1_000).await;
+        let written = world.movements.actions().len();
+        let assistant = member(world.company_id, &["movement:create", "stock_balance:read"])
+            .with_assistant_connection(Uuid::now_v7());
+
+        for refused in [
+            joao_correction(&world, 600, true),
+            joao_decrease(&world, 600, true),
+        ] {
+            let (code, _) = rule_of(
+                world
+                    .usecase
+                    .handle(&assistant, refused)
+                    .await
+                    .map(|response| response.data),
+            );
+            assert_eq!(code, "negative_balance_unconfirmed");
+        }
+
+        assert_eq!(world.movements.actions().len(), written);
+        assert_eq!(world.movements.balance(joao_soybean(&world)), (-1_000, 0));
     }
 }
