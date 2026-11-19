@@ -692,11 +692,11 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The movement's id")),
     request_body(
         content = Option<ReverseMovementBody>,
-        description = "Optional (ADR 0032 D5): no body, an empty body and `{}` reverse as before"
+        description = "Optional (ADR 0032 D5): no body, an empty body (with or without `Content-Type`) and `{}` reverse as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request`"
     ),
     responses(
         (status = 200, description = "The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity and line cost, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every partner balance the reversal left below zero, which only a confirmed manual reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements`", body = RegisteredMovementBody),
-        (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 400, description = "Malformed id or body, an unknown body field, or a non-empty body without `Content-Type: application/json` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No movement with a line in the company (`not_found`)", body = ErrorBody),

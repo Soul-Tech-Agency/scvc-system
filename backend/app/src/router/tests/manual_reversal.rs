@@ -99,6 +99,57 @@ async fn mr_d5_no_body_an_empty_body_without_content_type_and_an_empty_object_re
 }
 
 #[sqlx::test]
+async fn mr_d5_an_empty_body_with_json_content_type_reverses_and_a_non_empty_body_needs_it(
+    pool: PgPool,
+) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    world
+        .moved(json!({ "kind": "entry", "lines": [{ "product_id": world.soy, "harvest_id": world.harvest, "quantity": 2_000 }] }))
+        .await;
+    let exit = || {
+        world.moved(json!({ "kind": "exit", "lines": [{ "product_id": world.soy, "harvest_id": world.harvest, "quantity": 1_000 }] }))
+    };
+    let (first, second) = (exit().await, exit().await);
+    let raw = |id: &str, content_type: Option<&str>, body: &'static str| {
+        let mut request = Request::builder()
+            .method("POST")
+            .uri(format!("/movements/{id}/reverse"))
+            .header("origin", "https://app.example.com")
+            .header("cookie", format!("session={}", world.token))
+            .header("x-company-id", &world.company);
+        if let Some(content_type) = content_type {
+            request = request.header("content-type", content_type);
+        }
+        request.body(Body::from(body)).unwrap()
+    };
+
+    let response = api
+        .router
+        .clone()
+        .oneshot(raw(&first, Some("application/json"), ""))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    for content_type in [None, Some("text/plain")] {
+        let response = api
+            .router
+            .clone()
+            .oneshot(raw(&second, content_type, "{}"))
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::BAD_REQUEST,
+            "{content_type:?}"
+        );
+    }
+
+    assert_eq!(world.reversals().await, 1);
+    assert_eq!(world.balance_of(None).await, 1_000);
+}
+
+#[sqlx::test]
 async fn mr_ac1_ac18_an_exit_reversed_after_a_later_purchase_comes_back_at_its_cost_and_leaves_the_harvest_cost(
     pool: PgPool,
 ) {

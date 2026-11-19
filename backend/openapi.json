@@ -27048,7 +27048,7 @@
           }
         ],
         "requestBody": {
-          "description": "Optional (ADR 0032 D5): no body, an empty body and `{}` reverse as before",
+          "description": "Optional (ADR 0032 D5): no body, an empty body (with or without `Content-Type`) and `{}` reverse as before; a non-empty body needs `Content-Type: application/json`, otherwise 400 `bad_request`",
           "content": {
             "application/json": {
               "schema": {
@@ -27076,7 +27076,7 @@
             }
           },
           "400": {
-            "description": "Malformed id or body (`bad_request`) or no active company (`company_required`)",
+            "description": "Malformed id or body, an unknown body field, or a non-empty body without `Content-Type: application/json` (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
