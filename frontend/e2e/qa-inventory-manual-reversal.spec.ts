@@ -83,6 +83,8 @@ test.describe("QA: estorno de um movimento manual, recusas", () => {
       /\/comercial\/posicao-da-safra\?safra=h1$/,
     );
     await expect(reason).toHaveValue("Lançada na safra errada");
+    await expect(alert).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Estornar" })).toBeInViewport({ ratio: 1 });
     await expectAccessible(page);
     expect(bodies.map((body) => JSON.parse(body))).toEqual([{ reason: "Lançada na safra errada" }]);
 
@@ -91,11 +93,7 @@ test.describe("QA: estorno de um movimento manual, recusas", () => {
     await expect(page.getByRole("button", { name: "Estornar" })).toBeFocused();
   });
 
-  test("company stock refusal: numbers shown, no confirmation step, dialog usable on a narrow screen", async ({ page }, testInfo) => {
-    // QA-1 (Medium, open): on a 360x800 phone the refusal alert pushes the footer out of the dialog; the dialog
-    // scrolls as a whole (scrollHeight 946 > 768) because the inner scroll area never gets a height limit.
-    // Expected-failure marker: remove it when the footer stays reachable without scrolling.
-    test.fail(testInfo.project.name === "mobile", "QA-1: footer pushed out of the viewport by the refusal alert");
+  test("company stock refusal: numbers shown, no confirmation step, dialog usable on a narrow screen", async ({ page }) => {
     await openFinance(page, "/estoque/movimentos/m9", {
       "GET /movements/*": () => reply({ data: companyIncrease }),
       "POST /movements/*/reverse": () =>
@@ -128,8 +126,36 @@ test.describe("QA: estorno de um movimento manual, recusas", () => {
     await expect(alert).toContainText("Saldo insuficiente no estoque da companhia.");
     await expect(alert).toContainText("Depois do estorno ficaria em −100,00 sc (−6.000 kg).");
     await expect(page.getByRole("button", { name: "Estornar assim" })).toHaveCount(0);
-    await expect(dialog.getByRole("button", { name: "Estornar" })).toBeInViewport();
+    // QA-1: footer in reach and the refusal scrolled into view, without scrolling the page or the dialog by hand.
+    await expect(dialog.getByRole("button", { name: "Estornar" })).toBeInViewport({ ratio: 1 });
+    await expect(alert).toBeInViewport({ ratio: 1 });
     await expectAccessible(page);
+  });
+
+  test("company stock refusal on a phone: Cancelar is fully inside the dialog (QA-3, open Low)", async ({ page }, testInfo) => {
+    // QA-3 (Low, open): after d4fd914e the alert is scrolled into view and Estornar is fully visible, but the dialog still
+    // scrolls as a whole (the inner scroll area gets no height limit) and Cancelar stays ~63% visible until 16px more scroll.
+    // Expected-failure marker: remove it when the footer is pinned inside the dialog.
+    test.fail(testInfo.project.name === "mobile", "QA-3: Cancelar clipped by the dialog bottom on 360x800");
+    await openFinance(page, "/estoque/movimentos/m9", {
+      "GET /movements/*": () => reply({ data: companyIncrease }),
+      "POST /movements/*/reverse": () =>
+        reply(
+          {
+            error: {
+              code: "insufficient_stock",
+              field: "lines.0.quantity",
+              message: "Saldo insuficiente no estoque da companhia.",
+              balance: { index: 0, line: 0, product_id: "p1", owner_id: null, harvest_id: "h1", unit: "kilogram", current: 4_000_000, resulting: -6_000_000 },
+            },
+          },
+          422,
+        ),
+    });
+    const dialog = await openManualDialog(page, "Estornar o ajuste de Soja?");
+    await dialog.getByRole("button", { name: "Estornar" }).click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeInViewport({ ratio: 1 });
   });
 
   test("already reversed elsewhere: only Fechar is left, and the page then shows the estorno", async ({ page }) => {
