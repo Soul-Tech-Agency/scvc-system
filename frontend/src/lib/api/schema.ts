@@ -7485,10 +7485,35 @@ export interface components {
         EndedSessionsBody: {
             data: components["schemas"]["SessionData"][];
         };
+        ErrorBalance: {
+            /**
+             * Format: int64
+             * @example -139634940
+             */
+            current?: number | null;
+            /** Format: uuid */
+            harvest_id?: string | null;
+            /** @example 0 */
+            index: number;
+            /** @example 0 */
+            line: number;
+            /** Format: uuid */
+            owner_id?: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @example -215560980
+             */
+            resulting?: number | null;
+            /** @example kilogram */
+            unit: string;
+        };
         ErrorBody: {
             error: components["schemas"]["ErrorDetail"];
         };
         ErrorDetail: {
+            balance?: components["schemas"]["ErrorBalance"] | null;
             code: string;
             field?: string | null;
             message: string;
@@ -33697,7 +33722,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit` that would leave a partner's balance (any product) below zero needs `confirm_negative_balance: true` (the balance then goes negative) */
+        /** @description One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit`, a `transfer` with purpose `correction` (its origin line), or an `adjustment` with direction `decrease` that would leave a partner's balance (any product) below zero needs `confirm_negative_balance: true` (the balance then goes negative); an integration key or an assistant connection cannot confirm it on a correction or a decrease (the assistant confirms those through its stock batch) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterMovementBody"];
@@ -33758,7 +33783,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, or a loss, an adjustment, or a transfer origin), an exit of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`) */
+            /** @description A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, with or without the flag, or a loss or a `sale` origin), an exit, a correction, or a decrease of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;
