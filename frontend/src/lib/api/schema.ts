@@ -2566,6 +2566,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/movements/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inventory_movement_batch_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/movements/batch/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inventory_movement_batch_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/movements/{id}": {
         parameters: {
             query?: never;
@@ -5691,6 +5723,26 @@ export interface components {
              */
             total: number;
         };
+        BatchNegativeBalanceData: {
+            /** Format: uuid */
+            harvest_id: string | null;
+            /**
+             * @description The movement's position in the batch.
+             * @example 1
+             */
+            index: number;
+            /** Format: uuid */
+            owner_id: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @description The balance after the movement (below zero); `null` unless the caller is the owner or has
+             *     `stock_balance:read`.
+             * @example -1500000
+             */
+            quantity: number | null;
+        };
         BoardPriceBody: {
             data: components["schemas"]["BoardPriceData"];
         };
@@ -7535,6 +7587,7 @@ export interface components {
             balance?: components["schemas"]["ErrorBalance"] | null;
             code: string;
             field?: string | null;
+            index?: number | null;
             message: string;
             reason?: string | null;
         };
@@ -8721,6 +8774,27 @@ export interface components {
         };
         /** @enum {string} */
         MissingFieldData: "document" | "phone";
+        MovementBatchBody: {
+            /** @description 1 to 50 movements, each exactly the body of `POST /movements`. */
+            movements: components["schemas"]["RegisterMovementBody"][];
+        };
+        MovementBatchPreviewBody: {
+            data: components["schemas"]["MovementBatchPreviewData"];
+        };
+        MovementBatchPreviewData: {
+            /**
+             * @description `false` for a caller without `stock_balance:read`: balance outcomes are hidden and
+             *     `balances` and `negative_balances` are empty.
+             */
+            balance_checked: boolean;
+            /**
+             * @description Every line that takes from a balance (a transfer origin, a decrease, an exit), ordered by
+             *     `(index, line)` (ADR 0031 D5.1); empty when `balance_checked` is false.
+             */
+            balances: components["schemas"]["PreviewTakenData"][];
+            /** @description The lines of `balances` that end below zero. */
+            negative_balances: components["schemas"]["PreviewBalanceData"][];
+        };
         MovementBody: {
             data: components["schemas"]["MovementData"];
         };
@@ -9744,6 +9818,33 @@ export interface components {
             error: components["schemas"]["ErrorDetail"];
             restricted_count: number;
         };
+        PreviewBalanceData: {
+            /** @description Whether the movement needs `confirm_negative_balance`, which it did not carry. */
+            confirmation_required: boolean;
+            /**
+             * Format: int64
+             * @description The balance before this line, after the earlier lines of the batch.
+             * @example -139634940
+             */
+            current: number;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** @example 1 */
+            index: number;
+            /** @example 0 */
+            line: number;
+            /** Format: uuid */
+            owner_id: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @example -215560980
+             */
+            resulting: number;
+            /** @example kilogram */
+            unit: string;
+        };
         PreviewMonthData: {
             /** @example 2026-11 */
             due_month: string;
@@ -9761,6 +9862,33 @@ export interface components {
              * @example 12000
              */
             price_per_sack: number | null;
+        };
+        PreviewTakenData: {
+            /** @description `resulting` < 0. */
+            below_zero: boolean;
+            /**
+             * Format: int64
+             * @description The balance before this line, after the earlier lines of the batch on the same balance.
+             * @example 500000000
+             */
+            current: number;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** @example 0 */
+            index: number;
+            /** @example 0 */
+            line: number;
+            /** Format: uuid */
+            owner_id: string | null;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @example 424073960
+             */
+            resulting: number;
+            /** @example kilogram */
+            unit: string;
         };
         PriorVersionData: {
             content_type: string;
@@ -11335,6 +11463,10 @@ export interface components {
         RegisteredMovementBody: {
             data: components["schemas"]["MovementData"];
             negative_balances: components["schemas"]["NegativeBalanceData"][];
+        };
+        RegisteredMovementsBody: {
+            data: components["schemas"]["MovementData"][];
+            negative_balances: components["schemas"]["BatchNegativeBalanceData"][];
         };
         RegisteredPunchBody: {
             data: components["schemas"]["RegisteredPunchData"];
@@ -33803,6 +33935,190 @@ export interface operations {
                 };
             };
             /** @description A balance would go negative where that is not allowed (`insufficient_stock`: the company's own stock, with or without the flag, or a loss or a `sale` origin), an exit, a correction, or a decrease of a partner's balance beyond it without `confirm_negative_balance: true` (`negative_balance_unconfirmed`); both carry `error.balance` with the balance key and, for the owner or a member with `stock_balance:read`, its `current` and `resulting` quantities (otherwise null), the companies have different owners (`companies_not_same_owner`), or invalid data (`invalid`, with `field`, such as `lines.0.quantity`, `transfer_purpose`, or `reason`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_movement_batch_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 1 to 50 movements, each exactly the body of `POST /movements` (with its own `confirm_negative_balance`), registered in one database transaction, all or nothing. Session users and assistant connections only; an assistant applies it with its confirmation token, so each item's flag is the one its preview set. Each lock wait is bounded and the request has a deadline */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovementBatchBody"];
+            };
+        };
+        responses: {
+            /** @description Every movement registered, in item order; `negative_balances` lists the balances they left below zero, each with the movement's `index` (quantities as on `POST /movements`) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredMovementsBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `movement:create`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A product, harvest, or partner does not exist there (`not_found`, with `index`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another operation holds these balances (`contention`: a lock not obtained in time, a deadlock, or the request deadline); nothing was written, try again */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The first refused item's error of `POST /movements`, with `index` (`insufficient_stock` and `negative_balance_unconfirmed` also with `balance`), or 0 or more than 50 movements (`invalid`, field `movements`); nothing was written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_movement_batch_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The body of `POST /movements/batch`. It runs exactly that write (the same checks, transaction and locks) with each line that may go below zero on a confirmation taken as confirmed, then rolls it back: it writes nothing */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovementBatchBody"];
+            };
+        };
+        responses: {
+            /** @description The batch would be written; `balances` lists every line that takes from a balance (a transfer origin, a decrease, an exit), ordered by `(index, line)`, with `current` (the balance before this line, after the earlier lines of the batch on the same balance), `resulting` and `below_zero` (ADR 0031 D5.1); `negative_balances` lists the ones it would leave below zero, with `current`, `resulting`, and `confirmation_required` when the item did not carry `confirm_negative_balance`. For a caller without `stock_balance:read`, `balance_checked` is false, `balances` and `negative_balances` are empty, and no balance refusal is reported (every other check still runs) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovementBatchPreviewBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `movement:create`, a read-only assistant connection, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A product, harvest, or partner does not exist there (`not_found`, with `index`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another operation holds these balances (`contention`); nothing was written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description What the write would answer, with `index`: `insufficient_stock` with `balance` (the company's stock and the other flows that never go below zero), `invalid` (for example a `reason` over 200 characters), or 0 or more than 50 movements */
             422: {
                 headers: {
                     [name: string]: unknown;
