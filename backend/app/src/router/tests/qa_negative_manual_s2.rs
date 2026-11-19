@@ -7,7 +7,8 @@
 //! write replays its stored refusal and never writes), a real member without
 //! `stock_balance:read` (AC-24a), the request deadline with a short
 //! configuration, a lock wait bounded by `lock_timeout` (not only by the
-//! deadline), a held reference lock, and `error.index` on a one-item batch.
+//! deadline), a held reference lock, `error.index` on a one-item batch, and
+//! the preview's `balances` for every taking line (D5.1).
 
 use std::time::{Duration, Instant};
 
@@ -302,7 +303,7 @@ async fn qa_s2_ac24a_a_member_without_stock_balance_read_previews_fields_but_no_
         assert_eq!(status, StatusCode::OK, "{checked}");
         assert_eq!(
             checked["data"],
-            json!({ "balance_checked": false, "negative_balances": [] }),
+            json!({ "balance_checked": false, "balances": [], "negative_balances": [] }),
             "{checked}"
         );
     }
@@ -464,7 +465,6 @@ async fn qa_s2_the_deadline_answers_409_and_the_dropped_transaction_writes_nothi
 /// ADR 0031 D4: "`error.index` for every code" on the batch routes, also for
 /// a batch of one movement (field and balance refusals alike).
 #[sqlx::test]
-#[ignore = "QA finding S2-F1 (calibre-s2-negative-manual.md): a one-item batch's balance refusal has no error.index; un-ignore with the fix"]
 async fn qa_s2_a_one_item_batch_refusal_carries_its_index(pool: PgPool) {
     let api = Running::start(pool).await;
     let world = NegativeStockWorld::new(&api).await;
@@ -482,4 +482,68 @@ async fn qa_s2_a_one_item_batch_refusal_carries_its_index(pool: PgPool) {
             assert_eq!(refused["error"]["index"], 0, "{path} {code}: {refused}");
         }
     }
+}
+
+/// ADR 0031 D5.1 (AC-22): `balances` lists every line that takes from a
+/// balance (a decrease, a transfer origin; not an increase or a transfer
+/// destination), ordered by `(index, line)` although the write applies them
+/// in balance-key order, with `current` counting the earlier lines of the
+/// batch on the same balance (also an increase). `negative_balances` stays
+/// the subset below zero. Nothing is written.
+#[sqlx::test]
+async fn qa_s2_d51_the_preview_lists_every_taking_line_in_item_order(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let a = world
+        .producer("Parceiro A", "(14) 98888-7001", "529.982.247-25")
+        .await;
+    let b = world
+        .producer("Parceiro B", "(14) 98888-7002", "111.444.777-35")
+        .await;
+    assert!(
+        a < b,
+        "the batch below must list b before a, against key order"
+    );
+    let line = |owner: Option<&str>, quantity: i64| json!({ "product_id": world.soy, "owner_id": owner, "harvest_id": world.harvest, "quantity": quantity });
+    let adjust = |owner: Option<&str>, direction: &str, quantity: i64| json!({ "kind": "adjustment", "direction": direction, "reason": "Contagem", "lines": [line(owner, quantity)] });
+    for (owner, quantity) in [(&a, 5_000), (&b, 3_000)] {
+        let (status, out) = world
+            .call(
+                "POST",
+                "/movements",
+                Some(adjust(Some(owner), "increase", quantity)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{out}");
+    }
+    let before = written(&api.pool).await;
+    let movements = json!([
+        adjust(Some(&b), "decrease", 1_000),
+        adjust(Some(&a), "increase", 2_000),
+        { "kind": "transfer", "transfer_purpose": "correction", "confirm_negative_balance": true, "lines": [line(Some(&a), 4_000), line(None, 4_000)] },
+        adjust(Some(&a), "decrease", 4_000),
+        adjust(None, "decrease", 1_000),
+    ]);
+
+    let (status, checked) = world
+        .call("POST", QA_PREVIEW, Some(json!({ "movements": movements })))
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{checked}");
+    let taken = |index: usize, owner: Option<&str>, current: i64, resulting: i64| json!({ "index": index, "line": 0, "product_id": world.soy, "owner_id": owner, "harvest_id": world.harvest, "unit": "kilogram", "current": current, "resulting": resulting, "below_zero": resulting < 0 });
+    assert_eq!(
+        checked["data"],
+        json!({
+            "balance_checked": true,
+            "balances": [
+                taken(0, Some(&b), 3_000, 2_000),
+                taken(2, Some(&a), 7_000, 3_000),
+                taken(3, Some(&a), 3_000, -1_000),
+                taken(4, None, 4_000, 3_000),
+            ],
+            "negative_balances": [{ "index": 3, "line": 0, "product_id": world.soy, "owner_id": a, "harvest_id": world.harvest, "unit": "kilogram", "current": 3_000, "resulting": -1_000, "confirmation_required": true }],
+        }),
+        "{checked}"
+    );
+    assert_eq!(written(&api.pool).await, before);
 }
