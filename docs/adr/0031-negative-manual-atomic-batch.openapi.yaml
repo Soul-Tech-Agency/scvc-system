@@ -51,7 +51,7 @@ paths:
         Registers 1 to 50 movements in one database transaction, all or nothing. Each item is exactly the body of POST /movements.
         The first refusal rejects the whole batch (nothing written: no movement, audit or event) with that item's error plus
         error.index. Assistant class: write (confirmation token required); the MCP sends a whole stock preview as one call.
-        Session users and assistant connections only (integration keys 403). lock_timeout 3 s (contention).
+        Session users and assistant connections only (integration keys 403). lock_timeout 3 s per lock and a 10 s deadline (409 contention).
       requestBody:
         required: true
         content:
@@ -77,6 +77,7 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/MovementBatchResult' } } }
         "403": { description: forbidden (movement:create) }
         "404": { description: "not_found (product, harvest, partner), with error.index" }
+        "409": { description: "`contention` (lock_timeout 3 s per lock, 10 s request deadline, deadlock); nothing written; retry" }
         "422": { description: "the first refused item's error with error.index; error.balance on insufficient_stock / negative_balance_unconfirmed; `invalid` on movements (0 or more than 50 items)" }
   /movements/batch/preview:
     post:
@@ -85,7 +86,9 @@ paths:
         Runs exactly the batch write (same usecase, transaction, locks and checks) and rolls it back: writes nothing.
         Lines that may go negative on confirmation are evaluated as confirmed; each balance left below zero is listed with
         current, resulting and confirmation_required (true when its item did not carry confirm_negative_balance).
-        Any other refusal answers as the write would (422 with error.index). Requires movement:create and stock_balance:read.
+        Any other refusal answers as the write would (422 with error.index). Requires movement:create. Without stock_balance:read
+        every field check still runs, but balance outcomes are hidden: the batch is answered 200 with balance_checked false and
+        no negative_balances (AC-24a).
         Assistant class: full_read (in READ_BY_POST). Integration keys 403. lock_timeout 3 s (contention).
       requestBody:
         required: true
@@ -98,9 +101,11 @@ paths:
               schema: { $ref: '#/components/schemas/MovementBatchPreview' }
               example:
                 data:
+                  balance_checked: true
                   negative_balances:
                     - { index: 1, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kg, current: -139634940, resulting: -215560980, confirmation_required: true }
-        "403": { description: "forbidden (no stock_balance:read, read-only assistant connection, or integration key)" }
+        "403": { description: "forbidden (no movement:create, read-only assistant connection, or integration key)" }
+        "409": { description: "`contention` (lock not obtained within lock_timeout, deadlock, serialization failure, or the 10 s deadline); nothing written" }
         "404": { description: not_found, with error.index }
         "422": { description: "as the write: `insufficient_stock` with error.balance (company stock), `invalid` (for example reason over 200 characters), with error.index" }
 components:
@@ -132,8 +137,9 @@ components:
       properties:
         data:
           type: object
-          required: [negative_balances]
+          required: [balance_checked, negative_balances]
           properties:
+            balance_checked: { type: boolean, description: "false for a caller without stock_balance:read: balance outcomes hidden, negative_balances empty" }
             negative_balances:
               type: array
               items:
