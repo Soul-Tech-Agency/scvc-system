@@ -59,7 +59,7 @@ paths:
               movements:
                 - kind: adjustment
                   direction: decrease
-                  reason: "Desfaz o lote de 19/11/2026"
+                  reason: "Desfaz o movimento 5e000000-0000-4000-8000-000000000005 de 19/11/2026"
                   occurred_at: "2026-09-29T12:00:00Z"
                   lines: [ { product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 4d000000-0000-4000-8000-000000000004, harvest_id: 3c000000-0000-4000-8000-000000000003, quantity: 75926040 } ]
                 - kind: transfer

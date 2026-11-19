@@ -1,12 +1,13 @@
 # ADR 0031: Manual movements on a partner's negative balance, atomic stock batches, validate-only preview
 
 **Status:** **proposed** (2026-11-19). Not built.
-- **User decisions pending:** the spec's Q-1..Q-5 are with the user. This ADR follows the PO's recommendations, each marked *[pending user confirmation]* where it applies:
+- **User decisions (2026-11-19 ~02:15, "ok nas 5"; `docs/delivery/decisions.md`):** the spec's Q-1..Q-5 as the PO recommended, with one change to Q-3:
   - Q-1: only `Correction` transfers and decrease adjustments are added (D1);
   - Q-2: stock batches are always all-or-nothing, with no opt-out (D4);
-  - Q-3: the wrong increase on B is undone by a decrease adjustment, with no new "reverse an adjustment" route (D7);
-  - Q-4: a preview mixing stock movements with other records is refused (D4);
-  - Q-5: validate-only previews for every assistant write are a later slice, S3 (D5).
+  - Q-3: the wrong increase is undone by a decrease adjustment on the same partner, **whose reason cites the id of the wrong movement**, not only the date (D7); "Estornar" for manual adjustments is a new backlog item, outside this ADR;
+  - Q-4: a preview mixing stock movements with other records is refused and must be split (D4);
+  - Q-5: validate-only previews for every assistant write are the next step, S3 (D5).
+- **Still proposed** until Ferrolho's and Alicerce's reviews land.
 - **Gates:** Alicerce (no migration expected, D6; the batch transaction and lock order, D4); Ferrolho (D3 visibility, D5 "the preview can never commit", D4 token semantics).
 - **Base:** `build/first-round` @ 847bdbad (production line). It ships as a hotfix-style slice: S1 (screen and API) first, then S2 (assistant).
 
@@ -55,7 +56,7 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
 | manual exit of a partner | `OnConfirmation` (as today) |
 | **manual `Correction` transfer origin of a partner, inside the active company** | **`OnConfirmation`** (new, AC-1) |
 | **manual decrease adjustment of a partner** | **`OnConfirmation`** (new, AC-2) |
-| loss, `Sale` transfer, a transfer to another company, reversal, field application | `Never` (AC-5; Q-1 *[pending user confirmation]*) |
+| loss, `Sale` transfer, a transfer to another company, reversal, field application | `Never` (AC-5; Q-1 *[decided by the user, 2026-11-19]*) |
 
 - A `Correction` between harvests of the same partner, or to or from "sem safra", is a `Correction` transfer and follows the row above (AC-1). A line whose quantity increases is never checked.
 - **`Movement` carries the confirmation.** `MovementDraft` gains `negative_balance_confirmed: bool`, set from the request's `confirm_negative_balance`. It is a registration-time value: it is not a column (D6) and a movement read back from the database has it false.
@@ -101,7 +102,7 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
 
 ## D4. Atomic stock batches: a batch route, one transaction (S2)
 
-**Decision:** a new route **`POST /movements/batch`** registers 1 to 50 movements in **one database transaction**, all or nothing. The MCP turns the stock items of an assistant batch into **one** write to this route. No opt-out (AC-15, Q-2 *[pending user confirmation]*).
+**Decision:** a new route **`POST /movements/batch`** registers 1 to 50 movements in **one database transaction**, all or nothing. The MCP turns the stock items of an assistant batch into **one** write to this route. No opt-out (AC-15, Q-2 *[decided by the user, 2026-11-19]*).
 
 - **Body:** `{ "movements": [RegisterMovementBody, …] }`, each item exactly today's `POST /movements` body, `confirm_negative_balance` per item.
 - **Answer:** 201 `{ data: [MovementData], negative_balances: [NegativeBalanceData + index] }`, in item order.
@@ -110,7 +111,7 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
 - **Usecase:** `RegisterMovementsUseCase` runs the per-item validation of today's usecase (shared code: the single route becomes a batch of one) and calls `MovementRepository::register(&movements, …)` once.
 - **Lock order (spec note; ADR 0013):** `apply_lines` sorts every line of every movement of the batch by `(balance_key, movement index, line)` and locks each balance row with one statement per line. Two batches therefore lock in the same global key order and cannot deadlock each other; lines of one batch on the same key apply in item order, so "two decreases of A in one preview" count in sequence (AC-22). The products and harvests read `FOR SHARE` are also sorted by id, as today. The batch adds no new lock.
 - **Limits:** 50 movements per batch (≤ 100 lines); the body limit of the JSON routes. The user's rate limits apply per request.
-- **Mixed batches (AC-16, Q-4 *[pending user confirmation]*):** `preview_write` refuses a batch that mixes `inventory_movement_register` items with any other operation: "Movimentos de estoque vão numa prévia só deles. Faça uma prévia para os movimentos e outra para o resto." All-or-nothing across modules would need a cross-module transaction, which the module boundaries exclude. Batches without stock movements are unchanged (AC-19).
+- **Mixed batches (AC-16, Q-4 *[decided by the user, 2026-11-19]*):** `preview_write` refuses a batch that mixes `inventory_movement_register` items with any other operation: "Movimentos de estoque vão numa prévia só deles. Faça uma prévia para os movimentos e outra para o resto." All-or-nothing across modules would need a cross-module transaction, which the module boundaries exclude. Batches without stock movements are unchanged (AC-19).
 - **Token semantics (AC-17, AC-18):**
   - the preview stores **one** write (`POST /movements/batch` with the whole body) under the confirmation, plus the per-movement summary lines; the batch hash binds the whole body, including each item's flag;
   - `apply_confirmed` sends it as item 0 with the usual header. The confirmation gate marks item 0 used **whether the batch commits or is rejected**: a rejected batch wrote nothing, and the member makes a new preview (the answer's hint);
@@ -128,7 +129,7 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
 - **The write re-checks everything (AC-24).** If a balance moved between the preview and the apply and an unflagged line would now go below zero, the batch is rejected as a whole with `negative_balance_unconfirmed` and the hint "Os saldos mudaram. Gere uma nova prévia."
 - **Assistant classes:** `inventory_movement_batch_register` is `write` (the confirmation gate requires the token); `inventory_movement_batch_preview` is `read` (it writes nothing), with the label "Conferir movimentações de estoque".
 - **Rate:** the preview route counts in the user's request rate; it is not a write for the assistant's writes-per-hour budget.
-- **S3 (Q-5 *[pending user confirmation]*):** the same `Commit::No` pattern for the other assistant writes, one route at a time, is a later slice; nothing else changes now.
+- **S3 (Q-5 *[decided by the user, 2026-11-19]*):** the same `Commit::No` pattern for the other assistant writes, one route at a time, is a later slice; nothing else changes now.
 
 ## D6. Audit and data (for Alicerce)
 
@@ -136,12 +137,12 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
 - **Audit (AC-13):** the movement's audit action (`movement_action`, payload `after`) already records the actor and `negative_balances`. It gains `negative_balance_confirmed: true` and `channel: "screen" | "assistant"` when the movement left a balance below zero on an `OnConfirmation` line. The channel comes from the caller (an assistant connection or a session). Who confirmed is the audit's actor. This is JSON in the existing audit row.
 - Nothing stored today changes. The production fix of the user's case (D7) runs only on the user's explicit "pode aplicar".
 
-## D7. Undoing a movement (AC-10, Q-3 *[pending user confirmation]*)
+## D7. Undoing a movement (AC-10, Q-3 *[decided by the user, 2026-11-19]*)
 
 - A decrease adjustment is undone by an increase adjustment (always allowed).
 - A `Correction` A → B is undone by a `Correction` B → A; B's side follows D1.
 - Purchase and sale reversals keep today's rules (`Never` for the partner's side).
-- No "reverse an adjustment" route is added. The user's planned fix (after deploy, on "pode aplicar") is a decrease adjustment on B ("desfaz o lote de {data}") and the `Correction` A → B, sent together as one atomic batch from the assistant (D4) or one by one from the screen.
+- No "reverse an adjustment" route is added. The user's planned fix (after deploy, only on "pode aplicar") is a decrease adjustment on B whose reason cites the wrong movement's id (for example "Desfaz o movimento {id} de {data}", within the 200-character limit) and the `Correction` A → B, sent together as one atomic batch from the assistant (D4) or one by one from the screen.
 
 ## D8. MCP text changes
 
