@@ -89,6 +89,10 @@ paths:
         Any other refusal answers as the write would (422 with error.index). Requires movement:create. Without stock_balance:read
         every field check still runs, but balance outcomes are hidden: the batch is answered 200 with balance_checked false and
         no negative_balances (AC-24a).
+        Delta D5.1 (Peneira S2 Q-1, AC-22): `balances` lists every line that takes from a balance (transfer origin, decrease
+        adjustment, exit), in batch order (index, line), with current (the balance before this line, after the earlier lines of
+        the same batch on the same balance) and resulting (after it). negative_balances stays the subset that ends below zero.
+        Without stock_balance:read, balances is empty, like negative_balances.
         Assistant class: full_read (in READ_BY_POST). Integration keys 403. lock_timeout 3 s (contention).
       requestBody:
         required: true
@@ -102,6 +106,9 @@ paths:
               example:
                 data:
                   balance_checked: true
+                  balances:
+                    - { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 4d000000-0000-4000-8000-000000000004, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: 500000000, resulting: 424073960, below_zero: false }
+                    - { index: 1, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: -139634940, resulting: -215560980, below_zero: true }
                   negative_balances:
                     - { index: 1, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: -139634940, resulting: -215560980, confirmation_required: true }
         "403": { description: "forbidden (no movement:create, read-only assistant connection, or integration key)" }
@@ -137,9 +144,16 @@ components:
       properties:
         data:
           type: object
-          required: [balance_checked, negative_balances]
+          required: [balance_checked, balances, negative_balances]
           properties:
-            balance_checked: { type: boolean, description: "false for a caller without stock_balance:read: balance outcomes hidden, negative_balances empty" }
+            balance_checked: { type: boolean, description: "false for a caller without stock_balance:read: balance outcomes hidden, balances and negative_balances empty" }
+            balances:
+              type: array
+              description: "Delta D5.1 (AC-22): every taking line, ordered by (index, line); current/resulting are sequential within the batch. Empty when balance_checked is false."
+              items:
+                allOf:
+                  - { $ref: '#/components/schemas/Balance' }
+                  - { type: object, required: [below_zero], properties: { below_zero: { type: boolean, description: "resulting < 0" } } }
             negative_balances:
               type: array
               items:
