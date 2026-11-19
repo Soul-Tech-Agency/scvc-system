@@ -95,6 +95,7 @@ fiscal_tax_rule_update tax_rule:update
 inventory_harvest_register harvest:create
 inventory_harvest_remove harvest:delete
 inventory_harvest_update harvest:update
+inventory_movement_batch_register movement:create
 inventory_movement_register movement:create
 inventory_movement_reverse movement:create
 inventory_product_register product:create

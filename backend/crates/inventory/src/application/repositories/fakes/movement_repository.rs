@@ -9,9 +9,16 @@ use uuid::Uuid;
 
 use super::paginate;
 use crate::application::repositories::traits::movement_repository::{
-    MovementFilter, MovementRepository, NegativeBalance, RecordMovements, Registration, Shortfall,
-    UsedItem,
+    Checked, Confirmation, LineBalance, MovementFilter, MovementRepository, NegativeBalance,
+    RecordMovements, Registration, Shortfall, UsedItem,
 };
+
+type Staged = (
+    HashMap<BalanceKey, (i64, i64)>,
+    Vec<Movement>,
+    Vec<NegativeBalance>,
+    Vec<LineBalance>,
+);
 use crate::enterprise::entities::harvest::Harvest;
 use crate::enterprise::entities::movement::{Movement, MovementLine};
 use crate::enterprise::entities::product::Product;
@@ -126,6 +133,37 @@ impl FakeMovementRepository {
         view
     }
 
+    fn staged(
+        &self,
+        movements: &[Movement],
+        confirmation: Confirmation,
+    ) -> Result<Result<Staged, Registration>, RepositoryError> {
+        let mut balances = self.balances.lock().unwrap().clone();
+        let mut settled = Vec::new();
+        let mut negatives = Vec::new();
+        let mut lines = Vec::new();
+        for (index, movement) in movements.iter().enumerate() {
+            let costs = match Self::apply(
+                &mut balances,
+                index,
+                movement,
+                &mut negatives,
+                confirmation,
+                &mut lines,
+            ) {
+                Ok(costs) => costs,
+                Err(refused) => return Ok(Err(refused)),
+            };
+            settled.push(
+                movement
+                    .clone()
+                    .settle(&costs)
+                    .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?,
+            );
+        }
+        Ok(Ok((balances, settled, negatives, lines)))
+    }
+
     fn unique_origin(movement: &Movement) -> Option<MovementOrigin> {
         match movement.origin() {
             origin @ (MovementOrigin::Purchase(_) | MovementOrigin::Reversal(_)) => Some(origin),
@@ -138,6 +176,8 @@ impl FakeMovementRepository {
         index: usize,
         movement: &Movement,
         negatives: &mut Vec<NegativeBalance>,
+        confirmation: Confirmation,
+        lines: &mut Vec<LineBalance>,
     ) -> Result<Vec<i64>, Registration> {
         let mut costs = Vec::new();
         let mut origin_cost = 0;
@@ -156,18 +196,30 @@ impl FakeMovementRepository {
                 resulting: balance.0.saturating_add(line.quantity()),
             };
             let below = balance.0 < -line.quantity();
-            if policy == NegativePolicy::OnConfirmation
-                && below
-                && !movement.negative_balance_confirmed()
-            {
+            let confirmed =
+                movement.negative_balance_confirmed() || confirmation == Confirmation::Assume;
+            if policy == NegativePolicy::OnConfirmation && below && !confirmed {
                 return Err(Registration::NegativeUnconfirmed(shortfall));
             }
             if policy == NegativePolicy::Always
-                || (policy == NegativePolicy::OnConfirmation
-                    && movement.negative_balance_confirmed())
+                || (policy == NegativePolicy::OnConfirmation && confirmed)
             {
+                if below {
+                    lines.push(LineBalance {
+                        index,
+                        line: number,
+                        company_id,
+                        product_id,
+                        owner_id,
+                        harvest_id,
+                        current: shortfall.current,
+                        resulting: shortfall.resulting,
+                        confirmation_required: policy == NegativePolicy::OnConfirmation
+                            && !movement.negative_balance_confirmed(),
+                    });
+                }
                 let Some(left) = balance.0.checked_add(line.quantity()) else {
-                    return Err(Registration::Overflow(number));
+                    return Err(Registration::Overflow(index, number));
                 };
                 // Like Pg: the average cost while covered, the whole remaining
                 // value when the exit crosses zero, and no value at or below 0.
@@ -225,7 +277,7 @@ impl FakeMovementRepository {
                     balance.0.checked_add(line.quantity()),
                     balance.1.checked_add(added),
                 ) else {
-                    return Err(Registration::Overflow(number));
+                    return Err(Registration::Overflow(index, number));
                 };
                 // Like Pg: only the part of the entry above zero keeps its cost,
                 // except a reversal, which gives back the whole cost the exit took.
@@ -409,21 +461,11 @@ impl MovementRepository for FakeMovementRepository {
             }
         }
 
-        let mut balances = self.balances.lock().unwrap().clone();
-        let mut settled = Vec::new();
-        let mut negatives = Vec::new();
-        for (index, movement) in movements.iter().enumerate() {
-            let costs = match Self::apply(&mut balances, index, movement, &mut negatives) {
-                Ok(costs) => costs,
+        let (balances, settled, negatives, _) =
+            match self.staged(movements, Confirmation::AsSent)? {
+                Ok(staged) => staged,
                 Err(refused) => return Ok(refused),
             };
-            settled.push(
-                movement
-                    .clone()
-                    .settle(&costs)
-                    .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?,
-            );
-        }
 
         let written = records(&settled, &negatives);
         *self.balances.lock().unwrap() = balances;
@@ -440,6 +482,30 @@ impl MovementRepository for FakeMovementRepository {
         self.actions.lock().unwrap().extend(written.actions);
         self.events.lock().unwrap().extend(written.events);
         Ok(Registration::Registered(settled, negatives))
+    }
+
+    async fn register_batch(
+        &self,
+        movements: &[Movement],
+        records: RecordMovements<'_>,
+        _lock_timeout: std::time::Duration,
+    ) -> Result<Registration, RepositoryError> {
+        self.register(movements, None, records).await
+    }
+
+    async fn check_register(
+        &self,
+        movements: &[Movement],
+        records: RecordMovements<'_>,
+        _lock_timeout: std::time::Duration,
+    ) -> Result<Checked, RepositoryError> {
+        Ok(match self.staged(movements, Confirmation::Assume)? {
+            Ok((_, settled, negatives, lines)) => {
+                let _ = records(&settled, &negatives);
+                Checked::Passed(lines)
+            }
+            Err(refused) => Checked::Refused(refused),
+        })
     }
 
     async fn answer(

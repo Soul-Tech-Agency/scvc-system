@@ -44,9 +44,10 @@ pub const ENRICHED: [&str; 18] = [
 
 /// Read by an enricher only, never a tool: a `full_read` that is a `POST`.
 #[cfg(test)]
-pub const PREVIEW_ONLY: [&str; 2] = [
+pub const PREVIEW_ONLY: [&str; 3] = [
     "fiscal_invoice_issue_preview",
     "fiscal_invoice_retry_preview",
+    "inventory_movement_batch_preview",
 ];
 
 const BATCHED: [&str; 3] = [SETTLEMENT_REGISTER, SETTLEMENT_UPDATE, SETTLEMENT_REMOVE];
@@ -749,7 +750,7 @@ impl Assistant {
 
     /// The `name` of the record at `path`, in the preview's company; `Err`
     /// when it cannot be read or has none, so no placeholder reaches a line.
-    async fn name_of(&self, identity: &Identity, path: &str) -> Result<String, ()> {
+    pub(crate) async fn name_of(&self, identity: &Identity, path: &str) -> Result<String, ()> {
         let record = self.record(identity, path).await.map_err(|_| ())?;
         shown_name(&record["name"]).ok_or(())
     }

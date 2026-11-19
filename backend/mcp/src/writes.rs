@@ -461,6 +461,125 @@ impl Assistant {
         Ok((current, body))
     }
 
+    /// ADR 0031 D4: the one write of a stock batch, answered per movement.
+    async fn apply_stock(
+        &self,
+        identity: &Identity,
+        confirmation: &str,
+        batch: &str,
+        item: &Value,
+        employees: &Employees,
+    ) -> Result<Value, ToolFailure> {
+        let count = item["body"]["movements"].as_array().map_or(0, Vec::len);
+        if count == 0
+            || !self
+                .state
+                .catalog
+                .write_route("POST", crate::stock::BATCH_PATH, &identity.scope)
+        {
+            return Err(ToolFailure::new(
+                "O lote mudou depois da prévia. Gere uma nova prévia.",
+            ));
+        }
+        let previewed = item
+            .get("summary")
+            .filter(|lines| lines.is_array())
+            .cloned();
+        let answer = |results: Vec<Value>| {
+            let mut answer = json!({ "items": results });
+            if let Some(previewed) = &previewed {
+                answer["previewed"] = json!([previewed]);
+            }
+            answer
+        };
+        for _ in 0..count {
+            if !self
+                .state
+                .writes
+                .allow(identity.user_id, identity.company_id)
+            {
+                return Ok(answer(crate::stock::every(
+                    count,
+                    &json!({ "status": "pending", "message": TOO_MANY }),
+                )));
+            }
+        }
+        let unconfirmed = || {
+            crate::stock::every(
+                count,
+                &json!({ "status": "unconfirmed", "message": UNCONFIRMED }),
+            )
+        };
+        let header = format!("{confirmation}; item=0; batch={batch}");
+        let response = match self
+            .state
+            .api
+            .write(
+                identity,
+                Method::POST,
+                crate::stock::BATCH_PATH,
+                &item["body"],
+                &header,
+                write_timeout(&Method::POST, crate::stock::BATCH_PATH),
+            )
+            .await
+        {
+            Ok(response) => response,
+            Err(_) => return Ok(answer(unconfirmed())),
+        };
+        let status = response.status;
+        if status.is_success() {
+            let mut body = response.json()?;
+            let data = match privacy::apply("", &mut body, employees) {
+                Ok(()) => body["data"].take(),
+                Err(_) => Value::Null,
+            };
+            return Ok(answer(
+                (0..count)
+                    .map(|index| json!({ "index": index, "status": "done", "data": data[index] }))
+                    .collect(),
+            ));
+        }
+        let error: Value = serde_json::from_slice(&response.body).unwrap_or_default();
+        let (code, message) = response.error();
+        let message = message.unwrap_or_else(|| UNCONFIRMED.to_owned());
+        let results = match (status, code.as_deref()) {
+            (StatusCode::UNAUTHORIZED, _) => {
+                return Err(ToolFailure::new(
+                    "A conexão do assistente não vale mais. Conecte o assistente de novo.",
+                ));
+            }
+            (StatusCode::TOO_MANY_REQUESTS, _) => {
+                crate::stock::every(count, &json!({ "status": "pending", "message": TOO_MANY }))
+            }
+            (_, Some(code)) if STOPPING.contains(&code) => {
+                return Err(ToolFailure {
+                    status: Some(status),
+                    message,
+                });
+            }
+            (_, Some("confirmation_unconfirmed" | "confirmation_running")) => unconfirmed(),
+            (status, _) if status.is_server_error() => unconfirmed(),
+            (StatusCode::CONFLICT, Some(crate::stock::CONTENTION_CODE)) => crate::stock::every(
+                count,
+                &json!({
+                    "status": "failed",
+                    "code": crate::stock::CONTENTION_CODE,
+                    "message": crate::stock::CONTENTION,
+                }),
+            ),
+            (_, code) => {
+                let failed = error["error"]["index"]
+                    .as_u64()
+                    .and_then(|index| usize::try_from(index).ok())
+                    .filter(|index| *index < count)
+                    .unwrap_or(0);
+                crate::stock::refused(count, failed, code, &message)
+            }
+        };
+        Ok(answer(results))
+    }
+
     pub async fn apply_confirmed(
         &self,
         identity: &Identity,
@@ -473,7 +592,31 @@ impl Assistant {
             .ok_or_else(|| ToolFailure::new("Informe a confirmação da prévia."))?;
         let items = items_of(arguments)?;
         let batch = batch_sha256(items);
+        let route = |item: &Value| {
+            let path = item["path"].as_str().unwrap_or_default();
+            let path = path.split_once('?').map_or(path, |(path, _)| path);
+            (
+                item["method"].as_str().unwrap_or_default().to_uppercase(),
+                path.to_owned(),
+            )
+        };
+        if items.iter().any(|item| {
+            let (method, path) = route(item);
+            method == "POST" && path == crate::stock::MOVEMENT_PATH
+                || (path == crate::stock::BATCH_PATH && items.len() > 1)
+        }) {
+            return Err(ToolFailure::new(
+                "O lote mudou depois da prévia. Gere uma nova prévia.",
+            ));
+        }
         let employees = self.employees(identity).await?;
+        if let [item] = items.as_slice()
+            && route(item) == ("POST".to_owned(), crate::stock::BATCH_PATH.to_owned())
+        {
+            return self
+                .apply_stock(identity, confirmation, &batch, item, &employees)
+                .await;
+        }
         let mut results = Vec::with_capacity(items.len());
         let mut stopped: Option<String> = None;
         let titles = crate::corrections::titles_of(items).ok_or_else(|| {

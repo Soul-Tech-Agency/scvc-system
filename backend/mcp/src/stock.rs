@@ -1,0 +1,222 @@
+//! #82 S2 (ADR 0031 D4, D5; spec AC-14 to AC-24a): the texts and pure rules
+//! of an assistant stock batch. The stock movements of a preview are checked
+//! by `POST /movements/batch/preview` and travel as one `POST /movements/batch`.
+
+use serde_json::{Value, json};
+
+pub const REGISTER: &str = "inventory_movement_register";
+pub const BATCH_REGISTER: &str = "inventory_movement_batch_register";
+pub const BATCH_PATH: &str = "/movements/batch";
+pub const PREVIEW_PATH: &str = "/movements/batch/preview";
+pub const MOVEMENT_PATH: &str = "/movements";
+pub const MIXED: &str =
+    "Movimentos de estoque vão numa prévia só deles. Separe os outros lançamentos.";
+pub const DIRECT: &str = "Registre cada movimento de estoque com inventory_movement_register: a prévia junta os movimentos num lote só.";
+pub const CONTENTION_CODE: &str = "contention";
+pub const CONTENTION: &str =
+    "Outra operação estava usando os saldos. Gere uma nova prévia e confirme de novo.";
+pub const UNAVAILABLE: &str =
+    "Não foi possível conferir os movimentos agora. Tente de novo em instantes.";
+pub const MOVED: &str = "Os saldos mudaram. Gere uma nova prévia.";
+pub const SWAP: &str = "Isso parece uma troca entre parceiros. Uma transferência de correção registra a troca num só movimento.";
+
+/// AC-14: the answer of an item the undone batch did not write.
+pub fn not_applied(failed: usize) -> String {
+    format!("Não aplicado: o lote foi desfeito porque o item {failed} falhou.")
+}
+
+/// AC-22: a partner's balance the movement leaves below zero.
+pub fn negative_line(
+    partner: &str,
+    product: &str,
+    harvest: Option<&str>,
+    current: i64,
+    resulting: i64,
+    unit: &str,
+) -> String {
+    let harvest = match harvest {
+        Some(harvest) => format!("safra {harvest}"),
+        None => "sem safra".to_owned(),
+    };
+    format!(
+        "Saldo negativo: este lançamento deixa o saldo de {partner} em {product}, {harvest}, em {} (hoje: {}). Ao confirmar, ele é lançado mesmo assim.",
+        quantity(resulting, unit),
+        quantity(current, unit),
+    )
+}
+
+/// AC-24a: the line for a member without `stock_balance:read`.
+pub fn hidden_line(partner: Option<&str>) -> String {
+    format!(
+        "Não foi possível conferir o saldo {} com a sua permissão. Se o lançamento deixar o saldo negativo, ele não será lançado.",
+        of(partner)
+    )
+}
+
+/// AC-24: the line when the names of a negative balance cannot be read; the
+/// item then carries no confirmation.
+pub fn unread_line(partner: Option<&str>) -> String {
+    format!(
+        "Não foi possível conferir o saldo {} agora. Se o lançamento deixar o saldo negativo, ele não será lançado.",
+        of(partner)
+    )
+}
+
+fn of(partner: Option<&str>) -> String {
+    match partner {
+        Some(name) => format!("de {name}"),
+        None => "do parceiro".to_owned(),
+    }
+}
+
+fn grouped(whole: u64) -> String {
+    let digits = whole.to_string();
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push('.');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+/// A quantity in the product's smallest unit, shown in pt-BR in its unit:
+/// kg and L with two decimals (half up), units whole.
+pub fn quantity(value: i64, unit: &str) -> String {
+    let sign = if value < 0 { "-" } else { "" };
+    let magnitude = value.unsigned_abs();
+    let symbol = match unit {
+        "kilogram" => "kg",
+        "liter" => "L",
+        _ => return format!("{sign}{} un", grouped(magnitude)),
+    };
+    let hundredths = (magnitude * 100 + 500) / 1_000;
+    format!(
+        "{sign}{},{:02} {symbol}",
+        grouped(hundredths / 100),
+        hundredths % 100
+    )
+}
+
+fn decreases(body: &Value) -> bool {
+    match body["kind"].as_str() {
+        Some("adjustment") => body["direction"] == "decrease",
+        Some("exit" | "loss" | "transfer") => true,
+        _ => false,
+    }
+}
+
+/// The partner whose balance the movement's origin line takes from, if any.
+pub fn takes_from_partner(body: &Value) -> Option<&str> {
+    if !decreases(body) {
+        return None;
+    }
+    body["lines"][0]["owner_id"].as_str()
+}
+
+fn adjustment_key(body: &Value) -> Option<(&str, &str, Value, Value, Value)> {
+    if body["kind"] != "adjustment" {
+        return None;
+    }
+    let line = &body["lines"][0];
+    Some((
+        body["direction"].as_str()?,
+        line["owner_id"].as_str()?,
+        line["product_id"].clone(),
+        line["harvest_id"].clone(),
+        line["quantity"].clone(),
+    ))
+}
+
+/// AC-20: the decrease adjustment that, with an increase adjustment of the
+/// same product, harvest and quantity on another partner, looks like a swap.
+pub fn swap_index(bodies: &[Value]) -> Option<usize> {
+    bodies.iter().enumerate().find_map(|(index, body)| {
+        let ("decrease", owner, product, harvest, quantity) = adjustment_key(body)? else {
+            return None;
+        };
+        bodies
+            .iter()
+            .filter_map(adjustment_key)
+            .any(|(direction, other, product_b, harvest_b, quantity_b)| {
+                direction == "increase"
+                    && other != owner
+                    && product_b == product
+                    && harvest_b == harvest
+                    && quantity_b == quantity
+            })
+            .then_some(index)
+    })
+}
+
+/// The per-movement results of an undone batch: the refused item keeps its
+/// error, every other says it was not applied.
+pub fn refused(count: usize, failed: usize, code: Option<&str>, message: &str) -> Vec<Value> {
+    (0..count)
+        .map(|index| {
+            if index == failed {
+                let mut item =
+                    json!({ "index": index, "status": "failed", "code": code, "message": message });
+                if code == Some(crate::enrichers::NEGATIVE_UNCONFIRMED) {
+                    item["hint"] = json!(MOVED);
+                }
+                item
+            } else {
+                json!({ "index": index, "status": "failed", "message": not_applied(failed) })
+            }
+        })
+        .collect()
+}
+
+/// The same answer for every movement of the batch.
+pub fn every(count: usize, item: &Value) -> Vec<Value> {
+    (0..count)
+        .map(|index| {
+            let mut item = item.clone();
+            item["index"] = json!(index);
+            item
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quantities_show_in_the_products_unit_in_pt_br() {
+        assert_eq!(quantity(-1_000_000, "kilogram"), "-1.000,00 kg");
+        assert_eq!(quantity(-76_926_040, "kilogram"), "-76.926,04 kg");
+        assert_eq!(quantity(1_005, "liter"), "1,01 L");
+        assert_eq!(quantity(0, "kilogram"), "0,00 kg");
+        assert_eq!(quantity(-1_234, "unit"), "-1.234 un");
+    }
+
+    #[test]
+    fn a_swap_is_a_decrease_and_an_increase_of_the_same_key_and_quantity_on_two_partners() {
+        let adjustment = |direction: &str, owner: &str, quantity: i64| json!({ "kind": "adjustment", "direction": direction, "lines": [{ "owner_id": owner, "product_id": "p", "harvest_id": "h", "quantity": quantity }] });
+
+        assert_eq!(
+            swap_index(&[
+                adjustment("increase", "b", 5),
+                adjustment("decrease", "a", 5)
+            ]),
+            Some(1)
+        );
+        assert_eq!(
+            swap_index(&[
+                adjustment("decrease", "a", 5),
+                adjustment("increase", "a", 5)
+            ]),
+            None
+        );
+        assert_eq!(
+            swap_index(&[
+                adjustment("decrease", "a", 5),
+                adjustment("increase", "b", 6)
+            ]),
+            None
+        );
+    }
+}

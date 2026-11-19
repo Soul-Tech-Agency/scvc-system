@@ -117,6 +117,7 @@ pub struct Config {
     pub file_storage: FileStorageSettings,
     pub scale_app_download_base_url: Option<String>,
     pub fiscal_retention_purge_enabled: bool,
+    pub inventory_batch: inventory::BatchLimits,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -165,6 +166,7 @@ impl Config {
             file_storage: file_storage(&lookup, environment)?,
             scale_app_download_base_url: scale_app_download_base_url(&lookup, environment)?,
             fiscal_retention_purge_enabled: fiscal_retention_purge_enabled(&lookup)?,
+            inventory_batch: inventory_batch(&lookup)?,
         })
     }
 
@@ -199,6 +201,42 @@ fn invalid(variable: &'static str, reason: impl Into<String>) -> ConfigError {
         variable,
         reason: reason.into(),
     }
+}
+
+fn milliseconds(
+    lookup: &impl Fn(&str) -> Option<String>,
+    variable: &'static str,
+    default: std::time::Duration,
+) -> Result<std::time::Duration, ConfigError> {
+    optional(lookup, variable).map_or(Ok(default), |value| {
+        value
+            .parse::<u64>()
+            .ok()
+            .filter(|milliseconds| (1..=600_000).contains(milliseconds))
+            .map(std::time::Duration::from_millis)
+            .ok_or_else(|| invalid(variable, "expected milliseconds between 1 and 600000"))
+    })
+}
+
+fn inventory_batch(
+    lookup: &impl Fn(&str) -> Option<String>,
+) -> Result<inventory::BatchLimits, ConfigError> {
+    let default = inventory::BatchLimits::default();
+    let limits = inventory::BatchLimits {
+        lock_timeout: milliseconds(
+            lookup,
+            "INVENTORY_BATCH_LOCK_TIMEOUT_MS",
+            default.lock_timeout,
+        )?,
+        deadline: milliseconds(lookup, "INVENTORY_BATCH_DEADLINE_MS", default.deadline)?,
+    };
+    if limits.lock_timeout > limits.deadline {
+        return Err(invalid(
+            "INVENTORY_BATCH_LOCK_TIMEOUT_MS",
+            "expected at most INVENTORY_BATCH_DEADLINE_MS",
+        ));
+    }
+    Ok(limits)
 }
 
 fn database_max_connections(lookup: &impl Fn(&str) -> Option<String>) -> Result<u32, ConfigError> {
@@ -1431,6 +1469,36 @@ mod tests {
         match load(variables(overrides)) {
             Err(ConfigError::Invalid { variable, .. }) => Some(variable),
             _ => None,
+        }
+    }
+
+    #[test]
+    fn the_stock_batch_limits_default_to_three_and_ten_seconds_and_read_milliseconds() {
+        let limits = load(variables(&[])).unwrap().inventory_batch;
+        assert_eq!(limits, inventory::BatchLimits::default());
+        assert_eq!(limits.lock_timeout, std::time::Duration::from_secs(3));
+        assert_eq!(limits.deadline, std::time::Duration::from_secs(10));
+
+        let set = load(variables(&[
+            ("INVENTORY_BATCH_LOCK_TIMEOUT_MS", "500"),
+            ("INVENTORY_BATCH_DEADLINE_MS", "2000"),
+        ]))
+        .unwrap()
+        .inventory_batch;
+        assert_eq!(set.lock_timeout, std::time::Duration::from_millis(500));
+        assert_eq!(set.deadline, std::time::Duration::from_millis(2000));
+
+        for (variable, value) in [
+            ("INVENTORY_BATCH_LOCK_TIMEOUT_MS", "0"),
+            ("INVENTORY_BATCH_LOCK_TIMEOUT_MS", "3s"),
+            ("INVENTORY_BATCH_DEADLINE_MS", "600001"),
+            ("INVENTORY_BATCH_LOCK_TIMEOUT_MS", "20000"),
+        ] {
+            assert_eq!(
+                invalid_variable(&[(variable, value)]),
+                Some(variable),
+                "{variable}={value}"
+            );
         }
     }
 

@@ -50,6 +50,8 @@ pub enum UseCaseError {
 }
 ```
 
+`AtIndex { index, error }` (ADR 0031 D4, `UseCaseError::at_index`) answers the inner error with `error.index`, the refused item of a batch route (written only when set); it never nests. With the `postgres` feature, `shared_kernel::contention(error)` turns a `RepositoryError` whose sqlx source has SQLSTATE `55P03`, `40P01` or `40001` into `RepositoryError::Conflict(CONTENTION)` (`"contention"`), for a usecase to answer 409 `contention`.
+
 `StockShortfall` (ADR 0031 D3) is additive too: a stock route's refusal for a balance (`insufficient_stock`, `negative_balance_unconfirmed`) carries `StockShortfall { index, line, product_id, owner_id, harvest_id, unit, current, resulting }`, rendered as `error.balance` (`ErrorBalance`, an optional field of `ErrorDetail`, written only when set); `current` and `resulting` are `null` when `shows_balances` is false.
 
 `FieldRule` and `ForbiddenBecause` (ADR 0022, S3) are additive: `DomainError`, `Rule`, and `Forbidden` keep their shape and their bodies. `UseCaseError::on_field(field)` turns a `Domain(Rule)` into a `FieldRule` on that field and leaves any other error as it is, so an entity keeps returning `Rule` and the usecase, which knows the input, names the field.

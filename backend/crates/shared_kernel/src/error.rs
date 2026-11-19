@@ -58,6 +58,11 @@ pub enum UseCaseError {
         shortfall: Box<StockShortfall>,
         shows_balances: bool,
     },
+    #[error("item {index}: {error}")]
+    AtIndex {
+        index: usize,
+        error: Box<UseCaseError>,
+    },
     #[error("{0} not found")]
     NotFound(&'static str),
     #[error("{message}")]
@@ -73,6 +78,16 @@ pub enum UseCaseError {
 }
 
 impl UseCaseError {
+    pub fn at_index(self, index: usize) -> Self {
+        match self {
+            UseCaseError::AtIndex { .. } => self,
+            other => UseCaseError::AtIndex {
+                index,
+                error: Box::new(other),
+            },
+        }
+    }
+
     pub fn on_field(self, field: &'static str) -> Self {
         match self {
             UseCaseError::Domain(DomainError::Rule { code, message }) => UseCaseError::FieldRule {

@@ -4,14 +4,14 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{Page, PageRequest, RepositoryError, inbox, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, contention, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{INBOX, corrupt};
 use crate::application::repositories::traits::movement_repository::{
-    MovementFilter, MovementRepository, NegativeBalance, RecordMovements, Registration, Shortfall,
-    UsedItem,
+    Checked, Confirmation, LineBalance, MovementFilter, MovementRepository, NegativeBalance,
+    RecordMovements, Registration, Shortfall, UsedItem,
 };
 use crate::enterprise::entities::movement::{Movement, MovementLine, MovementRecord};
 use crate::enterprise::stock_policy::{self, NegativePolicy};
@@ -532,11 +532,12 @@ async fn shortfall(
     })
 }
 
-type Applied = (Vec<Vec<i64>>, Vec<NegativeBalance>);
+type Applied = (Vec<Vec<i64>>, Vec<NegativeBalance>, Vec<LineBalance>);
 
 async fn apply_lines(
     conn: &mut PgConnection,
     movements: &[Movement],
+    confirmation: Confirmation,
 ) -> Result<Result<Applied, Registration>, RepositoryError> {
     let mut order: Vec<(Key, usize, usize)> = movements
         .iter()
@@ -557,18 +558,33 @@ async fn apply_lines(
         .collect();
     let mut from_origin = Vec::new();
     let mut negatives = Vec::new();
+    let mut balances = Vec::new();
     for (key, index, number) in order {
         let movement = &movements[index];
         let line = &movement.lines()[number];
         let policy = stock_policy::negative_policy(movement, number);
+        let confirmed =
+            movement.negative_balance_confirmed() || confirmation == Confirmation::Assume;
         let below_zero = policy == NegativePolicy::Always
-            || (policy == NegativePolicy::OnConfirmation && movement.negative_balance_confirmed());
+            || (policy == NegativePolicy::OnConfirmation && confirmed);
         if below_zero {
             let Some((left, taken)) = decrease_below_zero(conn, key, -line.quantity()).await?
             else {
-                return Ok(Err(Registration::Overflow(number)));
+                return Ok(Err(Registration::Overflow(index, number)));
             };
             if left < 0 {
+                balances.push(LineBalance {
+                    index,
+                    line: number,
+                    company_id: key.0,
+                    product_id: key.1,
+                    owner_id: key.2,
+                    harvest_id: key.3,
+                    current: left.saturating_sub(line.quantity()),
+                    resulting: left,
+                    confirmation_required: policy == NegativePolicy::OnConfirmation
+                        && !movement.negative_balance_confirmed(),
+                });
                 negatives.push(NegativeBalance {
                     movement_id: movement.id(),
                     company_id: key.0,
@@ -621,7 +637,7 @@ async fn apply_lines(
             )
             .await?
             {
-                return Ok(Err(Registration::Overflow(number)));
+                return Ok(Err(Registration::Overflow(index, number)));
             }
             costs[index][number] = added;
         }
@@ -631,11 +647,59 @@ async fn apply_lines(
         if cost != 0
             && !add_value(conn, key, cost, movements[index].lines()[number].quantity()).await?
         {
-            return Ok(Err(Registration::Overflow(number)));
+            return Ok(Err(Registration::Overflow(index, number)));
         }
         costs[index][number] = cost;
     }
-    Ok(Ok((costs, negatives)))
+    balances.sort_by_key(|balance| (balance.index, balance.line));
+    Ok(Ok((costs, negatives, balances)))
+}
+
+type Staged = (Vec<Movement>, Vec<NegativeBalance>, Vec<LineBalance>);
+
+/// Every step of a registration before its end: the caller commits it
+/// (`register`, `register_batch`) or rolls it back (`check_register`).
+async fn stage(
+    conn: &mut PgConnection,
+    movements: &[Movement],
+    records: RecordMovements<'_>,
+    confirmation: Confirmation,
+) -> Result<Result<Staged, Registration>, RepositoryError> {
+    if let Err(entity) = lock_references(conn, movements).await? {
+        return Ok(Err(Registration::Unavailable(entity)));
+    }
+    insert_headers(conn, movements).await?;
+    let (costs, negatives, balances) = match apply_lines(conn, movements, confirmation).await? {
+        Ok(applied) => applied,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let settled = movements
+        .iter()
+        .zip(&costs)
+        .map(|(movement, costs)| movement.clone().settle(costs).map_err(corrupt))
+        .collect::<Result<Vec<_>, _>>()?;
+    insert_lines(conn, &settled).await?;
+
+    let written = records(&settled, &negatives);
+    let envelopes: Vec<EventEnvelope> = written
+        .actions
+        .iter()
+        .map(ActionPerformed::envelope)
+        .chain(written.events)
+        .collect();
+    outbox::enqueue_events(conn, &envelopes).await?;
+    Ok(Ok((settled, negatives, balances)))
+}
+
+async fn bounded(
+    conn: &mut PgConnection,
+    lock_timeout: std::time::Duration,
+) -> Result<(), RepositoryError> {
+    sqlx::query("SELECT set_config('lock_timeout', $1, true)")
+        .bind(format!("{}ms", lock_timeout.as_millis()))
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 #[async_trait]
@@ -775,32 +839,54 @@ impl MovementRepository for PgMovementRepository {
         {
             return Ok(Registration::AlreadyProcessed);
         }
-
-        if let Err(entity) = lock_references(&mut tx, movements).await? {
-            return Ok(Registration::Unavailable(entity));
-        }
-        insert_headers(&mut tx, movements).await?;
-        let (costs, negatives) = match apply_lines(&mut tx, movements).await? {
-            Ok(applied) => applied,
-            Err(refused) => return Ok(refused),
-        };
-        let settled = movements
-            .iter()
-            .zip(&costs)
-            .map(|(movement, costs)| movement.clone().settle(costs).map_err(corrupt))
-            .collect::<Result<Vec<_>, _>>()?;
-        insert_lines(&mut tx, &settled).await?;
-
-        let written = records(&settled, &negatives);
-        let envelopes: Vec<EventEnvelope> = written
-            .actions
-            .iter()
-            .map(ActionPerformed::envelope)
-            .chain(written.events)
-            .collect();
-        outbox::enqueue_events(&mut tx, &envelopes).await?;
+        let (settled, negatives, _) =
+            match stage(&mut tx, movements, records, Confirmation::AsSent).await? {
+                Ok(staged) => staged,
+                Err(refused) => return Ok(refused),
+            };
         tx.commit().await?;
         Ok(Registration::Registered(settled, negatives))
+    }
+
+    async fn register_batch(
+        &self,
+        movements: &[Movement],
+        records: RecordMovements<'_>,
+        lock_timeout: std::time::Duration,
+    ) -> Result<Registration, RepositoryError> {
+        async {
+            let mut tx = self.pool.begin().await?;
+            bounded(&mut tx, lock_timeout).await?;
+            let (settled, negatives, _) =
+                match stage(&mut tx, movements, records, Confirmation::AsSent).await? {
+                    Ok(staged) => staged,
+                    Err(refused) => return Ok(refused),
+                };
+            tx.commit().await?;
+            Ok(Registration::Registered(settled, negatives))
+        }
+        .await
+        .map_err(contention)
+    }
+
+    async fn check_register(
+        &self,
+        movements: &[Movement],
+        records: RecordMovements<'_>,
+        lock_timeout: std::time::Duration,
+    ) -> Result<Checked, RepositoryError> {
+        async {
+            let mut tx = self.pool.begin().await?;
+            bounded(&mut tx, lock_timeout).await?;
+            let staged = stage(&mut tx, movements, records, Confirmation::Assume).await?;
+            tx.rollback().await?;
+            Ok(match staged {
+                Ok((_, _, balances)) => Checked::Passed(balances),
+                Err(refused) => Checked::Refused(refused),
+            })
+        }
+        .await
+        .map_err(contention)
     }
 
     async fn answer(
@@ -2455,7 +2541,7 @@ mod tests {
 
         let refused = register(&repository, &entry_of(&diesel, None, 1, 0)).await;
 
-        assert_eq!(refused, Registration::Overflow(0));
+        assert_eq!(refused, Registration::Overflow(0, 0));
         assert_eq!(count(&pool, "inventory.movements").await, 1);
         assert_eq!(balance(&pool, &diesel, None).await, (i64::MAX, 5));
     }
@@ -2470,7 +2556,7 @@ mod tests {
 
         let refused = register(&repository, &entry_of(&diesel, None, 1, 1)).await;
 
-        assert_eq!(refused, Registration::Overflow(0));
+        assert_eq!(refused, Registration::Overflow(0, 0));
         assert_eq!(count(&pool, "inventory.movements").await, 1);
         assert_eq!(balance(&pool, &diesel, None).await, (10, i64::MAX));
     }
@@ -2497,7 +2583,7 @@ mod tests {
 
         let refused = register(&repository, &transfer).await;
 
-        assert_eq!(refused, Registration::Overflow(1));
+        assert_eq!(refused, Registration::Overflow(0, 1));
         assert_eq!(balance(&pool, &diesel, Some(joao)).await, (10, 10));
         assert_eq!(balance(&pool, &diesel, None).await, (i64::MAX, 0));
     }
@@ -2524,7 +2610,7 @@ mod tests {
 
         let refused = register(&repository, &transfer).await;
 
-        assert_eq!(refused, Registration::Overflow(1));
+        assert_eq!(refused, Registration::Overflow(0, 1));
         assert_eq!(balance(&pool, &diesel, Some(joao)).await, (10, 10));
         assert_eq!(balance(&pool, &diesel, None).await, (1, i64::MAX));
     }
@@ -2569,7 +2655,7 @@ mod tests {
         )
         .await;
 
-        assert_eq!(refused, Registration::Overflow(0));
+        assert_eq!(refused, Registration::Overflow(0, 0));
         assert_eq!(count(&pool, "inventory.movements").await, 3);
         assert_eq!(balance(&pool, &diesel, None).await, (i64::MAX, 0));
     }
@@ -2599,7 +2685,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(refused, Registration::Overflow(0));
+        assert_eq!(refused, Registration::Overflow(1, 0));
         assert_eq!(count(&pool, "inventory.movements").await, 1);
         assert_eq!(balance(&pool, &urea, None).await, (0, 0));
         assert_eq!(balance(&pool, &diesel, None).await, (i64::MAX, 0));
@@ -3627,7 +3713,7 @@ mod tests {
 
         let registration = register(&repository, &partner_exit(&soybean, joao, 2)).await;
 
-        assert_eq!(registration, Registration::Overflow(0));
+        assert_eq!(registration, Registration::Overflow(0, 0));
         assert_eq!(balance(&pool, &soybean, joao).await, (-i64::MAX, 0));
     }
 

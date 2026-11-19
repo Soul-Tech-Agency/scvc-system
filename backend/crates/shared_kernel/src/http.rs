@@ -38,6 +38,8 @@ pub struct ErrorDetail {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub balance: Option<ErrorBalance>,
 }
 
@@ -100,6 +102,7 @@ impl ErrorBody {
                 message: message.to_string(),
                 field: None,
                 reason: None,
+                index: None,
                 balance: None,
             },
         }
@@ -122,14 +125,24 @@ pub fn error_response(status: StatusCode, code: &str, message: &str) -> Response
 
 impl IntoResponse for UseCaseError {
     fn into_response(self) -> Response {
+        let (status, body) = self.parts();
+        (status, Json(body)).into_response()
+    }
+}
+
+fn body(code: &str, message: &str) -> ErrorBody {
+    ErrorBody::new(code, message)
+}
+
+impl UseCaseError {
+    fn parts(self) -> (StatusCode, ErrorBody) {
         match self {
             UseCaseError::Domain(DomainError::Invalid { field, message }) => (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(ErrorBody::new("invalid", &message).with_field(field)),
-            )
-                .into_response(),
+                body("invalid", &message).with_field(field),
+            ),
             UseCaseError::Domain(DomainError::Rule { code, message }) => {
-                error_response(StatusCode::UNPROCESSABLE_ENTITY, code, &message)
+                (StatusCode::UNPROCESSABLE_ENTITY, body(code, &message))
             }
             UseCaseError::FieldRule {
                 code,
@@ -137,9 +150,8 @@ impl IntoResponse for UseCaseError {
                 message,
             } => (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(ErrorBody::new(code, &message).with_field(field)),
-            )
-                .into_response(),
+                body(code, &message).with_field(field),
+            ),
             UseCaseError::StockShortfall {
                 code,
                 message,
@@ -147,40 +159,50 @@ impl IntoResponse for UseCaseError {
                 shortfall,
                 shows_balances,
             } => {
-                let mut body = ErrorBody::new(code, &message).with_field(field);
+                let mut body = body(code, &message).with_field(field);
                 body.error.balance = Some(ErrorBalance::of(*shortfall, shows_balances));
-                (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response()
+                (StatusCode::UNPROCESSABLE_ENTITY, body)
             }
-            UseCaseError::Unauthenticated => error_response(
+            UseCaseError::AtIndex { index, error } => {
+                let (status, mut body) = error.parts();
+                body.error.index = Some(index);
+                (status, body)
+            }
+            UseCaseError::Unauthenticated => (
                 StatusCode::UNAUTHORIZED,
-                "unauthenticated",
-                UNAUTHENTICATED_MESSAGE,
+                body("unauthenticated", UNAUTHENTICATED_MESSAGE),
             ),
             UseCaseError::Forbidden(_) => {
-                error_response(StatusCode::FORBIDDEN, "forbidden", FORBIDDEN_MESSAGE)
+                (StatusCode::FORBIDDEN, body("forbidden", FORBIDDEN_MESSAGE))
             }
             UseCaseError::ForbiddenBecause { message, .. } => {
-                error_response(StatusCode::FORBIDDEN, "forbidden", &message)
+                (StatusCode::FORBIDDEN, body("forbidden", &message))
             }
             UseCaseError::NotFound(_) => {
-                error_response(StatusCode::NOT_FOUND, "not_found", NOT_FOUND_MESSAGE)
+                (StatusCode::NOT_FOUND, body("not_found", NOT_FOUND_MESSAGE))
             }
             UseCaseError::Conflict { code, message } => {
-                error_response(StatusCode::CONFLICT, code, &message)
+                (StatusCode::CONFLICT, body(code, &message))
             }
             UseCaseError::RateLimited { code, message } => {
-                error_response(StatusCode::TOO_MANY_REQUESTS, code, &message)
+                (StatusCode::TOO_MANY_REQUESTS, body(code, &message))
             }
             UseCaseError::Gateway { service, source } => {
                 tracing::error!(service, error = %source, "external service failed");
-                error_response(StatusCode::BAD_GATEWAY, "gateway_error", GATEWAY_MESSAGE)
+                (
+                    StatusCode::BAD_GATEWAY,
+                    body("gateway_error", GATEWAY_MESSAGE),
+                )
             }
             UseCaseError::Repository(RepositoryError::Conflict(_)) => {
-                error_response(StatusCode::CONFLICT, "conflict", CONFLICT_MESSAGE)
+                (StatusCode::CONFLICT, body("conflict", CONFLICT_MESSAGE))
             }
             UseCaseError::Repository(RepositoryError::Unexpected(source)) => {
                 tracing::error!(error = %source, "unexpected repository error");
-                internal_error_response()
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    body("internal", INTERNAL_MESSAGE),
+                )
             }
         }
     }

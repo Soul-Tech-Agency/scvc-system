@@ -1,3 +1,4 @@
+use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 
 use crate::api::{Identity, ToolFailure};
@@ -458,6 +459,234 @@ impl Assistant {
         self.child_record(identity, prepared, employees).await
     }
 
+    /// The names of a balance the batch leaves below zero, as its AC-22 line;
+    /// `None` when one cannot be read.
+    async fn negative_balance_line(&self, identity: &Identity, balance: &Value) -> Option<String> {
+        let partner = self
+            .name_of(
+                identity,
+                &format!("/partners/{}", balance["owner_id"].as_str()?),
+            )
+            .await
+            .ok()?;
+        let product = self
+            .name_of(
+                identity,
+                &format!("/products/{}", balance["product_id"].as_str()?),
+            )
+            .await
+            .ok()?;
+        let harvest = match balance["harvest_id"].as_str() {
+            Some(harvest) => Some(
+                self.name_of(identity, &format!("/harvests/{harvest}"))
+                    .await
+                    .ok()?,
+            ),
+            None => None,
+        };
+        Some(crate::stock::negative_line(
+            &partner,
+            &product,
+            harvest.as_deref(),
+            balance["current"].as_i64()?,
+            balance["resulting"].as_i64()?,
+            balance["unit"].as_str().unwrap_or_default(),
+        ))
+    }
+
+    async fn partner_name(&self, identity: &Identity, partner: Option<&str>) -> Option<String> {
+        self.name_of(identity, &format!("/partners/{}", partner?))
+            .await
+            .ok()
+    }
+
+    /// ADR 0031 D4/D5: a preview of stock movements only. The API's
+    /// validate-only route checks them as the write would; the model's flag is
+    /// dropped and set only where the API says a confirmation is required; the
+    /// token covers one `POST /movements/batch`.
+    async fn preview_stock(
+        &self,
+        identity: &Identity,
+        prepared: &[Prepared<'_>],
+        employees: &Employees,
+        full: bool,
+    ) -> Result<Value, ToolFailure> {
+        let mut bodies: Vec<Value> = prepared
+            .iter()
+            .map(|item| {
+                let mut body = item.body.clone();
+                if let Some(fields) = body.as_object_mut() {
+                    fields.remove(enrichers::NEGATIVE_FLAG);
+                }
+                body
+            })
+            .collect();
+        let mut lines: Vec<Vec<String>> = vec![Vec::new(); bodies.len()];
+        let mut check: Option<(usize, Value)> = None;
+        let unavailable =
+            || json!({ "code": "unavailable", "message": crate::stock::UNAVAILABLE, "hint": null });
+        match self
+            .state
+            .api
+            .post(
+                identity,
+                crate::stock::PREVIEW_PATH,
+                &json!({ "movements": bodies }),
+            )
+            .await
+        {
+            Ok(response) if response.status.is_success() => {
+                let answer = response.json()?;
+                let data = &answer["data"];
+                if data["balance_checked"] == true {
+                    for balance in data["negative_balances"].as_array().into_iter().flatten() {
+                        let Some(index) = balance["index"]
+                            .as_u64()
+                            .and_then(|index| usize::try_from(index).ok())
+                            .filter(|index| *index < bodies.len())
+                        else {
+                            continue;
+                        };
+                        match self.negative_balance_line(identity, balance).await {
+                            Some(line) => {
+                                lines[index].push(line);
+                                if balance["confirmation_required"] == true {
+                                    bodies[index][enrichers::NEGATIVE_FLAG] = Value::Bool(true);
+                                }
+                            }
+                            None => {
+                                let partner = self
+                                    .partner_name(identity, balance["owner_id"].as_str())
+                                    .await;
+                                lines[index].push(crate::stock::unread_line(partner.as_deref()));
+                            }
+                        }
+                    }
+                } else {
+                    for (index, body) in bodies.iter().enumerate() {
+                        if let Some(partner) = crate::stock::takes_from_partner(body) {
+                            let name = self.partner_name(identity, Some(partner)).await;
+                            lines[index].push(crate::stock::hidden_line(name.as_deref()));
+                        }
+                    }
+                }
+            }
+            Ok(response) => {
+                let status = response.status;
+                let error: Value = serde_json::from_slice(&response.body).unwrap_or_default();
+                let (code, message) = response.error();
+                match status {
+                    StatusCode::UNAUTHORIZED
+                    | StatusCode::FORBIDDEN
+                    | StatusCode::TOO_MANY_REQUESTS => {
+                        response.json()?;
+                    }
+                    StatusCode::CONFLICT
+                        if code.as_deref() == Some(crate::stock::CONTENTION_CODE) =>
+                    {
+                        check = Some((
+                            0,
+                            json!({ "code": crate::stock::CONTENTION_CODE, "message": crate::stock::CONTENTION, "hint": null }),
+                        ));
+                    }
+                    status if status.is_client_error() => {
+                        let index = error["error"]["index"]
+                            .as_u64()
+                            .and_then(|index| usize::try_from(index).ok())
+                            .filter(|index| *index < bodies.len())
+                            .unwrap_or(0);
+                        let mut refused = json!({ "code": code, "message": message, "hint": null });
+                        if let Some(balance) = error["error"].get("balance") {
+                            refused["balance"] = balance.clone();
+                        }
+                        check = Some((index, refused));
+                    }
+                    _ => check = Some((0, unavailable())),
+                }
+            }
+            Err(_) => check = Some((0, unavailable())),
+        }
+        if let Some(index) = crate::stock::swap_index(&bodies) {
+            lines[index].push(crate::stock::SWAP.to_owned());
+        }
+        let operation = prepared[0].operation;
+        let items: Vec<Value> = bodies
+            .iter()
+            .enumerate()
+            .map(|(index, body)| {
+                let mut entry = json!({
+                    "index": index,
+                    "operation_id": operation.id,
+                    "label": operation.label,
+                    "method": operation.method.to_uppercase(),
+                    "lines": lines[index],
+                    "after": body,
+                });
+                if let Some((at, refused)) = &check
+                    && *at == index
+                {
+                    entry["ready"] = Value::Bool(false);
+                    entry["check"] = refused.clone();
+                }
+                entry
+            })
+            .collect();
+        let mut shown = json!({
+            "summary": [format!("{} ({})", operation.label, bodies.len())],
+            "items": items,
+        });
+        if full {
+            privacy::apply_full("", &mut shown).map_err(ToolFailure::new)?;
+        } else {
+            let unchanged = shown.clone();
+            if privacy::apply("", &mut shown, employees).is_err() || shown != unchanged {
+                return Err(ToolFailure::new(privacy::UNAVAILABLE));
+            }
+        }
+        if check.is_some() {
+            shown["apply"] = Value::Null;
+            return Ok(shown);
+        }
+        let mut summary = Vec::new();
+        for entry in shown["items"].as_array_mut().into_iter().flatten() {
+            match summary_of(entry, None) {
+                Some(lines) => summary.extend(lines),
+                None => {
+                    entry["ready"] = Value::Bool(false);
+                    entry["check"] = json!({
+                        "code": "summary_too_long",
+                        "message": SUMMARY_TOO_LONG,
+                        "hint": null,
+                    });
+                    check = Some((0, Value::Null));
+                }
+            }
+        }
+        if check.is_some() {
+            shown["apply"] = Value::Null;
+            return Ok(shown);
+        }
+        let write = json!({
+            "method": "POST",
+            "path": crate::stock::BATCH_PATH,
+            "body": { "movements": bodies },
+            "summary": summary,
+        });
+        let issued = self
+            .state
+            .api
+            .post_json(
+                identity,
+                "/assistant/confirmations",
+                &json!({ "tool": "preview_write", "items": [write] }),
+            )
+            .await?;
+        shown["expires_at"] = issued["data"]["expires_at"].clone();
+        shown["apply"] =
+            json!({ "confirmation": issued["data"]["confirmation"], "items": [write] });
+        Ok(shown)
+    }
+
     pub async fn preview_write(
         &self,
         identity: &Identity,
@@ -476,6 +705,24 @@ impl Assistant {
                 self.prepare(identity, item, &employees)
                     .map_err(|message| ToolFailure::new(format!("Item {index}: {message}")))?,
             );
+        }
+        if prepared
+            .iter()
+            .any(|item| item.operation.id == crate::stock::BATCH_REGISTER)
+        {
+            return Err(ToolFailure::new(crate::stock::DIRECT));
+        }
+        let stocks = prepared
+            .iter()
+            .filter(|item| item.operation.id == crate::stock::REGISTER)
+            .count();
+        if stocks > 0 {
+            if stocks < prepared.len() {
+                return Err(ToolFailure::new(crate::stock::MIXED));
+            }
+            return self
+                .preview_stock(identity, &prepared, &employees, full)
+                .await;
         }
         let sensitive = |item: &Prepared| item.operation.class == Class::WriteS;
         if prepared.iter().any(sensitive)

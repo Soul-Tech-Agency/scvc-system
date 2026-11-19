@@ -188,7 +188,7 @@ impl PostFieldApplicationStockUseCase {
                 self.reject(actor, &request, INSUFFICIENT_STOCK, product_id)
                     .await
             }
-            Registration::Overflow(_) => self.reject(actor, &request, INVALID, None).await,
+            Registration::Overflow(..) => self.reject(actor, &request, INVALID, None).await,
             Registration::AlreadyProcessed => Ok(PostFieldApplicationStockResponse {
                 data: Outcome::Duplicate,
             }),

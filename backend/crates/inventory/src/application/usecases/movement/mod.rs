@@ -91,7 +91,22 @@ fn movement_action(
     movement: &Movement,
     negatives: &[NegativeBalance],
 ) -> ActionPerformed {
+    movement_batch_action(actor, usecase, movement, negatives, None)
+}
+
+/// ADR 0031 D6: a movement of an assistant batch also records the
+/// confirmation it was applied under (`batch_id`).
+fn movement_batch_action(
+    actor: &Actor,
+    usecase: &str,
+    movement: &Movement,
+    negatives: &[NegativeBalance],
+    batch_id: Option<Uuid>,
+) -> ActionPerformed {
     let mut after = movement_json(movement);
+    if let Some(batch_id) = batch_id {
+        after["batch_id"] = json!(batch_id);
+    }
     let own = NegativeBalance::of(negatives, movement.id());
     if movement.negative_balance_confirmed() && !own.is_empty() {
         after["negative_balance_confirmed"] = json!(true);
@@ -194,7 +209,7 @@ fn registered(
         Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
             Err(insufficient_stock())
         }
-        Registration::Overflow(line) => Err(balance_overflow(line)),
+        Registration::Overflow(_, line) => Err(balance_overflow(line)),
         Registration::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),
         Registration::AlreadyProcessed => Err(unexpected(
             "a movement without an inbox entry was reported as already processed",

@@ -27,6 +27,31 @@ impl From<sqlx::Error> for RepositoryError {
     }
 }
 
+pub const CONTENTION: &str = "contention";
+
+const LOCK_NOT_AVAILABLE: &str = "55P03";
+const DEADLOCK_DETECTED: &str = "40P01";
+const SERIALIZATION_FAILURE: &str = "40001";
+
+/// ADR 0031 D4: a lock not obtained in time, a deadlock or a serialization
+/// failure becomes `RepositoryError::Conflict(CONTENTION)`; any other error is
+/// returned as it is.
+pub fn contention(error: RepositoryError) -> RepositoryError {
+    let RepositoryError::Unexpected(source) = &error else {
+        return error;
+    };
+    let code = source
+        .downcast_ref::<sqlx::Error>()
+        .and_then(|error| error.as_database_error())
+        .and_then(|database| database.code().map(|code| code.into_owned()));
+    match code.as_deref() {
+        Some(LOCK_NOT_AVAILABLE | DEADLOCK_DETECTED | SERIALIZATION_FAILURE) => {
+            RepositoryError::Conflict(CONTENTION.to_string())
+        }
+        _ => error,
+    }
+}
+
 #[cfg(test)]
 pub(crate) async fn create_outbox(pool: &sqlx::PgPool) {
     let mut migrator = sqlx::migrate!("../../app/migrations");

@@ -15,13 +15,13 @@ chrono-tz.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 unicode-normalization.workspace = true
 utoipa.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-tokio.workspace = true
 tower.workspace = true
 
 [lints]

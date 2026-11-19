@@ -1,11 +1,11 @@
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{Actor, PageMeta, UseCaseError};
+use shared_kernel::{Actor, AssistantConfirmation, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -15,7 +15,7 @@ use crate::application::usecases::Labels;
 use crate::application::usecases::movement::get::GetMovementRequest;
 use crate::application::usecases::movement::list::ListMovementsRequest;
 use crate::application::usecases::movement::register::{
-    MovementLineInput, RegisterMovementRequest,
+    CheckedMovements, MovementLineInput, RegisterMovementRequest,
 };
 use crate::application::usecases::movement::reverse::ReverseMovementRequest;
 use crate::enterprise::entities::movement::{Movement, MovementLine};
@@ -252,6 +252,119 @@ pub struct RegisteredMovementBody {
     negative_balances: Vec<NegativeBalanceData>,
 }
 
+fn request_of(body: RegisterMovementBody) -> RegisterMovementRequest {
+    RegisterMovementRequest {
+        kind: body.kind,
+        transfer_purpose: body.transfer_purpose,
+        direction: body.direction.map(AdjustmentDirection::from),
+        reason: body.reason,
+        counterparty_id: body.counterparty_id,
+        used_in_harvest_id: body.used_in_harvest_id,
+        occurred_at: body.occurred_at,
+        confirm_negative_balance: body.confirm_negative_balance.unwrap_or(false),
+        lines: body
+            .lines
+            .into_iter()
+            .map(|line| MovementLineInput {
+                company_id: line.company_id,
+                product_id: line.product_id,
+                owner_id: line.owner_id,
+                harvest_id: line.harvest_id,
+                quantity: line.quantity,
+                cost: line.cost,
+            })
+            .collect(),
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct MovementBatchBody {
+    /// 1 to 50 movements, each exactly the body of `POST /movements`.
+    movements: Vec<RegisterMovementBody>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BatchNegativeBalanceData {
+    /// The movement's position in the batch.
+    #[schema(example = 1)]
+    index: usize,
+    product_id: Uuid,
+    #[schema(required = true)]
+    owner_id: Option<Uuid>,
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    /// The balance after the movement (below zero); `null` unless the caller is the owner or has
+    /// `stock_balance:read`.
+    #[schema(example = -1_500_000, required = true)]
+    quantity: Option<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RegisteredMovementsBody {
+    data: Vec<MovementData>,
+    negative_balances: Vec<BatchNegativeBalanceData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PreviewBalanceData {
+    #[schema(example = 1)]
+    index: usize,
+    #[schema(example = 0)]
+    line: usize,
+    product_id: Uuid,
+    #[schema(required = true)]
+    owner_id: Option<Uuid>,
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(example = "kilogram")]
+    unit: String,
+    /// The balance before this line, after the earlier lines of the batch.
+    #[schema(example = -139_634_940)]
+    current: i64,
+    #[schema(example = -215_560_980)]
+    resulting: i64,
+    /// Whether the movement needs `confirm_negative_balance`, which it did not carry.
+    confirmation_required: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MovementBatchPreviewData {
+    /// `false` for a caller without `stock_balance:read`: balance outcomes are hidden and
+    /// `negative_balances` is empty.
+    balance_checked: bool,
+    negative_balances: Vec<PreviewBalanceData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MovementBatchPreviewBody {
+    data: MovementBatchPreviewData,
+}
+
+impl From<CheckedMovements> for MovementBatchPreviewBody {
+    fn from(checked: CheckedMovements) -> Self {
+        Self {
+            data: MovementBatchPreviewData {
+                balance_checked: checked.balance_checked,
+                negative_balances: checked
+                    .balances
+                    .into_iter()
+                    .map(|checked| PreviewBalanceData {
+                        index: checked.balance.index,
+                        line: checked.balance.line,
+                        product_id: checked.balance.product_id,
+                        owner_id: checked.balance.owner_id,
+                        harvest_id: checked.balance.harvest_id,
+                        unit: checked.balance.unit,
+                        current: checked.balance.current,
+                        resulting: checked.balance.resulting,
+                        confirmation_required: checked.confirmation_required,
+                    })
+                    .collect(),
+            },
+        }
+    }
+}
+
 fn negative_balances_data(
     negatives: &[NegativeBalance],
     shows_balances: bool,
@@ -323,31 +436,7 @@ pub async fn register(
 ) -> Result<(StatusCode, Json<RegisteredMovementBody>), UseCaseError> {
     let response = usecases
         .register_movement
-        .handle(
-            &actor,
-            RegisterMovementRequest {
-                kind: body.kind,
-                transfer_purpose: body.transfer_purpose,
-                direction: body.direction.map(AdjustmentDirection::from),
-                reason: body.reason,
-                counterparty_id: body.counterparty_id,
-                used_in_harvest_id: body.used_in_harvest_id,
-                occurred_at: body.occurred_at,
-                confirm_negative_balance: body.confirm_negative_balance.unwrap_or(false),
-                lines: body
-                    .lines
-                    .into_iter()
-                    .map(|line| MovementLineInput {
-                        company_id: line.company_id,
-                        product_id: line.product_id,
-                        owner_id: line.owner_id,
-                        harvest_id: line.harvest_id,
-                        quantity: line.quantity,
-                        cost: line.cost,
-                    })
-                    .collect(),
-            },
-        )
+        .handle(&actor, request_of(body))
         .await?;
     Ok((
         StatusCode::CREATED,
@@ -359,6 +448,97 @@ pub async fn register(
             ),
         }),
     ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/movements/batch",
+    operation_id = "inventory_movement_batch_register",
+    tag = "inventory",
+    security(("session" = [])),
+    request_body(
+        content = MovementBatchBody,
+        description = "1 to 50 movements, each exactly the body of `POST /movements` (with its own `confirm_negative_balance`), registered in one database transaction, all or nothing. Session users and assistant connections only; an assistant applies it with its confirmation token, so each item's flag is the one its preview set. Each lock wait is bounded and the request has a deadline"
+    ),
+    responses(
+        (status = 201, description = "Every movement registered, in item order; `negative_balances` lists the balances they left below zero, each with the movement's `index` (quantities as on `POST /movements`)", body = RegisteredMovementsBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `movement:create`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "A product, harvest, or partner does not exist there (`not_found`, with `index`)", body = ErrorBody),
+        (status = 409, description = "Another operation holds these balances (`contention`: a lock not obtained in time, a deadlock, or the request deadline); nothing was written, try again", body = ErrorBody),
+        (status = 422, description = "The first refused item's error of `POST /movements`, with `index` (`insufficient_stock` and `negative_balance_unconfirmed` also with `balance`), or 0 or more than 50 movements (`invalid`, field `movements`); nothing was written", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register_batch(
+    State(usecases): InventoryState,
+    actor: Actor,
+    confirmation: Option<Extension<AssistantConfirmation>>,
+    ApiJson(body): ApiJson<MovementBatchBody>,
+) -> Result<(StatusCode, Json<RegisteredMovementsBody>), UseCaseError> {
+    let response = usecases
+        .register_movement
+        .handle_batch(
+            &actor,
+            body.movements.into_iter().map(request_of).collect(),
+            confirmation.map(|Extension(AssistantConfirmation(id))| id),
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(RegisteredMovementsBody {
+            data: response
+                .data
+                .iter()
+                .map(|movement| MovementData::new(movement, &response.labels))
+                .collect(),
+            negative_balances: response
+                .negative_balances
+                .iter()
+                .map(|(index, negative)| BatchNegativeBalanceData {
+                    index: *index,
+                    product_id: negative.product_id,
+                    owner_id: negative.owner_id,
+                    harvest_id: negative.harvest_id,
+                    quantity: response.shows_balances.then_some(negative.quantity),
+                })
+                .collect(),
+        }),
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/movements/batch/preview",
+    operation_id = "inventory_movement_batch_preview",
+    tag = "inventory",
+    security(("session" = [])),
+    request_body(
+        content = MovementBatchBody,
+        description = "The body of `POST /movements/batch`. It runs exactly that write (the same checks, transaction and locks) with each line that may go below zero on a confirmation taken as confirmed, then rolls it back: it writes nothing"
+    ),
+    responses(
+        (status = 200, description = "The batch would be written; `negative_balances` lists each balance it would leave below zero, with `current` (after the earlier lines of the batch), `resulting`, and `confirmation_required` when the item did not carry `confirm_negative_balance`. For a caller without `stock_balance:read`, `balance_checked` is false, `negative_balances` is empty, and no balance refusal is reported (every other check still runs)", body = MovementBatchPreviewBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `movement:create`, a read-only assistant connection, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "A product, harvest, or partner does not exist there (`not_found`, with `index`)", body = ErrorBody),
+        (status = 409, description = "Another operation holds these balances (`contention`); nothing was written", body = ErrorBody),
+        (status = 422, description = "What the write would answer, with `index`: `insufficient_stock` with `balance` (the company's stock and the other flows that never go below zero), `invalid` (for example a `reason` over 200 characters), or 0 or more than 50 movements", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn preview_batch(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiJson(body): ApiJson<MovementBatchBody>,
+) -> Result<Json<MovementBatchPreviewBody>, UseCaseError> {
+    let checked = usecases
+        .register_movement
+        .check_batch(&actor, body.movements.into_iter().map(request_of).collect())
+        .await?;
+    Ok(Json(checked.into()))
 }
 
 #[utoipa::path(

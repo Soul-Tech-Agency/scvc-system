@@ -27,7 +27,7 @@ use crate::application::usecases::harvest::remove::RemoveHarvestUseCase;
 use crate::application::usecases::harvest::update::UpdateHarvestUseCase;
 use crate::application::usecases::movement::get::GetMovementUseCase;
 use crate::application::usecases::movement::list::ListMovementsUseCase;
-use crate::application::usecases::movement::register::RegisterMovementUseCase;
+use crate::application::usecases::movement::register::{BatchLimits, RegisterMovementUseCase};
 use crate::application::usecases::movement::reverse::ReverseMovementUseCase;
 use crate::application::usecases::product::get::GetProductUseCase;
 use crate::application::usecases::product::list::ListProductsUseCase;
@@ -69,6 +69,7 @@ pub fn router(
     partners: Arc<dyn PartnerDirectory>,
     memberships: Arc<dyn MembershipDirectory>,
     companies: Arc<dyn CompanyDirectory>,
+    limits: BatchLimits,
 ) -> Router {
     let products: Arc<dyn ProductRepository> = Arc::new(PgProductRepository::new(pool.clone()));
     let harvests: Arc<dyn HarvestRepository> = Arc::new(PgHarvestRepository::new(pool.clone()));
@@ -100,7 +101,8 @@ pub fn router(
             partners.clone(),
             memberships,
             companies,
-        ),
+        )
+        .with_limits(limits),
         list_movements: ListMovementsUseCase::new(
             movements.clone(),
             products.clone(),
@@ -141,6 +143,8 @@ pub fn router(
         .route("/harvests/{id}/purge", post(harvest::purge))
         .route("/harvests/{id}/costs", get(harvest::costs))
         .route("/movements", post(movement::register).get(movement::list))
+        .route("/movements/batch", post(movement::register_batch))
+        .route("/movements/batch/preview", post(movement::preview_batch))
         .route("/movements/{id}", get(movement::get))
         .route("/movements/{id}/reverse", post(movement::reverse))
         .route("/stock-balances", get(stock_balance::list))
@@ -164,6 +168,8 @@ pub fn router(
         harvest::purge,
         harvest::costs,
         movement::register,
+        movement::register_batch,
+        movement::preview_batch,
         movement::list,
         movement::get,
         movement::reverse,
@@ -194,6 +200,12 @@ pub fn router(
         movement::MovementBody,
         movement::NegativeBalanceData,
         movement::RegisteredMovementBody,
+        movement::MovementBatchBody,
+        movement::BatchNegativeBalanceData,
+        movement::RegisteredMovementsBody,
+        movement::PreviewBalanceData,
+        movement::MovementBatchPreviewData,
+        movement::MovementBatchPreviewBody,
         movement::MovementListBody,
         stock_balance::StockBalanceData,
         stock_balance::StockBalanceListBody,
@@ -261,6 +273,7 @@ mod tests {
                 Arc::new(FakePartnerDirectory::default().with(company_id, joao, "João da Silva")),
                 Arc::new(FakeMembershipDirectory::default()),
                 Arc::new(FakeCompanyDirectory::default()),
+                BatchLimits::default(),
             ),
             company_id,
             user_id: Uuid::now_v7(),
@@ -940,6 +953,7 @@ mod tests {
                     .with(filial, "11222333000262")
                     .with(stranger, "52998224725"),
             ),
+            BatchLimits::default(),
         );
         let api = |company_id| Api {
             router: router.clone(),
@@ -1091,6 +1105,7 @@ mod tests {
                     .with(matriz, "11222333000181")
                     .with(filial, "11222333000262"),
             ),
+            BatchLimits::default(),
         );
         let api = Api {
             router,

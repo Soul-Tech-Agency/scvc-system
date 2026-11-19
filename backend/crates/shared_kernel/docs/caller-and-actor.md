@@ -59,3 +59,5 @@ pub trait Origin {
 - `assistant_connection_id` is the assistant (MCP) connection a request came through (see `docs/adr/0001-mcp-server.md`, Decision 5); `None` from every constructor. Only `app`'s authentication layer sets it, with `with_assistant_connection`, for an assistant token; the `Actor`'s version sets it on its `Caller`. It changes no permission check.
 - `Origin` is implemented by `Caller` (no company) and `Actor` (its company). `EventEnvelope::new` and `ActionPerformed::new` take either one.
 - Tests build actors with these constructors, e.g., `Actor::user(None, user_id, company_id, true, BTreeSet::new())` for an owner.
+
+`AssistantConfirmation(Uuid)` is the confirmation an assistant write runs under; `app`'s confirmation gate sets it as a request extension, and a handler may read it (`Option<Extension<AssistantConfirmation>>`), as the stock batch does for its audit `batch_id` (ADR 0031 D6).

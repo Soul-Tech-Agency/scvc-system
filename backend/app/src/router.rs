@@ -268,6 +268,7 @@ fn api_routes(
                 partners.clone(),
                 memberships.clone(),
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
+                config.inventory_batch,
             ),
             inventory::COMPANY_KINDS,
         ))
@@ -533,6 +534,7 @@ mod tests {
             file_storage: crate::config::FileStorageSettings::Local,
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
+            inventory_batch: inventory::BatchLimits::default(),
         }
     }
 
