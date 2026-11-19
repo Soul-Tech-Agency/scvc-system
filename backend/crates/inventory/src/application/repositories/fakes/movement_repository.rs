@@ -143,7 +143,7 @@ impl FakeMovementRepository {
         let mut origin_cost = 0;
         for (number, line) in movement.lines().iter().enumerate() {
             let balance = balances.entry(line.balance_key()).or_insert((0, 0));
-            let policy = stock_policy::negative_policy(movement, line);
+            let policy = stock_policy::negative_policy(movement, number);
             let (company_id, product_id, owner_id, harvest_id) = line.balance_key();
             let shortfall = Shortfall {
                 index,

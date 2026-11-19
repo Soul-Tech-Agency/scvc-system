@@ -560,7 +560,7 @@ async fn apply_lines(
     for (key, index, number) in order {
         let movement = &movements[index];
         let line = &movement.lines()[number];
-        let policy = stock_policy::negative_policy(movement, line);
+        let policy = stock_policy::negative_policy(movement, number);
         let below_zero = policy == NegativePolicy::Always
             || (policy == NegativePolicy::OnConfirmation && movement.negative_balance_confirmed());
         if below_zero {
@@ -581,13 +581,26 @@ async fn apply_lines(
             costs[index][number] = -taken;
         } else if line.quantity() < 0 {
             let fixed = line.cost().known().map(|cost| -cost);
-            let Some(taken) = decrease(conn, key, -line.quantity(), fixed).await? else {
-                let shortfall = shortfall(conn, key, index, number, line.quantity()).await?;
-                return Ok(Err(if policy == NegativePolicy::OnConfirmation {
-                    Registration::NegativeUnconfirmed(shortfall)
-                } else {
-                    Registration::InsufficientStock(shortfall)
-                }));
+            let taken = match decrease(conn, key, -line.quantity(), fixed).await? {
+                Some(taken) => taken,
+                None => {
+                    let shortfall = shortfall(conn, key, index, number, line.quantity()).await?;
+                    let retried = if shortfall.resulting >= 0 {
+                        decrease(conn, key, -line.quantity(), fixed).await?
+                    } else {
+                        None
+                    };
+                    match retried {
+                        Some(taken) => taken,
+                        None => {
+                            return Ok(Err(if policy == NegativePolicy::OnConfirmation {
+                                Registration::NegativeUnconfirmed(shortfall)
+                            } else {
+                                Registration::InsufficientStock(shortfall)
+                            }));
+                        }
+                    }
+                }
             };
             costs[index][number] = -taken;
         } else {

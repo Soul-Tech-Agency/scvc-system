@@ -1,6 +1,6 @@
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 
-use crate::enterprise::entities::movement::{Movement, MovementLine};
+use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::value_objects::movement::origin::OriginKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,13 +16,6 @@ pub fn balance_may_go_negative(owner_id: Option<uuid::Uuid>) -> bool {
     owner_id.is_some()
 }
 
-fn is_origin(movement: &Movement, line: &MovementLine) -> bool {
-    movement
-        .lines()
-        .first()
-        .is_some_and(|first| std::ptr::eq(first, line))
-}
-
 fn within_company(movement: &Movement) -> bool {
     movement
         .lines()
@@ -31,7 +24,10 @@ fn within_company(movement: &Movement) -> bool {
 }
 
 /// ADR 0031 D1: how a decreasing line may take its balance below zero.
-pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePolicy {
+pub fn negative_policy(movement: &Movement, number: usize) -> NegativePolicy {
+    let Some(line) = movement.lines().get(number) else {
+        return NegativePolicy::Never;
+    };
     if line.quantity() >= 0 || !balance_may_go_negative(line.owner_id()) {
         return NegativePolicy::Never;
     }
@@ -42,17 +38,13 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
             OriginKind::Manual => NegativePolicy::OnConfirmation,
             _ => NegativePolicy::Never,
         },
-        MovementKind::Transfer if is_origin(movement, line) => {
-            match (movement.transfer_purpose(), origin) {
-                (Some(TransferPurpose::Purchase), _) => NegativePolicy::Always,
-                (Some(TransferPurpose::Correction), OriginKind::Manual)
-                    if within_company(movement) =>
-                {
-                    NegativePolicy::OnConfirmation
-                }
-                _ => NegativePolicy::Never,
+        MovementKind::Transfer if number == 0 => match (movement.transfer_purpose(), origin) {
+            (Some(TransferPurpose::Purchase), _) => NegativePolicy::Always,
+            (Some(TransferPurpose::Correction), OriginKind::Manual) if within_company(movement) => {
+                NegativePolicy::OnConfirmation
             }
-        }
+            _ => NegativePolicy::Never,
+        },
         MovementKind::Adjustment if origin == OriginKind::Manual => NegativePolicy::OnConfirmation,
         MovementKind::Transfer
         | MovementKind::Adjustment
@@ -68,7 +60,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::enterprise::entities::movement::MovementDraft;
+    use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
     use crate::enterprise::value_objects::movement::line_cost::LineCost;
     use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
@@ -131,7 +123,7 @@ mod tests {
     }
 
     fn first(movement: &Movement) -> NegativePolicy {
-        negative_policy(movement, &movement.lines()[0])
+        negative_policy(movement, 0)
     }
 
     #[test]
@@ -234,10 +226,7 @@ mod tests {
             Some(TransferPurpose::Purchase),
             joao,
         );
-        assert_eq!(
-            negative_policy(&purchase, &purchase.lines()[1]),
-            NegativePolicy::Never
-        );
+        assert_eq!(negative_policy(&purchase, 1), NegativePolicy::Never);
         assert_eq!(
             first(&movement(
                 MovementKind::Exit,

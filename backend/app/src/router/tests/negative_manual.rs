@@ -351,3 +351,179 @@ async fn l2_an_integration_key_cannot_confirm_a_correction_or_decrease_below_zer
     }
     assert_eq!(world.balance_of(Some(&a)).await, -BELOW);
 }
+
+async fn without_harvest(api: &Running, product: &str, owner: &str) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COALESCE(sum(quantity), 0)::bigint FROM inventory.stock_balances
+         WHERE product_id = $1 AND owner_id = $2 AND harvest_id IS NULL",
+    )
+    .bind(product.parse::<Uuid>().unwrap())
+    .bind(owner.parse::<Uuid>().unwrap())
+    .fetch_one(&api.pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test]
+async fn ac8_a_negative_harvest_balance_and_a_positive_balance_without_harvest_are_never_netted(
+    pool: PgPool,
+) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let a = world
+        .negative_partner("Parceiro A", "(14) 98888-7001", "529.982.247-25", BELOW)
+        .await;
+    let b = world
+        .producer("Parceiro B", "(14) 98888-7002", "111.444.777-35")
+        .await;
+    let (status, up) = world
+        .call(
+            "POST",
+            "/movements",
+            Some(json!({ "kind": "adjustment", "direction": "increase", "reason": "Saldo sem safra", "lines": [{ "product_id": world.soy, "owner_id": a, "quantity": 2 * MOVED }] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{up}");
+
+    let refused = world
+        .refused_as(
+            world.correction(Some(&a), Some(&b), MOVED, None),
+            "negative_balance_unconfirmed",
+        )
+        .await;
+    assert_eq!(
+        refused["error"]["balance"]["harvest_id"],
+        world.harvest.as_str(),
+        "{refused}"
+    );
+    assert_eq!(refused["error"]["balance"]["current"], -BELOW, "{refused}");
+
+    let (status, out) = world
+        .call(
+            "POST",
+            "/movements",
+            Some(json!({ "kind": "adjustment", "direction": "decrease", "reason": "Troca", "lines": [{ "product_id": world.soy, "owner_id": a, "quantity": MOVED }] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{out}");
+    assert_eq!(out["negative_balances"], json!([]), "{out}");
+
+    assert_eq!(world.balance_of(Some(&a)).await, -BELOW);
+    assert_eq!(without_harvest(&api, &world.soy, &a).await, MOVED);
+}
+
+#[sqlx::test]
+async fn ac9_a_partners_product_outside_grain_goes_below_zero_on_a_confirmed_correction_or_decrease(
+    pool: PgPool,
+) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let a = world
+        .producer("Parceiro A", "(14) 98888-7001", "529.982.247-25")
+        .await;
+    let b = world
+        .producer("Parceiro B", "(14) 98888-7002", "111.444.777-35")
+        .await;
+    let diesel = world
+        .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+        .await;
+    let decrease = |confirm: bool| json!({ "kind": "adjustment", "direction": "decrease", "reason": "Inventário", "confirm_negative_balance": confirm, "lines": [{ "product_id": diesel, "owner_id": a, "quantity": 1_000 }] });
+
+    let refused = world
+        .refused_as(decrease(false), "negative_balance_unconfirmed")
+        .await;
+    assert_eq!(
+        refused["error"]["message"],
+        "O produtor não tem essa quantidade deste produto no estoque. Se lançar assim, o saldo dele fica negativo.",
+        "{refused}"
+    );
+    assert_eq!(refused["error"]["balance"]["unit"], "liter", "{refused}");
+    assert_eq!(
+        refused["error"]["balance"]["harvest_id"],
+        Value::Null,
+        "{refused}"
+    );
+
+    let (status, out) = world.call("POST", "/movements", Some(decrease(true))).await;
+    assert_eq!(status, StatusCode::CREATED, "{out}");
+    let (status, out) = world
+        .call(
+            "POST",
+            "/movements",
+            Some(json!({ "kind": "transfer", "transfer_purpose": "correction", "confirm_negative_balance": true, "lines": [
+                { "product_id": diesel, "owner_id": a, "quantity": 500 },
+                { "product_id": diesel, "owner_id": b, "quantity": 500 }
+            ] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{out}");
+
+    assert_eq!(without_harvest(&api, &diesel, &a).await, -1_500);
+    assert_eq!(without_harvest(&api, &diesel, &b).await, 500);
+}
+
+#[sqlx::test]
+async fn ac13_the_stored_audit_record_marks_a_confirmed_negative_and_ac6_not_an_ignored_flag(
+    pool: PgPool,
+) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let a = world
+        .negative_partner("Parceiro A", "(14) 98888-7001", "529.982.247-25", BELOW)
+        .await;
+    let b = world
+        .producer("Parceiro B", "(14) 98888-7002", "111.444.777-35")
+        .await;
+    let (status, confirmed) = world
+        .call(
+            "POST",
+            "/movements",
+            Some(world.decrease(Some(&a), MOVED, Some(true))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{confirmed}");
+    let (status, up) = world
+        .call(
+            "POST",
+            "/movements",
+            Some(json!({ "kind": "adjustment", "direction": "increase", "reason": "Saldo", "lines": [{ "product_id": world.soy, "owner_id": b, "harvest_id": world.harvest, "quantity": MOVED }] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{up}");
+    let (status, ignored) = world
+        .call(
+            "POST",
+            "/movements",
+            Some(world.decrease(Some(&b), MOVED, Some(true))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{ignored}");
+    api.dispatcher.deliver_pending().await;
+
+    let after = |id: Value| {
+        let pool = api.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Value>(
+                "SELECT after FROM audit.change_records
+                 WHERE action = 'inventory.movement.register' AND entity_id = $1",
+            )
+            .bind(id.as_str().unwrap().parse::<Uuid>().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let marked = after(confirmed["data"]["id"].clone()).await;
+    assert_eq!(marked["negative_balance_confirmed"], true, "{marked}");
+    assert!(marked.get("channel").is_none(), "{marked}");
+    assert_eq!(
+        marked["negative_balances"][0]["quantity"],
+        -(BELOW + MOVED),
+        "{marked}"
+    );
+    let unmarked = after(ignored["data"]["id"].clone()).await;
+    assert!(
+        unmarked.get("negative_balance_confirmed").is_none(),
+        "{unmarked}"
+    );
+}
