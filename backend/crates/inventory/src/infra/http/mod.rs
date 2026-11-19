@@ -100,7 +100,6 @@ pub fn router(
             partners.clone(),
             memberships,
             companies,
-            balances.clone(),
         ),
         list_movements: ListMovementsUseCase::new(
             movements.clone(),

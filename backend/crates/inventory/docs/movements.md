@@ -92,8 +92,10 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `insufficient_stock` | 422 | Saldo insuficiente. ("Saldo insuficiente no estoque da companhia." when the origin is the company's own stock) | a movement that would make a balance negative where that is not allowed (see Negative balances in `docs/stock-balances.md`) |
-| `negative_balance_unconfirmed` | 422 | O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo. (for a product outside `Grain`: "O produtor não tem essa quantidade deste produto no estoque. Se lançar assim, o saldo dele fica negativo.") | a manual `Exit` of a partner's balance (any product) that would leave the balance below zero, without `confirm_negative_balance: true` (checked from the current balance before registering; advisory, a ticket may land in between) |
+| `insufficient_stock` | 422 | Saldo insuficiente. ("Saldo insuficiente no estoque da companhia." when the origin is the company's own stock) | a movement that would make a balance negative where that is not allowed (see Negative balances in `docs/stock-balances.md`); with `field` `lines.<n>.quantity` and `balance` (below) |
+| `negative_balance_unconfirmed` | 422 | O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo. (for a product outside `Grain`: "O produtor não tem essa quantidade deste produto no estoque. Se lançar assim, o saldo dele fica negativo.") | a manual `Exit`, a `Correction` transfer origin, or a decrease `Adjustment` of a partner's balance (any product) that would leave the balance below zero, without `confirm_negative_balance: true` (decided by the repository inside the transaction); with `field` and `balance` (below) |
+
+On both codes from `POST /movements`, `error.balance` is `{ index, line, product_id, owner_id, harvest_id, unit, current, resulting }` (ADR 0031 D3): `index` 0 on this route, `line` 0 for the origin, `harvest_id` null for "sem safra", quantities in the product's smallest unit, and `current`/`resulting` only for the owner or a member with `stock_balance:read` (`null` otherwise). The audit record of a movement that left a balance below zero by a confirmation carries `after.negative_balance_confirmed: true` (no channel key: the audit actor tells the screen from the assistant). A flag that was not needed is ignored and not marked.
 
 The other codes are in Errors in `docs/products-and-harvests.md` and `docs/transfers-and-reversals.md`.
 

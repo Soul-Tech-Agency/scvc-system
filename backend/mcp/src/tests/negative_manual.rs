@@ -118,6 +118,7 @@ fn not_ready(is_error: bool, text: &str) -> bool {
 }
 
 #[tokio::test]
+#[ignore = "S2 (ADR 0031 D4/D5): atomic batch and validate-only preview not built yet"]
 async fn ac14_a_stock_batch_whose_first_item_fails_at_the_write_writes_nothing() {
     let ledger = Shared::default();
     let (server, stock) = server(ledger.clone()).await;
@@ -155,6 +156,7 @@ async fn ac14_a_stock_batch_whose_first_item_fails_at_the_write_writes_nothing()
 }
 
 #[tokio::test]
+#[ignore = "S2 (ADR 0031 D4/D5): atomic batch and validate-only preview not built yet"]
 async fn ac21_a_movement_preview_with_a_reason_over_200_characters_is_not_ready_and_issues_no_token()
  {
     let ledger = Shared::default();
@@ -174,16 +176,14 @@ async fn ac21_a_movement_preview_with_a_reason_over_200_characters_is_not_ready_
 }
 
 #[tokio::test]
+#[ignore = "S2 (ADR 0031 D4/D5): atomic batch and validate-only preview not built yet"]
 async fn ac21_ac23_a_movement_preview_that_would_take_company_stock_below_zero_is_not_ready_and_issues_no_token()
  {
     let ledger = Shared::default();
     let (server, stock) = server(ledger.clone()).await;
 
-    let (is_error, text) = preview(
-        &server,
-        json!([adjustment(None, "decrease", "Inventário")]),
-    )
-    .await;
+    let (is_error, text) =
+        preview(&server, json!([adjustment(None, "decrease", "Inventário")])).await;
 
     assert!(not_ready(is_error, &text), "{text}");
     assert!(

@@ -49,10 +49,25 @@ impl NegativeBalance {
 pub type RecordMovements<'a> =
     &'a (dyn Fn(&[Movement], &[NegativeBalance]) -> MovementRecords + Send + Sync);
 
+/// ADR 0031 D3: the balance a line could not take from, as the transaction
+/// locked it (`current`) and as the line would leave it (`resulting`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shortfall {
+    pub index: usize,
+    pub line: usize,
+    pub company_id: Uuid,
+    pub product_id: Uuid,
+    pub owner_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub current: i64,
+    pub resulting: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Registration {
     Registered(Vec<Movement>, Vec<NegativeBalance>),
-    InsufficientStock,
+    InsufficientStock(Shortfall),
+    NegativeUnconfirmed(Shortfall),
     Overflow(usize),
     Unavailable(&'static str),
     AlreadyProcessed,

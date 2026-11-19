@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::actor::{Actor, Caller, CallerKind};
-use crate::error::{DomainError, RepositoryError, UseCaseError};
+use crate::error::{DomainError, RepositoryError, StockShortfall, UseCaseError};
 
 const BAD_REQUEST_MESSAGE: &str = "Requisição inválida.";
 const COMPANY_REQUIRED_MESSAGE: &str = "Selecione uma companhia.";
@@ -37,6 +37,40 @@ pub struct ErrorDetail {
     pub field: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub balance: Option<ErrorBalance>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ErrorBalance {
+    #[schema(example = 0)]
+    pub index: usize,
+    #[schema(example = 0)]
+    pub line: usize,
+    pub product_id: uuid::Uuid,
+    pub owner_id: Option<uuid::Uuid>,
+    pub harvest_id: Option<uuid::Uuid>,
+    #[schema(example = "kilogram")]
+    pub unit: String,
+    #[schema(example = -139634940)]
+    pub current: Option<i64>,
+    #[schema(example = -215560980)]
+    pub resulting: Option<i64>,
+}
+
+impl ErrorBalance {
+    pub fn of(shortfall: StockShortfall, shows_balances: bool) -> Self {
+        Self {
+            index: shortfall.index,
+            line: shortfall.line,
+            product_id: shortfall.product_id,
+            owner_id: shortfall.owner_id,
+            harvest_id: shortfall.harvest_id,
+            unit: shortfall.unit,
+            current: shows_balances.then_some(shortfall.current),
+            resulting: shows_balances.then_some(shortfall.resulting),
+        }
+    }
 }
 
 impl ErrorBody {
@@ -47,6 +81,7 @@ impl ErrorBody {
                 message: message.to_string(),
                 field: None,
                 reason: None,
+                balance: None,
             },
         }
     }
@@ -86,6 +121,17 @@ impl IntoResponse for UseCaseError {
                 Json(ErrorBody::new(code, &message).with_field(field)),
             )
                 .into_response(),
+            UseCaseError::StockShortfall {
+                code,
+                message,
+                field,
+                shortfall,
+                shows_balances,
+            } => {
+                let mut body = ErrorBody::new(code, &message).with_field(field);
+                body.error.balance = Some(ErrorBalance::of(*shortfall, shows_balances));
+                (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response()
+            }
             UseCaseError::Unauthenticated => error_response(
                 StatusCode::UNAUTHORIZED,
                 "unauthenticated",
@@ -304,6 +350,47 @@ mod tests {
 
         assert_eq!(response.status(), status);
         assert_eq!(body_of(response).await, expected);
+    }
+
+    #[tokio::test]
+    async fn a_stock_shortfall_names_the_balance_and_shows_the_quantities_only_when_allowed() {
+        let product = uuid::Uuid::now_v7();
+        let owner = uuid::Uuid::now_v7();
+        let shortfall = StockShortfall {
+            index: 0,
+            line: 0,
+            product_id: product,
+            owner_id: Some(owner),
+            harvest_id: None,
+            unit: "kilogram".to_string(),
+            current: -10,
+            resulting: -25,
+        };
+        for (shows, current, resulting) in [
+            (true, json!(-10), json!(-25)),
+            (false, Value::Null, Value::Null),
+        ] {
+            assert_error(
+                UseCaseError::StockShortfall {
+                    code: "negative_balance_unconfirmed",
+                    message: "Fica negativo.".to_string(),
+                    field: "lines.0.quantity",
+                    shortfall: Box::new(shortfall.clone()),
+                    shows_balances: shows,
+                },
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({ "error": {
+                    "code": "negative_balance_unconfirmed", "message": "Fica negativo.",
+                    "field": "lines.0.quantity",
+                    "balance": {
+                        "index": 0, "line": 0, "product_id": product, "owner_id": owner,
+                        "harvest_id": null, "unit": "kilogram",
+                        "current": current, "resulting": resulting,
+                    },
+                } }),
+            )
+            .await;
+        }
     }
 
     #[test]

@@ -183,7 +183,7 @@ impl PostFieldApplicationStockUseCase {
                 self.reject(actor, &request, unavailable_code(entity), None)
                     .await
             }
-            Registration::InsufficientStock => {
+            Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
                 let product_id = self.short_product(company_id, &request).await?;
                 self.reject(actor, &request, INSUFFICIENT_STOCK, product_id)
                     .await

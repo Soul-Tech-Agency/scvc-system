@@ -9,12 +9,13 @@ use uuid::Uuid;
 
 use super::paginate;
 use crate::application::repositories::traits::movement_repository::{
-    MovementFilter, MovementRepository, NegativeBalance, RecordMovements, Registration, UsedItem,
+    MovementFilter, MovementRepository, NegativeBalance, RecordMovements, Registration, Shortfall,
+    UsedItem,
 };
 use crate::enterprise::entities::harvest::Harvest;
 use crate::enterprise::entities::movement::{Movement, MovementLine};
 use crate::enterprise::entities::product::Product;
-use crate::enterprise::stock_policy;
+use crate::enterprise::stock_policy::{self, NegativePolicy};
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
@@ -134,6 +135,7 @@ impl FakeMovementRepository {
 
     fn apply(
         balances: &mut HashMap<BalanceKey, (i64, i64)>,
+        index: usize,
         movement: &Movement,
         negatives: &mut Vec<NegativeBalance>,
     ) -> Result<Vec<i64>, Registration> {
@@ -141,7 +143,29 @@ impl FakeMovementRepository {
         let mut origin_cost = 0;
         for (number, line) in movement.lines().iter().enumerate() {
             let balance = balances.entry(line.balance_key()).or_insert((0, 0));
-            if stock_policy::may_go_negative(movement, line) {
+            let policy = stock_policy::negative_policy(movement, line);
+            let (company_id, product_id, owner_id, harvest_id) = line.balance_key();
+            let shortfall = Shortfall {
+                index,
+                line: number,
+                company_id,
+                product_id,
+                owner_id,
+                harvest_id,
+                current: balance.0,
+                resulting: balance.0.saturating_add(line.quantity()),
+            };
+            let below = balance.0 < -line.quantity();
+            if policy == NegativePolicy::OnConfirmation
+                && below
+                && !movement.negative_balance_confirmed()
+            {
+                return Err(Registration::NegativeUnconfirmed(shortfall));
+            }
+            if policy == NegativePolicy::Always
+                || (policy == NegativePolicy::OnConfirmation
+                    && movement.negative_balance_confirmed())
+            {
                 let Some(left) = balance.0.checked_add(line.quantity()) else {
                     return Err(Registration::Overflow(number));
                 };
@@ -175,7 +199,7 @@ impl FakeMovementRepository {
             } else if line.quantity() < 0 {
                 let moved = -line.quantity();
                 if balance.0 < moved {
-                    return Err(Registration::InsufficientStock);
+                    return Err(Registration::InsufficientStock(shortfall));
                 }
                 let taken = match line.cost() {
                     LineCost::Known(cost) => -cost,
@@ -388,8 +412,8 @@ impl MovementRepository for FakeMovementRepository {
         let mut balances = self.balances.lock().unwrap().clone();
         let mut settled = Vec::new();
         let mut negatives = Vec::new();
-        for movement in movements {
-            let costs = match Self::apply(&mut balances, movement, &mut negatives) {
+        for (index, movement) in movements.iter().enumerate() {
+            let costs = match Self::apply(&mut balances, index, movement, &mut negatives) {
                 Ok(costs) => costs,
                 Err(refused) => return Ok(refused),
             };

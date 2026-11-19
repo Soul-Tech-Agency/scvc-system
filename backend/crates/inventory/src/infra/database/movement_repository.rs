@@ -10,10 +10,11 @@ use uuid::Uuid;
 
 use super::{INBOX, corrupt};
 use crate::application::repositories::traits::movement_repository::{
-    MovementFilter, MovementRepository, NegativeBalance, RecordMovements, Registration, UsedItem,
+    MovementFilter, MovementRepository, NegativeBalance, RecordMovements, Registration, Shortfall,
+    UsedItem,
 };
 use crate::enterprise::entities::movement::{Movement, MovementLine, MovementRecord};
-use crate::enterprise::stock_policy;
+use crate::enterprise::stock_policy::{self, NegativePolicy};
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 
@@ -499,6 +500,37 @@ async fn lock_references(
     Ok(Ok(()))
 }
 
+async fn shortfall(
+    conn: &mut PgConnection,
+    key: Key,
+    index: usize,
+    line: usize,
+    quantity: i64,
+) -> Result<Shortfall, RepositoryError> {
+    let current: i64 = sqlx::query_scalar(
+        "SELECT quantity FROM inventory.stock_balances
+         WHERE company_id = $1 AND product_id = $2
+           AND owner_id IS NOT DISTINCT FROM $3 AND harvest_id IS NOT DISTINCT FROM $4",
+    )
+    .bind(key.0)
+    .bind(key.1)
+    .bind(key.2)
+    .bind(key.3)
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or_default();
+    Ok(Shortfall {
+        index,
+        line,
+        company_id: key.0,
+        product_id: key.1,
+        owner_id: key.2,
+        harvest_id: key.3,
+        current,
+        resulting: current.saturating_add(quantity),
+    })
+}
+
 type Applied = (Vec<Vec<i64>>, Vec<NegativeBalance>);
 
 async fn apply_lines(
@@ -527,7 +559,10 @@ async fn apply_lines(
     for (key, index, number) in order {
         let movement = &movements[index];
         let line = &movement.lines()[number];
-        if stock_policy::may_go_negative(movement, line) {
+        let policy = stock_policy::negative_policy(movement, line);
+        let below_zero = policy == NegativePolicy::Always
+            || (policy == NegativePolicy::OnConfirmation && movement.negative_balance_confirmed());
+        if below_zero {
             let Some((left, taken)) = decrease_below_zero(conn, key, -line.quantity()).await?
             else {
                 return Ok(Err(Registration::Overflow(number)));
@@ -546,7 +581,12 @@ async fn apply_lines(
         } else if line.quantity() < 0 {
             let fixed = line.cost().known().map(|cost| -cost);
             let Some(taken) = decrease(conn, key, -line.quantity(), fixed).await? else {
-                return Ok(Err(Registration::InsufficientStock));
+                let shortfall = shortfall(conn, key, index, number, line.quantity()).await?;
+                return Ok(Err(if policy == NegativePolicy::OnConfirmation {
+                    Registration::NegativeUnconfirmed(shortfall)
+                } else {
+                    Registration::InsufficientStock(shortfall)
+                }));
             };
             costs[index][number] = -taken;
         } else {
@@ -979,7 +1019,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(registration, Registration::InsufficientStock);
+        assert!(matches!(registration, Registration::InsufficientStock(_)));
         assert_eq!(balance(&pool, &diesel, None).await, (1_000, 600));
         assert_eq!(count(&pool, "inventory.movements").await, 1);
         assert_eq!(count(&pool, "inventory.inbox").await, 0);
@@ -1322,7 +1362,7 @@ mod tests {
             .collect();
         let refused = results
             .iter()
-            .filter(|result| **result == Registration::InsufficientStock)
+            .filter(|result| matches!(result, Registration::InsufficientStock(_)))
             .count();
         let taken: i64 = registered
             .iter()
@@ -3350,10 +3390,10 @@ mod tests {
         );
 
         for refused in [partner_exit(&soybean, None, 1), joao_loss] {
-            assert_eq!(
+            assert!(matches!(
                 register(&repository, &refused).await,
-                Registration::InsufficientStock
-            );
+                Registration::InsufficientStock(_)
+            ));
         }
         assert_eq!(count(&pool, "inventory.stock_balances").await, 0);
         assert_eq!(count(&pool, "inventory.movements").await, 0);

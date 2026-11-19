@@ -332,6 +332,7 @@ pub async fn commit(
                             .to_string(),
                         field: None,
                         reason: None,
+                        balance: None,
                     },
                     problems: problems.iter().map(ProblemData::from).collect(),
                 }),

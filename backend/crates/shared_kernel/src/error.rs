@@ -9,6 +9,18 @@ pub enum DomainError {
     Rule { code: &'static str, message: String },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StockShortfall {
+    pub index: usize,
+    pub line: usize,
+    pub product_id: uuid::Uuid,
+    pub owner_id: Option<uuid::Uuid>,
+    pub harvest_id: Option<uuid::Uuid>,
+    pub unit: String,
+    pub current: i64,
+    pub resulting: i64,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum RepositoryError {
     #[error("conflict: {0}")]
@@ -37,6 +49,14 @@ pub enum UseCaseError {
     ForbiddenBecause {
         permission: &'static str,
         message: String,
+    },
+    #[error("{message}")]
+    StockShortfall {
+        code: &'static str,
+        message: String,
+        field: &'static str,
+        shortfall: Box<StockShortfall>,
+        shows_balances: bool,
     },
     #[error("{0} not found")]
     NotFound(&'static str),
