@@ -352,7 +352,7 @@ pub struct PreviewTakenData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MovementBatchPreviewData {
     /// `false` for a caller without `stock_balance:read`: balance outcomes are hidden and
-    /// `negative_balances` is empty.
+    /// `balances` and `negative_balances` are empty.
     balance_checked: bool,
     /// Every line that takes from a balance (a transfer origin, a decrease, an exit), ordered by
     /// `(index, line)` (ADR 0031 D5.1); empty when `balance_checked` is false.
@@ -561,7 +561,7 @@ pub async fn register_batch(
         description = "The body of `POST /movements/batch`. It runs exactly that write (the same checks, transaction and locks) with each line that may go below zero on a confirmation taken as confirmed, then rolls it back: it writes nothing"
     ),
     responses(
-        (status = 200, description = "The batch would be written; `negative_balances` lists each balance it would leave below zero, with `current` (after the earlier lines of the batch), `resulting`, and `confirmation_required` when the item did not carry `confirm_negative_balance`. For a caller without `stock_balance:read`, `balance_checked` is false, `negative_balances` is empty, and no balance refusal is reported (every other check still runs)", body = MovementBatchPreviewBody),
+        (status = 200, description = "The batch would be written; `balances` lists every line that takes from a balance (a transfer origin, a decrease, an exit), ordered by `(index, line)`, with `current` (the balance before this line, after the earlier lines of the batch on the same balance), `resulting` and `below_zero` (ADR 0031 D5.1); `negative_balances` lists the ones it would leave below zero, with `current`, `resulting`, and `confirmation_required` when the item did not carry `confirm_negative_balance`. For a caller without `stock_balance:read`, `balance_checked` is false, `balances` and `negative_balances` are empty, and no balance refusal is reported (every other check still runs)", body = MovementBatchPreviewBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:create`, a read-only assistant connection, or an integration key (`forbidden`)", body = ErrorBody),

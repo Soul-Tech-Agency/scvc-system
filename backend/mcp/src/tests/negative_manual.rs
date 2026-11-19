@@ -25,6 +25,8 @@ const CONTENDED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e3";
 const BROKEN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e4";
 const MOVED_AFTER: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e5";
 const PREVIEW_DOWN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e6";
+/// A product whose name read fails (Peneira N-1).
+const UNNAMED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e7";
 const QUANTITY: i64 = 75_926_040;
 const CURRENT: i64 = -1_000_000;
 const REASON_TOO_LONG: &str = "O motivo deve ter no máximo 200 caracteres.";
@@ -36,6 +38,8 @@ struct Stock {
     previews: Vec<Value>,
     batches: Vec<(String, Value)>,
     singles: Vec<Value>,
+    /// The product and harvest name reads, by path (Peneira N-2).
+    reads: Vec<String>,
 }
 
 type State = Arc<Mutex<Stock>>;
@@ -133,8 +137,8 @@ fn previewed(body: &Value) -> Response {
                 100_000_000
             };
             json!({
-                "index": index, "line": 0, "product_id": PRODUCT, "owner_id": owner,
-                "harvest_id": HARVEST, "unit": "kilogram",
+                "index": index, "line": 0, "product_id": movement["lines"][0]["product_id"],
+                "owner_id": owner, "harvest_id": HARVEST, "unit": "kilogram",
                 "current": current, "resulting": current - QUANTITY,
                 "below_zero": current - QUANTITY < 0,
             })
@@ -184,6 +188,8 @@ async fn server(ledger: Shared) -> (super::Server, State) {
     let previews = state.clone();
     let batches = state.clone();
     let singles = state.clone();
+    let product_reads = state.clone();
+    let harvest_reads = state.clone();
     let server = server_with(move |resource| {
         write_api(resource, ledger)
             .route(
@@ -230,14 +236,26 @@ async fn server(ledger: Shared) -> (super::Server, State) {
             )
             .route(
                 "/products/{id}",
-                get(|Path(id): Path<String>| async move {
-                    Json(json!({ "data": { "id": id, "name": "Milho", "unit": "kilogram" } }))
+                get(move |Path(id): Path<String>| {
+                    let state = product_reads.clone();
+                    async move {
+                        state.lock().unwrap().reads.push(format!("/products/{id}"));
+                        if id == UNNAMED {
+                            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                        }
+                        Json(json!({ "data": { "id": id, "name": "Milho", "unit": "kilogram" } }))
+                            .into_response()
+                    }
                 }),
             )
             .route(
                 "/harvests/{id}",
-                get(|Path(id): Path<String>| async move {
-                    Json(json!({ "data": { "id": id, "name": "Milho safrinha" } }))
+                get(move |Path(id): Path<String>| {
+                    let state = harvest_reads.clone();
+                    async move {
+                        state.lock().unwrap().reads.push(format!("/harvests/{id}"));
+                        Json(json!({ "data": { "id": id, "name": "Milho safrinha" } }))
+                    }
                 }),
             )
     })
@@ -733,5 +751,56 @@ async fn ac22_every_line_that_takes_from_a_balance_shows_current_and_resulting()
         the_batch(&shown)["movements"][0]
             .get("confirm_negative_balance")
             .is_none()
+    );
+}
+
+#[tokio::test]
+async fn n1_a_taking_line_whose_name_cannot_be_read_is_still_shown_with_its_id() {
+    let (server, _) = server(Shared::default()).await;
+    let shown = ready(
+        &server,
+        json!([adjustment(Some(PARTNER_B), "decrease", UNNAMED)]),
+    )
+    .await;
+
+    assert!(
+        lines(&shown, 0).contains(&format!(
+            "Saldo de X em {UNNAMED} (nome não disponível), safra Milho safrinha: 100.000,00 kg → 24.073,96 kg."
+        )),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn n2_the_preview_reads_each_name_once_however_many_lines_share_it() {
+    let (server, state) = server(Shared::default()).await;
+    let shown = ready(
+        &server,
+        json!([
+            adjustment(Some(PARTNER_B), "decrease", PRODUCT),
+            adjustment(Some(PARTNER_B), "decrease", PRODUCT),
+            adjustment(Some(PARTNER_B), "decrease", PRODUCT),
+        ]),
+    )
+    .await;
+
+    for index in 0..3 {
+        assert_eq!(
+            lines(&shown, index)
+                .iter()
+                .filter(|line| line.starts_with("Saldo de X em Milho"))
+                .count(),
+            1,
+            "{shown}"
+        );
+    }
+    let mut reads = state.lock().unwrap().reads.clone();
+    reads.sort();
+    assert_eq!(
+        reads,
+        vec![
+            format!("/harvests/{HARVEST}"),
+            format!("/products/{PRODUCT}")
+        ]
     );
 }

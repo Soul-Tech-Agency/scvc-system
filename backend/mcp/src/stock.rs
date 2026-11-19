@@ -70,6 +70,12 @@ pub fn balance_line(
     )
 }
 
+/// Peneira N-1: a record whose name cannot be read is shown by its id, so the
+/// AC-22 line of every taking line is still shown.
+pub fn unknown_name(id: &str) -> String {
+    format!("{id} (nome não disponível)")
+}
+
 /// AC-24a: the line for a member without `stock_balance:read`.
 pub fn hidden_line(partner: Option<&str>) -> String {
     format!(

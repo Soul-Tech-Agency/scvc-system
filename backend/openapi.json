@@ -26840,7 +26840,7 @@
         },
         "responses": {
           "200": {
-            "description": "The batch would be written; `negative_balances` lists each balance it would leave below zero, with `current` (after the earlier lines of the batch), `resulting`, and `confirmation_required` when the item did not carry `confirm_negative_balance`. For a caller without `stock_balance:read`, `balance_checked` is false, `negative_balances` is empty, and no balance refusal is reported (every other check still runs)",
+            "description": "The batch would be written; `balances` lists every line that takes from a balance (a transfer origin, a decrease, an exit), ordered by `(index, line)`, with `current` (the balance before this line, after the earlier lines of the batch on the same balance), `resulting` and `below_zero` (ADR 0031 D5.1); `negative_balances` lists the ones it would leave below zero, with `current`, `resulting`, and `confirmation_required` when the item did not carry `confirm_negative_balance`. For a caller without `stock_balance:read`, `balance_checked` is false, `balances` and `negative_balances` are empty, and no balance refusal is reported (every other check still runs)",
             "content": {
               "application/json": {
                 "schema": {
@@ -65575,7 +65575,7 @@
         "properties": {
           "balance_checked": {
             "type": "boolean",
-            "description": "`false` for a caller without `stock_balance:read`: balance outcomes are hidden and\n`negative_balances` is empty."
+            "description": "`false` for a caller without `stock_balance:read`: balance outcomes are hidden and\n`balances` and `negative_balances` are empty."
           },
           "balances": {
             "type": "array",

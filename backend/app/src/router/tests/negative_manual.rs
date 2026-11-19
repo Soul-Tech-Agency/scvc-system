@@ -1075,6 +1075,9 @@ async fn s2_ac17_a_refused_assistant_batch_sent_again_is_used_and_never_writes(p
     assert_eq!(first["error"]["index"], 0, "{first}");
     assert_eq!(again_status, StatusCode::CONFLICT, "{again}");
     assert_eq!(again["error"]["code"], "confirmation_used", "{again}");
-    assert_eq!(again["error"]["message"], "Esta confirmação já foi usada.", "{again}");
+    assert_eq!(
+        again["error"]["message"], "Esta confirmação já foi usada.",
+        "{again}"
+    );
     assert_eq!(movements().await, 0);
 }

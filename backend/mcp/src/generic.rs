@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 
@@ -9,6 +11,9 @@ use crate::operations::{Class, Delete};
 use crate::privacy::{self, Employees};
 use crate::tools::Assistant;
 use crate::writes::{NO_EMPLOYEES, ONLY_MANUAL, is_employee_type, items_of};
+
+/// Record names by path, read at most once within one preview (Peneira N-2).
+type Names = HashMap<String, Option<String>>;
 
 const HARD_DELETE: &str =
     "O assistente não apaga nada de forma definitiva. Para excluir de vez, faça pelo sistema.";
@@ -459,28 +464,48 @@ impl Assistant {
         self.child_record(identity, prepared, employees).await
     }
 
+    /// A record's name, read once per path within one preview (Peneira N-2);
+    /// `None` when it cannot be read.
+    async fn memo_name(
+        &self,
+        identity: &Identity,
+        names: &mut Names,
+        path: String,
+    ) -> Option<String> {
+        if let Some(name) = names.get(&path) {
+            return name.clone();
+        }
+        let name = self.name_of(identity, &path).await.ok();
+        names.insert(path, name.clone());
+        name
+    }
+
     /// The names of a balance the batch leaves below zero, as its AC-22 line;
     /// `None` when one cannot be read.
-    async fn negative_balance_line(&self, identity: &Identity, balance: &Value) -> Option<String> {
+    async fn negative_balance_line(
+        &self,
+        identity: &Identity,
+        names: &mut Names,
+        balance: &Value,
+    ) -> Option<String> {
         let partner = self
-            .name_of(
+            .memo_name(
                 identity,
-                &format!("/partners/{}", balance["owner_id"].as_str()?),
+                names,
+                format!("/partners/{}", balance["owner_id"].as_str()?),
             )
-            .await
-            .ok()?;
+            .await?;
         let product = self
-            .name_of(
+            .memo_name(
                 identity,
-                &format!("/products/{}", balance["product_id"].as_str()?),
+                names,
+                format!("/products/{}", balance["product_id"].as_str()?),
             )
-            .await
-            .ok()?;
+            .await?;
         let harvest = match balance["harvest_id"].as_str() {
             Some(harvest) => Some(
-                self.name_of(identity, &format!("/harvests/{harvest}"))
-                    .await
-                    .ok()?,
+                self.memo_name(identity, names, format!("/harvests/{harvest}"))
+                    .await?,
             ),
             None => None,
         };
@@ -495,45 +520,65 @@ impl Assistant {
     }
 
     /// D5.1: the current → resulting line of a taking line that stays at zero
-    /// or above; `None` when a name cannot be read (the line is left out).
-    async fn taken_line(&self, identity: &Identity, balance: &Value) -> Option<String> {
+    /// or above. It is never left out (Peneira N-1): a name that cannot be read
+    /// is shown as its id with the unknown-name marker, and an entry without
+    /// its quantities gets the AC-24 line.
+    async fn taken_line(&self, identity: &Identity, names: &mut Names, balance: &Value) -> String {
+        let (Some(current), Some(resulting)) =
+            (balance["current"].as_i64(), balance["resulting"].as_i64())
+        else {
+            let partner = self
+                .partner_name(identity, names, balance["owner_id"].as_str())
+                .await;
+            return crate::stock::unread_line(partner.as_deref());
+        };
         let owner = match balance["owner_id"].as_str() {
-            Some(owner) => Some(
-                self.name_of(identity, &format!("/partners/{owner}"))
-                    .await
-                    .ok()?,
-            ),
+            Some(owner) => Some(self.name_or_id(identity, names, "partners", owner).await),
             None => None,
         };
         let product = self
-            .name_of(
+            .name_or_id(
                 identity,
-                &format!("/products/{}", balance["product_id"].as_str()?),
+                names,
+                "products",
+                balance["product_id"].as_str().unwrap_or_default(),
             )
-            .await
-            .ok()?;
+            .await;
         let harvest = match balance["harvest_id"].as_str() {
-            Some(harvest) => Some(
-                self.name_of(identity, &format!("/harvests/{harvest}"))
-                    .await
-                    .ok()?,
-            ),
+            Some(harvest) => Some(self.name_or_id(identity, names, "harvests", harvest).await),
             None => None,
         };
-        Some(crate::stock::balance_line(
+        crate::stock::balance_line(
             owner.as_deref(),
             &product,
             harvest.as_deref(),
-            balance["current"].as_i64()?,
-            balance["resulting"].as_i64()?,
+            current,
+            resulting,
             balance["unit"].as_str().unwrap_or_default(),
-        ))
+        )
     }
 
-    async fn partner_name(&self, identity: &Identity, partner: Option<&str>) -> Option<String> {
-        self.name_of(identity, &format!("/partners/{}", partner?))
+    /// The record's name, or its id with the unknown-name marker (N-1).
+    async fn name_or_id(
+        &self,
+        identity: &Identity,
+        names: &mut Names,
+        collection: &str,
+        id: &str,
+    ) -> String {
+        self.memo_name(identity, names, format!("/{collection}/{id}"))
             .await
-            .ok()
+            .unwrap_or_else(|| crate::stock::unknown_name(id))
+    }
+
+    async fn partner_name(
+        &self,
+        identity: &Identity,
+        names: &mut Names,
+        partner: Option<&str>,
+    ) -> Option<String> {
+        self.memo_name(identity, names, format!("/partners/{}", partner?))
+            .await
     }
 
     /// ADR 0031 D4/D5: a preview of stock movements only. The API's
@@ -558,6 +603,7 @@ impl Assistant {
             })
             .collect();
         let mut lines: Vec<Vec<String>> = vec![Vec::new(); bodies.len()];
+        let mut names = Names::new();
         let mut check: Option<(usize, Value)> = None;
         let unavailable =
             || json!({ "code": "unavailable", "message": crate::stock::UNAVAILABLE, "hint": null });
@@ -586,9 +632,8 @@ impl Assistant {
                         if balance["below_zero"] != false {
                             continue;
                         }
-                        if let Some(line) = self.taken_line(identity, balance).await {
-                            lines[index].push(line);
-                        }
+                        let line = self.taken_line(identity, &mut names, balance).await;
+                        lines[index].push(line);
                     }
                     for balance in data["negative_balances"].as_array().into_iter().flatten() {
                         let Some(index) = balance["index"]
@@ -598,7 +643,10 @@ impl Assistant {
                         else {
                             continue;
                         };
-                        match self.negative_balance_line(identity, balance).await {
+                        match self
+                            .negative_balance_line(identity, &mut names, balance)
+                            .await
+                        {
                             Some(line) => {
                                 lines[index].push(line);
                                 if balance["confirmation_required"] == true {
@@ -607,7 +655,11 @@ impl Assistant {
                             }
                             None => {
                                 let partner = self
-                                    .partner_name(identity, balance["owner_id"].as_str())
+                                    .partner_name(
+                                        identity,
+                                        &mut names,
+                                        balance["owner_id"].as_str(),
+                                    )
                                     .await;
                                 lines[index].push(crate::stock::unread_line(partner.as_deref()));
                             }
@@ -616,7 +668,7 @@ impl Assistant {
                 } else {
                     for (index, body) in bodies.iter().enumerate() {
                         if let Some(partner) = crate::stock::takes_from_partner(body) {
-                            let name = self.partner_name(identity, Some(partner)).await;
+                            let name = self.partner_name(identity, &mut names, Some(partner)).await;
                             lines[index].push(crate::stock::hidden_line(name.as_deref()));
                         }
                     }

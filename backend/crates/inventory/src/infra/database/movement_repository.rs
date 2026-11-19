@@ -2822,7 +2822,13 @@ mod tests {
         assert_eq!(
             balances
                 .iter()
-                .map(|line| (line.index, line.line, line.current, line.resulting, line.confirmation_required))
+                .map(|line| (
+                    line.index,
+                    line.line,
+                    line.current,
+                    line.resulting,
+                    line.confirmation_required
+                ))
                 .collect::<Vec<_>>(),
             vec![(0, 0, 1_000, 990, false)]
         );
