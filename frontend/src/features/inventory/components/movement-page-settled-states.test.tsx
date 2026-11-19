@@ -550,7 +550,7 @@ describe("MovementPage, no finance call before the dialog opens", () => {
   });
 
   it("makes no finance call for a movement that cannot be estornada", async () => {
-    const finance = serve(aMovement({ id: "m8", origin: "manual", origin_id: null, kind: "exit", transfer_purpose: null }));
+    const finance = serve(aMovement({ id: "m8", origin: "manual", origin_id: null, kind: "entry", transfer_purpose: null }));
     renderPage(<MovementPage id="m8" />);
 
     expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();

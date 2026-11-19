@@ -234,11 +234,11 @@ describe("Como corrigir for a member who can not register movements", () => {
       http.get("/movements/{id}", ({ response }) =>
         response(200).json({
           data: aMovement({
-            kind: "exit",
+            kind: "entry",
             origin: "manual",
             origin_id: null,
             transfer_purpose: null,
-            lines: [aMovementLine({ quantity: -1_000_000 })],
+            lines: [aMovementLine({ quantity: 1_000_000 })],
           }),
         }),
       ),

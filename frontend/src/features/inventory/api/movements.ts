@@ -8,8 +8,12 @@ import {
 
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+import { plantingCostKeys } from "@/lib/records/farming-keys";
+import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import {
   movementKeys,
+  reverseManualMovement,
+  type ManualReverseInput,
   type Movement,
   type MovementListParams,
 } from "@/lib/records/movements";
@@ -71,6 +75,21 @@ export function useRegisterMovement() {
         queryClient.invalidateQueries({ queryKey: movementKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
         queryClient.invalidateQueries({ queryKey: harvestCostKeys.all }),
+      ]),
+  });
+}
+
+export function useReverseManualMovement(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ManualReverseInput) => reverseManualMovement(id, input),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: movementKeys.all }),
+        queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
+        queryClient.invalidateQueries({ queryKey: harvestCostKeys.all }),
+        queryClient.invalidateQueries({ queryKey: plantingCostKeys.all }),
+        queryClient.invalidateQueries({ queryKey: harvestClosingKeys.previews() }),
       ]),
   });
 }
