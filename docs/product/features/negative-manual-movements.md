@@ -1,7 +1,7 @@
 # Manual movements on a partner's negative balance, atomic stock batches, preview parity
 
-**Status:** **specified 2026-11-19**. S1 **ready**. S2 is **ready on the product side**; its mechanism waits for the Architect's ADR. S3 is **proposed**. The defaults are conservative, so no open question blocks S1 or S2 (see [Questions for the user](#questions-for-the-user)).
-**Backlog:** #82 (number proposed; the Maestro confirms).
+**Status:** **specified 2026-11-19**; the user answered Q-1 to Q-5 on 2026-11-19 ~02:15 (as recommended, Q-3 with a change; see [Answered questions](#answered-questions)). S1 **ready**. S2 **ready**; its mechanism is ADR 0031 (Prancheta). S3 **specified** (decided as a next step). Making "Estornar" work on manual adjustments is a separate item, [#83](reverse-manual-adjustment.md).
+**Backlog:** #82 (number proposed; the Maestro confirms). Related: #83.
 **Line:** hotfix-style, on `build/first-round` @ `847bdbad`.
 **Modules:** `inventory` (the balance rule, `POST /movements`), `mcp` (`preview_write`, `apply_confirmed`), `auth` (assistant confirmations), `audit`, frontend (`/estoque/movimentos/novo`).
 **Company kinds:** those that keep partners' stock (grain merchant).
@@ -61,8 +61,8 @@ No production data and no production call is used in this spec or its tests.
 | # | Slice | AC | State | Depends on |
 |---|---|---|---|---|
 | **S1** | Manual `Correction` transfer and decrease adjustment may take a partner below zero, with confirmation. The refusal carries the current and resulting balance. The form shows a confirmation step. Company stock unchanged. Audit. | AC-1 to AC-13 | **ready** | the Architect's contract for the error payload (AC-6) |
-| **S2** | Assistant: stock-movement batches all-or-nothing; the stock-movement preview runs the write's validations, balances included, and shows current → resulting balance | AC-14 to AC-24 | **ready on the product side**; mechanism by ADR | S1 (the flag and the payload); ADR |
-| S3 | Preview parity for field validations (length, format, required) of **every** assistant write, not only stock | AC-25, AC-26 | **proposed** (Q-5) | S2's mechanism |
+| **S2** | Assistant: stock-movement batches all-or-nothing; the stock-movement preview runs the write's validations, balances included, and shows current → resulting balance | AC-14 to AC-24 | **ready**; mechanism by ADR 0031 | S1 (the flag and the payload); ADR |
+| S3 | Preview parity for field validations (length, format, required) of **every** assistant write, not only stock | AC-25, AC-26 | **specified** (decided as a next step, Q-5, 2026-11-19); after S2 | S2's mechanism |
 
 **Recommendation:** S1 and S2 ship together on the hotfix line.
 - S1 alone would let the user fix the case on the screen.
@@ -96,7 +96,7 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
 - **AC-4. Company stock never.** *[confirmed]*
   - Given either movement with the company's own stock (`owner_id` null) as the origin or the adjusted balance, beyond its balance, then it is refused with `insufficient_stock` ("Saldo insuficiente no estoque da companhia."), with or without the flag. Nothing is written.
   - The error also carries the current balance *[proposal]*, so the form shows what is available. No confirmation is offered.
-- **AC-5. Other movements unchanged.** *[proposal, Q-1]*
+- **AC-5. Other movements unchanged.** *(decided, Q-1, 2026-11-19)*
   - These keep their current rules (#72 AC-4b), whatever the flag:
     - loss;
     - `Sale` origin (always the company's stock);
@@ -124,8 +124,9 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
     - **a decrease adjustment** is undone by an increase adjustment of the same key and quantity. It is always allowed, since it adds.
     - **a Correction A → B** is undone by a Correction B → A. B's side follows AC-1: if B no longer holds the quantity and B is a partner, it needs the confirmation; if B is the company's stock, it is refused (AC-4).
     - **a Purchase or Sale** keeps its reversal route and today's rules (AC-5).
-  - In every case, the original movement stays, the badge and notice of #72 AC-18 to AC-21 clear by themselves once the balance is back to 0 or above, and the reason of the new movement says what it undoes *[proposal: the form pre-fills "Desfaz o movimento de {data}", editable]*.
-  - Making adjustments and corrections reversible through `POST /movements/{id}/reverse` is **not** part of this spec (Q-3).
+  - In every case, the original movement stays, the badge and notice of #72 AC-18 to AC-21 clear by themselves once the balance is back to 0 or above, and the reason of the new movement says what it undoes.
+  - **The reason cites the id of the wrong movement**, not only its date. *(decided, Q-3, 2026-11-19)* The form and the assistant pre-fill it, as "Desfaz o movimento {id} de {data}.", and the member may add to it. The 200-character limit still applies. *[proposal: the pre-fill text]*
+  - Making adjustments reversible through "Estornar" (`POST /movements/{id}/reverse`), linked to the original movement, is **not** part of this spec. It is backlog item [#83](reverse-manual-adjustment.md) (user, 2026-11-19).
 
 ### S1. What the user sees on the screen
 
@@ -162,10 +163,10 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
   - Given a confirmed assistant batch of stock movements (`POST /movements` items), when any item fails at the write, then **no item of the batch is written**.
   - Each item answers either its own error or "Não aplicado: o lote foi desfeito porque o item {n} falhou."
   - The stock is never left with half an operation. In the user's case: neither B's increase nor A's decrease.
-- **AC-15. Default, no opt-out in S2.** *[proposal, Q-2]*
+- **AC-15. Always atomic, no opt-out.** *(decided, Q-2, 2026-11-19)*
   - Stock-movement batches are always atomic.
   - A member who wants independent movements asks for separate previews.
-- **AC-16. Mixed batches.** *[proposal, Q-4]*
+- **AC-16. Mixed batches.** *(decided, Q-4, 2026-11-19)*
   - Given a preview that mixes stock movements with other operations (a title, a partner), then the preview is refused whole, with: "Movimentos de estoque vão numa prévia só deles. Separe os outros lançamentos." No token is issued.
 - **AC-17. Token after a failed atomic batch.** *[proposal]*
   - Given an atomic batch that was undone, then its token is used. Sending it again answers the first result, as mcp-assistant AC-14 says.
@@ -204,7 +205,7 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
   - The preview reflects the moment it was made. At the apply every check runs again. If one fails there (a ticket in between, a harvest removed), the atomic batch writes nothing (AC-14).
   - If a balance cannot be read in the preview, the preview says: "Não foi possível conferir o saldo de {parceiro} agora. Se o lançamento deixar o saldo negativo, ele não será lançado." It carries no flag, as #72 AC-3b does.
 
-### S3 (proposed). Preview parity for every assistant write
+### S3 (decided as a next step). Preview parity for every assistant write
 
 - **AC-25.** Given any assistant write (not only stock), then the preview applies the operation's field validations (length, format, required, control characters) and refuses the item with the write's message before any token.
 - **AC-26.** The business rules of other modules stay checked at the write (mcp-assistant AC-24) until each is listed here.
@@ -237,21 +238,24 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
 
 ## Operational follow-up (not a slice) [confirmed]
 
-- After the deploy, the user will ask to undo the live increase on B and to register the transfer A → B: 75.926,04 kg, 2026-09-29, purpose correction.
-- This is applied in production **only after the user's explicit "pode aplicar"**, on a preview shown to them.
-- Today an adjustment cannot be "reversed" by the route. The undo is a decrease adjustment on B (AC-10); see Q-3.
+The plan after the deploy (user, 2026-11-19 ~02:15) is applied in production **only after the user's explicit "pode aplicar"**, on a preview shown to them:
 
-## Questions for the user
+1. **Undo the increase on the receiving partner (B)** with a decrease adjustment of 75.926,04 kg on B, with the same product and harvest. Its reason cites the id of the wrong increase movement (AC-10).
+2. **Register the correction transfer** from the source partner (A) to B: 75.926,04 kg, 2026-09-29, purpose correction. If A's balance does not cover it, this needs the confirmation of AC-1.
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| Q-1 | Which other manual movements may take a partner negative with confirmation? | (a) only the two you named (Correção and ajuste para menos) · (b) also perda (loss) · (c) also the reversal of a sale to the partner | **(a)**: what you asked; the others keep refusing; we widen later if needed |
-| Q-2 | Stock batches in the assistant: always all-or-nothing, or may the member ask for "each on its own"? | (a) always all-or-nothing · (b) all-or-nothing by default, with an option to turn it off | **(a)**: simpler and safer; independent movements go in separate previews |
-| Q-3 | Undoing the wrong increase on B: | (a) an adjustment to less on B with the reason "desfaz o lote de {data}" (works with this change) · (b) make adjustments reversible by the "Estornar" route (new work) | **(a)**: no new route; the original stays in the history either way |
-| Q-4 | An assistant preview that mixes stock movements with other records (a title, a partner): | (a) refuse and ask to split · (b) everything together all-or-nothing (more work across modules) · (c) the stock part all-or-nothing, the rest item by item | **(a)**: clear and safe; the Architect says if (b) is cheap |
-| Q-5 | Should the preview check the field limits of **every** assistant write (not only stock)? | (a) yes, in a next step (S3) · (b) only stock | **(a)**: the `reason` problem can happen in any write |
+Steps 1 and 2 are two separate operations. Each is one movement, so each is whole by itself.
 
-None of these blocks S1 or S2: the defaults are the recommendations and are conservative.
+## Answered questions
+
+The user answered on 2026-11-19 ~02:15 ("ok nas 5"; `docs/delivery/decisions.md`).
+
+| # | Decision |
+|---|---|
+| Q-1 | (a) only the Correção transfer and the decrease adjustment may take a partner negative, on confirmation; everything else keeps refusing (AC-5) |
+| Q-2 | (a) stock batches in the assistant are always all-or-nothing, with no opt-out (AC-15) |
+| Q-3 | (a) **with a change**: the wrong increase is undone with a decrease adjustment on the same partner, and its reason must **cite the id of the wrong movement**, not only the date (AC-10). New backlog item: "Estornar" works on manual adjustments, linked to the original movement ([#83](reverse-manual-adjustment.md)) |
+| Q-4 | (a) a preview that mixes stock with other records is refused and must be split (AC-16) |
+| Q-5 | (a) field-limit parity for every assistant write, as a next step (S3) |
 
 ## Notes for the team (via the Maestro)
 
