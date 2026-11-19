@@ -61405,7 +61405,11 @@
           "index",
           "line",
           "product_id",
-          "unit"
+          "owner_id",
+          "harvest_id",
+          "unit",
+          "current",
+          "resulting"
         ],
         "properties": {
           "current": {
@@ -61414,6 +61418,7 @@
               "null"
             ],
             "format": "int64",
+            "description": "The balance before the line, in the product's smallest unit; `null` without\n`stock_balance:read`.",
             "example": -139634940
           },
           "harvest_id": {
@@ -61421,16 +61426,20 @@
               "string",
               "null"
             ],
-            "format": "uuid"
+            "format": "uuid",
+            "description": "`null`: sem safra."
           },
           "index": {
             "type": "integer",
+            "description": "The movement's position in a batch; 0 on `POST /movements`.",
             "example": 0,
             "minimum": 0
           },
           "line": {
             "type": "integer",
+            "description": "The line: 0 the origin, 1 the destination.",
             "example": 0,
+            "maximum": 1,
             "minimum": 0
           },
           "owner_id": {
@@ -61438,7 +61447,8 @@
               "string",
               "null"
             ],
-            "format": "uuid"
+            "format": "uuid",
+            "description": "`null`: the company's own stock."
           },
           "product_id": {
             "type": "string",
@@ -61450,13 +61460,22 @@
               "null"
             ],
             "format": "int64",
+            "description": "`current` plus the line's quantity; `null` without `stock_balance:read`.",
             "example": -215560980
           },
           "unit": {
-            "type": "string",
-            "example": "kilogram"
+            "$ref": "#/components/schemas/ErrorBalanceUnit"
           }
         }
+      },
+      "ErrorBalanceUnit": {
+        "type": "string",
+        "description": "The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).",
+        "enum": [
+          "kilogram",
+          "liter",
+          "unit"
+        ]
       },
       "ErrorBody": {
         "type": "object",

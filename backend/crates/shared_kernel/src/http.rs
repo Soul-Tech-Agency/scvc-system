@@ -41,20 +41,39 @@ pub struct ErrorDetail {
     pub balance: Option<ErrorBalance>,
 }
 
+/// The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).
+#[derive(ToSchema)]
+#[schema(rename_all = "lowercase")]
+#[allow(dead_code)]
+pub enum ErrorBalanceUnit {
+    Kilogram,
+    Liter,
+    Unit,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ErrorBalance {
-    #[schema(example = 0)]
+    /// The movement's position in a batch; 0 on `POST /movements`.
+    #[schema(example = 0, minimum = 0)]
     pub index: usize,
-    #[schema(example = 0)]
+    /// The line: 0 the origin, 1 the destination.
+    #[schema(example = 0, minimum = 0, maximum = 1)]
     pub line: usize,
     pub product_id: uuid::Uuid,
+    /// `null`: the company's own stock.
+    #[schema(required = true)]
     pub owner_id: Option<uuid::Uuid>,
+    /// `null`: sem safra.
+    #[schema(required = true)]
     pub harvest_id: Option<uuid::Uuid>,
-    #[schema(example = "kilogram")]
+    #[schema(value_type = ErrorBalanceUnit, example = "kilogram")]
     pub unit: String,
-    #[schema(example = -139634940)]
+    /// The balance before the line, in the product's smallest unit; `null` without
+    /// `stock_balance:read`.
+    #[schema(required = true, example = -139634940)]
     pub current: Option<i64>,
-    #[schema(example = -215560980)]
+    /// `current` plus the line's quantity; `null` without `stock_balance:read`.
+    #[schema(required = true, example = -215560980)]
     pub resulting: Option<i64>,
 }
 
