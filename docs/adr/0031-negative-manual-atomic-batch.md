@@ -1,0 +1,180 @@
+# ADR 0031: Manual movements on a partner's negative balance, atomic stock batches, validate-only preview
+
+**Status:** **proposed** (2026-11-19). Not built.
+- **User decisions pending:** the spec's Q-1..Q-5 are with the user. This ADR follows the PO's recommendations, each marked *[pending user confirmation]* where it applies:
+  - Q-1: only `Correction` transfers and decrease adjustments are added (D1);
+  - Q-2: stock batches are always all-or-nothing, with no opt-out (D4);
+  - Q-3: the wrong increase on B is undone by a decrease adjustment, with no new "reverse an adjustment" route (D7);
+  - Q-4: a preview mixing stock movements with other records is refused (D4);
+  - Q-5: validate-only previews for every assistant write are a later slice, S3 (D5).
+- **Gates:** Alicerce (no migration expected, D6; the batch transaction and lock order, D4); Ferrolho (D3 visibility, D5 "the preview can never commit", D4 token semantics).
+- **Base:** `build/first-round` @ 847bdbad (production line). It ships as a hotfix-style slice: S1 (screen and API) first, then S2 (assistant).
+
+**Spec:** `docs/product/features/negative-manual-movements.md` (Bússola, `build/po-negative-manual` @ 41a25a90, backlog #82), cited as AC-n. Its "Notes for the team" are answered here: the 422 payload (D3), the atomic mechanism and the token (D4), the validate-only preview (D5), and the lock order (D4).
+**Source:** `inbox/specs/negative-manual-movements-atomic-batch.md` (the user's request, verbatim); `docs/delivery/decisions.md` (2026-11-19 ~01:50).
+**Related:** ADR 0013 (negative producer balance; one statement per line, key order; balance visibility D9); the hotfix "any product of a partner may go negative" (2026-11-16); ADR 0004 (assistant operations and classes); the purchase H4 confirmation (`negative-balance-confirm.tsx`, MCP AC-3b).
+**Contract fragment:** `docs/adr/0031-negative-manual-atomic-batch.openapi.yaml`.
+
+## Context
+
+- **The rule lives in one pure function.** `inventory::enterprise::stock_policy::may_go_negative(movement, line)` is true only for a decreasing line of a partner (`owner_id` set) whose flow is a ticket or manual exit, or a `Purchase` transfer. Two places call it:
+  - the usecase pre-check `RegisterMovementUseCase::check_negative_balance`, which reads the balance **outside** the transaction and answers `negative_balance_unconfirmed` when the flag is missing;
+  - the repository's `apply_lines`, which inside the transaction either calls `decrease_below_zero` (allowed) or `decrease` (refused: `Registration::InsufficientStock`).
+
+  A `Correction` transfer or a decrease adjustment is not an allowed flow, so it always reaches `decrease` and fails with `insufficient_stock`, with or without `confirm_negative_balance` (Problem 1).
+- **The error envelope** is `{ error: { code, message, field?, reason? } }` (`shared_kernel::http::ErrorDetail`). It carries no numbers today.
+- **The assistant's batch is not one transaction.** `apply_confirmed` (MCP, `mcp/src/writes.rs`) sends each item as its own HTTP request, with the header `<confirmation>; item=<i>; batch=<sha>`, and continues after a failed item. Each request is its own database transaction, so a 2-item batch can be half applied (Problem 2).
+- **The repository already registers a slice of movements in one transaction.** `MovementRepository::register(&[Movement], …)` locks every balance line of every movement in **key order** (`apply_lines` sorts by `(balance_key, movement index, line)`), one statement per line (ADR 0013). Audit actions and outbox events are written in the same transaction.
+- **The preview does not run the write.** `preview_write` checks the JSON schema and some enrichers (for purchases, a balance read in the MCP itself), then issues the token. Domain rules such as the 200-character `reason` (`Movement::new`) and the balance rules run only at the write (Problem 3).
+- **Reversal:** `POST /movements/{id}/reverse` takes only `Purchase`/`Sale` transfers and input purchases; an adjustment cannot be reversed there (spec fact 1).
+
+## Decision drivers
+
+- The company's own stock never goes below zero (AC-4).
+- A partner goes below zero only on an explicit confirmation by a person, recorded in the audit (AC-1, AC-2, AC-13).
+- One decision point for the balance rule, inside the transaction: no rule duplicated in the usecase, the MCP and the screen.
+- All-or-nothing for stock batches (AC-14).
+- The preview runs exactly the write's checks (AC-21), structurally, not by copying them.
+- The smallest change on the production line.
+
+## D1. The rule: a negative policy per line, decided inside the transaction
+
+`stock_policy` returns a policy instead of a boolean:
+
+```rust
+pub enum NegativePolicy { Never, OnConfirmation, Always }
+
+pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePolicy
+```
+
+| Line | Policy |
+|---|---|
+| any line of the company's own stock (`owner_id` null) | `Never` (AC-4) |
+| ticket exit of a partner | `Always` (system flow, as today) |
+| `Purchase` transfer origin of a partner | `Always` (finance confirmed it in its own usecase, H4) |
+| manual exit of a partner | `OnConfirmation` (as today) |
+| **manual `Correction` transfer origin of a partner, inside the active company** | **`OnConfirmation`** (new, AC-1) |
+| **manual decrease adjustment of a partner** | **`OnConfirmation`** (new, AC-2) |
+| loss, `Sale` transfer, a transfer to another company, reversal, field application | `Never` (AC-5; Q-1 *[pending user confirmation]*) |
+
+- A `Correction` between harvests of the same partner, or to or from "sem safra", is a `Correction` transfer and follows the row above (AC-1). A line whose quantity increases is never checked.
+- **`Movement` carries the confirmation.** `MovementDraft` gains `negative_balance_confirmed: bool`, set from the request's `confirm_negative_balance`. It is a registration-time value: it is not a column (D6) and a movement read back from the database has it false.
+- **One decision point.** `apply_lines` decides per line, inside the transaction, after locking the balance row:
+  - `Always`: `decrease_below_zero` as today;
+  - `OnConfirmation`: if the result stays ≥ 0, a normal decrease; if it goes below zero and the movement is confirmed, `decrease_below_zero` and a `NegativeBalance` in the answer; if not confirmed, `Registration::NegativeUnconfirmed(shortfall)`;
+  - `Never`: `decrease`; below zero is `Registration::InsufficientStock(shortfall)`.
+- **The usecase pre-check `check_negative_balance` is removed.** It read the balance outside the transaction and could disagree with the write under concurrency; its answer now comes from the repository, with the real numbers.
+- **The flag covers the movement, not a number (AC-7).** If a ticket lands between the confirmation and the write, the confirmed movement is still written and the real resulting balance is reported in `negative_balances`. A flag that is not needed is ignored (AC-6).
+- **Each harvest and "sem safra" is its own balance (AC-8);** the balance key is `(company, product, owner, harvest | null)` as today. The rule holds for any product of a partner (AC-9).
+
+## D2. The single route `POST /movements` (S1)
+
+- The request is unchanged; `confirm_negative_balance` now also applies to `kind = transfer` with `transfer_purpose = correction` and `kind = adjustment` with `direction = decrease`, for a partner's line.
+- **201** as today, with `negative_balances` listing every balance the movement left below zero (quantities visible per ADR 0013 D9).
+- **422 `negative_balance_unconfirmed`** with `error.balance` (D3) when an `OnConfirmation` line would go below zero without the flag. The screen shows the confirmation dialog (AC-11, AC-12) and resends with the flag.
+- **422 `insufficient_stock`** with `error.balance` (D3) for a `Never` line: the company's stock with or without the flag (AC-4), and the other refused flows (AC-5). The company-stock message stays "Saldo insuficiente no estoque da companhia."
+- The OpenAPI text of `inventory_movement_register` is updated (fragment).
+
+## D3. The 422 payload: the balance key, current and resulting
+
+`ErrorDetail` gains one optional object, `balance`, filled only for `insufficient_stock` and `negative_balance_unconfirmed` from the stock routes:
+
+```json
+{ "error": {
+    "code": "negative_balance_unconfirmed",
+    "message": "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.",
+    "field": "lines.0.quantity",
+    "balance": {
+      "index": 0, "line": 0,
+      "product_id": "…", "owner_id": "…", "harvest_id": "…" | null,
+      "unit": "kg",
+      "current": -139634940, "resulting": -215560980
+    } } }
+```
+
+- `index` is the movement's position in a batch (0 on the single route); `line` is the line (0 origin, 1 destination); `field` names the quantity as today.
+- `harvest_id: null` means "sem safra" (AC-8). `unit` is the product's unit; quantities are in the product's smallest unit (grams for a grain in kg), like every quantity of the movement contract.
+- **Visibility (AC-3, ADR 0013 D9):** `current` and `resulting` are numbers only for the owner or a member with `stock_balance:read`; otherwise both are `null`, and the key and the code still tell the screen which balance and why.
+- `current` is the balance **as locked by the transaction**, after the earlier lines of the same batch on the same key (AC-22); `resulting = current + line quantity` (negative quantity for a decrease).
+- **Kernel shape:** `shared_kernel` gets `StockShortfall { index, line, product_id, owner_id, harvest_id, unit, current, resulting }` and a `UseCaseError::StockShortfall { code, message, field, shortfall, shows_balances }` variant, rendered as 422 with `error.balance` (quantities nulled when `shows_balances` is false). It is additive; the compiler finds every exhaustive match. `Registration::InsufficientStock` and the new `Registration::NegativeUnconfirmed` carry the shortfall.
+- Other routes that answer `insufficient_stock` (field application, ticket and purchase events) keep their answers in S1; they may adopt `balance` later.
+
+## D4. Atomic stock batches: a batch route, one transaction (S2)
+
+**Decision:** a new route **`POST /movements/batch`** registers 1 to 50 movements in **one database transaction**, all or nothing. The MCP turns the stock items of an assistant batch into **one** write to this route. No opt-out (AC-15, Q-2 *[pending user confirmation]*).
+
+- **Body:** `{ "movements": [RegisterMovementBody, …] }`, each item exactly today's `POST /movements` body, `confirm_negative_balance` per item.
+- **Answer:** 201 `{ data: [MovementData], negative_balances: [NegativeBalanceData + index] }`, in item order.
+- **Failure:** the first refusal rejects the whole batch: nothing is written, no audit, no event (the audit actions and outbox rows are in the same transaction). The error is today's error of that item, with `error.index` for every code and `error.balance` for the two balance codes. Field names stay those of the single route (`lines.0.quantity`), qualified by `error.index`.
+- **Why a route and not "one transaction across the batch's `POST /movements`":** an HTTP request is the unit of transaction in this backend; holding a database transaction open across several requests would need server-side transaction state, timeouts and a coordinator. The repository already registers a slice of movements in one transaction; the batch route only exposes it.
+- **Usecase:** `RegisterMovementsUseCase` runs the per-item validation of today's usecase (shared code: the single route becomes a batch of one) and calls `MovementRepository::register(&movements, …)` once.
+- **Lock order (spec note; ADR 0013):** `apply_lines` sorts every line of every movement of the batch by `(balance_key, movement index, line)` and locks each balance row with one statement per line. Two batches therefore lock in the same global key order and cannot deadlock each other; lines of one batch on the same key apply in item order, so "two decreases of A in one preview" count in sequence (AC-22). The products and harvests read `FOR SHARE` are also sorted by id, as today. The batch adds no new lock.
+- **Limits:** 50 movements per batch (≤ 100 lines); the body limit of the JSON routes. The user's rate limits apply per request.
+- **Mixed batches (AC-16, Q-4 *[pending user confirmation]*):** `preview_write` refuses a batch that mixes `inventory_movement_register` items with any other operation: "Movimentos de estoque vão numa prévia só deles. Faça uma prévia para os movimentos e outra para o resto." All-or-nothing across modules would need a cross-module transaction, which the module boundaries exclude. Batches without stock movements are unchanged (AC-19).
+- **Token semantics (AC-17, AC-18):**
+  - the preview stores **one** write (`POST /movements/batch` with the whole body) under the confirmation, plus the per-movement summary lines; the batch hash binds the whole body, including each item's flag;
+  - `apply_confirmed` sends it as item 0 with the usual header. The confirmation gate marks item 0 used **whether the batch commits or is rejected**: a rejected batch wrote nothing, and the member makes a new preview (the answer's hint);
+  - a timeout or a 5xx gives one "Não confirmado; confira na tela." for the whole batch (AC-18). Because the batch is atomic, the screen shows either every movement or none; a retry with the same token answers `confirmation_used` and never applies twice.
+- **Swap hint (AC-20):** when one preview holds a decrease adjustment and an increase adjustment of the same product, harvest and quantity on two partners, the MCP adds the line "Isto parece uma troca entre parceiros. Uma transferência de correção registra as duas pontas num movimento só." It does not change the batch.
+
+## D5. Validate-only preview: the same usecase, rolled back
+
+**Decision:** a route **`POST /movements/batch/preview`** runs the batch usecase of D4 with the repository in **rollback mode**: the same validation, the same transaction, the same locks and the same balance decision, then `ROLLBACK` instead of `COMMIT`. It answers what the write would answer. `preview_write` calls it for stock items and issues a token only when it passes (AC-21, AC-24).
+
+- **Parity is structural.** There is one code path: the handler calls `RegisterMovementsUseCase::handle(actor, request, Commit::No)`; `Commit` is the only difference, and the repository's register function takes it as its last step (`tx.commit()` or `tx.rollback()`). Every check of the write (field limits such as the 200-character `reason`, existence, permission `movement:create`, purpose, the balance rules, overflow) runs because it is the write's code. Nothing is copied into the MCP.
+- **"The preview can never commit" (for Ferrolho):** the preview handler passes the constant `Commit::No`; there is no request field that selects the mode. A test registers through the preview route and asserts that balances, movements, audit actions and outbox rows are unchanged.
+- **Confirmation in the preview (AC-22):** the preview treats every `OnConfirmation` line as confirmed and lists, in `negative_balances`, each balance that would end below zero with `current`, `resulting` and `confirmation_required: true` when the item did not carry the flag. The MCP drops any flag the model sent (as for purchases, AC-3b), sets `confirm_negative_balance: true` exactly on the items with `confirmation_required`, and shows each balance line ("Saldo de {parceiro} em {produto}, {safra | sem safra}: {atual} → {resultado}"). Confirming the preview confirms those negatives; the flag is bound by the batch hash.
+- **Not ready (AC-23):** a `Never` line below zero, or any other refusal, makes the preview not ready: the item gets `ready: false` and `check: { code, message, balance? }`, and `apply` is null. No token is issued.
+- **The write re-checks everything (AC-24).** If a balance moved between the preview and the apply and an unflagged line would now go below zero, the batch is rejected as a whole with `negative_balance_unconfirmed` and the hint "Os saldos mudaram. Gere uma nova prévia."
+- **Assistant classes:** `inventory_movement_batch_register` is `write` (the confirmation gate requires the token); `inventory_movement_batch_preview` is `read` (it writes nothing), with the label "Conferir movimentações de estoque".
+- **Rate:** the preview route counts in the user's request rate; it is not a write for the assistant's writes-per-hour budget.
+- **S3 (Q-5 *[pending user confirmation]*):** the same `Commit::No` pattern for the other assistant writes, one route at a time, is a later slice; nothing else changes now.
+
+## D6. Audit and data (for Alicerce)
+
+- **No migration.** `negative_balance_confirmed` is a registration-time value of the movement, not a column. The balance `CHECK` already allows a partner below zero.
+- **Audit (AC-13):** the movement's audit action (`movement_action`, payload `after`) already records the actor and `negative_balances`. It gains `negative_balance_confirmed: true` and `channel: "screen" | "assistant"` when the movement left a balance below zero on an `OnConfirmation` line. The channel comes from the caller (an assistant connection or a session). Who confirmed is the audit's actor. This is JSON in the existing audit row.
+- Nothing stored today changes. The production fix of the user's case (D7) runs only on the user's explicit "pode aplicar".
+
+## D7. Undoing a movement (AC-10, Q-3 *[pending user confirmation]*)
+
+- A decrease adjustment is undone by an increase adjustment (always allowed).
+- A `Correction` A → B is undone by a `Correction` B → A; B's side follows D1.
+- Purchase and sale reversals keep today's rules (`Never` for the partner's side).
+- No "reverse an adjustment" route is added. The user's planned fix (after deploy, on "pode aplicar") is a decrease adjustment on B ("desfaz o lote de {data}") and the `Correction` A → B, sent together as one atomic batch from the assistant (D4) or one by one from the screen.
+
+## D8. MCP text changes
+
+- **`preview_write` description,** appended: "Movimentos de estoque de uma prévia são gravados juntos: todos ou nenhum. Não misture movimentos de estoque com outras operações na mesma prévia. A prévia confere cada movimento como a gravação confere (limites, permissões, saldos). Para tirar de um parceiro além do saldo (transferência de correção, ajuste para menos ou saída), a prévia mostra o saldo atual e o que fica; confirmar a prévia confirma o saldo negativo. O estoque da companhia nunca fica negativo."
+- **`apply_confirmed` description,** appended: "Um lote de movimentos de estoque é gravado inteiro ou não é gravado; se for recusado, nada foi gravado e é preciso gerar uma nova prévia."
+- **`inventory_movement_register` (OpenAPI description, read by the MCP catalog):** the 422 text names the two new flows and `error.balance` (fragment).
+- **`assistant-operations.txt`:** two new lines, `inventory_movement_batch_register write - Registrar movimentações de estoque` and `inventory_movement_batch_preview read - Conferir movimentações de estoque`.
+
+## D9. Sequencing and parallel work
+
+1. **S1 (hotfix line, `build/first-round`):**
+   - (a) inventory: `NegativePolicy`, `negative_balance_confirmed` on the draft, `apply_lines` decision, `Registration` shortfalls, pre-check removed;
+   - (b) shared_kernel: `StockShortfall`, the `UseCaseError` variant and `ErrorDetail.balance` (one small change, first, since (a) and (c) depend on it);
+   - (c) frontend: the form stops blocking for a partner (AC-11) and shows the dialog from `error.balance` (AC-12), reusing the H4 component; MSW from the fragment.
+2. **S2:** the batch usecase and the two routes (inventory), then the MCP changes (D4, D5, D8), `openapi.json`, `assistant-operations.txt`.
+3. **Gates:** backend QA, Ferrolho, frontend QA. Alicerce only confirms "no migration" and the lock order.
+
+**Validation expectations (Bigorna's tests first):**
+- the user's two refused cases on a local copy (never production): refused without the flag with `balance`, written with it;
+- company stock with the flag: `insufficient_stock` with `balance`;
+- harvest vs "sem safra" as separate balances;
+- the partial-batch case: a batch whose first, or last, item fails writes nothing (no movement, audit or event);
+- a 201-character `reason` in a preview: not ready, no token;
+- a ticket landing between the confirmation and the write (AC-7);
+- two decreases of A in one batch counted in sequence (AC-22);
+- the preview route leaves balances, movements, audit and outbox unchanged;
+- `current`/`resulting` null without `stock_balance:read`.
+
+## Consequences
+
+- (+) One balance decision, inside the transaction, with the real numbers; the usecase and the MCP no longer duplicate it.
+- (+) Stock batches from the assistant are all-or-nothing; a half-applied batch cannot happen again.
+- (+) The preview cannot drift from the write, because it is the write rolled back.
+- (−) Two new routes and a kernel error variant. A preview takes the same balance locks as a write for a moment.
+- (−) Mixed assistant batches must be split.
+- **Reversibility:** additive routes; the single route keeps its request. Reverting S1 restores the old refusal.
