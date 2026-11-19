@@ -85,6 +85,7 @@ test.describe("QA: estorno de um movimento manual, recusas", () => {
     await expect(reason).toHaveValue("Lançada na safra errada");
     await expect(alert).toBeInViewport({ ratio: 1 });
     await expect(dialog.getByRole("button", { name: "Estornar" })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeInViewport({ ratio: 1 });
     await expectAccessible(page);
     expect(bodies.map((body) => JSON.parse(body))).toEqual([{ reason: "Lançada na safra errada" }]);
 
@@ -132,11 +133,7 @@ test.describe("QA: estorno de um movimento manual, recusas", () => {
     await expectAccessible(page);
   });
 
-  test("company stock refusal on a phone: Cancelar is fully inside the dialog (QA-3, open Low)", async ({ page }, testInfo) => {
-    // QA-3 (Low, open): after d4fd914e the alert is scrolled into view and Estornar is fully visible, but the dialog still
-    // scrolls as a whole (the inner scroll area gets no height limit) and Cancelar stays ~63% visible until 16px more scroll.
-    // Expected-failure marker: remove it when the footer is pinned inside the dialog.
-    test.fail(testInfo.project.name === "mobile", "QA-3: Cancelar clipped by the dialog bottom on 360x800");
+  test("company stock refusal on a phone: the dialog itself does not scroll and the footer is whole (QA-3)", async ({ page }) => {
     await openFinance(page, "/estoque/movimentos/m9", {
       "GET /movements/*": () => reply({ data: companyIncrease }),
       "POST /movements/*/reverse": () =>
@@ -156,6 +153,10 @@ test.describe("QA: estorno de um movimento manual, recusas", () => {
     await dialog.getByRole("button", { name: "Estornar" }).click();
     await expect(dialog.getByRole("alert")).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Estornar" })).toBeInViewport({ ratio: 1 });
+    const overflow = await dialog.evaluate((node) => node.scrollHeight - node.clientHeight);
+    expect(overflow).toBeLessThanOrEqual(1);
+    await expect(dialog.getByRole("textbox", { name: /Motivo do estorno/ })).toBeEnabled();
   });
 
   test("already reversed elsewhere: only Fechar is left, and the page then shows the estorno", async ({ page }) => {
