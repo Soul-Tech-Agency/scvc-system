@@ -165,9 +165,17 @@ pub struct CheckedBalance {
     pub confirmation_required: bool,
 }
 
+/// ADR 0031 D5 and D5.1: every line that takes from a balance, in batch order
+/// (`balances`); the ones below zero are those with `resulting` < 0.
 pub struct CheckedMovements {
     pub balance_checked: bool,
     pub balances: Vec<CheckedBalance>,
+}
+
+impl CheckedBalance {
+    pub fn below_zero(&self) -> bool {
+        self.balance.resulting < 0
+    }
 }
 
 fn contended() -> UseCaseError {
@@ -187,8 +195,12 @@ fn contention(error: RepositoryError) -> UseCaseError {
 
 /// A registration refused: a balance refusal carries its balance, and every
 /// refusal of a batch of more than one item carries the item's index.
-fn refusal(actor: &Actor, products: &[Product], registration: Registration) -> UseCaseError {
-    let batch = products.len() > 1;
+fn refusal(
+    actor: &Actor,
+    products: &[Product],
+    registration: Registration,
+    batch: bool,
+) -> UseCaseError {
     let at = |error: UseCaseError, index: usize| {
         if batch { error.at_index(index) } else { error }
     };
@@ -321,7 +333,12 @@ impl RegisterMovementUseCase {
             .await?;
         let (saved, negative_balances) = match registration {
             Registration::NegativeUnconfirmed(_) | Registration::InsufficientStock(_) => {
-                return Err(refusal(actor, std::slice::from_ref(&product), registration));
+                return Err(refusal(
+                    actor,
+                    std::slice::from_ref(&product),
+                    registration,
+                    false,
+                ));
             }
             other => registered(other).map_err(|error| own_stock_message(error, own_stock))?,
         };
@@ -377,7 +394,7 @@ impl RegisterMovementUseCase {
             .map_err(contention)?;
         let (saved, negatives) = match registration {
             Registration::Registered(saved, negatives) => (saved, negatives),
-            refused => return Err(refusal(actor, &products, refused)),
+            refused => return Err(refusal(actor, &products, refused, true)),
         };
         let labels = movement_labels(
             self.product_repository.as_ref(),
@@ -417,9 +434,10 @@ impl RegisterMovementUseCase {
         requests: Vec<RegisterMovementRequest>,
     ) -> Result<CheckedMovements, UseCaseError> {
         let (movements, products) = self.prepare_batch(actor, requests).await?;
-        let category = products
-            .first()
-            .map_or("", |product| product.category().category());
+        let categories: Vec<&'static str> = products
+            .iter()
+            .map(|product| product.category().category())
+            .collect();
         let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
             actions: saved
                 .iter()
@@ -429,7 +447,8 @@ impl RegisterMovementUseCase {
                 .collect(),
             events: saved
                 .iter()
-                .map(|movement| movement_registered(actor, movement, category, None))
+                .zip(&categories)
+                .map(|(movement, category)| movement_registered(actor, movement, category, None))
                 .collect(),
         };
         let checked = self
@@ -472,7 +491,7 @@ impl RegisterMovementUseCase {
                 balance_checked: false,
                 balances: Vec::new(),
             }),
-            Checked::Refused(refused) => Err(refusal(actor, &products, refused)),
+            Checked::Refused(refused) => Err(refusal(actor, &products, refused, true)),
         }
     }
 
@@ -2568,8 +2587,23 @@ mod tests {
             .await
             .unwrap();
         assert!(checked.balance_checked);
-        assert_eq!(checked.balances.len(), 1);
-        let only = &checked.balances[0];
+        assert_eq!(checked.balances.len(), 2);
+        assert_eq!(
+            (
+                checked.balances[0].balance.current,
+                checked.balances[0].balance.resulting
+            ),
+            (1_000, 400)
+        );
+        assert!(!checked.balances[0].below_zero());
+        assert!(!checked.balances[0].confirmation_required);
+        let below: Vec<_> = checked
+            .balances
+            .iter()
+            .filter(|line| line.below_zero())
+            .collect();
+        assert_eq!(below.len(), 1);
+        let only = below[0];
         assert_eq!((only.balance.index, only.balance.line), (1, 0));
         assert_eq!((only.balance.current, only.balance.resulting), (400, -200));
         assert!(only.confirmation_required);
@@ -2780,5 +2814,36 @@ mod tests {
 
         assert_eq!(registered.data.len(), 1);
         assert_eq!(world.movements.balance(joao_soybean(&world)), (10, 0));
+    }
+
+    #[tokio::test]
+    async fn f2_a_one_item_batch_refused_on_a_balance_still_names_its_index() {
+        let world = world();
+        joao_below_zero(&world, 1_000).await;
+
+        for result in [
+            world
+                .usecase
+                .handle_batch(&world.actor, vec![joao_decrease(&world, 600, false)], None)
+                .await
+                .map(|_| ()),
+            world
+                .usecase
+                .check_batch(
+                    &world.actor_reading(),
+                    vec![RegisterMovementRequest {
+                        direction: Some(AdjustmentDirection::Decrease),
+                        reason: Some("Inventário".to_string()),
+                        ..request(MovementKind::Adjustment, vec![line(&world.soybean, 600)])
+                    }],
+                )
+                .await
+                .map(|_| ()),
+        ] {
+            assert!(
+                matches!(result, Err(UseCaseError::AtIndex { index: 0, .. })),
+                "{result:?}"
+            );
+        }
     }
 }

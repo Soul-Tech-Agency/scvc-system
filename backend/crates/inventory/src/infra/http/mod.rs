@@ -204,6 +204,7 @@ pub fn router(
         movement::BatchNegativeBalanceData,
         movement::RegisteredMovementsBody,
         movement::PreviewBalanceData,
+        movement::PreviewTakenData,
         movement::MovementBatchPreviewData,
         movement::MovementBatchPreviewBody,
         movement::MovementListBody,

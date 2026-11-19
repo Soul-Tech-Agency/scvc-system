@@ -492,17 +492,16 @@ impl Assistant {
             }
             answer
         };
-        for _ in 0..count {
-            if !self
-                .state
-                .writes
-                .allow(identity.user_id, identity.company_id)
-            {
-                return Ok(answer(crate::stock::every(
-                    count,
-                    &json!({ "status": "pending", "message": TOO_MANY }),
-                )));
-            }
+        let permits = u32::try_from(count).unwrap_or(u32::MAX);
+        if !self
+            .state
+            .writes
+            .allow_n(identity.user_id, identity.company_id, permits)
+        {
+            return Ok(answer(crate::stock::every(
+                count,
+                &json!({ "status": "pending", "message": TOO_MANY }),
+            )));
         }
         let unconfirmed = || {
             crate::stock::every(

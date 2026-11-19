@@ -65569,6 +65569,7 @@
         "type": "object",
         "required": [
           "balance_checked",
+          "balances",
           "negative_balances"
         ],
         "properties": {
@@ -65576,11 +65577,19 @@
             "type": "boolean",
             "description": "`false` for a caller without `stock_balance:read`: balance outcomes are hidden and\n`negative_balances` is empty."
           },
+          "balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewTakenData"
+            },
+            "description": "Every line that takes from a balance (a transfer origin, a decrease, an exit), ordered by\n`(index, line)` (ADR 0031 D5.1); empty when `balance_checked` is false."
+          },
           "negative_balances": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PreviewBalanceData"
-            }
+            },
+            "description": "The lines of `balances` that end below zero."
           }
         }
       },
@@ -68928,6 +68937,69 @@
             }
           }
         ]
+      },
+      "PreviewTakenData": {
+        "type": "object",
+        "required": [
+          "index",
+          "line",
+          "product_id",
+          "owner_id",
+          "harvest_id",
+          "unit",
+          "current",
+          "resulting",
+          "below_zero"
+        ],
+        "properties": {
+          "below_zero": {
+            "type": "boolean",
+            "description": "`resulting` < 0."
+          },
+          "current": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The balance before this line, after the earlier lines of the batch on the same balance.",
+            "example": 500000000
+          },
+          "harvest_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "index": {
+            "type": "integer",
+            "example": 0,
+            "minimum": 0
+          },
+          "line": {
+            "type": "integer",
+            "example": 0,
+            "minimum": 0
+          },
+          "owner_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resulting": {
+            "type": "integer",
+            "format": "int64",
+            "example": 424073960
+          },
+          "unit": {
+            "type": "string",
+            "example": "kilogram"
+          }
+        }
       },
       "PriorVersionData": {
         "type": "object",

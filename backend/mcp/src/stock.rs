@@ -45,6 +45,31 @@ pub fn negative_line(
     )
 }
 
+/// AC-22 first bullet (ADR 0031 D5.1): a balance a line takes from that stays
+/// at zero or above.
+pub fn balance_line(
+    owner: Option<&str>,
+    product: &str,
+    harvest: Option<&str>,
+    current: i64,
+    resulting: i64,
+    unit: &str,
+) -> String {
+    let owner = match owner {
+        Some(name) => format!("Saldo de {name}"),
+        None => "Saldo da companhia".to_owned(),
+    };
+    let harvest = match harvest {
+        Some(harvest) => format!("safra {harvest}"),
+        None => "sem safra".to_owned(),
+    };
+    format!(
+        "{owner} em {product}, {harvest}: {} → {}.",
+        quantity(current, unit),
+        quantity(resulting, unit),
+    )
+}
+
 /// AC-24a: the line for a member without `stock_balance:read`.
 pub fn hidden_line(partner: Option<&str>) -> String {
     format!(
@@ -91,10 +116,10 @@ pub fn quantity(value: i64, unit: &str) -> String {
         "liter" => "L",
         _ => return format!("{sign}{} un", grouped(magnitude)),
     };
-    let hundredths = (magnitude * 100 + 500) / 1_000;
+    let hundredths = (u128::from(magnitude) * 100 + 500) / 1_000;
     format!(
         "{sign}{},{:02} {symbol}",
-        grouped(hundredths / 100),
+        grouped(u64::try_from(hundredths / 100).unwrap_or(u64::MAX)),
         hundredths % 100
     )
 }
@@ -191,6 +216,10 @@ mod tests {
         assert_eq!(quantity(1_005, "liter"), "1,01 L");
         assert_eq!(quantity(0, "kilogram"), "0,00 kg");
         assert_eq!(quantity(-1_234, "unit"), "-1.234 un");
+        assert_eq!(
+            quantity(i64::MIN, "kilogram"),
+            "-9.223.372.036.854.775,81 kg"
+        );
     }
 
     #[test]

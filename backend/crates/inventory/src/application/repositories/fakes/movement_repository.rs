@@ -204,20 +204,19 @@ impl FakeMovementRepository {
             if policy == NegativePolicy::Always
                 || (policy == NegativePolicy::OnConfirmation && confirmed)
             {
-                if below {
-                    lines.push(LineBalance {
-                        index,
-                        line: number,
-                        company_id,
-                        product_id,
-                        owner_id,
-                        harvest_id,
-                        current: shortfall.current,
-                        resulting: shortfall.resulting,
-                        confirmation_required: policy == NegativePolicy::OnConfirmation
-                            && !movement.negative_balance_confirmed(),
-                    });
-                }
+                lines.push(LineBalance {
+                    index,
+                    line: number,
+                    company_id,
+                    product_id,
+                    owner_id,
+                    harvest_id,
+                    current: shortfall.current,
+                    resulting: shortfall.resulting,
+                    confirmation_required: below
+                        && policy == NegativePolicy::OnConfirmation
+                        && !movement.negative_balance_confirmed(),
+                });
                 let Some(left) = balance.0.checked_add(line.quantity()) else {
                     return Err(Registration::Overflow(index, number));
                 };
@@ -253,6 +252,17 @@ impl FakeMovementRepository {
                 if balance.0 < moved {
                     return Err(Registration::InsufficientStock(shortfall));
                 }
+                lines.push(LineBalance {
+                    index,
+                    line: number,
+                    company_id,
+                    product_id,
+                    owner_id,
+                    harvest_id,
+                    current: shortfall.current,
+                    resulting: shortfall.resulting,
+                    confirmation_required: false,
+                });
                 let taken = match line.cost() {
                     LineCost::Known(cost) => -cost,
                     LineCost::Average | LineCost::FromOrigin => {

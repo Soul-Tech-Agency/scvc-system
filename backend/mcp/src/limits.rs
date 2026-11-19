@@ -47,6 +47,16 @@ impl Limiter {
         )
     }
 
+    /// Takes `count` permits for the member and the company, or none when
+    /// fewer are left (a stock batch is one write of `count` movements).
+    pub fn allow_n(&self, user_id: Uuid, company_id: Uuid, count: u32) -> bool {
+        self.take_n(
+            &[Key::Member(company_id, user_id), Key::Company(company_id)],
+            Instant::now(),
+            count,
+        )
+    }
+
     pub fn allow_member(&self, user_id: Uuid) -> bool {
         self.take(&[Key::Everywhere(user_id)], Instant::now())
     }
@@ -74,11 +84,21 @@ impl Limiter {
     }
 
     fn take(&self, keys: &[Key], now: Instant) -> bool {
+        self.take_n(keys, now, 1)
+    }
+
+    fn take_n(&self, keys: &[Key], now: Instant, count: u32) -> bool {
         let mut windows = self.lock();
         if windows.len() >= MAX_KEYS {
             windows.retain(|_, (start, _)| now.duration_since(*start) < self.window);
         }
-        if self.is_full(&windows, keys, now) {
+        let left = |key: &Key| match windows.get(key) {
+            Some((start, used)) if now.duration_since(*start) < self.window => {
+                self.limit.saturating_sub(*used)
+            }
+            _ => self.limit,
+        };
+        if keys.iter().any(|key| left(key) < count.max(1)) {
             return false;
         }
         for key in keys {
@@ -86,7 +106,7 @@ impl Limiter {
             if now.duration_since(entry.0) >= self.window {
                 *entry = (now, 0);
             }
-            entry.1 += 1;
+            entry.1 += count;
         }
         true
     }
@@ -189,6 +209,17 @@ impl Directory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_batch_takes_all_its_permits_or_none() {
+        let limiter = Limiter::new(5, Duration::from_secs(60));
+        let (user, company) = (Uuid::now_v7(), Uuid::now_v7());
+
+        assert!(limiter.allow_n(user, company, 3));
+        assert!(!limiter.allow_n(user, company, 3));
+        assert!(limiter.allow_n(user, company, 2));
+        assert!(!limiter.allow(user, company));
+    }
 
     #[test]
     fn refuses_a_member_above_the_limit_until_the_window_passes() {

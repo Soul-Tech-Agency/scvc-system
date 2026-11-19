@@ -155,8 +155,8 @@ async fn decrease(
     key: Key,
     moved: i64,
     fixed_cost: Option<i64>,
-) -> Result<Option<i64>, RepositoryError> {
-    Ok(sqlx::query_scalar(
+) -> Result<Option<(i64, i64)>, RepositoryError> {
+    Ok(sqlx::query_as(
         "WITH current AS (
            SELECT company_id, product_id, owner_id, harvest_id,
                   COALESCE($6::bigint, round(value::numeric * $5 / quantity)::bigint) AS cost
@@ -173,7 +173,7 @@ async fn decrease(
          WHERE b.company_id = c.company_id AND b.product_id = c.product_id
            AND b.owner_id IS NOT DISTINCT FROM c.owner_id
            AND b.harvest_id IS NOT DISTINCT FROM c.harvest_id
-         RETURNING c.cost",
+         RETURNING c.cost, b.quantity",
     )
     .bind(key.0)
     .bind(key.1)
@@ -572,19 +572,20 @@ async fn apply_lines(
             else {
                 return Ok(Err(Registration::Overflow(index, number)));
             };
+            balances.push(LineBalance {
+                index,
+                line: number,
+                company_id: key.0,
+                product_id: key.1,
+                owner_id: key.2,
+                harvest_id: key.3,
+                current: left.saturating_sub(line.quantity()),
+                resulting: left,
+                confirmation_required: left < 0
+                    && policy == NegativePolicy::OnConfirmation
+                    && !movement.negative_balance_confirmed(),
+            });
             if left < 0 {
-                balances.push(LineBalance {
-                    index,
-                    line: number,
-                    company_id: key.0,
-                    product_id: key.1,
-                    owner_id: key.2,
-                    harvest_id: key.3,
-                    current: left.saturating_sub(line.quantity()),
-                    resulting: left,
-                    confirmation_required: policy == NegativePolicy::OnConfirmation
-                        && !movement.negative_balance_confirmed(),
-                });
                 negatives.push(NegativeBalance {
                     movement_id: movement.id(),
                     company_id: key.0,
@@ -597,8 +598,8 @@ async fn apply_lines(
             costs[index][number] = -taken;
         } else if line.quantity() < 0 {
             let fixed = line.cost().known().map(|cost| -cost);
-            let taken = match decrease(conn, key, -line.quantity(), fixed).await? {
-                Some(taken) => taken,
+            let (taken, left) = match decrease(conn, key, -line.quantity(), fixed).await? {
+                Some(applied) => applied,
                 None => {
                     let shortfall = shortfall(conn, key, index, number, line.quantity()).await?;
                     let retried = if shortfall.resulting >= 0 {
@@ -607,7 +608,7 @@ async fn apply_lines(
                         None
                     };
                     match retried {
-                        Some(taken) => taken,
+                        Some(applied) => applied,
                         None => {
                             return Ok(Err(if policy == NegativePolicy::OnConfirmation {
                                 Registration::NegativeUnconfirmed(shortfall)
@@ -618,6 +619,17 @@ async fn apply_lines(
                     }
                 }
             };
+            balances.push(LineBalance {
+                index,
+                line: number,
+                company_id: key.0,
+                product_id: key.1,
+                owner_id: key.2,
+                harvest_id: key.3,
+                current: left.saturating_sub(line.quantity()),
+                resulting: left,
+                confirmation_required: false,
+            });
             costs[index][number] = -taken;
         } else {
             let added = match line.cost() {
@@ -1729,11 +1741,17 @@ mod tests {
         drop(setup);
 
         let mut first = pool.begin().await.unwrap();
-        let taken_first = decrease(&mut first, key, moved, None).await.unwrap();
+        let taken_first = decrease(&mut first, key, moved, None)
+            .await
+            .unwrap()
+            .map(|(cost, _)| cost);
         let waiting_pool = pool.clone();
         let second = tokio::spawn(async move {
             let mut second = waiting_pool.begin().await.unwrap();
-            let taken = decrease(&mut second, key, moved, None).await.unwrap();
+            let taken = decrease(&mut second, key, moved, None)
+                .await
+                .unwrap()
+                .map(|(cost, _)| cost);
             second.commit().await.unwrap();
             taken
         });
@@ -2797,7 +2815,17 @@ mod tests {
             .check_register(&[exit_of(&diesel, 10)], &records, BatchLimits::default())
             .await
             .unwrap();
-        assert_eq!(checked, Checked::Passed(Vec::new()));
+        // D5.1: the exit takes from a balance, so it is listed even though it stays above zero.
+        let Checked::Passed(balances) = checked else {
+            panic!("{checked:?}");
+        };
+        assert_eq!(
+            balances
+                .iter()
+                .map(|line| (line.index, line.line, line.current, line.resulting, line.confirmation_required))
+                .collect::<Vec<_>>(),
+            vec![(0, 0, 1_000, 990, false)]
+        );
         assert_eq!(count(&pool, "inventory.movements").await, 1);
 
         let registered = repository

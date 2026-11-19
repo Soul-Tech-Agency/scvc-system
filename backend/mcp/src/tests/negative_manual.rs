@@ -77,7 +77,7 @@ fn previewed(body: &Value) -> Response {
         }
         PREVIEW_DOWN => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         HIDDEN => {
-            return Json(json!({ "data": { "balance_checked": false, "negative_balances": [] } }))
+            return Json(json!({ "data": { "balance_checked": false, "balances": [], "negative_balances": [] } }))
                 .into_response();
         }
         _ => {}
@@ -121,8 +121,29 @@ fn previewed(body: &Value) -> Response {
             })
         })
         .collect();
-    Json(json!({ "data": { "balance_checked": true, "negative_balances": negatives } }))
-        .into_response()
+    let balances: Vec<Value> = movements
+        .iter()
+        .enumerate()
+        .filter(|(_, movement)| decreases(movement))
+        .map(|(index, movement)| {
+            let owner = movement["lines"][0]["owner_id"].clone();
+            let current = if owner == PARTNER_A {
+                CURRENT
+            } else {
+                100_000_000
+            };
+            json!({
+                "index": index, "line": 0, "product_id": PRODUCT, "owner_id": owner,
+                "harvest_id": HARVEST, "unit": "kilogram",
+                "current": current, "resulting": current - QUANTITY,
+                "below_zero": current - QUANTITY < 0,
+            })
+        })
+        .collect();
+    Json(json!({ "data": {
+        "balance_checked": true, "balances": balances, "negative_balances": negatives,
+    } }))
+    .into_response()
 }
 
 fn written(header: &str, body: &Value) -> Response {
@@ -671,4 +692,46 @@ async fn a_preview_route_that_fails_makes_the_preview_not_ready_without_a_token(
         "{shown}"
     );
     assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn ac22_every_line_that_takes_from_a_balance_shows_current_and_resulting() {
+    let (server, _) = server(Shared::default()).await;
+
+    let shown = ready(
+        &server,
+        json!([
+            adjustment(Some(PARTNER_B), "decrease", PRODUCT),
+            correction(PARTNER_A, PARTNER_B, PRODUCT),
+        ]),
+    )
+    .await;
+
+    assert!(
+        lines(&shown, 0).contains(
+            &"Saldo de X em Milho, safra Milho safrinha: 100.000,00 kg → 24.073,96 kg.".to_owned()
+        ),
+        "{shown}"
+    );
+    assert!(
+        !lines(&shown, 0)
+            .iter()
+            .any(|line| line.contains("Saldo negativo")),
+        "{shown}"
+    );
+    let second = lines(&shown, 1);
+    assert_eq!(
+        second.iter().filter(|line| line.contains("Saldo")).count(),
+        1,
+        "{shown}"
+    );
+    assert!(
+        second.iter().any(|line| line.starts_with("Saldo negativo")),
+        "{shown}"
+    );
+    assert!(
+        the_batch(&shown)["movements"][0]
+            .get("confirm_negative_balance")
+            .is_none()
+    );
 }

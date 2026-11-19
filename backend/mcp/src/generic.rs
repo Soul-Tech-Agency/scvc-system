@@ -494,6 +494,42 @@ impl Assistant {
         ))
     }
 
+    /// D5.1: the current → resulting line of a taking line that stays at zero
+    /// or above; `None` when a name cannot be read (the line is left out).
+    async fn taken_line(&self, identity: &Identity, balance: &Value) -> Option<String> {
+        let owner = match balance["owner_id"].as_str() {
+            Some(owner) => Some(
+                self.name_of(identity, &format!("/partners/{owner}"))
+                    .await
+                    .ok()?,
+            ),
+            None => None,
+        };
+        let product = self
+            .name_of(
+                identity,
+                &format!("/products/{}", balance["product_id"].as_str()?),
+            )
+            .await
+            .ok()?;
+        let harvest = match balance["harvest_id"].as_str() {
+            Some(harvest) => Some(
+                self.name_of(identity, &format!("/harvests/{harvest}"))
+                    .await
+                    .ok()?,
+            ),
+            None => None,
+        };
+        Some(crate::stock::balance_line(
+            owner.as_deref(),
+            &product,
+            harvest.as_deref(),
+            balance["current"].as_i64()?,
+            balance["resulting"].as_i64()?,
+            balance["unit"].as_str().unwrap_or_default(),
+        ))
+    }
+
     async fn partner_name(&self, identity: &Identity, partner: Option<&str>) -> Option<String> {
         self.name_of(identity, &format!("/partners/{}", partner?))
             .await
@@ -539,6 +575,21 @@ impl Assistant {
                 let answer = response.json()?;
                 let data = &answer["data"];
                 if data["balance_checked"] == true {
+                    for balance in data["balances"].as_array().into_iter().flatten() {
+                        let Some(index) = balance["index"]
+                            .as_u64()
+                            .and_then(|index| usize::try_from(index).ok())
+                            .filter(|index| *index < bodies.len())
+                        else {
+                            continue;
+                        };
+                        if balance["below_zero"] != false {
+                            continue;
+                        }
+                        if let Some(line) = self.taken_line(identity, balance).await {
+                            lines[index].push(line);
+                        }
+                    }
                     for balance in data["negative_balances"].as_array().into_iter().flatten() {
                         let Some(index) = balance["index"]
                             .as_u64()

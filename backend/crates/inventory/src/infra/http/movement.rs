@@ -15,7 +15,7 @@ use crate::application::usecases::Labels;
 use crate::application::usecases::movement::get::GetMovementRequest;
 use crate::application::usecases::movement::list::ListMovementsRequest;
 use crate::application::usecases::movement::register::{
-    CheckedMovements, MovementLineInput, RegisterMovementRequest,
+    CheckedBalance, CheckedMovements, MovementLineInput, RegisterMovementRequest,
 };
 use crate::application::usecases::movement::reverse::ReverseMovementRequest;
 use crate::enterprise::entities::movement::{Movement, MovementLine};
@@ -328,10 +328,36 @@ pub struct PreviewBalanceData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct PreviewTakenData {
+    #[schema(example = 0)]
+    index: usize,
+    #[schema(example = 0)]
+    line: usize,
+    product_id: Uuid,
+    #[schema(required = true)]
+    owner_id: Option<Uuid>,
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(example = "kilogram")]
+    unit: String,
+    /// The balance before this line, after the earlier lines of the batch on the same balance.
+    #[schema(example = 500_000_000)]
+    current: i64,
+    #[schema(example = 424_073_960)]
+    resulting: i64,
+    /// `resulting` < 0.
+    below_zero: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct MovementBatchPreviewData {
     /// `false` for a caller without `stock_balance:read`: balance outcomes are hidden and
     /// `negative_balances` is empty.
     balance_checked: bool,
+    /// Every line that takes from a balance (a transfer origin, a decrease, an exit), ordered by
+    /// `(index, line)` (ADR 0031 D5.1); empty when `balance_checked` is false.
+    balances: Vec<PreviewTakenData>,
+    /// The lines of `balances` that end below zero.
     negative_balances: Vec<PreviewBalanceData>,
 }
 
@@ -345,9 +371,25 @@ impl From<CheckedMovements> for MovementBatchPreviewBody {
         Self {
             data: MovementBatchPreviewData {
                 balance_checked: checked.balance_checked,
+                balances: checked
+                    .balances
+                    .iter()
+                    .map(|checked| PreviewTakenData {
+                        index: checked.balance.index,
+                        line: checked.balance.line,
+                        product_id: checked.balance.product_id,
+                        owner_id: checked.balance.owner_id,
+                        harvest_id: checked.balance.harvest_id,
+                        unit: checked.balance.unit.clone(),
+                        current: checked.balance.current,
+                        resulting: checked.balance.resulting,
+                        below_zero: checked.below_zero(),
+                    })
+                    .collect(),
                 negative_balances: checked
                     .balances
                     .into_iter()
+                    .filter(CheckedBalance::below_zero)
                     .map(|checked| PreviewBalanceData {
                         index: checked.balance.index,
                         line: checked.balance.line,

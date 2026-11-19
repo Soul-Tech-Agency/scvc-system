@@ -685,6 +685,18 @@ async fn s2_ac22_two_decreases_of_one_partner_count_in_sequence_in_the_preview_a
         preview["data"],
         json!({
             "balance_checked": true,
+            "balances": [
+                {
+                    "index": 0, "line": 0, "product_id": world.soy, "owner_id": a,
+                    "harvest_id": world.harvest, "unit": "kilogram",
+                    "current": 1_000_000, "resulting": 400_000, "below_zero": false,
+                },
+                {
+                    "index": 1, "line": 0, "product_id": world.soy, "owner_id": a,
+                    "harvest_id": world.harvest, "unit": "kilogram",
+                    "current": 400_000, "resulting": -200_000, "below_zero": true,
+                },
+            ],
             "negative_balances": [{
                 "index": 1, "line": 0, "product_id": world.soy, "owner_id": a,
                 "harvest_id": world.harvest, "unit": "kilogram",
@@ -1018,4 +1030,51 @@ async fn s2_measure_the_preview_of_fifty_movements(pool: PgPool) {
         p95,
         took[took.len() - 1]
     );
+}
+
+#[sqlx::test]
+/// AC-17 with mcp-assistant AC-14 (Calibre I-1): once the one-item batch confirmation has
+/// finished, a resend answers `confirmation_used` and writes nothing.
+async fn s2_ac17_a_refused_assistant_batch_sent_again_is_used_and_never_writes(pool: PgPool) {
+    let Connected {
+        api,
+        session,
+        company,
+        access,
+    } = connect_assistant_with(pool, "full").await;
+    let (status, _, product) = api
+        .call(
+            "POST",
+            "/products",
+            Some(&session),
+            Some(&company),
+            Some(json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{product}");
+    let soy = product["data"]["id"].as_str().unwrap().to_string();
+    let body = json!({ "movements": [
+        { "kind": "adjustment", "direction": "decrease", "reason": "Inventário", "lines": [{ "product_id": soy, "quantity": 1_000 }] }
+    ] });
+    let (token, batch) = preview(&api.router, &access, &[("POST", BATCH, body.clone())]).await;
+    let header = format!("{token}; item=0; batch={batch}");
+    let movements = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM inventory.movements")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap()
+    };
+
+    let (first_status, first) =
+        mcp_send(&api.router, "POST", BATCH, &access, Some(&header), &body).await;
+    let (again_status, again) =
+        mcp_send(&api.router, "POST", BATCH, &access, Some(&header), &body).await;
+
+    assert_eq!(first_status, StatusCode::UNPROCESSABLE_ENTITY, "{first}");
+    assert_eq!(first["error"]["code"], "insufficient_stock", "{first}");
+    assert_eq!(first["error"]["index"], 0, "{first}");
+    assert_eq!(again_status, StatusCode::CONFLICT, "{again}");
+    assert_eq!(again["error"]["code"], "confirmation_used", "{again}");
+    assert_eq!(again["error"]["message"], "Esta confirmação já foi usada.", "{again}");
+    assert_eq!(movements().await, 0);
 }
