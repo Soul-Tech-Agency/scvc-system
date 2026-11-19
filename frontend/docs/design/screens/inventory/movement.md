@@ -45,7 +45,7 @@ Phone (360 px): the pairs stack; each line is a block: the product as a heading,
 
 ## Components
 
-`PageHeader` with `Breadcrumb`, `LabeledValue` (`dl`), `Table`, `Badge`, `Quantity`, `Money`, `DateTime`, `Button` (`outline`), `ReverseMovementDialog` (a `simple` `ConfirmDialog`, 6.5), `Alert`, `Skeleton`, `RequirePermission`.
+`PageHeader` with `Breadcrumb`, `LabeledValue` (`dl`), `Table`, `Badge`, `Quantity`, `Money`, `DateTime`, `Button` (`outline`), `ReverseMovementDialog` (a `simple` `ConfirmDialog` for purchase, sale, and purchase of supplies; a `Dialog` with the field "Motivo do estorno" for a manual exit, loss, or adjustment, 6.5), `NegativeBalanceConfirm` (`inventory/negative-balance.md`, section 4), `Input`, `Alert`, `Skeleton`, `RequirePermission`.
 
 ## Content
 
@@ -59,7 +59,7 @@ Phone (360 px): the pairs stack; each line is a block: the product as a heading,
 | Objetivo | "Compra", "Venda", or "Correção" | a transfer inside one company | `transfer_purpose` |
 | Comprador | the partner's name | an exit with a buyer | `counterparty_name` (`counterparty_id` is the buyer's id) |
 | Usado na safra | the harvest's name, as a link to `/estoque/safras/{id}/custos` (with `harvest:read`) | an exit or loss of a product that is not grain, when it says so | `used_in_harvest_name`, `used_in_harvest_id` |
-| Motivo | the text | when there is one (adjustments and losses always have one) | `reason` |
+| Motivo | the text | when there is one (adjustments and losses always have one; a reversal has the one typed in "Motivo do estorno", when typed) | `reason` |
 | Estorno do movimento | link to the original | origin Estorno | `origin_id` (a reversal's `origin_id` is the movement it undid) |
 | Estornado por | link to the reversal | the movement was reversed | `reversed_by_id` (Q21, decided) |
 
@@ -85,11 +85,19 @@ The block appears when the movement is not already reversed. It is plain text, w
 | A movement of a ticket (origin Ticket) | "Este movimento veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket." | the link "Ver o ticket" to `/balanca/tickets/{origin_id}` (with `ticket:read`; without it the text stays and there is no link) |
 | An exit of an application (origin Aplicação no talhão) | "Esta saída é desfeita cancelando a aplicação." | the link "Ver a aplicação" to `/lavoura/aplicacoes/{origin_id}` (with `field_application:read`; without it the text stays and there is no link); no "Estornar" button. Its "Usado na safra" row shows the plantio's safra as for any exit |
 | The adjustment of a harvest closing (origin Fechamento de safra) | "Este ajuste vem do fechamento da safra e não pode ser estornado. Se estiver errado, registre outro ajuste." The movement is an **Ajuste** that increases the company's own stock of the harvest, with the reason "Sobra técnica do fechamento da safra {Soja 2025/26}" | the link "Ver o fechamento" to `/comercial/fechamentos-de-safra/{origin_id}` (with `finance_report:read`) and no "Estornar" button; "Registrar ajuste" (with `movement:create`) |
-| Any other (a manual entry, exit, adjustment, or loss; a reversal) | "Este movimento não pode ser estornado. Para corrigir um erro, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
+| A manual exit, loss, or adjustment (origin Manual; #83) | With `movement:create` (or owner): "Se este movimento foi registrado por engano, você pode estornar. O estoque volta ao que era e o movimento original continua no histórico." For an exit or loss with "Usado na safra", the first sentence ends "…volta ao que era, o custo sai da safra {safra} e o movimento original continua no histórico." Without the permission: "Quem pode registrar movimentos pode estornar este movimento. O estoque volta ao que era e o movimento original continua no histórico." | the button "Estornar" in the header (owner or `movement:create`); no second button in the block |
+| Any other (a manual entry; a reversal) | "Este movimento não pode ser estornado. Para corrigir um erro, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
 
 ## Estorno
 
-The button "Estornar" opens a `simple` `ConfirmDialog` (6.5). It has no field: `POST /movements/{id}/reverse` takes no body, so there is no reason to ask for (Q20, decided); the audit record holds who did it and when. The dialog is the shared component `ReverseMovementDialog` (`components/shared`): the pages of a purchase, a sale, and a purchase of supplies in finance (`screens/finance/purchase.md`, `sale.md`, `input-purchase.md`) open the same dialog on their movement, so the words are written once, here.
+The button "Estornar" opens the shared component `ReverseMovementDialog` (`components/shared`): the pages of a purchase, a sale, and a purchase of supplies in finance (`screens/finance/purchase.md`, `sale.md`, `input-purchase.md`) open the same dialog on their movement, so the words are written once, here. It has two variants:
+
+- **Purchase, sale, purchase of supplies** (below): a `simple` `ConfirmDialog` (6.5) with **no field**. The user decided (2026-11-19, Q-FE-2) that the reason is asked only on manual reversals, so Q20 stays "none" for these; the request is sent with no body, as today.
+- **A manual exit, loss, or adjustment** (#83, `docs/product/features/manual-movement-reversal.md`, S2): a `Dialog` with the optional field "Motivo do estorno" and, when a partner's balance would go below zero, the confirmation step of #82. See [Estorno of a manual movement](#estorno-of-a-manual-movement).
+
+The audit record holds who did it and when in both.
+
+### Estorno of a purchase, a sale, or a purchase of supplies
 ```
 +------------------------------------------------------------+
 | Estornar a compra de Soja?                                 |
@@ -126,12 +134,106 @@ When `title_has_settlements` is true the warning shows. Its amount ("tem baixa d
 - **Success:** the dialog closes; toast "{Registro} estornado." ("Compra estornada.", "Venda estornada.", "Compra de insumos estornada."); the page uses the answer, the reversed movement with its `reversed_by_id` set, and shows the badge "Estornado" and the link to the reversal; the "Estornar" button and the "Como corrigir" block are gone.
 - **Errors, inside the dialog as an `Alert` (destructive) with the API's message (the dialog stays open):** 422 `insufficient_stock` ("Saldo insuficiente."), with the extra line "O estoque já não tem a quantidade. Por exemplo, o grão comprado já foi vendido."; 422 `movement_not_reversible` ("Este movimento não pode ser estornado."; the API also gives it for a movement that was already reversed, so the page reads the movement again and shows it as "Estornado"). Any other error as in section 9: 403 `forbidden` without `movement:create` and 404 `not_found` are toasts; 409 `conflict` ("reversed at the same time") is a toast and the page reads the movement again.
 
+### Estorno of a manual movement
+
+Shown for a movement with origin `manual`, kind `exit`, `loss`, or `adjustment` (increase or decrease), `reversed_by_id` `null`, to the owner or a member with `movement:create` (Q-1). Never for a manual entry, a `Correção` transfer, a reversal, or the origins Ticket, Aplicação no talhão, and Fechamento de safra (unchanged). **Detail page only:** the movements list keeps no actions column (`movements.md`, user decision Q-FE-1). The predicate `reversibleRecord()` gains the manual case; the finance-only maps (the baixa warning) never receive it.
+
+It is a **`Dialog`**, not an `AlertDialog`, because it has a field (6.5; like "Reabrir a safra", `screens/finance/harvest-closing.md`). It shares the pending, error, and focus behaviour of the other variant.
+
+```
++--------------------------------------------------------------+
+| Estornar a saída de Score Flexi?                        [x]  |
+| O estoque volta ao que era antes. O movimento original       |
+| continua no histórico e um movimento de estorno é criado.    |
+| O custo sai da safra Soja 2026/27.                           |
+|                                                              |
+| O que é desfeito                                             |
+|   Produto         Score Flexi                                |
+|   Dono            Estoque da companhia                       |
+|   Quantidade      10 L voltam ao estoque                     |
+|   Custo           R$ 2.740,17                                |
+|   Usado na safra  Soja 2026/27                               |
+|                                                              |
+| Motivo do estorno (opcional)                                 |
+| [__________________________________________________]        |
+|                                                      0/200   |
+| Fica registrado no estorno e no histórico do movimento.      |
+|                                                              |
+|                          [ Cancelar ] [ Estornar ]           |
++--------------------------------------------------------------+
+```
+
+`sm:max-w-lg`; below 640 px full width with 16 px margins, the pairs stacked (label over value), the footer stacked with the confirm on top (6.4). The body scrolls inside the dialog, with the title and the footer fixed, so it works at 360 px with the phone's keyboard open.
+
+- **Title:** "Estornar {registro}?": "a saída de {produto}", "a perda de {produto}", "o ajuste de {produto}" (the product as in the page title).
+- **Body, by case:**
+  - Always: "O estoque volta ao que era antes. O movimento original continua no histórico e um movimento de estorno é criado."
+  - An exit or loss with `used_in_harvest_name`: "O custo sai da safra {safra}." (the harvest costs net the reversal through its link to the original; the reversal itself carries no "Usado na safra", Q-7).
+  - An **increase** adjustment (its line's quantity is positive): the first sentence becomes "O ajuste tinha aumentado o saldo: ao estornar, essa quantidade sai do estoque. O movimento original continua no histórico e um movimento de estorno é criado."
+  - A manual exit from a **producer's** balance (a withdrawal in finance, Q-4; the web knows it as a manual `exit` whose line has an `owner_id`, ADR 0032 C-6; a loss or an adjustment with an owner gets no finance sentence): "O financeiro cancela a retirada e a conta a receber da taxa dela. Se a conta já tem baixa, ela é mantida e a retirada fica como «Desfeita»." (`crates/finance/docs/stock-and-pricing.md`, step 5).
+  - No baixa warning (`notice`) for manual movements.
+- **"O que é desfeito"** (AC-17): a `dl` under a visible label, one group per line of the active company (a manual movement has one), from the movement the page already holds (the dialog reads nothing):
+
+| Label | Content | API field |
+|---|---|---|
+| Produto | `product_name` | the line's `product_name` |
+| Dono | `owner_name`; "Estoque da companhia" when `owner_id` is `null`; "Parceiro removido" when the name is `null` | `owner_id`, `owner_name` |
+| Quantidade | the absolute `Quantity` and words: "{q} voltam ao estoque" (exit, loss, decrease adjustment) or "{q} saem do estoque" (increase adjustment); grain in kg with the sacas under it | `quantity`, `unit` |
+| Custo | `Money`, no sign; not shown for grain | `cost` |
+| Usado na safra | the harvest's name, plain text (no link inside the dialog) | `used_in_harvest_name` (only when set) |
+| Safra | grain only: `harvest_name` or "Sem safra" | `harvest_name` |
+
+- **Field:**
+
+| Label | Type | Required | Default | Validation message | API field |
+|---|---|---|---|---|---|
+| Motivo do estorno (opcional) | `Input`, one line, counter "0/200" | no | empty; initial focus | "Use no máximo 200 caracteres." (counted after trimming the ends, in characters); the API's `invalid` on `reason` ("O motivo tem caracteres inválidos.") under the field | `reason`; trimmed; omitted when empty |
+
+  The limit is the movement reason's (`backend/crates/inventory/docs/products-and-harvests.md`, Routes: trimmed, no control characters, at most 200), which the reversal body uses (ADR 0032 D2, C-1). **Line breaks are refused by the API**, so the field is a single-line `Input`: a pasted line break or tab becomes a space. **Enter in the field does not submit** (the estorno is destructive; only the button sends it). Hint under the counter: "Fica registrado no estorno e no histórico do movimento." The counter turns `text-destructive` over the limit. The reason is shown only on the reversal's page ("Motivo"), never in a toast or a live message.
+- **Buttons:** "Cancelar" (`outline`) and "Estornar" (`destructive`). Cancel, Esc, [x], and a click outside write nothing. Pending: "Estornando…"; both buttons, the field, and [x] disabled; Esc and outside clicks ignored; the dialog stays until the answer. One click sends one request.
+- **Request:** `POST /movements/{id}/reverse` with `{ "reason": "…" }` when typed, else no body (`{}`-equivalent).
+
+**A partner's balance would go below zero (Q-2, #82 S1 rule).** The reversal of an increase adjustment takes stock. When the owner is a **partner** and the balance no longer has the quantity, the API answers 422 `negative_balance_unconfirmed` with `error.balance` (`current`, `resulting`, `unit`, `harvest_id`; quantities only for the owner or `stock_balance:read`). The estorno dialog then shows the #82 confirmation (`negative-balance.md`, section 4; `components/shared/negative-balance-confirm.tsx`) **in place of its body**, keeping the typed reason:
+
+```
++--------------------------------------------------------------+
+| O saldo do produtor vai ficar negativo                       |
+| O saldo de Marco Filho em Soja na safra Soja 2025/26 vai     |
+| ficar em −650,97 sc (−39.058,48 kg). Estornar assim?         |
+| Depois, faça uma transferência para ele.                     |
+|                                                              |
+|                         [ Voltar ] [ Estornar assim ]        |
++--------------------------------------------------------------+
+```
+
+- Text with the numbers (`error.balance.resulting` is set): grain "O saldo de {produtor} em {produto} na safra {safra} vai ficar em −{x} sc (−{kg} kg). Estornar assim? Depois, faça uma transferência para ele."; not grain "O saldo de {produtor} em {produto} vai ficar em −{x} {unidade}. Estornar assim? Depois, faça uma transferência para ele." Without the numbers (`null`, no `stock_balance:read`): the API's message, then "Estornar assim? Depois, faça uma transferência para ele."
+- "Estornar assim" (`default`, not destructive, as in #82) sends the same request with `confirm_negative_balance: true` and the same reason; "Estornando…", both buttons disabled. "Voltar" and Esc return to the first step with the reason kept, focus on "Estornar". Initial focus on "Voltar".
+- **Company stock never goes below zero:** there the answer is 422 `insufficient_stock` ("Saldo insuficiente no estoque da companhia."), shown as an error (below), with no confirmation.
+- After success, the toast carries the balance: "Ajuste estornado. O saldo de {produtor} ficou em −{x} sc." (from the 200's `negative_balances`; "O saldo de {produtor} ficou negativo." when its quantity is `null`).
+
+**Success:** the dialog closes; toast "Saída estornada.", "Perda estornada.", or "Ajuste estornado." (with the balance sentence above when a partner went below zero); the page uses the answer as in the other variant (badge "Estornado", "Estornado por · Ver o estorno"; the button and "Como corrigir" are gone). The web also invalidates the harvest costs, the planting costs, and the harvest closing preview, so those pages show the new figures on the next load (AC-18).
+
+**Errors, inside the dialog as an `Alert` (destructive, `role="alert"`) unless said; nothing on the page changes (AC-19):**
+
+| Case | Code | What the dialog shows | Then |
+|---|---|---|---|
+| Already reversed | 422 `movement_not_reversible`, `reason` `already_reversed` | "Este movimento já foi estornado." | the page reads the movement again; the footer becomes one button "Fechar"; the page then shows "Estornado" |
+| It is a reversal (stale page only) | 422 `movement_not_reversible`, `is_reversal` | "Um estorno não pode ser estornado." | as above |
+| Not reversible (stale page only) | 422 `movement_not_reversible`, `not_reversible` | "Este movimento não pode ser estornado." | as above |
+| A harvest of the movement has a closing in force (partial included) | 422 `harvest_closing_in_force`, `error.harvest_id` (the closed harvest; the message names it) | the API's message: "A safra {safra} está fechada. Reabra o fechamento da safra antes de estornar este movimento." With `finance_report:read`, the link "Ver a posição da safra" to `/comercial/posicao-da-safra?safra={id}`, where the page shows the closing with "Ver o fechamento"; `{id}` is `error.harvest_id`; if it is missing, the movement's `used_in_harvest_id`, else its line's `harvest_id`; with none, no link. For a member who is not the owner, the extra line "Só o dono da companhia pode reabrir o fechamento." | the dialog stays open; "Estornar" stays enabled (the closing can be reopened in another tab) |
+| Company stock lacks the quantity (increase adjustment) | 422 `insufficient_stock` with `error.balance` | "Saldo insuficiente no estoque da companhia." and "O estoque já não tem a quantidade que este ajuste adicionou." With the numbers (`current`, `resulting` set): "Hoje: {current}. Depois do estorno ficaria em −{x}." (the product's unit; sacas and kg for grain). No confirm option: company stock never goes below zero | stays open |
+| Reason invalid | 422 `invalid`, `field` `reason` | the message under the field; focus to the field | stays open |
+| No connection | — | "Sem conexão com o servidor. Confira a internet e tente de novo." | the reason is kept; buttons enabled again |
+| 409 `conflict`, 403, 404 | | as in the other variant (toasts; 409 re-reads the movement) | the dialog closes |
+
+Codes and fields follow ADR 0032 (`docs/arch-manual-reversal`); if it lands with other names, the codes change here and the texts stay.
+
 ## Actions
 
 | Action | What it does | Call |
 |---|---|---|
 | Open the page | loads the movement with its lines | `GET /movements/{id}` (`inventory_movement_get`); 404 `not_found` when no line of the movement belongs to the active company |
-| Estornar | as above | `POST /movements/{id}/reverse` (`inventory_movement_reverse`), **no body** → 200 with the reversed movement. Only a `purchase` or `sale` transfer, or an entry of an input purchase, can be reversed (for an input purchase, every entry of the purchase is reversed together); needs `movement:create` |
+| Estornar | as above | `POST /movements/{id}/reverse` (`inventory_movement_reverse`) → 200 with the reversed movement and `negative_balances`. A `purchase` or `sale` transfer, or an entry of an input purchase (every entry of the purchase is reversed together): **no body**. A manual exit, loss, or adjustment (#83): optional body `{ reason?, confirm_negative_balance? }` (ADR 0032). Needs `movement:create` |
 | Ver o histórico deste movimento (owner or `change_record:read`) | goes to `/auditoria/alteracoes?entidade=movement&registro={id}` | none |
 
 ## States and texts
@@ -144,11 +246,12 @@ When `title_has_settlements` is true the warning shows. Its amount ("tem baixa d
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | Reversing | the dialog's button "Estornando…" |
+| A partner would go below zero (manual) | the #82 confirmation step inside the estorno dialog |
 | Success | the toast above and the new state of the page |
 
 ## Responsive
 
-360 px as above. The estorno dialog is full width with 16 px margins, and its buttons stacked (the confirm on top).
+360 px as above. The estorno dialog is full width with 16 px margins, and its buttons stacked (the confirm on top). The manual variant's summary pairs stack, and its body scrolls between the fixed title and footer.
 
 ## Accessibility
 
@@ -156,14 +259,18 @@ When `title_has_settlements` is true the warning shows. Its amount ("tem baixa d
 - The signs of the quantities are written ("−1.200 L"); the badges carry words and icons.
 - The dialog is an `alertdialog` with title and description; focus starts on "Cancelar" (Radix's default for an `AlertDialog`), so "Estornar" is not the initial focus; focus returns to the "Estornar" button, or to the page heading when the button is gone.
 - The links to the reversal and to the original have text that says where they go ("Ver o estorno", "Ver o movimento original").
+- **The manual variant** is a `dialog` with `aria-labelledby` (title) and `aria-describedby` (the body sentences, not the summary or the field). Focus starts in "Motivo do estorno" (Enter there does not submit, so nothing is sent by accident, and the destructive button is never the first focus); tab order: field, "Cancelar", "Estornar", [x]. The field has a visible `Label`; the hint and the counter are tied by `aria-describedby`; the counter speaks only on reaching the limit ("Limite de 200 caracteres atingido.", polite), not on each key; a field error sets `aria-invalid`. The error `Alert` is `role="alert"` and does not move focus, except the reason error, which moves it to the field. The quantity says its direction in words ("voltam ao estoque", "saem do estoque"), and a negative balance carries the minus sign (U+2212), never colour alone. In the #82 step, focus starts on "Voltar" and returns to "Estornar" when going back. Focus after success: the page heading.
 
 ## Acceptance criteria covered
 
-None (no feature spec). Derived from the inventory rules: a movement is never edited or deleted; only a transfer with purpose Purchase or Sale, or an entry of an input purchase, that was not reversed yet can be reversed (`movement_not_reversible` otherwise); the reversal flips the lines' signs and costs; a balance without the quantity gives `insufficient_stock` and nothing is written; a Correction is undone with another Correction; a ticket's movement is undone through `weighing`; the movement is visible in both companies of a transfer between companies.
+#83 S2 (`docs/product/features/manual-movement-reversal.md`): AC-16 (who sees "Estornar", detail only by Q-FE-1), AC-17 (the summary and "Motivo do estorno"; cancel writes nothing), AC-18 (the links and the reason after the reversal; the cost pages invalidated), AC-19 (each refusal in the dialog), and the Q-2 change (a partner below zero on confirmation; company stock never).
+
+Otherwise none (no feature spec). Derived from the inventory rules: a movement is never edited or deleted; only a transfer with purpose Purchase or Sale, or an entry of an input purchase, that was not reversed yet can be reversed (`movement_not_reversible` otherwise); the reversal flips the lines' signs and costs; a balance without the quantity gives `insufficient_stock` and nothing is written; a Correction is undone with another Correction; a ticket's movement is undone through `weighing`; the movement is visible in both companies of a transfer between companies.
 
 ## Open points
 
-- The reason (Q20: none) and the reversed mark (Q21: `reversed_by_id`) were answered by the API (`design-system.md`, 14.1). The finance pages (`purchase.md`, `sale.md`, `input-purchase.md`) reuse this component and describe no reason field, so their specs needed no change.
+- The reason (Q20: none) and the reversed mark (Q21: `reversed_by_id`) were answered by the API (`design-system.md`, 14.1). The finance pages (`purchase.md`, `sale.md`, `input-purchase.md`) reuse this component and describe no reason field, so their specs needed no change. **#83 reopened Q20 for manual movements only** (user, 2026-11-19, Q-FE-2): the manual variant has the optional "Motivo do estorno"; purchase, sale, and purchase of supplies keep no field.
+- #83 contract (ADR 0032, `docs/arch-manual-reversal`): the code `harvest_closing_in_force` (with `error.harvest_id`, ADR 0032 @ 33324b04), the `reason` sub-codes of `movement_not_reversible`, and the reverse body `{ reason?, confirm_negative_balance? }` with `negative_balance_unconfirmed` and `error.balance` as in #82 S1. Rechecked against ADR 0032 @ 6698959e (D9, C-1..C-6): single-line `Input` (no line breaks), the link uses `error.harvest_id` (33324b04), with the movement's own harvest as fallback, `insufficient_stock` with `error.balance`, withdrawal = manual exit with an owner. The ADR's example button "Estornar mesmo assim" is written here "Estornar assim", matching #82's "Lançar assim".
 - The sentences about what `finance` does on an estorno are settled with the finance screens (#9): the purchase, the sale, and the purchase of supplies are canceled and their conta is removed, or both are kept as «Desfeita» when the conta has a baixa; the finance pages say the same in their "Como corrigir" blocks. What a person does with a conta kept that way is Q38 in `design-system.md`. The warning about a baixa on this page is now specified (above); the sentences about what `finance` does were checked against the built module (`crates/finance/docs/input-purchases.md`, Input purchases, and `crates/finance/docs/purchases-sales-withdrawals.md`, The stock and the money) and hold.
 - A movement of a ticket links to the ticket page (`screens/weighing/ticket.md`), where "Desfazer lançamento" reverses it through `weighing`.
 - The exit of an application and the adjustment of a harvest closing answer 422 `movement_not_reversible` to `POST /movements/{id}/reverse`, so the page draws no "Estornar" for them (the application's exit is undone by canceling the application, `screens/farming/application.md`; the closing's adjustment by a new adjustment, `screens/finance/harvest-closing.md`).
