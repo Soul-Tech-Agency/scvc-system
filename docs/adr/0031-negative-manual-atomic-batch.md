@@ -1,16 +1,16 @@
 # ADR 0031: Manual movements on a partner's negative balance, atomic stock batches, validate-only preview
 
-**Status:** **proposed** (2026-11-19). Not built.
+**Status:** **accepted** (2026-11-19; proposed and amended the same day). Not built.
 - **User decisions (2026-11-19 ~02:15, "ok nas 5"; `docs/delivery/decisions.md`):** the spec's Q-1..Q-5 as the PO recommended, with one change to Q-3:
   - Q-1: only `Correction` transfers and decrease adjustments are added (D1);
   - Q-2: stock batches are always all-or-nothing, with no opt-out (D4);
   - Q-3: the wrong increase is undone by a decrease adjustment on the same partner, **whose reason cites the id of the wrong movement**, not only the date (D7); "Estornar" for manual adjustments is a new backlog item, outside this ADR;
   - Q-4: a preview mixing stock movements with other records is refused and must be split (D4);
   - Q-5: validate-only previews for every assistant write are the next step, S3 (D5).
-- **Still proposed** until Ferrolho's and Alicerce's reviews land.
+- **Accepted after the reviews:** Ferrolho **Approved** (delta on 5e68ce48) and Alicerce **Approved** (confirmation on 0712ad84; "no migration" holds). **L-2 (integration keys) is recorded as "refuse", pending the user's confirmation** (D2); if the user chooses "allow", the D2/D4 integration-key rules change and Ferrolho checks that the audit actor shows the integration key.
 - **Reviews:** Ferrolho (`inbox/reports/ferrolho-negative-manual.md`, Changes Required on d0b12947) folded on 2026-11-19: M-1, L-1, L-3 and I-1..I-6 resolved; **L-2 is written on "refuse" (recommended) and is pending the user's decision** (D2). Alicerce's review is still running.
 - **Final amendment (2026-11-19):** Alicerce's review (`inbox/reports/alicerce-negative-manual.md`, Changes Required on 5e68ce48: M-1, M-2, L-1..L-4, I-1..I-3), Ferrolho's delta (Approved; D-1..D-3) and the PO's AC-24a (`build/po-negative-manual` @ 1dfcc1d7) folded. **L-2 stays "refuse", pending the user.** The changes that touch S1 (`POST /movements`) are marked **[S1]**.
-- **Gates:** Alicerce (no migration expected, D6; the batch transaction, lock order and `lock_timeout`, D4); a short Ferrolho delta on this amendment.
+- **Gates (build):** backend QA, Ferrolho's implementation gate (S1 and S2), frontend QA. **Pre-S2-merge QA gate:** a measured p95 of a 50-movement preview (`POST /movements/batch/preview`), reported by Bigorna/QA from the backend tests or a local run, with the lock-hold time; S2 does not merge without it (Alicerce L-2).
 - **Base:** `build/first-round` @ 847bdbad (production line). It ships as a hotfix-style slice: S1 (screen and API) first, then S2 (assistant).
 
 **Spec:** `docs/product/features/negative-manual-movements.md` (Bússola, `build/po-negative-manual` @ 41a25a90, backlog #82), cited as AC-n. Its "Notes for the team" are answered here: the 422 payload (D3), the atomic mechanism and the token (D4), the validate-only preview (D5), and the lock order (D4).
@@ -197,7 +197,7 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
 - holding a balance lock from a second connection: the preview and the batch answer **409 `contention`** (the mapping, not only the timeout) within the deadline and write nothing; the single route and the inbox flows keep today's behaviour (no `lock_timeout`) (Alicerce M-1, M-2, L-1; Ferrolho D-1);
 - [S1] a refused unconfirmed line leaves `stock_balances` identical, with no new zero row (Alicerce I-1);
 - one batch through `check` (assume) and `handle` (as sent) gives the same balances; `confirmation_required` equals "the write without the flag refuses" (Alicerce L-3);
-- a measured 50-movement preview p95 (Alicerce L-2);
+- **pre-S2-merge QA gate:** a measured 50-movement preview p95, with the lock-hold time (Alicerce L-2);
 - a retried apply replays the first result (I-1); a stock item never travels outside the batch write (I-4).
 
 ## Consequences
