@@ -4,7 +4,7 @@ import { HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
-import { formatQuantity as formatUnit, type MeasureUnit } from "@/lib/units";
+import { formatQuantity as formatUnit, type MeasureUnit, type ProductUnit } from "@/lib/units";
 import { aMovement, aPartner, aStockBalance, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -42,7 +42,7 @@ type Balance = {
   harvest_id: string | null;
   current: number | null;
   resulting: number | null;
-  unit?: string;
+  unit?: ProductUnit;
   product_id?: string;
 };
 
@@ -151,7 +151,7 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
       within(confirm).getByText("Quantidade deste lançamento: 75.926,04 kg."),
     ).toBeInTheDocument();
     expect(
-      within(confirm).getByText("Destino: Maria Souza, que fica com 75.926,04 kg."),
+      within(confirm).getByText("Destino: Maria Souza, safra Soja 2026/27, que fica com 75.926,04 kg."),
     ).toBeInTheDocument();
     expect(sent).toHaveLength(1);
     expect(sent[0]).not.toHaveProperty("confirm_negative_balance");
@@ -170,6 +170,67 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
       ],
     });
     expect(success).toHaveBeenCalled();
+  });
+
+  it("names the destination harvest on a correction between two harvests of the same partner (AC-1, L-2)", async () => {
+    refuse("negative_balance_unconfirmed", UNCONFIRMED, {
+      owner_id: "pj",
+      harvest_id: "h1",
+      current: -139_634_940,
+      resulting: -215_560_980,
+    });
+    renderPage(<MovementFormPage />, {
+      searchParams: "?tipo=transfer&produto=p1&dono=pj&safra=h1",
+    });
+
+    await fillCorrection("75926,04");
+    await continueStep("Para onde");
+    const para = screen.getByRole("group", { name: "Para" });
+    await userEvent.click(within(para).getByRole("combobox", { name: "Dono" }));
+    await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
+
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "O saldo de João da Silva vai ficar mais negativo",
+    });
+    expect(
+      within(confirm).getByText(
+        "Destino: João da Silva, safra Soja 2026/27, que fica com 75.926,04 kg.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names the partner from the balances without partner:read (L-4)", async () => {
+    refuse("negative_balance_unconfirmed", UNCONFIRMED, {
+      owner_id: "pj",
+      harvest_id: "h1",
+      current: -139_634_940,
+      resulting: -140_634_940,
+    });
+    renderPage(<MovementFormPage />, {
+      searchParams: "?tipo=adjustment&produto=p1&dono=pj&safra=h1",
+      membership: restrictedTo(
+        "movement:create",
+        "product:read",
+        "harvest:read",
+        "stock_balance:read",
+      ),
+    });
+
+    await userEvent.click(await screen.findByRole("radio", { name: "Diminuir o saldo" }));
+    await continueStep(PRODUCT_STEP);
+    await userEvent.type(quantityBox(), "1000");
+    expect(
+      await screen.findByText("O saldo de João da Silva vai ficar negativo."),
+    ).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Troca");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar ajuste" }));
+
+    expect(
+      await screen.findByRole("alertdialog", {
+        name: "O saldo de João da Silva vai ficar mais negativo",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("names 'sem safra' for grain without harvest and keeps the balances apart (AC-8)", async () => {

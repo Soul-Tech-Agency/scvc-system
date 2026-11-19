@@ -52,5 +52,6 @@ describe("errorBalanceOf", () => {
     expect(errorBalanceOf(new Error("x"))).toBeNull();
     expect(errorBalanceOf(refusal(null))).toBeNull();
     expect(errorBalanceOf(refusal({ index: 0, line: 0, unit: "kilogram" }))).toBeNull();
+    expect(errorBalanceOf(refusal({ index: 0, line: 0, product_id: "p1", unit: "ton" }))).toBeNull();
   });
 });

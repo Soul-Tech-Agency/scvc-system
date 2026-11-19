@@ -1,5 +1,6 @@
 import { isApiError } from "@/lib/api/api-error";
 import type { components } from "@/lib/api/schema";
+import { isProductUnit } from "@/lib/units";
 
 export type ErrorBalance = components["schemas"]["ErrorBalance"];
 
@@ -21,7 +22,7 @@ export function errorBalanceOf(error: unknown): ErrorBalance | null {
   if (!isRecord(balance)) return null;
   const { index, line, product_id, unit } = balance;
   if (typeof index !== "number" || typeof line !== "number") return null;
-  if (typeof product_id !== "string" || typeof unit !== "string") return null;
+  if (typeof product_id !== "string" || typeof unit !== "string" || !isProductUnit(unit)) return null;
   return {
     index,
     line,

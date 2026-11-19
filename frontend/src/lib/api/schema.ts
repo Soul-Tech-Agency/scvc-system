@@ -7488,27 +7488,46 @@ export interface components {
         ErrorBalance: {
             /**
              * Format: int64
+             * @description The balance before the line, in the product's smallest unit; `null` without
+             *     `stock_balance:read`.
              * @example -139634940
              */
-            current?: number | null;
-            /** Format: uuid */
-            harvest_id?: string | null;
-            /** @example 0 */
+            current: number | null;
+            /**
+             * Format: uuid
+             * @description `null`: sem safra.
+             */
+            harvest_id: string | null;
+            /**
+             * @description The movement's position in a batch; 0 on `POST /movements`.
+             * @example 0
+             */
             index: number;
-            /** @example 0 */
+            /**
+             * @description The line: 0 the origin, 1 the destination.
+             * @example 0
+             */
             line: number;
-            /** Format: uuid */
-            owner_id?: string | null;
+            /**
+             * Format: uuid
+             * @description `null`: the company's own stock.
+             */
+            owner_id: string | null;
             /** Format: uuid */
             product_id: string;
             /**
              * Format: int64
+             * @description `current` plus the line's quantity; `null` without `stock_balance:read`.
              * @example -215560980
              */
-            resulting?: number | null;
-            /** @example kilogram */
-            unit: string;
+            resulting: number | null;
+            unit: components["schemas"]["ErrorBalanceUnit"];
         };
+        /**
+         * @description The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).
+         * @enum {string}
+         */
+        ErrorBalanceUnit: "kilogram" | "liter" | "unit";
         ErrorBody: {
             error: components["schemas"]["ErrorDetail"];
         };

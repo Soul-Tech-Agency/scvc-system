@@ -21,7 +21,7 @@ export type NegativeConfirmInput = {
   harvestName: string | null;
   quantity: number;
   unit: QuantityUnit;
-  destination: { name: string; resulting: number | null } | null;
+  destination: { name: string; harvest: string | null; resulting: number | null } | null;
 };
 
 function balanceWhere({ productName, grain, balance, harvestName }: NegativeConfirmInput): string {
@@ -41,10 +41,13 @@ export function negativeConfirmContent(input: NegativeConfirmInput): NegativeBal
     current < 0
       ? `O saldo ${subject} vai ficar mais negativo`
       : `O saldo ${subject} vai ficar negativo`;
+  const destinationWhere = destination
+    ? [destination.name, destination.harvest].filter(Boolean).join(", ")
+    : null;
   const destinationText = destination
     ? destination.resulting !== null
-      ? `Destino: ${destination.name}, que fica com ${formatQuantity(destination.resulting, unit)}.`
-      : `Destino: ${destination.name}.`
+      ? `Destino: ${destinationWhere}, que fica com ${formatQuantity(destination.resulting, unit)}.`
+      : `Destino: ${destinationWhere}.`
     : null;
   return {
     title,
