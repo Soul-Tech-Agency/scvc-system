@@ -10,6 +10,7 @@ mod import_confirm;
 mod limits;
 mod operations;
 mod privacy;
+mod stock;
 mod tools;
 mod writes;
 

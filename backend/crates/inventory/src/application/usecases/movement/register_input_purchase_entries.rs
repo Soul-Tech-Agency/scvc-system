@@ -143,8 +143,10 @@ impl RegisterInputPurchaseEntriesUseCase {
             {
                 Registration::Registered(saved, _) => Outcome::Registered(saved),
                 Registration::AlreadyProcessed => Outcome::Duplicate,
-                Registration::InsufficientStock => return Err(insufficient_stock()),
-                Registration::Overflow(_) => return Err(invalid_items()),
+                Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
+                    return Err(insufficient_stock());
+                }
+                Registration::Overflow(..) => return Err(invalid_items()),
                 Registration::Unavailable(entity) => return Err(UseCaseError::NotFound(entity)),
             },
         })

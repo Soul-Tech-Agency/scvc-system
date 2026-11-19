@@ -4,16 +4,17 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{Page, PageRequest, RepositoryError, inbox, outbox};
+use shared_kernel::{CONTENTION, Page, PageRequest, RepositoryError, contention, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{INBOX, corrupt};
 use crate::application::repositories::traits::movement_repository::{
-    MovementFilter, MovementRepository, NegativeBalance, RecordMovements, Registration, UsedItem,
+    BatchLimits, Checked, Confirmation, LineBalance, MovementFilter, MovementRepository,
+    NegativeBalance, RecordMovements, Registration, Shortfall, UsedItem,
 };
 use crate::enterprise::entities::movement::{Movement, MovementLine, MovementRecord};
-use crate::enterprise::stock_policy;
+use crate::enterprise::stock_policy::{self, NegativePolicy};
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 
@@ -154,8 +155,8 @@ async fn decrease(
     key: Key,
     moved: i64,
     fixed_cost: Option<i64>,
-) -> Result<Option<i64>, RepositoryError> {
-    Ok(sqlx::query_scalar(
+) -> Result<Option<(i64, i64)>, RepositoryError> {
+    Ok(sqlx::query_as(
         "WITH current AS (
            SELECT company_id, product_id, owner_id, harvest_id,
                   COALESCE($6::bigint, round(value::numeric * $5 / quantity)::bigint) AS cost
@@ -172,7 +173,7 @@ async fn decrease(
          WHERE b.company_id = c.company_id AND b.product_id = c.product_id
            AND b.owner_id IS NOT DISTINCT FROM c.owner_id
            AND b.harvest_id IS NOT DISTINCT FROM c.harvest_id
-         RETURNING c.cost",
+         RETURNING c.cost, b.quantity",
     )
     .bind(key.0)
     .bind(key.1)
@@ -499,11 +500,44 @@ async fn lock_references(
     Ok(Ok(()))
 }
 
-type Applied = (Vec<Vec<i64>>, Vec<NegativeBalance>);
+async fn shortfall(
+    conn: &mut PgConnection,
+    key: Key,
+    index: usize,
+    line: usize,
+    quantity: i64,
+) -> Result<Shortfall, RepositoryError> {
+    let current: i64 = sqlx::query_scalar(
+        "SELECT quantity FROM inventory.stock_balances
+         WHERE company_id = $1 AND product_id = $2
+           AND owner_id IS NOT DISTINCT FROM $3 AND harvest_id IS NOT DISTINCT FROM $4
+         FOR UPDATE",
+    )
+    .bind(key.0)
+    .bind(key.1)
+    .bind(key.2)
+    .bind(key.3)
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or_default();
+    Ok(Shortfall {
+        index,
+        line,
+        company_id: key.0,
+        product_id: key.1,
+        owner_id: key.2,
+        harvest_id: key.3,
+        current,
+        resulting: current.saturating_add(quantity),
+    })
+}
+
+type Applied = (Vec<Vec<i64>>, Vec<NegativeBalance>, Vec<LineBalance>);
 
 async fn apply_lines(
     conn: &mut PgConnection,
     movements: &[Movement],
+    confirmation: Confirmation,
 ) -> Result<Result<Applied, Registration>, RepositoryError> {
     let mut order: Vec<(Key, usize, usize)> = movements
         .iter()
@@ -524,14 +558,33 @@ async fn apply_lines(
         .collect();
     let mut from_origin = Vec::new();
     let mut negatives = Vec::new();
+    let mut balances = Vec::new();
     for (key, index, number) in order {
         let movement = &movements[index];
         let line = &movement.lines()[number];
-        if stock_policy::may_go_negative(movement, line) {
+        let policy = stock_policy::negative_policy(movement, number);
+        let confirmed =
+            movement.negative_balance_confirmed() || confirmation == Confirmation::Assume;
+        let below_zero = policy == NegativePolicy::Always
+            || (policy == NegativePolicy::OnConfirmation && confirmed);
+        if below_zero {
             let Some((left, taken)) = decrease_below_zero(conn, key, -line.quantity()).await?
             else {
-                return Ok(Err(Registration::Overflow(number)));
+                return Ok(Err(Registration::Overflow(index, number)));
             };
+            balances.push(LineBalance {
+                index,
+                line: number,
+                company_id: key.0,
+                product_id: key.1,
+                owner_id: key.2,
+                harvest_id: key.3,
+                current: left.saturating_sub(line.quantity()),
+                resulting: left,
+                confirmation_required: left < 0
+                    && policy == NegativePolicy::OnConfirmation
+                    && !movement.negative_balance_confirmed(),
+            });
             if left < 0 {
                 negatives.push(NegativeBalance {
                     movement_id: movement.id(),
@@ -545,9 +598,38 @@ async fn apply_lines(
             costs[index][number] = -taken;
         } else if line.quantity() < 0 {
             let fixed = line.cost().known().map(|cost| -cost);
-            let Some(taken) = decrease(conn, key, -line.quantity(), fixed).await? else {
-                return Ok(Err(Registration::InsufficientStock));
+            let (taken, left) = match decrease(conn, key, -line.quantity(), fixed).await? {
+                Some(applied) => applied,
+                None => {
+                    let shortfall = shortfall(conn, key, index, number, line.quantity()).await?;
+                    let retried = if shortfall.resulting >= 0 {
+                        decrease(conn, key, -line.quantity(), fixed).await?
+                    } else {
+                        None
+                    };
+                    match retried {
+                        Some(applied) => applied,
+                        None => {
+                            return Ok(Err(if policy == NegativePolicy::OnConfirmation {
+                                Registration::NegativeUnconfirmed(shortfall)
+                            } else {
+                                Registration::InsufficientStock(shortfall)
+                            }));
+                        }
+                    }
+                }
             };
+            balances.push(LineBalance {
+                index,
+                line: number,
+                company_id: key.0,
+                product_id: key.1,
+                owner_id: key.2,
+                harvest_id: key.3,
+                current: left.saturating_sub(line.quantity()),
+                resulting: left,
+                confirmation_required: false,
+            });
             costs[index][number] = -taken;
         } else {
             let added = match line.cost() {
@@ -567,7 +649,7 @@ async fn apply_lines(
             )
             .await?
             {
-                return Ok(Err(Registration::Overflow(number)));
+                return Ok(Err(Registration::Overflow(index, number)));
             }
             costs[index][number] = added;
         }
@@ -577,11 +659,63 @@ async fn apply_lines(
         if cost != 0
             && !add_value(conn, key, cost, movements[index].lines()[number].quantity()).await?
         {
-            return Ok(Err(Registration::Overflow(number)));
+            return Ok(Err(Registration::Overflow(index, number)));
         }
         costs[index][number] = cost;
     }
-    Ok(Ok((costs, negatives)))
+    balances.sort_by_key(|balance| (balance.index, balance.line));
+    Ok(Ok((costs, negatives, balances)))
+}
+
+type Staged = (Vec<Movement>, Vec<NegativeBalance>, Vec<LineBalance>);
+
+/// Every step of a registration before its end: the caller commits it
+/// (`register`, `register_batch`) or rolls it back (`check_register`).
+async fn stage(
+    conn: &mut PgConnection,
+    movements: &[Movement],
+    records: RecordMovements<'_>,
+    confirmation: Confirmation,
+) -> Result<Result<Staged, Registration>, RepositoryError> {
+    if let Err(entity) = lock_references(conn, movements).await? {
+        return Ok(Err(Registration::Unavailable(entity)));
+    }
+    insert_headers(conn, movements).await?;
+    let (costs, negatives, balances) = match apply_lines(conn, movements, confirmation).await? {
+        Ok(applied) => applied,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    let settled = movements
+        .iter()
+        .zip(&costs)
+        .map(|(movement, costs)| movement.clone().settle(costs).map_err(corrupt))
+        .collect::<Result<Vec<_>, _>>()?;
+    insert_lines(conn, &settled).await?;
+
+    let written = records(&settled, &negatives);
+    let envelopes: Vec<EventEnvelope> = written
+        .actions
+        .iter()
+        .map(ActionPerformed::envelope)
+        .chain(written.events)
+        .collect();
+    outbox::enqueue_events(conn, &envelopes).await?;
+    Ok(Ok((settled, negatives, balances)))
+}
+
+async fn bounded(conn: &mut PgConnection, limits: BatchLimits) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)",
+    )
+    .bind(format!("{}ms", limits.lock_timeout.as_millis()))
+    .bind(format!("{}ms", limits.deadline.as_millis()))
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+fn deadline_passed() -> RepositoryError {
+    RepositoryError::Conflict(CONTENTION.to_string())
 }
 
 #[async_trait]
@@ -721,32 +855,63 @@ impl MovementRepository for PgMovementRepository {
         {
             return Ok(Registration::AlreadyProcessed);
         }
-
-        if let Err(entity) = lock_references(&mut tx, movements).await? {
-            return Ok(Registration::Unavailable(entity));
-        }
-        insert_headers(&mut tx, movements).await?;
-        let (costs, negatives) = match apply_lines(&mut tx, movements).await? {
-            Ok(applied) => applied,
-            Err(refused) => return Ok(refused),
-        };
-        let settled = movements
-            .iter()
-            .zip(&costs)
-            .map(|(movement, costs)| movement.clone().settle(costs).map_err(corrupt))
-            .collect::<Result<Vec<_>, _>>()?;
-        insert_lines(&mut tx, &settled).await?;
-
-        let written = records(&settled, &negatives);
-        let envelopes: Vec<EventEnvelope> = written
-            .actions
-            .iter()
-            .map(ActionPerformed::envelope)
-            .chain(written.events)
-            .collect();
-        outbox::enqueue_events(&mut tx, &envelopes).await?;
+        let (settled, negatives, _) =
+            match stage(&mut tx, movements, records, Confirmation::AsSent).await? {
+                Ok(staged) => staged,
+                Err(refused) => return Ok(refused),
+            };
         tx.commit().await?;
         Ok(Registration::Registered(settled, negatives))
+    }
+
+    async fn register_batch(
+        &self,
+        movements: &[Movement],
+        records: RecordMovements<'_>,
+        limits: BatchLimits,
+    ) -> Result<Registration, RepositoryError> {
+        let before_commit = async {
+            let mut tx = self.pool.begin().await?;
+            bounded(&mut tx, limits).await?;
+            let staged = stage(&mut tx, movements, records, Confirmation::AsSent).await?;
+            Ok::<_, RepositoryError>((tx, staged))
+        };
+        let (mut tx, staged) = tokio::time::timeout(limits.deadline, before_commit)
+            .await
+            .map_err(|_| deadline_passed())?
+            .map_err(contention)?;
+        let (settled, negatives, _) = match staged {
+            Ok(staged) => staged,
+            Err(refused) => return Ok(refused),
+        };
+        sqlx::query("SELECT set_config('statement_timeout', '0', true)")
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| contention(error.into()))?;
+        tx.commit().await?;
+        Ok(Registration::Registered(settled, negatives))
+    }
+
+    async fn check_register(
+        &self,
+        movements: &[Movement],
+        records: RecordMovements<'_>,
+        limits: BatchLimits,
+    ) -> Result<Checked, RepositoryError> {
+        let checked = async {
+            let mut tx = self.pool.begin().await?;
+            bounded(&mut tx, limits).await?;
+            let staged = stage(&mut tx, movements, records, Confirmation::Assume).await?;
+            tx.rollback().await?;
+            Ok::<_, RepositoryError>(match staged {
+                Ok((_, _, balances)) => Checked::Passed(balances),
+                Err(refused) => Checked::Refused(refused),
+            })
+        };
+        tokio::time::timeout(limits.deadline, checked)
+            .await
+            .map_err(|_| deadline_passed())?
+            .map_err(contention)
     }
 
     async fn answer(
@@ -979,7 +1144,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(registration, Registration::InsufficientStock);
+        assert!(matches!(registration, Registration::InsufficientStock(_)));
         assert_eq!(balance(&pool, &diesel, None).await, (1_000, 600));
         assert_eq!(count(&pool, "inventory.movements").await, 1);
         assert_eq!(count(&pool, "inventory.inbox").await, 0);
@@ -1322,7 +1487,7 @@ mod tests {
             .collect();
         let refused = results
             .iter()
-            .filter(|result| **result == Registration::InsufficientStock)
+            .filter(|result| matches!(result, Registration::InsufficientStock(_)))
             .count();
         let taken: i64 = registered
             .iter()
@@ -1576,11 +1741,17 @@ mod tests {
         drop(setup);
 
         let mut first = pool.begin().await.unwrap();
-        let taken_first = decrease(&mut first, key, moved, None).await.unwrap();
+        let taken_first = decrease(&mut first, key, moved, None)
+            .await
+            .unwrap()
+            .map(|(cost, _)| cost);
         let waiting_pool = pool.clone();
         let second = tokio::spawn(async move {
             let mut second = waiting_pool.begin().await.unwrap();
-            let taken = decrease(&mut second, key, moved, None).await.unwrap();
+            let taken = decrease(&mut second, key, moved, None)
+                .await
+                .unwrap()
+                .map(|(cost, _)| cost);
             second.commit().await.unwrap();
             taken
         });
@@ -2401,7 +2572,7 @@ mod tests {
 
         let refused = register(&repository, &entry_of(&diesel, None, 1, 0)).await;
 
-        assert_eq!(refused, Registration::Overflow(0));
+        assert_eq!(refused, Registration::Overflow(0, 0));
         assert_eq!(count(&pool, "inventory.movements").await, 1);
         assert_eq!(balance(&pool, &diesel, None).await, (i64::MAX, 5));
     }
@@ -2416,7 +2587,7 @@ mod tests {
 
         let refused = register(&repository, &entry_of(&diesel, None, 1, 1)).await;
 
-        assert_eq!(refused, Registration::Overflow(0));
+        assert_eq!(refused, Registration::Overflow(0, 0));
         assert_eq!(count(&pool, "inventory.movements").await, 1);
         assert_eq!(balance(&pool, &diesel, None).await, (10, i64::MAX));
     }
@@ -2443,7 +2614,7 @@ mod tests {
 
         let refused = register(&repository, &transfer).await;
 
-        assert_eq!(refused, Registration::Overflow(1));
+        assert_eq!(refused, Registration::Overflow(0, 1));
         assert_eq!(balance(&pool, &diesel, Some(joao)).await, (10, 10));
         assert_eq!(balance(&pool, &diesel, None).await, (i64::MAX, 0));
     }
@@ -2470,7 +2641,7 @@ mod tests {
 
         let refused = register(&repository, &transfer).await;
 
-        assert_eq!(refused, Registration::Overflow(1));
+        assert_eq!(refused, Registration::Overflow(0, 1));
         assert_eq!(balance(&pool, &diesel, Some(joao)).await, (10, 10));
         assert_eq!(balance(&pool, &diesel, None).await, (1, i64::MAX));
     }
@@ -2515,9 +2686,161 @@ mod tests {
         )
         .await;
 
-        assert_eq!(refused, Registration::Overflow(0));
+        assert_eq!(refused, Registration::Overflow(0, 0));
         assert_eq!(count(&pool, "inventory.movements").await, 3);
         assert_eq!(balance(&pool, &diesel, None).await, (i64::MAX, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_batch_past_its_deadline_before_the_commit_is_a_contention_rolls_back_and_frees_its_locks(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let urea = crate::application::usecases::fixtures::urea(Uuid::now_v7());
+        let diesel = diesel(urea.company_id());
+        assert!(urea.id() < diesel.id());
+        stored(&pool, &[&urea, &diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&urea, None, 1_000, 600)).await;
+        settled(&repository, &entry_of(&diesel, None, 1_000, 600)).await;
+        let mut holder = pool.begin().await.unwrap();
+        let holder_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *holder)
+            .await
+            .unwrap();
+        sqlx::query(
+            "SELECT quantity FROM inventory.stock_balances WHERE product_id = $1 FOR UPDATE",
+        )
+        .bind(diesel.id())
+        .fetch_all(&mut *holder)
+        .await
+        .unwrap();
+        let limits = BatchLimits {
+            lock_timeout: std::time::Duration::from_millis(500),
+            deadline: std::time::Duration::from_millis(500),
+        };
+
+        let started = std::time::Instant::now();
+        let refused = repository
+            .register_batch(
+                &[exit_of(&urea, 10), exit_of(&diesel, 10)],
+                &records,
+                limits,
+            )
+            .await;
+        let waited = started.elapsed();
+
+        assert!(
+            matches!(&refused, Err(RepositoryError::Conflict(code)) if code == CONTENTION),
+            "{refused:?}"
+        );
+        assert!(waited < std::time::Duration::from_secs(3), "{waited:?}");
+        let freed = async {
+            loop {
+                let mut other = pool.begin().await.unwrap();
+                let taken = sqlx::query(
+                    "SELECT quantity FROM inventory.stock_balances WHERE product_id = $1 FOR UPDATE NOWAIT",
+                )
+                .bind(urea.id())
+                .fetch_all(&mut *other)
+                .await
+                .is_ok();
+                other.rollback().await.unwrap();
+                if taken {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(
+            limits.lock_timeout + std::time::Duration::from_secs(1),
+            freed,
+        )
+        .await
+        .expect("the batch's lock on the first balance was not released");
+        let idle: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND pid <> pg_backend_pid() AND pid <> $1
+               AND state LIKE 'idle in transaction%'",
+        )
+        .bind(holder_pid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(idle, 0);
+        holder.rollback().await.unwrap();
+        assert_eq!(count(&pool, "inventory.movements").await, 2);
+        assert_eq!(balance(&pool, &urea, None).await, (1_000, 600));
+        assert_eq!(balance(&pool, &diesel, None).await, (1_000, 600));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_preview_past_its_deadline_is_a_contention_too(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&diesel, None, 1_000, 600)).await;
+        let mut holder = pool.begin().await.unwrap();
+        sqlx::query("SELECT quantity FROM inventory.stock_balances FOR UPDATE")
+            .fetch_all(&mut *holder)
+            .await
+            .unwrap();
+        let limits = BatchLimits {
+            lock_timeout: std::time::Duration::from_secs(30),
+            deadline: std::time::Duration::from_millis(300),
+        };
+
+        let refused = repository
+            .check_register(&[exit_of(&diesel, 10)], &records, limits)
+            .await;
+        holder.rollback().await.unwrap();
+
+        assert!(
+            matches!(&refused, Err(RepositoryError::Conflict(code)) if code == CONTENTION),
+            "{refused:?}"
+        );
+        assert_eq!(count(&pool, "inventory.movements").await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_batch_commits_with_its_bounds_reset_and_the_preview_never_does(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&diesel, None, 1_000, 600)).await;
+
+        let checked = repository
+            .check_register(&[exit_of(&diesel, 10)], &records, BatchLimits::default())
+            .await
+            .unwrap();
+        // D5.1: the exit takes from a balance, so it is listed even though it stays above zero.
+        let Checked::Passed(balances) = checked else {
+            panic!("{checked:?}");
+        };
+        assert_eq!(
+            balances
+                .iter()
+                .map(|line| (
+                    line.index,
+                    line.line,
+                    line.current,
+                    line.resulting,
+                    line.confirmation_required
+                ))
+                .collect::<Vec<_>>(),
+            vec![(0, 0, 1_000, 990, false)]
+        );
+        assert_eq!(count(&pool, "inventory.movements").await, 1);
+
+        let registered = repository
+            .register_batch(&[exit_of(&diesel, 10)], &records, BatchLimits::default())
+            .await
+            .unwrap();
+        assert!(matches!(registered, Registration::Registered(..)));
+        assert_eq!(count(&pool, "inventory.movements").await, 2);
+        assert_eq!(balance(&pool, &diesel, None).await, (990, 594));
     }
 
     #[sqlx::test(migrations = false)]
@@ -2545,7 +2868,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(refused, Registration::Overflow(0));
+        assert_eq!(refused, Registration::Overflow(1, 0));
         assert_eq!(count(&pool, "inventory.movements").await, 1);
         assert_eq!(balance(&pool, &urea, None).await, (0, 0));
         assert_eq!(balance(&pool, &diesel, None).await, (i64::MAX, 0));
@@ -3350,10 +3673,10 @@ mod tests {
         );
 
         for refused in [partner_exit(&soybean, None, 1), joao_loss] {
-            assert_eq!(
+            assert!(matches!(
                 register(&repository, &refused).await,
-                Registration::InsufficientStock
-            );
+                Registration::InsufficientStock(_)
+            ));
         }
         assert_eq!(count(&pool, "inventory.stock_balances").await, 0);
         assert_eq!(count(&pool, "inventory.movements").await, 0);
@@ -3573,7 +3896,7 @@ mod tests {
 
         let registration = register(&repository, &partner_exit(&soybean, joao, 2)).await;
 
-        assert_eq!(registration, Registration::Overflow(0));
+        assert_eq!(registration, Registration::Overflow(0, 0));
         assert_eq!(balance(&pool, &soybean, joao).await, (-i64::MAX, 0));
     }
 

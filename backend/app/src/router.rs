@@ -268,6 +268,7 @@ fn api_routes(
                 partners.clone(),
                 memberships.clone(),
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
+                config.inventory_batch,
             ),
             inventory::COMPANY_KINDS,
         ))
@@ -533,6 +534,7 @@ mod tests {
             file_storage: crate::config::FileStorageSettings::Local,
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
+            inventory_batch: inventory::BatchLimits::default(),
         }
     }
 
@@ -4128,11 +4130,19 @@ mod tests {
             .call(
                 "POST",
                 "/movements",
-                Some(world.transfer("correction", Some(&joao), Some(&maria), 1_000_000)),
+                Some({
+                    let mut correction =
+                        world.transfer("correction", Some(&joao), Some(&maria), 1_000_000);
+                    correction["confirm_negative_balance"] = json!(false);
+                    correction
+                }),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{from_negative}");
-        assert_eq!(from_negative["error"]["code"], "insufficient_stock");
+        assert_eq!(
+            from_negative["error"]["code"],
+            "negative_balance_unconfirmed"
+        );
         let (status, loss) = world
             .call(
                 "POST",
@@ -4271,6 +4281,7 @@ mod tests {
         assert_eq!(kept["data"]["status"], "closed", "{kept}");
     }
 
+    mod negative_manual;
     mod qa_h4_purchase_confirm;
     mod qa_negstock;
 

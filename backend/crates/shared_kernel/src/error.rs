@@ -9,6 +9,18 @@ pub enum DomainError {
     Rule { code: &'static str, message: String },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StockShortfall {
+    pub index: usize,
+    pub line: usize,
+    pub product_id: uuid::Uuid,
+    pub owner_id: Option<uuid::Uuid>,
+    pub harvest_id: Option<uuid::Uuid>,
+    pub unit: String,
+    pub current: i64,
+    pub resulting: i64,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum RepositoryError {
     #[error("conflict: {0}")]
@@ -38,6 +50,19 @@ pub enum UseCaseError {
         permission: &'static str,
         message: String,
     },
+    #[error("{message}")]
+    StockShortfall {
+        code: &'static str,
+        message: String,
+        field: &'static str,
+        shortfall: Box<StockShortfall>,
+        shows_balances: bool,
+    },
+    #[error("item {index}: {error}")]
+    AtIndex {
+        index: usize,
+        error: Box<UseCaseError>,
+    },
     #[error("{0} not found")]
     NotFound(&'static str),
     #[error("{message}")]
@@ -53,6 +78,16 @@ pub enum UseCaseError {
 }
 
 impl UseCaseError {
+    pub fn at_index(self, index: usize) -> Self {
+        match self {
+            UseCaseError::AtIndex { .. } => self,
+            other => UseCaseError::AtIndex {
+                index,
+                error: Box::new(other),
+            },
+        }
+    }
+
     pub fn on_field(self, field: &'static str) -> Self {
         match self {
             UseCaseError::Domain(DomainError::Rule { code, message }) => UseCaseError::FieldRule {

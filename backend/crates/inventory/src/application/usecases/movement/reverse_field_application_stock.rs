@@ -133,8 +133,9 @@ impl ReverseFieldApplicationStockUseCase {
                 data: Outcome::Registered(saved),
             }),
             Registration::Unavailable(_)
-            | Registration::InsufficientStock
-            | Registration::Overflow(_) => self.reject(actor, &request, INVALID).await,
+            | Registration::InsufficientStock(_)
+            | Registration::NegativeUnconfirmed(_)
+            | Registration::Overflow(..) => self.reject(actor, &request, INVALID).await,
             Registration::AlreadyProcessed => Ok(ReverseFieldApplicationStockResponse {
                 data: Outcome::Duplicate,
             }),

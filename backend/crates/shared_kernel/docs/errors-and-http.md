@@ -33,6 +33,8 @@ pub enum UseCaseError {
     FieldRule { code: &'static str, field: &'static str, message: String },
     #[error("missing permission: {permission}")]
     ForbiddenBecause { permission: &'static str, message: String },
+    #[error("{message}")]
+    StockShortfall { code: &'static str, message: String, field: &'static str, shortfall: Box<StockShortfall>, shows_balances: bool },
     #[error("{0} not found")]
     NotFound(&'static str),
     #[error("{message}")]
@@ -48,6 +50,10 @@ pub enum UseCaseError {
 }
 ```
 
+`AtIndex { index, error }` (ADR 0031 D4, `UseCaseError::at_index`) answers the inner error with `error.index`, the refused item of a batch route (written only when set); it never nests. With the `postgres` feature, `shared_kernel::contention(error)` turns a `RepositoryError` whose sqlx source has SQLSTATE `55P03`, `40P01`, `40001` or `57014` (a `statement_timeout`) into `RepositoryError::Conflict(CONTENTION)` (`"contention"`), for a usecase to answer 409 `contention`; it is applied only before a commit, never to the commit itself.
+
+`StockShortfall` (ADR 0031 D3) is additive too: a stock route's refusal for a balance (`insufficient_stock`, `negative_balance_unconfirmed`) carries `StockShortfall { index, line, product_id, owner_id, harvest_id, unit, current, resulting }`, rendered as `error.balance` (`ErrorBalance`, an optional field of `ErrorDetail`, written only when set); `current` and `resulting` are `null` when `shows_balances` is false.
+
 `FieldRule` and `ForbiddenBecause` (ADR 0022, S3) are additive: `DomainError`, `Rule`, and `Forbidden` keep their shape and their bodies. `UseCaseError::on_field(field)` turns a `Domain(Rule)` into a `FieldRule` on that field and leaves any other error as it is, so an entity keeps returning `Rule` and the usecase, which knows the input, names the field.
 
 With the `postgres` feature, the kernel implements `From<sqlx::Error> for RepositoryError` (modules can't, because of the orphan rule), so `?` converts sqlx errors in `infra/database`: a unique or foreign key violation becomes `Conflict` with the constraint's name, and any other error becomes `Unexpected`, keeping it as the source.
@@ -62,6 +68,7 @@ With the `http` feature, `UseCaseError` implements axum's `IntoResponse` (module
 | `UseCaseError::Forbidden` | 403 | `forbidden` | Você não tem permissão para esta ação. |
 | `UseCaseError::ForbiddenBecause` | 403 | `forbidden` | its own |
 | `UseCaseError::FieldRule` | 422 | its own, with `field` | its own |
+| `UseCaseError::StockShortfall` | 422 | its own, with `field` and `balance` | its own |
 | `UseCaseError::NotFound` | 404 | `not_found` | Registro não encontrado. |
 | `UseCaseError::Conflict` | 409 | its own | its own |
 | `UseCaseError::RateLimited` | 429 | its own | its own |

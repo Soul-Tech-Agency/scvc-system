@@ -18,6 +18,7 @@ mod generic;
 mod invoices;
 mod negative_balance;
 mod negative_balance_qa;
+mod negative_manual;
 mod qa_inline_depth;
 mod qa_partner_incomplete;
 mod salary_settlements;

@@ -294,6 +294,8 @@ inventory_harvest_purge                    purge      physical Excluir safra de 
 inventory_harvest_register                 write      -        Cadastrar safra
 inventory_harvest_remove                   write      soft     Remover safra
 inventory_harvest_update                   write      -        Atualizar safra
+inventory_movement_batch_preview           full_read  -        Conferir movimentações de estoque
+inventory_movement_batch_register          write      -        Registrar movimentações de estoque
 inventory_movement_get                     read       -        Consultar movimentação de estoque
 inventory_movement_list                    read       -        Listar movimentações de estoque
 inventory_movement_register                write      -        Registrar movimentação de estoque

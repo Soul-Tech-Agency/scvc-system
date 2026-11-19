@@ -189,10 +189,10 @@ impl PostTicketStockUseCase {
             Registration::Unavailable(entity) => {
                 self.reject(actor, &request, unavailable_code(entity)).await
             }
-            Registration::InsufficientStock => {
+            Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
                 self.reject(actor, &request, INSUFFICIENT_STOCK).await
             }
-            Registration::Overflow(_) => self.reject(actor, &request, INVALID).await,
+            Registration::Overflow(..) => self.reject(actor, &request, INVALID).await,
             Registration::AlreadyProcessed => Ok(PostTicketStockResponse {
                 data: Outcome::Duplicate,
             }),

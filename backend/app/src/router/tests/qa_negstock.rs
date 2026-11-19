@@ -199,7 +199,8 @@ async fn qa_only_partner_exits_go_negative_everything_else_keeps_refusing(pool: 
         own_diesel["error"]["message"], "Saldo insuficiente no estoque da companhia.",
         "{own_diesel}"
     );
-    // Loss, adjustment decrease and a Correction beyond a positive balance.
+    // A loss refuses even confirmed; an adjustment decrease and a Correction
+    // beyond a positive balance ask for the confirmation (#82, ADR 0031).
     world
         .refused(
             json!({ "kind": "loss", "reason": "Quebra", "confirm_negative_balance": true, "lines": [world.line(Some(&joao), 50_000_000)] }),
@@ -208,14 +209,19 @@ async fn qa_only_partner_exits_go_negative_everything_else_keeps_refusing(pool: 
         .await;
     world
         .refused(
-            json!({ "kind": "adjustment", "direction": "decrease", "reason": "Inventário", "confirm_negative_balance": true, "lines": [world.line(Some(&joao), 50_000_000)] }),
-            "insufficient_stock",
+            json!({ "kind": "adjustment", "direction": "decrease", "reason": "Inventário", "lines": [world.line(Some(&joao), 50_000_000)] }),
+            "negative_balance_unconfirmed",
         )
         .await;
     world
         .refused(
-            world.transfer("correction", Some(&joao), Some(&maria), 50_000_000),
-            "insufficient_stock",
+            {
+                let mut correction =
+                    world.transfer("correction", Some(&joao), Some(&maria), 50_000_000);
+                correction["confirm_negative_balance"] = json!(false);
+                correction
+            },
+            "negative_balance_unconfirmed",
         )
         .await;
     assert_eq!(world.balance_of(Some(&joao)).await, 40_000_000);
@@ -270,7 +276,8 @@ async fn qa_only_partner_exits_go_negative_everything_else_keeps_refusing(pool: 
     assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
 
     // From a negative producer: a further exit still needs the confirmation;
-    // loss, adjustment and Correction keep refusing.
+    // a loss keeps refusing; an adjustment and a Correction ask for the
+    // confirmation (#82, ADR 0031).
     world
         .refused(
             world.exit(Some(&joao), 1, None),
@@ -285,14 +292,18 @@ async fn qa_only_partner_exits_go_negative_everything_else_keeps_refusing(pool: 
         .await;
     world
         .refused(
-            json!({ "kind": "adjustment", "direction": "decrease", "reason": "Inventário", "confirm_negative_balance": true, "lines": [world.line(Some(&joao), 1)] }),
-            "insufficient_stock",
+            json!({ "kind": "adjustment", "direction": "decrease", "reason": "Inventário", "lines": [world.line(Some(&joao), 1)] }),
+            "negative_balance_unconfirmed",
         )
         .await;
     world
         .refused(
-            world.transfer("correction", Some(&joao), Some(&maria), 1),
-            "insufficient_stock",
+            {
+                let mut correction = world.transfer("correction", Some(&joao), Some(&maria), 1);
+                correction["confirm_negative_balance"] = json!(false);
+                correction
+            },
+            "negative_balance_unconfirmed",
         )
         .await;
     // A hand purchase-transfer can't be forged through /movements.
@@ -1315,15 +1326,20 @@ async fn qa_a_partners_non_grain_product_goes_negative_by_hand_and_comes_back_wi
     assert_eq!(row["value"], 0, "{row}");
     assert!(row["average_cost"].is_null(), "{row}");
 
-    // AC-4b on the negative partner row and on the company's own diesel.
+    // AC-4b on the negative partner row and on the company's own diesel; an
+    // unconfirmed decrease or Correction asks for the confirmation (#82).
     for body in [
         json!({ "kind": "loss", "reason": "Quebra", "confirm_negative_balance": true, "lines": [non_grain(&diesel, Some(&joao), 1, None)] }),
-        json!({ "kind": "adjustment", "direction": "decrease", "reason": "Inventário", "confirm_negative_balance": true, "lines": [non_grain(&diesel, Some(&joao), 1, None)] }),
-        json!({ "kind": "transfer", "transfer_purpose": "correction", "confirm_negative_balance": true, "lines": [non_grain(&diesel, Some(&joao), 1, None), non_grain(&diesel, Some(&maria), 1, None)] }),
         json!({ "kind": "transfer", "transfer_purpose": "sale", "confirm_negative_balance": true, "lines": [non_grain(&diesel, None, 1, None), non_grain(&diesel, Some(&maria), 1, None)] }),
         exit(None, 1, Some(true)),
     ] {
         world.refused(body, "insufficient_stock").await;
+    }
+    for body in [
+        json!({ "kind": "adjustment", "direction": "decrease", "reason": "Inventário", "lines": [non_grain(&diesel, Some(&joao), 1, None)] }),
+        json!({ "kind": "transfer", "transfer_purpose": "correction", "lines": [non_grain(&diesel, Some(&joao), 1, None), non_grain(&diesel, Some(&maria), 1, None)] }),
+    ] {
+        world.refused(body, "negative_balance_unconfirmed").await;
     }
     assert_eq!(raw_balance(&api, &diesel, Some(&joao)).await, (-7_000, 0));
     assert_eq!(raw_balance(&api, &diesel, Some(&maria)).await, (0, 0));

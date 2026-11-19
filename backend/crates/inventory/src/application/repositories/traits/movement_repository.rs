@@ -49,13 +49,76 @@ impl NegativeBalance {
 pub type RecordMovements<'a> =
     &'a (dyn Fn(&[Movement], &[NegativeBalance]) -> MovementRecords + Send + Sync);
 
+/// ADR 0031 D3: the balance a line could not take from, as the transaction
+/// locked it (`current`) and as the line would leave it (`resulting`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shortfall {
+    pub index: usize,
+    pub line: usize,
+    pub company_id: Uuid,
+    pub product_id: Uuid,
+    pub owner_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub current: i64,
+    pub resulting: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Registration {
     Registered(Vec<Movement>, Vec<NegativeBalance>),
-    InsufficientStock,
-    Overflow(usize),
+    InsufficientStock(Shortfall),
+    NegativeUnconfirmed(Shortfall),
+    Overflow(usize, usize),
     Unavailable(&'static str),
     AlreadyProcessed,
+}
+
+/// ADR 0031 D4: each lock wait of the batch routes and the work before their
+/// commit. The commit itself is never bounded, so a write whose commit was sent
+/// is never answered as "nothing written" (Ferrolho S2 L-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BatchLimits {
+    pub lock_timeout: std::time::Duration,
+    pub deadline: std::time::Duration,
+}
+
+impl Default for BatchLimits {
+    fn default() -> Self {
+        Self {
+            lock_timeout: std::time::Duration::from_secs(3),
+            deadline: std::time::Duration::from_secs(10),
+        }
+    }
+}
+
+/// ADR 0031 D5 (Alicerce L-3): the write applies each movement's own flag;
+/// the preview assumes every `OnConfirmation` line confirmed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confirmation {
+    AsSent,
+    Assume,
+}
+
+/// A line the batch would leave below zero, with the balance before it (after
+/// the earlier lines of the batch) and after it, and whether the movement
+/// needs the confirmation it did not carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineBalance {
+    pub index: usize,
+    pub line: usize,
+    pub company_id: Uuid,
+    pub product_id: Uuid,
+    pub owner_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub current: i64,
+    pub resulting: i64,
+    pub confirmation_required: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Checked {
+    Passed(Vec<LineBalance>),
+    Refused(Registration),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +161,28 @@ pub trait MovementRepository: Send + Sync {
         inbox: Option<&InboxEntry>,
         records: RecordMovements<'_>,
     ) -> Result<Registration, RepositoryError>;
+
+    /// ADR 0031 D4: the batch route's registration, in one transaction that
+    /// waits at most `lock_timeout` for each lock and `deadline` for the work
+    /// before its commit; a contended lock or the deadline is
+    /// `RepositoryError::Conflict(shared_kernel::CONTENTION)`, with nothing
+    /// written. The commit is awaited without a bound: its failure is an
+    /// unexpected error (outcome unknown), never a contention.
+    async fn register_batch(
+        &self,
+        movements: &[Movement],
+        records: RecordMovements<'_>,
+        limits: BatchLimits,
+    ) -> Result<Registration, RepositoryError>;
+
+    /// ADR 0031 D5: every step of `register_batch`, with each `OnConfirmation`
+    /// line assumed confirmed, then a rollback; it has no commit step.
+    async fn check_register(
+        &self,
+        movements: &[Movement],
+        records: RecordMovements<'_>,
+        limits: BatchLimits,
+    ) -> Result<Checked, RepositoryError>;
 
     async fn answer(
         &self,

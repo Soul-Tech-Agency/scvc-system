@@ -126,6 +126,7 @@ pub struct Movement {
     created_at: DateTime<Utc>,
     lines: Vec<MovementLine>,
     reversed_by_id: Option<Uuid>,
+    negative_balance_confirmed: bool,
 }
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -150,6 +151,7 @@ impl Movement {
             created_at: shared_kernel::now(),
             lines: draft.lines,
             reversed_by_id: None,
+            negative_balance_confirmed: false,
         };
         movement.check()?;
         if movement.occurred_at > movement.created_at {
@@ -172,6 +174,7 @@ impl Movement {
             created_at: record.created_at,
             lines: record.lines,
             reversed_by_id: record.reversed_by_id,
+            negative_balance_confirmed: false,
         };
         movement.check()?;
         if !movement.costs_are_known() {
@@ -246,6 +249,15 @@ impl Movement {
 
     pub fn transfer_purpose(&self) -> Option<TransferPurpose> {
         self.transfer_purpose
+    }
+
+    pub fn confirming_negative_balance(mut self, confirmed: bool) -> Self {
+        self.negative_balance_confirmed = confirmed;
+        self
+    }
+
+    pub fn negative_balance_confirmed(&self) -> bool {
+        self.negative_balance_confirmed
     }
 
     pub fn reason(&self) -> Option<&str> {

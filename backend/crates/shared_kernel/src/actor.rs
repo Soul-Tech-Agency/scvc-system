@@ -14,6 +14,12 @@ pub enum CallerKind {
     System,
 }
 
+/// The assistant confirmation an item is applied under (ADR 0031 D6, the
+/// `batch_id` of a stock batch), set by the confirmation gate as a request
+/// extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AssistantConfirmation(pub Uuid);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Caller {
     request_id: Option<Uuid>,

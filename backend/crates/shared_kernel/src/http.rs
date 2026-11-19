@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::actor::{Actor, Caller, CallerKind};
-use crate::error::{DomainError, RepositoryError, UseCaseError};
+use crate::error::{DomainError, RepositoryError, StockShortfall, UseCaseError};
 
 const BAD_REQUEST_MESSAGE: &str = "Requisição inválida.";
 const COMPANY_REQUIRED_MESSAGE: &str = "Selecione uma companhia.";
@@ -37,6 +37,61 @@ pub struct ErrorDetail {
     pub field: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub balance: Option<ErrorBalance>,
+}
+
+/// The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).
+#[derive(ToSchema)]
+#[schema(rename_all = "lowercase")]
+#[allow(dead_code)]
+pub enum ErrorBalanceUnit {
+    Kilogram,
+    Liter,
+    Unit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ErrorBalance {
+    /// The movement's position in a batch; 0 on `POST /movements`.
+    #[schema(example = 0, minimum = 0)]
+    pub index: usize,
+    /// The line: 0 the origin, 1 the destination.
+    #[schema(example = 0, minimum = 0, maximum = 1)]
+    pub line: usize,
+    pub product_id: uuid::Uuid,
+    /// `null`: the company's own stock.
+    #[schema(required = true)]
+    pub owner_id: Option<uuid::Uuid>,
+    /// `null`: sem safra.
+    #[schema(required = true)]
+    pub harvest_id: Option<uuid::Uuid>,
+    #[schema(value_type = ErrorBalanceUnit, example = "kilogram")]
+    pub unit: String,
+    /// The balance before the line, in the product's smallest unit; `null` without
+    /// `stock_balance:read`.
+    #[schema(required = true, example = -139634940)]
+    pub current: Option<i64>,
+    /// `current` plus the line's quantity; `null` without `stock_balance:read`.
+    #[schema(required = true, example = -215560980)]
+    pub resulting: Option<i64>,
+}
+
+impl ErrorBalance {
+    pub fn of(shortfall: StockShortfall, shows_balances: bool) -> Self {
+        Self {
+            index: shortfall.index,
+            line: shortfall.line,
+            product_id: shortfall.product_id,
+            owner_id: shortfall.owner_id,
+            harvest_id: shortfall.harvest_id,
+            unit: shortfall.unit,
+            current: shows_balances.then_some(shortfall.current),
+            resulting: shows_balances.then_some(shortfall.resulting),
+        }
+    }
 }
 
 impl ErrorBody {
@@ -47,6 +102,8 @@ impl ErrorBody {
                 message: message.to_string(),
                 field: None,
                 reason: None,
+                index: None,
+                balance: None,
             },
         }
     }
@@ -68,14 +125,24 @@ pub fn error_response(status: StatusCode, code: &str, message: &str) -> Response
 
 impl IntoResponse for UseCaseError {
     fn into_response(self) -> Response {
+        let (status, body) = self.parts();
+        (status, Json(body)).into_response()
+    }
+}
+
+fn body(code: &str, message: &str) -> ErrorBody {
+    ErrorBody::new(code, message)
+}
+
+impl UseCaseError {
+    fn parts(self) -> (StatusCode, ErrorBody) {
         match self {
             UseCaseError::Domain(DomainError::Invalid { field, message }) => (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(ErrorBody::new("invalid", &message).with_field(field)),
-            )
-                .into_response(),
+                body("invalid", &message).with_field(field),
+            ),
             UseCaseError::Domain(DomainError::Rule { code, message }) => {
-                error_response(StatusCode::UNPROCESSABLE_ENTITY, code, &message)
+                (StatusCode::UNPROCESSABLE_ENTITY, body(code, &message))
             }
             UseCaseError::FieldRule {
                 code,
@@ -83,39 +150,59 @@ impl IntoResponse for UseCaseError {
                 message,
             } => (
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(ErrorBody::new(code, &message).with_field(field)),
-            )
-                .into_response(),
-            UseCaseError::Unauthenticated => error_response(
+                body(code, &message).with_field(field),
+            ),
+            UseCaseError::StockShortfall {
+                code,
+                message,
+                field,
+                shortfall,
+                shows_balances,
+            } => {
+                let mut body = body(code, &message).with_field(field);
+                body.error.balance = Some(ErrorBalance::of(*shortfall, shows_balances));
+                (StatusCode::UNPROCESSABLE_ENTITY, body)
+            }
+            UseCaseError::AtIndex { index, error } => {
+                let (status, mut body) = error.parts();
+                body.error.index = Some(index);
+                (status, body)
+            }
+            UseCaseError::Unauthenticated => (
                 StatusCode::UNAUTHORIZED,
-                "unauthenticated",
-                UNAUTHENTICATED_MESSAGE,
+                body("unauthenticated", UNAUTHENTICATED_MESSAGE),
             ),
             UseCaseError::Forbidden(_) => {
-                error_response(StatusCode::FORBIDDEN, "forbidden", FORBIDDEN_MESSAGE)
+                (StatusCode::FORBIDDEN, body("forbidden", FORBIDDEN_MESSAGE))
             }
             UseCaseError::ForbiddenBecause { message, .. } => {
-                error_response(StatusCode::FORBIDDEN, "forbidden", &message)
+                (StatusCode::FORBIDDEN, body("forbidden", &message))
             }
             UseCaseError::NotFound(_) => {
-                error_response(StatusCode::NOT_FOUND, "not_found", NOT_FOUND_MESSAGE)
+                (StatusCode::NOT_FOUND, body("not_found", NOT_FOUND_MESSAGE))
             }
             UseCaseError::Conflict { code, message } => {
-                error_response(StatusCode::CONFLICT, code, &message)
+                (StatusCode::CONFLICT, body(code, &message))
             }
             UseCaseError::RateLimited { code, message } => {
-                error_response(StatusCode::TOO_MANY_REQUESTS, code, &message)
+                (StatusCode::TOO_MANY_REQUESTS, body(code, &message))
             }
             UseCaseError::Gateway { service, source } => {
                 tracing::error!(service, error = %source, "external service failed");
-                error_response(StatusCode::BAD_GATEWAY, "gateway_error", GATEWAY_MESSAGE)
+                (
+                    StatusCode::BAD_GATEWAY,
+                    body("gateway_error", GATEWAY_MESSAGE),
+                )
             }
             UseCaseError::Repository(RepositoryError::Conflict(_)) => {
-                error_response(StatusCode::CONFLICT, "conflict", CONFLICT_MESSAGE)
+                (StatusCode::CONFLICT, body("conflict", CONFLICT_MESSAGE))
             }
             UseCaseError::Repository(RepositoryError::Unexpected(source)) => {
                 tracing::error!(error = %source, "unexpected repository error");
-                internal_error_response()
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    body("internal", INTERNAL_MESSAGE),
+                )
             }
         }
     }
@@ -304,6 +391,47 @@ mod tests {
 
         assert_eq!(response.status(), status);
         assert_eq!(body_of(response).await, expected);
+    }
+
+    #[tokio::test]
+    async fn a_stock_shortfall_names_the_balance_and_shows_the_quantities_only_when_allowed() {
+        let product = uuid::Uuid::now_v7();
+        let owner = uuid::Uuid::now_v7();
+        let shortfall = StockShortfall {
+            index: 0,
+            line: 0,
+            product_id: product,
+            owner_id: Some(owner),
+            harvest_id: None,
+            unit: "kilogram".to_string(),
+            current: -10,
+            resulting: -25,
+        };
+        for (shows, current, resulting) in [
+            (true, json!(-10), json!(-25)),
+            (false, Value::Null, Value::Null),
+        ] {
+            assert_error(
+                UseCaseError::StockShortfall {
+                    code: "negative_balance_unconfirmed",
+                    message: "Fica negativo.".to_string(),
+                    field: "lines.0.quantity",
+                    shortfall: Box::new(shortfall.clone()),
+                    shows_balances: shows,
+                },
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({ "error": {
+                    "code": "negative_balance_unconfirmed", "message": "Fica negativo.",
+                    "field": "lines.0.quantity",
+                    "balance": {
+                        "index": 0, "line": 0, "product_id": product, "owner_id": owner,
+                        "harvest_id": null, "unit": "kilogram",
+                        "current": current, "resulting": resulting,
+                    },
+                } }),
+            )
+            .await;
+        }
     }
 
     #[test]

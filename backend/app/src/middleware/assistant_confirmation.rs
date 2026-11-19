@@ -310,9 +310,11 @@ pub async fn gate(State(gate): State<ConfirmationGate>, request: Request, next: 
         }
         Ok(auth::ConfirmedItem::Run(run)) => run,
     };
-    let response = next
-        .run(Request::from_parts(parts, Body::from(bytes)))
-        .await;
+    let mut request = Request::from_parts(parts, Body::from(bytes));
+    request
+        .extensions_mut()
+        .insert(shared_kernel::AssistantConfirmation(run.confirmation_id));
+    let response = next.run(request).await;
     let (parts, body) = response.into_parts();
     let Ok(answer) = to_bytes(body, usize::MAX).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
