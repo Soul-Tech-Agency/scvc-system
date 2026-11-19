@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose, capped_money};
@@ -16,6 +15,7 @@ use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
+pub use crate::application::repositories::traits::movement_repository::BatchLimits;
 use crate::application::repositories::traits::movement_repository::{
     Checked, MovementRecords, MovementRepository, NegativeBalance, Registration, Shortfall,
 };
@@ -152,22 +152,6 @@ fn may_confirm(actor: &Actor, kind: MovementKind) -> bool {
 
 pub const MAX_BATCH: usize = 50;
 const CONTENTION: &str = "contention";
-
-/// ADR 0031 D4: each lock wait of the batch routes and their whole request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BatchLimits {
-    pub lock_timeout: Duration,
-    pub deadline: Duration,
-}
-
-impl Default for BatchLimits {
-    fn default() -> Self {
-        Self {
-            lock_timeout: Duration::from_secs(3),
-            deadline: Duration::from_secs(10),
-        }
-    }
-}
 
 pub struct RegisterMovementsResponse {
     pub data: Vec<Movement>,
@@ -386,14 +370,11 @@ impl RegisterMovementUseCase {
                 .map(|(movement, category)| movement_registered(actor, movement, category, None))
                 .collect(),
         };
-        let registration = tokio::time::timeout(
-            self.limits.deadline,
-            self.movement_repository
-                .register_batch(&movements, &records, self.limits.lock_timeout),
-        )
-        .await
-        .map_err(|_| contended())?
-        .map_err(contention)?;
+        let registration = self
+            .movement_repository
+            .register_batch(&movements, &records, self.limits)
+            .await
+            .map_err(contention)?;
         let (saved, negatives) = match registration {
             Registration::Registered(saved, negatives) => (saved, negatives),
             refused => return Err(refusal(actor, &products, refused)),
@@ -405,7 +386,11 @@ impl RegisterMovementUseCase {
             company_id,
             &saved,
         )
-        .await?;
+        .await
+        .unwrap_or_else(|error| {
+            tracing::warn!(error = %error, "labels of a committed stock batch not read");
+            Labels::default()
+        });
         let negative_balances = negatives
             .iter()
             .filter_map(|negative| {
@@ -447,14 +432,11 @@ impl RegisterMovementUseCase {
                 .map(|movement| movement_registered(actor, movement, category, None))
                 .collect(),
         };
-        let checked = tokio::time::timeout(
-            self.limits.deadline,
-            self.movement_repository
-                .check_register(&movements, &records, self.limits.lock_timeout),
-        )
-        .await
-        .map_err(|_| contended())?
-        .map_err(contention)?;
+        let checked = self
+            .movement_repository
+            .check_register(&movements, &records, self.limits)
+            .await
+            .map_err(contention)?;
         let shows = actor.has("stock_balance:read");
         match checked {
             Checked::Passed(lines) if shows => Ok(CheckedMovements {
@@ -2688,5 +2670,115 @@ mod tests {
             Err(UseCaseError::Forbidden(_))
         ));
         assert!(world.movements.actions().is_empty());
+    }
+
+    struct SlowCommit(Arc<FakeMovementRepository>);
+
+    #[async_trait::async_trait]
+    impl MovementRepository for SlowCommit {
+        async fn find_by_id(
+            &self,
+            company_id: Uuid,
+            id: Uuid,
+        ) -> Result<Option<Movement>, shared_kernel::RepositoryError> {
+            self.0.find_by_id(company_id, id).await
+        }
+
+        async fn find_by_origin(
+            &self,
+            company_id: Uuid,
+            origin: MovementOrigin,
+        ) -> Result<Vec<Movement>, shared_kernel::RepositoryError> {
+            self.0.find_by_origin(company_id, origin).await
+        }
+
+        async fn list(
+            &self,
+            company_id: Uuid,
+            filter: &crate::application::repositories::traits::movement_repository::MovementFilter,
+            page: &shared_kernel::PageRequest,
+        ) -> Result<shared_kernel::Page<Movement>, shared_kernel::RepositoryError> {
+            self.0.list(company_id, filter, page).await
+        }
+
+        async fn used_in(
+            &self,
+            company_id: Uuid,
+            harvest_id: Uuid,
+        ) -> Result<
+            Vec<crate::application::repositories::traits::movement_repository::UsedItem>,
+            shared_kernel::RepositoryError,
+        > {
+            self.0.used_in(company_id, harvest_id).await
+        }
+
+        async fn register(
+            &self,
+            movements: &[Movement],
+            inbox: Option<&shared_kernel::events::InboxEntry>,
+            records: crate::application::repositories::traits::movement_repository::RecordMovements<
+                '_,
+            >,
+        ) -> Result<Registration, shared_kernel::RepositoryError> {
+            self.0.register(movements, inbox, records).await
+        }
+
+        async fn register_batch(
+            &self,
+            movements: &[Movement],
+            records: crate::application::repositories::traits::movement_repository::RecordMovements<
+                '_,
+            >,
+            limits: BatchLimits,
+        ) -> Result<Registration, shared_kernel::RepositoryError> {
+            let registered = self.0.register_batch(movements, records, limits).await;
+            tokio::time::sleep(limits.deadline * 5).await;
+            registered
+        }
+
+        async fn check_register(
+            &self,
+            movements: &[Movement],
+            records: crate::application::repositories::traits::movement_repository::RecordMovements<
+                '_,
+            >,
+            limits: BatchLimits,
+        ) -> Result<Checked, shared_kernel::RepositoryError> {
+            self.0.check_register(movements, records, limits).await
+        }
+
+        async fn answer(
+            &self,
+            inbox: &shared_kernel::events::InboxEntry,
+            events: &[shared_kernel::events::EventEnvelope],
+        ) -> Result<bool, shared_kernel::RepositoryError> {
+            self.0.answer(inbox, events).await
+        }
+    }
+
+    #[tokio::test]
+    async fn s2_l1_a_batch_whose_commit_outlasts_the_deadline_is_answered_registered_never_nothing_written()
+     {
+        let world = world();
+        let usecase = RegisterMovementUseCase::new(
+            Arc::new(SlowCommit(world.movements.clone())),
+            Arc::new(FakeProductRepository::with(vec![world.soybean.clone()])),
+            Arc::new(FakeHarvestRepository::default()),
+            Arc::new(FakePartnerDirectory::default().with(world.company_id, world.joao, "João")),
+            Arc::new(FakeMembershipDirectory::default()),
+            Arc::new(FakeCompanyDirectory::default()),
+        )
+        .with_limits(BatchLimits {
+            lock_timeout: std::time::Duration::from_millis(5),
+            deadline: std::time::Duration::from_millis(10),
+        });
+
+        let registered = usecase
+            .handle_batch(&world.actor, vec![stock_joao_request(&world, 10)], None)
+            .await
+            .unwrap();
+
+        assert_eq!(registered.data.len(), 1);
+        assert_eq!(world.movements.balance(joao_soybean(&world)), (10, 0));
     }
 }

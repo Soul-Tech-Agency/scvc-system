@@ -9,8 +9,8 @@ use uuid::Uuid;
 
 use super::paginate;
 use crate::application::repositories::traits::movement_repository::{
-    Checked, Confirmation, LineBalance, MovementFilter, MovementRepository, NegativeBalance,
-    RecordMovements, Registration, Shortfall, UsedItem,
+    BatchLimits, Checked, Confirmation, LineBalance, MovementFilter, MovementRepository,
+    NegativeBalance, RecordMovements, Registration, Shortfall, UsedItem,
 };
 
 type Staged = (
@@ -488,7 +488,7 @@ impl MovementRepository for FakeMovementRepository {
         &self,
         movements: &[Movement],
         records: RecordMovements<'_>,
-        _lock_timeout: std::time::Duration,
+        _limits: BatchLimits,
     ) -> Result<Registration, RepositoryError> {
         self.register(movements, None, records).await
     }
@@ -497,7 +497,7 @@ impl MovementRepository for FakeMovementRepository {
         &self,
         movements: &[Movement],
         records: RecordMovements<'_>,
-        _lock_timeout: std::time::Duration,
+        _limits: BatchLimits,
     ) -> Result<Checked, RepositoryError> {
         Ok(match self.staged(movements, Confirmation::Assume)? {
             Ok((_, settled, negatives, lines)) => {

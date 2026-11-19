@@ -4,14 +4,14 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{Page, PageRequest, RepositoryError, contention, inbox, outbox};
+use shared_kernel::{CONTENTION, Page, PageRequest, RepositoryError, contention, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{INBOX, corrupt};
 use crate::application::repositories::traits::movement_repository::{
-    Checked, Confirmation, LineBalance, MovementFilter, MovementRepository, NegativeBalance,
-    RecordMovements, Registration, Shortfall, UsedItem,
+    BatchLimits, Checked, Confirmation, LineBalance, MovementFilter, MovementRepository,
+    NegativeBalance, RecordMovements, Registration, Shortfall, UsedItem,
 };
 use crate::enterprise::entities::movement::{Movement, MovementLine, MovementRecord};
 use crate::enterprise::stock_policy::{self, NegativePolicy};
@@ -691,15 +691,19 @@ async fn stage(
     Ok(Ok((settled, negatives, balances)))
 }
 
-async fn bounded(
-    conn: &mut PgConnection,
-    lock_timeout: std::time::Duration,
-) -> Result<(), RepositoryError> {
-    sqlx::query("SELECT set_config('lock_timeout', $1, true)")
-        .bind(format!("{}ms", lock_timeout.as_millis()))
-        .execute(&mut *conn)
-        .await?;
+async fn bounded(conn: &mut PgConnection, limits: BatchLimits) -> Result<(), RepositoryError> {
+    sqlx::query(
+        "SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)",
+    )
+    .bind(format!("{}ms", limits.lock_timeout.as_millis()))
+    .bind(format!("{}ms", limits.deadline.as_millis()))
+    .execute(&mut *conn)
+    .await?;
     Ok(())
+}
+
+fn deadline_passed() -> RepositoryError {
+    RepositoryError::Conflict(CONTENTION.to_string())
 }
 
 #[async_trait]
@@ -852,41 +856,50 @@ impl MovementRepository for PgMovementRepository {
         &self,
         movements: &[Movement],
         records: RecordMovements<'_>,
-        lock_timeout: std::time::Duration,
+        limits: BatchLimits,
     ) -> Result<Registration, RepositoryError> {
-        async {
+        let before_commit = async {
             let mut tx = self.pool.begin().await?;
-            bounded(&mut tx, lock_timeout).await?;
-            let (settled, negatives, _) =
-                match stage(&mut tx, movements, records, Confirmation::AsSent).await? {
-                    Ok(staged) => staged,
-                    Err(refused) => return Ok(refused),
-                };
-            tx.commit().await?;
-            Ok(Registration::Registered(settled, negatives))
-        }
-        .await
-        .map_err(contention)
+            bounded(&mut tx, limits).await?;
+            let staged = stage(&mut tx, movements, records, Confirmation::AsSent).await?;
+            Ok::<_, RepositoryError>((tx, staged))
+        };
+        let (mut tx, staged) = tokio::time::timeout(limits.deadline, before_commit)
+            .await
+            .map_err(|_| deadline_passed())?
+            .map_err(contention)?;
+        let (settled, negatives, _) = match staged {
+            Ok(staged) => staged,
+            Err(refused) => return Ok(refused),
+        };
+        sqlx::query("SELECT set_config('statement_timeout', '0', true)")
+            .execute(&mut *tx)
+            .await
+            .map_err(|error| contention(error.into()))?;
+        tx.commit().await?;
+        Ok(Registration::Registered(settled, negatives))
     }
 
     async fn check_register(
         &self,
         movements: &[Movement],
         records: RecordMovements<'_>,
-        lock_timeout: std::time::Duration,
+        limits: BatchLimits,
     ) -> Result<Checked, RepositoryError> {
-        async {
+        let checked = async {
             let mut tx = self.pool.begin().await?;
-            bounded(&mut tx, lock_timeout).await?;
+            bounded(&mut tx, limits).await?;
             let staged = stage(&mut tx, movements, records, Confirmation::Assume).await?;
             tx.rollback().await?;
-            Ok(match staged {
+            Ok::<_, RepositoryError>(match staged {
                 Ok((_, _, balances)) => Checked::Passed(balances),
                 Err(refused) => Checked::Refused(refused),
             })
-        }
-        .await
-        .map_err(contention)
+        };
+        tokio::time::timeout(limits.deadline, checked)
+            .await
+            .map_err(|_| deadline_passed())?
+            .map_err(contention)
     }
 
     async fn answer(
@@ -2658,6 +2671,142 @@ mod tests {
         assert_eq!(refused, Registration::Overflow(0, 0));
         assert_eq!(count(&pool, "inventory.movements").await, 3);
         assert_eq!(balance(&pool, &diesel, None).await, (i64::MAX, 0));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_batch_past_its_deadline_before_the_commit_is_a_contention_rolls_back_and_frees_its_locks(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let urea = crate::application::usecases::fixtures::urea(Uuid::now_v7());
+        let diesel = diesel(urea.company_id());
+        assert!(urea.id() < diesel.id());
+        stored(&pool, &[&urea, &diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&urea, None, 1_000, 600)).await;
+        settled(&repository, &entry_of(&diesel, None, 1_000, 600)).await;
+        let mut holder = pool.begin().await.unwrap();
+        let holder_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *holder)
+            .await
+            .unwrap();
+        sqlx::query(
+            "SELECT quantity FROM inventory.stock_balances WHERE product_id = $1 FOR UPDATE",
+        )
+        .bind(diesel.id())
+        .fetch_all(&mut *holder)
+        .await
+        .unwrap();
+        let limits = BatchLimits {
+            lock_timeout: std::time::Duration::from_millis(500),
+            deadline: std::time::Duration::from_millis(500),
+        };
+
+        let started = std::time::Instant::now();
+        let refused = repository
+            .register_batch(
+                &[exit_of(&urea, 10), exit_of(&diesel, 10)],
+                &records,
+                limits,
+            )
+            .await;
+        let waited = started.elapsed();
+
+        assert!(
+            matches!(&refused, Err(RepositoryError::Conflict(code)) if code == CONTENTION),
+            "{refused:?}"
+        );
+        assert!(waited < std::time::Duration::from_secs(3), "{waited:?}");
+        let freed = async {
+            loop {
+                let mut other = pool.begin().await.unwrap();
+                let taken = sqlx::query(
+                    "SELECT quantity FROM inventory.stock_balances WHERE product_id = $1 FOR UPDATE NOWAIT",
+                )
+                .bind(urea.id())
+                .fetch_all(&mut *other)
+                .await
+                .is_ok();
+                other.rollback().await.unwrap();
+                if taken {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(
+            limits.lock_timeout + std::time::Duration::from_secs(1),
+            freed,
+        )
+        .await
+        .expect("the batch's lock on the first balance was not released");
+        let idle: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND pid <> pg_backend_pid() AND pid <> $1
+               AND state LIKE 'idle in transaction%'",
+        )
+        .bind(holder_pid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(idle, 0);
+        holder.rollback().await.unwrap();
+        assert_eq!(count(&pool, "inventory.movements").await, 2);
+        assert_eq!(balance(&pool, &urea, None).await, (1_000, 600));
+        assert_eq!(balance(&pool, &diesel, None).await, (1_000, 600));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_preview_past_its_deadline_is_a_contention_too(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&diesel, None, 1_000, 600)).await;
+        let mut holder = pool.begin().await.unwrap();
+        sqlx::query("SELECT quantity FROM inventory.stock_balances FOR UPDATE")
+            .fetch_all(&mut *holder)
+            .await
+            .unwrap();
+        let limits = BatchLimits {
+            lock_timeout: std::time::Duration::from_secs(30),
+            deadline: std::time::Duration::from_millis(300),
+        };
+
+        let refused = repository
+            .check_register(&[exit_of(&diesel, 10)], &records, limits)
+            .await;
+        holder.rollback().await.unwrap();
+
+        assert!(
+            matches!(&refused, Err(RepositoryError::Conflict(code)) if code == CONTENTION),
+            "{refused:?}"
+        );
+        assert_eq!(count(&pool, "inventory.movements").await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_batch_commits_with_its_bounds_reset_and_the_preview_never_does(pool: PgPool) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        settled(&repository, &entry_of(&diesel, None, 1_000, 600)).await;
+
+        let checked = repository
+            .check_register(&[exit_of(&diesel, 10)], &records, BatchLimits::default())
+            .await
+            .unwrap();
+        assert_eq!(checked, Checked::Passed(Vec::new()));
+        assert_eq!(count(&pool, "inventory.movements").await, 1);
+
+        let registered = repository
+            .register_batch(&[exit_of(&diesel, 10)], &records, BatchLimits::default())
+            .await
+            .unwrap();
+        assert!(matches!(registered, Registration::Registered(..)));
+        assert_eq!(count(&pool, "inventory.movements").await, 2);
+        assert_eq!(balance(&pool, &diesel, None).await, (990, 594));
     }
 
     #[sqlx::test(migrations = false)]

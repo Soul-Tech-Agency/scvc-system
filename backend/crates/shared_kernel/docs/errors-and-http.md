@@ -50,7 +50,7 @@ pub enum UseCaseError {
 }
 ```
 
-`AtIndex { index, error }` (ADR 0031 D4, `UseCaseError::at_index`) answers the inner error with `error.index`, the refused item of a batch route (written only when set); it never nests. With the `postgres` feature, `shared_kernel::contention(error)` turns a `RepositoryError` whose sqlx source has SQLSTATE `55P03`, `40P01` or `40001` into `RepositoryError::Conflict(CONTENTION)` (`"contention"`), for a usecase to answer 409 `contention`.
+`AtIndex { index, error }` (ADR 0031 D4, `UseCaseError::at_index`) answers the inner error with `error.index`, the refused item of a batch route (written only when set); it never nests. With the `postgres` feature, `shared_kernel::contention(error)` turns a `RepositoryError` whose sqlx source has SQLSTATE `55P03`, `40P01`, `40001` or `57014` (a `statement_timeout`) into `RepositoryError::Conflict(CONTENTION)` (`"contention"`), for a usecase to answer 409 `contention`; it is applied only before a commit, never to the commit itself.
 
 `StockShortfall` (ADR 0031 D3) is additive too: a stock route's refusal for a balance (`insufficient_stock`, `negative_balance_unconfirmed`) carries `StockShortfall { index, line, product_id, owner_id, harvest_id, unit, current, resulting }`, rendered as `error.balance` (`ErrorBalance`, an optional field of `ErrorDetail`, written only when set); `current` and `resulting` are `null` when `shows_balances` is false.
 

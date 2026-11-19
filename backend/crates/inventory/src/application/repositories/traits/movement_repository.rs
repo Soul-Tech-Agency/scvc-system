@@ -73,6 +73,24 @@ pub enum Registration {
     AlreadyProcessed,
 }
 
+/// ADR 0031 D4: each lock wait of the batch routes and the work before their
+/// commit. The commit itself is never bounded, so a write whose commit was sent
+/// is never answered as "nothing written" (Ferrolho S2 L-1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BatchLimits {
+    pub lock_timeout: std::time::Duration,
+    pub deadline: std::time::Duration,
+}
+
+impl Default for BatchLimits {
+    fn default() -> Self {
+        Self {
+            lock_timeout: std::time::Duration::from_secs(3),
+            deadline: std::time::Duration::from_secs(10),
+        }
+    }
+}
+
 /// ADR 0031 D5 (Alicerce L-3): the write applies each movement's own flag;
 /// the preview assumes every `OnConfirmation` line confirmed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,13 +163,16 @@ pub trait MovementRepository: Send + Sync {
     ) -> Result<Registration, RepositoryError>;
 
     /// ADR 0031 D4: the batch route's registration, in one transaction that
-    /// waits at most `lock_timeout` for each lock; a contended lock is
-    /// `RepositoryError::Conflict(shared_kernel::CONTENTION)`.
+    /// waits at most `lock_timeout` for each lock and `deadline` for the work
+    /// before its commit; a contended lock or the deadline is
+    /// `RepositoryError::Conflict(shared_kernel::CONTENTION)`, with nothing
+    /// written. The commit is awaited without a bound: its failure is an
+    /// unexpected error (outcome unknown), never a contention.
     async fn register_batch(
         &self,
         movements: &[Movement],
         records: RecordMovements<'_>,
-        lock_timeout: std::time::Duration,
+        limits: BatchLimits,
     ) -> Result<Registration, RepositoryError>;
 
     /// ADR 0031 D5: every step of `register_batch`, with each `OnConfirmation`
@@ -160,7 +181,7 @@ pub trait MovementRepository: Send + Sync {
         &self,
         movements: &[Movement],
         records: RecordMovements<'_>,
-        lock_timeout: std::time::Duration,
+        limits: BatchLimits,
     ) -> Result<Checked, RepositoryError>;
 
     async fn answer(

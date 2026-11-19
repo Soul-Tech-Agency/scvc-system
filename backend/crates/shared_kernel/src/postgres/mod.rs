@@ -32,10 +32,13 @@ pub const CONTENTION: &str = "contention";
 const LOCK_NOT_AVAILABLE: &str = "55P03";
 const DEADLOCK_DETECTED: &str = "40P01";
 const SERIALIZATION_FAILURE: &str = "40001";
+const QUERY_CANCELED: &str = "57014";
 
-/// ADR 0031 D4: a lock not obtained in time, a deadlock or a serialization
-/// failure becomes `RepositoryError::Conflict(CONTENTION)`; any other error is
-/// returned as it is.
+/// ADR 0031 D4: a lock not obtained in time, a deadlock, a serialization
+/// failure or a statement canceled by its `statement_timeout` becomes
+/// `RepositoryError::Conflict(CONTENTION)`; any other error is returned as it
+/// is. Use it only on statements before a commit, where each of these means
+/// the transaction is rolled back.
 pub fn contention(error: RepositoryError) -> RepositoryError {
     let RepositoryError::Unexpected(source) = &error else {
         return error;
@@ -45,7 +48,7 @@ pub fn contention(error: RepositoryError) -> RepositoryError {
         .and_then(|error| error.as_database_error())
         .and_then(|database| database.code().map(|code| code.into_owned()));
     match code.as_deref() {
-        Some(LOCK_NOT_AVAILABLE | DEADLOCK_DETECTED | SERIALIZATION_FAILURE) => {
+        Some(LOCK_NOT_AVAILABLE | DEADLOCK_DETECTED | SERIALIZATION_FAILURE | QUERY_CANCELED) => {
             RepositoryError::Conflict(CONTENTION.to_string())
         }
         _ => error,
