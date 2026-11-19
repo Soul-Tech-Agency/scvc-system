@@ -10,6 +10,7 @@ paths:
       description: >-
         Unchanged request. confirm_negative_balance now also lets a manual Correction transfer (inside the active company)
         and a manual decrease adjustment take a partner's balance below zero, or further below. Never the company's own stock.
+        An integration key's flag is not honoured on those two flows (pending user decision, ADR 0031 D2).
       responses:
         "201": { description: "Registered; negative_balances lists every balance left below zero (quantities only with stock_balance:read)" }
         "422":
@@ -50,6 +51,7 @@ paths:
         Registers 1 to 50 movements in one database transaction, all or nothing. Each item is exactly the body of POST /movements.
         The first refusal rejects the whole batch (nothing written: no movement, audit or event) with that item's error plus
         error.index. Assistant class: write (confirmation token required); the MCP sends a whole stock preview as one call.
+        Session users and assistant connections only (integration keys 403). lock_timeout 3 s (contention).
       requestBody:
         required: true
         content:
@@ -83,7 +85,8 @@ paths:
         Runs exactly the batch write (same usecase, transaction, locks and checks) and rolls it back: writes nothing.
         Lines that may go negative on confirmation are evaluated as confirmed; each balance left below zero is listed with
         current, resulting and confirmation_required (true when its item did not carry confirm_negative_balance).
-        Any other refusal answers as the write would (422 with error.index). Assistant class: read.
+        Any other refusal answers as the write would (422 with error.index). Requires movement:create and stock_balance:read.
+        Assistant class: full_read (in READ_BY_POST). Integration keys 403. lock_timeout 3 s (contention).
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/MovementBatchBody' } } }
@@ -97,7 +100,7 @@ paths:
                 data:
                   negative_balances:
                     - { index: 1, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kg, current: -139634940, resulting: -215560980, confirmation_required: true }
-        "403": { description: forbidden }
+        "403": { description: "forbidden (no stock_balance:read, read-only assistant connection, or integration key)" }
         "404": { description: not_found, with error.index }
         "422": { description: "as the write: `insufficient_stock` with error.balance (company stock), `invalid` (for example reason over 200 characters), with error.index" }
 components:

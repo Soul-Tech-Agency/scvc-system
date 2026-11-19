@@ -8,7 +8,8 @@
   - Q-4: a preview mixing stock movements with other records is refused and must be split (D4);
   - Q-5: validate-only previews for every assistant write are the next step, S3 (D5).
 - **Still proposed** until Ferrolho's and Alicerce's reviews land.
-- **Gates:** Alicerce (no migration expected, D6; the batch transaction and lock order, D4); Ferrolho (D3 visibility, D5 "the preview can never commit", D4 token semantics).
+- **Reviews:** Ferrolho (`inbox/reports/ferrolho-negative-manual.md`, Changes Required on d0b12947) folded on 2026-11-19: M-1, L-1, L-3 and I-1..I-6 resolved; **L-2 is written on "refuse" (recommended) and is pending the user's decision** (D2). Alicerce's review is still running.
+- **Gates:** Alicerce (no migration expected, D6; the batch transaction, lock order and `lock_timeout`, D4); a short Ferrolho delta on this amendment.
 - **Base:** `build/first-round` @ 847bdbad (production line). It ships as a hotfix-style slice: S1 (screen and API) first, then S2 (assistant).
 
 **Spec:** `docs/product/features/negative-manual-movements.md` (Bússola, `build/po-negative-manual` @ 41a25a90, backlog #82), cited as AC-n. Its "Notes for the team" are answered here: the 422 payload (D3), the atomic mechanism and the token (D4), the validate-only preview (D5), and the lock order (D4).
@@ -74,6 +75,7 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
 - **201** as today, with `negative_balances` listing every balance the movement left below zero (quantities visible per ADR 0013 D9).
 - **422 `negative_balance_unconfirmed`** with `error.balance` (D3) when an `OnConfirmation` line would go below zero without the flag. The screen shows the confirmation dialog (AC-11, AC-12) and resends with the flag.
 - **422 `insufficient_stock`** with `error.balance` (D3) for a `Never` line: the company's stock with or without the flag (AC-4), and the other refused flows (AC-5). The company-stock message stays "Saldo insuficiente no estoque da companhia."
+- **Integration keys (Ferrolho L-2, *[pending user decision; written on "refuse", recommended]*):** an integration key may still register movements, but it **cannot confirm a negative balance on the two new flows** (a `Correction` transfer and a decrease adjustment): with `confirm_negative_balance: true` from an integration key on such a line, the flag is not honoured and the answer is 422 `negative_balance_unconfirmed`, so a partner goes below zero there only on a person's confirmation (spec: "by a person"). Today's manual exit by an integration key is unchanged (no regression on the production line). The alternative, allowing it with an audit `channel: "integration"`, needs the user's yes.
 - The OpenAPI text of `inventory_movement_register` is updated (fragment).
 
 ## D3. The 422 payload: the balance key, current and resulting
@@ -105,36 +107,41 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
 **Decision:** a new route **`POST /movements/batch`** registers 1 to 50 movements in **one database transaction**, all or nothing. The MCP turns the stock items of an assistant batch into **one** write to this route. No opt-out (AC-15, Q-2 *[decided by the user, 2026-11-19]*).
 
 - **Body:** `{ "movements": [RegisterMovementBody, …] }`, each item exactly today's `POST /movements` body, `confirm_negative_balance` per item.
+- **Who:** a session user or an assistant connection (with the confirmation token). Integration keys get 403 on both batch routes in S2 (Ferrolho L-2).
 - **Answer:** 201 `{ data: [MovementData], negative_balances: [NegativeBalanceData + index] }`, in item order.
 - **Failure:** the first refusal rejects the whole batch: nothing is written, no audit, no event (the audit actions and outbox rows are in the same transaction). The error is today's error of that item, with `error.index` for every code and `error.balance` for the two balance codes. Field names stay those of the single route (`lines.0.quantity`), qualified by `error.index`.
 - **Why a route and not "one transaction across the batch's `POST /movements`":** an HTTP request is the unit of transaction in this backend; holding a database transaction open across several requests would need server-side transaction state, timeouts and a coordinator. The repository already registers a slice of movements in one transaction; the batch route only exposes it.
 - **Usecase:** `RegisterMovementsUseCase` runs the per-item validation of today's usecase (shared code: the single route becomes a batch of one) and calls `MovementRepository::register(&movements, …)` once.
 - **Lock order (spec note; ADR 0013):** `apply_lines` sorts every line of every movement of the batch by `(balance_key, movement index, line)` and locks each balance row with one statement per line. Two batches therefore lock in the same global key order and cannot deadlock each other; lines of one batch on the same key apply in item order, so "two decreases of A in one preview" count in sequence (AC-22). The products and harvests read `FOR SHARE` are also sorted by id, as today. The batch adds no new lock.
-- **Limits:** 50 movements per batch (≤ 100 lines); the body limit of the JSON routes. The user's rate limits apply per request.
+- **Which refusal is reported (Ferrolho I-2):** `apply_lines` works in balance-key order, not item order, so when two items would fail, the one reported in `error.index` is the first in **key** order. Tests must not assume item order.
+- **Lock wait (Ferrolho L-3):** the batch transaction, for the write and the preview alike, starts with `SET LOCAL lock_timeout = '3s'`. A lock not obtained in time rolls everything back and answers the existing `contention` error (retry), never a half state; a preview waiting behind a slow ticket write therefore answers within that bound and writes nothing.
+- **Limits:** 50 movements per batch (≤ 100 lines); the body limit of the JSON routes.
 - **Mixed batches (AC-16, Q-4 *[decided by the user, 2026-11-19]*):** `preview_write` refuses a batch that mixes `inventory_movement_register` items with any other operation: "Movimentos de estoque vão numa prévia só deles. Faça uma prévia para os movimentos e outra para o resto." All-or-nothing across modules would need a cross-module transaction, which the module boundaries exclude. Batches without stock movements are unchanged (AC-19).
 - **Token semantics (AC-17, AC-18):**
   - the preview stores **one** write (`POST /movements/batch` with the whole body) under the confirmation, plus the per-movement summary lines; the batch hash binds the whole body, including each item's flag;
   - `apply_confirmed` sends it as item 0 with the usual header. The confirmation gate marks item 0 used **whether the batch commits or is rejected**: a rejected batch wrote nothing, and the member makes a new preview (the answer's hint);
-  - a timeout or a 5xx gives one "Não confirmado; confira na tela." for the whole batch (AC-18). Because the batch is atomic, the screen shows either every movement or none; a retry with the same token answers `confirmation_used` and never applies twice.
+  - a timeout or a 5xx gives one "Não confirmado; confira na tela." for the whole batch (AC-18). Because the batch is atomic, the screen shows either every movement or none; a retry with the same token **replays the first result** (the confirmation's `Claim::Replay` returns the stored status and body, spec AC-17) or answers `confirmation_running` / `confirmation_unconfirmed`, and never applies twice (Ferrolho I-1).
+- **Stock writes only through the batch (Ferrolho I-4):** after S2, `apply_confirmed` never sends an `inventory_movement_register` item on its own; a stock item always travels inside the batch write. An MCP test asserts it, so splitting a preview cannot bring the half-applied batch back.
 - **Swap hint (AC-20):** when one preview holds a decrease adjustment and an increase adjustment of the same product, harvest and quantity on two partners, the MCP adds the line "Isto parece uma troca entre parceiros. Uma transferência de correção registra as duas pontas num movimento só." It does not change the batch.
 
 ## D5. Validate-only preview: the same usecase, rolled back
 
 **Decision:** a route **`POST /movements/batch/preview`** runs the batch usecase of D4 with the repository in **rollback mode**: the same validation, the same transaction, the same locks and the same balance decision, then `ROLLBACK` instead of `COMMIT`. It answers what the write would answer. `preview_write` calls it for stock items and issues a token only when it passes (AC-21, AC-24).
 
-- **Parity is structural.** There is one code path: the handler calls `RegisterMovementsUseCase::handle(actor, request, Commit::No)`; `Commit` is the only difference, and the repository's register function takes it as its last step (`tx.commit()` or `tx.rollback()`). Every check of the write (field limits such as the 200-character `reason`, existence, permission `movement:create`, purpose, the balance rules, overflow) runs because it is the write's code. Nothing is copied into the MCP.
-- **"The preview can never commit" (for Ferrolho):** the preview handler passes the constant `Commit::No`; there is no request field that selects the mode. A test registers through the preview route and asserts that balances, movements, audit actions and outbox rows are unchanged.
+- **Who may preview (Ferrolho M-1):** the preview route requires `movement:create` **and** `stock_balance:read` (the owner has both). The preview tells whether a quantity fits a balance, writes nothing and audits nothing, so open to every member it would let one without `stock_balance:read` recover a balance by bisection. A member without it keeps the write's own confirmation path: the S1 screen dialog, where each answer that fits is a real, audited movement; in the assistant, `preview_write` shows AC-24's line "Não foi possível conferir o saldo; a gravação confere de novo." on each stock item, sends no flag, and the atomic write re-checks everything (a refusal writes nothing). This matches spec AC-22 ("none without `stock_balance:read`"). Even so, the preview's `negative_balances` and `check.balance` follow the write's visibility rule, with a test.
+- **Parity is structural.** There is one code path: the preview handler calls `RegisterMovementsUseCase::check(actor, request)` and the write `RegisterMovementsUseCase::handle(actor, request)`; both run the same validation and differ only in the repository method they end with (`check_register` or `register`, below). Every check of the write (field limits such as the 200-character `reason`, existence, permission `movement:create`, purpose, the balance rules, overflow) runs because it is the write's code. Nothing is copied into the MCP.
+- **"The preview can never commit" (Ferrolho I-3, structural):** the preview handler calls a repository method `MovementRepository::check_register` that has **no commit step** at all (it ends with `tx.rollback()`); the write calls `register`, which commits. Both share every step before the end through one private function. No request field, flag or runtime value selects the mode. Any future side effect added to `register` outside the transaction (a numbered document, a `NOTIFY`, an HTTP call) must be checked against the preview, and the D9 test that compares balances, movements, audit and outbox guards it. A test registers through the preview route and asserts that balances, movements, audit actions and outbox rows are unchanged.
 - **Confirmation in the preview (AC-22):** the preview treats every `OnConfirmation` line as confirmed and lists, in `negative_balances`, each balance that would end below zero with `current`, `resulting` and `confirmation_required: true` when the item did not carry the flag. The MCP drops any flag the model sent (as for purchases, AC-3b), sets `confirm_negative_balance: true` exactly on the items with `confirmation_required`, and shows each balance line ("Saldo de {parceiro} em {produto}, {safra | sem safra}: {atual} → {resultado}"). Confirming the preview confirms those negatives; the flag is bound by the batch hash.
 - **Not ready (AC-23):** a `Never` line below zero, or any other refusal, makes the preview not ready: the item gets `ready: false` and `check: { code, message, balance? }`, and `apply` is null. No token is issued.
 - **The write re-checks everything (AC-24).** If a balance moved between the preview and the apply and an unflagged line would now go below zero, the batch is rejected as a whole with `negative_balance_unconfirmed` and the hint "Os saldos mudaram. Gere uma nova prévia."
-- **Assistant classes:** `inventory_movement_batch_register` is `write` (the confirmation gate requires the token); `inventory_movement_batch_preview` is `read` (it writes nothing), with the label "Conferir movimentações de estoque".
-- **Rate:** the preview route counts in the user's request rate; it is not a write for the assistant's writes-per-hour budget.
-- **S3 (Q-5 *[decided by the user, 2026-11-19]*):** the same `Commit::No` pattern for the other assistant writes, one route at a time, is a later slice; nothing else changes now.
+- **Assistant classes (Ferrolho L-1):** `inventory_movement_batch_register` is `write` (the confirmation gate requires the token); `inventory_movement_batch_preview` is **`full_read`**, so only a connection scope that can apply a stock write can call it (a read-only connection gets 403), and it is added to `READ_BY_POST` (`app/src/assistant_operations.rs`), with the label "Conferir movimentações de estoque".
+- **Rate:** assistant connections keep their 60 requests/min; the preview is not a write for the 300 writes/h budget. Session users have no general per-user rate limit today; the `stock_balance:read` requirement (above) removes the oracle that would have needed one.
+- **S3 (Q-5 *[decided by the user, 2026-11-19]*):** the same check-without-commit pattern for the other assistant writes, one route at a time, is a later slice; nothing else changes now.
 
 ## D6. Audit and data (for Alicerce)
 
 - **No migration.** `negative_balance_confirmed` is a registration-time value of the movement, not a column. The balance `CHECK` already allows a partner below zero.
-- **Audit (AC-13):** the movement's audit action (`movement_action`, payload `after`) already records the actor and `negative_balances`. It gains `negative_balance_confirmed: true` and `channel: "screen" | "assistant"` when the movement left a balance below zero on an `OnConfirmation` line. The channel comes from the caller (an assistant connection or a session). Who confirmed is the audit's actor. This is JSON in the existing audit row.
+- **Audit (AC-13):** the movement's audit action (`movement_action`, payload `after`) already records the actor and `negative_balances`. It gains `negative_balance_confirmed: true` and `channel: "screen" | "assistant"` (integration keys cannot confirm on the new flows, D2) when the movement left a balance below zero on an `OnConfirmation` line. The channel comes from the caller (an assistant connection or a session). Who confirmed is the audit's actor. This is JSON in the existing audit row.
 - Nothing stored today changes. The production fix of the user's case (D7) runs only on the user's explicit "pode aplicar".
 
 ## D7. Undoing a movement (AC-10, Q-3 *[decided by the user, 2026-11-19]*)
@@ -144,12 +151,14 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
 - Purchase and sale reversals keep today's rules (`Never` for the partner's side).
 - No "reverse an adjustment" route is added. The user's planned fix (after deploy, only on "pode aplicar") is a decrease adjustment on B whose reason cites the wrong movement's id (for example "Desfaz o movimento {id} de {data}", within the 200-character limit) and the `Correction` A → B, sent together as one atomic batch from the assistant (D4) or one by one from the screen.
 
+- **Production fix (Ferrolho I-6):** applied only after the user's explicit "pode aplicar", as one atomic batch, with the identifiers the Maestro passes on. Tests use no production data; a reproduction runs on a local copy only.
+
 ## D8. MCP text changes
 
 - **`preview_write` description,** appended: "Movimentos de estoque de uma prévia são gravados juntos: todos ou nenhum. Não misture movimentos de estoque com outras operações na mesma prévia. A prévia confere cada movimento como a gravação confere (limites, permissões, saldos). Para tirar de um parceiro além do saldo (transferência de correção, ajuste para menos ou saída), a prévia mostra o saldo atual e o que fica; confirmar a prévia confirma o saldo negativo. O estoque da companhia nunca fica negativo."
 - **`apply_confirmed` description,** appended: "Um lote de movimentos de estoque é gravado inteiro ou não é gravado; se for recusado, nada foi gravado e é preciso gerar uma nova prévia."
 - **`inventory_movement_register` (OpenAPI description, read by the MCP catalog):** the 422 text names the two new flows and `error.balance` (fragment).
-- **`assistant-operations.txt`:** two new lines, `inventory_movement_batch_register write - Registrar movimentações de estoque` and `inventory_movement_batch_preview read - Conferir movimentações de estoque`.
+- **`assistant-operations.txt`:** two new lines, `inventory_movement_batch_register write - Registrar movimentações de estoque` and `inventory_movement_batch_preview full_read - Conferir movimentações de estoque` (also in `READ_BY_POST`).
 
 ## D9. Sequencing and parallel work
 
@@ -169,13 +178,33 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
 - a ticket landing between the confirmation and the write (AC-7);
 - two decreases of A in one batch counted in sequence (AC-22);
 - the preview route leaves balances, movements, audit and outbox unchanged;
-- `current`/`resulting` null without `stock_balance:read`.
+- `current`/`resulting` null without `stock_balance:read`;
+- the preview route answers 403 without `stock_balance:read`, and to a read-scope assistant connection (M-1, L-1);
+- an integration key's flag on a `Correction` or a decrease adjustment is not honoured (422), and the batch routes answer 403 to it (L-2);
+- a preview or a batch waiting on a held balance lock answers `contention` within the `lock_timeout` and writes nothing (L-3);
+- a retried apply replays the first result (I-1); a stock item never travels outside the batch write (I-4).
 
 ## Consequences
 
 - (+) One balance decision, inside the transaction, with the real numbers; the usecase and the MCP no longer duplicate it.
 - (+) Stock batches from the assistant are all-or-nothing; a half-applied batch cannot happen again.
 - (+) The preview cannot drift from the write, because it is the write rolled back.
-- (−) Two new routes and a kernel error variant. A preview takes the same balance locks as a write for a moment.
+- (−) Two new routes and a kernel error variant. A preview takes the same balance locks as a write for a moment, bounded by the 3 s `lock_timeout`.
+- (−) Members without `stock_balance:read` get no balance check in the assistant's preview; the atomic write still protects them, and they confirm a negative without seeing numbers (spec AC-3 edge case, Ferrolho I-5: a product decision, the audit records the actor).
 - (−) Mixed assistant batches must be split.
 - **Reversibility:** additive routes; the single route keeps its request. Reverting S1 restores the old refusal.
+
+### Amendment after Ferrolho (2026-11-19)
+
+| Finding | Resolution |
+|---|---|
+| M-1: preview as a balance oracle | Preview route requires `stock_balance:read` (recommended fix); members without it use the write's confirmation path; assistant fallback line, no flag (D5). |
+| L-1: `read` class reachable by read-only connections | `full_read` and `READ_BY_POST`; 403 test (D5, D8, D9). |
+| L-2: integration keys confirming negatives | Written on "refuse" for the two new flows, batch routes closed to integration keys; **pending user decision** (D2, D4). |
+| L-3: lock wait | `SET LOCAL lock_timeout = '3s'` in batch and preview transactions → `contention` (D4). |
+| I-1: retry wording | Replay of the first result (D4). |
+| I-2: reported refusal | First in key order, stated (D4). |
+| I-3: structural no-commit | Separate repository method `check_register` without a commit step (D5). |
+| I-4: stock only through the batch | Stated, MCP test (D4, D9). |
+| I-5: blind confirmation | Recorded as a product decision (Consequences). |
+| I-6: production fix | Only on "pode aplicar", local copy for tests (D7). |
