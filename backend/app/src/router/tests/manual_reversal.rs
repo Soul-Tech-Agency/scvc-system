@@ -16,7 +16,7 @@ impl NegativeStockWorld<'_> {
         out["data"]["id"].as_str().unwrap().to_string()
     }
 
-    async fn reverse(&self, id: &str, body: Option<Value>) -> (StatusCode, Value) {
+    async fn reverse_by_id(&self, id: &str, body: Option<Value>) -> (StatusCode, Value) {
         self.call("POST", &format!("/movements/{id}/reverse"), body)
             .await
     }
@@ -77,7 +77,7 @@ async fn mr_d5_no_body_an_empty_body_without_content_type_and_an_empty_object_re
     };
     let (first, second, third) = (exit().await, exit().await, exit().await);
 
-    let (status, out) = world.reverse(&first, None).await;
+    let (status, out) = world.reverse_by_id(&first, None).await;
     assert_eq!(status, StatusCode::OK, "{out}");
     let bare = Request::builder()
         .method("POST")
@@ -89,12 +89,14 @@ async fn mr_d5_no_body_an_empty_body_without_content_type_and_an_empty_object_re
         .unwrap();
     let response = api.router.clone().oneshot(bare).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    let (status, out) = world.reverse(&third, Some(json!({}))).await;
+    let (status, out) = world.reverse_by_id(&third, Some(json!({}))).await;
     assert_eq!(status, StatusCode::OK, "{out}");
 
     assert_eq!(world.balance_of(None).await, 3_000);
     assert_eq!(world.reversals().await, 3);
-    let (status, out) = world.reverse(&first, Some(json!({ "motivo": "x" }))).await;
+    let (status, out) = world
+        .reverse_by_id(&first, Some(json!({ "motivo": "x" })))
+        .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
 }
 
@@ -171,7 +173,7 @@ async fn mr_ac1_ac18_an_exit_reversed_after_a_later_purchase_comes_back_at_its_c
     assert_eq!(costs["data"]["total"], 274_017, "{costs}");
 
     let (status, out) = world
-        .reverse(
+        .reverse_by_id(
             &exit,
             Some(json!({ "reason": "  Uso vai pelas aplicações no talhão  " })),
         )
@@ -203,7 +205,7 @@ async fn mr_ac5_ac6_the_increase_reversed_takes_the_partner_to_minus_39_058_48_k
     let world = NegativeStockWorld::new(&api).await;
     let (partner, increase) = world.partner_increase().await;
 
-    let (status, refused) = world.reverse(&increase, None).await;
+    let (status, refused) = world.reverse_by_id(&increase, None).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
     assert_eq!(refused["error"]["code"], "negative_balance_unconfirmed");
     assert_eq!(refused["error"]["field"], "lines.0.quantity");
@@ -219,7 +221,7 @@ async fn mr_ac5_ac6_the_increase_reversed_takes_the_partner_to_minus_39_058_48_k
     assert_eq!(world.reversals().await, 0);
 
     let (status, out) = world
-        .reverse(
+        .reverse_by_id(
             &increase,
             Some(json!({ "reason": "Desfaz o ajuste 01a1f139", "confirm_negative_balance": true })),
         )
@@ -294,7 +296,7 @@ async fn mr_ac7_the_reversal_of_a_company_increase_already_used_is_refused_even_
         .await;
 
     let (status, out) = world
-        .reverse(&increase, Some(json!({ "confirm_negative_balance": true })))
+        .reverse_by_id(&increase, Some(json!({ "confirm_negative_balance": true })))
         .await;
 
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{out}");
@@ -318,7 +320,7 @@ async fn mr_ac9_ac10_a_second_reversal_and_the_reversal_of_a_reversal_say_why(po
     let loss = world
         .moved(json!({ "kind": "loss", "reason": "Quebra", "lines": [{ "product_id": world.soy, "harvest_id": world.harvest, "quantity": 1_000 }] }))
         .await;
-    let (status, out) = world.reverse(&loss, None).await;
+    let (status, out) = world.reverse_by_id(&loss, None).await;
     assert_eq!(status, StatusCode::OK, "{out}");
     let reversal = out["data"]["reversed_by_id"].as_str().unwrap().to_string();
 
@@ -334,7 +336,7 @@ async fn mr_ac9_ac10_a_second_reversal_and_the_reversal_of_a_reversal_say_why(po
             "Um estorno não pode ser estornado.",
         ),
     ] {
-        let (status, out) = world.reverse(id, None).await;
+        let (status, out) = world.reverse_by_id(id, None).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{out}");
         assert_eq!(
             out["error"],
@@ -356,8 +358,10 @@ async fn mr_ac11_two_reversals_at_once_write_one_and_the_other_is_a_conflict(poo
         .moved(json!({ "kind": "exit", "lines": [{ "product_id": world.soy, "harvest_id": world.harvest, "quantity": 1_000 }] }))
         .await;
 
-    let ((first, a), (second, b)) =
-        tokio::join!(world.reverse(&exit, None), world.reverse(&exit, None));
+    let ((first, a), (second, b)) = tokio::join!(
+        world.reverse_by_id(&exit, None),
+        world.reverse_by_id(&exit, None)
+    );
 
     let mut statuses = [first, second];
     statuses.sort();
@@ -390,7 +394,7 @@ async fn mr_ac12_a_closing_in_force_refuses_with_the_harvest_and_a_reopened_one_
     .await
     .unwrap();
 
-    let (status, out) = world.reverse(&exit, None).await;
+    let (status, out) = world.reverse_by_id(&exit, None).await;
 
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{out}");
     assert_eq!(
@@ -410,7 +414,7 @@ async fn mr_ac12_a_closing_in_force_refuses_with_the_harvest_and_a_reopened_one_
     .execute(&api.pool)
     .await
     .unwrap();
-    let (status, out) = world.reverse(&exit, None).await;
+    let (status, out) = world.reverse_by_id(&exit, None).await;
     assert_eq!(status, StatusCode::OK, "{out}");
 }
 
@@ -430,7 +434,7 @@ async fn mr_ac15_the_reversal_of_a_producer_exit_cancels_its_withdrawal(pool: Pg
     let status_of = format!("SELECT status FROM finance.withdrawals WHERE movement_id = '{exit}'");
     assert_eq!(api.after_delivery::<String>(&status_of).await, "pending");
 
-    let (status, out) = world.reverse(&exit, None).await;
+    let (status, out) = world.reverse_by_id(&exit, None).await;
 
     assert_eq!(status, StatusCode::OK, "{out}");
     assert_eq!(api.after_delivery::<String>(&status_of).await, "canceled");
