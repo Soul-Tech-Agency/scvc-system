@@ -360,7 +360,7 @@ export function ManualReverseDialog({
       }}
     >
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg [&>form]:flex [&>form]:min-h-0 [&>form]:flex-col"
+        className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg [&>form]:flex [&>form]:min-h-0 [&>form]:flex-col [&>form]:gap-4"
         showCloseButton={!pending && !negative && !blocked}
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();
@@ -420,9 +420,11 @@ export function ManualReverseDialog({
               onSubmit={onSubmit}
               apiErrors={API_ERRORS}
               warnOnLeave={false}
-              className="min-h-0 flex-1 gap-4"
+              // Chrome lays a fieldset's children out in an anonymous box that never gets the form's height
+              // limit, so the scroll area would not shrink: the fieldset steps out of the layout instead.
+              className="contents"
             >
-              <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1">
+              <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 pb-1">
                 {line ? <Summary kind={kind} movement={movement} line={line} /> : null}
                 <FormField
                   control={form.control}
@@ -444,7 +446,7 @@ export function ManualReverseDialog({
                   )}
                 />
                 {refusal ? (
-                  <div ref={refusalBox}>
+                  <div ref={refusalBox} className="scroll-mb-2">
                     <RefusalAlert refusal={refusal} kind={kind} line={line} />
                   </div>
                 ) : null}
