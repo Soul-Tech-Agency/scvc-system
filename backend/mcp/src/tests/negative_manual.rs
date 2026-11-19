@@ -1,17 +1,15 @@
-//! Wave 0 (tests first) of #82: a confirmed batch of stock movements is
-//! written whole or not at all (AC-14), and the stock-movement preview runs
-//! the write's checks before any token is issued (AC-21, AC-23). The fake API
-//! commits each `POST /movements` it accepts; the atomic mechanism is the
-//! ADR's, so these pin the outcome, not the route.
+//! #82 S2 (ADR 0031 D4, D5, D8): the stock movements of an assistant preview
+//! are checked by `POST /movements/batch/preview` before any token, and travel
+//! as one `POST /movements/batch` write, all or nothing. The fake API decides
+//! by product id what each route answers.
 
 use std::sync::{Arc, Mutex};
 
-use axum::extract::Query;
+use axum::extract::Path;
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Json};
+use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
-use std::collections::HashMap;
 
 use super::writes::{Shared, write_api};
 use super::{COMPANY, FULL, server_with};
@@ -21,175 +19,656 @@ const HARVEST: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d2";
 const PARTNER_A: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d3";
 const PARTNER_B: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d4";
 const STORED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000d5";
+const REFUSED_AT_WRITE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e1";
+const HIDDEN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e2";
+const CONTENDED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e3";
+const BROKEN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e4";
+const MOVED_AFTER: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e5";
+const PREVIEW_DOWN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000e6";
+const QUANTITY: i64 = 75_926_040;
+const CURRENT: i64 = -1_000_000;
 const REASON_TOO_LONG: &str = "O motivo deve ter no máximo 200 caracteres.";
+const CONTENTION: &str =
+    "Outra operação está usando estes saldos agora. Tente de novo em instantes.";
 
 #[derive(Default)]
 struct Stock {
-    committed: Vec<Value>,
-    refused: Vec<Value>,
+    previews: Vec<Value>,
+    batches: Vec<(String, Value)>,
+    singles: Vec<Value>,
 }
 
-async fn server(ledger: Shared) -> (super::Server, Arc<Mutex<Stock>>) {
-    let stock = Arc::new(Mutex::new(Stock::default()));
-    let writes = stock.clone();
+type State = Arc<Mutex<Stock>>;
+
+fn error(status: StatusCode, error: Value) -> Response {
+    (status, Json(json!({ "error": error }))).into_response()
+}
+
+fn product_of(body: &Value) -> String {
+    body["movements"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|movement| movement["lines"][0]["product_id"].as_str())
+        .find(|product| *product != PRODUCT)
+        .unwrap_or(PRODUCT)
+        .to_owned()
+}
+
+fn decreases(movement: &Value) -> bool {
+    match movement["kind"].as_str() {
+        Some("adjustment") => movement["direction"] == "decrease",
+        Some("exit" | "loss" | "transfer") => true,
+        _ => false,
+    }
+}
+
+/// The preview's answer, as the API's would be: a long reason or a decrease
+/// of the company's stock is refused with the item's index; a decrease of
+/// partner A ends below zero and asks for the confirmation when unflagged.
+fn previewed(body: &Value) -> Response {
+    let movements = body["movements"].as_array().cloned().unwrap_or_default();
+    match product_of(body).as_str() {
+        CONTENDED => {
+            return error(
+                StatusCode::CONFLICT,
+                json!({ "code": "contention", "message": CONTENTION }),
+            );
+        }
+        PREVIEW_DOWN => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        HIDDEN => {
+            return Json(json!({ "data": { "balance_checked": false, "negative_balances": [] } }))
+                .into_response();
+        }
+        _ => {}
+    }
+    for (index, movement) in movements.iter().enumerate() {
+        if movement["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.chars().count() > 200)
+        {
+            return error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({ "code": "invalid", "message": REASON_TOO_LONG, "field": "reason", "index": index }),
+            );
+        }
+        if decreases(movement) && movement["lines"][0]["owner_id"].is_null() {
+            return error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({
+                    "code": "insufficient_stock", "message": "Saldo insuficiente no estoque da companhia.",
+                    "field": "lines.0.quantity", "index": index,
+                    "balance": {
+                        "index": index, "line": 0, "product_id": PRODUCT, "owner_id": null,
+                        "harvest_id": HARVEST, "unit": "kilogram", "current": 0, "resulting": -QUANTITY,
+                    },
+                }),
+            );
+        }
+    }
+    let negatives: Vec<Value> = movements
+        .iter()
+        .enumerate()
+        .filter(|(_, movement)| {
+            decreases(movement) && movement["lines"][0]["owner_id"] == PARTNER_A
+        })
+        .map(|(index, movement)| {
+            json!({
+                "index": index, "line": 0, "product_id": PRODUCT, "owner_id": PARTNER_A,
+                "harvest_id": HARVEST, "unit": "kilogram",
+                "current": CURRENT, "resulting": CURRENT - QUANTITY,
+                "confirmation_required": movement["confirm_negative_balance"] != true,
+            })
+        })
+        .collect();
+    Json(json!({ "data": { "balance_checked": true, "negative_balances": negatives } }))
+        .into_response()
+}
+
+fn written(header: &str, body: &Value) -> Response {
+    if !header.contains("item=0;") {
+        return error(
+            StatusCode::FORBIDDEN,
+            json!({ "code": "forbidden", "message": "Você não tem permissão para isso." }),
+        );
+    }
+    let movements = body["movements"].as_array().cloned().unwrap_or_default();
+    match product_of(body).as_str() {
+        REFUSED_AT_WRITE => error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "code": "insufficient_stock", "message": "Saldo insuficiente.", "field": "lines.0.quantity", "index": 0 }),
+        ),
+        MOVED_AFTER => error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({ "code": "negative_balance_unconfirmed", "message": "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo.", "field": "lines.0.quantity", "index": 1 }),
+        ),
+        CONTENDED => error(
+            StatusCode::CONFLICT,
+            json!({ "code": "contention", "message": CONTENTION }),
+        ),
+        BROKEN => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        _ => (
+            StatusCode::CREATED,
+            Json(json!({
+                "data": movements.iter().map(|movement| json!({ "id": STORED, "kind": movement["kind"] })).collect::<Vec<_>>(),
+                "negative_balances": [],
+            })),
+        )
+            .into_response(),
+    }
+}
+
+async fn server(ledger: Shared) -> (super::Server, State) {
+    let state = State::default();
+    let previews = state.clone();
+    let batches = state.clone();
+    let singles = state.clone();
     let server = server_with(move |resource| {
         write_api(resource, ledger)
             .route(
-                "/stock-balances",
-                get(|Query(query): Query<HashMap<String, String>>| async move {
-                    let owner = query.get("owner_id").cloned();
-                    let quantity = match owner.as_deref() {
-                        Some(PARTNER_A) | Some(PARTNER_B) => 1_000_000_000,
-                        _ => 0,
-                    };
-                    Json(json!({ "data": [{
-                        "company_id": COMPANY, "product_id": PRODUCT, "product_name": "Milho",
-                        "category": "grain", "subcategory": "corn", "unit": "kg",
-                        "owner_id": owner, "owner_name": owner.as_ref().map(|_| "Parceiro"),
-                        "harvest_id": HARVEST, "harvest_name": "Milho safrinha",
-                        "quantity": quantity, "value": 0, "average_cost": null,
-                        "negative": false,
-                    }], "meta": { "page": 1, "per_page": 20, "total": 1 } }))
+                "/movements/batch/preview",
+                post(move |Json(body): Json<Value>| {
+                    let state = previews.clone();
+                    async move {
+                        state.lock().unwrap().previews.push(body.clone());
+                        previewed(&body)
+                    }
                 }),
             )
             .route(
-                "/movements",
+                "/movements/batch",
                 post(move |headers: HeaderMap, Json(body): Json<Value>| {
-                    let stock = writes.clone();
+                    let state = batches.clone();
                     async move {
                         let header = headers
                             .get("assistant-confirmation")
                             .and_then(|value| value.to_str().ok())
                             .unwrap_or_default()
                             .to_owned();
-                        let mut stock = stock.lock().unwrap();
-                        if header.contains("item=0;") {
-                            stock.refused.push(body);
-                            return (
-                                StatusCode::UNPROCESSABLE_ENTITY,
-                                Json(json!({ "error": {
-                                    "code": "insufficient_stock", "message": "Saldo insuficiente.",
-                                } })),
-                            )
-                                .into_response();
-                        }
-                        stock.committed.push(body.clone());
+                        state
+                            .lock()
+                            .unwrap()
+                            .batches
+                            .push((header.clone(), body.clone()));
+                        written(&header, &body)
+                    }
+                }),
+            )
+            .route(
+                "/movements",
+                post(move |Json(body): Json<Value>| {
+                    let state = singles.clone();
+                    async move {
+                        state.lock().unwrap().singles.push(body);
                         (
                             StatusCode::CREATED,
-                            Json(json!({
-                                "data": { "id": STORED, "kind": body["kind"] },
-                                "labels": {},
-                                "negative_balances": [],
-                            })),
+                            Json(json!({ "data": { "id": STORED } })),
                         )
-                            .into_response()
                     }
+                }),
+            )
+            .route(
+                "/products/{id}",
+                get(|Path(id): Path<String>| async move {
+                    Json(json!({ "data": { "id": id, "name": "Milho", "unit": "kilogram" } }))
+                }),
+            )
+            .route(
+                "/harvests/{id}",
+                get(|Path(id): Path<String>| async move {
+                    Json(json!({ "data": { "id": id, "name": "Milho safrinha" } }))
                 }),
             )
     })
     .await;
-    (server, stock)
+    (server, state)
 }
 
-fn adjustment(owner: Option<&str>, direction: &str, reason: &str) -> Value {
+fn adjustment(owner: Option<&str>, direction: &str, product: &str) -> Value {
     json!({ "operation_id": "inventory_movement_register", "body": {
-        "kind": "adjustment", "direction": direction, "reason": reason,
+        "kind": "adjustment", "direction": direction, "reason": "Troca entre parceiros",
         "occurred_at": "2026-09-29T12:00:00Z",
-        "lines": [{ "product_id": PRODUCT, "owner_id": owner, "harvest_id": HARVEST, "quantity": 75_926_040 }],
+        "lines": [{ "product_id": product, "owner_id": owner, "harvest_id": HARVEST, "quantity": QUANTITY }],
     } })
 }
 
-async fn preview(server: &super::Server, items: Value) -> (bool, String) {
-    server
+fn correction(from: &str, to: &str, product: &str) -> Value {
+    json!({ "operation_id": "inventory_movement_register", "body": {
+        "kind": "transfer", "transfer_purpose": "correction",
+        "occurred_at": "2026-09-29T12:00:00Z",
+        "lines": [
+            { "product_id": product, "owner_id": from, "harvest_id": HARVEST, "quantity": QUANTITY },
+            { "product_id": product, "owner_id": to, "harvest_id": HARVEST, "quantity": QUANTITY },
+        ],
+    } })
+}
+
+fn with_flag(mut item: Value) -> Value {
+    item["body"]["confirm_negative_balance"] = json!(true);
+    item
+}
+
+async fn preview(server: &super::Server, items: Value) -> (bool, Value, String) {
+    let (is_error, text) = server
         .call_as(
             FULL,
             "preview_write",
             json!({ "company_id": COMPANY, "items": items }),
         )
-        .await
+        .await;
+    let shown = serde_json::from_str(&text).unwrap_or(Value::Null);
+    (is_error, shown, text)
 }
 
-fn not_ready(is_error: bool, text: &str) -> bool {
-    if is_error {
-        return true;
-    }
-    let shown: Value = serde_json::from_str(text).unwrap();
-    shown["apply"].is_null()
+async fn ready(server: &super::Server, items: Value) -> Value {
+    let (is_error, shown, text) = preview(server, items).await;
+    assert!(!is_error, "{text}");
+    assert!(!shown["apply"].is_null(), "{shown}");
+    shown
+}
+
+async fn apply(server: &super::Server, apply: &Value) -> Value {
+    let (is_error, text) = server.call_as(FULL, "apply_confirmed", apply.clone()).await;
+    assert!(!is_error, "{text}");
+    serde_json::from_str(&text).unwrap()
+}
+
+fn lines(shown: &Value, index: usize) -> Vec<String> {
+    shown["items"][index]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+fn the_batch(shown: &Value) -> Value {
+    let items = shown["apply"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{shown}");
+    assert_eq!(items[0]["method"], "POST", "{shown}");
+    assert_eq!(items[0]["path"], "/movements/batch", "{shown}");
+    items[0]["body"].clone()
 }
 
 #[tokio::test]
-#[ignore = "S2 (ADR 0031 D4/D5): atomic batch and validate-only preview not built yet"]
-async fn ac14_a_stock_batch_whose_first_item_fails_at_the_write_writes_nothing() {
-    let ledger = Shared::default();
-    let (server, stock) = server(ledger.clone()).await;
-    let (is_error, text) = preview(
+async fn ac14_i4_a_stock_batch_travels_as_one_write_and_a_refused_batch_writes_nothing() {
+    let (server, stock) = server(Shared::default()).await;
+    let shown = ready(
         &server,
         json!([
-            adjustment(Some(PARTNER_A), "decrease", "Troca entre parceiros"),
-            adjustment(Some(PARTNER_B), "increase", "Troca entre parceiros"),
+            adjustment(Some(PARTNER_B), "increase", REFUSED_AT_WRITE),
+            adjustment(Some(PARTNER_B), "increase", REFUSED_AT_WRITE),
         ]),
     )
     .await;
-    assert!(!is_error, "{text}");
-    let shown: Value = serde_json::from_str(&text).unwrap();
-    assert!(!shown["apply"].is_null(), "{shown}");
+    assert_eq!(the_batch(&shown)["movements"].as_array().unwrap().len(), 2);
 
-    let (is_error, text) = server
-        .call_as(FULL, "apply_confirmed", shown["apply"].clone())
-        .await;
+    let applied = apply(&server, &shown["apply"]).await;
 
-    assert!(!is_error, "{text}");
-    let applied: Value = serde_json::from_str(&text).unwrap();
-    let results = applied["items"].as_array().unwrap();
-    assert!(
-        results.iter().all(|result| result["status"] != "done"),
+    let items = applied["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{applied}");
+    assert_eq!(items[0]["status"], "failed", "{applied}");
+    assert_eq!(items[0]["code"], "insufficient_stock", "{applied}");
+    assert_eq!(items[1]["status"], "failed", "{applied}");
+    assert_eq!(
+        items[1]["message"], "Não aplicado: o lote foi desfeito porque o item 0 falhou.",
         "{applied}"
     );
-    assert_eq!(results[0]["code"], "insufficient_stock", "{applied}");
-    assert!(
-        results[1]["message"]
-            .as_str()
-            .is_some_and(|message| message.starts_with("Não aplicado")),
-        "{applied}"
-    );
-    assert!(stock.lock().unwrap().committed.is_empty(), "{applied}");
+    let stock = stock.lock().unwrap();
+    assert_eq!(stock.batches.len(), 1);
+    assert!(stock.singles.is_empty());
 }
 
 #[tokio::test]
-#[ignore = "S2 (ADR 0031 D4/D5): atomic batch and validate-only preview not built yet"]
-async fn ac21_a_movement_preview_with_a_reason_over_200_characters_is_not_ready_and_issues_no_token()
- {
-    let ledger = Shared::default();
-    let (server, stock) = server(ledger.clone()).await;
-    let reason = "a".repeat(201);
-
-    let (is_error, text) = preview(
+async fn ac14_a_confirmed_stock_batch_answers_each_movement_done() {
+    let (server, stock) = server(Shared::default()).await;
+    let shown = ready(
         &server,
-        json!([adjustment(Some(PARTNER_B), "increase", &reason)]),
+        json!([
+            adjustment(Some(PARTNER_B), "increase", PRODUCT),
+            correction(PARTNER_A, PARTNER_B, PRODUCT),
+        ]),
     )
     .await;
 
-    assert!(not_ready(is_error, &text), "{text}");
-    assert!(text.contains(REASON_TOO_LONG), "{text}");
-    assert!(ledger.lock().unwrap().previews.is_empty(), "{text}");
-    assert!(stock.lock().unwrap().committed.is_empty());
+    let applied = apply(&server, &shown["apply"]).await;
+
+    let items = applied["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{applied}");
+    for (index, item) in items.iter().enumerate() {
+        assert_eq!(item["index"], index, "{applied}");
+        assert_eq!(item["status"], "done", "{applied}");
+    }
+    assert_eq!(items[1]["data"]["kind"], "transfer", "{applied}");
+    assert!(stock.lock().unwrap().singles.is_empty());
 }
 
 #[tokio::test]
-#[ignore = "S2 (ADR 0031 D4/D5): atomic batch and validate-only preview not built yet"]
-async fn ac21_ac23_a_movement_preview_that_would_take_company_stock_below_zero_is_not_ready_and_issues_no_token()
- {
+async fn ac16_a_preview_mixing_stock_movements_with_another_operation_is_refused() {
     let ledger = Shared::default();
     let (server, stock) = server(ledger.clone()).await;
 
-    let (is_error, text) =
-        preview(&server, json!([adjustment(None, "decrease", "Inventário")])).await;
+    let (is_error, _, text) = preview(
+        &server,
+        json!([
+            adjustment(Some(PARTNER_B), "increase", PRODUCT),
+            { "operation_id": "party_partner_register", "body": { "name": "Produtor", "person_kind": "individual", "types": ["producer"] } },
+        ]),
+    )
+    .await;
 
-    assert!(not_ready(is_error, &text), "{text}");
+    assert!(is_error, "{text}");
     assert!(
-        text.contains("Saldo insuficiente no estoque da companhia."),
+        text.contains(
+            "Movimentos de estoque vão numa prévia só deles. Separe os outros lançamentos."
+        ),
         "{text}"
     );
-    assert!(ledger.lock().unwrap().previews.is_empty(), "{text}");
-    assert!(stock.lock().unwrap().committed.is_empty());
+    assert!(ledger.lock().unwrap().previews.is_empty());
+    assert!(stock.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn i4_a_batch_register_item_is_not_previewed_directly() {
+    let ledger = Shared::default();
+    let (server, _) = server(ledger.clone()).await;
+
+    let (is_error, _, text) = preview(
+        &server,
+        json!([{ "operation_id": "inventory_movement_batch_register", "body": { "movements": [] } }]),
+    )
+    .await;
+
+    assert!(is_error, "{text}");
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn i4_an_apply_that_sends_a_stock_movement_on_its_own_is_refused_whole() {
+    let (server, stock) = server(Shared::default()).await;
+    let forged = json!({
+        "company_id": COMPANY, "confirmation": "scc_test",
+        "items": [{ "method": "POST", "path": "/movements", "body": {}, "summary": ["x"] }],
+    });
+
+    let (is_error, text) = server.call_as(FULL, "apply_confirmed", forged).await;
+
+    assert!(is_error, "{text}");
+    assert!(stock.lock().unwrap().singles.is_empty());
+}
+
+#[tokio::test]
+async fn ac21_a_reason_over_200_characters_makes_the_preview_not_ready_without_a_token() {
+    let ledger = Shared::default();
+    let (server, _) = server(ledger.clone()).await;
+    let mut long = adjustment(Some(PARTNER_B), "increase", PRODUCT);
+    long["body"]["reason"] = json!("a".repeat(201));
+
+    let (is_error, shown, text) = preview(
+        &server,
+        json!([adjustment(Some(PARTNER_B), "increase", PRODUCT), long]),
+    )
+    .await;
+
+    assert!(!is_error, "{text}");
+    assert!(shown["apply"].is_null(), "{shown}");
+    assert_eq!(shown["items"][1]["ready"], false, "{shown}");
+    assert_eq!(shown["items"][1]["check"]["code"], "invalid", "{shown}");
+    assert_eq!(
+        shown["items"][1]["check"]["message"], REASON_TOO_LONG,
+        "{shown}"
+    );
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn ac23_a_decrease_of_the_company_stock_makes_the_preview_not_ready_without_a_token() {
+    let ledger = Shared::default();
+    let (server, _) = server(ledger.clone()).await;
+
+    let (is_error, shown, text) = preview(
+        &server,
+        json!([with_flag(adjustment(None, "decrease", PRODUCT))]),
+    )
+    .await;
+
+    assert!(!is_error, "{text}");
+    assert!(shown["apply"].is_null(), "{shown}");
+    assert_eq!(
+        shown["items"][0]["check"]["code"], "insufficient_stock",
+        "{shown}"
+    );
+    assert_eq!(
+        shown["items"][0]["check"]["message"], "Saldo insuficiente no estoque da companhia.",
+        "{shown}"
+    );
+    assert_eq!(
+        shown["items"][0]["check"]["balance"]["current"], 0,
+        "{shown}"
+    );
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn ac22_the_preview_drops_the_models_flag_and_confirms_only_the_negatives_it_shows() {
+    let (server, stock) = server(Shared::default()).await;
+
+    let shown = ready(
+        &server,
+        json!([
+            with_flag(adjustment(Some(PARTNER_B), "increase", PRODUCT)),
+            correction(PARTNER_A, PARTNER_B, PRODUCT),
+        ]),
+    )
+    .await;
+
+    let sent = stock.lock().unwrap().previews[0].clone();
+    assert!(
+        sent["movements"][0]
+            .get("confirm_negative_balance")
+            .is_none(),
+        "{sent}"
+    );
+    let batch = the_batch(&shown);
+    assert!(
+        batch["movements"][0]
+            .get("confirm_negative_balance")
+            .is_none(),
+        "{batch}"
+    );
+    assert_eq!(
+        batch["movements"][1]["confirm_negative_balance"], true,
+        "{batch}"
+    );
+    assert!(
+        lines(&shown, 1).contains(&"Saldo negativo: este lançamento deixa o saldo de X em Milho, safra Milho safrinha, em -76.926,04 kg (hoje: -1.000,00 kg). Ao confirmar, ele é lançado mesmo assim.".to_owned()),
+        "{shown}"
+    );
+    assert!(
+        !lines(&shown, 0)
+            .iter()
+            .any(|line| line.contains("Saldo negativo")),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn ac24a_a_member_who_cannot_read_balances_gets_the_line_and_no_flag() {
+    let (server, _) = server(Shared::default()).await;
+
+    let shown = ready(
+        &server,
+        json!([with_flag(correction(PARTNER_A, PARTNER_B, HIDDEN))]),
+    )
+    .await;
+
+    assert!(
+        lines(&shown, 0).contains(&"Não foi possível conferir o saldo de X com a sua permissão. Se o lançamento deixar o saldo negativo, ele não será lançado.".to_owned()),
+        "{shown}"
+    );
+    assert!(
+        the_batch(&shown)["movements"][0]
+            .get("confirm_negative_balance")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn contention_makes_the_preview_not_ready_without_a_token() {
+    let ledger = Shared::default();
+    let (server, _) = server(ledger.clone()).await;
+
+    let (is_error, shown, text) = preview(
+        &server,
+        json!([adjustment(Some(PARTNER_B), "increase", CONTENDED)]),
+    )
+    .await;
+
+    assert!(!is_error, "{text}");
+    assert!(shown["apply"].is_null(), "{shown}");
+    assert_eq!(
+        shown["items"][0]["check"]["message"],
+        "Outra operação estava usando os saldos. Gere uma nova prévia e confirme de novo.",
+        "{shown}"
+    );
+    assert!(ledger.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn contention_at_the_apply_rejects_the_whole_batch() {
+    let (server, _) = server(Shared::default()).await;
+    let shown = ready(
+        &server,
+        json!([
+            adjustment(Some(PARTNER_B), "increase", PRODUCT),
+            adjustment(Some(PARTNER_B), "increase", PRODUCT),
+        ]),
+    )
+    .await;
+    let mut contended = shown["apply"].clone();
+    contended["items"][0]["body"]["movements"][0]["lines"][0]["product_id"] = json!(CONTENDED);
+
+    let applied = apply(&server, &contended).await;
+
+    let items = applied["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{applied}");
+    for item in items {
+        assert_eq!(item["status"], "failed", "{applied}");
+        assert_eq!(item["code"], "contention", "{applied}");
+        assert_eq!(
+            item["message"],
+            "Outra operação estava usando os saldos. Gere uma nova prévia e confirme de novo.",
+            "{applied}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn ac18_a_server_error_at_the_apply_reports_the_whole_batch_unconfirmed() {
+    let (server, _) = server(Shared::default()).await;
+    let shown = ready(
+        &server,
+        json!([
+            adjustment(Some(PARTNER_B), "increase", BROKEN),
+            adjustment(Some(PARTNER_B), "increase", BROKEN),
+        ]),
+    )
+    .await;
+
+    let applied = apply(&server, &shown["apply"]).await;
+
+    let items = applied["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{applied}");
+    for item in items {
+        assert_eq!(item["status"], "unconfirmed", "{applied}");
+        assert_eq!(
+            item["message"], "Não confirmado; confira na tela.",
+            "{applied}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn ac24_a_balance_that_moved_after_the_preview_rejects_the_batch_with_a_new_preview_hint() {
+    let (server, _) = server(Shared::default()).await;
+    let shown = ready(
+        &server,
+        json!([
+            adjustment(Some(PARTNER_B), "increase", MOVED_AFTER),
+            adjustment(Some(PARTNER_B), "increase", MOVED_AFTER),
+        ]),
+    )
+    .await;
+
+    let applied = apply(&server, &shown["apply"]).await;
+
+    let items = applied["items"].as_array().unwrap();
+    assert_eq!(
+        items[1]["code"], "negative_balance_unconfirmed",
+        "{applied}"
+    );
+    assert_eq!(
+        items[1]["hint"], "Os saldos mudaram. Gere uma nova prévia.",
+        "{applied}"
+    );
+    assert_eq!(
+        items[0]["message"], "Não aplicado: o lote foi desfeito porque o item 1 falhou.",
+        "{applied}"
+    );
+}
+
+#[tokio::test]
+async fn ac20_a_decrease_and_an_increase_of_the_same_quantity_get_the_swap_hint() {
+    let (server, _) = server(Shared::default()).await;
+
+    let shown = ready(
+        &server,
+        json!([
+            adjustment(Some(PARTNER_A), "decrease", PRODUCT),
+            adjustment(Some(PARTNER_B), "increase", PRODUCT),
+        ]),
+    )
+    .await;
+
+    let all: Vec<String> = (0..2).flat_map(|index| lines(&shown, index)).collect();
+    assert!(
+        all.contains(&"Isso parece uma troca entre parceiros. Uma transferência de correção registra a troca num só movimento.".to_owned()),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
+async fn ac19_a_batch_without_stock_movements_is_unchanged() {
+    let (server, stock) = server(Shared::default()).await;
+
+    let shown = ready(
+        &server,
+        json!([{ "operation_id": "party_partner_register", "body": { "name": "Produtor", "person_kind": "individual", "types": ["producer"] } }]),
+    )
+    .await;
+
+    assert_eq!(shown["apply"]["items"][0]["path"], "/partners", "{shown}");
+    assert!(stock.lock().unwrap().previews.is_empty());
+}
+
+#[tokio::test]
+async fn a_preview_route_that_fails_makes_the_preview_not_ready_without_a_token() {
+    let ledger = Shared::default();
+    let (server, _) = server(ledger.clone()).await;
+
+    let (is_error, shown, text) = preview(
+        &server,
+        json!([adjustment(Some(PARTNER_B), "increase", PREVIEW_DOWN)]),
+    )
+    .await;
+
+    assert!(!is_error, "{text}");
+    assert!(shown["apply"].is_null(), "{shown}");
+    assert_eq!(
+        shown["items"][0]["check"]["message"],
+        "Não foi possível conferir os movimentos agora. Tente de novo em instantes.",
+        "{shown}"
+    );
+    assert!(ledger.lock().unwrap().previews.is_empty());
 }

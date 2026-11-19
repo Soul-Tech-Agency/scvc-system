@@ -527,3 +527,495 @@ async fn ac13_the_stored_audit_record_marks_a_confirmed_negative_and_ac6_not_an_
         "{unmarked}"
     );
 }
+
+impl NegativeStockWorld<'_> {
+    fn increase(&self, owner: Option<&str>, quantity: i64) -> Value {
+        json!({ "kind": "adjustment", "direction": "increase", "reason": "Troca entre parceiros", "lines": [{ "product_id": self.soy, "owner_id": owner, "harvest_id": self.harvest, "quantity": quantity }] })
+    }
+
+    async fn batch(&self, path: &str, movements: Vec<Value>) -> (StatusCode, Value) {
+        self.call("POST", path, Some(json!({ "movements": movements })))
+            .await
+    }
+
+    async fn state(&self) -> (i64, i64, i64, i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM inventory.movements),
+                    (SELECT count(*) FROM inventory.movement_lines),
+                    (SELECT count(*) FROM inventory.stock_balances),
+                    (SELECT COALESCE(sum(quantity), 0)::bigint FROM inventory.stock_balances),
+                    (SELECT count(*) FROM outbox.events WHERE event_type <> 'RequestHandled')",
+        )
+        .fetch_one(&self.api.pool)
+        .await
+        .unwrap()
+    }
+}
+
+const BATCH: &str = "/movements/batch";
+const BATCH_PREVIEW: &str = "/movements/batch/preview";
+
+#[sqlx::test]
+async fn s2_ac14_a_batch_whose_last_item_fails_writes_nothing(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let b = world
+        .producer("Parceiro B", "(14) 98888-7002", "111.444.777-35")
+        .await;
+    let before = world.state().await;
+
+    let (status, refused) = world
+        .batch(
+            BATCH,
+            vec![
+                world.increase(Some(&b), MOVED),
+                world.decrease(None, MOVED, Some(true)),
+            ],
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "insufficient_stock", "{refused}");
+    assert_eq!(refused["error"]["index"], 1, "{refused}");
+    assert_eq!(refused["error"]["field"], "lines.0.quantity", "{refused}");
+    assert_eq!(refused["error"]["balance"]["index"], 1, "{refused}");
+    assert_eq!(
+        refused["error"]["balance"]["owner_id"],
+        Value::Null,
+        "{refused}"
+    );
+    assert_eq!(world.state().await, before);
+}
+
+#[sqlx::test]
+async fn s2_ac14_a_batch_whose_first_item_fails_writes_nothing(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let a = world
+        .negative_partner("Parceiro A", "(14) 98888-7001", "529.982.247-25", BELOW)
+        .await;
+    let b = world
+        .producer("Parceiro B", "(14) 98888-7002", "111.444.777-35")
+        .await;
+    let before = world.state().await;
+
+    let (status, refused) = world
+        .batch(
+            BATCH,
+            vec![
+                world.decrease(Some(&a), MOVED, None),
+                world.increase(Some(&b), MOVED),
+            ],
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(
+        refused["error"]["code"], "negative_balance_unconfirmed",
+        "{refused}"
+    );
+    assert_eq!(refused["error"]["index"], 0, "{refused}");
+    assert_eq!(refused["error"]["balance"]["current"], -BELOW, "{refused}");
+    assert_eq!(world.state().await, before);
+}
+
+#[sqlx::test]
+async fn s2_ac14_a_confirmed_batch_registers_every_movement_in_item_order(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let a = world
+        .negative_partner("Parceiro A", "(14) 98888-7001", "529.982.247-25", BELOW)
+        .await;
+    let b = world
+        .producer("Parceiro B", "(14) 98888-7002", "111.444.777-35")
+        .await;
+
+    let (status, out) = world
+        .batch(
+            BATCH,
+            vec![
+                world.increase(Some(&b), 1_000),
+                world.correction(Some(&a), Some(&b), MOVED, Some(true)),
+            ],
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED, "{out}");
+    assert_eq!(out["data"][0]["kind"], "adjustment", "{out}");
+    assert_eq!(out["data"][1]["kind"], "transfer", "{out}");
+    assert_eq!(
+        out["negative_balances"],
+        json!([{
+            "index": 1, "product_id": world.soy, "owner_id": a, "harvest_id": world.harvest,
+            "quantity": -(BELOW + MOVED),
+        }]),
+        "{out}"
+    );
+    assert_eq!(world.balance_of(Some(&a)).await, -(BELOW + MOVED));
+    assert_eq!(world.balance_of(Some(&b)).await, MOVED + 1_000);
+}
+
+#[sqlx::test]
+async fn s2_ac22_two_decreases_of_one_partner_count_in_sequence_in_the_preview_and_the_write(
+    pool: PgPool,
+) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let a = world
+        .producer("Parceiro A", "(14) 98888-7001", "529.982.247-25")
+        .await;
+    let (status, up) = world
+        .call(
+            "POST",
+            "/movements",
+            Some(world.increase(Some(&a), 1_000_000)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{up}");
+    let unflagged = || {
+        vec![
+            world.decrease(Some(&a), 600_000, None),
+            world.decrease(Some(&a), 600_000, None),
+        ]
+    };
+
+    let (status, preview) = world.batch(BATCH_PREVIEW, unflagged()).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(
+        preview["data"],
+        json!({
+            "balance_checked": true,
+            "negative_balances": [{
+                "index": 1, "line": 0, "product_id": world.soy, "owner_id": a,
+                "harvest_id": world.harvest, "unit": "kilogram",
+                "current": 400_000, "resulting": -200_000, "confirmation_required": true,
+            }],
+        }),
+        "{preview}"
+    );
+
+    let (status, refused) = world.batch(BATCH, unflagged()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(
+        refused["error"]["code"], "negative_balance_unconfirmed",
+        "{refused}"
+    );
+    assert_eq!(refused["error"]["index"], 1, "{refused}");
+    assert_eq!(refused["error"]["balance"]["current"], 400_000, "{refused}");
+    assert_eq!(
+        refused["error"]["balance"]["resulting"], -200_000,
+        "{refused}"
+    );
+    assert_eq!(world.balance_of(Some(&a)).await, 1_000_000);
+
+    let (status, out) = world
+        .batch(
+            BATCH,
+            vec![
+                world.decrease(Some(&a), 600_000, None),
+                world.decrease(Some(&a), 600_000, Some(true)),
+            ],
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{out}");
+    assert_eq!(out["negative_balances"][0]["index"], 1, "{out}");
+    assert_eq!(out["negative_balances"][0]["quantity"], -200_000, "{out}");
+    assert_eq!(world.balance_of(Some(&a)).await, -200_000);
+}
+
+#[sqlx::test]
+async fn s2_d5_the_preview_writes_nothing_not_even_a_zero_balance_row(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let a = world
+        .negative_partner("Parceiro A", "(14) 98888-7001", "529.982.247-25", BELOW)
+        .await;
+    let c = world
+        .producer("Parceiro C", "(14) 98888-7003", "111.444.777-35")
+        .await;
+    api.dispatcher.deliver_pending().await;
+    let before = world.state().await;
+    let audit = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM audit.change_records")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap()
+    };
+    let audited = audit().await;
+
+    let (status, preview) = world
+        .batch(
+            BATCH_PREVIEW,
+            vec![
+                world.correction(Some(&a), Some(&c), MOVED, None),
+                world.decrease(Some(&c), MOVED, None),
+            ],
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(
+        preview["data"]["negative_balances"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "{preview}"
+    );
+    api.dispatcher.deliver_pending().await;
+
+    assert_eq!(world.state().await, before);
+    assert_eq!(audit().await, audited);
+}
+
+#[sqlx::test]
+async fn s2_ac21_ac23_the_preview_refuses_what_the_write_would_with_the_item_index(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let b = world
+        .producer("Parceiro B", "(14) 98888-7002", "111.444.777-35")
+        .await;
+    let mut long = world.increase(Some(&b), 1_000);
+    long["reason"] = json!("a".repeat(201));
+
+    for path in [BATCH_PREVIEW, BATCH] {
+        let (status, refused) = world
+            .batch(path, vec![world.increase(Some(&b), 1_000), long.clone()])
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{path} {refused}");
+        assert_eq!(refused["error"]["code"], "invalid", "{refused}");
+        assert_eq!(refused["error"]["field"], "reason", "{refused}");
+        assert_eq!(refused["error"]["index"], 1, "{refused}");
+        assert_eq!(
+            refused["error"]["message"], "O motivo deve ter no máximo 200 caracteres.",
+            "{refused}"
+        );
+
+        let (status, refused) = world
+            .batch(path, vec![world.decrease(None, MOVED, Some(true))])
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{path} {refused}");
+        assert_eq!(refused["error"]["code"], "insufficient_stock", "{refused}");
+        assert_eq!(
+            refused["error"]["message"], "Saldo insuficiente no estoque da companhia.",
+            "{refused}"
+        );
+        assert_eq!(refused["error"]["balance"]["current"], 0, "{refused}");
+    }
+    assert_eq!(world.balance_of(Some(&b)).await, 0);
+}
+
+#[sqlx::test]
+async fn s2_a_batch_holds_one_to_fifty_movements(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let b = world
+        .producer("Parceiro B", "(14) 98888-7002", "111.444.777-35")
+        .await;
+
+    for path in [BATCH_PREVIEW, BATCH] {
+        for count in [0, 51] {
+            let (status, refused) = world
+                .batch(path, vec![world.increase(Some(&b), 1); count])
+                .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{path} {refused}");
+            assert_eq!(refused["error"]["field"], "movements", "{refused}");
+        }
+    }
+    let (status, out) = world
+        .batch(BATCH, vec![world.increase(Some(&b), 1); 50])
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{out}");
+    assert_eq!(world.balance_of(Some(&b)).await, 50);
+}
+
+#[sqlx::test]
+async fn s2_l2_an_integration_key_gets_403_on_both_batch_routes(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let b = world
+        .producer("Parceiro B", "(14) 98888-7002", "111.444.777-35")
+        .await;
+    let key = world
+        .integration_key(&["movement:create", "stock_balance:read"])
+        .await;
+
+    for path in [BATCH_PREVIEW, BATCH] {
+        let (status, _, refused) = api
+            .call(
+                "POST",
+                path,
+                Some(&key),
+                None,
+                Some(json!({ "movements": [world.increase(Some(&b), 1)] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path} {refused}");
+    }
+    assert_eq!(world.balance_of(Some(&b)).await, 0);
+}
+
+#[sqlx::test]
+async fn s2_a_held_balance_lock_answers_409_contention_and_writes_nothing(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let a = world
+        .negative_partner("Parceiro A", "(14) 98888-7001", "529.982.247-25", BELOW)
+        .await;
+    let before = world.state().await;
+    let mut holder = api.pool.begin().await.unwrap();
+    sqlx::query("SELECT quantity FROM inventory.stock_balances WHERE owner_id = $1 FOR UPDATE")
+        .bind(a.parse::<Uuid>().unwrap())
+        .fetch_all(&mut *holder)
+        .await
+        .unwrap();
+
+    for path in [BATCH_PREVIEW, BATCH] {
+        let started = std::time::Instant::now();
+        let (status, refused) = world
+            .batch(path, vec![world.decrease(Some(&a), MOVED, Some(true))])
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path} {refused}");
+        assert_eq!(refused["error"]["code"], "contention", "{refused}");
+        assert_eq!(
+            refused["error"]["message"],
+            "Outra operação está usando estes saldos agora. Tente de novo em instantes.",
+            "{refused}"
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{path}"
+        );
+    }
+    holder.rollback().await.unwrap();
+
+    assert_eq!(world.state().await, before);
+}
+
+#[sqlx::test]
+async fn s2_l1_a_read_only_assistant_connection_gets_403_on_the_preview(pool: PgPool) {
+    let Connected { api, access, .. } = connect_assistant(pool).await;
+
+    let (status, refused) = mcp_send(
+        &api.router,
+        "POST",
+        BATCH_PREVIEW,
+        &access,
+        None,
+        &json!({ "movements": [] }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+}
+
+#[sqlx::test]
+async fn s2_an_assistant_batch_needs_its_token_honours_its_flags_and_audits_its_batch(
+    pool: PgPool,
+) {
+    let Connected {
+        api,
+        session,
+        company,
+        access,
+    } = connect_assistant_with(pool, "full").await;
+    let created = |path: &'static str, body: Value| {
+        let api = &api;
+        let session = session.clone();
+        let company = company.clone();
+        async move {
+            let (status, _, answer) = api
+                .call("POST", path, Some(&session), Some(&company), Some(body))
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{path} {answer}");
+            answer["data"]["id"].as_str().unwrap().to_string()
+        }
+    };
+    let soy = created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" })).await;
+    let a = created("/partners", json!({ "name": "Parceiro A", "phone": "(14) 98888-7001", "document": "529.982.247-25", "types": ["producer"] })).await;
+    let b = created("/partners", json!({ "name": "Parceiro B", "phone": "(14) 98888-7002", "document": "111.444.777-35", "types": ["producer"] })).await;
+    let body = json!({ "movements": [
+        { "kind": "adjustment", "direction": "increase", "reason": "Troca", "lines": [{ "product_id": soy, "owner_id": b, "quantity": 1_000 }] },
+        { "kind": "transfer", "transfer_purpose": "correction", "confirm_negative_balance": true, "lines": [
+            { "product_id": soy, "owner_id": a, "quantity": 1_000 },
+            { "product_id": soy, "owner_id": b, "quantity": 1_000 }
+        ] }
+    ] });
+
+    let (status, refused) = mcp_send(&api.router, "POST", BATCH, &access, None, &body).await;
+    assert_ne!(status, StatusCode::CREATED, "{refused}");
+
+    let (token, batch) = preview(&api.router, &access, &[("POST", BATCH, body.clone())]).await;
+    let header = format!("{token}; item=0; batch={batch}");
+    let (status, out) = mcp_send(&api.router, "POST", BATCH, &access, Some(&header), &body).await;
+    assert_eq!(status, StatusCode::CREATED, "{out}");
+    assert_eq!(out["negative_balances"][0]["index"], 1, "{out}");
+    assert_eq!(out["negative_balances"][0]["quantity"], -1_000, "{out}");
+
+    api.dispatcher.deliver_pending().await;
+    let confirmation: Uuid = sqlx::query_scalar("SELECT id FROM auth.assistant_confirmations")
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+    let afters: Vec<Value> = sqlx::query_scalar(
+        "SELECT after FROM audit.change_records WHERE action = 'inventory.movement.register_batch'",
+    )
+    .fetch_all(&api.pool)
+    .await
+    .unwrap();
+    assert_eq!(afters.len(), 2);
+    for after in &afters {
+        assert_eq!(after["batch_id"], confirmation.to_string(), "{after}");
+    }
+    assert!(
+        afters
+            .iter()
+            .any(|after| after["negative_balance_confirmed"] == true)
+    );
+}
+
+/// ADR 0031 L-2 (Alicerce): the pre-merge number, a 50-movement preview's
+/// p95 on this machine. Run on demand:
+/// `cargo test -p app --bin app -- --ignored s2_measure_the_preview_of_fifty_movements --nocapture`.
+#[sqlx::test]
+#[ignore = "a measurement, not a check"]
+async fn s2_measure_the_preview_of_fifty_movements(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let mut partners = Vec::new();
+    for (index, document) in ["529.982.247-25", "111.444.777-35"].iter().enumerate() {
+        partners.push(
+            world
+                .producer(
+                    &format!("Parceiro {index}"),
+                    &format!("(14) 98888-70{index:02}"),
+                    document,
+                )
+                .await,
+        );
+    }
+    let movements: Vec<Value> = (0..50)
+        .map(|index| {
+            if index % 2 == 0 {
+                world.correction(Some(&partners[0]), Some(&partners[1]), 1_000, None)
+            } else {
+                world.decrease(Some(&partners[1]), 500, None)
+            }
+        })
+        .collect();
+    let mut took = Vec::new();
+    for _ in 0..40 {
+        let started = std::time::Instant::now();
+        let (status, preview) = world.batch(BATCH_PREVIEW, movements.clone()).await;
+        took.push(started.elapsed());
+        assert_eq!(status, StatusCode::OK, "{preview}");
+    }
+    took.sort();
+    let p95 = took[(took.len() * 95).div_ceil(100) - 1];
+    println!(
+        "preview of 50 movements over {} runs: p50 {:?}, p95 {:?}, max {:?}",
+        took.len(),
+        took[took.len() / 2],
+        p95,
+        took[took.len() - 1]
+    );
+}
