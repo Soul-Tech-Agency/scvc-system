@@ -28,14 +28,14 @@ paths:
                       code: negative_balance_unconfirmed
                       message: "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo."
                       field: lines.0.quantity
-                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kg, current: -139634940, resulting: -215560980 }
+                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: -139634940, resulting: -215560980 }
                 company_stock:
                   value:
                     error:
                       code: insufficient_stock
                       message: "Saldo insuficiente no estoque da companhia."
                       field: lines.0.quantity
-                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: null, harvest_id: null, unit: kg, current: 1000000, resulting: -74926040 }
+                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: null, harvest_id: null, unit: kilogram, current: 1000000, resulting: -74926040 }
                 hidden_quantities:
                   summary: caller without stock_balance:read
                   value:
@@ -43,7 +43,7 @@ paths:
                       code: negative_balance_unconfirmed
                       message: "O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo."
                       field: lines.0.quantity
-                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: null, unit: kg, current: null, resulting: null }
+                      balance: { index: 0, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: null, unit: kilogram, current: null, resulting: null }
   /movements/batch:
     post:
       operationId: inventory_movement_batch_register
@@ -103,7 +103,7 @@ paths:
                 data:
                   balance_checked: true
                   negative_balances:
-                    - { index: 1, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kg, current: -139634940, resulting: -215560980, confirmation_required: true }
+                    - { index: 1, line: 0, product_id: 1a000000-0000-4000-8000-000000000001, owner_id: 2b000000-0000-4000-8000-000000000002, harvest_id: 3c000000-0000-4000-8000-000000000003, unit: kilogram, current: -139634940, resulting: -215560980, confirmation_required: true }
         "403": { description: "forbidden (no movement:create, read-only assistant connection, or integration key)" }
         "409": { description: "`contention` (lock not obtained within lock_timeout, deadlock, serialization failure, or the 10 s deadline); nothing written" }
         "404": { description: not_found, with error.index }
@@ -155,7 +155,7 @@ components:
         product_id: { type: string, format: uuid }
         owner_id: { type: [string, "null"], format: uuid, description: "null = the company's own stock" }
         harvest_id: { type: [string, "null"], format: uuid, description: "null = sem safra" }
-        unit: { type: string, description: "the product's unit" }
+        unit: { type: string, enum: [kilogram, liter, unit], description: "the product's unit, the same enum as ProductData.unit (Peneira S1 F-2)" }
         current: { type: [integer, "null"], description: "balance before this line, after earlier lines of the batch; null without stock_balance:read" }
         resulting: { type: [integer, "null"], description: "current + the line's quantity; null without stock_balance:read" }
     ErrorBody:

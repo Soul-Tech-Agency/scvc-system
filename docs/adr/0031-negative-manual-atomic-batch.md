@@ -93,13 +93,13 @@ pub fn negative_policy(movement: &Movement, line: &MovementLine) -> NegativePoli
     "balance": {
       "index": 0, "line": 0,
       "product_id": "…", "owner_id": "…", "harvest_id": "…" | null,
-      "unit": "kg",
+      "unit": "kilogram",
       "current": -139634940, "resulting": -215560980
     } } }
 ```
 
 - `index` is the movement's position in a batch (0 on the single route); `line` is the line (0 origin, 1 destination); `field` names the quantity as today.
-- `harvest_id: null` means "sem safra" (AC-8). `unit` is the product's unit; quantities are in the product's smallest unit (grams for a grain in kg), like every quantity of the movement contract.
+- `harvest_id: null` means "sem safra" (AC-8). `unit` is the product's unit, from the product unit enum (`kilogram` | `liter` | `unit`, as `ProductData.unit`); quantities are in the product's smallest unit (grams for a grain in kg), like every quantity of the movement contract.
 - **Visibility (AC-3, ADR 0013 D9):** `current` and `resulting` are numbers only for the owner or a member with `stock_balance:read`; otherwise both are `null`, and the key and the code still tell the screen which balance and why.
 - `current` is the balance **as locked by the transaction**, after the earlier lines of the same batch on the same key (AC-22); `resulting = current + line quantity` (negative quantity for a decrease).
 - **Kernel shape:** `shared_kernel` gets `StockShortfall { index, line, product_id, owner_id, harvest_id, unit, current, resulting }` and a `UseCaseError::StockShortfall { code, message, field, shortfall, shows_balances }` variant, rendered as 422 with `error.balance` (quantities nulled when `shows_balances` is false). It is additive; the compiler finds every exhaustive match. `Registration::InsufficientStock` and the new `Registration::NegativeUnconfirmed` carry the shortfall.
