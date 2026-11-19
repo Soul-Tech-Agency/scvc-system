@@ -204,6 +204,18 @@ Numbers show in pt-BR, in the product's unit (kg in the movement form, as today)
 - **AC-24. The write still decides.**
   - The preview reflects the moment it was made. At the apply every check runs again. If one fails there (a ticket in between, a harvest removed), the atomic batch writes nothing (AC-14).
   - If a balance cannot be read in the preview, the preview says: "Não foi possível conferir o saldo de {parceiro} agora. Se o lançamento deixar o saldo negativo, ele não será lançado." It carries no flag, as #72 AC-3b does.
+- **AC-24a. Member without `stock_balance:read`: field checks kept, balance hidden.** *(PO, 2026-11-19, ADR 0031 delta review D-2; team-level choice)*
+  - Given a member who may register movements but not read balances, then the preview still runs every check of AC-21 that does not depend on a balance: the schema, the `reason`'s length and control characters, existence, permission, the purpose.
+  - Such a failure makes the preview not ready, with the write's message, as for any member. Problem 3 never depends on a permission.
+  - Only the balance result is hidden:
+    - no current or resulting value;
+    - no "Saldo negativo" line;
+    - no refusal for a balance;
+    - no confirmation flag.
+  - The item shows: "Não foi possível conferir o saldo de {parceiro} com a sua permissão. Se o lançamento deixar o saldo negativo, ele não será lançado."
+  - The write decides the balance (AC-24). A movement that needs a confirmation fails at the apply, and the atomic batch writes nothing (AC-14).
+  - Such a member registers it on the screen, which asks for the confirmation without numbers (AC-12), or asks a member who can read balances.
+  - **Rejected alternative:** dropping the whole preview check for these members. It would bring Problem 3 back (a 201-character `reason` failing only at the apply).
 
 ### S3 (decided as a next step). Preview parity for every assistant write
 
