@@ -1,10 +1,11 @@
 # "Estornar" on manual exits, losses and adjustments
 
-**Status:** **specified 2026-11-19** (draft for the plan; no code until the user approves the plan). S1 and S2 become **ready** once the user answers Q-1 to Q-4; S3 depends on S1; S4 (optional setting) waits for Q-5 and Q-6.
-**Backlog:** proposed as backlog item **#83**, widened: #83 was opened as a stub on `build/po-negative-manual` (`features/reverse-manual-adjustment.md` (on that branch), adjustments only). This spec covers manual exits, losses and adjustments and replaces the stub when both branches are integrated (the Maestro confirms the number and the merge; see [Notes for integration](#notes-for-integration)).
+**Status:** **ready (S1 backend with the MCP texts; S2 web, detail page only, after S1's OpenAPI and the design delta)**. The user answered Q-1 to Q-8, Q-3b, Q-FE-1 and Q-FE-2 on 2026-11-19 ~14:20, as recommended except **Q-2 (changed)** and **Q-7 (accepted with a precision)**. See [Answered questions](#answered-questions) and `docs/delivery/decisions.md`. S4 (the setting) is **postponed** (Q-5).
+**Backlog:** #83 (already in the backlog; it was opened as a stub for manual adjustments, `features/reverse-manual-adjustment.md` on `build/po-negative-manual`). This spec widens it to manual exits, losses and adjustments and replaces the stub at integration.
 **Request (canonical input):** `inbox/specs/manual-movement-reversal-request.md` (the user's task, 2026-11-19 ~13:20).
-**Depends on:** #82 S1/S2 (`build/be-negative-manual`; same usecases, routes and assistant writes). This work is planned on top of #82.
-**Modules:** `inventory`, `finance` (closing guard; withdrawals follow reversals as today), `farming` (read only: planting costs), `mcp`, `audit`, frontend.
+**Plan and contract:** `inbox/reports/prancheta-manual-reversal-plan.md` (D1-D12, slices); ADR 0032 (Prancheta, in progress) holds the codes and fields. This spec holds the outcomes and the pt-BR wording.
+**Depends on:** #82 S1/S2 (`build/be-negative-manual`; same usecases, routes and assistant writes, and the negative-balance confirmation reused here).
+**Modules:** `inventory`, `finance` (closing guard read through a port; withdrawals follow reversals as today), `farming` (read only: planting costs), `mcp`, `audit`, frontend.
 
 **Canonical rules this spec relies on (not duplicated):**
 - [transfers and reversals](../../../backend/crates/inventory/docs/transfers-and-reversals.md) (Reversing a movement)
@@ -12,16 +13,16 @@
 - [stock balances](../../../backend/crates/inventory/docs/stock-balances.md) (Average cost; negative-balance policy of ADR 0013/ADR 0031)
 - [finance stock and pricing](../../../backend/crates/finance/docs/stock-and-pricing.md) (Applying a movement, steps 4-5)
 - [fields](fields.md) (#39: field applications and planting costs)
-- `features/negative-manual-movements.md` (#82; on `build/po-negative-manual`, not yet on this base)
+- `features/negative-manual-movements.md` (#82; on `build/po-negative-manual`, not yet on this base): the confirmation of a partner's negative balance (its AC-1 to AC-4, AC-11 to AC-13)
 
 ## Problem
 
-On the farm, agrochemicals were taken out of stock with **manual exits** ("Uso na Soja 2026/27": kind `exit`, origin `manual`, `used_in_harvest_id` = the harvest). Their cost went to the whole harvest. Now each **field application** (`POST /field-applications`, #39) creates its own exit (origin `field_application`) and puts the cost on the talhão (planting). With both, each product is counted twice: the stock runs out and the harvest cost doubles.
+On the farm, agrochemicals were taken out of stock with **manual exits** ("Uso na Soja 2026/27": kind `exit`, origin `manual`, `used_in_harvest_id` = the harvest). Their cost went to the whole harvest. Now each **field application** (`POST /field-applications`, #39) creates its own exit (origin `field_application`) and puts the cost on the talhão (planting). With both, every product is counted twice: the stock runs out and the harvest cost doubles.
 
-The fix is to undo those manual exits. Today it cannot be done: `POST /movements/{id}/reverse` ("Estornar") accepts only `Purchase`/`Sale` transfers and input-purchase entries.
+The fix is to undo those manual exits. Today that is not possible: `POST /movements/{id}/reverse` ("Estornar") accepts only `Purchase`/`Sale` transfers and input-purchase entries. The same need exists for a wrong manual adjustment (#82: the increase `01a1f139-adae-73ba-9b5c-e42512ba9f96` on a producer's balance).
 
-**Users:** the farm's owner and members with `movement:create`; the assistant (MCP) acting for them.
-**Outcome:** a wrong or superseded manual exit, loss or adjustment is undone with one "Estornar", linked to the original; stock, average cost and harvest cost come back as if it had not counted, and the history stays complete.
+**Users:** the owner and members with `movement:create`; the assistant (MCP) acting for them; integration keys with today's access to the route.
+**Outcome:** a wrong or superseded manual exit, loss or adjustment is undone with one "Estornar", linked to the original. Stock, average cost and harvest cost come back as if it had not counted, and the history stays complete.
 
 ## What exists today (verified on `build/be-negative-manual` @ bb2d6a59)
 
@@ -29,18 +30,17 @@ The fix is to undo those manual exits. Today it cannot be done: `POST /movements
 |---|---|
 | `is_reversible` is true only for a `Transfer` with purpose `Purchase`/`Sale` and an `Entry` with origin `InputPurchase`, never reversed | `backend/crates/inventory/src/enterprise/entities/movement.rs:311-323` |
 | A `Reversal` is never reversed ("Um estorno não é estornado.") | `movement.rs:190-192` |
-| The reversal is built **without** `reason` and **without** `used_in_harvest_id` | `movement.rs:197-206` |
+| The reversal keeps each line's product, owner, **harvest** and quantity with the sign flipped; it is built **without** `reason` and **without** `used_in_harvest_id` | `movement.rs:189-207` |
 | Reversing requires `movement:create`; the refusal is `movement_not_reversible`, "Este movimento não pode ser estornado." | `backend/crates/inventory/src/application/usecases/movement/reverse.rs:59-72` |
 | Audit: one action `reverse` per reversal | `reverse.rs:108-112` |
 | A movement is reversed at most once (unique `origin_id` among `reversal` origins) | `inventory/docs/movements.md:57,120` |
-| `reversed_by_id` is derived from the reversal (the original row is not updated) | `inventory/src/infra/database/export/mod.rs:178` |
+| `reversed_by_id` is derived from the reversal; the original row is not updated | `inventory/src/infra/database/export/mod.rs:178` |
 | A reversal carries the reversed lines' costs with their signs flipped (the reversal of an `Exit` puts its cost back) | `inventory/docs/stock-balances.md:41` |
-| A reversal never takes a balance below zero (`insufficient_stock`); an entry into a negative balance keeps the whole cost above zero for a reversal | `stock-balances.md:23,25` |
-| Harvest costs = exits and losses with this `used_in_harvest_id`, **minus their reversals** | `inventory/src/infra/http/harvest.rs:366` |
+| Today every reversal line uses the `Never` negative policy (`insufficient_stock`) | `stock-balances.md:23` |
+| Harvest costs = exits and losses with this `used_in_harvest_id`, **minus their reversals** (through the link to the original) | `inventory/src/infra/http/harvest.rs:366`; plan D3 |
 | Field applications never take the stock below zero | `stock-balances.md:23` |
-| A manual `Exit` on a producer's balance is a **withdrawal** in `finance` (drying/cleaning fee receivable); a reversal of a withdrawal's movement cancels it, or marks it `Reverted` if its title has settlements | `finance/docs/stock-and-pricing.md:34-35` |
+| A manual `Exit` on a producer's balance is a **withdrawal** in `finance`; a reversal of its movement cancels it, or marks it `Reverted` if its title has settlements | `finance/docs/stock-and-pricing.md:34-35` |
 | Harvest closing status is `closed` or `reopened` | `backend/crates/finance/src/enterprise/value_objects/closing_status.rs:2-5` |
-| Foliar is a sub-item of fertilizer, not a category; categories are `agrochemical` (Defensivos agrícolas) and `fertilizer` (Fertilizantes) | `inventory/docs/product-categories.md:80`, `inventory/docs/products-and-harvests.md:46,48` |
 
 ## Scope
 
@@ -48,122 +48,147 @@ The fix is to undo those manual exits. Today it cannot be done: `POST /movements
 - "Estornar" for movements with origin `manual` and kind `exit`, `loss` or `adjustment` (increase or decrease).
 - An optional reason on the reversal.
 - The harvest-closing guard for these manual reversals.
-- Web ("Estornar" on manual movements in the list and the detail, with a confirmation) and the assistant (`inventory_movement_reverse`).
+- A partner's balance may go below zero through a reversal, on explicit confirmation, as #82 S1 (Q-2).
+- Web: "Estornar" on the **movement detail page** only (Q-FE-1), with a confirmation. Assistant: `inventory_movement_reverse`.
 - Audit, as every write.
-- Optional slice S4: the company setting "Defensivos só saem do estoque por aplicação".
 
-**Out (confirmed by the request unless marked):**
-- Partial reversal (reverse part of the quantity): **no** (user).
+**Out:**
+- Partial reversal (part of the quantity): no (user).
 - Other origins (`ticket`, `field_application`, `harvest_closing`, `purchase`, `input_purchase`, `reversal`) keep their rules; nothing is widened for them (user).
-- Manual `entry` and manual `Correction` transfers: **not requested**; they stay not reversible (proposal; a manual entry can be undone with a decrease adjustment, a `Correction` with another `Correction`, as today).
+- Manual `entry` and manual transfers (`Correction` included): not requested; they stay not reversible.
 - Editing or deleting the original movement or its lines: never (append-only ledger; user).
-- Bulk reversal of many movements at once: not requested (proposal: out; the farm reverses its "Uso na Soja" exits one by one, or the assistant does it one per confirmation).
+- An "Estornar" action in the movements **list**: no (Q-FE-1; the list links to the detail).
+- A "Motivo" field on the finance reversals (purchase, sale, input purchase): no for now (Q-FE-2). The backend accepts a reason on any reversal, so it can come later without a contract change.
+- Bulk reversal of many movements at once: not requested.
+- The setting "Defensivos só saem do estoque por aplicação": later, its own slice S4 (Q-5).
 
 ## Business rules
 
-Labels: **[C]** confirmed by the user's request · **[E]** existing rule, unchanged · **[P]** proposal pending the user (see Questions).
+Labels: **[C]** confirmed (the request or the user's answers of 2026-11-19 ~14:20) · **[E]** existing rule, unchanged.
 
 1. **[C]** A movement with origin `manual` and kind `exit`, `loss` or `adjustment`, not yet reversed, can be reversed.
-2. **[C]** The reversal is a new movement (`Reversal`, linked to the original) that mirrors every line: same product, owner, harvest, quantity and cost, opposite sign. The original and its lines never change; the original shows it was reversed and by which movement.
-3. **[C]** If the original has a harvest of use (`used_in_harvest_id`), the reversal carries the same harvest, so every harvest cost report nets it out: `GET /harvests/{id}/costs`, the planting costs (where the harvest's spend shows) and the harvest closing preview.
-4. **[C][E]** The stock comes back at the **original line's cost**, not at today's average (stock-balances.md:41). The product's average cost is recomputed by the existing rules: the balance's value grows by the original cost and its quantity by the original quantity. When later movements happened in between, the new average is (value now + original cost) / (quantity now + original quantity).
-5. **[C]** The optional reason typed by the user is stored on the reversal, under the existing `reason` guard (length, personal data in the audit).
-6. **[C]** A movement already reversed cannot be reversed again; a reversal cannot be reversed. Two simultaneous attempts on the same movement: exactly one succeeds, the other is refused, and nothing else is written.
-7. **[C][P]** Refused when a harvest touched by the movement has an **active closing**: the closing of that harvest exists with status `closed` (not `reopened`). "Touched" = the `used_in_harvest_id` or the harvest of any line (grain). The message asks to reopen the closing first. (Q-3 confirms the definition.)
-8. **[E]** The reversal of an exit, a loss, or a decrease adjustment **adds** stock: it is always possible on quantity. Into a negative partner balance, the existing rule for reversals applies (stock-balances.md:25).
-9. **[P]** The reversal of an **increase** adjustment **takes** stock. If the balance no longer has the quantity, it is refused with `insufficient_stock` and nothing is written, as every reversal today (proposal; Q-2 asks whether a partner's balance may go below zero here on confirmation, as #82 allows for a manual decrease).
-10. **[E][P]** The reversal of a manual exit on a **producer's balance** (a withdrawal in `finance`) cancels that withdrawal and its fee receivable, or marks it `Reverted` if the receivable was already settled, by the existing rule (finance stock-and-pricing.md:35). Q-4 confirms these are in scope.
-11. **[C]** Permission: the same as the current "Estornar" (`movement:create`, or the owner). No new permission (proposal; Q-1 option).
-12. **[C]** Every reversal is in the audit log, as the current reversals (action `reverse`), with the reason.
-13. **[C][E]** Reversals of `Purchase`/`Sale` transfers and input-purchase entries behave exactly as today (same results, codes and messages).
+2. **[C]** The reversal is a new movement (`Reversal`, linked to the original) that mirrors every line: same product, owner, **line harvest**, quantity and cost, opposite sign. The original and its lines never change; the original shows that it was reversed and by which movement. A grain line keeps its harvest on the reversal, so the grain never comes back as "sem safra" (Q-7).
+3. **[C]** The harvest of use is **not copied** to the reversal (`used_in_harvest_id` stays empty on it; Q-7). Every harvest cost report still nets the reversal out, through the link to the original: `GET /harvests/{id}/costs` drops by the original's cost. The planting costs read only `farming`'s records and the closing preview reads only grain balances, so neither counts a manual input exit (plan D3). A harvest-filtered movement list shows the original with its "Estornado" mark.
+4. **[C][E]** The stock comes back at the **original line's cost**, not at today's average (Q-3b; stock-balances.md:41). The balance's value grows by the original cost and its quantity by the original quantity. With later movements in between, the new average is (value now + original cost) / (quantity now + original quantity). Rounding leaves at most a few cents.
+5. **[C]** The optional reason typed by the user is stored on the reversal. Same rule as a movement's reason: trimmed; empty or spaces only = no reason; at most 200 characters; personal data in the audit.
+6. **[C]** A movement already reversed cannot be reversed again; a reversal cannot be reversed. Two simultaneous attempts on the same movement: exactly one succeeds, the other is refused as a conflict, and nothing else is written.
+7. **[C]** Refused when a harvest touched by the movement has a **closing in force**: a closing of that harvest with status `closed` (not `reopened`), **partial closings included** (Q-3). "Touched" = the original's `used_in_harvest_id` or the harvest of any of its lines. The message names the harvest and asks to reopen the closing first. This guard applies only to the manual reversals of this spec.
+8. **[C]** A closing and a reversal committed at the same instant are not detected against each other; this race is accepted and documented (Q-8). The next reopen and close recomputes the figures.
+9. **[E]** The reversal of an exit, a loss or a decrease adjustment **adds** stock and is never refused for the balance. Into a negative partner balance, the existing rule for a reversal's cost applies (stock-balances.md:25).
+10. **[C] (Q-2, changed by the user)** The reversal of an **increase** adjustment **takes** stock:
+    - **a partner's balance** may go below zero, or further below, only with the **explicit confirmation** of #82 S1. Without it, nothing is written and the refusal carries the balance key, the current balance and the resulting balance, so the screen and the assistant can ask for the confirmation. The visibility of the numbers, the audit mark ("confirmed", by whom, through which channel) and which channels may confirm follow #82 S1 exactly as for a manual decrease adjustment;
+    - **the company's own stock** is never negative: refused with "Saldo insuficiente no estoque da companhia.", with or without confirmation; nothing is written;
+    - the successful answer lists the partner balances the reversal left below zero, as `POST /movements` does.
+11. **[C] (Q-4)** The reversal of a manual exit on a **producer's balance** (a withdrawal in `finance`) cancels that withdrawal and its fee receivable, or marks it `Reverted` if the receivable already has settlements (existing rule, finance stock-and-pricing.md:35). An exit of the company's own stock has no `finance` record.
+12. **[C] (Q-1)** Permission: the same as the current "Estornar": `movement:create`, or the owner. Integration keys keep today's access to the route.
+13. **[C]** Every reversal is in the audit log as the current reversals (action `reverse`), with the reason and, when confirmed, the negative-balance mark of rule 10.
+14. **[C][E]** Reversals of `Purchase`/`Sale` transfers and input-purchase entries behave exactly as today: same results, codes and messages, no reason field on their screens.
 
-## Error messages (pt-BR, required wording)
+## Error and confirmation messages (pt-BR, required wording)
 
-The codes and their HTTP statuses are the Architect's contract; the wording and the distinction between cases are required. **[P]** for the wording.
+The codes, sub-codes and statuses are ADR 0032's (Prancheta). The wording and the distinction between cases are binding; the final layout of the texts on screen is the Product Designer's.
 
 | Case | Message |
 |---|---|
 | Already reversed | Este movimento já foi estornado. |
 | It is a reversal | Um estorno não pode ser estornado. |
-| Origin or kind not reversible (ticket, field application, harvest closing, manual entry, `Correction`, …) | Este movimento não pode ser estornado. (unchanged) |
-| Harvest with an active closing | A safra {nome da safra} está fechada. Reabra o fechamento da safra para estornar este movimento. |
-| Increase adjustment and the balance no longer has the quantity | the existing `insufficient_stock` message, unchanged |
-| S4: setting on, manual exit of a defensivo/fertilizante with a harvest of use | Com a configuração "Defensivos só saem do estoque por aplicação" ligada, registre o uso deste produto pela aplicação no talhão. |
-
-Assumption: for purchase/sale/input-purchase reversals the code stays `movement_not_reversible`; whether their "already reversed" case also gets the clearer text is the Architect's call, provided rule 13 holds (same codes).
+| Origin or kind not reversible (ticket, field application, harvest closing, manual entry, transfer, …) | Este movimento não pode ser estornado. (unchanged) |
+| Harvest with a closing in force | A safra {safra} está fechada. Reabra o fechamento da safra antes de estornar este movimento. |
+| Increase-adjustment reversal, partner going negative, unconfirmed | the #82 S1 confirmation: "O saldo de {parceiro} vai ficar negativo." (or "fica mais negativo" when already below zero), with "Saldo de {parceiro} em {produto}, safra {safra} (or "sem safra"): hoje {atual}; depois deste estorno, {resultante}." for those who may see balances |
+| Increase-adjustment reversal, company stock without the quantity | Saldo insuficiente no estoque da companhia. (existing) |
+| Reason over 200 characters | O motivo deve ter no máximo 200 caracteres. |
+| Two reversals at once (the loser) | the existing conflict answer; the screen re-reads and shows the movement as "Estornado" |
 
 ## Acceptance criteria
 
-### S1: backend reversal of manual exits, losses and adjustments
+### S1: backend reversal of manual exits, losses and adjustments (with the MCP texts)
 
 - **AC-1 (the user's test 1)** Given a manual exit of 10 L of Score Flexi with cost R$ 2.740,17 and `used_in_harvest_id` = harvest X (company's own stock), when the user reverses it, then:
   - the Score Flexi balance grows by 10 L and its value by R$ 2.740,17;
-  - `GET /harvests/X/costs` shows Score Flexi's cost R$ 2.740,17 lower and its quantity 10 L lower (the total too);
-  - the original movement keeps every field and line as before, and its `reversed_by_id` is the new reversal;
-  - the reversal has kind `reversal`, is linked to the original, carries harvest X as its harvest of use, and its line is +10 L at R$ 2.740,17.
+  - `GET /harvests/X/costs` shows Score Flexi's cost R$ 2.740,17 lower and its quantity 10 L lower (and the total too);
+  - the original keeps every field and line as before, and its `reversed_by_id` is the new reversal;
+  - the reversal has kind `reversal`, is linked to the original, has no harvest of use of its own (Q-7), and its line is +10 L at R$ 2.740,17.
 - **AC-2** Given a manual loss (with or without a harvest of use), when reversed, then the stock and value come back as in AC-1; with a harvest of use, the harvest cost drops by the loss's cost.
-- **AC-3** Given a manual decrease adjustment, when reversed, then the balance grows by its quantity and its cost. Given a manual increase adjustment, when reversed, then the balance drops by its quantity and its cost; if the balance no longer has the quantity, it is refused (`insufficient_stock`) and nothing is written (pending Q-2).
-- **AC-4** Given a movement with a reason typed in the reversal request, then the reversal stores that reason; without a body or with an empty reason, the reversal has no reason. A reason over the existing limit is refused with the existing `reason` error.
-- **AC-5 (the user's test 2)** Given a movement already reversed, when reversed again, then it is refused with "Este movimento já foi estornado." and nothing is written (no movement, no balance change, no audit write action, no event).
-- **AC-6** Given a reversal, when someone tries to reverse it, then it is refused with "Um estorno não pode ser estornado." and nothing is written.
-- **AC-7** Given two reversal requests for the same movement at the same time, then exactly one reversal exists afterwards and the other request gets the AC-5 refusal.
-- **AC-8 (the user's test 3)** Given a manual exit whose harvest of use has a closing with status `closed`, when reversed, then it is refused with the closing message naming the harvest, and nothing is written. Given the closing was `reopened`, the reversal succeeds.
-- **AC-9** Given movements of origin `ticket`, `field_application`, `harvest_closing`, a manual `entry` or a manual `Correction` transfer, when reversed, then they are refused with "Este movimento não pode ser estornado." exactly as today.
-- **AC-10 (the user's test 5)** Reversals of `Purchase`/`Sale` transfers and of input-purchase entries give the same results, codes and messages as before; the existing reverse tests pass unchanged.
-- **AC-11** Given a manual exit of a producer's grain (a withdrawal), when reversed, then `finance` cancels that withdrawal and removes its fee receivable; if the receivable has settlements, the withdrawal becomes `Reverted` and the receivable stays (existing rule; pending Q-4).
-- **AC-12** Company isolation: a movement of another company is answered as not found (404), and a reversal never touches another company's balance. Permission: without `movement:create` (and not owner) → 403; the owner always can.
-- **AC-13** Audit: each reversal writes one audit record with action `reverse`, the reversal and the original's id, and the reason (as personal data, like `reason` today).
-- **AC-14 (average cost)** Given Score Flexi with 30 L worth R$ 9.000,00 after the exit (average R$ 300,00/L) and an exit reversed of 10 L at R$ 2.740,17, then the balance is 40 L worth R$ 11.740,17 (average R$ 293,50/L, rounded half up as today).
-- **AC-15 (the user's test 4)** Given the manual exit of AC-1 was reversed, when a field application of 10 L of Score Flexi on a planting of harvest X is registered, then it takes the stock, its cost goes to the planting (`GET /plantings/{id}/costs` shows it), and harvest X's cost for Score Flexi counts it once (not twice).
+- **AC-3** Given a manual decrease adjustment, when reversed, then the balance grows by its quantity and its cost.
+- **AC-4 (Q-7, line harvest)** Given a manual grain movement (exit, loss or adjustment) whose line is in harvest H, when reversed, then the reversal's line is in harvest H, the balance of harvest H changes, and the "sem safra" balance does not.
+- **AC-5 (Q-2, partner negative)** Given a manual **increase** adjustment on a partner's balance, and that balance no longer has the quantity:
+  - sent **without** the confirmation → nothing is written; the refusal carries the partner, product, harvest (or "sem safra"), the current and the resulting balance (the numbers only for the owner or a member with `stock_balance:read`, as #82 AC-3/AC-11);
+  - sent **with** the confirmation → the reversal is registered; the balance goes below zero (or further below); the answer lists that balance among those left below zero; the audit marks it confirmed, by whom and through which channel (#82 AC-13).
+- **AC-6 (the real case)** Given the increase adjustment `01a1f139-adae-73ba-9b5c-e42512ba9f96` of 75.926,04 kg on Marco Filho, whose balance in that product and harvest is 36.867,56 kg, when it is reversed with the confirmation, then the balance becomes **−39.058,48 kg**. Without the confirmation, the refusal shows hoje 36.867,56 kg and depois −39.058,48 kg. (The current balance is derived from the user's figure: −39.058,48 + 75.926,04; QA checks it on the data at the time.)
+- **AC-7 (company stock)** Given a manual increase adjustment on the company's own stock that the balance no longer has, when reversed, with or without the confirmation, then it is refused with "Saldo insuficiente no estoque da companhia." and nothing is written.
+- **AC-8** Given a reason in the request, then the reversal stores it trimmed; no body, an empty body, `{}`, an empty or blank reason → the reversal has no reason, and the request works as today. A reason over 200 characters is refused with "O motivo deve ter no máximo 200 caracteres." and nothing is written.
+- **AC-9 (the user's test 2)** Given a movement already reversed, when reversed again, then it is refused with "Este movimento já foi estornado." and nothing is written (no movement, no balance change, no audit write record, no event).
+- **AC-10** Given a reversal, when someone tries to reverse it, then it is refused with "Um estorno não pode ser estornado." and nothing is written.
+- **AC-11** Given two reversal requests for the same movement at the same time, then exactly one reversal exists afterwards, the balance changed once, and the other request gets the existing conflict answer with nothing written.
+- **AC-12 (the user's test 3)** Given a manual exit whose harvest of use, or a line's harvest, has a closing `closed` (full or partial), when reversed, then it is refused with the closing message naming the harvest, and nothing is written. Given that closing was `reopened`, the reversal succeeds.
+- **AC-13** Given movements of origin `ticket`, `field_application`, `harvest_closing`, a manual `entry` or a manual transfer (`Correction` included), when reversed, then they are refused with "Este movimento não pode ser estornado." exactly as today.
+- **AC-14 (the user's test 5)** Reversals of `Purchase`/`Sale` transfers and of input-purchase entries give the same results, codes and messages as before; the existing reverse tests pass unchanged; the closing guard of AC-12 is not applied to them.
+- **AC-15 (Q-4)** Given a manual exit of a producer's grain (a withdrawal), when reversed, then `finance` cancels that withdrawal and removes its fee receivable; if the receivable has settlements, the withdrawal becomes `Reverted` and the receivable stays.
+- **AC-16** Company isolation: a movement of another company is answered as not found (404), and a reversal never touches another company's balance. Permission: without `movement:create` (and not owner) → 403; the owner always can.
+- **AC-17** Audit: each reversal writes one audit record with action `reverse`, naming the reversal and the original, with the reason as personal data, and the confirmation mark of AC-5 when there was one.
+- **AC-18 (average cost)** Given Score Flexi with 30 L worth R$ 9.000,00 after the exit (average R$ 300,00/L), and an exit of 10 L at R$ 2.740,17 reversed, then the balance is 40 L worth R$ 11.740,17 (average R$ 293,50/L, rounded half up as today).
+- **AC-19 (the user's test 4)** Given the manual exit of AC-1 was reversed, when a field application of 10 L of Score Flexi on a planting of harvest X is registered, then it takes the stock, its cost goes to the planting (`GET /plantings/{id}/costs` shows it), and harvest X's cost for Score Flexi counts it once, not twice.
+- **AC-20 (assistant)** `inventory_movement_reverse` accepts the manual exits, losses and adjustments above, with an optional reason, the same guards and messages, and the confirmation of AC-5 under #82 S1's rules for the assistant. Its description says that manual exits, losses and adjustments are now reversible (besides purchase/sale transfers and input-purchase entries) and that a harvest with a closing in force must be reopened first. Its preview shows the product, the quantity, the cost and the harvest of the original, and refuses what the write would refuse (#82 preview parity).
 
-### S2: web "Estornar" on manual movements (depends on S1)
+### S2: web "Estornar" on the movement detail page (depends on S1's OpenAPI and the design delta)
 
-- **AC-16** In the movements list and the movement detail, a manual exit, loss or adjustment not yet reversed shows the action "Estornar" to users who may reverse; it is hidden for those who may not, for a reversed movement, for a reversal, and for the origins of AC-9.
-- **AC-17** "Estornar" opens a confirmation showing the product, the owner (or "Estoque próprio"), the quantity with its unit, the cost (as the detail shows it today), the harvest of use (or the line's harvest), and an optional field "Motivo do estorno". Confirming reverses it; cancelling writes nothing.
-- **AC-18** After a reversal, the original shows that it was reversed, with a link to the reversal ("Estornado por …"), and the reversal shows the movement it undid ("Estorno de …") and its reason. The balances and the harvest costs page show the new figures on the next load.
-- **AC-19** Each refusal of AC-3, AC-5, AC-6, AC-8 shows its pt-BR message in the dialog; nothing changes on screen.
+- **AC-21** On the **movement detail page**, a manual exit, loss or adjustment not yet reversed shows "Estornar" to users who may reverse (others see today's reader hint). It is not shown for a reversed movement, a reversal, or the origins of AC-13. The movements list has no "Estornar" action.
+- **AC-22** "Estornar" opens a confirmation summarising each line: product, owner (or "Estoque próprio"), quantity with its unit, cost, harvest (or "sem safra"); for an exit or loss with a harvest of use, the sentence "O custo sai da safra {safra}"; and an optional field "Motivo (opcional)" with a 200-character limit. Confirming reverses; cancelling writes nothing.
+- **AC-23 (Q-2 on screen)** When the reversal would take a partner's balance below zero (AC-5), the dialog shows #82 S1's negative-balance confirmation step with the current and resulting balance (no numbers for members without `stock_balance:read`); "Voltar" keeps what was typed, including the reason. For the company's stock, the refusal of AC-7 is shown and no confirmation is offered.
+- **AC-24** After a reversal, the original shows "Estornado" with a link to the reversal, and the reversal shows the movement it undid and its reason. The balances, the harvest costs, the planting costs and the closing preview show the new figures on the next view.
+- **AC-25** Each refusal of AC-8 to AC-12 shows its pt-BR message; the closing refusal links to the harvest closing. Nothing changes on screen.
+- **AC-26 (Q-FE-2)** The finance reversal screens (purchase, sale, input purchase) are unchanged: no "Motivo" field, same texts.
 
-Detailed layout is the Product Designer's.
+Detailed layout is the Product Designer's (`inbox/reports/paleta-manual-reversal-design.md`, then the design docs).
 
-### S3: assistant (MCP) `inventory_movement_reverse` (depends on S1)
+### S4 (postponed, Q-5): company setting "Defensivos só saem do estoque por aplicação"
 
-- **AC-20** The operation `inventory_movement_reverse` accepts the manual exits, losses and adjustments of S1, with an optional reason, with the same guards and messages.
-- **AC-21** Its description says that manual exits, losses and adjustments are now reversible, besides purchase/sale transfers and input-purchase entries, and that a harvest with an active closing must be reopened first.
-- **AC-22** Its preview (as the assistant's writes do today, #57) shows the same facts as AC-17 before the member confirms; the preview refuses what the write would refuse (#82 preview parity).
+Kept for later, its own slice. Decided so far: categories **Defensivos agrícolas (`agrochemical`) and Fertilizantes (`fertilizer`, foliar included)** (Q-6).
 
-### S4 (optional): company setting "Defensivos só saem do estoque por aplicação" (pending Q-5, Q-6)
+- **AC-27** A company setting, off by default, named "Defensivos só saem do estoque por aplicação"; who may turn it on and off is decided with the slice.
+- **AC-28** When on, a manual exit with a harvest of use, of a product in those categories, is refused through the web, the API and the assistant with "Com a configuração "Defensivos só saem do estoque por aplicação" ligada, registre o uso deste produto pela aplicação no talhão." Exits without a harvest of use, other categories, field applications, losses and adjustments are not affected.
+- **AC-29** When off, nothing changes. Turning it on never changes existing movements.
 
-- **AC-23** A company setting, off by default, named "Defensivos só saem do estoque por aplicação"; the owner (or who manages the company settings today) turns it on and off.
-- **AC-24** When on, a manual exit with a harvest of use, of a product in the categories decided in Q-6, is refused with the S4 message, through the web, the API and the assistant. Exits without a harvest of use, other categories, field applications, losses and adjustments are not affected.
-- **AC-25** When off, nothing changes. Turning it on never changes existing movements.
+**Open for S4 (ask the user when the slice is picked up):** seeds (`Sementes`) leave the stock through the planting; should the setting also cover them? No answer yet.
 
 ## Slices and dependencies
 
 | Slice | Content | Depends on | Status |
 |---|---|---|---|
-| S1 | backend reversal (AC-1 to AC-15) | #82 S1/S2 merged or rebased; Q-1 to Q-4 | specified (ready after Q-1..Q-4) |
-| S2 | web (AC-16 to AC-19) | S1's contract (can start on design with the contract) | specified |
-| S3 | assistant (AC-20 to AC-22) | S1 | specified |
-| S4 | optional setting (AC-23 to AC-25) | Q-5, Q-6; independent of S1 | specified |
+| S0 | ADR 0032 (Prancheta): contract, codes, reverse body with the reason and the negative confirmation | user answers (done) | in progress |
+| S1 | backend, AC-1 to AC-20 (MCP texts folded in), no migration | #82 S1/S2 tip; ADR 0032 contract fragment | **ready** |
+| S2 | web, AC-21 to AC-26 | S1's OpenAPI; the design delta (detail only, negative step, Motivo) | **ready** (starts when its inputs land) |
+| S4 | setting, AC-27 to AC-29 | Q-5 later; seeds question | postponed |
 
-S2 and S3 run in parallel once S1's contract is fixed. S4 is independent and can be left for later without blocking the fix of the double counting.
+## Production plan after the deploy [confirmed]
 
-**Operational note for the farm [P]:** reverse the manual "Uso na Soja" exits **before** registering the field applications of the same products: field applications never take the stock below zero, so while the manual exits stand, the applications of those products would be refused for lack of stock (stock-balances.md:23).
+Applied only after the user's explicit **"pode aplicar"**, on a preview shown to them; the steps are the user's, not the team's. This supersedes step 1 of #82's operational follow-up (user, 2026-11-19 ~14:20).
 
-## Questions for the user
+1. **Reverse the increase adjustment `01a1f139-adae-73ba-9b5c-e42512ba9f96`** (75.926,04 kg on Marco Filho) with this feature, with the negative confirmation: Marco Filho goes to −39.058,48 kg (AC-6).
+2. **Register the correction transfer** Marco Antônio → Marco Filho, 75.926,04 kg, dated 2026-09-29 (#82; Marco Antônio's balance may need #82's confirmation).
+3. **The farm's manual "Uso na Soja 2026/27" exits:** reverse them first, then register the field applications of the same products. Field applications never take the stock below zero, so while those exits stand, the applications would be refused for lack of stock.
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| Q-1 | Who may reverse a manual movement? | (a) the same as "Estornar" today: `movement:create` or the owner; (b) only the owner | **(a)**: the same permission that creates the movement; the audit records who did it |
-| Q-2 | Reversing a manual **increase** adjustment takes stock. If a producer's balance doesn't have it any more: | (a) refuse, as every reversal today; the user records a decrease adjustment with confirmation (#82); (b) allow below zero on confirmation, as #82's manual decrease | **(a)**: simpler, keeps "a reversal never goes negative"; the farm's case (exits) never takes stock |
-| Q-3 | "Active closing" of the harvest: | (a) a closing with status `closed` (partial or not), not `reopened`; (b) also block when any closing ever existed | **(a)**: a reopened harvest can be corrected, as the request says ("reopen the closing first") |
-| Q-4 | A manual exit of a **producer's grain** is a withdrawal with a drying/cleaning fee. Reverse those too? | (a) yes: the withdrawal is cancelled with its fee receivable, or `Reverted` if already paid (existing rule); (b) only the company's own stock (inputs) | **(a)**: the request covers every manual exit, and `finance` already handles a withdrawal's reversal |
-| Q-5 | The setting "Defensivos só saem do estoque por aplicação": | (a) now, as S4 in the same delivery; (b) later, as its own item after the reversal is in use | **(b)**: the reversal fixes the double counting alone; the setting adds a company-settings screen, the API and the assistant guard; it can follow without risk |
-| Q-6 | Which products does the setting cover? (Foliar is a kind of Fertilizante, not its own category.) | (a) Defensivos agrícolas only; (b) Defensivos agrícolas and Fertilizantes (all, foliar included); (c) Defensivos agrícolas and only the foliar fertilizers | **(b)**: matches "agrochemical and fertilizer/foliar" and what the field application records; seeds stay out unless the user asks |
+Steps 1 and 2 are two separate operations; each is one movement, whole by itself.
 
-Also confirmed by the request, no question needed: cost of the reversal = the original line's cost (rule 4); no partial reversal; other origins unchanged.
+## Answered questions
+
+The user answered on 2026-11-19 ~14:20 ("ok nas recomendações", with changes; `docs/delivery/decisions.md`).
+
+| # | Question | Decision |
+|---|---|---|
+| Q-1 | Who may reverse | `movement:create` or the owner, as today; integration keys keep today's access (rule 12) |
+| Q-2 | Increase-adjustment reversal below zero | **Changed:** as #82 S1, a partner's balance may go negative on explicit confirmation, with the resulting balance shown; company stock never (rule 10, AC-5 to AC-7, AC-23) |
+| Q-3 | "Active closing" | A closing in force (`closed`, not `reopened`), partial ones included, on the original's harvest of use or a line's harvest (rule 7, AC-12) |
+| Q-3b | Cost of the reversal line | The original line cost (rule 4, AC-18) |
+| Q-4 | Producer withdrawals | Included; `finance` undoes them as today (rule 11, AC-15) |
+| Q-5 | The setting | Later, its own slice S4 |
+| Q-6 | Setting's categories | `agrochemical` + `fertilizer`; seeds recorded as open for S4 |
+| Q-7 | Copy `used_in_harvest_id`? | **Accepted with a precision:** not copied; each line's harvest **is** kept on the reversal (rules 2-3, AC-1, AC-4) |
+| Q-8 | Closing/reversal race | Accepted and documented (rule 8) |
+| Q-FE-1 | List or detail | Detail page only (AC-21) |
+| Q-FE-2 | "Motivo" on finance reversals | No; manual reversals only (AC-26) |
 
 ## Notes for integration
 
-- This worktree's base (a3b35297) predates backlog rows #80-#83 and the #82/#83 specs, so this branch **does not edit `backlog.md`** to avoid a conflict. At integration, the Maestro (or the designated editor) updates row #83: feature "'Estornar' on manual exits, losses and adjustments, linked to the original movement; harvest cost netted; optional setting (S4)", status "specified", modules `inventory`, `finance`, `mcp`, `audit`, frontend, depends on #82, spec `features/manual-movement-reversal.md`. The stub `reverse-manual-adjustment.md` then points here (one line).
-- After the user's answers: record them here (Answered questions) and in the `inventory` docs (transfers-and-reversals.md, "Reversing a movement") as canonical rules.
+- This worktree's base (a3b35297) predates the backlog rows #80-#83, so this branch does not edit `backlog.md`. At integration, the designated editor updates row #83: "'Estornar' on manual exits, losses and adjustments, linked to the original movement; harvest cost netted; a partner may go negative on confirmation (#82 S1); setting later (S4)", status "ready (S1, S2); S4 postponed", modules `inventory`, `finance`, `mcp`, `audit`, frontend, depends on #82, spec `features/manual-movement-reversal.md`. The stub `reverse-manual-adjustment.md` then points here.
+- When S1 is built, the canonical rules move to `backend/crates/inventory/docs/transfers-and-reversals.md` ("Reversing a movement") and `stock-balances.md` (a reversal line's negative policy), owned by the backend slice per ADR 0032.
