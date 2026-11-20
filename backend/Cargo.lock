@@ -42,6 +42,7 @@ dependencies = [
  "serde_json",
  "shared_kernel",
  "sqlx",
+ "thiserror 2.0.21",
  "tokio",
  "tower",
  "tower-http",
