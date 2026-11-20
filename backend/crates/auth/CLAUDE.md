@@ -17,7 +17,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Confirmar cadastro | `LoginCodePurpose::SignUp` |
 | Entrar | `LoginCodePurpose::Login` |
 | Confirmar novo e-mail ou telefone | `LoginCodePurpose::ContactChange` |
-| Confirmar o pedido para apagar a companhia | `LoginCodePurpose::CompanyPurge` |
+| Confirmar o pedido para apagar a empresa | `LoginCodePurpose::CompanyPurge` |
 | Sessão | `Session` |
 | Sair | end the current session |
 | Sair de todos os dispositivos | end all sessions |
