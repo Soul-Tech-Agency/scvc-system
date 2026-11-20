@@ -26,8 +26,10 @@ async fn register_saves_the_user_with_its_events(pool: PgPool) {
     assert_eq!(found.id(), user.id());
     assert_eq!(found.email(), user.email());
     assert!(!found.is_confirmed());
+    let mut types = outbox_types(&pool).await;
+    types.sort();
     assert_eq!(
-        outbox_types(&pool).await,
+        types,
         vec!["ActionPerformed".to_string(), "UserRemoved".to_string()]
     );
 }
