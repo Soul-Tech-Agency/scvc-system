@@ -257,7 +257,11 @@ mod tests {
             .route(
                 "/client",
                 get(|request: Request| async move {
-                    let info = request.extensions().get::<auth::ClientInfo>().cloned().unwrap();
+                    let info = request
+                        .extensions()
+                        .get::<auth::ClientInfo>()
+                        .cloned()
+                        .unwrap();
                     format!("{:?}|{:?}", info.ip, info.user_agent)
                 }),
             )
@@ -272,7 +276,9 @@ mod tests {
 
         let response = app.oneshot(request("GET", "/client")).await.unwrap();
 
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
         assert_eq!(body, "Some(\"203.0.113.7\")|Some(\"agent\")");
     }
 

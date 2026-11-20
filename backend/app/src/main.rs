@@ -312,6 +312,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn health_answers_200_when_the_database_answers(pool: PgPool) {
         assert_eq!(health(State(pool)).await, StatusCode::OK);
     }

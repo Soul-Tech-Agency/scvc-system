@@ -124,6 +124,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn runs_when_the_lock_is_free_and_releases_it(pool: PgPool) {
         let job = Counter {
             runs: AtomicUsize::new(0),
@@ -136,6 +137,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn skips_when_another_instance_holds_the_lock(pool: PgPool) {
         let job = Counter {
             runs: AtomicUsize::new(0),

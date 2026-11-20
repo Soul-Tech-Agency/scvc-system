@@ -239,6 +239,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn delivers_to_every_subscriber_and_deletes(pool: PgPool) {
         let first = Recorder::new("a.UserConfirmed", "UserConfirmed", false);
         let second = Recorder::new("b.UserConfirmed", "UserConfirmed", false);
@@ -256,6 +257,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn leaves_events_without_subscribers_in_the_outbox(pool: PgPool) {
         let purged = EventEnvelope::new(
             &Caller::system(None),
@@ -277,6 +279,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn schedules_a_retry_when_a_subscriber_fails(pool: PgPool) {
         let good = Recorder::new("a.UserConfirmed", "UserConfirmed", false);
         let bad = Recorder::new("b.UserConfirmed", "UserConfirmed", true);
@@ -296,6 +299,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    #[ignore = "needs the local Postgres (DATABASE_URL)"]
     async fn marks_failed_after_the_tenth_attempt_and_clears_sensitive_payload(pool: PgPool) {
         let event = EventEnvelope::new(
             &Caller::system(None),
