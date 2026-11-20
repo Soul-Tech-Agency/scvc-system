@@ -70,7 +70,7 @@ The handlers take the `Actor` or the `Caller` with the kernel's extractors (see 
 The IP of a request comes from the header named in `CLIENT_IP_HEADER`, or from the connection's address when the header is missing (no proxy, in development):
 
 - `x-forwarded-for`: its first address. This is safe only while the proxy in front of the API replaces any `X-Forwarded-For` the client sends; check it on every deploy change.
-- `cf-connecting-ip`: its value, set by Cloudflare. The server must then accept connections only from Cloudflare (a firewall with Cloudflare's IP ranges, or a Cloudflare Tunnel); otherwise anyone can forge the header and dodge the `/auth/*` rate limit.
+- `cf-connecting-ip`: its value, set by Cloudflare. The server must then accept connections only from Cloudflare (a firewall with Cloudflare's IP ranges, or a Cloudflare Tunnel); otherwise anyone can forge the header and dodge the rate limit on `/auth/*` and `POST /users`.
 
 ### RequestHandled
 
