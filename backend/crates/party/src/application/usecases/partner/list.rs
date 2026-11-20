@@ -1,0 +1,189 @@
+use std::sync::Arc;
+
+use shared_kernel::value_objects::PartnerType;
+use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+
+use crate::application::repositories::{PartnerFilter, PartnerRepository};
+use crate::enterprise::entities::Partner;
+use crate::enterprise::value_objects::{normalize_document_prefix, normalize_name};
+
+pub(crate) struct ListPartnersRequest {
+    pub(crate) partner_type: Option<PartnerType>,
+    pub(crate) search: Option<String>,
+    pub(crate) page: PageRequest,
+}
+
+pub(crate) struct ListPartnersResponse {
+    pub(crate) data: Vec<Partner>,
+    pub(crate) meta: PageMeta,
+}
+
+pub(crate) struct ListPartnersUseCase {
+    partner_repository: Arc<dyn PartnerRepository>,
+}
+
+impl ListPartnersUseCase {
+    pub(crate) fn new(partner_repository: Arc<dyn PartnerRepository>) -> Self {
+        Self { partner_repository }
+    }
+
+    pub(crate) async fn handle(
+        &self,
+        actor: &Actor,
+        request: ListPartnersRequest,
+    ) -> Result<ListPartnersResponse, UseCaseError> {
+        actor.require("partner:read")?;
+
+        let search = request.search.as_deref().unwrap_or_default();
+        let filter = PartnerFilter {
+            partner_type: request.partner_type,
+            name: Some(normalize_name(search)).filter(|term| !term.is_empty()),
+            document_prefix: Some(normalize_document_prefix(search))
+                .filter(|term| !term.is_empty()),
+        };
+        let page = self
+            .partner_repository
+            .list(actor.company_id(), &filter, &request.page)
+            .await?;
+
+        Ok(ListPartnersResponse {
+            data: page.items,
+            meta: PageMeta::new(&request.page, page.total),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::application::repositories::fakes::FakeParty;
+    use crate::application::usecases::support::{is_forbidden, restricted};
+    use crate::enterprise::entities::PartnerFields;
+    use crate::enterprise::entities::partner::tests::fields_with_document;
+
+    fn partner(company_id: Uuid, name: &str, document: &str, types: &[PartnerType]) -> Partner {
+        Partner::new(
+            company_id,
+            PartnerFields {
+                name: name.into(),
+                types: types.to_vec(),
+                ..fields_with_document(document)
+            },
+        )
+        .unwrap()
+    }
+
+    fn request(partner_type: Option<PartnerType>, search: Option<&str>) -> ListPartnersRequest {
+        ListPartnersRequest {
+            partner_type,
+            search: search.map(str::to_string),
+            page: PageRequest::new(None, None).unwrap(),
+        }
+    }
+
+    async fn names(
+        fake: Arc<FakeParty>,
+        company_id: Uuid,
+        request: ListPartnersRequest,
+    ) -> Vec<String> {
+        let actor = restricted(company_id, Uuid::now_v7(), &["partner:read"]);
+        ListPartnersUseCase::new(fake)
+            .handle(&actor, request)
+            .await
+            .unwrap()
+            .data
+            .iter()
+            .map(|p| p.name().to_string())
+            .collect()
+    }
+
+    fn seeded() -> (Arc<FakeParty>, Uuid) {
+        let fake = FakeParty::new();
+        let company_id = Uuid::now_v7();
+        fake.add_partner(partner(
+            company_id,
+            "JOÃO Pereira",
+            "52998224725",
+            &[PartnerType::Producer],
+        ));
+        fake.add_partner(partner(
+            company_id,
+            "Transportes Rápidos",
+            "11222333000181",
+            &[PartnerType::Carrier],
+        ));
+        fake.add_partner(partner(
+            Uuid::now_v7(),
+            "João de Outra Empresa",
+            "52998224725",
+            &[PartnerType::Producer],
+        ));
+        let mut removed = partner(
+            company_id,
+            "João Removido",
+            "12ABC34501DE35",
+            &[PartnerType::Producer],
+        );
+        removed.remove(Utc::now());
+        fake.add_partner(removed);
+        (fake, company_id)
+    }
+
+    #[tokio::test]
+    async fn lists_only_the_companys_partners_not_removed() {
+        let (fake, company_id) = seeded();
+
+        let names = names(fake, company_id, request(None, None)).await;
+
+        assert_eq!(names.len(), 2);
+        assert!(
+            !names
+                .iter()
+                .any(|n| n.contains("Outra") || n.contains("Removido"))
+        );
+    }
+
+    #[tokio::test]
+    async fn search_ignores_accents_and_case() {
+        let (fake, company_id) = seeded();
+
+        let names = names(fake, company_id, request(None, Some("joao"))).await;
+
+        assert_eq!(names, vec!["JOÃO Pereira".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn search_finds_the_document_prefix_with_punctuation() {
+        let (fake, company_id) = seeded();
+
+        let names = names(fake, company_id, request(None, Some("11.222.333/"))).await;
+
+        assert_eq!(names, vec!["Transportes Rápidos".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn filters_by_type() {
+        let (fake, company_id) = seeded();
+
+        let names = names(fake, company_id, request(Some(PartnerType::Carrier), None)).await;
+
+        assert_eq!(names, vec!["Transportes Rápidos".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn requires_partner_read() {
+        let usecase = ListPartnersUseCase::new(FakeParty::new());
+
+        let result = usecase
+            .handle(
+                &restricted(Uuid::now_v7(), Uuid::now_v7(), &[]),
+                request(None, None),
+            )
+            .await;
+
+        assert!(is_forbidden(&result));
+    }
+}
