@@ -282,3 +282,87 @@ async fn purge_deletes_the_partner_and_its_address(pool: PgPool) {
             .contains(&"PartnerPurged".to_string())
     );
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn list_orders_newest_first_and_pages(pool: PgPool) {
+    let repository = PgPartnerRepository::new(pool.clone());
+    let company_id = company_id(&pool).await;
+    let first = saved(
+        &repository,
+        Partner::new(company_id, fields_with_document("52998224725")).unwrap(),
+    )
+    .await;
+    let second = saved(
+        &repository,
+        Partner::new(company_id, fields_with_document("11222333000181")).unwrap(),
+    )
+    .await;
+    let third = saved(
+        &repository,
+        Partner::new(company_id, fields_with_document("12ABC34501DE35")).unwrap(),
+    )
+    .await;
+
+    let first_page = repository
+        .list(
+            company_id,
+            &PartnerFilter::default(),
+            &PageRequest::new(Some(1), Some(2)).unwrap(),
+        )
+        .await
+        .unwrap();
+    let second_page = repository
+        .list(
+            company_id,
+            &PartnerFilter::default(),
+            &PageRequest::new(Some(2), Some(2)).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let ids = |page: &shared_kernel::Page<Partner>| {
+        page.items.iter().map(Partner::id).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&first_page), vec![third.id(), second.id()]);
+    assert_eq!(ids(&second_page), vec![first.id()]);
+    assert_eq!(first_page.total, 3);
+    assert_eq!(second_page.total, 3);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn a_partner_of_another_company_is_not_found(pool: PgPool) {
+    let repository = PgPartnerRepository::new(pool.clone());
+    let company_id = company_id(&pool).await;
+    let partner = saved(&repository, Partner::new(company_id, fields()).unwrap()).await;
+
+    let other = Uuid::now_v7();
+
+    assert!(
+        repository
+            .find_by_id(other, partner.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        repository
+            .find_including_removed(other, partner.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        repository
+            .list(other, &PartnerFilter::default(), &page())
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert!(
+        !repository
+            .exists_document(other, partner.document(), None)
+            .await
+            .unwrap()
+    );
+}

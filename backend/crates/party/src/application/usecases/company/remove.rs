@@ -125,4 +125,45 @@ mod tests {
         assert!(is_forbidden(&result));
         assert!(fake.company(company.id()).unwrap().deleted_at().is_none());
     }
+
+    #[tokio::test]
+    async fn records_the_removal_with_the_document_as_personal_data() {
+        let fake = FakeParty::new();
+        let owner_id = Uuid::now_v7();
+        let company = company(owner_id);
+        fake.add_company(company.clone());
+        let usecase = RemoveCompanyUseCase::new(fake.clone());
+
+        usecase
+            .handle(&owner(company.id(), owner_id), RemoveCompanyRequest)
+            .await
+            .unwrap();
+
+        let action = &fake.actions()[0];
+        assert_eq!(action.action, "party.company.remove");
+        assert_eq!(action.entity_id, company.id());
+        assert_eq!(action.company_id, Some(company.id()));
+        assert_eq!(action.personal_fields, vec!["/document"]);
+        assert!(action.before.as_ref().unwrap()["deleted_at"].is_null());
+        assert!(!action.after.as_ref().unwrap()["deleted_at"].is_null());
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_cannot_remove_it() {
+        let fake = FakeParty::new();
+        let company = company(Uuid::now_v7());
+        fake.add_company(company.clone());
+        let usecase = RemoveCompanyUseCase::new(fake.clone());
+        let key = shared_kernel::Actor::integration(
+            None,
+            Uuid::now_v7(),
+            company.id(),
+            crate::PERMISSIONS.iter().map(|p| p.to_string()).collect(),
+        );
+
+        let result = usecase.handle(&key, RemoveCompanyRequest).await;
+
+        assert!(is_forbidden(&result));
+        assert!(fake.events().is_empty());
+    }
 }

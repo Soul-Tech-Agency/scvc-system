@@ -182,4 +182,70 @@ mod tests {
 
         assert!(result.is_ok());
     }
+
+    #[tokio::test]
+    async fn records_the_action_with_personal_fields_and_removed_memberships() {
+        let fake = FakeParty::new();
+        let user = user();
+        fake.add_user(user.clone());
+        let owned = with_member(company(uuid::Uuid::now_v7()), user.id(), Role::Restricted);
+        let member_id = owned
+            .members()
+            .iter()
+            .find(|m| m.user_id() == user.id())
+            .map(|m| m.id())
+            .unwrap();
+        fake.add_company(owned);
+        let usecase = RemoveUserUseCase::new(fake.clone(), fake.clone());
+
+        usecase
+            .handle(&user_caller(user.id()), RemoveUserRequest)
+            .await
+            .unwrap();
+
+        let action = &fake.actions()[0];
+        assert_eq!(action.entity, "user");
+        assert_eq!(action.entity_id, user.id());
+        assert_eq!(action.subject_ids, vec![user.id()]);
+        assert_eq!(
+            action.personal_fields,
+            vec!["/name", "/email", "/phone", "/document"]
+        );
+        assert!(action.before.as_ref().unwrap()["deleted_at"].is_null());
+        let after = action.after.as_ref().unwrap();
+        assert!(!after["deleted_at"].is_null());
+        assert_eq!(after["removed_member_ids"], serde_json::json!([member_id]));
+    }
+
+    #[tokio::test]
+    async fn the_sole_owner_check_writes_nothing() {
+        let fake = FakeParty::new();
+        let user = user();
+        fake.add_user(user.clone());
+        fake.add_company(company(user.id()));
+        let usecase = RemoveUserUseCase::new(fake.clone(), fake.clone());
+
+        let result = usecase
+            .handle(&user_caller(user.id()), RemoveUserRequest)
+            .await;
+
+        assert_eq!(rule_code(&result), Some("sole_owner"));
+        assert!(fake.actions().is_empty());
+        assert!(fake.events().is_empty());
+        assert!(fake.user(user.id()).unwrap().deleted_at().is_none());
+    }
+
+    #[tokio::test]
+    async fn an_integration_key_cannot_remove_a_user() {
+        let fake = FakeParty::new();
+        let usecase = RemoveUserUseCase::new(fake.clone(), fake.clone());
+        let caller = shared_kernel::Caller::new(
+            None,
+            shared_kernel::CallerKind::Integration(uuid::Uuid::now_v7()),
+        );
+
+        let result = usecase.handle(&caller, RemoveUserRequest).await;
+
+        assert!(matches!(result, Err(UseCaseError::Forbidden("user"))));
+    }
 }

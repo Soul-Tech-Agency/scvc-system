@@ -294,3 +294,102 @@ async fn purge_deletes_the_user_and_every_membership(pool: PgPool) {
         .unwrap();
     assert_eq!(left, 0);
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn purge_deletes_a_membership_the_user_had_left(pool: PgPool) {
+    let users = PgUserRepository::new(pool.clone());
+    let companies = PgCompanyRepository::new(pool.clone(), super::catalog());
+    let owner = ana(&pool).await;
+    let member = bia(&pool).await;
+    let company = crate::enterprise::entities::company::tests::with_member(
+        company(owner.id()),
+        member.id(),
+        Role::Restricted,
+    );
+    registered_company(&pool, &company).await;
+    let mut left = companies.find_by_id(company.id()).await.unwrap().unwrap();
+    left.remove_user(member.id(), Utc::now()).unwrap();
+    companies
+        .save(&left, &action(company.id()), &[])
+        .await
+        .unwrap();
+
+    let mut loaded = companies.find_by_user(member.id()).await.unwrap();
+    assert_eq!(loaded.len(), 1);
+    loaded[0].purge_user(member.id()).unwrap();
+    let result = users
+        .purge(
+            &member,
+            &loaded,
+            &action(member.id()),
+            &[event(member.id())],
+        )
+        .await;
+
+    assert!(result.is_ok());
+    let memberships: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM party.members WHERE user_id = $1")
+            .bind(member.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(memberships, 0);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn find_by_user_includes_a_removed_company(pool: PgPool) {
+    let companies = PgCompanyRepository::new(pool.clone(), super::catalog());
+    let owner = ana(&pool).await;
+    let company = company(owner.id());
+    registered_company(&pool, &company).await;
+    let mut removed = companies.find_by_id(company.id()).await.unwrap().unwrap();
+    removed.remove(Utc::now());
+    companies
+        .save(&removed, &action(company.id()), &[])
+        .await
+        .unwrap();
+
+    let found = companies.find_by_user(owner.id()).await.unwrap();
+
+    assert_eq!(found.len(), 1);
+    assert!(found[0].deleted_at().is_some());
+    assert!(found[0].is_sole_owner(owner.id()));
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn a_removed_user_is_not_found(pool: PgPool) {
+    let repository = PgUserRepository::new(pool.clone());
+    let mut user = ana(&pool).await;
+    user.remove(Utc::now());
+    repository
+        .remove(&user, &[], &action(user.id()), &[event(user.id())])
+        .await
+        .unwrap();
+
+    assert!(repository.find_by_id(user.id()).await.unwrap().is_none());
+    assert!(!repository.exists_email(user.email()).await.unwrap());
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn purge_unconfirmed_writes_its_action_and_event(pool: PgPool) {
+    let repository = PgUserRepository::new(pool.clone());
+    let user = user_with("ana@example.com", "+5514999999999", "52998224725");
+    repository
+        .register(&user, &action(user.id()), &[])
+        .await
+        .unwrap();
+
+    let purged = repository
+        .purge_unconfirmed(&user, &action(user.id()), &[event(user.id())])
+        .await
+        .unwrap();
+
+    assert!(purged);
+    assert!(repository.find_by_id(user.id()).await.unwrap().is_none());
+    let mut types = outbox_types(&pool).await;
+    types.sort();
+    assert_eq!(
+        types,
+        vec!["ActionPerformed", "ActionPerformed", "UserRemoved"]
+    );
+}

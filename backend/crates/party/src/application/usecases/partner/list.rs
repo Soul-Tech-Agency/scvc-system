@@ -186,4 +186,63 @@ mod tests {
 
         assert!(is_forbidden(&result));
     }
+
+    #[tokio::test]
+    async fn meta_carries_the_page_and_the_total() {
+        let fake = FakeParty::new();
+        let company_id = Uuid::now_v7();
+        for document in ["52998224725", "11222333000181", "12ABC34501DE35"] {
+            fake.add_partner(partner(company_id, "A", document, &[PartnerType::Producer]));
+        }
+        let usecase = ListPartnersUseCase::new(fake.clone());
+
+        let response = usecase
+            .handle(
+                &restricted(company_id, Uuid::now_v7(), &["partner:read"]),
+                ListPartnersRequest {
+                    partner_type: None,
+                    search: None,
+                    page: PageRequest::new(Some(2), Some(2)).unwrap(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.data.len(), 1);
+        assert_eq!(
+            response.meta,
+            PageMeta {
+                page: 2,
+                per_page: 2,
+                total: 3
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_search_of_only_punctuation_lists_everything() {
+        let fake = FakeParty::new();
+        let company_id = Uuid::now_v7();
+        fake.add_partner(partner(
+            company_id,
+            "A",
+            "52998224725",
+            &[PartnerType::Producer],
+        ));
+        let usecase = ListPartnersUseCase::new(fake.clone());
+
+        let response = usecase
+            .handle(
+                &restricted(company_id, Uuid::now_v7(), &["partner:read"]),
+                ListPartnersRequest {
+                    partner_type: None,
+                    search: Some(" %_ ".into()),
+                    page: PageRequest::new(None, None).unwrap(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.meta.total, 1);
+    }
 }
