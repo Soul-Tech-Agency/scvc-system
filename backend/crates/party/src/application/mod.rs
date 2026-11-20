@@ -1,3 +1,3 @@
-mod queries;
+pub(crate) mod queries;
 mod repositories;
-mod usecases;
+pub(crate) mod usecases;
