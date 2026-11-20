@@ -50,7 +50,7 @@ impl Address {
             ));
         }
 
-        let state = fields.state.trim().to_string();
+        let state = fields.state.trim().to_ascii_uppercase();
         if !STATES.contains(&state.as_str()) {
             return Err(DomainError::invalid("address.state", "UF inválida."));
         }
@@ -237,14 +237,14 @@ mod tests {
     }
 
     #[test]
-    fn rejects_lowercase_state() {
-        assert_eq!(
-            invalid_field(AddressFields {
-                state: "sp".into(),
-                ..fields()
-            }),
-            Some("address.state")
-        );
+    fn uppercases_and_trims_the_state() {
+        let address = Address::new(AddressFields {
+            state: " sp ".into(),
+            ..fields()
+        })
+        .ok();
+
+        assert_eq!(address.as_ref().map(Address::state), Some("SP"));
     }
 
     #[test]
