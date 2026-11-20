@@ -210,7 +210,10 @@ mod tests {
         let id = Uuid::now_v7();
 
         let response = app(sink.clone(), None)
-            .oneshot(request("GET", &format!("/partners/{id}?page=2&search=jo%C3%A3o&document=123")))
+            .oneshot(request(
+                "GET",
+                &format!("/partners/{id}?page=2&search=jo%C3%A3o&document=123"),
+            ))
             .await
             .unwrap();
 
@@ -236,7 +239,10 @@ mod tests {
             .await
             .unwrap();
 
-        let header = response.headers()["x-request-id"].to_str().unwrap().to_string();
+        let header = response.headers()["x-request-id"]
+            .to_str()
+            .unwrap()
+            .to_string();
         assert_eq!(recorded(&sink).request_id.to_string(), header);
     }
 
@@ -249,7 +255,10 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(recorded(&sink).params["type"], json!(["producer", "carrier"]));
+        assert_eq!(
+            recorded(&sink).params["type"],
+            json!(["producer", "carrier"])
+        );
     }
 
     #[tokio::test]
@@ -294,7 +303,10 @@ mod tests {
             ..FakeSink::default()
         });
 
-        let response = app(sink, None).oneshot(request("GET", "/partners/1")).await.unwrap();
+        let response = app(sink, None)
+            .oneshot(request("GET", "/partners/1"))
+            .await
+            .unwrap();
 
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
@@ -306,7 +318,10 @@ mod tests {
             ..FakeSink::default()
         });
 
-        let response = app(sink, None).oneshot(request("POST", "/partners/1")).await.unwrap();
+        let response = app(sink, None)
+            .oneshot(request("POST", "/partners/1"))
+            .await
+            .unwrap();
 
         assert_eq!(response.status(), StatusCode::OK);
     }

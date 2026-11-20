@@ -56,12 +56,15 @@ mod tests {
     }
 
     async fn status(identity: Identity, method: &str, origin: Option<&str>) -> StatusCode {
-        let origins: Arc<[HeaderValue]> = Arc::new([HeaderValue::from_static("https://app.example.com")]);
+        let origins: Arc<[HeaderValue]> =
+            Arc::new([HeaderValue::from_static("https://app.example.com")]);
         let app = Router::new()
             .route("/partners", any(|| async { "ok" }))
             .layer(axum::middleware::from_fn_with_state(origins, check))
             .layer(axum::Extension(identity));
-        let mut builder = axum::http::Request::builder().method(method).uri("/partners");
+        let mut builder = axum::http::Request::builder()
+            .method(method)
+            .uri("/partners");
         if let Some(origin) = origin {
             builder = builder.header(ORIGIN, origin);
         }
@@ -116,6 +119,9 @@ mod tests {
 
     #[tokio::test]
     async fn does_not_check_anonymous_requests() {
-        assert_eq!(status(Identity::Anonymous, "POST", None).await, StatusCode::OK);
+        assert_eq!(
+            status(Identity::Anonymous, "POST", None).await,
+            StatusCode::OK
+        );
     }
 }

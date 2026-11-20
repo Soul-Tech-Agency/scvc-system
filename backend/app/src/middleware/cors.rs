@@ -34,7 +34,9 @@ mod tests {
     fn app() -> Router {
         Router::new()
             .route("/partners", post(|| async { "ok" }))
-            .layer(layer(&[HeaderValue::from_static("https://app.example.com")]))
+            .layer(layer(&[HeaderValue::from_static(
+                "https://app.example.com",
+            )]))
     }
 
     fn preflight(origin: &str) -> Request<Body> {
@@ -43,27 +45,44 @@ mod tests {
             .uri("/partners")
             .header("origin", origin)
             .header("access-control-request-method", "POST")
-            .header("access-control-request-headers", "content-type,x-company-id")
+            .header(
+                "access-control-request-headers",
+                "content-type,x-company-id",
+            )
             .body(Body::empty())
             .unwrap()
     }
 
     #[tokio::test]
     async fn allows_a_configured_origin_with_credentials() {
-        let response = app().oneshot(preflight("https://app.example.com")).await.unwrap();
+        let response = app()
+            .oneshot(preflight("https://app.example.com"))
+            .await
+            .unwrap();
 
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(
             response.headers()["access-control-allow-origin"],
             "https://app.example.com"
         );
-        assert_eq!(response.headers()["access-control-allow-credentials"], "true");
+        assert_eq!(
+            response.headers()["access-control-allow-credentials"],
+            "true"
+        );
     }
 
     #[tokio::test]
     async fn does_not_allow_another_origin() {
-        let response = app().oneshot(preflight("https://evil.example.com")).await.unwrap();
+        let response = app()
+            .oneshot(preflight("https://evil.example.com"))
+            .await
+            .unwrap();
 
-        assert!(response.headers().get("access-control-allow-origin").is_none());
+        assert!(
+            response
+                .headers()
+                .get("access-control-allow-origin")
+                .is_none()
+        );
     }
 }

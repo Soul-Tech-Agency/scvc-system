@@ -53,7 +53,10 @@ mod tests {
 
     #[tokio::test]
     async fn serves_a_company_of_a_listed_kind() {
-        assert_eq!(status(Some(CompanyKind::GrainMerchant)).await, StatusCode::OK);
+        assert_eq!(
+            status(Some(CompanyKind::GrainMerchant)).await,
+            StatusCode::OK
+        );
     }
 
     #[tokio::test]

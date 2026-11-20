@@ -79,7 +79,10 @@ mod tests {
     #[test]
     fn takes_cf_connecting_ip() {
         let parts = parts(
-            &[("cf-connecting-ip", "2001:db8::1"), ("x-forwarded-for", "203.0.113.7")],
+            &[
+                ("cf-connecting-ip", "2001:db8::1"),
+                ("x-forwarded-for", "203.0.113.7"),
+            ],
             None,
         );
 
@@ -90,7 +93,10 @@ mod tests {
 
     #[test]
     fn ignores_the_header_not_configured() {
-        let parts = parts(&[("cf-connecting-ip", "198.51.100.1")], Some("10.0.0.2:5000"));
+        let parts = parts(
+            &[("cf-connecting-ip", "198.51.100.1")],
+            Some("10.0.0.2:5000"),
+        );
 
         let client = ClientAddress::from_parts(&parts, ClientIpHeader::XForwardedFor);
 

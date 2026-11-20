@@ -4,8 +4,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use sqlx::PgPool;
-use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
+use sqlx::pool::PoolConnection;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -19,7 +19,11 @@ pub trait Job: Send + Sync {
     async fn run(&self) -> Result<String, UseCaseError>;
 }
 
-pub fn spawn(pool: PgPool, jobs: Vec<Arc<dyn Job>>, shutdown: watch::Receiver<bool>) -> Vec<JoinHandle<()>> {
+pub fn spawn(
+    pool: PgPool,
+    jobs: Vec<Arc<dyn Job>>,
+    shutdown: watch::Receiver<bool>,
+) -> Vec<JoinHandle<()>> {
     jobs.into_iter()
         .map(|job| {
             let pool = pool.clone();
@@ -115,7 +119,9 @@ mod tests {
 
     #[sqlx::test(migrations = false)]
     async fn runs_when_the_lock_is_free_and_releases_it(pool: PgPool) {
-        let job = Counter { runs: AtomicUsize::new(0) };
+        let job = Counter {
+            runs: AtomicUsize::new(0),
+        };
 
         run_once(&pool, &job).await;
         run_once(&pool, &job).await;
@@ -125,7 +131,9 @@ mod tests {
 
     #[sqlx::test(migrations = false)]
     async fn skips_when_another_instance_holds_the_lock(pool: PgPool) {
-        let job = Counter { runs: AtomicUsize::new(0) };
+        let job = Counter {
+            runs: AtomicUsize::new(0),
+        };
         let mut holder = pool.acquire().await.unwrap();
         assert!(try_lock(&mut holder, 42).await.unwrap());
 

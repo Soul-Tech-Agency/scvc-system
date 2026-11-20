@@ -85,11 +85,17 @@ impl Config {
             .map(str::trim)
             .filter(|origin| !origin.is_empty())
             .map(|origin| {
-                if origin == "*" || !(origin.starts_with("http://") || origin.starts_with("https://")) {
-                    return Err(invalid("ALLOWED_ORIGINS", "expected comma-separated origins such as https://app.example.com"));
+                if origin == "*"
+                    || !(origin.starts_with("http://") || origin.starts_with("https://"))
+                {
+                    return Err(invalid(
+                        "ALLOWED_ORIGINS",
+                        "expected comma-separated origins such as https://app.example.com",
+                    ));
                 }
-                HeaderValue::from_str(origin.trim_end_matches('/'))
-                    .map_err(|_| invalid("ALLOWED_ORIGINS", "an origin is not a valid header value"))
+                HeaderValue::from_str(origin.trim_end_matches('/')).map_err(|_| {
+                    invalid("ALLOWED_ORIGINS", "an origin is not a valid header value")
+                })
             })
             .collect::<Result<Vec<_>, _>>()?;
         if allowed_origins.is_empty() {
@@ -140,7 +146,10 @@ mod tests {
             ("DATABASE_URL", Some("postgres://localhost/scvc")),
             ("BIND_ADDRESS", Some("0.0.0.0:8080")),
             ("APP_ENV", Some("production")),
-            ("ALLOWED_ORIGINS", Some("https://app.example.com, https://admin.example.com/")),
+            (
+                "ALLOWED_ORIGINS",
+                Some("https://app.example.com, https://admin.example.com/"),
+            ),
             ("AUTH_CODE_SECRET", Some(SECRET)),
         ]);
         for (name, value) in overrides {
@@ -168,7 +177,13 @@ mod tests {
 
     #[test]
     fn reports_each_missing_required_variable() {
-        for name in ["DATABASE_URL", "BIND_ADDRESS", "APP_ENV", "ALLOWED_ORIGINS", "AUTH_CODE_SECRET"] {
+        for name in [
+            "DATABASE_URL",
+            "BIND_ADDRESS",
+            "APP_ENV",
+            "ALLOWED_ORIGINS",
+            "AUTH_CODE_SECRET",
+        ] {
             assert_eq!(env(&[(name, None)]).err(), Some(ConfigError::Missing(name)));
         }
     }
@@ -185,7 +200,10 @@ mod tests {
     fn rejects_invalid_bind_address() {
         assert!(matches!(
             env(&[("BIND_ADDRESS", Some("localhost"))]),
-            Err(ConfigError::Invalid { name: "BIND_ADDRESS", .. })
+            Err(ConfigError::Invalid {
+                name: "BIND_ADDRESS",
+                ..
+            })
         ));
     }
 
@@ -201,7 +219,10 @@ mod tests {
     fn rejects_unknown_app_env() {
         assert!(matches!(
             env(&[("APP_ENV", Some("staging"))]),
-            Err(ConfigError::Invalid { name: "APP_ENV", .. })
+            Err(ConfigError::Invalid {
+                name: "APP_ENV",
+                ..
+            })
         ));
     }
 
@@ -209,7 +230,10 @@ mod tests {
     fn rejects_wildcard_origin() {
         assert!(matches!(
             env(&[("ALLOWED_ORIGINS", Some("*"))]),
-            Err(ConfigError::Invalid { name: "ALLOWED_ORIGINS", .. })
+            Err(ConfigError::Invalid {
+                name: "ALLOWED_ORIGINS",
+                ..
+            })
         ));
     }
 
@@ -217,7 +241,10 @@ mod tests {
     fn rejects_origin_without_scheme() {
         assert!(matches!(
             env(&[("ALLOWED_ORIGINS", Some("app.example.com"))]),
-            Err(ConfigError::Invalid { name: "ALLOWED_ORIGINS", .. })
+            Err(ConfigError::Invalid {
+                name: "ALLOWED_ORIGINS",
+                ..
+            })
         ));
     }
 
@@ -225,14 +252,19 @@ mod tests {
     fn rejects_empty_origin_list() {
         assert!(matches!(
             env(&[("ALLOWED_ORIGINS", Some(" , "))]),
-            Err(ConfigError::Invalid { name: "ALLOWED_ORIGINS", .. })
+            Err(ConfigError::Invalid {
+                name: "ALLOWED_ORIGINS",
+                ..
+            })
         ));
     }
 
     #[test]
     fn reads_cloudflare_client_ip_header() {
         assert_eq!(
-            env(&[("CLIENT_IP_HEADER", Some("CF-Connecting-IP"))]).unwrap().client_ip_header,
+            env(&[("CLIENT_IP_HEADER", Some("CF-Connecting-IP"))])
+                .unwrap()
+                .client_ip_header,
             ClientIpHeader::CfConnectingIp
         );
     }
@@ -241,7 +273,10 @@ mod tests {
     fn rejects_unknown_client_ip_header() {
         assert!(matches!(
             env(&[("CLIENT_IP_HEADER", Some("x-real-ip"))]),
-            Err(ConfigError::Invalid { name: "CLIENT_IP_HEADER", .. })
+            Err(ConfigError::Invalid {
+                name: "CLIENT_IP_HEADER",
+                ..
+            })
         ));
     }
 
@@ -249,7 +284,10 @@ mod tests {
     fn rejects_short_auth_code_secret() {
         assert!(matches!(
             env(&[("AUTH_CODE_SECRET", Some("too-short"))]),
-            Err(ConfigError::Invalid { name: "AUTH_CODE_SECRET", .. })
+            Err(ConfigError::Invalid {
+                name: "AUTH_CODE_SECRET",
+                ..
+            })
         ));
     }
 

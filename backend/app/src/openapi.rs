@@ -1,11 +1,16 @@
 use std::path::PathBuf;
 
+use axum::routing::get;
+use axum::{Json, Router};
 use serde_json::{Value, json};
 use utoipa::OpenApi;
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa_scalar::{Scalar, Servable};
 
 const COMPANY_HEADER: &str = "X-Company-Id";
-const METHODS: [&str; 8] = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
+const METHODS: [&str; 8] = [
+    "get", "put", "post", "delete", "options", "head", "patch", "trace",
+];
 
 #[derive(OpenApi)]
 #[openapi(info(title = "SCVC API", version = env!("CARGO_PKG_VERSION")))]
@@ -29,6 +34,13 @@ pub fn spec(modules: Vec<utoipa::openapi::OpenApi>) -> Value {
     let mut value = serde_json::to_value(&base).unwrap_or_default();
     add_company_header(&mut value);
     value
+}
+
+pub fn docs_router(spec: Value) -> Router {
+    let json = spec.clone();
+    Router::new()
+        .route("/openapi.json", get(move || async move { Json(json) }))
+        .merge(Scalar::with_url("/docs", spec))
 }
 
 pub fn spec_path() -> PathBuf {
@@ -87,13 +99,48 @@ mod tests {
     #[openapi(paths(list_partners, me))]
     struct ModuleDoc;
 
+    #[tokio::test]
+    async fn docs_router_serves_the_spec_and_the_reference_ui() {
+        use axum::body::Body;
+        use axum::http::{Request, StatusCode};
+        use tower::ServiceExt;
+
+        let router = docs_router(spec(vec![]));
+        let json = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/openapi.json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let ui = router
+            .oneshot(Request::builder().uri("/docs").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(json.status(), StatusCode::OK);
+        assert_eq!(ui.status(), StatusCode::OK);
+    }
+
     #[test]
     fn declares_both_security_schemes() {
         let spec = spec(vec![]);
 
-        assert_eq!(spec["components"]["securitySchemes"]["session"]["in"], "cookie");
-        assert_eq!(spec["components"]["securitySchemes"]["session"]["name"], "session");
-        assert_eq!(spec["components"]["securitySchemes"]["integration_key"]["scheme"], "bearer");
+        assert_eq!(
+            spec["components"]["securitySchemes"]["session"]["in"],
+            "cookie"
+        );
+        assert_eq!(
+            spec["components"]["securitySchemes"]["session"]["name"],
+            "session"
+        );
+        assert_eq!(
+            spec["components"]["securitySchemes"]["integration_key"]["scheme"],
+            "bearer"
+        );
     }
 
     #[test]
@@ -108,7 +155,10 @@ mod tests {
     fn adds_the_company_header_only_to_company_routes() {
         let spec = spec(vec![ModuleDoc::openapi()]);
 
-        assert_eq!(spec["paths"]["/partners"]["get"]["parameters"][0]["name"], "X-Company-Id");
+        assert_eq!(
+            spec["paths"]["/partners"]["get"]["parameters"][0]["name"],
+            "X-Company-Id"
+        );
         assert!(spec["paths"]["/me"]["get"].get("parameters").is_none());
     }
 }

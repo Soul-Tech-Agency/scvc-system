@@ -17,7 +17,10 @@ pub async fn resolve(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let request_id = request.extensions().get::<RequestId>().map(|RequestId(id)| *id);
+    let request_id = request
+        .extensions()
+        .get::<RequestId>()
+        .map(|RequestId(id)| *id);
     let identity = request
         .extensions()
         .get::<Identity>()
@@ -134,15 +137,25 @@ mod tests {
         if let Some(header) = company_header {
             builder = builder.header(COMPANY_HEADER, header);
         }
-        let response = app.oneshot(builder.body(Body::empty()).unwrap()).await.unwrap();
+        let response = app
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
         let status = response.status();
         let caller = response.extensions().get::<Caller>().cloned();
         let actor = response.extensions().get::<Actor>().cloned();
         if let Some(caller) = &caller {
             assert_eq!(caller.request_id(), Some(request_id));
         }
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (status, caller, actor, String::from_utf8(body.to_vec()).unwrap())
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            caller,
+            actor,
+            String::from_utf8(body.to_vec()).unwrap(),
+        )
     }
 
     fn user(user_id: Uuid) -> Identity {
@@ -170,7 +183,8 @@ mod tests {
     async fn user_without_company_header_gets_only_a_caller() {
         let user_id = Uuid::now_v7();
 
-        let (status, caller, actor, body) = call(user(user_id), FakeCompanies::default(), None).await;
+        let (status, caller, actor, body) =
+            call(user(user_id), FakeCompanies::default(), None).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(caller.map(|c| *c.kind()), Some(CallerKind::User(user_id)));
@@ -202,9 +216,7 @@ mod tests {
         assert_eq!(actor.map(|a| a.company_id()), Some(company_id));
         assert_eq!(
             body,
-            format!(
-                "User({user_id:?})|Some(({company_id:?}, false, true))|Some(GrainMerchant)"
-            )
+            format!("User({user_id:?})|Some(({company_id:?}, false, true))|Some(GrainMerchant)")
         );
     }
 
@@ -249,8 +261,12 @@ mod tests {
             ..Default::default()
         };
 
-        let (status, _, _, _) =
-            call(user(Uuid::now_v7()), companies, Some(&Uuid::now_v7().to_string())).await;
+        let (status, _, _, _) = call(
+            user(Uuid::now_v7()),
+            companies,
+            Some(&Uuid::now_v7().to_string()),
+        )
+        .await;
 
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     }
@@ -274,7 +290,10 @@ mod tests {
         .await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(caller.map(|c| *c.kind()), Some(CallerKind::Integration(key_id)));
+        assert_eq!(
+            caller.map(|c| *c.kind()),
+            Some(CallerKind::Integration(key_id))
+        );
         assert_eq!(actor.map(|a| a.company_id()), Some(company_id));
         assert!(body.ends_with(&format!("Some(({company_id:?}, false, true))|Some(Farm)")));
     }

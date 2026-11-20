@@ -77,7 +77,10 @@ async fn identify(state: &AuthenticationState, headers: &HeaderMap) -> Result<Id
         });
     }
 
-    let Some(cookie) = CookieJar::from_headers(headers).get(SESSION_COOKIE).map(|c| c.value().to_string()) else {
+    let Some(cookie) = CookieJar::from_headers(headers)
+        .get(SESSION_COOKIE)
+        .map(|c| c.value().to_string())
+    else {
         return Ok(Identity::Anonymous);
     };
     match state.authenticator.session(&cookie).await {
@@ -130,7 +133,11 @@ pub(crate) mod tests {
             if self.fail {
                 return Err(RepositoryError::Unexpected("down".into()));
             }
-            Ok(self.sessions.iter().find(|(t, _)| t == token).map(|(_, s)| s.clone()))
+            Ok(self
+                .sessions
+                .iter()
+                .find(|(t, _)| t == token)
+                .map(|(_, s)| s.clone()))
         }
 
         async fn key(&self, key: &str) -> Result<Option<KeyIdentity>, RepositoryError> {
@@ -138,7 +145,11 @@ pub(crate) mod tests {
             if self.fail {
                 return Err(RepositoryError::Unexpected("down".into()));
             }
-            Ok(self.keys.iter().find(|(k, _)| k == key).map(|(_, i)| i.clone()))
+            Ok(self
+                .keys
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, i)| i.clone()))
         }
     }
 
@@ -170,7 +181,11 @@ pub(crate) mod tests {
             if self.fail {
                 return Err(RepositoryError::Unexpected("down".into()));
             }
-            Ok(self.kinds.iter().find(|(c, _)| *c == company_id).map(|(_, k)| *k))
+            Ok(self
+                .kinds
+                .iter()
+                .find(|(c, _)| *c == company_id)
+                .map(|(_, k)| *k))
         }
     }
 
@@ -197,10 +212,15 @@ pub(crate) mod tests {
         for (name, value) in headers {
             builder = builder.header(*name, *value);
         }
-        let response = app.oneshot(builder.body(Body::empty()).unwrap()).await.unwrap();
+        let response = app
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
         let status = response.status();
         let headers = response.headers().clone();
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
         (status, headers, String::from_utf8(body.to_vec()).unwrap())
     }
 
@@ -320,7 +340,10 @@ pub(crate) mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert!(body.starts_with("Integration"));
-        assert_eq!(*authenticator.seen.lock().unwrap(), vec!["key:k".to_string()]);
+        assert_eq!(
+            *authenticator.seen.lock().unwrap(),
+            vec!["key:k".to_string()]
+        );
     }
 
     #[tokio::test]

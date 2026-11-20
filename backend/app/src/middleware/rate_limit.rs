@@ -44,7 +44,9 @@ impl RateLimiter {
 
         state.calls += 1;
         if state.calls.is_multiple_of(PRUNE_EVERY) {
-            state.by_ip.retain(|_, hits| hits.back().is_some_and(|hit| !expired(hit)));
+            state
+                .by_ip
+                .retain(|_, hits| hits.back().is_some_and(|hit| !expired(hit)));
         }
 
         let hits = state.by_ip.entry(ip).or_default();
@@ -63,7 +65,11 @@ fn is_limited(method: &Method, path: &str) -> bool {
     path.starts_with("/auth/") || (method == Method::POST && path == "/users")
 }
 
-pub async fn limit(State(limiter): State<Arc<RateLimiter>>, request: Request, next: Next) -> Response {
+pub async fn limit(
+    State(limiter): State<Arc<RateLimiter>>,
+    request: Request,
+    next: Next,
+) -> Response {
     if is_limited(request.method(), request.uri().path()) {
         let ip = request
             .extensions()
@@ -138,7 +144,10 @@ mod tests {
         }
 
         for (index, second) in allowed.iter().enumerate() {
-            let in_window = allowed[index..].iter().take_while(|s| **s < second + 60).count();
+            let in_window = allowed[index..]
+                .iter()
+                .take_while(|s| **s < second + 60)
+                .count();
             assert!(in_window <= 20);
         }
     }
@@ -163,22 +172,34 @@ mod tests {
     async fn answers_429_on_auth_routes_above_the_limit() {
         let app = app(Arc::new(RateLimiter::per_minute(1)));
 
-        let first = app.clone().oneshot(request("POST", "/auth/codes")).await.unwrap();
+        let first = app
+            .clone()
+            .oneshot(request("POST", "/auth/codes"))
+            .await
+            .unwrap();
         let second = app.oneshot(request("POST", "/auth/codes")).await.unwrap();
 
         assert_eq!(first.status(), StatusCode::OK);
         assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
-        let body = axum::body::to_bytes(second.into_body(), usize::MAX).await.unwrap();
+        let body = axum::body::to_bytes(second.into_body(), usize::MAX)
+            .await
+            .unwrap();
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["error"]["code"], "too_many_requests");
-        assert_eq!(json["error"]["message"], "Muitas tentativas. Aguarde um minuto.");
+        assert_eq!(
+            json["error"]["message"],
+            "Muitas tentativas. Aguarde um minuto."
+        );
     }
 
     #[tokio::test]
     async fn limits_sign_up() {
         let app = app(Arc::new(RateLimiter::per_minute(1)));
 
-        app.clone().oneshot(request("POST", "/users")).await.unwrap();
+        app.clone()
+            .oneshot(request("POST", "/users"))
+            .await
+            .unwrap();
         let second = app.oneshot(request("POST", "/users")).await.unwrap();
 
         assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
@@ -190,11 +211,19 @@ mod tests {
 
         for _ in 0..3 {
             assert_eq!(
-                app.clone().oneshot(request("GET", "/partners")).await.unwrap().status(),
+                app.clone()
+                    .oneshot(request("GET", "/partners"))
+                    .await
+                    .unwrap()
+                    .status(),
                 StatusCode::OK
             );
             assert_eq!(
-                app.clone().oneshot(request("GET", "/users")).await.unwrap().status(),
+                app.clone()
+                    .oneshot(request("GET", "/users"))
+                    .await
+                    .unwrap()
+                    .status(),
                 StatusCode::OK
             );
         }

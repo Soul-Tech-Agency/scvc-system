@@ -23,7 +23,10 @@ impl Dispatcher {
     pub fn new(pool: PgPool, subscribers: Vec<Arc<dyn EventSubscriber>>) -> Self {
         let mut by_type: HashMap<&'static str, Vec<Arc<dyn EventSubscriber>>> = HashMap::new();
         for subscriber in subscribers {
-            by_type.entry(subscriber.event_type()).or_default().push(subscriber);
+            by_type
+                .entry(subscriber.event_type())
+                .or_default()
+                .push(subscriber);
         }
         let mut event_types: Vec<String> = by_type.keys().map(|t| t.to_string()).collect();
         event_types.sort();
@@ -99,7 +102,12 @@ impl Dispatcher {
 
     async fn deliver(&self, event: &EventEnvelope) -> Result<(), String> {
         let mut errors = Vec::new();
-        for subscriber in self.subscribers.get(event.event_type.as_str()).into_iter().flatten() {
+        for subscriber in self
+            .subscribers
+            .get(event.event_type.as_str())
+            .into_iter()
+            .flatten()
+        {
             if let Err(error) = subscriber.handle(event).await {
                 tracing::warn!(event_id = %event.id, event_type = %event.event_type, subscriber = subscriber.name(), "subscriber failed");
                 errors.push(format!("{}: {error}", subscriber.name()));
@@ -120,7 +128,10 @@ async fn wait(listener: &mut Option<PgListener>) -> bool {
     }
 }
 
-async fn has_failed(conn: &mut sqlx::PgConnection, event: &EventEnvelope) -> Result<bool, RepositoryError> {
+async fn has_failed(
+    conn: &mut sqlx::PgConnection,
+    event: &EventEnvelope,
+) -> Result<bool, RepositoryError> {
     sqlx::query_scalar("SELECT failed_at IS NOT NULL FROM outbox.events WHERE id = $1")
         .bind(event.id)
         .fetch_optional(&mut *conn)
@@ -172,7 +183,10 @@ mod tests {
             self.event_type
         }
 
-        async fn handle(&self, event: &EventEnvelope) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        async fn handle(
+            &self,
+            event: &EventEnvelope,
+        ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             self.seen.lock().unwrap().push(event.id);
             if self.fail {
                 return Err("boom".into());
@@ -187,15 +201,22 @@ mod tests {
     }
 
     fn confirmed() -> EventEnvelope {
-        EventEnvelope::new(&Caller::system(None), &UserConfirmed { user_id: Uuid::now_v7() })
+        EventEnvelope::new(
+            &Caller::system(None),
+            &UserConfirmed {
+                user_id: Uuid::now_v7(),
+            },
+        )
     }
 
     async fn row(pool: &PgPool, id: Uuid) -> Option<(i32, Option<String>, bool)> {
-        sqlx::query_as("SELECT attempts, last_error, failed_at IS NOT NULL FROM outbox.events WHERE id = $1")
-            .bind(id)
-            .fetch_optional(pool)
-            .await
-            .unwrap()
+        sqlx::query_as(
+            "SELECT attempts, last_error, failed_at IS NOT NULL FROM outbox.events WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .unwrap()
     }
 
     #[tokio::test]
@@ -210,7 +231,10 @@ mod tests {
             ],
         );
 
-        assert_eq!(dispatcher.event_types, vec!["UserConfirmed".to_string(), "UserPurged".to_string()]);
+        assert_eq!(
+            dispatcher.event_types,
+            vec!["UserConfirmed".to_string(), "UserPurged".to_string()]
+        );
         assert_eq!(dispatcher.subscribers["UserPurged"].len(), 2);
     }
 
@@ -221,7 +245,10 @@ mod tests {
         let event = confirmed();
         publish(&pool, std::slice::from_ref(&event)).await;
 
-        Dispatcher::new(pool.clone(), vec![first.clone(), second.clone()]).drain().await.unwrap();
+        Dispatcher::new(pool.clone(), vec![first.clone(), second.clone()])
+            .drain()
+            .await
+            .unwrap();
 
         assert_eq!(*first.seen.lock().unwrap(), vec![event.id]);
         assert_eq!(*second.seen.lock().unwrap(), vec![event.id]);
@@ -230,13 +257,21 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn leaves_events_without_subscribers_in_the_outbox(pool: PgPool) {
-        let purged = EventEnvelope::new(&Caller::system(None), &UserPurged { user_id: Uuid::now_v7() });
+        let purged = EventEnvelope::new(
+            &Caller::system(None),
+            &UserPurged {
+                user_id: Uuid::now_v7(),
+            },
+        );
         publish(&pool, std::slice::from_ref(&purged)).await;
 
-        Dispatcher::new(pool.clone(), vec![Recorder::new("a.UserConfirmed", "UserConfirmed", false)])
-            .drain()
-            .await
-            .unwrap();
+        Dispatcher::new(
+            pool.clone(),
+            vec![Recorder::new("a.UserConfirmed", "UserConfirmed", false)],
+        )
+        .drain()
+        .await
+        .unwrap();
 
         assert_eq!(row(&pool, purged.id).await, Some((0, None, false)));
     }
@@ -248,9 +283,15 @@ mod tests {
         let event = confirmed();
         publish(&pool, std::slice::from_ref(&event)).await;
 
-        Dispatcher::new(pool.clone(), vec![good.clone(), bad]).drain().await.unwrap();
+        Dispatcher::new(pool.clone(), vec![good.clone(), bad])
+            .drain()
+            .await
+            .unwrap();
 
-        assert_eq!(row(&pool, event.id).await, Some((1, Some("b.UserConfirmed: boom".into()), false)));
+        assert_eq!(
+            row(&pool, event.id).await,
+            Some((1, Some("b.UserConfirmed: boom".into()), false))
+        );
         assert_eq!(good.seen.lock().unwrap().len(), 1);
     }
 
@@ -273,16 +314,27 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        let failing = Recorder::new("notification.LoginCodeRequested", "LoginCodeRequested", true);
+        let failing = Recorder::new(
+            "notification.LoginCodeRequested",
+            "LoginCodeRequested",
+            true,
+        );
 
-        Dispatcher::new(pool.clone(), vec![failing]).drain().await.unwrap();
-
-        assert_eq!(row(&pool, event.id).await.map(|r| (r.0, r.2)), Some((10, true)));
-        let payload: serde_json::Value = sqlx::query_scalar("SELECT payload FROM outbox.events WHERE id = $1")
-            .bind(event.id)
-            .fetch_one(&pool)
+        Dispatcher::new(pool.clone(), vec![failing])
+            .drain()
             .await
             .unwrap();
+
+        assert_eq!(
+            row(&pool, event.id).await.map(|r| (r.0, r.2)),
+            Some((10, true))
+        );
+        let payload: serde_json::Value =
+            sqlx::query_scalar("SELECT payload FROM outbox.events WHERE id = $1")
+                .bind(event.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(payload, serde_json::json!({}));
     }
 }
