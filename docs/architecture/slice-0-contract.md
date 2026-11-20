@@ -60,6 +60,62 @@ impl CleanUpUseCase {
 
 ## 2. Public queries, DTOs, and the UserDirectory port
 
+All queries take `&PgPool`, return `Result<_, RepositoryError>` (`?` turns it into `UseCaseError`), skip removed records, and return an empty `Vec` for empty `ids` without querying. Missing ids are left out silently; order isn't guaranteed. DTOs use kernel value objects (`Email`, `Phone`, `Document`, `Address`, `PartnerType`, `CompanyKind`), never module entities.
+
+```rust
+// party, in application/queries/
+pub struct Membership { pub owner: bool, pub permissions: BTreeSet<String>, pub kind: CompanyKind }
+pub async fn find_membership(pool: &PgPool, company_id: Uuid, user_id: Uuid) -> Result<Option<Membership>, RepositoryError>;
+    // None: not a member, membership removed, or company removed. Owner: permissions is empty.
+
+pub struct CompanySummary { pub id: Uuid, pub name: String, pub document: Document, pub kind: CompanyKind }
+pub async fn find_companies(pool: &PgPool, ids: &[Uuid]) -> Result<Vec<CompanySummary>, RepositoryError>;
+
+pub enum Contact { Email(Email), Phone(Phone) }
+pub struct UserSummary { pub id: Uuid, pub email: Email, pub phone: Phone, pub confirmed: bool }
+pub async fn find_user_by_contact(pool: &PgPool, contact: &Contact) -> Result<Option<UserSummary>, RepositoryError>;
+    // unconfirmed users included, with confirmed = false
+
+pub struct PartnerSummary { pub id: Uuid, pub name: String, pub types: Vec<PartnerType> }
+pub async fn find_partners(pool: &PgPool, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<PartnerSummary>, RepositoryError>;
+
+pub struct PartnerDetails { pub id: Uuid, pub name: String, pub document: Document, pub state_registration: Option<String>, pub address: Option<Address> }
+pub async fn find_partner_details(pool: &PgPool, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<PartnerDetails>, RepositoryError>;
+
+pub struct MemberContact { pub user_id: Uuid, pub name: String, pub email: Email, pub phone: Phone, pub owner: bool }
+pub async fn find_member_contacts(pool: &PgPool, company_id: Uuid) -> Result<Vec<MemberContact>, RepositoryError>;
+    // empty if the company is removed
+
+pub struct UserContact { pub user_id: Uuid, pub name: String, pub email: Email, pub phone: Phone }
+pub async fn find_user_contacts(pool: &PgPool, ids: &[Uuid]) -> Result<Vec<UserContact>, RepositoryError>;
+```
+
+```rust
+// auth, in application/queries/
+pub struct AuthenticatedSession { pub session_id: Uuid, pub user_id: Uuid }
+pub async fn authenticate_session(pool: &PgPool, token: &str) -> Result<Option<AuthenticatedSession>, RepositoryError>;
+
+pub struct AuthenticatedKey { pub key_id: Uuid, pub company_id: Uuid, pub permissions: BTreeSet<String> }
+pub async fn authenticate_key(pool: &PgPool, key: &str) -> Result<Option<AuthenticatedKey>, RepositoryError>;
+```
+
+- A malformed token or key is `Ok(None)`, never an error. `Err` is only a database failure (the middleware answers 500).
+- Token and key formats are `auth`'s business; `app` passes the raw cookie value and the raw text after `Bearer `.
+
+Port, in `auth`'s `application/ports/user_directory.rs` (`auth` can't use `party::Contact`, so it has its own):
+
+```rust
+pub enum Contact { Email(Email), Phone(Phone) }
+pub struct DirectoryUser { pub id: Uuid, pub email: Email, pub phone: Phone, pub confirmed: bool }
+
+#[async_trait]
+pub trait UserDirectory: Send + Sync {
+    async fn find_by_contact(&self, contact: &Contact) -> Result<Option<DirectoryUser>, UseCaseError>;
+}
+```
+
+`app`'s `PartyUserDirectory` maps `auth::Contact` to `party::Contact`, calls `party::find_user_by_contact`, and maps `UserSummary` field by field to `DirectoryUser`.
+
 ## 3. Seams between the middleware and the modules
 
 ## 4. Data access
