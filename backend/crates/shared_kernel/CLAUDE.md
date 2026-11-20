@@ -384,15 +384,25 @@ FOR UPDATE SKIP LOCKED;
 
 - `claim` reads `payload` as a `serde_json::Value` and decodes each row into an `EventEnvelope` on its own, so one bad row never blocks the others. A row that doesn't decode is left out of the result and, in the same transaction, marked failed (`attempts = attempts + 1`, `failed_at = now()`, `last_error = 'undecodable envelope'`, and its payload cleared to `'{}'` if it is sensitive); it is logged at `error` level with its id and type only.
 
+- `retry` records a failed delivery:
+
 ```sql
-UPDATE outbox.events SET
-  attempts        = attempts + 1,
-  last_error      = $2,
-  next_attempt_at = now() + LEAST(power(2, attempts) * interval '5 seconds', interval '1 hour'),
-  failed_at       = CASE WHEN attempts + 1 >= 10 THEN now() END,
-  payload         = CASE WHEN attempts + 1 >= 10 AND sensitive THEN '{}'::jsonb ELSE payload END
-WHERE id = $1;
+UPDATE outbox.events e SET
+  attempts        = e.attempts + 1,
+  last_error      = CASE WHEN e.sensitive THEN 'sensitive event failed' ELSE $2 END,
+  next_attempt_at = now() + LEAST(power(2, e.attempts) * interval '5 seconds', interval '1 hour'),
+  failed_at       = CASE WHEN e.attempts + 1 >= 10 OR s.expired THEN now() END,
+  payload         = CASE WHEN e.sensitive AND (e.attempts + 1 >= 10 OR s.expired) THEN '{}'::jsonb ELSE e.payload END
+FROM (
+  SELECT id,
+         sensitive AND COALESCE((payload->'payload'->>'expires_at')::timestamptz <= now(), false) AS expired
+  FROM outbox.events WHERE id = $1
+) s
+WHERE e.id = s.id;
 ```
+
+- A sensitive event's `last_error` is never the subscriber's message, which could hold data from the payload; the dispatcher's log for it also carries only the id and type.
+- Every sensitive event carries `expires_at` in its payload (`LoginCodeRequested` does). On the first failed attempt after it, the payload is cleared and the event is marked failed at once: the secret is useless by then, and `requeue` never takes it back. Without an `expires_at`, it is cleared at the 10th attempt.
 
 - `requeue` is used only by `app`'s `requeue-failed` command. It takes an id, an event type, or both, puts the matching failed events that aren't sensitive back in the queue, returns how many, and ends with `SELECT pg_notify('outbox', '')`:
 
