@@ -1,0 +1,48 @@
+macro_rules! text_enum {
+    ($name:ident, $field:literal, $message:literal, { $($variant:ident => $text:literal),+ $(,)? }) => {
+        impl $name {
+            pub fn as_str(&self) -> &'static str {
+                match self {
+                    $(Self::$variant => $text,)+
+                }
+            }
+        }
+
+        impl std::str::FromStr for $name {
+            type Err = crate::error::DomainError;
+
+            fn from_str(value: &str) -> Result<Self, Self::Err> {
+                match value {
+                    $($text => Ok(Self::$variant),)+
+                    _ => Err(crate::error::DomainError::invalid($field, $message)),
+                }
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+    };
+}
+
+mod address;
+mod channel;
+mod company_kind;
+mod document;
+mod email;
+mod login_code_purpose;
+mod partner_type;
+mod permission;
+mod phone;
+
+pub use address::{Address, AddressFields};
+pub use channel::Channel;
+pub use company_kind::CompanyKind;
+pub use document::{Document, DocumentKind};
+pub use email::Email;
+pub use login_code_purpose::LoginCodePurpose;
+pub use partner_type::PartnerType;
+pub use permission::Permission;
+pub use phone::Phone;

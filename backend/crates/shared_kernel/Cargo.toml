@@ -1,0 +1,22 @@
+[package]
+name = "shared_kernel"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+postgres = []
+http = ["dep:utoipa"]
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+utoipa = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio.workspace = true

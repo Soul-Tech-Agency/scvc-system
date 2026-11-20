@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["auth"]
+table-name = "auth._sqlx_migrations"
