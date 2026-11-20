@@ -1,2 +1,1 @@
-mod entities;
-mod value_objects;
+pub(crate) mod entities;
