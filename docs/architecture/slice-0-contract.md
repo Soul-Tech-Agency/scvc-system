@@ -202,3 +202,19 @@ Privilege escalation (granting a permission one lacks, a `Restricted` member tou
 - Member `get`/`list` items: `name` and `email` for anyone with `member:read`; `phone` only for callers who can manage members, as `Option` (absent otherwise), in the same schema. **Open:** the exact permission; the Maestro will send it. Until then S1 leaves `phone` always `None`.
 
 **Still open (waiting for the Maestro):** the sign-up texts of `email_in_use`, `phone_in_use`, `document_in_use`, and the permission that shows a member's phone.
+
+## 6. Kernel technical decisions (S0a/S0b, 2026-11-20)
+
+Answers to Backend Dev A's questions. Items marked **change** are work for the kernel owner.
+
+| # | Question | Decision |
+|---|---|---|
+| a | `[lints.cargo] unused_dependencies = "allow"` in `party`, `auth`, `app` | OK as a scaffold. Each crate's owner removes the table in the task where the crate's code first compiles against its deps; `backend-qa` rejects a crate that still has it at the end of the slice. |
+| b | `rand` 0.10 (`OsRng` is now `rand::rngs::SysRng`) | Keep 0.10. `SysRng` is the operating system's generator that `auth`'s doc means by `OsRng`. |
+| c | `EventEnvelope::new` returns `Self`, payload serialization failure becomes `null` | Keep `Self` (the signature the docs fix). Event payloads are plain structs whose serialization can't fail; each event has a round-trip test. A `null` payload would fail decoding and end as a failed event, not be lost. |
+| d | `CallerKind` JSON | Frozen as is: `{"type":"anonymous"}`, `{"type":"user","id":"<uuid>"}`, `{"type":"integration","id":"<uuid>"}`, `{"type":"system"}`. It is stored in the outbox and read by `audit`, so it only grows (new variants), never changes. |
+| e | Validation the docs don't spell out | Accepted: `Phone` (no `+`: 10 or 11 Brazilian digits; `+55`: 10 or 11 after the code; other `+`: E.164, 8 to 15 digits); `Document` accepts only `.` `-` `/` and space as mask; `Address` error fields `address.<field>`; `Permission` resource in snake_case. **Change:** `Address` state is trimmed and uppercased before the check (`sp` → `SP`), like `Document` uppercases. |
+| f | Handler without `Caller` → 500; `ApiJson` without a JSON `Content-Type` → 400 | Both accepted. |
+| g | `sqlx::Error` → `RepositoryError` and the `DomainError` helpers | **Change:** expose it as `impl From<sqlx::Error> for RepositoryError` (feature `postgres`), so modules write `?`; the private `repository_error` goes. Keep `DomainError::invalid` and `DomainError::rule`. |
+| h | A corrupted outbox row blocks `claim` | **Change:** `claim` selects `id, event_type, payload` as `serde_json::Value` and decodes each row on its own. A row that doesn't decode gets, in the same transaction, `failed_at = now()`, `last_error = 'undecodable envelope'`, and is left out of the result; it is logged at `error` with id and type only. The signature stays `Result<Vec<EventEnvelope>, RepositoryError>`. |
+| i | sqlx TLS | Add `tls-rustls-ring-webpki` to the workspace `sqlx` features: pure Rust (no OpenSSL in the image), with bundled root certificates. Whether TLS is used is then only `sslmode` in `DATABASE_URL`. **Open for the user:** does production Postgres require TLS? |
