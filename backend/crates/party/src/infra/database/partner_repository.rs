@@ -272,11 +272,15 @@ impl PartnerRepository for PgPartnerRepository {
         events: &[EventEnvelope],
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(DELETE)
+        let deleted = sqlx::query(DELETE)
             .bind(partner.id())
             .bind(partner.company_id())
             .execute(&mut *tx)
-            .await?;
+            .await?
+            .rows_affected();
+        if deleted == 0 {
+            return Ok(());
+        }
         outbox::enqueue(&mut tx, action, events).await?;
         Ok(tx.commit().await?)
     }

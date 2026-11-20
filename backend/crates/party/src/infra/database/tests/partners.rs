@@ -309,3 +309,37 @@ async fn update_never_brings_back_a_removed_partner(pool: PgPool) {
             .is_none()
     );
 }
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn purge_of_a_purged_partner_enqueues_nothing(pool: PgPool) {
+    let repository = PgPartnerRepository::new(pool.clone());
+    let company_id = company_id(&pool).await;
+    let partner = saved(&repository, Partner::new(company_id, fields()).unwrap()).await;
+    let event = || {
+        EventEnvelope::new(
+            &Caller::system(None),
+            &PartnerPurged {
+                partner_id: partner.id(),
+                company_id,
+            },
+        )
+    };
+    repository
+        .purge(&partner, &action(partner.id()), &[event()])
+        .await
+        .unwrap();
+
+    repository
+        .purge(&partner, &action(partner.id()), &[event()])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        outbox_types(&pool)
+            .await
+            .iter()
+            .filter(|t| *t == "PartnerPurged")
+            .count(),
+        1
+    );
+}
