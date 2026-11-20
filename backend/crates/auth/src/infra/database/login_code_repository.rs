@@ -9,7 +9,7 @@ use shared_kernel::{inbox, outbox};
 use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
-use super::{INBOX, corrupt, db_error};
+use super::{INBOX, corrupt};
 use crate::application::repositories::traits::login_code_repository::LoginCodeRepository;
 use crate::enterprise::entities::login_code::{LoginCode, LoginCodeFields};
 
@@ -66,14 +66,13 @@ impl LoginCodeRepository for PgLoginCodeRepository {
         destination: &str,
         since: DateTime<Utc>,
     ) -> Result<i64, RepositoryError> {
-        sqlx::query_scalar(
+        Ok(sqlx::query_scalar(
             "SELECT count(*) FROM auth.login_codes WHERE destination = $1 AND created_at > $2",
         )
         .bind(destination)
         .bind(since)
         .fetch_one(&self.pool)
-        .await
-        .map_err(db_error)
+        .await?)
     }
 
     async fn find_latest(
@@ -92,8 +91,7 @@ impl LoginCodeRepository for PgLoginCodeRepository {
         .bind(user_id)
         .bind(purpose.as_str())
         .fetch_optional(&self.pool)
-        .await
-        .map_err(db_error)?
+        .await?
         .map(LoginCode::try_from)
         .transpose()
     }
@@ -105,7 +103,7 @@ impl LoginCodeRepository for PgLoginCodeRepository {
         events: &[EventEnvelope],
         inbox: Option<&InboxEntry>,
     ) -> Result<bool, RepositoryError> {
-        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let mut tx = self.pool.begin().await?;
         if let Some(entry) = inbox
             && !inbox::record(&mut tx, INBOX, entry).await?
         {
@@ -129,15 +127,14 @@ impl LoginCodeRepository for PgLoginCodeRepository {
         .bind(code.used_at())
         .bind(code.created_at())
         .execute(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        .await?;
         outbox::enqueue(&mut tx, action, events).await?;
-        tx.commit().await.map_err(db_error)?;
+        tx.commit().await?;
         Ok(true)
     }
 
     async fn record_inbox(&self, entry: &InboxEntry) -> Result<bool, RepositoryError> {
-        let mut conn = self.pool.acquire().await.map_err(db_error)?;
+        let mut conn = self.pool.acquire().await?;
         inbox::record(&mut conn, INBOX, entry).await
     }
 
@@ -148,8 +145,7 @@ impl LoginCodeRepository for PgLoginCodeRepository {
         )
         .bind(id)
         .execute(&self.pool)
-        .await
-        .map_err(db_error)?;
+        .await?;
         Ok(result.rows_affected() == 1)
     }
 }

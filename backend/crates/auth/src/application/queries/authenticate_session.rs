@@ -3,7 +3,6 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::application::secrets::{hash_secret, is_secret_format, same};
-use crate::infra::database::db_error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AuthenticatedSession {
@@ -32,8 +31,7 @@ pub async fn authenticate_session(
     )
     .bind(&token_hash)
     .fetch_optional(pool)
-    .await
-    .map_err(db_error)?;
+    .await?;
 
     Ok(row
         .filter(|row| same(&row.token_hash, &token_hash))

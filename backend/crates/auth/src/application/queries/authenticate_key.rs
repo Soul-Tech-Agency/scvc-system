@@ -5,7 +5,6 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use crate::application::secrets::{hash_secret, is_secret_format, same};
-use crate::infra::database::db_error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthenticatedKey {
@@ -40,8 +39,7 @@ pub async fn authenticate_key(
     )
     .bind(key_id)
     .fetch_optional(pool)
-    .await
-    .map_err(db_error)?;
+    .await?;
 
     Ok(row
         .filter(|row| same(&row.secret_hash, &hash_secret(secret)))
