@@ -153,7 +153,7 @@ Actions on one's own user don't depend on company permissions.
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | anyone (sign-up) | unique email, phone, and document, each checked on its own: a taken one gets `DomainError::Rule` with code `email_in_use`, `phone_in_use`, or `document_in_use`; rate-limited per IP like `/auth/*` (see Middleware in `app/CLAUDE.md`); creates the user unconfirmed; the request carries `confirmation_channel` (`email` or `whatsapp`), where the sign-up code goes; publishes `UserRegistered` |
+| register | anyone (sign-up) | unique email, phone, and document, each checked on its own: a taken one gets `DomainError::Rule` with code `email_in_use` ("Este e-mail já está cadastrado. Entre com o código que enviaremos para ele."), `phone_in_use` ("Este telefone já está cadastrado. Entre com o código que enviaremos para ele por WhatsApp."), or `document_in_use` ("Este CPF/CNPJ já está cadastrado. Se a conta é sua, entre com o e-mail ou telefone dela. Se não reconhece este cadastro, fale com o administrador da empresa."); the response never shows which e-mail or phone belongs to that document; rate-limited per IP like `/auth/*` (see Middleware in `app/CLAUDE.md`); creates the user unconfirmed; the request carries `confirmation_channel` (`email` or `whatsapp`), where the sign-up code goes; publishes `UserRegistered` |
 | get | the user themselves | |
 | list | — | don't implement for now |
 | update | the user themselves | only the name; the e-mail and the phone change only through Contact change |
