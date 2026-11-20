@@ -1,3 +1,6 @@
+mod auth_cleanup;
+mod unconfirmed_users;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,6 +11,9 @@ use sqlx::Postgres;
 use sqlx::pool::PoolConnection;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
+
+pub use auth_cleanup::AuthCleanupJob;
+pub use unconfirmed_users::UnconfirmedUsersJob;
 
 pub const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
 

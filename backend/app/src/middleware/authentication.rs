@@ -13,8 +13,6 @@ use uuid::Uuid;
 
 use super::{Authenticator, CompanyAccess};
 
-pub const SESSION_COOKIE: &str = "session";
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Identity {
     Anonymous,
@@ -46,6 +44,11 @@ pub async fn authenticate(
         Ok(identity) => identity,
         Err(response) => return response,
     };
+    if let Identity::User { session_id, .. } = identity {
+        request
+            .extensions_mut()
+            .insert(auth::CurrentSession { id: session_id });
+    }
     request.extensions_mut().insert(identity);
     next.run(request).await
 }
@@ -78,7 +81,7 @@ async fn identify(state: &AuthenticationState, headers: &HeaderMap) -> Result<Id
     }
 
     let Some(cookie) = CookieJar::from_headers(headers)
-        .get(SESSION_COOKIE)
+        .get(auth::SESSION_COOKIE)
         .map(|c| c.value().to_string())
     else {
         return Ok(Identity::Anonymous);
@@ -272,6 +275,44 @@ pub(crate) mod tests {
                 }
             )
         );
+    }
+
+    #[tokio::test]
+    async fn valid_session_cookie_hands_the_current_session_to_the_handlers() {
+        let session = session();
+        let authenticator = Arc::new(FakeAuthenticator {
+            sessions: vec![("token".into(), session.clone())],
+            ..Default::default()
+        });
+        let app = Router::new()
+            .route(
+                "/session",
+                get(|request: Request| async move {
+                    request
+                        .extensions()
+                        .get::<auth::CurrentSession>()
+                        .map(|current| current.id.to_string())
+                        .unwrap_or_default()
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                AuthenticationState {
+                    authenticator,
+                    companies: Arc::new(FakeCompanies::default()),
+                    expired_session_cookie: HeaderValue::from_static("session=; Max-Age=0"),
+                },
+                authenticate,
+            ));
+        let request = axum::http::Request::builder()
+            .uri("/session")
+            .header("cookie", "session=token")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(body, session.session_id.to_string());
     }
 
     #[tokio::test]

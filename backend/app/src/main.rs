@@ -5,13 +5,27 @@ mod jobs;
 mod middleware;
 mod openapi;
 
+use std::net::SocketAddr;
 use std::process::ExitCode;
+use std::sync::Arc;
 
+use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::routing::get;
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
+use tokio::sync::watch;
+use utoipa::OpenApi;
 use uuid::Uuid;
+
+use crate::adapters::PartyUserDirectory;
+use crate::config::{AppEnv, Config};
+use crate::dispatcher::Dispatcher;
+use crate::jobs::{AuthCleanupJob, Job, UnconfirmedUsersJob};
+use crate::middleware::{
+    AuthAuthenticator, Middleware, PartyCompanyAccess, PgAuditSink, restrict_to_kinds,
+};
 
 static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -32,12 +46,130 @@ async fn main() -> ExitCode {
             eprintln!("unknown command: {other}");
             ExitCode::FAILURE
         }
-        None => ExitCode::SUCCESS,
+        None => serve().await,
     }
 }
 
+fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
+    vec![party::ApiDoc::openapi(), auth::ApiDoc::openapi()]
+}
+
+fn permission_catalog() -> Arc<[&'static str]> {
+    party::PERMISSIONS
+        .iter()
+        .chain(auth::PERMISSIONS)
+        .copied()
+        .collect()
+}
+
+async fn serve() -> ExitCode {
+    let _ = dotenvy::dotenv();
+    let config = match Config::from_env(|name| std::env::var(name).ok()) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("configuration error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match run(config).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(error = %error, "the server stopped with an error");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
+    let pool = PgPool::connect(&config.database_url).await?;
+    MIGRATOR.run(&pool).await?;
+    party::migrate(&pool).await?;
+    auth::migrate(&pool).await?;
+
+    let catalog = permission_catalog();
+    let auth_config = auth::AuthConfig::new(
+        config.auth_code_secret.clone(),
+        config.app_env == AppEnv::Development,
+    );
+    let users: Arc<dyn auth::UserDirectory> = Arc::new(PartyUserDirectory::new(pool.clone()));
+
+    let modules = Router::new()
+        .merge(restrict_to_kinds(
+            party::router(pool.clone(), catalog.clone()),
+            party::COMPANY_KINDS,
+        ))
+        .merge(restrict_to_kinds(
+            auth::router(pool.clone(), users, catalog, auth_config.clone()),
+            auth::COMPANY_KINDS,
+        ))
+        .fallback(|| async { middleware::not_found() });
+    let api = Middleware::new(
+        &config,
+        Arc::new(PgAuditSink::new(pool.clone())),
+        Arc::new(AuthAuthenticator::new(pool.clone())),
+        Arc::new(PartyCompanyAccess::new(pool.clone())),
+        auth::expired_session_cookie(),
+    )
+    .apply(modules);
+
+    let mut app = Router::new()
+        .route("/health", get(health))
+        .with_state(pool.clone())
+        .merge(api);
+    if config.app_env == AppEnv::Development {
+        app = app.merge(openapi::docs_router(openapi::spec(module_docs())));
+    }
+
+    let mut subscribers = party::subscribers(pool.clone());
+    subscribers.extend(auth::subscribers(pool.clone(), auth_config));
+    let jobs: Vec<Arc<dyn Job>> = vec![
+        Arc::new(UnconfirmedUsersJob::new(
+            party::purge_unconfirmed_users_usecase(pool.clone()),
+        )),
+        Arc::new(AuthCleanupJob::new(auth::clean_up_usecase(pool.clone()))),
+    ];
+
+    let (stop, stopped) = watch::channel(false);
+    let mut background = jobs::spawn(pool.clone(), jobs, stopped.clone());
+    background.push(tokio::spawn(
+        Dispatcher::new(pool.clone(), subscribers).run(stopped),
+    ));
+
+    let listener = tokio::net::TcpListener::bind(config.bind_address).await?;
+    tracing::info!(address = %config.bind_address, "listening");
+    let served = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await;
+
+    let _ = stop.send(true);
+    for task in background {
+        let _ = task.await;
+    }
+    served?;
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminate => {}
+    }
+    tracing::info!("shutting down");
+}
+
 fn export_openapi() -> ExitCode {
-    let spec = openapi::spec(Vec::new());
+    let spec = openapi::spec(module_docs());
     let result = serde_json::to_string_pretty(&spec)
         .map_err(|error| error.to_string())
         .and_then(|text| {
