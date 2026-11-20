@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use shared_kernel::events::{ActionPerformed, EventEnvelope, UserRegistered};
-use shared_kernel::value_objects::{Channel, Document, Email, Phone};
+use shared_kernel::value_objects::{Channel, Document, DocumentKind, Email, Phone};
 use shared_kernel::{Caller, DomainError, UseCaseError};
 
 use super::{PERSONAL_FIELDS, snapshot};
@@ -12,7 +12,7 @@ const EMAIL_IN_USE: &str =
     "Este e-mail já está cadastrado. Entre com o código que enviaremos para ele.";
 const PHONE_IN_USE: &str =
     "Este telefone já está cadastrado. Entre com o código que enviaremos para ele por WhatsApp.";
-const DOCUMENT_IN_USE: &str = "Este CPF/CNPJ já está cadastrado. Se a conta é sua, entre com o e-mail ou telefone dela. Se não reconhece este cadastro, fale com o administrador da empresa.";
+const DOCUMENT_IN_USE: &str = "já está cadastrado. Se a conta é sua, entre com o e-mail ou telefone dela. Se não reconhece este cadastro, fale com o suporte.";
 
 pub(crate) struct RegisterUserRequest {
     pub(crate) name: String,
@@ -56,7 +56,15 @@ impl RegisterUserUseCase {
             .exists_document(user.document())
             .await?
         {
-            return Err(DomainError::rule("document_in_use", DOCUMENT_IN_USE).into());
+            let kind = match user.document().kind() {
+                DocumentKind::Cpf => "CPF",
+                DocumentKind::Cnpj => "CNPJ",
+            };
+            return Err(DomainError::rule(
+                "document_in_use",
+                format!("Este {kind} {DOCUMENT_IN_USE}"),
+            )
+            .into());
         }
 
         let action = ActionPerformed::new(caller, "party.user.register", "user", user.id())
@@ -183,6 +191,44 @@ mod tests {
         let result = usecase.handle(&anonymous(), request()).await;
 
         assert_eq!(rule_code(&result), Some("document_in_use"));
+        let Err(UseCaseError::Domain(error)) = result else {
+            panic!("expected a rule error");
+        };
+        assert_eq!(
+            error.to_string(),
+            "Este CPF já está cadastrado. Se a conta é sua, entre com o e-mail ou telefone dela. Se não reconhece este cadastro, fale com o suporte."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cnpj_in_use_is_named_cnpj() {
+        let fake = FakeParty::new();
+        fake.add_user(user_with(
+            "bia@example.com",
+            "+5511988887777",
+            "11222333000181",
+        ));
+        let usecase = RegisterUserUseCase::new(fake.clone());
+
+        let result = usecase
+            .handle(
+                &anonymous(),
+                RegisterUserRequest {
+                    document: "11.222.333/0001-81".into(),
+                    ..request()
+                },
+            )
+            .await;
+
+        let Err(UseCaseError::Domain(error)) = result else {
+            panic!("expected a rule error");
+        };
+        assert!(
+            error
+                .to_string()
+                .starts_with("Este CNPJ já está cadastrado.")
+        );
+        assert!(!error.to_string().contains("bia@example.com"));
     }
 
     #[tokio::test]
