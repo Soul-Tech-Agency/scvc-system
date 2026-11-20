@@ -1,0 +1,284 @@
+use chrono::Utc;
+use shared_kernel::events::{EventEnvelope, PartnerPurged};
+use shared_kernel::value_objects::PartnerType;
+use shared_kernel::{Caller, PageRequest};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::{action, ana, outbox_types, registered_company};
+use crate::application::repositories::{PartnerFilter, PartnerRepository};
+use crate::enterprise::entities::company::tests::company;
+use crate::enterprise::entities::partner::tests::{address, fields, fields_with_document};
+use crate::enterprise::entities::{Partner, PartnerFields};
+use crate::infra::database::PgPartnerRepository;
+
+async fn company_id(pool: &PgPool) -> Uuid {
+    let owner = ana(pool).await;
+    let company = company(owner.id());
+    registered_company(pool, &company).await;
+    company.id()
+}
+
+async fn saved(repository: &PgPartnerRepository, partner: Partner) -> Partner {
+    repository
+        .register(&partner, &action(partner.id()))
+        .await
+        .unwrap();
+    partner
+}
+
+fn page() -> PageRequest {
+    PageRequest::new(None, None).unwrap()
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn register_saves_the_partner_with_its_address(pool: PgPool) {
+    let repository = PgPartnerRepository::new(pool.clone());
+    let company_id = company_id(&pool).await;
+    let partner = Partner::new(
+        company_id,
+        PartnerFields {
+            types: vec![PartnerType::Producer, PartnerType::GrainMerchant],
+            state_registration: Some("ISENTO".into()),
+            address: Some(address()),
+            ..fields()
+        },
+    )
+    .unwrap();
+
+    saved(&repository, partner.clone()).await;
+
+    let found = repository
+        .find_by_id(company_id, partner.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.fields(), partner.fields());
+    assert_eq!(found.normalized_name(), "joao da silva");
+    assert!(
+        repository
+            .find_by_id(Uuid::now_v7(), partner.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn update_clears_the_address(pool: PgPool) {
+    let repository = PgPartnerRepository::new(pool.clone());
+    let company_id = company_id(&pool).await;
+    let mut partner = saved(
+        &repository,
+        Partner::new(
+            company_id,
+            PartnerFields {
+                address: Some(address()),
+                ..fields()
+            },
+        )
+        .unwrap(),
+    )
+    .await;
+
+    partner
+        .update(PartnerFields {
+            address: None,
+            name: "Novo Nome".into(),
+            ..partner.fields()
+        })
+        .unwrap();
+    repository
+        .update(&partner, &action(partner.id()))
+        .await
+        .unwrap();
+
+    let found = repository
+        .find_by_id(company_id, partner.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(found.address().is_none());
+    assert_eq!(found.name(), "Novo Nome");
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn a_removed_partner_frees_its_document(pool: PgPool) {
+    let repository = PgPartnerRepository::new(pool.clone());
+    let company_id = company_id(&pool).await;
+    let mut partner = saved(&repository, Partner::new(company_id, fields()).unwrap()).await;
+
+    assert!(
+        repository
+            .exists_document(company_id, partner.document(), None)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !repository
+            .exists_document(company_id, partner.document(), Some(partner.id()))
+            .await
+            .unwrap()
+    );
+
+    partner.remove(Utc::now());
+    repository
+        .update(&partner, &action(partner.id()))
+        .await
+        .unwrap();
+
+    assert!(
+        !repository
+            .exists_document(company_id, partner.document(), None)
+            .await
+            .unwrap()
+    );
+    assert!(
+        repository
+            .find_by_id(company_id, partner.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        repository
+            .find_including_removed(company_id, partner.id())
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn list_filters_by_type_and_search(pool: PgPool) {
+    let repository = PgPartnerRepository::new(pool.clone());
+    let company_id = company_id(&pool).await;
+    saved(
+        &repository,
+        Partner::new(
+            company_id,
+            PartnerFields {
+                name: "JOÃO Pereira".into(),
+                ..fields_with_document("52998224725")
+            },
+        )
+        .unwrap(),
+    )
+    .await;
+    saved(
+        &repository,
+        Partner::new(
+            company_id,
+            PartnerFields {
+                name: "Transportes Rápidos".into(),
+                types: vec![PartnerType::Carrier],
+                ..fields_with_document("11222333000181")
+            },
+        )
+        .unwrap(),
+    )
+    .await;
+
+    let names = |filter: PartnerFilter| {
+        let repository = &repository;
+        async move {
+            repository
+                .list(company_id, &filter, &page())
+                .await
+                .unwrap()
+                .items
+                .iter()
+                .map(|p| p.name().to_string())
+                .collect::<Vec<_>>()
+        }
+    };
+
+    assert_eq!(names(PartnerFilter::default()).await.len(), 2);
+    assert_eq!(
+        names(PartnerFilter {
+            name: Some("joao".into()),
+            document_prefix: Some("JOAO".into()),
+            ..PartnerFilter::default()
+        })
+        .await,
+        vec!["JOÃO Pereira".to_string()]
+    );
+    assert_eq!(
+        names(PartnerFilter {
+            name: Some("11222333".into()),
+            document_prefix: Some("11222333".into()),
+            ..PartnerFilter::default()
+        })
+        .await,
+        vec!["Transportes Rápidos".to_string()]
+    );
+    assert_eq!(
+        names(PartnerFilter {
+            partner_type: Some(PartnerType::Carrier),
+            ..PartnerFilter::default()
+        })
+        .await,
+        vec!["Transportes Rápidos".to_string()]
+    );
+    let total = repository
+        .list(
+            company_id,
+            &PartnerFilter {
+                partner_type: Some(PartnerType::Driver),
+                ..PartnerFilter::default()
+            },
+            &page(),
+        )
+        .await
+        .unwrap()
+        .total;
+    assert_eq!(total, 0);
+}
+
+#[sqlx::test(migrator = "crate::MIGRATOR", fixtures("outbox"))]
+async fn purge_deletes_the_partner_and_its_address(pool: PgPool) {
+    let repository = PgPartnerRepository::new(pool.clone());
+    let company_id = company_id(&pool).await;
+    let partner = saved(
+        &repository,
+        Partner::new(
+            company_id,
+            PartnerFields {
+                address: Some(address()),
+                ..fields()
+            },
+        )
+        .unwrap(),
+    )
+    .await;
+    let event = EventEnvelope::new(
+        &Caller::system(None),
+        &PartnerPurged {
+            partner_id: partner.id(),
+            company_id,
+        },
+    );
+
+    repository
+        .purge(&partner, &action(partner.id()), &[event])
+        .await
+        .unwrap();
+
+    assert!(
+        repository
+            .find_including_removed(company_id, partner.id())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let addresses: i64 = sqlx::query_scalar("SELECT count(*) FROM party.partner_addresses")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(addresses, 0);
+    assert!(
+        outbox_types(&pool)
+            .await
+            .contains(&"PartnerPurged".to_string())
+    );
+}
